@@ -19,6 +19,7 @@ import {
   buildSpecFoundationCompiler,
   SPEC_FOUNDATION_COMMIT,
   SPEC_FOUNDATION_VERSION,
+  SPEC_PIN,
 } from '@rattlebell/contract/compilers.fixtures';
 import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
 import { buildSpecIntegrity, specBuiltToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
@@ -35,7 +36,6 @@ import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch, buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
 import {
-  SPEC_PIN,
   specBuildBytes,
   specListedMacBuild,
   specListedRelease,

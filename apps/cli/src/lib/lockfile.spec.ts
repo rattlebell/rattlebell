@@ -6,7 +6,11 @@ import { describe, expect, it } from 'vitest';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
-import { buildSpecFoundationCompiler, SPEC_FOUNDATION_VERSION } from '@rattlebell/contract/compilers.fixtures';
+import {
+  buildSpecFoundationCompiler,
+  SPEC_FOUNDATION_VERSION,
+  SPEC_PIN,
+} from '@rattlebell/contract/compilers.fixtures';
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -15,7 +19,7 @@ import { UPDATE_FIX } from '@rattlebell/contract/site';
 import type { LocalPackage } from '../resolve/resolve.ts';
 
 import { getSpecError } from '../testing/bell-result.ts';
-import { SPEC_PIN, specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
+import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadLockfile, saveLockfile, validateFrozenLockfile } from './lockfile.ts';
 

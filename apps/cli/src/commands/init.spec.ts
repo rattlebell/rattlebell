@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ImportedToolchain } from '@rattlebell/contract/listed-toolchains';
 
-import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { buildSpecFoundationCompiler, SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
 
 import type { RecordingSpecContext } from '../testing/command-context.ts';
@@ -21,8 +21,6 @@ import {
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { initCommand } from './init.ts';
-
-const NEWEST_PIN = 'rattle-foundation@0.1.0-preview.3';
 
 const buildListedToolchain = (version: string): ImportedToolchain =>
 {
@@ -93,26 +91,26 @@ describe('bell init', () =>
       manifestPath: manifestPath,
       name: 'my_thing',
       version: '0.1.0',
-      rattle: NEWEST_PIN,
+      rattle: SPEC_PIN,
       pinError: null,
     });
     expect(drawSpecResult(initCommand, result)).toEqual({
       person: `
   ✓ Created rattlebell.json for my_thing 0.1.0
-    Compiler ${NEWEST_PIN}
+    Compiler ${SPEC_PIN}
 
   Next   b add <name>   add a dependency
          b install      write the lockfile, also without a dependency
 `,
       plain: `Created rattlebell.json for my_thing 0.1.0
-  Compiler ${NEWEST_PIN}
+  Compiler ${SPEC_PIN}
 `,
     });
     expect(getSpecValue(await loadManifest(folderPath))).toMatchObject({
       name: 'my_thing',
       description: 'The package my_thing.',
       license: 'MIT',
-      rattle: NEWEST_PIN,
+      rattle: SPEC_PIN,
     });
   });
 

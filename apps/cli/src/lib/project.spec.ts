@@ -3,11 +3,10 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { SPEC_ANTHROPIC_COMMIT } from '@rattlebell/contract/compilers.fixtures';
+import { SPEC_ANTHROPIC_COMMIT, SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { SPEC_PIN } from '../testing/compiler-release.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadLocalPackages, loadManifest, loadProject, saveManifest } from './project.ts';
 

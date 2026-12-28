@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { BellResult, Result } from './errors.ts';
 import type { Version } from './versions.ts';
 
-import { compareVersions, VERSION_PATTERN, versionSchema } from './versions.ts';
+import { compareVersions, versionPattern, versionSchema } from './versions.ts';
 
 type CompilerDistribution = {
   // On GitHub.
@@ -287,7 +287,7 @@ const compilerPinPattern = compilerDistributionNames
   .filter((name) => compilerDistributions[name].use === 'supported')
   .map((name) =>
   {
-    return `${name}${PART_SEPARATOR}${compilerDistributions[name].hasVersions ? VERSION_PATTERN : COMMIT_PATTERN}`;
+    return `${name}${PART_SEPARATOR}${compilerDistributions[name].hasVersions ? versionPattern : COMMIT_PATTERN}`;
   })
   .join('|');
 

@@ -25,13 +25,12 @@ const rattleKeywordCrateNames = ['crate', 'self', 'super', 'extern'];
 const rattleLibraryCrateNames = ['core', 'os', 'access', 'heap', 'global', 'alloc', 'std', 'arena', 'bump'];
 const reservedCrateNamePattern = [...rattleKeywordCrateNames, ...rattleLibraryCrateNames].join('|');
 
-const LOCAL_NAME_LENGTH_PATTERN = `(?=.{1,${PACKAGE_LOCAL_NAME_MAX_LENGTH}}$)`;
-const scopedPackageNamePattern =
-  `(?=.{1,${SCOPE_MAX_LENGTH}}${SCOPE_SEPARATOR})${FLAT_CRATE_NAME_PATTERN}${SCOPE_SEPARATOR}${LOCAL_NAME_LENGTH_PATTERN}${SEGMENTS_PATTERN}`;
-const flatPackageNamePattern =
-  `(?!(?:${reservedCrateNamePattern})$)${LOCAL_NAME_LENGTH_PATTERN}${FLAT_CRATE_NAME_PATTERN}`;
-// The whole rule of a package name in one expression, so the JSON Schema of the manifest carries it to an editor.
-const packageNameExpression = new RegExp(`^(?:${scopedPackageNamePattern}|${flatPackageNamePattern})$`, 'u');
+// The whole rule of a package name in one expression, so the JSON Schema of the manifest carries it to an editor. The
+// first two lookaheads touch a flat name alone: a scope starts with a letter, and no reserved name holds the separator.
+const packageNameExpression = new RegExp(
+  `^(?![0-9])(?!(?:${reservedCrateNamePattern})$)(?:(?=.{1,${SCOPE_MAX_LENGTH}}${SCOPE_SEPARATOR})${FLAT_CRATE_NAME_PATTERN}${SCOPE_SEPARATOR})?(?=.{1,${PACKAGE_LOCAL_NAME_MAX_LENGTH}}$)${SEGMENTS_PATTERN}$`,
+  'u',
+);
 
 type PackageNameFault = 'upper-case' | 'grammar' | 'leading-digit' | 'too-long' | 'reserved';
 

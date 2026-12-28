@@ -166,14 +166,6 @@ const scriptsSchema = z.record(scriptNameSchema, scriptCommandSchema, {
   },
 });
 
-// The keys of the manifest that list dependencies.
-export const dependencyListNames = ['dependencies', 'unsafeDependencies', 'failedProofDependencies'] as const;
-
-export type DependencyListName = (typeof dependencyListNames)[number];
-
-// The lists whose entries in the root manifest waive the platform check.
-export type WaivingListName = Exclude<DependencyListName, 'dependencies'>;
-
 const dependencyListsSchema = z.strictObject({
   dependencies: z.record(packageNameSchema, z.union([rangeSchema, pathDependencySchema])).default({}).meta({
     description:
@@ -193,6 +185,14 @@ const dependencyListsSchema = z.strictObject({
 });
 
 export type ManifestDependencyLists = z.infer<typeof dependencyListsSchema>;
+
+// The keys of the manifest that list dependencies.
+export const dependencyListNames = dependencyListsSchema.keyof().options;
+
+export type DependencyListName = keyof ManifestDependencyLists;
+
+// The lists whose entries in the root manifest waive the platform check.
+export type WaivingListName = Exclude<DependencyListName, 'dependencies'>;
 
 const refuseNameInTwoLists = (lists: ManifestDependencyLists, context: z.RefinementCtx): void =>
 {

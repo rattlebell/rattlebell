@@ -5,6 +5,7 @@ import manifestJsonSchema from '@rattlebell/contract/schema/rattlebell.json' wit
 import { describe, expect, it } from 'vitest';
 
 type JsonSchemaNode = {
+  // Read by no code: TypeScript's weak type check rejects a schema node with no key in common with this type.
   type?: string | undefined;
   description?: string | undefined;
   properties?: Record<string, JsonSchemaNode> | undefined;
@@ -15,32 +16,32 @@ type JsonSchemaNode = {
 type DescribedKey = {
   // From the root of the manifest, such as proof.axioms.
   path: string;
+  // The top-level key of the path, which names its section of docs/manifest.md.
+  sectionName: string;
   description: string | null;
 };
 
-const listDescribedKeys = (node: JsonSchemaNode, path: string): DescribedKey[] =>
+// parentPath holds the keys from the root of the manifest down to node.
+const listDescribedKeys = (node: JsonSchemaNode, parentPath: string[]): DescribedKey[] =>
 {
   const ownKeys = Object.entries(node.properties ?? {}).flatMap(([key, property]) =>
   {
-    const keyPath = `${path}.${key}`;
+    const keyPath = [...parentPath, key];
+    // The first key of the path, which is the key itself at the top level.
+    const sectionName = parentPath[0] ?? key;
 
-    return [{ path: keyPath, description: property.description ?? null }, ...listDescribedKeys(property, keyPath)];
+    return [
+      { path: keyPath.join('.'), sectionName: sectionName, description: property.description ?? null },
+      ...listDescribedKeys(property, keyPath),
+    ];
   });
   const entryNodes = typeof node.additionalProperties === 'object' ? [node.additionalProperties] : [];
-  const innerKeys = [...entryNodes, ...node.anyOf ?? []].flatMap((inner) => listDescribedKeys(inner, path));
+  const innerKeys = [...entryNodes, ...node.anyOf ?? []].flatMap((inner) => listDescribedKeys(inner, parentPath));
 
   return [...ownKeys, ...innerKeys];
 };
 
-const topLevelProperties: Record<string, JsonSchemaNode> = manifestJsonSchema.properties;
-
-const describedKeys = Object.entries(topLevelProperties).flatMap(([sectionName, property]) =>
-{
-  return [
-    { path: sectionName, description: property.description ?? null },
-    ...listDescribedKeys(property, sectionName),
-  ].map((describedKey) => ({ ...describedKey, sectionName: sectionName }));
-});
+const describedKeys = listDescribedKeys(manifestJsonSchema, []);
 
 const loadKeySection = async (sectionName: string): Promise<string> =>
 {
