@@ -152,6 +152,7 @@ describe('buildCaretRange', () =>
   it.each([
     { text: '1.2.3', admitted: ['1.2.3', '1.9.0'], left: ['1.2.2', '2.0.0'] },
     { text: '0.2.3', admitted: ['0.2.3', '0.2.9'], left: ['0.2.2', '0.3.0'] },
+    { text: '1.2.3-rc.1', admitted: ['1.2.3-rc.1', '1.2.3', '1.9.0'], left: ['1.2.2', '1.3.0-rc.1', '2.0.0'] },
   ])('admits from $text on what keeps its first part that is not zero', ({ text, admitted, left }) =>
   {
     const range = buildCaretRange(versionSchema.parse(text));

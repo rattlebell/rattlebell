@@ -7,6 +7,15 @@ import type { SpecPackageDocumentDetails, SpecWaivingLists } from '../testing/de
 import type { AnsweredLockedVersion, LockedVersionFindings, LockedVersionReport } from './locked-versions.ts';
 
 import {
+  buildSpecAcceptedCheck,
+  specAcceptedElsewhere,
+  specCompiler,
+  specDeprecation,
+  specOtherCompiler,
+} from '@rattlebell/contract/package-document.fixtures';
+import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refusals.fixtures';
+
+import {
   buildSpecHttpDocument,
   buildSpecManifest,
   buildSpecPackageDocument,
@@ -15,15 +24,7 @@ import {
   toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
-import {
-  buildSpecAcceptedCheck,
-  buildSpecIntegrity,
-  specAcceptedElsewhere,
-  specAcceptedElsewhereRefusal,
-  specCompiler,
-  specDeprecation,
-  specOtherCompiler,
-} from '../testing/package-documents.ts';
+import { buildSpecIntegrity } from '../testing/package-documents.ts';
 import {
   buildLockedVersionReport,
   listDeprecatedVersions,

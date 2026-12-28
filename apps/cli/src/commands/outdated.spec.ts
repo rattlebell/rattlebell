@@ -3,7 +3,16 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageVersion } from '@rattlebell/contract/package-document';
 
+import {
+  buildSpecAcceptedCheck,
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+  specAcceptedElsewhere,
+  specDeprecation,
+  specOtherCompiler,
+} from '@rattlebell/contract/package-document.fixtures';
 import { rangeSchema } from '@rattlebell/contract/versions';
+import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refusals.fixtures';
 
 import '../testing/dependency-command-mocks.ts';
 
@@ -25,16 +34,7 @@ import {
   toSpecName,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import {
-  buildSpecAcceptedCheck,
-  buildSpecIntegrity,
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
-  specAcceptedElsewhere,
-  specAcceptedElsewhereRefusal,
-  specDeprecation,
-  specOtherCompiler,
-} from '../testing/package-documents.ts';
+import { buildSpecIntegrity } from '../testing/package-documents.ts';
 import { outdatedCommand } from './outdated.ts';
 import { updateCommand } from './update.ts';
 

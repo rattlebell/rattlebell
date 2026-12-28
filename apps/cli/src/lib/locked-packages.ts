@@ -48,28 +48,6 @@ export const findRegistryVersion = (entry: LockedPackage | null): Version | null
   return entry.version;
 };
 
-export type LockedRegistryPackage = Extract<LockedPackage, { source: 'registry'; }>;
-
-export const findLockedRegistryPackage = (
-  locked: LockfileFormat2 | null,
-  name: PackageName,
-): LockedRegistryPackage | null =>
-{
-  if (locked === null)
-  {
-    return null;
-  }
-
-  const entry = findOwnEntry(locked.packages, name);
-
-  if (entry === null || entry.source !== 'registry')
-  {
-    return null;
-  }
-
-  return entry;
-};
-
 type PackageChangeMoved = {
   kind: 'moved';
   name: PackageName;

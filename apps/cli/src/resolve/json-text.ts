@@ -1,4 +1,4 @@
-import { toOneLine } from './foreign-text.ts';
+import { toOneLine } from '@rattlebell/contract/foreign-text';
 
 type JsonTextOutcomeJson = {
   kind: 'json';

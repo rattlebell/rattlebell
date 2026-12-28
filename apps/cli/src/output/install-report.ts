@@ -2,11 +2,14 @@ import type { LockedPackage } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { YankedVersion } from '@rattlebell/contract/package-document';
 
+import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import {
   formatPackageDisplayName,
   formatPackageVersionDisplayName,
   listPackageEntries,
 } from '@rattlebell/contract/names';
+import { DEPRECATED_VERSION_INSTALLS_TEXT, formatDeprecationLine } from '@rattlebell/contract/version-notice-text';
+import { formatRefusedVersions, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { InstallReport, InstallResult } from '../commands/install.ts';
 import type { DeprecatedVersion, UncheckedPackage, WaivedLockedVersion } from '../resolve/locked-versions.ts';
@@ -18,11 +21,8 @@ import { formatWaivingListNote } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
-import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 import { formatReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
-import { formatRefusedVersions, formatVersionRefusal } from '../resolve/version-refusals.ts';
 import { buildAside, buildStatus, buildStatusRow, parseProse, shouldShowDetail } from './blocks.ts';
-import { DEPRECATED_VERSION_INSTALLS_TEXT, formatDeprecationLine } from './version-notice-text.ts';
 
 type CountedText = {
   count: number;

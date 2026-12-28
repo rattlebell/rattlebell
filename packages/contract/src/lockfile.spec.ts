@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { buildSpecFoundationCompiler } from './compilers.fixtures.ts';
 import { SPEC_BUILD_ARCHIVE, SPEC_COMPILER_INTEGRITY, SPEC_PROOF_KIT_ARCHIVE } from './listed-toolchains.fixtures.ts';
-import { findLockfileFormatError, lockfileFormat2Schema, lockfileSchema } from './lockfile.ts';
+import {
+  findLockedRegistryPackage,
+  findLockfileFormatError,
+  lockfileFormat2Schema,
+  lockfileSchema,
+} from './lockfile.ts';
+import { packageNameSchema } from './names.ts';
 
 const LOCKFILE = {
   formatVersion: 1,
@@ -43,6 +49,30 @@ const LOCKFILE_OF_FORMAT_3 = {
   macToolchain: LOCKED_MAC_TOOLCHAIN,
   packages: LOCKFILE.packages,
 };
+
+describe('findLockedRegistryPackage', () =>
+{
+  const locked = lockfileFormat2Schema.parse({
+    formatVersion: 2,
+    packages: { ...LOCKFILE.packages, file_path: { source: 'path', path: 'vendor/file_path', dependencies: [] } },
+  });
+
+  it('finds the entry of the registry', () =>
+  {
+    expect(findLockedRegistryPackage(locked, packageNameSchema.parse('acme__strings'))).toEqual(
+      LOCKFILE.packages.acme__strings,
+    );
+  });
+
+  it.each([
+    { case: 'a path entry', lockfile: locked, name: 'file_path' },
+    { case: 'a name without an entry', lockfile: locked, name: 'constructor' },
+    { case: 'a project without a lockfile', lockfile: null, name: 'acme__strings' },
+  ])('finds none for $case', (testCase) =>
+  {
+    expect(findLockedRegistryPackage(testCase.lockfile, packageNameSchema.parse(testCase.name))).toBeNull();
+  });
+});
 
 describe('lockfileFormat2Schema', () =>
 {

@@ -3,22 +3,23 @@ import { describe, expect, it } from 'vitest';
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
+import type { SpecProgramSet, SpecWithheldProgramCause } from '@rattlebell/contract/package-document.fixtures';
 
-import type { SpecProgramSet, SpecWithheldProgramCause } from '../testing/package-documents.ts';
 import type { ResolvedPackage } from './published-package.ts';
 import type { ProgramMachine, ProgramSupply } from './published-program.ts';
 
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
-import { UPDATE_FIX } from '@rattlebell/contract/site';
-
-import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
   buildSpecProgramCheck,
   buildSpecServedProgram,
   buildSpecWithheldProgram,
-} from '../testing/package-documents.ts';
+} from '@rattlebell/contract/package-document.fixtures';
+import { UPDATE_FIX } from '@rattlebell/contract/site';
+import { buildProjectlessContext } from '@rattlebell/resolver/version-refusals';
+
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { resolvePublishedPackage } from './published-package.ts';
 import {
   choosePublishedProgram,
@@ -26,7 +27,6 @@ import {
   findProgramSupply,
   listPublishedProgramNames,
 } from './published-program.ts';
-import { buildProjectlessContext } from './version-refusals.ts';
 
 const SOURCE_URL = 'https://rattlebell.com/packages/@acme/http/1.2.0/source';
 const BUILD_FIX = `Build the program from its source at ${SOURCE_URL} to run it on this machine.`;

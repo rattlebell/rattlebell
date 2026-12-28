@@ -1,5 +1,7 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { specDeprecation } from '@rattlebell/contract/package-document.fixtures';
+
 import type { CommandContext } from '../command.ts';
 
 import { deprecateCommand } from '../commands/deprecate.ts';
@@ -7,7 +9,6 @@ import { undeprecateCommand } from '../commands/undeprecate.ts';
 import { unpublishCommand } from '../commands/unpublish.ts';
 import { unyankCommand } from '../commands/unyank.ts';
 import { yankCommand } from '../commands/yank.ts';
-import { specDeprecation } from './package-documents.ts';
 
 type PublishedVersionCommand = {
   title: string;

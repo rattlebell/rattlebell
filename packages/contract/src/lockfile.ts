@@ -1,12 +1,13 @@
 import { z } from 'zod';
 
 import type { BellError } from './errors.ts';
+import type { PackageName } from './names.ts';
 
 import { compilerCommitSchema, compilerIdentitySchema, compilerTargetSchema } from './compilers.ts';
 import { buildClosedSchema } from './known-values.ts';
 import { toolchainIntegritiesSchema } from './listed-toolchains.ts';
 import { overridesSchema } from './manifest.ts';
-import { packageNameSchema } from './names.ts';
+import { findOwnEntry, packageNameSchema } from './names.ts';
 import { UPDATE_FIX } from './site.ts';
 import { integritySchema, versionSchema } from './versions.ts';
 
@@ -75,6 +76,28 @@ export const lockfileFormat2Schema = z.discriminatedUnion('formatVersion', [
 ]);
 
 export type LockfileFormat2 = z.infer<typeof lockfileFormat2Schema>;
+
+export type LockedRegistryPackage = Extract<LockedPackage, { source: 'registry'; }>;
+
+export const findLockedRegistryPackage = (
+  locked: LockfileFormat2 | null,
+  name: PackageName,
+): LockedRegistryPackage | null =>
+{
+  if (locked === null)
+  {
+    return null;
+  }
+
+  const entry = findOwnEntry(locked.packages, name);
+
+  if (entry === null || entry.source !== 'registry')
+  {
+    return null;
+  }
+
+  return entry;
+};
 
 const anyLockfileFormatSchema = z.object({ formatVersion: z.number().int().positive() });
 

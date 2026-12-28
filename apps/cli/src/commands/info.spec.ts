@@ -5,19 +5,19 @@ import { describe, expect, it } from 'vitest';
 
 import type { VersionCheckState } from '@rattlebell/contract/checks';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
+import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
 
-import { versionSchema } from '@rattlebell/contract/versions';
-
-import type { SpecPackageVersionParams } from '../testing/package-documents.ts';
-import type { InfoResult } from './info.ts';
-
-import { buildRecordingSpecContext, countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
-import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
   specDeprecation,
-} from '../testing/package-documents.ts';
+} from '@rattlebell/contract/package-document.fixtures';
+import { versionSchema } from '@rattlebell/contract/versions';
+
+import type { InfoResult } from './info.ts';
+
+import { buildRecordingSpecContext, countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { infoCommand } from './info.ts';
 
