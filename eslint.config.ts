@@ -113,9 +113,13 @@ const proofSystemPortPatterns: ImportPattern[] = [
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-system.ts'),
 ];
 
-// What makes a project out of packages serves every proof system, so it knows the interface and no adapter.
+// What makes a project out of packages serves every proof system, so it knows the interface, the names of the folders of
+// a package, and no adapter.
 const proofProjectPatterns: ImportPattern[] = [
-  { regex: '^\\.(?!/proof-system\\.ts$)', message: 'proof-project.ts imports of its package only ./proof-system.ts.' },
+  {
+    regex: '^\\.(?!/(?:proof-system|source-folders)\\.ts$)',
+    message: 'proof-project.ts imports of its package only ./proof-system.ts and ./source-folders.ts.',
+  },
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-project.ts'),
 ];
 
