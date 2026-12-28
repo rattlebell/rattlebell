@@ -12,8 +12,8 @@ import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 import type { CommandContext } from '../command.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 
+import { writeEmptyFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
-import { writeEmptyFilesBelow } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -268,7 +268,7 @@ echo "${run.mode} $1"`,
       }),
     });
 
-    await writeEmptyFilesBelow(project.projectFolderPath, ['bins/serve/src/main.rt']);
+    await writeEmptyFolderFiles(project.projectFolderPath, ['bins/serve/src/main.rt']);
 
     expect(getSpecValue(await runCommand.run(INPUT, project.context)).exitStatus).toBe(3);
     expect(getSpecValue(await runCommand.run(SERVE_INPUT, project.context))).toEqual({
@@ -336,7 +336,7 @@ echo "${run.mode} $1"`,
       }),
     });
 
-    await writeEmptyFilesBelow(project.projectFolderPath, ['bins/serve/main.rt']);
+    await writeEmptyFolderFiles(project.projectFolderPath, ['bins/serve/main.rt']);
 
     const error = getSpecError(await runCommand.run(SERVE_INPUT, project.context));
 
@@ -395,7 +395,7 @@ echo "${run.mode} $1"`,
       ...testCase.machine,
     });
 
-    await writeEmptyFilesBelow(project.projectFolderPath, testCase.programFiles);
+    await writeEmptyFolderFiles(project.projectFolderPath, testCase.programFiles);
 
     const options = { ...INPUT.options, ...testCase.options };
 
@@ -501,7 +501,7 @@ const setUpSpecDependencies = async (
 
   for (const { lockedName, filePaths } of params.dependencies)
   {
-    await writeEmptyFilesBelow(buildCrateLinkFolderPath(project.projectFolderPath, lockedName), filePaths);
+    await writeEmptyFolderFiles(buildCrateLinkFolderPath(project.projectFolderPath, lockedName), filePaths);
   }
 
   return project;
@@ -547,7 +547,7 @@ const setUpNamedProject = async (
     ...machine,
   });
 
-  await writeEmptyFilesBelow(project.projectFolderPath, ['bins/serve/src/main.rt']);
+  await writeEmptyFolderFiles(project.projectFolderPath, ['bins/serve/src/main.rt']);
 
   return project;
 };
@@ -705,7 +705,7 @@ exit 1`);
       env: env,
     });
 
-    await writeEmptyFilesBelow(project.projectFolderPath, ['src/main.rt']);
+    await writeEmptyFolderFiles(project.projectFolderPath, ['src/main.rt']);
 
     const result = getSpecValue(
       await runCommand.run(testCase.input, {
@@ -910,7 +910,7 @@ exit 1`);
 
     const project = await setUpNamedProject({ fetch: fakeRegistry.fetch, host: SPEC_UNSUPPORTED_HOST });
 
-    await writeEmptyFilesBelow(project.projectFolderPath, ['bins/migrate/main.rt']);
+    await writeEmptyFolderFiles(project.projectFolderPath, ['bins/migrate/main.rt']);
 
     expect(getSpecError(await runCommand.run(buildNamedInput('migrate', { release: true }), project.context))).toEqual({
       code: 'build-failed',
