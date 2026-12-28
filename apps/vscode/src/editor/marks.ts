@@ -8,8 +8,9 @@ import type { RegistryLookups } from '../registry/package-lookup.ts';
 import type { MarkSchedule } from './mark-schedule.ts';
 
 import { formatEntryMark } from '../core/mark-text.ts';
+import { judgeEntries } from '../registry/judge-entries.ts';
 import { isManifestDocument } from './manifest-document.ts';
-import { judgeEntries, readManifestDocument, toEditorRange } from './manifest-reading.ts';
+import { readManifestDocument, toEditorRange } from './manifest-reading.ts';
 import { createMarkSchedule } from './mark-schedule.ts';
 
 // The source of each diagnostic, by which the quick fix finds its own.

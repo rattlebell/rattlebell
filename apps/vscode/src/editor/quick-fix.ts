@@ -4,7 +4,8 @@ import { CodeAction, CodeActionKind, WorkspaceEdit } from 'vscode';
 
 import type { RegistryLookups } from '../registry/package-lookup.ts';
 
-import { judgeEntries, listEntriesAt, readManifestDocument, toEditorRange } from './manifest-reading.ts';
+import { judgeEntries } from '../registry/judge-entries.ts';
+import { listEntriesAt, readManifestDocument, toEditorRange } from './manifest-reading.ts';
 import { MARK_SOURCE } from './marks.ts';
 
 export const createQuickFixProvider = (lookups: RegistryLookups): CodeActionProvider =>
