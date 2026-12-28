@@ -64,7 +64,7 @@ The bar counts packages by their answer, and each package without a proof stands
 - **A rejected source** is a mistake: a misspelled name, a syntax error, or a type error, in `src/`, `specs/`, or `proofs/`. It stands with its place. Mend it first, since it may keep the proof from reaching the goals behind it.
 - **A package above** one with an open goal or a mistake has no proof either, and names the package it waits for.
 
-Below an open goal stands what the proof system says of it, here for `midpoint(a: u32, b: u32)`, which adds `a` to `b` and requires `a ≤ b`:
+Below an open goal stands what the proof system says of it, here for `midpoint(a: u32, b: u32)`, which adds `a` to `b` and requires `a ≤ b`, in a project with a [default tactic](#--default-tactic):
 
 ```text
 src/lib.rt:4:5 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)
@@ -72,7 +72,7 @@ src/lib.rt:4:5 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)
   known: this-call, args, requires, ranges
 ```
 
-- **`fails at`** names values for which everything known at the goal holds and the goal does not. They hint that the code, its contract, or an invariant lacks something, here a bound on `a` and `b`. They do not show that a run of the program reaches them: an invariant that says too little admits values no run has. Where the toolchain says why they mean less than that, its reason follows in brackets. It names whole numbers alone, so more values can belong to them, and a goal without this line can be false all the same.
+- **`fails at`** names values for which everything known at the goal holds and the goal does not. The default tactic finds them as it tries the goal, so a project without one never shows this line. They hint that the code, its contract, or an invariant lacks something, here a bound on `a` and `b`. They do not show that a run of the program reaches them: an invariant that says too little admits values no run has. Where the toolchain says why they mean less than that, its reason follows in brackets. It names whole numbers alone, so more values can belong to them, and a goal without this line can be false all the same.
 - **`known`** names the facts a proof of the goal may use, each name once. With `--verbose`, each fact stands whole and starts a line of its own, such as `known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b`.
 
 [The JSON result](#the-json-result) holds more: what the proof takes from `proofs/Invariants.antt`, what the prover said of its attempt, and texts to paste into `proofs/`.

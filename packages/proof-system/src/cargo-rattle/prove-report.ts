@@ -56,7 +56,7 @@ const factSchema = z.object({
 
 const pasteSchema = z.object({
   purpose: z.string().transform(toPastePurpose),
-  // Relative to the folder of the crate. With a slash at its end it is a folder, for any file in it.
+  // Relative to the folder of the crate. With a slash at its end it is a folder, for any module in it.
   file: packagePathSchema,
   text: z.string(),
 });
