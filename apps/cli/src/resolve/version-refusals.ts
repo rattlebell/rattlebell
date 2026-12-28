@@ -156,6 +156,16 @@ type YoungVersionRuleTake = {
 // takes it.
 export type YoungVersionRule = YoungVersionRuleWait | YoungVersionRuleOffer | YoungVersionRuleTake;
 
+// For a command with --allow-young.
+export const buildYoungVersionRule = (params: {
+  isYoungTaken: boolean;
+  // The call with the option, as an offer names it.
+  takingCallText: string;
+}): YoungVersionRule =>
+{
+  return params.isYoungTaken ? { kind: 'take' } : { kind: 'offer', callText: params.takingCallText };
+};
+
 // What decides whether a version is a candidate, beside its entry in the document of its package.
 export type CandidateContext = {
   root: SearchRoot;

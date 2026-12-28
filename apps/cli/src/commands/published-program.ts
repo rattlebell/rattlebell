@@ -15,7 +15,7 @@ import type { RichText } from '../output/blocks.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { FindOtherWay, ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { CandidateContext, YoungVersion, YoungVersionRule } from '../resolve/version-refusals.ts';
+import type { CandidateContext, YoungVersion } from '../resolve/version-refusals.ts';
 import type { CompilerCommandText, ProgramRoute } from '../toolchain/host.ts';
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
@@ -45,16 +45,6 @@ export type LoadedPackage = {
 export const loadRunMachine = async (context: CommandContext): Promise<ProgramMachine> =>
 {
   return findProgramMachine(context.host, await context.host.loadCpuInfoText());
-};
-
-// For the commands with --allow-young.
-export const buildYoungVersionRule = (params: {
-  isYoungTaken: boolean;
-  // The call with the option, in its backticks, with what follows it.
-  takingCallText: string;
-}): YoungVersionRule =>
-{
-  return params.isYoungTaken ? { kind: 'take' } : { kind: 'offer', callText: params.takingCallText };
 };
 
 // A young version of a result, as --json lists it.

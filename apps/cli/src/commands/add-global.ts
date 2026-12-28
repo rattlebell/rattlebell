@@ -25,10 +25,11 @@ import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatKeptUpdateCall } from '../resolve/kept-programs.ts';
 import { resolvePublishedPackage } from '../resolve/published-package.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
+import { buildYoungVersionRule } from '../resolve/version-refusals.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { buildKeptPackageContext, keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import { buildCommandTable, listRemovedLines } from './kept-command-blocks.ts';
-import { buildYoungVersionRule, listTakenYoungVersions } from './published-program.ts';
+import { listTakenYoungVersions } from './published-program.ts';
 
 const COMMAND_TEXT = 'bell add -g';
 
