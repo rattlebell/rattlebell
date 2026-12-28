@@ -285,8 +285,8 @@ export const advisoryChangeCommand: Command<'advisory change', Advisory> = {
   blocks: (advisory, reader) => buildOutcomeBlocks({ done: 'Changed', advisory: advisory, reader: reader }),
 };
 
-// Asks nothing, as a change does not: only a filing makes a text public, and a withdrawn advisory stays readable and can
-// still be changed.
+// Asks nothing, as a change does not: only a filing makes an advisory public that nobody could read before. A withdrawal
+// is for good, but the advisory stays readable and can still be changed.
 export const advisoryWithdrawCommand: Command<'advisory withdraw', Advisory> = {
   run: (input, context) =>
   {
