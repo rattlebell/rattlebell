@@ -44,7 +44,6 @@ export const checkCommand: Command<'check', CheckResult> = {
       commandName: 'check',
       optionName: 'timeout',
       text: input.options.timeout,
-      unit: 'seconds',
       maximum: CHILD_PROCESS_TIMEOUT_MAX_SECONDS,
     });
 

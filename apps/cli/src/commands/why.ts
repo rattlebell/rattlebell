@@ -17,13 +17,13 @@ import {
 import type { Command } from '../command.ts';
 import type { TreeNode } from '../output/blocks.ts';
 
-import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
+import { isUnsafeList } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { collectReachableNames } from '../lib/locked-packages.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { buildNote, parseAsideProse } from '../output/blocks.ts';
-import { buildPackageText } from '../output/locked-package.ts';
+import { buildPackageText, buildWaivingListSpan } from '../output/locked-package.ts';
 
 type WhyChainLink = {
   name: PackageName;
@@ -211,26 +211,26 @@ export const whyCommand: Command<'why', WhyResult> = {
   blocks: (result) =>
   {
     const target = buildPackageText(result.name, result.locked);
-    const listNote = formatWaivingListNote(result.list);
+    const waivingSpan = buildWaivingListSpan(result.list);
     const projectName = formatPackageDisplayName(result.projectName);
 
     if (result.chains.length === 0)
     {
-      const statement = `${listNote} is in ${LOCKFILE_FILE_NAME}, but no dependency of ${projectName} leads to it`;
+      const unreachedStatement = ` is in ${LOCKFILE_FILE_NAME}, but no dependency of ${projectName} leads to it`;
 
       return [
         buildNote(
-          [...target, { role: 'content', text: statement }],
+          [...target, waivingSpan, { role: 'content', text: unreachedStatement }],
           parseAsideProse('The next `bell install` removes it'),
         ),
       ];
     }
 
     const chains = formatCount(result.chains.length, 'chain', 'chains');
-    const statement = `${listNote} is in the graph of ${projectName} through ${chains}`;
+    const chainsStatement = ` is in the graph of ${projectName} through ${chains}`;
 
     return [
-      buildNote([...target, { role: 'content', text: statement }]),
+      buildNote([...target, waivingSpan, { role: 'content', text: chainsStatement }]),
       { kind: 'tree', roots: [{ text: projectName, children: buildChainNodes(result.chains) }] },
     ];
   },

@@ -7,15 +7,14 @@ import { findDependencyList } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
-import type { Span, TreeNode } from '../output/blocks.ts';
+import type { TreeNode } from '../output/blocks.ts';
 
-import { formatWaivingListNote } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { collectProjectPackageNames } from '../lib/locked-packages.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
-import { buildAside, buildNext, buildNote } from '../output/blocks.ts';
-import { buildPackageText } from '../output/locked-package.ts';
+import { buildAside, buildNote } from '../output/blocks.ts';
+import { buildPackageText, buildWaivingListSpan, listInstallSteps } from '../output/locked-package.ts';
 
 type TreePackage = {
   name: PackageName;
@@ -36,13 +35,6 @@ export type TreeResult = {
 // Beyond the height of any graph; an option left out draws every level.
 const TREE_DEPTH_MAX = 1_000_000;
 
-const buildWaivingNote = (list: DependencyListName | null): Span[] =>
-{
-  const note = formatWaivingListNote(list);
-
-  return note === '' ? [] : [{ role: 'attention', text: note }];
-};
-
 // The direct dependencies with what stands below them. Each package is expanded once, at the first place that has room
 // for its dependencies, so a cycle ends and the text grows with the graph and not with its paths.
 const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
@@ -59,7 +51,7 @@ const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
       throw new Error(`${name} is a dependency in the graph that stands in no entry of the result.`);
     }
 
-    const text = [...buildPackageText(name, treePackage.locked), ...buildWaivingNote(treePackage.list)];
+    const text = [...buildPackageText(name, treePackage.locked), buildWaivingListSpan(treePackage.list)];
     const dependencyNames = treePackage.locked?.dependencies ?? [];
 
     if (dependencyNames.length === 0)
@@ -99,7 +91,6 @@ export const treeCommand: Command<'tree', TreeResult> = {
       commandName: 'tree',
       optionName: 'depth',
       text: input.options.depth,
-      unit: 'levels',
       maximum: TREE_DEPTH_MAX,
     });
 
@@ -143,11 +134,10 @@ export const treeCommand: Command<'tree', TreeResult> = {
     }
 
     const projectName = formatPackageDisplayName(result.projectName);
-    const isInstallMissing = result.packages.some((treePackage) => treePackage.locked === null);
 
     return [
       { kind: 'tree', roots: [{ text: projectName, children: buildDependencyNodes(result) }] },
-      ...(isInstallMissing ? [buildNext({ command: 'install', text: null })] : []),
+      ...listInstallSteps(result.packages),
     ];
   },
 };

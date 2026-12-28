@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
-
 import { buildLockedRegistryPackage, buildSpecLockfile, buildSpecManifest } from '../testing/dependency-commands.ts';
 import {
   collectProjectPackageNames,
@@ -11,12 +9,9 @@ import {
   listPackageChanges,
 } from './locked-packages.ts';
 
-const lockfile = lockfileFormat2Schema.parse({
-  formatVersion: 2,
-  packages: {
-    json: { source: 'registry', version: '1.4.0', integrity: `sha256-${'A'.repeat(43)}=`, dependencies: [] },
-    file_path: { source: 'path', path: 'vendor/file_path', dependencies: [] },
-  },
+const lockfile = buildSpecLockfile({
+  json: buildLockedRegistryPackage('json', '1.4.0'),
+  file_path: { source: 'path', path: 'vendor/file_path', dependencies: [] },
 });
 
 describe('formatLockedPackage', () =>
@@ -84,24 +79,17 @@ describe('collectProjectPackageNames', () =>
 
 describe('listPackageChanges', () =>
 {
-  const integrity = `sha256-${'A'.repeat(43)}=`;
-  const previous = lockfileFormat2Schema.parse({
-    formatVersion: 2,
-    packages: {
-      http: { source: 'registry', version: '1.0.0', integrity: integrity, dependencies: [] },
-      json: { source: 'registry', version: '1.4.0', integrity: integrity, dependencies: [] },
-      yaml: { source: 'registry', version: '0.3.0', integrity: integrity, dependencies: [] },
-      file_path: { source: 'registry', version: '2.0.0', integrity: integrity, dependencies: [] },
-    },
+  const previous = buildSpecLockfile({
+    http: buildLockedRegistryPackage('http', '1.0.0'),
+    json: buildLockedRegistryPackage('json', '1.4.0'),
+    yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
+    file_path: buildLockedRegistryPackage('file_path', '2.0.0'),
   });
-  const took = lockfileFormat2Schema.parse({
-    formatVersion: 2,
-    packages: {
-      http: { source: 'registry', version: '1.1.0', integrity: integrity, dependencies: [] },
-      json: { source: 'registry', version: '1.4.0', integrity: integrity, dependencies: [] },
-      toml: { source: 'registry', version: '0.5.0', integrity: integrity, dependencies: [] },
-      file_path: { source: 'path', path: 'vendor/file_path', dependencies: [] },
-    },
+  const took = buildSpecLockfile({
+    http: buildLockedRegistryPackage('http', '1.1.0'),
+    json: buildLockedRegistryPackage('json', '1.4.0'),
+    toml: buildLockedRegistryPackage('toml', '0.5.0'),
+    file_path: { source: 'path', path: 'vendor/file_path', dependencies: [] },
   });
 
   it('lists each moved, added, and removed registry version by name, and no kept version or switch to a path', () =>

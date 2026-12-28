@@ -11,7 +11,6 @@ const parseTimeout = (text: string | null): BellResult<number | null> =>
     commandName: 'check',
     optionName: 'timeout',
     text: text,
-    unit: 'seconds',
     maximum: 90,
   });
 };

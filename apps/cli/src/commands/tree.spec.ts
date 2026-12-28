@@ -1,28 +1,28 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { LockedPackage } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
+import '../testing/dependency-command-mocks.ts';
+
 import type { TreeResult } from './tree.ts';
 
-import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
-import { buildLockedRegistryPackage, buildSpecLockfile, buildSpecManifest } from '../testing/dependency-commands.ts';
+import {
+  buildLockedRegistryPackage,
+  buildSpecLockfile,
+  buildSpecManifest,
+  resetSpecWorld,
+  specWorld,
+} from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { treeCommand } from './tree.ts';
 
-vi.mock('../lib/project-files.ts', () =>
-{
-  return { loadInstalledProjectFiles: vi.fn() };
-});
-
 const arrangeProject = (manifest: ProjectManifest, packages: Record<string, LockedPackage>): void =>
 {
-  vi.mocked(loadInstalledProjectFiles).mockResolvedValue({
-    success: true,
-    value: { project: { folderPath: '/project', manifest: manifest }, lockfile: buildSpecLockfile(packages) },
-  });
+  specWorld.manifest = manifest;
+  specWorld.lockfile = buildSpecLockfile(packages);
 };
 
 const lockedJson = buildLockedRegistryPackage('json', '1.0.0', ['itoa', 'text']);
@@ -62,7 +62,7 @@ describe('bell tree', () =>
 {
   beforeEach(() =>
   {
-    vi.clearAllMocks();
+    resetSpecWorld();
   });
 
   it('answers every package of the graph once by name, and calls no route', async () =>
@@ -85,7 +85,6 @@ describe('bell tree', () =>
         ],
       },
     });
-    expect(loadInstalledProjectFiles).toHaveBeenCalledWith('/project/src', 'bell tree');
     expect(spec.requestedUrls).toEqual([]);
   });
 
@@ -179,27 +178,19 @@ app → text 2.0.3 (in ${example.list}) (shown above)
 
   it.each(['0', '-1', '1.5', 'two', ''])('refuses the depth "%s" before it reads the project', async (depth) =>
   {
-    arrangeInstalledProject();
-
     const error = getSpecError(await runTree(depth));
 
     expect(error.code).toBe('invalid-request');
     expect(error.message).toBe(`--depth takes a whole number of levels from 1 to 1000000, but got: ${depth}.`);
     expect(error.fix).toContain('bell tree [--depth <levels>]');
-    expect(loadInstalledProjectFiles).not.toHaveBeenCalled();
   });
 
   it('passes on a failure of the project files, which names the call with its depth', async () =>
   {
-    const error = {
-      code: 'not-installed',
-      message: 'The project folder /project holds no rattlebell.lock.',
-      fix: 'Run `bell install` in /project, then run `bell tree --depth 2` again.',
-    } as const;
-    vi.mocked(loadInstalledProjectFiles).mockResolvedValue({ success: false, error: error });
+    const error = getSpecError(await runTree('2'));
 
-    expect(await runTree('2')).toEqual({ success: false, error: error });
-    expect(loadInstalledProjectFiles).toHaveBeenCalledWith('/project/src', 'bell tree --depth 2');
+    expect(error.code).toBe('not-installed');
+    expect(error.fix).toContain('bell tree --depth 2');
   });
 
   it('writes nothing to the terminal', async () =>

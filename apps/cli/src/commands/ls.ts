@@ -11,8 +11,8 @@ import type { RichText } from '../output/blocks.ts';
 
 import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
 import { loadNearestProjectFiles } from '../lib/project-files.ts';
-import { buildNext, buildNote } from '../output/blocks.ts';
-import { buildLockedText } from '../output/locked-package.ts';
+import { buildNote } from '../output/blocks.ts';
+import { buildLockedText, listInstallSteps } from '../output/locked-package.ts';
 
 type LsDependency = {
   name: PackageName;
@@ -92,11 +92,10 @@ export const lsCommand: Command<'ls', LsResult> = {
         buildLockedText(dependency.locked),
       ];
     });
-    const isInstallMissing = result.dependencies.some((dependency) => dependency.locked === null);
 
     return [
       { kind: 'table', header: ['Package', 'Requested', 'Locked'], rows: rows },
-      ...(isInstallMissing ? [buildNext({ command: 'install', text: null })] : []),
+      ...listInstallSteps(result.dependencies),
     ];
   },
 };
