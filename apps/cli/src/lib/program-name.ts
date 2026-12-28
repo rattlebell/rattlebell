@@ -10,12 +10,12 @@ export const bellProgramNames = [PROGRAM_NAME, SHORT_PROGRAM_NAME, 'rattlebell']
 // The name a person called bell by, which the texts for that person repeat.
 export const findProgramName = (params: {
   env: Record<string, string>;
-  // The script Node.js runs, under the name of the link that led to it.
-  scriptPath: string;
+  // The script Node.js runs or the executable of the binary, under the name of the link that led to it.
+  calledPath: string;
 }): string =>
 {
   // Set by the launcher of install.sh, which runs the script by its own path.
-  const calledAs = params.env['RATTLEBELL_CALLED_AS'] ?? basename(params.scriptPath);
+  const calledAs = params.env['RATTLEBELL_CALLED_AS'] ?? basename(params.calledPath);
 
   return calledAs === SHORT_PROGRAM_NAME ? SHORT_PROGRAM_NAME : PROGRAM_NAME;
 };

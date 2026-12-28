@@ -1,3 +1,4 @@
+import { INSTALL_SCRIPT_COMMAND } from '@rattlebell/contract/site';
 import { isVersionSatisfying, rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 
 // null for a Node.js the range takes. A nightly or a release candidate counts as the release it leads to, as npm counts
@@ -15,6 +16,6 @@ export const findUnsupportedNodeText = (params: {
   }
 
   return `bell needs Node.js ${params.supportedRange}, but runs on Node.js ${params.nodeVersion}.
-Install a Node.js of that range, or install bell with a Node.js of its own: curl -fsSL https://rattlebell.com/install | sh
+Install a Node.js of that range, or install bell with a Node.js of its own: ${INSTALL_SCRIPT_COMMAND}
 `;
 };

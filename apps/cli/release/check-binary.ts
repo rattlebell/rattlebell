@@ -1,66 +1,37 @@
-import type { ExecFileException } from 'node:child_process';
-
-import { deepStrictEqual, strictEqual } from 'node:assert';
+import { deepStrictEqual } from 'node:assert';
 import { exec, execFile } from 'node:child_process';
-import { once } from 'node:events';
 import { cp, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 
-import { bellProgramNames, PROGRAM_NAME } from '../src/lib/program-name.ts';
+import { listenOnFreePort } from '@rattlebell/child-process/free-port';
+
+import { PROGRAM_NAME } from '../src/lib/program-name.ts';
 import { PRINT_ANSWER_ARGUMENT } from '../src/update-notice/print-answer.ts';
-import { unpackBinaryArchive } from './binary-archive.ts';
+import { executableName, otherProgramFileNames, unpackBinaryArchive } from './binary-archive.ts';
 
-type ProgramRun = {
-  exitCode: ExecFileException['code'] | null;
-  stdout: string;
-  stderr: string;
-};
+const runFile = promisify(execFile);
+const runShellCommand = promisify(exec);
 
-const isWindows = process.platform === 'win32';
 // What the build of the npm package wrote, which the binary has to behave like.
 const npmBundlePath = join(import.meta.dirname, '..', 'dist', 'bell.mjs');
 const examplePath = join(import.meta.dirname, '..', '..', '..', 'examples', 'bell_example_greeting');
 
 const workFolderPath = await realpath(await mkdtemp(join(tmpdir(), 'bell-binary-')));
 const projectFolderPath = join(workFolderPath, 'project');
-const executablePath = join(workFolderPath, isWindows ? `${PROGRAM_NAME}.exe` : PROGRAM_NAME);
+const executablePath = join(workFolderPath, executableName);
 
-// Without a PATH, so neither copy finds a Node.js or another program of this machine.
-const env: Record<string, string> = { RATTLEBELL_HOME: join(workFolderPath, 'home') };
-
-if (isWindows)
-{
-  env['SystemRoot'] = process.env['SystemRoot'] ?? 'C:\\Windows';
-}
-
-const options = { cwd: projectFolderPath, env: env };
-
-const runProgram = (command: [string, ...string[]]): Promise<ProgramRun> =>
-{
-  const [programPath, ...programArguments] = command;
-
-  return new Promise((resolve) =>
-  {
-    execFile(programPath, programArguments, options, (error, stdout, stderr) =>
-    {
-      resolve({ exitCode: error === null ? 0 : error.code ?? null, stdout: stdout, stderr: stderr });
-    });
-  });
-};
-
-// Through a shell, since Windows starts a .cmd file only there.
-const runProgramInShell = (programPath: string, argument: string): Promise<ProgramRun> =>
-{
-  return new Promise((resolve) =>
-  {
-    exec(`"${programPath}" ${argument}`, options, (error, stdout, stderr) =>
-    {
-      resolve({ exitCode: error === null ? 0 : error.code ?? null, stdout: stdout, stderr: stderr });
-    });
-  });
+const options = {
+  cwd: projectFolderPath,
+  env: {
+    // Empty, so neither copy finds a Node.js or another program of this machine. Without the variable, a child on
+    // Windows gets the PATH of its parent.
+    PATH: '',
+    RATTLEBELL_HOME: join(workFolderPath, 'home'),
+  },
 };
 
 unpackBinaryArchive(workFolderPath);
@@ -70,16 +41,7 @@ const server = createServer((_request, response) =>
 {
   response.end('{ "latest": "0.0.0" }');
 });
-
-server.listen(0, '127.0.0.1');
-await once(server, 'listening');
-
-const address = server.address();
-
-if (address === null || typeof address === 'string')
-{
-  throw new Error('A server that listens on TCP has an address with a port.');
-}
+const port = await listenOnFreePort(server);
 
 const argumentLists = [
   ['--version'],
@@ -87,30 +49,30 @@ const argumentLists = [
   ['completion', 'bash'],
   // Both copies pack in the same folder, so the second replaces the file of the first.
   ['pack', '--overwrite', '--json'],
-  [PRINT_ANSWER_ARGUMENT, `http://127.0.0.1:${address.port}/`],
+  [PRINT_ANSWER_ARGUMENT, `http://127.0.0.1:${port}/`],
 ];
 
 for (const argumentList of argumentLists)
 {
   await test(`${PROGRAM_NAME} ${argumentList.join(' ')}`, async () =>
   {
-    const expected = await runProgram([process.execPath, npmBundlePath, ...argumentList]);
-    const actual = await runProgram([executablePath, ...argumentList]);
+    const expected = await runFile(process.execPath, [npmBundlePath, ...argumentList], options);
+    const actual = await runFile(executablePath, argumentList, options);
 
-    strictEqual(expected.exitCode, 0, `The npm bundle failed: ${expected.stderr}`);
     deepStrictEqual(actual, expected);
   });
 }
 
 await test('the other names start the same bell', async () =>
 {
-  const expected = await runProgram([executablePath, '--version']);
+  const expected = await runFile(executablePath, ['--version'], options);
 
-  for (const programName of bellProgramNames.filter((name) => name !== PROGRAM_NAME))
+  for (const programFileName of otherProgramFileNames)
   {
-    const programPath = join(workFolderPath, isWindows ? `${programName}.cmd` : programName);
+    // Through a shell, since Windows starts a .cmd file only there.
+    const actual = await runShellCommand(`"${join(workFolderPath, programFileName)}" --version`, options);
 
-    deepStrictEqual(await runProgramInShell(programPath, '--version'), expected);
+    deepStrictEqual(actual, expected);
   }
 });
 

@@ -319,23 +319,19 @@ const startSpecBellAfterNotice = (params: {
 };
 
 // A run whose stdout and stderr show on one terminal; answers the rows of its screen, also when the command throws.
-const runSpecBellOnScreen = async (params: {
-  argv: string[];
-  env?: Record<string, string>;
-  keptCheck?: UpdateCheck;
-  commandEntries?: CommandEntry[];
-}): Promise<string[]> =>
+const runSpecBellOnScreen = async (
+  params: Partial<RunBellParams> & { argv: string[]; keptCheck?: UpdateCheck; },
+): Promise<string[]> =>
 {
+  const { keptCheck, ...runParams } = params;
   const terminal = buildHeadlessTerminalOutput({ columns: 80, hasColors: true });
 
   await startSpecBell({
     ...specBell,
-    argv: params.argv,
-    env: params.env ?? {},
-    commandEntries: params.commandEntries ?? specCommandEntries,
+    updateNotice: buildSpecUpdateNoticeSources(keptCheck ?? null),
+    ...runParams,
     output: terminal.output,
     screens: buildScreens(terminal.screen),
-    updateNotice: buildSpecUpdateNoticeSources(params.keptCheck ?? null),
   }).catch(() => null);
 
   return terminal.readScreenRows();
@@ -367,17 +363,12 @@ describe('runBell', () =>
     { description: null, pattern: /^ {2}bell \d+\.\d+\.\d+[^\s,]*$/u },
   ])('names the install $description behind the version for a person', async (testCase) =>
   {
-    const terminal = buildHeadlessTerminalOutput({ columns: 80, hasColors: true });
-
-    await startSpecBell({
-      ...specBell,
+    const rows = await runSpecBellOnScreen({
       argv: ['--version'],
-      output: terminal.output,
-      screens: buildScreens(terminal.screen),
       install: { description: testCase.description, updateText: '' },
     });
 
-    expect(await terminal.readScreenRows()).toEqual(['', expect.stringMatching(testCase.pattern)]);
+    expect(rows).toEqual(['', expect.stringMatching(testCase.pattern)]);
   });
 
   it('writes the bare version in the plain form and as JSON, whatever the install', async () =>

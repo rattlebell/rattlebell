@@ -52,7 +52,7 @@ The repository is a pnpm workspace.
 | `packages/proof-system`  | the interface to what proves, builds, and reads a project         |
 | `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
 | `packages/child-process` | the runner of a child process, for every app                      |
-| `packages/release`       | the release of an app: its bundle, its executable, its notices    |
+| `packages/release`       | the release of an app: bundle, executable, notices, release tag   |
 | `examples`               | three small packages of Rattle source                             |
 | `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
 | `scripts`                | the check of the spelling of the name, a part of `lint`           |

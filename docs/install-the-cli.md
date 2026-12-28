@@ -95,7 +95,7 @@ mkdir -p ~/.local/share/bell
 tar -xzf bell-linux-x64.tar.gz -C ~/.local/share/bell
 ```
 
-On Windows, `Expand-Archive bell-windows-x64.zip -DestinationPath $HOME\bell` does it in PowerShell.
+On Windows, `Expand-Archive bell-windows-x64.zip -DestinationPath $HOME\bell -Force` does it in PowerShell; `-Force` lets the same command replace an older `bell`.
 
 The archive holds `bell`, the names `b` and `rattlebell`, which start the `bell` beside them, and the licences.
 

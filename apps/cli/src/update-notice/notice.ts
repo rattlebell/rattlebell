@@ -21,6 +21,9 @@ export type UpdateNoticeSources = {
   now: () => Date;
 };
 
+// Starts this copy of bell again, with the arguments that follow it.
+export type ProgramCommand = [string, ...string[]];
+
 const runFile = promisify(execFile);
 
 // Asks in a process of its own, because only the end of a process ends a DNS lookup that gets no answer: in the
@@ -29,7 +32,7 @@ const runFile = promisify(execFile);
 const fetchNpmLatestVersion = async (params: {
   distTagsUrl: string;
   env: Record<string, string>;
-  programCommand: [string, ...string[]];
+  programCommand: ProgramCommand;
   signal: AbortSignal;
 }): Promise<Version | null> =>
 {
@@ -56,8 +59,7 @@ export const createUpdateNoticeSources = (params: {
   checkFilePath: string;
   distTagsUrl: string;
   env: Record<string, string>;
-  // Starts this copy of bell again, with the arguments that follow it.
-  programCommand: [string, ...string[]];
+  programCommand: ProgramCommand;
 }): UpdateNoticeSources =>
 {
   return {
