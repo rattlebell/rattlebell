@@ -12,7 +12,7 @@ import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { findPinnedToolchain } from '@rattlebell/contract/listed-toolchains';
 
 const ANSWER_AGE_MS = 5 * 60 * 1000;
-const FAILURE_AGE_MS = 30 * 1000;
+export const FAILURE_AGE_MS = 30 * 1000;
 
 export type RegistryLookups = {
   lookUpEntry: (lookup: PackageLookup) => Promise<EntryLookup>;
