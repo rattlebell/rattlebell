@@ -104,7 +104,7 @@ When a newer version is proved and only its age holds it back, `bell` says so, w
     To take foo 1.3.0 now, run bell add --allow-young foo@^1.2.0.
 ```
 
-Where the version held back is one of a package further down the graph, the notice names the entries for `minimumReleaseAgeExclude` instead, and the `bell update` to run after you added them. The advice stands once, whatever the number of packages, and its entries cover each dependency that is too young as well: for two or more packages of one scope it names the scope, as `"acme__*"`.
+Where `bell add --allow-young` cannot take every version held back, as for a package further down the graph, the notice names the entries for `minimumReleaseAgeExclude` instead, and the commands to run after you added them. The advice stands once, whatever the number of packages, and its entries cover each dependency that is too young as well: for two or more packages of one scope it names the scope, as `"acme__*"`.
 
 When no version of a range is old enough, the install fails with `release-age-unmet`, which names the newest proved version, the time an install takes it from, and how to take it now.
 

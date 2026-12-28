@@ -159,7 +159,7 @@ A `reason` of the kind `too-young` says that the [minimum release age](/docs/dep
 }
 ```
 
-Beside `passedOver` stands `releaseAgeExclusion`, `null` when the minimum release age kept out no newer proved version the command would else have taken. Else its `versions` lists each of them with its `name`, its `version`, and its `outgrownList`: the list of `rattlebell.json` whose range has to admit the version first, or `null` when `bell update` takes it as the ranges stand. Its `entries` are what `minimumReleaseAgeExclude` needs for them, each dependency that is too young as well included. Its `addCommands` are the calls of [bell add --allow-young](/docs/dependencies#take-a-young-version-now) that write these entries and take the versions, one for each list of `rattlebell.json` they stand in. It is empty where the project does not list one of the packages itself:
+Beside `passedOver` stands `releaseAgeExclusion`, `null` when the minimum release age kept out no newer proved version the command would else have taken. Else its `versions` lists each of them with its `name`, its `version`, and its `outgrownList`: the list of `rattlebell.json` whose range has to admit the version first, or `null` when `bell update` takes it as the ranges stand. Its `entries` are what `minimumReleaseAgeExclude` needs for them, each dependency that is too young as well included. Its `addCommands` are the calls of [bell add --allow-young](/docs/dependencies#take-a-young-version-now) that write these entries and take the versions, one for each list of `rattlebell.json` they stand in. It is empty where no such calls take all of the versions, as for a package the project does not list itself; the `entries` are then to be added by hand:
 
 ```json
 {
