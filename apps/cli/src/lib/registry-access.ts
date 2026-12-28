@@ -73,7 +73,7 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
       params.report({
         kind: 'notice',
         text:
-          `bell could not save what the registry says now, so a later run with --offline would take an older answer. ${fault.error.message}`,
+          `A later run with --offline would take an older answer than the one the registry gives now. ${fault.error.message}`,
       });
     }
 

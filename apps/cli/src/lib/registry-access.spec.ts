@@ -191,7 +191,7 @@ describe('openRegistryAccess with the network', () =>
     }
 
     expect(listSpecNoticeTexts(events)).toEqual([
-      expect.stringContaining('a later run with --offline would take an older answer'),
+      'A later run with --offline would take an older answer than the one the registry gives now. No room for geometry.',
     ]);
     expect(access.findRecordFault()?.message).toBe('No room for geometry.');
   });
