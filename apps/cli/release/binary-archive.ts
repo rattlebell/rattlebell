@@ -8,10 +8,13 @@ export const isWindows = process.platform === 'win32';
 
 export const executableName = isWindows ? `${PROGRAM_NAME}.exe` : PROGRAM_NAME;
 
-// The files beside the executable that start it under its other names.
-export const otherProgramFileNames = bellProgramNames
-  .filter((programName) => programName !== PROGRAM_NAME)
-  .map((programName) => isWindows ? `${programName}.cmd` : programName);
+// The other names of bell, each with the file beside the executable that starts it under that name.
+export const otherPrograms = bellProgramNames
+  .filter((name) => name !== PROGRAM_NAME)
+  .map((name) =>
+  {
+    return { name: name, fileName: isWindows ? `${name}.cmd` : name };
+  });
 
 // The words a person reads in place of those of Node.js.
 const systemNames: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macos', win32: 'windows' };

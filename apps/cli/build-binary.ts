@@ -9,7 +9,7 @@ import {
   binaryBuildFolderPath,
   executableName,
   isWindows,
-  otherProgramFileNames,
+  otherPrograms,
   packBinaryArchive,
 } from './release/binary-archive.ts';
 
@@ -18,13 +18,16 @@ const BUNDLE_PATH = 'dist-binary/bell.cjs';
 
 const contentFolderPath = join(binaryBuildFolderPath, 'content');
 
-const writeOtherProgramFile = async (fileName: string): Promise<void> =>
+const writeOtherProgramFile = async (program: { name: string; fileName: string; }): Promise<void> =>
 {
-  const filePath = join(contentFolderPath, fileName);
+  const filePath = join(contentFolderPath, program.fileName);
 
   if (isWindows)
   {
-    await writeFile(filePath, `@"%~dp0${executableName}" %*\r\n`);
+    // bell names itself as it was called, and the path of the executable does not say so.
+    const setCalledAs = `setlocal & set "RATTLEBELL_CALLED_AS=${program.name}"`;
+
+    await writeFile(filePath, `@${setCalledAs} & "%~dp0${executableName}" %*\r\n`);
 
     return;
   }
@@ -56,9 +59,9 @@ await packNodeBinary({
   outputPath: join(contentFolderPath, executableName),
 });
 
-for (const fileName of otherProgramFileNames)
+for (const program of otherPrograms)
 {
-  await writeOtherProgramFile(fileName);
+  await writeOtherProgramFile(program);
 }
 
 await packBinaryArchive(contentFolderPath);

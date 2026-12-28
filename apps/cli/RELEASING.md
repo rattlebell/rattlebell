@@ -156,6 +156,8 @@ The script pins the Node.js it installs. When `.tool-versions` moves to another 
 
 `build:binary` makes `bell` one file as a [single executable application](https://nodejs.org/docs/latest-v24.x/api/single-executable-applications.html) of Node.js: it holds the bundle and the Node.js that `.tool-versions` pins. `check:binary` unpacks the archive and holds its output to that of the npm bundle. The workflow `Binaries` runs both on each system, for a pull request that touches the CLI too.
 
+`bun build --compile` was the other way. Both binaries ran `install`, `add`, and `check` like the npm package, but the one of Bun 1.4.5 runs `bell` on another runtime: `bell pack` gave a tarball of another integrity, and four specs failed. The one of Node.js runs on what the npm package runs on, starts about as fast, and its archive is smaller.
+
 When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel`. Node.js skips its own tests of the feature on Intel Macs. The program goes into a segment of its own, whose load command needs 152 bytes of free room in the header of the executable. A Node.js without that room gives a `bell` that crashes at its start, as the Intel build of 24.24.0 would, and the job fails: stay with a Node.js whose job passes.
 
 ## The changelog

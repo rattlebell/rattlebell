@@ -11,7 +11,7 @@ import { listenOnFreePort } from '@rattlebell/child-process/free-port';
 
 import { PROGRAM_NAME } from '../src/lib/program-name.ts';
 import { PRINT_ANSWER_ARGUMENT } from '../src/update-notice/print-answer.ts';
-import { executableName, otherProgramFileNames, unpackBinaryArchive } from './binary-archive.ts';
+import { executableName, otherPrograms, unpackBinaryArchive } from './binary-archive.ts';
 
 const runFile = promisify(execFile);
 const runShellCommand = promisify(exec);
@@ -67,10 +67,10 @@ await test('the other names start the same bell', async () =>
 {
   const expected = await runFile(executablePath, ['--version'], options);
 
-  for (const programFileName of otherProgramFileNames)
+  for (const program of otherPrograms)
   {
     // Through a shell, since Windows starts a .cmd file only there.
-    const actual = await runShellCommand(`"${join(workFolderPath, programFileName)}" --version`, options);
+    const actual = await runShellCommand(`"${join(workFolderPath, program.fileName)}" --version`, options);
 
     deepStrictEqual(actual, expected);
   }
