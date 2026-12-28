@@ -6,7 +6,7 @@ import type { ProofProject } from '../proof-system.ts';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { writeFilesBelow } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { loadPackagePrograms } from '../package-programs.ts';
@@ -240,7 +240,7 @@ export const writeSampleProject = async (folderPath: string, samplePackages: Sam
     const packageFolderPath = join(folderPath, samplePackage.manifest.name);
 
     await mkdir(packageFolderPath, { recursive: true });
-    await writeFilesBelow(packageFolderPath, samplePackage.files);
+    await writeFolderFiles(packageFolderPath, samplePackage.files);
 
     packages.push({ manifest: samplePackage.manifest, folderPath: packageFolderPath });
   }

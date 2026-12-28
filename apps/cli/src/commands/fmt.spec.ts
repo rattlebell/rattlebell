@@ -3,7 +3,7 @@ import type * as FileSystem from 'node:fs/promises';
 import { chmod, chown, link, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { writeFilesBelow } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { findSourceFolderFilePaths } from '@rattlebell/proof-system/package-sources';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -102,7 +102,7 @@ const setUp = async (
     },
   });
 
-  await writeFilesBelow(project.projectFolderPath, files);
+  await writeFolderFiles(project.projectFolderPath, files);
 
   return {
     ...project,
