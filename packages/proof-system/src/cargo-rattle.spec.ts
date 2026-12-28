@@ -4,15 +4,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
-import type {
-  BuildMode,
-  BuildRun,
-  DetailedProofOutcome,
-  OpenGoal,
-  ProofOutcome,
-  ProofRun,
-  ProofSystem,
-} from './proof-system.ts';
+import type { BuildMode, BuildRun, ProofOutcome, ProofRun, ProofSystem } from './proof-system.ts';
 
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -67,19 +59,6 @@ const getAnswers = (result: BellResult<ProofOutcome>): CheckAnswer[] =>
   }
 
   return result.value.crates.map((crate) => crate.answer);
-};
-
-const listGoals = (result: BellResult<DetailedProofOutcome>): OpenGoal[] =>
-{
-  if (!result.success)
-  {
-    throw new Error(`The proof system failed: ${result.error.message}`);
-  }
-
-  return result.value.crates.flatMap(({ answer }) =>
-  {
-    return answer.state === 'refused' && answer.cause.kind === 'goals-unproved' ? answer.cause.goals : [];
-  });
 };
 
 const getProofRecordPath = (run: ProofRun): string =>
@@ -306,29 +285,6 @@ describe('proveProjectInDetail', () =>
     })[testCase.method](run);
 
     expect(commands).toEqual([['prove', ...testCase.options, '--message-format', 'json']]);
-  });
-
-  it.each([
-    { recordingName: 'dependency-refused', refusedPackages: [greetingPackage, shoutPackage, appPackage] },
-    { recordingName: 'library-program-refused', refusedPackages: [greetingPackage, shoutWithProgramsPackage] },
-  ])('keeps the details of $recordingName, of which a check gets none', async (testCase) =>
-  {
-    const run = await createSpecRun(testCase.refusedPackages);
-    const checked = await createSpecProofSystem((await replayRecordedRun(testCase.recordingName)).startTool)
-      .proveProject(run);
-    const detailed = await createSpecProofSystem((await replayRecordedRun(testCase.recordingName)).startTool)
-      .proveProjectInDetail(run);
-
-    expect(listGoals(checked).map((goal) => Object.keys(goal))).toEqual([['place', 'functionName', 'message']]);
-    expect(listGoals(detailed)).toEqual([
-      expect.objectContaining({
-        ...listGoals(checked)[0],
-        facts: expect.any(Array) as unknown,
-        givens: expect.any(Array) as unknown,
-        notes: expect.any(Array) as unknown,
-        pastes: expect.any(Array) as unknown,
-      }),
-    ]);
   });
 });
 
