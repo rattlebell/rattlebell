@@ -1,0 +1,145 @@
+import type { FormatAnswer, SourceTextPlace } from '@rattlebell/proof-system/proof-system';
+
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+
+type UnformattedFileRejected = {
+  kind: 'rejected';
+  path: string;
+  message: string;
+  place: SourceTextPlace | null;
+};
+
+// Its text changed while the formatter worked on it, so another run formats it.
+type UnformattedFileChanged = {
+  kind: 'changed-meanwhile';
+  path: string;
+};
+
+type FormatResultProject = {
+  source: 'project';
+  isCheck: boolean;
+  fileCount: number;
+  // The files the run wrote; with --check those it would write.
+  changed: string[];
+  // Left as they are: the first needs an edit, the second only another run.
+  failed: (UnformattedFileRejected | UnformattedFileChanged)[];
+  // Left as they are, through no fault of theirs.
+  skipped: { path: string; message: string; }[];
+  // Whether the formatter had the proof kit of the toolchain, without which it skips more files.
+  hasProofKit: boolean;
+};
+
+type FormatResultStdin = {
+  source: 'stdin';
+  isCheck: boolean;
+  isChanged: boolean;
+  text: string;
+};
+
+export type FormatResult = FormatResultProject | FormatResultStdin;
+
+export type SourceFile = {
+  // Relative to the project.
+  path: string;
+  content: Uint8Array;
+};
+
+// A file whose layout differs from the one of the formatter.
+export type FileChange = SourceFile & {
+  formattedContent: Uint8Array;
+};
+
+export type JoinedFormatAnswers = {
+  changes: FileChange[];
+  rejected: UnformattedFileRejected[];
+  skipped: FormatResultProject['skipped'];
+};
+
+export const isSameContent = (left: Uint8Array, right: Uint8Array): boolean =>
+{
+  return Buffer.compare(left, right) === 0;
+};
+
+// The answers stand in the order of the files.
+export const joinFormatAnswers = (files: SourceFile[], answers: FormatAnswer[]): JoinedFormatAnswers =>
+{
+  const joined: JoinedFormatAnswers = { changes: [], rejected: [], skipped: [] };
+
+  if (answers.length !== files.length)
+  {
+    throw new Error(`The formatter gave ${answers.length} answers for ${files.length} files.`);
+  }
+
+  for (const [index, answer] of answers.entries())
+  {
+    const file = files[index];
+
+    if (file === undefined)
+    {
+      continue;
+    }
+
+    switch (answer.kind)
+    {
+      case 'formatted':
+        if (!isSameContent(file.content, answer.content))
+        {
+          joined.changes.push({ ...file, formattedContent: answer.content });
+        }
+
+        break;
+      case 'rejected':
+        joined.rejected.push({ kind: 'rejected', path: file.path, message: answer.message, place: answer.place });
+        break;
+      case 'unsupported':
+        joined.skipped.push({ path: file.path, message: answer.message });
+        break;
+    }
+  }
+
+  return joined;
+};
+
+export const buildProjectFormatResult = (params: {
+  isCheck: boolean;
+  hasProofKit: boolean;
+  fileCount: number;
+  joined: JoinedFormatAnswers;
+  // Of the changes, those whose file no longer held the text the formatter got.
+  changedMeanwhilePaths: string[];
+}): FormatResultProject =>
+{
+  const changedMeanwhile = params.changedMeanwhilePaths.map((path): UnformattedFileChanged =>
+  {
+    return { kind: 'changed-meanwhile', path: path };
+  });
+
+  return {
+    source: 'project',
+    isCheck: params.isCheck,
+    fileCount: params.fileCount,
+    changed: params.joined.changes
+      .map((change) => change.path)
+      .filter((path) => !params.changedMeanwhilePaths.includes(path)),
+    failed: [...params.joined.rejected, ...changedMeanwhile]
+      .toSorted((left, right) => compareCodeUnits(left.path, right.path)),
+    skipped: params.joined.skipped,
+    hasProofKit: params.hasProofKit,
+  };
+};
+
+const hasDifference = (result: FormatResult): boolean =>
+{
+  return result.source === 'stdin' ? result.isChanged : result.changed.length > 0;
+};
+
+// 2 says that a run without --check mends everything.
+export const getFormatExitStatus = (result: FormatResult): number =>
+{
+  if (result.source === 'project' && result.failed.length > 0)
+  {
+    return 1;
+  }
+
+  return result.isCheck && hasDifference(result) ? 2 : 0;
+};

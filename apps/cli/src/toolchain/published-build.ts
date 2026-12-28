@@ -267,7 +267,6 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
     commandText: params.commandText,
     route: params.prepared.route,
     toolchain: params.prepared.toolchain,
-    project: project.value,
     loadToolchain: installBuildToolchain,
   });
 
@@ -277,7 +276,6 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
   }
 
   return runInNewWorkFolder({
-    // Stands since the store holds the tarballs.
     parentFolderPath: params.context.store.rootFolderPath,
     prefix: WORK_FOLDER_PREFIX,
     run: async (workFolderPath) =>
@@ -289,7 +287,8 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
       });
 
       const built = await buildPrograms({
-        ...compilerRun.value,
+        proofSystem: compilerRun.value.proofSystem,
+        run: { ...compilerRun.value.run, project: project.value },
         mode: 'release',
         workFolderPath: workFolderPath,
         sourcesText: `the source of ${formatResolvedPackage(params.resolved)} with the toolchain for ${

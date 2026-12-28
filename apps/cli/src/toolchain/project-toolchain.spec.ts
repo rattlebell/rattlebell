@@ -25,7 +25,12 @@ import {
   specProofKitBytes,
 } from '../testing/compiler-release.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { findStoredBuildToolchain, installBuildToolchain, installProofToolchain } from './project-toolchain.ts';
+import {
+  findStoredBuildToolchain,
+  installBuildToolchain,
+  installFormatToolchain,
+  installProofToolchain,
+} from './project-toolchain.ts';
 
 const COMPILER_TEXT = 'Rattle Foundation 0.1.0-preview.3';
 const otherIntegrity = buildSpecIntegrity('x');
@@ -241,6 +246,46 @@ describe('installBuildToolchain', () =>
       code: 'toolchain-not-found',
       fix: 'Run the command again once `bell toolchain ls` lists a toolchain.',
     });
+  });
+});
+
+describe('installFormatToolchain', () =>
+{
+  it('downloads the build alone where the store holds nothing', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+
+    const installed = getSpecValue(await installFormatToolchain({ ...world, toolchain: specLockedRelease }));
+
+    expect(installed.toolchain).toMatchObject({
+      integrities: { proofKitIntegrity: null },
+      folderPath: world.compilers.getFolderPath(lockedBuild),
+    });
+    expect(world.log).toEqual([LIST_REQUEST, ...buildLog]);
+  });
+
+  it('takes the whole release where the store holds it, without a request', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    const proof = getSpecValue(await installProofToolchain({ ...world, toolchain: specLockedRelease }));
+    world.log.splice(0);
+
+    const installed = getSpecValue(await installFormatToolchain({ ...world, toolchain: specLockedRelease }));
+
+    expect(installed.toolchain).toEqual(proof.toolchain);
+    expect(world.log).toEqual([]);
+  });
+
+  it('takes the build of the store where the lockfile locks no proof kit', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    getSpecValue(await installProofToolchain({ ...world, toolchain: specLockedRelease }));
+    world.log.splice(0);
+
+    const installed = getSpecValue(await installFormatToolchain({ ...world, toolchain: lockedBuild }));
+
+    expect(installed.toolchain.folderPath).toBe(world.compilers.getFolderPath(lockedBuild));
+    expect(world.log).toEqual([]);
   });
 });
 

@@ -257,6 +257,27 @@ export const installBuildToolchain = async (
   return { success: true, value: { toolchain: toolchain, isBuildDownloaded: true } };
 };
 
+// The whole release where the store holds it, since its proof kit lets the formatter format more, else the build part
+// alone. It never downloads the proof kit, which is several gigabytes.
+export const installFormatToolchain = async (
+  params: ToolchainInstallParams,
+): Promise<BellResult<{ toolchain: InstalledToolchain; }>> =>
+{
+  const { proofKitIntegrity } = params.toolchain;
+
+  if (proofKitIntegrity !== null)
+  {
+    const release: LockedRelease = { ...params.toolchain, proofKitIntegrity: proofKitIntegrity };
+
+    if (await params.compilers.has(release))
+    {
+      return { success: true, value: { toolchain: toInstalledProofToolchain(params.compilers, release) } };
+    }
+  }
+
+  return installBuildToolchain(params);
+};
+
 // As installBuildToolchain, for a command that downloads nothing: it asks the store alone.
 export const findStoredBuildToolchain = async (params: {
   compilers: CompilerStore;
