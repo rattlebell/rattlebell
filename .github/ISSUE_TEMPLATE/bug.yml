@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: What `bell --version` prints.
+      description: What `bell --version` prints. For a bug of the website, write "website".
       placeholder: 0.12.0
     validations:
       required: true

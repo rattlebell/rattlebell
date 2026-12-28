@@ -24,4 +24,3 @@
 
 - Say everything in the text. A color may only repeat it.
 - The helper `drawSpecPerson` in `apps/cli/src/testing/drawn-output.ts` compares the text with colors and the text without, and fails where they differ. It cannot see that two states read the same and differ in their color alone, so look at the text without colors yourself.
-- Give a command both forms, for a person and plain, and hold both in its spec.

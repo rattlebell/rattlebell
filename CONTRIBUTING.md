@@ -73,7 +73,7 @@ flowchart LR
 ```
 
 - **`packages/contract` is the ground.** Every app and every package but `child-process` imports it: the schema of `rattlebell.json` and `rattlebell.lock`, the routes of the registry with their client, the error codes, and the catalogue of the commands. What two programs have to agree on stands there once.
-- **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, and read a project. Only the adapter beside it, `src/cargo-rattle.ts`, knows how `cargo-rattle` is called and what it prints.
+- **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, and read a project. Only the adapter beside it, `src/cargo-rattle.ts` with its folder `src/cargo-rattle`, knows how `cargo-rattle` is called and what it prints.
 - **A `package.json` names every edge.** A part imports only the parts its own `package.json` lists, by their package name. The lint refuses the rest, and its message says why; `eslint.config.ts` also holds the finer rules, such as which files are pure.
 
 Within `apps/cli/src`, a command in `commands` builds on `lib`, `resolve`, and `toolchain`, which import nothing of `commands`. It returns data, and the folder `terminal` alone writes it to the screen.
@@ -108,10 +108,10 @@ RATTLE_RELEASE_PATH=<folder> pnpm --filter @rattlebell/proof-system exec vitest 
 
 It takes some minutes and needs Python 3.11 or later; `RATTLE_PYTHON_PATH` names one other than `/usr/bin/python3`.
 
-A case is an entry in `src/cargo-rattle/sample-runs.fixtures.ts`: the packages it runs on, and the answer it expects. A new or changed case needs a new recording in `src/cargo-rattle/recorded-output`. With `RATTLE_RECORD_OUTPUT=1`, each case that passes against the real tool writes its own. `--testNamePattern` takes one case alone:
+A case is an entry in `src/cargo-rattle/sample-runs.fixtures.ts`: the packages it runs on, and the answer it expects. A new or changed case needs a new recording in `src/cargo-rattle/recorded-output`. With `RATTLE_RECORD_OUTPUT=1`, each case that passes against the real tool writes its own. `--testNamePattern` takes one case alone, and the `$` keeps out a longer title that starts the same:
 
 ```sh
-RATTLE_RELEASE_PATH=<folder> RATTLE_RECORD_OUTPUT=1 pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/conformance.spec.ts --testNamePattern '<title of the case>'
+RATTLE_RELEASE_PATH=<folder> RATTLE_RECORD_OUTPUT=1 pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/conformance.spec.ts --testNamePattern '<title of the case>$'
 ```
 
 ## Changing the platform checker
@@ -137,7 +137,7 @@ docker run --rm --network none --volume "$PWD:/workspace:ro" --entrypoint /usr/b
 
 Anyone may open a pull request, from a fork into `main`. No check is required on it: the workflows of a pull request from outside run only once a maintainer approves them, so run `pnpm run check` before you open it.
 
-Its title has the form `<type>(<scope>): <summary>`, such as `fix(cli): name the package that holds an install back`, since the changelog is written from the titles. The scope `cli` says that a user of `bell` notices the change, wherever its code lies; every other change names the part it works on. [The changelog](apps/cli/RELEASING.md#the-changelog) says which types reach it.
+Its title has the form `<type>(<scope>): <summary>`, such as `fix(cli): name the package that holds an install back`, since the changelog is written from the titles. [The changelog](apps/cli/RELEASING.md#the-changelog) says which scope a title takes and which types reach it.
 
 ## Conduct and license
 
