@@ -6,9 +6,8 @@ import type { ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
 import { readCheckErrors } from './check-report.ts';
-import { isCompileRejection, NO_MORE_TEXT, removeQuotedText } from './diagnostic-lines.ts';
+import { ERROR_LINE_PREFIX, isCompileRejection, NO_MORE_TEXT, removeQuotedText } from './diagnostic-lines.ts';
 
-const ERROR_LINE_PREFIX = 'error: ';
 const HELP_LINE_PREFIX = 'help: ';
 
 // The errors of the sources that build finds and check does not, since check makes no code and links nothing, without

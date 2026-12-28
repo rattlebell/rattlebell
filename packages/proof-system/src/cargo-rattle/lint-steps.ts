@@ -1,23 +1,37 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { SourceLint } from '../proof-system.ts';
+import type { LintOutcomeLinted, SourceLint, SourcesRejected } from '../proof-system.ts';
 import type { CrateInterface } from './crate-interfaces.ts';
-import type { ToolReport, ToolReportReader, ToolReportRun } from './diagnostic-lines.ts';
+import type {
+  ToolLineEffect,
+  ToolReport,
+  ToolReportReader,
+  ToolReportRun,
+  ToolSourceError,
+} from './diagnostic-lines.ts';
 import type { CheckedLogic } from './proof-kit.ts';
 import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
-import { buildLineReader, NO_MORE_TEXT } from './diagnostic-lines.ts';
+import { readSourcesRejected } from './build-answer.ts';
+import { buildLineReader, ERROR_LINE_PREFIX, NO_MORE_TEXT, readSourceError } from './diagnostic-lines.ts';
 import { findSourcePlace } from './tool-project.ts';
 
 // The steps of the compiler that lint one crate each. They print for a person: a lint is a text over one or more lines,
-// its place, an excerpt of the source, and a blank line, and a last line counts them.
+// its place, an excerpt of the source, and a blank line, and a last line counts them. An error of the sources has the
+// same form without the name of a lint.
 
-export type LintedCrate = {
+export type CrateRootFile = {
   name: string;
   // Relative to the folder of the project, where the step runs.
   rootFilePath: string;
+};
+
+export type LintedCrate = CrateRootFile & {
+  // Of every other package of the project. The step says nothing of what a crate marks with #[must_use] or #[deprecated]
+  // unless it reads the source of that crate, and code reaches such an item through a crate between them too.
+  otherCrates: CrateRootFile[];
   // Where the step writes what it makes, which nothing reads.
   outputPath: string;
   logic: CheckedLogic;
@@ -44,7 +58,15 @@ type LintStep = {
 
 const buildCodeLintArguments = (crate: LintedCrate): string[] =>
 {
-  return ['lint', '--crate-name', crate.name, '--output', crate.outputPath, crate.rootFilePath];
+  return [
+    'lint',
+    '--crate-name',
+    crate.name,
+    '--output',
+    crate.outputPath,
+    crate.rootFilePath,
+    ...crate.otherCrates.map((otherCrate) => `${otherCrate.name}=${otherCrate.rootFilePath}`),
+  ];
 };
 
 const buildContractLintArguments = (crate: LintedCrate): string[] =>
@@ -80,6 +102,8 @@ const buildContractLintArguments = (crate: LintedCrate): string[] =>
   ];
 };
 
+const errorCountPattern = /^found (\d+) errors?$/u;
+
 export const lintSteps: Record<SourceLint['subject'], LintStep> = {
   contract: {
     commandText: 'rattle theorem --lint-contracts',
@@ -88,6 +112,8 @@ export const lintSteps: Record<SourceLint['subject'], LintStep> = {
     closings: [
       { pattern: /^(\d+) contract warnings?\. /u, level: 'warning' },
       { pattern: /^note: --lint-contracts found nothing to warn of$/u, level: 'warning' },
+      // Of the sources, since no lint of a contract is an error.
+      { pattern: errorCountPattern, level: 'error' },
     ],
     isSilentWithoutLint: false,
   },
@@ -98,7 +124,7 @@ export const lintSteps: Record<SourceLint['subject'], LintStep> = {
     closings: [
       { pattern: /^found (\d+) warnings?$/u, level: 'warning' },
       // It leaves out the warnings that stand beside them.
-      { pattern: /^found (\d+) errors?$/u, level: 'error' },
+      { pattern: errorCountPattern, level: 'error' },
     ],
     isSilentWithoutLint: true,
   },
@@ -110,13 +136,14 @@ type LintBlockText = {
   text: string;
 };
 
-// The lint is read, and its excerpt goes on.
+// The lint or the error is read, and its excerpt goes on.
 type LintBlockExcerpt = {
   kind: 'excerpt';
 };
 
 type LintFindings = {
   lints: SourceLint[];
+  errors: ToolSourceError[];
   // null between two of them.
   block: LintBlockText | LintBlockExcerpt | null;
 };
@@ -166,8 +193,54 @@ const parseLintCount = (text: string, closings: LintClosing[]): LintCount | null
   return null;
 };
 
-// Accounts for every line up to the last one, so a lint of a form that is not known makes the output unreadable and
-// never vanishes.
+// Some errors carry a code, which names no lint.
+const sourceErrorPattern = /^error(?:\[[^\]\n]*\])?: (.+)$/su;
+
+// What a block says once its place came: a lint of the step, or an error of the sources, which has no name of a lint.
+const readPlacedBlock = (params: {
+  toolProject: ToolProject;
+  subject: SourceLint['subject'];
+  findings: LintFindings;
+  text: string;
+  toolPlace: ToolPlace;
+}): ToolLineEffect<LintFindings, LintCount> =>
+{
+  const lint = parseLint(params.text, params.subject);
+
+  if (lint !== null)
+  {
+    // The step lints no crate but one of the root, also where it reads the source of another.
+    const place = findSourcePlace({
+      toolProject: params.toolProject,
+      crateName: params.toolProject.rootCrate.name,
+      toolPlace: params.toolPlace,
+    });
+    const lints = [...params.findings.lints, { ...lint, place: place }];
+
+    return { kind: 'found', findings: { ...params.findings, lints: lints, block: { kind: 'excerpt' } } };
+  }
+
+  const errorMessage = sourceErrorPattern.exec(params.text)?.[1];
+
+  if (errorMessage === undefined)
+  {
+    return { kind: 'unreadable', cause: `it holds "${cutMessage(params.text)}", which is no lint of a known form` };
+  }
+
+  const error = readSourceError(params.toolProject, { ...params.toolPlace, crate: null, message: errorMessage });
+
+  if (!error.success)
+  {
+    return { kind: 'unreadable', cause: error.error };
+  }
+
+  const errors = [...params.findings.errors, error.value];
+
+  return { kind: 'found', findings: { ...params.findings, errors: errors, block: { kind: 'excerpt' } } };
+};
+
+// Accounts for every block and for the count, so a lint of a form that is not known makes the output unreadable and
+// never vanishes. Any other line is a stray one, such as a warning of the container engine that starts the step.
 export const buildLintReportReader = (
   toolProject: ToolProject,
   subject: SourceLint['subject'],
@@ -177,15 +250,16 @@ export const buildLintReportReader = (
 
   return buildLineReader({
     commandText: step.commandText,
-    noFindings: { lints: [], block: null },
+    noFindings: { lints: [], errors: [], block: null },
     readLine: (report: ToolReport<LintFindings, LintCount>, text) =>
     {
-      const { lints, block } = report.findings;
+      const findings = report.findings;
+      const block = findings.block;
 
       // What a step says after its count is why it ends, and no lint.
       if (report.end !== null)
       {
-        return { kind: 'found', findings: report.findings };
+        return { kind: 'found', findings: findings };
       }
 
       if (block?.kind === 'text')
@@ -196,67 +270,65 @@ export const buildLintReportReader = (
         {
           return blockStartPattern.test(text)
             ? { kind: 'unreadable', cause: `it names no place for "${cutMessage(block.text)}"` }
-            : { kind: 'found', findings: { lints: lints, block: { kind: 'text', text: `${block.text}\n${text}` } } };
+            : { kind: 'found', findings: { ...findings, block: { kind: 'text', text: `${block.text}\n${text}` } } };
         }
 
-        const lint = parseLint(block.text, subject);
-
-        if (lint === null)
-        {
-          return {
-            kind: 'unreadable',
-            cause: `it holds "${cutMessage(block.text)}", which is no lint of a known form`,
-          };
-        }
-
-        // The step reads no crate but one of the root.
-        const place = findSourcePlace({
+        return readPlacedBlock({
           toolProject: toolProject,
-          crateName: toolProject.rootCrate.name,
+          subject: subject,
+          findings: findings,
+          text: block.text,
           toolPlace: toolPlace,
         });
-
-        return {
-          kind: 'found',
-          findings: { lints: [...lints, { ...lint, place: place }], block: { kind: 'excerpt' } },
-        };
       }
 
       if (blockStartPattern.test(text))
       {
-        return { kind: 'found', findings: { lints: lints, block: { kind: 'text', text: text } } };
+        return { kind: 'found', findings: { ...findings, block: { kind: 'text', text: text } } };
       }
 
       if (text === '')
       {
-        return { kind: 'found', findings: { lints: lints, block: null } };
+        return { kind: 'found', findings: { ...findings, block: null } };
       }
 
       if (block?.kind === 'excerpt')
       {
-        return { kind: 'found', findings: report.findings };
+        return { kind: 'found', findings: findings };
       }
 
       const count = parseLintCount(text, step.closings);
 
-      return count === null
-        ? { kind: 'unreadable', cause: `it holds the line "${cutMessage(text)}", which has no known form` }
-        : { kind: 'ended', end: count };
+      return count === null ? { kind: 'stray' } : { kind: 'ended', end: count };
     },
   });
 };
 
-const ERROR_TEXT_PREFIX = 'error: ';
-
-// Every lint of the crate; fails with the cause for which a lint may be missing.
-export const readStepLints = (subject: SourceLint['subject'], run: LintRun): Result<SourceLint[], string> =>
+// Every lint of the crate, or the errors for which the step rejects the sources; fails with the cause for which a lint
+// may be missing.
+export const readStepLints = (
+  subject: SourceLint['subject'],
+  run: LintRun,
+): Result<LintOutcomeLinted | SourcesRejected, string> =>
 {
   const step = lintSteps[subject];
-  const { findings, end: lintCount, unreadableCause } = run.report;
+  const { findings, end: lintCount, unreadableCause, strayLine } = run.report;
 
   if (unreadableCause !== null)
   {
     return { success: false, error: unreadableCause };
+  }
+
+  const rejected = readSourcesRejected(findings.errors);
+
+  if (!rejected.success)
+  {
+    return rejected;
+  }
+
+  if (rejected.value !== null)
+  {
+    return { success: true, value: rejected.value };
   }
 
   if (lintCount === null)
@@ -265,16 +337,15 @@ export const readStepLints = (subject: SourceLint['subject'], run: LintRun): Res
 
     if (step.isSilentWithoutLint && hasSucceeded && findings.lints.length === 0 && findings.block === null)
     {
-      return { success: true, value: [] };
+      return { success: true, value: { kind: 'linted', lints: [] } };
     }
 
     // A step that cannot read the crate ends with an error that has no place.
-    return {
-      success: false,
-      error: findings.block?.kind === 'text'
-        ? cutMessage(findings.block.text.replace(ERROR_TEXT_PREFIX, ''))
-        : NO_MORE_TEXT,
-    };
+    const lastText = findings.block?.kind === 'text'
+      ? findings.block.text.replace(ERROR_LINE_PREFIX, '')
+      : strayLine ?? NO_MORE_TEXT;
+
+    return { success: false, error: cutMessage(lastText) };
   }
 
   const countedLints = findings.lints.filter((lint) => lint.level === lintCount.level);
@@ -288,5 +359,5 @@ export const readStepLints = (subject: SourceLint['subject'], run: LintRun): Res
     };
   }
 
-  return { success: true, value: findings.lints };
+  return { success: true, value: { kind: 'linted', lints: findings.lints } };
 };

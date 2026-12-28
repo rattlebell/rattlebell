@@ -209,6 +209,31 @@ fn main() -> u8 {
   },
 );
 
+// It marks its function for the crates that use it, and has a lint of its own.
+export const greetingDeprecatedPackage = buildGreetingPackage(`#[deprecated(note = "take shout_volume")]
+pub fn greeting_volume() -> u8 {
+    let extra = 1;
+    1
+}
+`);
+
+// Its code uses what the dependency marks, and its program what the package itself marks.
+export const shoutAcrossCratesPackage = addPrograms(
+  buildShoutPackage(`#[must_use]
+pub fn shout_volume() -> u8 {
+    acme__greeting::greeting_volume() * 10
+}
+`),
+  {
+    serve: `use acme__shout::shout_volume;
+
+fn main() {
+    shout_volume();
+}
+`,
+  },
+);
+
 export const buildAppPackage = (rootText: string): SamplePackage =>
 {
   return buildSamplePackage({

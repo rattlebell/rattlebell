@@ -1,0 +1,49 @@
+{
+  "commands": [
+    {
+      "name": "check",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"checks\",\"proved\":false,\"exit_status\":0,\"errors\":0,\"warnings\":0,\"seconds\":0.264,\"message\":null}"
+      ],
+      "stderr": [
+        "note: nothing was proved: this read the code and checked its types, not its contracts; `cargo-rattle prove` proves them."
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "theorem",
+      "end": {
+        "kind": "exited",
+        "exitCode": 1
+      },
+      "stdout": [],
+      "stderr": [
+        "note: --lint-contracts found nothing to warn of",
+        "error: can't read acme__app/src/main.rt/none: Not a directory (os error 20)"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "lint",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [],
+      "stderr": [
+        "warning: unused result of `greeting_volume`, which is `#[must_use]`: use it, or write `let _ = ..` [unused_must_use]",
+        " --> acme__app/src/main.rt:2:18",
+        "  |",
+        "2 |     acme__shout::greeting_volume();",
+        "  |                  ^^^^^^^^^^^^^^^",
+        "",
+        "found 1 warning"
+      ],
+      "proofRecord": null
+    }
+  ]
+}

@@ -1,8 +1,4 @@
-import type {
-  ChildProcessEnd,
-  ChildProcessLineReporter,
-  ChildProcessOutcome,
-} from '@rattlebell/child-process/child-process';
+import type { ChildProcessLineReporter, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { InstalledToolchain } from '../proof-system.ts';
@@ -11,10 +7,12 @@ import type { ToolFolders } from './project-folder.ts';
 
 import { join } from 'node:path';
 
+import { RELEASE_COMPILER_PATH } from '@rattlebell/archive/compiler-archive-rules';
 import { runChildProcess } from '@rattlebell/child-process/child-process';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
 import { toolPythonText } from '../tool-python.ts';
+import { ERROR_LINE_PREFIX } from './diagnostic-lines.ts';
 
 // How the tool starts, which differs between a machine that runs it itself and one that runs it in a container. It reads
 // the folder of the toolchain and writes the work folder of the run, and no other of this machine. An error is a fault
@@ -59,7 +57,6 @@ const TOOL_STOP_GRACE_MS = 2000;
 const KEPT_ERROR_LINE_MAX_COUNT = 1000;
 
 const TOOL_FILE_NAME = 'cargo-rattle';
-const COMPILER_FILE_NAME = 'rattle';
 
 // What the tool says on a Python too old for it, before it does anything.
 const PYTHON_REFUSED_PREFIX = 'cargo-rattle: this needs Python';
@@ -98,7 +95,7 @@ export const startRunBound = (timeoutSeconds: number | null): RunBound =>
 // What the tool writes to stderr of a compiler the CPU refused an instruction.
 export const isIllegalInstructionLine = (line: string): boolean =>
 {
-  return line.startsWith('error: ') && line.includes('(signal: 4, SIGILL)');
+  return line.startsWith(ERROR_LINE_PREFIX) && line.includes('(signal: 4, SIGILL)');
 };
 
 // The status the tool ends with once a SIGINT stopped it, as a shell names it.
@@ -116,21 +113,6 @@ export type ToolRun = {
   errorLines: string[];
 };
 
-const toToolRunEnd = (end: ChildProcessEnd, bound: RunBound): ToolRunEnd =>
-{
-  if (end.kind !== 'timed-out')
-  {
-    return end;
-  }
-
-  if (bound === null)
-  {
-    throw new Error('A command without a bound ended at one.');
-  }
-
-  return { kind: 'timed-out', timeoutSeconds: bound.timeoutSeconds };
-};
-
 type BoundedRunParams = {
   host: ToolHost;
   toolchain: InstalledToolchain;
@@ -141,19 +123,24 @@ type BoundedRunParams = {
 // Runs a program of the toolchain in the folder of the project, within what is left of the bound of the run; where
 // nothing is left, it starts nothing. An error is a fault of the way it starts.
 const runBounded = async (
-  params: BoundedRunParams & { command: string[]; onLine: ChildProcessLineReporter; },
-): Promise<BellResult<ChildProcessOutcome>> =>
+  params: BoundedRunParams & {
+    command: string[];
+    onLine: ChildProcessLineReporter;
+    // For a program the system did not start.
+    buildStartError: (errorCode: string) => BellError;
+  },
+): Promise<BellResult<ToolRunEnd>> =>
 {
   const secondsLeft = params.bound === null
     ? null
     : Math.ceil(params.bound.timeoutSeconds - (Date.now() - params.bound.startedAtMs) / 1000);
 
-  if (secondsLeft !== null && secondsLeft <= 0)
+  if (params.bound !== null && secondsLeft !== null && secondsLeft <= 0)
   {
-    return { success: true, value: { kind: 'timed-out', exitCode: null } };
+    return { success: true, value: { kind: 'timed-out', timeoutSeconds: params.bound.timeoutSeconds } };
   }
 
-  return params.host.startTool({
+  const started = await params.host.startTool({
     command: params.command,
     folderPath: params.folders.projectFolderPath,
     env: buildToolEnv(params.host, params.folders),
@@ -162,6 +149,31 @@ const runBounded = async (
     toolchainFolderPath: params.toolchain.folderPath,
     workFolderPath: params.folders.workFolderPath,
   });
+
+  if (!started.success)
+  {
+    return started;
+  }
+
+  const outcome = started.value;
+
+  switch (outcome.kind)
+  {
+    case 'not-started':
+      return { success: false, error: params.buildStartError(outcome.errorCode) };
+    case 'timed-out':
+    {
+      if (params.bound === null)
+      {
+        throw new Error('A command without a bound ended at one.');
+      }
+
+      return { success: true, value: { kind: 'timed-out', timeoutSeconds: params.bound.timeoutSeconds } };
+    }
+    case 'exited':
+    case 'killed':
+      return { success: true, value: outcome };
+  }
 };
 
 export type ToolRunParams = BoundedRunParams & {
@@ -177,8 +189,9 @@ export const runTool = async (
 ): Promise<BellResult<ToolRun>> =>
 {
   const errorLines: string[] = [];
-  const started = await runBounded({
+  const end = await runBounded({
     ...params,
+    buildStartError: (errorCode) => buildPythonError(params.host, `the system answered ${errorCode}`),
     command: [
       params.host.pythonPath,
       // Python reads no variable and no module from outside its own installation.
@@ -210,16 +223,9 @@ export const runTool = async (
     },
   });
 
-  if (!started.success)
+  if (!end.success)
   {
-    return started;
-  }
-
-  const outcome = started.value;
-
-  if (outcome.kind === 'not-started')
-  {
-    return { success: false, error: buildPythonError(params.host, `the system answered ${outcome.errorCode}`) };
+    return end;
   }
 
   const pythonRefusal = errorLines.find((line) => line.startsWith(PYTHON_REFUSED_PREFIX));
@@ -229,7 +235,7 @@ export const runTool = async (
     return { success: false, error: buildPythonError(params.host, pythonRefusal) };
   }
 
-  return { success: true, value: { end: toToolRunEnd(outcome, params.bound), errorLines: errorLines } };
+  return { success: true, value: { end: end.value, errorLines: errorLines } };
 };
 
 // Runs a command that answers in JSON lines, and reads them as they come.
@@ -260,16 +266,21 @@ export const runReportingTool = async <TFindings, TEnd>(
 export const runCompiler = async <TFindings, TEnd>(
   params: BoundedRunParams & {
     compilerArguments: string[];
-    reportLine: (line: string) => void;
+    // Takes each line of stderr up to the answer of the step; an unknown one has no form the step is known to write.
+    reportLine: (line: string, isKnown: boolean) => void;
     reader: ToolReportReader<TFindings, TEnd>;
   },
 ): Promise<BellResult<ToolReportRun<TFindings, TEnd>>> =>
 {
-  const compilerPath = join(params.toolchain.folderPath, COMPILER_FILE_NAME);
+  const compilerPath = join(params.toolchain.folderPath, RELEASE_COMPILER_PATH);
   let report = params.reader.emptyReport;
 
-  const started = await runBounded({
+  const end = await runBounded({
     ...params,
+    buildStartError: (errorCode) =>
+    {
+      return buildToolchainError(`the system could not start ${compilerPath} and answered ${errorCode}`);
+    },
     command: [compilerPath, ...params.compilerArguments],
     onLine: (stream, line) =>
     {
@@ -278,29 +289,22 @@ export const runCompiler = async <TFindings, TEnd>(
         return;
       }
 
-      // A step that is kept from going on past its answer complains of that, which is no error of the run.
-      if (report.end === null)
-      {
-        params.reportLine(line);
-      }
+      const hasAnswered = report.end !== null;
 
       report = params.reader.takeLine(report, line);
+
+      // A step that is kept from going on past its answer complains of that, which is no error of the run.
+      if (!hasAnswered)
+      {
+        params.reportLine(line, report.strayLine === null);
+      }
     },
   });
 
-  if (!started.success)
+  if (!end.success)
   {
-    return started;
+    return end;
   }
 
-  const outcome = started.value;
-
-  if (outcome.kind === 'not-started')
-  {
-    const cause = `the system could not start ${compilerPath} and answered ${outcome.errorCode}`;
-
-    return { success: false, error: buildToolchainError(cause) };
-  }
-
-  return { success: true, value: { end: toToolRunEnd(outcome, params.bound), report: report } };
+  return { success: true, value: { end: end.value, report: report } };
 };
