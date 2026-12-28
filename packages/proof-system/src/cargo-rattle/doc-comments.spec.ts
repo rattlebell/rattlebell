@@ -70,6 +70,16 @@ describe('findDocComment', () =>
       expected: 'One.',
     },
     {
+      title: 'the line above a block comment that ends on a line like one that documents',
+      text: '/// One.\n/*\n/// No.\n/// No. */\n@fn add() {}',
+      expected: 'One.',
+    },
+    {
+      title: 'a line that holds a block comment',
+      text: '/// One. /* two */\n@fn add() {}',
+      expected: 'One. /* two */',
+    },
+    {
       title: 'the line above a block comment that documents',
       text: '/// One.\n/** No. */\n@fn add() {}',
       expected: 'One.',
