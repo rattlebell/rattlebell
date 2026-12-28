@@ -13,11 +13,12 @@ import { formatCount } from '../lib/format-count.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
 import { buildNext } from '../output/blocks.ts';
+import { getFindingsExitStatus } from '../output/finding-blocks.ts';
 import {
   buildProvedBlock,
   buildUnprovedBlock,
-  countAnswers,
   isEveryPackageAccepted,
+  listAnswerStates,
   listPackageLines,
   listPersonPackageBlocks,
 } from '../output/proof-report.ts';
@@ -139,11 +140,6 @@ export const checkCommand: Command<'check', CheckResult> = {
   },
   exitStatus: (result) =>
   {
-    if (countAnswers(result.packages, 'refused') > 0)
-    {
-      return 2;
-    }
-
-    return isEveryPackageAccepted(result.packages) ? 0 : 3;
+    return getFindingsExitStatus(listAnswerStates(result.packages));
   },
 };

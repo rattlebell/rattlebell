@@ -187,6 +187,7 @@ const publishedProgramsGuide = {
 const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies CommandGuide;
 const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
 const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
+const lintingGuide = { title: 'Linting', slug: 'linting' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
@@ -510,6 +511,17 @@ export const commandCatalogue = {
     note:
       'It touches the files of the project alone, never a dependency. With --check it exits with 0 when every file is formatted, 2 when some are not and nothing else is wrong, and 1 for anything else, such as a file with a syntax error.',
   },
+  lint: {
+    group: 'project',
+    alias: null,
+    summary: 'Show the lints of the compiler for the project, first the contracts that say less than they seem to.',
+    usage: 'bell lint',
+    options: {},
+    allowPositionals: false,
+    guide: lintingGuide,
+    note:
+      'It lints the project and its programs, never a dependency, and needs the proof kit of the toolchain. It exits with 0 when there is no lint, 2 when there is one on a contract or one the project denies, 3 when there are only warnings on the code, and 1 when the command failed, such as for a mistake in the sources.',
+  },
   'toolchain install': {
     group: 'toolchain',
     alias: null,
@@ -528,7 +540,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Install the proof kit of the toolchain too, which bell check and bell prove need; it takes several gigabytes.',
+          'Install the proof kit of the toolchain too, which bell check, bell prove, and bell lint need; it takes several gigabytes.',
       },
       'frozen-lockfile': {
         type: 'boolean',

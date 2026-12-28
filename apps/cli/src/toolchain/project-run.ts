@@ -6,6 +6,7 @@ import type {
   InstalledToolchain,
   ProjectRun,
   ProofProject,
+  ProofRun,
   ProofSystem,
 } from '@rattlebell/proof-system/proof-system';
 
@@ -274,6 +275,7 @@ const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () 
     buildProject: (run) => awaitRun(proofSystem.buildProject(run)),
     loadContracts: (run) => awaitRun(proofSystem.loadContracts(run)),
     formatSources: (run) => awaitRun(proofSystem.formatSources(run)),
+    lintProject: (run) => awaitRun(proofSystem.lintProject(run)),
   };
 };
 
@@ -557,4 +559,30 @@ export const openFormatRun = async (params: RunParams): Promise<BellResult<Opene
       value: { proofSystem: pinned.value.proofSystem, run: pinned.value.run, project: files.value.project },
     }
     : pinned;
+};
+
+// Opens the run of a command that needs the proof kit and keeps its work folder, which bears its name.
+export const runInKeptProofFolder = async <T>(params: {
+  context: CommandContext;
+  name: 'prove' | 'lint';
+  run: (opened: OpenedProofRun, proofRun: ProofRun) => Promise<BellResult<T>>;
+}): Promise<BellResult<T>> =>
+{
+  const commandText = `bell ${params.name}` as const;
+  const opened = await openProofRun({ context: params.context, commandText: commandText });
+
+  if (!opened.success)
+  {
+    return opened;
+  }
+
+  return params.context.store.runInProjectWorkFolder({
+    projectFolderPath: opened.value.project.folderPath,
+    workFolder: { name: params.name, holderText: commandText },
+    commandText: commandText,
+    run: (workFolderPath) =>
+    {
+      return params.run(opened.value, { ...opened.value.run, workFolderPath: workFolderPath, timeoutSeconds: null });
+    },
+  });
 };

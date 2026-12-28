@@ -169,7 +169,7 @@ export const buildProofFolderPath = (job: Pick<ProverJob, 'workFolderPath'>): st
 
 export const proveJob = async (params: {
   job: ProverJob;
-  proofSystem: ProofSystem;
+  proofSystem: Pick<ProofSystem, 'proveProject'>;
   now: () => number;
   reportLine: (line: string) => void;
 }): Promise<ProverReport> =>

@@ -227,6 +227,8 @@ const runFormatter = async (params: {
         lines.push(line);
       }
     },
+    toolchainFolderPath: params.run.toolchain.folderPath,
+    workFolderPath: params.folders.workFolderPath,
   });
 
   if (!started.success)

@@ -14,6 +14,7 @@ import type {
   FormatAnswer,
   FormatRun,
   FunctionCounts,
+  LintOutcome,
   ProofRun,
   ProofSystem,
 } from '@rattlebell/proof-system/proof-system';
@@ -80,12 +81,14 @@ export type SpecProofSystem = {
   proofRuns: ProofRun[];
   buildRuns: BuildRun[];
   formatRuns: FormatRun[];
+  lintRuns: ProofRun[];
 };
 
 type SpecProofSystemAnswers = {
   proveProject?: (run: ProofRun) => Promise<BellResult<{ crates: CrateAnswer[]; }>>;
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
+  lintProject?: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
 };
 
 const refuseSpecRun = (): Promise<never> =>
@@ -100,6 +103,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const proofRuns: ProofRun[] = [];
   const buildRuns: BuildRun[] = [];
   const formatRuns: FormatRun[] = [];
+  const lintRuns: ProofRun[] = [];
 
   const proofSystem: ProofSystem = {
     identity: specProofSystemIdentity,
@@ -125,6 +129,12 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
 
       return (answers.formatSources ?? refuseSpecRun)(run);
     },
+    lintProject: (run) =>
+    {
+      lintRuns.push(run);
+
+      return (answers.lintProject ?? refuseSpecRun)(run);
+    },
   };
 
   return {
@@ -138,6 +148,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     proofRuns: proofRuns,
     buildRuns: buildRuns,
     formatRuns: formatRuns,
+    lintRuns: lintRuns,
   };
 };
 

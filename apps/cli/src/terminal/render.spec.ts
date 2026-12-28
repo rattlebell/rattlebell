@@ -14,6 +14,25 @@ const success: CommandOutcome = {
     result: { name: 'file_path', version: '1.2.0' },
     blocks: () => [buildStatus({ state: 'done', title: 'Added file_path 1.2.0' })],
     exitStatus: 0,
+    annotations: [],
+  },
+};
+
+const annotatedSuccess: CommandOutcome = {
+  success: true,
+  value: {
+    result: null,
+    blocks: () => [buildNote('Two findings')],
+    exitStatus: 2,
+    annotations: [
+      {
+        level: 'error',
+        title: 'always_true',
+        message: 'It promises\nnothing.\x1b[2J',
+        place: { filePath: '/work/app/src/lib.rt', line: 3, column: 7 },
+      },
+      { level: 'warning', message: '::error::no command of its own' },
+    ],
   },
 };
 
@@ -34,6 +53,7 @@ const personScreens: PersonScreens = { stdout: screen, stderr: screen };
 
 const setUpRenderer = (
   screens: PersonScreens,
+  isActionsJob = false,
 ): { renderer: TerminalRenderer; recorded: RecordedTerminalOutput; } =>
 {
   const recorded = buildRecordedTerminalOutput();
@@ -41,6 +61,7 @@ const setUpRenderer = (
     output: recorded.output,
     screens: screens,
     call: { programName: 'b', command: 'add file_path', isVerbose: false, platform: 'linux' },
+    isActionsJob: isActionsJob,
   });
 
   return { renderer: renderer, recorded: recorded };
@@ -72,10 +93,31 @@ describe('createTextRenderer', () =>
     {
       const { renderer, recorded } = setUpRenderer(screens);
 
-      renderer.renderOutcome({ success: true, value: { result: null, blocks: () => [], exitStatus: 0 } });
+      renderer.renderOutcome({
+        success: true,
+        value: { result: null, blocks: () => [], exitStatus: 0, annotations: [] },
+      });
 
       expect(recorded).toMatchObject({ stdout: [], stderr: [] });
     }
+  });
+
+  it('writes each annotation as a line on stderr in a job of GitHub Actions, and none elsewhere', () =>
+  {
+    const inJob = setUpRenderer(plainScreens, true);
+    const elsewhere = setUpRenderer(plainScreens);
+
+    inJob.renderer.renderOutcome(annotatedSuccess);
+    elsewhere.renderer.renderOutcome(annotatedSuccess);
+
+    expect(inJob.recorded).toMatchObject({
+      stdout: ['Two findings\n'],
+      stderr: [
+        '::error file=/work/app/src/lib.rt,line=3,col=7,title=always_true::It promises%0Anothing.\n',
+        '::warning::::error::no command of its own\n',
+      ],
+    });
+    expect(elsewhere.recorded).toMatchObject({ stdout: ['Two findings\n'], stderr: [] });
   });
 
   it('writes an error on stderr with its code, its cause, and its fix for an agent', () =>
@@ -164,7 +206,7 @@ fix    Check the name with \`bell search\`.
     });
     renderer.renderOutcome({
       success: true,
-      value: { result: null, blocks: () => [buildNote('one\x1b[2J\ntwo\x9b1A')], exitStatus: 0 },
+      value: { result: null, blocks: () => [buildNote('one\x1b[2J\ntwo\x9b1A')], exitStatus: 0, annotations: [] },
     });
 
     expect(recorded.stderr).toEqual([
@@ -198,6 +240,15 @@ describe('createJsonRenderer', () =>
     expect(recorded.stdout).toHaveLength(1);
     expect(JSON.parse(recorded.stdout[0] ?? '')).toEqual({ ok: true, result: { name: 'file_path', version: '1.2.0' } });
     expect(recorded.stderr).toEqual([]);
+  });
+
+  it('writes no annotation, since stderr holds JSON lines alone', () =>
+  {
+    const recorded = buildRecordedTerminalOutput();
+
+    createJsonRenderer(recorded.output).renderOutcome(annotatedSuccess);
+
+    expect(recorded).toMatchObject({ stdout: ['{"ok":true,"result":null}\n'], stderr: [] });
   });
 
   it('writes an error as one JSON object on stdout', () =>

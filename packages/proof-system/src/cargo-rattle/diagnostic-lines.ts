@@ -75,6 +75,37 @@ export type ToolLineEffect<TFindings, TEnd> =
   | ToolLineEffectEnded<TEnd>
   | ToolLineEffectUnreadable;
 
+// Folds the lines a command writes into its report, whatever their form.
+export const buildLineReader = <TFindings, TEnd>(params: {
+  // The command that writes them, as a sentence names it.
+  commandText: string;
+  noFindings: TFindings;
+  readLine: (report: ToolReport<TFindings, TEnd>, text: string) => ToolLineEffect<TFindings, TEnd>;
+}): ToolReportReader<TFindings, TEnd> =>
+{
+  const takeLine = (report: ToolReport<TFindings, TEnd>, text: string): ToolReport<TFindings, TEnd> =>
+  {
+    if (report.unreadableCause !== null)
+    {
+      return report;
+    }
+
+    const effect = params.readLine(report, text);
+
+    switch (effect.kind)
+    {
+      case 'found':
+        return { ...report, findings: effect.findings };
+      case 'ended':
+        return { ...report, end: effect.end };
+      case 'unreadable':
+        return { ...report, unreadableCause: `the output of ${params.commandText} cannot be read: ${effect.cause}` };
+    }
+  };
+
+  return { emptyReport: { findings: params.noFindings, end: null, unreadableCause: null }, takeLine: takeLine };
+};
+
 type ToolLineOption = z.ZodObject<{ reason: z.ZodLiteral<string>; }>;
 
 // Reads the lines whose reason an option of the schema names, and skips every other reason, as the form of the tool asks
@@ -87,62 +118,41 @@ export const buildReportReader = <TOptions extends [ToolLineOption, ...ToolLineO
 {
   const knownReasons = params.schema.options.map((option) => option.shape.reason.value);
 
-  const buildUnreadableReport = (report: ToolReport<TFindings, TEnd>, cause: string): ToolReport<TFindings, TEnd> =>
-  {
-    return { ...report, unreadableCause: `the output of cargo-rattle cannot be read: ${cause}` };
-  };
-
-  const takeLine = (report: ToolReport<TFindings, TEnd>, text: string): ToolReport<TFindings, TEnd> =>
-  {
-    if (report.unreadableCause !== null)
+  return buildLineReader({
+    commandText: 'cargo-rattle',
+    noFindings: params.noFindings,
+    readLine: (report, text) =>
     {
-      return report;
-    }
+      const json = parseJsonText(text);
+      const envelope = toolLineEnvelopeSchema.safeParse(json);
 
-    const json = parseJsonText(text);
-    const envelope = toolLineEnvelopeSchema.safeParse(json);
+      if (!envelope.success)
+      {
+        return { kind: 'unreadable', cause: 'a line of it is no JSON object with a reason and a version' };
+      }
 
-    if (!envelope.success)
-    {
-      return buildUnreadableReport(report, 'a line of it is no JSON object with a reason and a version');
-    }
+      if (envelope.data.version !== TOOL_LINE_VERSION)
+      {
+        return { kind: 'unreadable', cause: `a line of it has the version ${envelope.data.version}` };
+      }
 
-    if (envelope.data.version !== TOOL_LINE_VERSION)
-    {
-      return buildUnreadableReport(report, `a line of it has the version ${envelope.data.version}`);
-    }
+      if (report.end !== null)
+      {
+        return { kind: 'unreadable', cause: 'a line of it follows the one that ends it' };
+      }
 
-    if (report.end !== null)
-    {
-      return buildUnreadableReport(report, 'a line of it follows the one that ends it');
-    }
+      if (!knownReasons.includes(envelope.data.reason))
+      {
+        return { kind: 'found', findings: report.findings };
+      }
 
-    if (!knownReasons.includes(envelope.data.reason))
-    {
-      return report;
-    }
+      const line = params.schema.safeParse(json);
 
-    const line = params.schema.safeParse(json);
-
-    if (!line.success)
-    {
-      return buildUnreadableReport(report, `a line "${envelope.data.reason}" of it has a form that is not known`);
-    }
-
-    const effect = params.readLine(report.findings, line.data);
-
-    switch (effect.kind)
-    {
-      case 'found':
-        return { ...report, findings: effect.findings };
-      case 'ended':
-        return { ...report, end: effect.end };
-      case 'unreadable':
-        return buildUnreadableReport(report, effect.cause);
-    }
-  };
-
-  return { emptyReport: { findings: params.noFindings, end: null, unreadableCause: null }, takeLine: takeLine };
+      return line.success
+        ? params.readLine(report.findings, line.data)
+        : { kind: 'unreadable', cause: `a line "${envelope.data.reason}" of it has a form that is not known` };
+    },
+  });
 };
 
 export type ToolRunEndFinished = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;

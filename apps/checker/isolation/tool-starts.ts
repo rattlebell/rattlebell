@@ -46,8 +46,9 @@ const loadHandedFiles = async (
   return files.toSorted((left, right) => compareCodeUnits(left.path, right.path));
 };
 
-// The timeout follows the clock and decides only whether a check ends undecided; onLine takes what the tool prints.
-const leftOutOptionNames = ['timeout', 'onLine'];
+// The timeout follows the clock and decides only whether a check ends undecided; onLine takes what the tool prints; the
+// two folders are those the command names, which only a start in a container reads beside it.
+const leftOutOptionNames = ['timeout', 'onLine', 'toolchainFolderPath', 'workFolderPath'];
 
 const buildToolStart = async (params: {
   start: Parameters<StartTool>[0];

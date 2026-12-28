@@ -11,6 +11,7 @@ const compilingCommandLines = [
   'bell build --release',
   'bell check',
   'bell prove',
+  'bell lint',
   'bell run',
   'bell run app',
   // Nobody has the name, so the search in the dependencies meets the package first.

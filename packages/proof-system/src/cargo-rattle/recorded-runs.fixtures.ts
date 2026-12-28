@@ -3,7 +3,7 @@ import type { Integrity } from '@rattlebell/contract/versions';
 import type { StartTool } from './tool-run.ts';
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
 import { runChildProcess } from '@rattlebell/child-process/child-process';
@@ -29,7 +29,7 @@ export type RecordedVersion = keyof typeof recordedCompilerIntegrities;
 export const recordedVersions = Object.keys(recordedCompilerIntegrities) as [RecordedVersion, ...RecordedVersion[]];
 
 const recordedCommandSchema = z.object({
-  // The command of the tool, such as prove.
+  // The command of the tool, such as prove, or the step of the compiler, such as lint.
   name: z.string(),
   end: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('exited'), exitCode: z.number() }),
@@ -62,10 +62,11 @@ const findArgumentAfter = (command: string[], name: string): string =>
   return value;
 };
 
-// The command stands after the interpreter, its option, and the file of the tool.
+// The command of the tool stands after the interpreter, its option, and the file of the tool, and a step of the compiler
+// right after its program.
 const getToolCommandName = (command: string[]): string =>
 {
-  const name = command[3];
+  const name = basename(command[0] ?? '') === 'rattle' ? command[1] : command[3];
 
   if (name === undefined)
   {

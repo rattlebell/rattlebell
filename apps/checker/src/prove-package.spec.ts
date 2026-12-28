@@ -1,12 +1,6 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
-import type {
-  CrateAnswer,
-  ProofOutcome,
-  ProofRun,
-  ProofSystem,
-  ProvedProgram,
-} from '@rattlebell/proof-system/proof-system';
+import type { CrateAnswer, ProofOutcome, ProofRun, ProvedProgram } from '@rattlebell/proof-system/proof-system';
 
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { ProverJob, ProverReport } from './prover-job.ts';
@@ -41,35 +35,12 @@ type SpecProof = ProverReport & {
   reportedLines: string[];
 };
 
-// The proof system leaves its programs below the work folder of a run.
-type AnswerSpecRun = (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
-
-const buildSpecProofSystem = (runs: ProofRun[], answerRun: AnswerSpecRun): ProofSystem =>
-{
-  const refuseRun = (): never =>
-  {
-    throw new Error('A check proves and does nothing else.');
-  };
-
-  return {
-    identity: { name: 'spec', methodVersion: 1 },
-    proveProject: (run) =>
-    {
-      runs.push(run);
-
-      return answerRun(run);
-    },
-    buildProject: refuseRun,
-    loadContracts: refuseRun,
-    formatSources: refuseRun,
-  };
-};
-
 const proveSpecPackages = async (params: {
   packages: CheckedPackage[];
   dependencyAnswer?: CheckAnswer;
   rootAnswer?: CheckAnswer;
   outcome?: BellResult<ProofOutcome>;
+  // The proof system leaves its programs below the work folder of a run.
   proveSpecPrograms?: (run: ProofRun) => Promise<ProvedProgram[]>;
   msLeft?: number;
 }): Promise<SpecProof> =>
@@ -93,12 +64,16 @@ const proveSpecPackages = async (params: {
   const reportedLines: string[] = [];
   const report = await proveJob({
     job: job,
-    proofSystem: buildSpecProofSystem(runs, async (run) =>
-    {
-      const programs = await params.proveSpecPrograms?.(run) ?? [];
+    proofSystem: {
+      proveProject: async (run) =>
+      {
+        runs.push(run);
 
-      return params.outcome ?? { success: true, value: { crates: crates, programs: programs } };
-    }),
+        const programs = await params.proveSpecPrograms?.(run) ?? [];
+
+        return params.outcome ?? { success: true, value: { crates: crates, programs: programs } };
+      },
+    },
     now: () => NOW_MS,
     reportLine: (line) =>
     {

@@ -1,6 +1,6 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { ProjectRunTimedOut, SourceError, SourcesRejected } from '../proof-system.ts';
+import type { ProjectRunUnanswered, SourceError, SourcesRejected } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
@@ -112,6 +112,46 @@ export const readSourcesRejected = (errors: ToolSourceError[]): Result<SourcesRe
     : { success: true, value: rejected };
 };
 
+// The compiler takes the sources.
+type CheckOutcomePassed = {
+  kind: 'passed';
+};
+
+// The check ended, and did not say whether the compiler takes them.
+type CheckOutcomeWithoutVerdict = {
+  kind: 'without-verdict';
+};
+
+export type CheckOutcome = CheckOutcomePassed | CheckOutcomeWithoutVerdict | ProjectRunUnanswered;
+
+// Fails with the cause for which the output of the check does not count, or with an error that is no fault of the
+// sources.
+export const readCheckOutcome = (check: CheckRun): Result<CheckOutcome, string> =>
+{
+  if (check.end.kind === 'timed-out')
+  {
+    return { success: true, value: check.end };
+  }
+
+  const checkErrors = readCheckErrors(check.end, check.report);
+
+  if (!checkErrors.success)
+  {
+    return checkErrors;
+  }
+
+  if (checkErrors.value === null)
+  {
+    return { success: true, value: { kind: 'without-verdict' } };
+  }
+
+  const rejected = readSourcesRejected(checkErrors.value);
+
+  return rejected.success
+    ? { success: true, value: rejected.value ?? { kind: 'passed' } }
+    : rejected;
+};
+
 // Why build refused the project, or the timeout that ended the check for it; fails with the fault of the machine or of
 // the toolchain, in the words of the tool.
 export const readBuildRefusal = (params: {
@@ -120,30 +160,18 @@ export const readBuildRefusal = (params: {
   buildErrorLines: string[];
   // The check that ran after it, since build prints its errors for a person alone and check names them as data.
   check: CheckRun;
-}): Result<SourcesRejected | ProjectRunTimedOut, string> =>
+}): Result<ProjectRunUnanswered, string> =>
 {
-  if (params.check.end.kind === 'timed-out')
+  const checkOutcome = readCheckOutcome(params.check);
+
+  if (!checkOutcome.success)
   {
-    return { success: true, value: params.check.end };
+    return checkOutcome;
   }
 
-  const checkErrors = readCheckErrors(params.check.end, params.check.report);
-
-  if (!checkErrors.success)
+  if (checkOutcome.value.kind === 'timed-out' || checkOutcome.value.kind === 'sources-rejected')
   {
-    return checkErrors;
-  }
-
-  const rejected = readSourcesRejected(checkErrors.value ?? []);
-
-  if (!rejected.success)
-  {
-    return rejected;
-  }
-
-  if (rejected.value !== null)
-  {
-    return { success: true, value: rejected.value };
+    return { success: true, value: checkOutcome.value };
   }
 
   const buildRejected = toSourcesRejected(listBuildRejections(params.toolProject, params.buildErrorLines));

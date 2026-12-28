@@ -26,6 +26,12 @@ export type ActionsEnvironment =
 const REQUEST_URL_VARIABLE = 'ACTIONS_ID_TOKEN_REQUEST_URL';
 const REQUEST_TOKEN_VARIABLE = 'ACTIONS_ID_TOKEN_REQUEST_TOKEN';
 
+// GitHub Actions sets the variable in every job, and other CI systems leave it out.
+export const isActionsJob = (env: Record<string, string>): boolean =>
+{
+  return env['GITHUB_ACTIONS'] === 'true';
+};
+
 export const findActionsEnvironment = (env: Record<string, string>): BellResult<ActionsEnvironment> =>
 {
   const requestUrlText = env[REQUEST_URL_VARIABLE] ?? '';
@@ -52,7 +58,7 @@ export const findActionsEnvironment = (env: Record<string, string>): BellResult<
     return { success: true, value: { kind: 'job-with-oidc', request: { url: url, requestToken: requestToken } } };
   }
 
-  if (env['GITHUB_ACTIONS'] === 'true')
+  if (isActionsJob(env))
   {
     return { success: true, value: { kind: 'job-without-oidc' } };
   }
