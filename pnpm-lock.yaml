@@ -277,6 +277,10 @@ importers:
       tar:
         specifier: 7.5.22
         version: 7.5.22
+    devDependencies:
+      '@rattlebell/child-process':
+        specifier: workspace:*
+        version: link:../child-process
 
   packages/child-process: {}
 
@@ -325,6 +329,10 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+    devDependencies:
+      '@rattlebell/child-process':
+        specifier: workspace:*
+        version: link:../child-process
 
   packages/resolver:
     dependencies:

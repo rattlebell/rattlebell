@@ -1,8 +1,5 @@
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import { removeTemporaryFolders } from '@rattlebell/archive/archive.fixtures';
 import { buildJsonAnswer, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { getToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -35,10 +32,9 @@ const buildNoVerdictDocument = (reason: unknown): unknown =>
   return buildSavedDocument({ state: 'undecided', cause: { kind: 'no-verdict', message: reason } });
 };
 
-afterEach(async () =>
+afterEach(() =>
 {
   vi.unstubAllEnvs();
-  await removeTemporaryFolders();
 });
 
 describe('runPlatformCheck', () =>
@@ -56,10 +52,10 @@ describe('runPlatformCheck', () =>
       'acme__parser 1.4.0',
     ]);
     expect(job?.toolchain.integrities).toEqual(integrities);
-    expect(await readFile(join(job?.toolchain.folderPath ?? '', 'VERSION'), 'utf8')).toBe('version 0.1.0-preview.3\n');
+    expect(run.prover?.toolchainVersionText).toBe('version 0.1.0-preview.3\n');
     expect(job?.proofDeadlineMs).toBe(STARTED_AT_MS + 3_560_000);
     expect(job?.timeoutSeconds).toBe(3600);
-    expect(await readdir(run.homeFolderPath)).toEqual(['job.json', 'tarballs', 'tmp', 'work']);
+    expect(run.homeFileNames).toEqual(['job.json', 'tarballs', 'tmp', 'work']);
   });
 
   it('logs its steps, the lines of the prover process on stderr, and its answer', async () =>
@@ -84,13 +80,10 @@ describe('runPlatformCheck', () =>
     vi.stubEnv('AWS_CONTAINER_CREDENTIALS_RELATIVE_URI', `/v2/credentials/${credential}`);
 
     const run = await runSpecCheck({});
-    const givenTexts = await Promise.all([
-      ...['arguments', 'stdin'].map((fileName) => readFile(join(run.programFolderPath, fileName), 'utf8')),
-      readFile(join(run.homeFolderPath, 'job.json'), 'utf8'),
-    ]);
 
-    expect(givenTexts[1]).toBe('');
-    expect(givenTexts.join('\n')).not.toContain(credential);
+    expect(run.prover?.stdinText).toBe('');
+    expect(run.prover?.argumentsText).not.toContain(credential);
+    expect(run.prover?.jobText).not.toContain(credential);
     expect(JSON.stringify(run.logEntries)).not.toContain(credential);
   });
 

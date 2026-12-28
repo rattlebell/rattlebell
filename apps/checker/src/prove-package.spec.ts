@@ -14,10 +14,9 @@ import type { ProverJob, ProverReport } from './prover-job.ts';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { removeTemporaryFolders } from '@rattlebell/archive/archive.fixtures';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { programNameSchema } from '@rattlebell/contract/names';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   acceptedAnswer,
@@ -115,16 +114,11 @@ const buildExpectedNoVerdict = (reason: unknown): unknown =>
   return { state: 'undecided', cause: { kind: 'no-verdict', message: reason } };
 };
 
-afterEach(async () =>
-{
-  await removeTemporaryFolders();
-});
-
 describe('proveJob', () =>
 {
   it('proves the unpacked packages with the toolchain of the job, and answers for the version under check', async () =>
   {
-    const { parser, text } = await buildParserPackages();
+    const { parser, text } = buildParserPackages();
     const rootAnswer: CheckAnswer = {
       state: 'refused',
       cause: { kind: 'dependency-refused', name: textName, version: textVersion },
@@ -144,13 +138,13 @@ describe('proveJob', () =>
 
   it('proves the programs of the version under check with it, leaves their files where the runner looks, and names one whose file is gone', async () =>
   {
-    const dependency = await buildCheckedPackage({
+    const dependency = buildCheckedPackage({
       name: textName,
       version: textVersion,
       dependencies: {},
       extraFiles: { 'bins/read/src/main.rt': 'fn main() {}\n' },
     });
-    const parser = await buildCheckedPackage({
+    const parser = buildCheckedPackage({
       name: parserName,
       version: parserVersion,
       dependencies: { [textName]: '^2.0.0' },
@@ -189,7 +183,7 @@ describe('proveJob', () =>
 
   it('names the timeout of the check for a proof that ran out of its own', async () =>
   {
-    const { parser, text } = await buildParserPackages();
+    const { parser, text } = buildParserPackages();
     const proof = await proveSpecPackages({
       packages: [parser, text],
       rootAnswer: { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 599 } },
@@ -212,7 +206,7 @@ describe('proveJob', () =>
     },
   ])('reports why the run stopped below the version under check: $line', async ({ dependencyAnswer, line }) =>
   {
-    const { parser, text } = await buildParserPackages();
+    const { parser, text } = buildParserPackages();
     const rootAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
     const proof = await proveSpecPackages({
       packages: [parser, text],
@@ -226,7 +220,7 @@ describe('proveJob', () =>
 
   it('reports no package below a version whose own answer names the cause', async () =>
   {
-    const { parser, text } = await buildParserPackages();
+    const { parser, text } = buildParserPackages();
     const noVerdictAnswer: CheckAnswer = {
       state: 'undecided',
       cause: { kind: 'no-verdict', message: 'cargo-rattle was killed by SIGKILL' },
@@ -243,7 +237,7 @@ describe('proveJob', () =>
 
   it('starts no proof with less than a second left', async () =>
   {
-    const { parser, text } = await buildParserPackages();
+    const { parser, text } = buildParserPackages();
     const proof = await proveSpecPackages({ packages: [parser, text], msLeft: 999 });
 
     expect(proof.answer).toEqual({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 3600 } });
@@ -252,7 +246,7 @@ describe('proveJob', () =>
 
   it('answers no verdict with the message of a proof system that could not run', async () =>
   {
-    const { parser, text } = await buildParserPackages();
+    const { parser, text } = buildParserPackages();
     const proof = await proveSpecPackages({
       packages: [parser, text],
       outcome: {
@@ -266,7 +260,7 @@ describe('proveJob', () =>
 
   it('answers no verdict for a dependency the check does not name', async () =>
   {
-    const { parser } = await buildParserPackages();
+    const { parser } = buildParserPackages();
     const proof = await proveSpecPackages({ packages: [parser] });
 
     expect(proof.answer).toEqual(
@@ -276,8 +270,8 @@ describe('proveJob', () =>
 
   it('answers no verdict for a package of the check that nothing depends on', async () =>
   {
-    const parser = await buildCheckedPackage({ name: parserName, version: parserVersion, dependencies: {} });
-    const { text } = await buildParserPackages();
+    const parser = buildCheckedPackage({ name: parserName, version: parserVersion, dependencies: {} });
+    const { text } = buildParserPackages();
     const proof = await proveSpecPackages({ packages: [parser, text] });
 
     expect(proof.answer).toEqual(
@@ -298,7 +292,7 @@ describe('proveJob', () =>
     },
   ])('answers no verdict for a tarball with $title, and starts no proof', async (testCase) =>
   {
-    const parser = await buildCheckedPackage({
+    const parser = buildCheckedPackage({
       name: parserName,
       version: parserVersion,
       dependencies: {},
@@ -312,7 +306,7 @@ describe('proveJob', () =>
 
   it('answers no verdict for a tarball of another integrity', async () =>
   {
-    const { parser, text } = await buildParserPackages();
+    const { parser, text } = buildParserPackages();
     const proof = await proveSpecPackages({ packages: [{ ...parser, tarball: text.tarball }, text] });
 
     expect(proof.answer).toEqual(

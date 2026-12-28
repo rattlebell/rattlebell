@@ -1,6 +1,6 @@
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
-import { buildGzipArchive } from '@rattlebell/archive/archive.fixtures';
+import { buildFileEntries, buildGzipArchive } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { buildBytesAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -22,13 +22,8 @@ type SpecTarball = {
 
 export const buildSpecTarball = (source: SpecTarballSource): SpecTarball =>
 {
-  const texts = { [MANIFEST_FILE_NAME]: JSON.stringify(source.manifest), ...source.files };
-  const bytes = buildGzipArchive(
-    Object.entries(texts).map(([path, text]) =>
-    {
-      return { path: path, type: 'File', mode: 0o644, body: text };
-    }),
-  );
+  const files = { [MANIFEST_FILE_NAME]: JSON.stringify(source.manifest), ...source.files };
+  const bytes = buildGzipArchive(buildFileEntries(files));
 
   return {
     version: { name: source.manifest.name, version: source.manifest.version, integrity: computeIntegrity(bytes) },

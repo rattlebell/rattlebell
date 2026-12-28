@@ -14,5 +14,8 @@
   "dependencies": {
     "@rattlebell/contract": "workspace:*",
     "esbuild": "0.28.2"
+  },
+  "devDependencies": {
+    "@rattlebell/child-process": "workspace:*"
   }
 }
