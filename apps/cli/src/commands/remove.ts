@@ -8,7 +8,7 @@ import { formatPackageDisplayName, listPackageNames } from '@rattlebell/contract
 import type { Command } from '../command.ts';
 import type { InstallResult } from './install.ts';
 
-import { findAbsentPackagesError, parsePackageNameArguments } from '../lib/package-arguments.ts';
+import { parsePackageNameArguments, selectHeldPackages } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildStatusRow } from '../output/blocks.ts';
 import { formatLockfileState, listInstallBlocks } from '../output/install-report.ts';
@@ -41,9 +41,9 @@ export const removeCommand: Command<'remove', RemoveResult> = {
       return project;
     }
 
-    const absentError = findAbsentPackagesError({
+    const dependencies = selectHeldPackages({
       names: names.value,
-      heldNames: listDependencyNames(project.value.manifest),
+      held: listDependencyNames(project.value.manifest).map((name) => ({ name: name })),
       usage: commandCatalogue.remove.usage,
       heldText: `the dependencies ${MANIFEST_FILE_NAME} holds`,
       formatMessage: (absentList, heldList) =>
@@ -52,9 +52,9 @@ export const removeCommand: Command<'remove', RemoveResult> = {
       },
     });
 
-    if (absentError !== null)
+    if (!dependencies.success)
     {
-      return { success: false, error: absentError };
+      return dependencies;
     }
 
     const installed = await installProject({

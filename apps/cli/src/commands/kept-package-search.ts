@@ -3,18 +3,18 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import type { KeptPackageRecord } from '../lib/kept-programs.ts';
 
-import { findAbsentPackagesError } from '../lib/package-arguments.ts';
+import { selectHeldPackages } from '../lib/package-arguments.ts';
 
-// The records of the names in their order, or the error for the names nothing is kept of.
 export const findKeptRecords = (params: {
   records: KeptPackageRecord[];
-  names: PackageName[];
+  // null when the call names no package.
+  names: PackageName[] | null;
   usage: string;
 }): BellResult<KeptPackageRecord[]> =>
 {
-  const absentError = findAbsentPackagesError({
+  const selected = selectHeldPackages({
     names: params.names,
-    heldNames: params.records.map((record) => record.name),
+    held: params.records,
     usage: params.usage,
     heldText: 'kept packages',
     formatMessage: (absentList, keptList) =>
@@ -23,18 +23,13 @@ export const findKeptRecords = (params: {
     },
   });
 
-  if (absentError === null)
+  if (selected.success || params.records.length > 0)
   {
-    return {
-      success: true,
-      value: params.names.flatMap((name) => params.records.filter((record) => record.name === name)),
-    };
+    return selected;
   }
 
   return {
     success: false,
-    error: params.records.length === 0
-      ? { ...absentError, fix: 'Keep the programs of a package with `bell add -g <name>` first.' }
-      : absentError,
+    error: { ...selected.error, fix: 'Keep the programs of a package with `bell add -g <name>` first.' },
   };
 };

@@ -37,17 +37,15 @@ import {
 import { outdatedCommand } from './outdated.ts';
 import { updateCommand } from './update.ts';
 
-const runOutdated = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<OutdatedResult>> =>
+const runOutdated = (
+  positionals: string[],
+  run: { isDirect?: boolean; env?: Record<string, string>; } = {},
+): Promise<BellResult<OutdatedResult>> =>
 {
   return outdatedCommand.run(
-    { options: { direct: false }, positionals: positionals },
-    buildSpecCommandContext(env),
+    { options: { direct: run.isDirect ?? false }, positionals: positionals },
+    buildSpecCommandContext(run.env),
   );
-};
-
-const runOutdatedDirect = (positionals: string[]): Promise<BellResult<OutdatedResult>> =>
-{
-  return outdatedCommand.run({ options: { direct: true }, positionals: positionals }, buildSpecCommandContext());
 };
 
 const buildSpecVersion = (params: {
@@ -163,7 +161,7 @@ json             direct      1.0.0   1.2.0   2.0.0
   {
     setUpMixedProject();
 
-    getSpecValue(await runOutdated([], { CI: 'true' }));
+    getSpecValue(await runOutdated([], { env: { CI: 'true' } }));
 
     expect(specWorld.writes).toEqual([]);
     expect(specWorld.documentReads.toSorted()).toEqual(['acme__file_path', 'http', 'json', 'yaml']);
@@ -228,7 +226,7 @@ json             direct      1.0.0   1.2.0   2.0.0
     setUpMixedProject();
 
     const all = getSpecValue(await runOutdated([]));
-    const direct = getSpecValue(await runOutdatedDirect([]));
+    const direct = getSpecValue(await runOutdated([], { isDirect: true }));
 
     expect(direct.packages.map((outdatedPackage) => outdatedPackage.name)).toEqual(['json']);
     expect(direct.packages).toEqual(all.packages.filter((outdatedPackage) => outdatedPackage.isDirect));
@@ -243,7 +241,7 @@ json             direct      1.0.0   1.2.0   2.0.0
     specWorld.manifest = buildSpecManifest({}, { [example.list]: { json: example.range } });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
 
-    const direct = getSpecValue(await runOutdatedDirect([]));
+    const direct = getSpecValue(await runOutdated([], { isDirect: true }));
 
     expect(direct.packages).toMatchObject([{ name: 'json', isDirect: true }]);
   });
@@ -252,8 +250,8 @@ json             direct      1.0.0   1.2.0   2.0.0
   {
     setUpMixedProject();
 
-    const named = getSpecValue(await runOutdatedDirect(['json']));
-    const namedOnNewest = getSpecValue(await runOutdatedDirect(['yaml']));
+    const named = getSpecValue(await runOutdated(['json'], { isDirect: true }));
+    const namedOnNewest = getSpecValue(await runOutdated(['yaml'], { isDirect: true }));
 
     expect(named.packages.map((outdatedPackage) => outdatedPackage.name)).toEqual(['json']);
     expect(namedOnNewest.packages).toEqual([]);
@@ -267,19 +265,37 @@ json             direct      1.0.0   1.2.0   2.0.0
       acme__file_path: buildLockedRegistryPackage('acme__file_path', '3.0.0'),
     });
 
-    const outdated = await runOutdatedDirect(['json', '@acme/file_path']);
+    const outdated = await runOutdated(['json', '@acme/file_path'], { isDirect: true });
 
     expect(outdated).toEqual({
       success: false,
       error: {
         code: 'not-found',
         message:
-          'rattlebell.json lists no dependency @acme/file_path, and --direct lists direct dependencies alone; those rattlebell.lock locks from the registry are: http, json, yaml.',
+          'rattlebell.lock locks no direct dependency @acme/file_path from the registry; the direct dependencies it locks from the registry are: http, json, yaml.',
         fix:
           'Run `bell outdated [--direct] [<name>...]` again with only names of the direct dependencies rattlebell.lock locks from the registry: http, json, yaml.',
       },
     });
     expect(specWorld.documentReads).toEqual([]);
+  });
+
+  it('names only direct packages in the refusal of an unlocked name beside --direct', async () =>
+  {
+    setUpMixedProject();
+
+    const outdated = await runOutdated(['jsno', '@acme/file_path'], { isDirect: true });
+
+    expect(outdated).toEqual({
+      success: false,
+      error: {
+        code: 'not-found',
+        message:
+          'rattlebell.lock locks no direct dependency jsno, @acme/file_path from the registry; the direct dependencies it locks from the registry are: http, json, yaml.',
+        fix:
+          'Run `bell outdated [--direct] [<name>...]` again with only names of the direct dependencies rattlebell.lock locks from the registry: http, json, yaml.',
+      },
+    });
   });
 
   it('answers not-installed for a project without a lockfile, naming the same command to run again', async () =>
@@ -293,7 +309,7 @@ json             direct      1.0.0   1.2.0   2.0.0
     expect(outdated.success ? null : outdated.error.fix).toContain('bell outdated json');
     expect(specWorld.writes).toEqual([]);
 
-    const direct = await runOutdatedDirect(['json']);
+    const direct = await runOutdated(['json'], { isDirect: true });
 
     expect(direct.success ? null : direct.error.fix).toContain('bell outdated --direct json');
   });
