@@ -281,12 +281,19 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Make the current folder a project, with the files of a new library where it holds no sources.',
-    usage: 'bell init',
-    options: {},
-    allowPositionals: false,
+    usage: 'bell init [--from [<file>]]',
+    options: {
+      from: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Take the fields from the project file of another Rattle tool: maraca.toml, Seed.toml, rattlery.json, Rattle.json, BUILD.bazel, or BUILD. It lists what has no counterpart and what is left to decide, and changes no file of the other tool.',
+      },
+    },
+    allowPositionals: true,
     guide: startingAProjectGuide,
     note:
-      'The package is named like the folder. A file that stands in the folder stays as it is, and a folder that holds a rattlebell.json ends the command.',
+      'The package is named like the folder, or with --from like the crate of the file. A file that stands in the folder stays as it is, and a folder that holds a rattlebell.json ends the command. Without a file, --from takes the first of its files that stands in the current folder.',
   },
   add: {
     group: 'packages',
