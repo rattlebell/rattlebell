@@ -1,6 +1,11 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
-import type { FormatAnswer, SourceText, SourceTextPlace } from '@rattlebell/proof-system/proof-system';
+import type {
+  FormatAnswer,
+  FormatAnswerUnformatted,
+  SourceText,
+  SourceTextPlace,
+} from '@rattlebell/proof-system/proof-system';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Block, NextStep } from '../output/blocks.ts';
@@ -19,7 +24,7 @@ import { join } from 'node:path';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { findSourceLanguage, sourceExtensionChoices } from '@rattlebell/contract/source-language';
-import { loadPackageSourcePaths } from '@rattlebell/proof-system/package-sources';
+import { loadPackageSources } from '@rattlebell/proof-system/package-sources';
 
 import { buildInvalidArgumentsError } from '../command.ts';
 import {
@@ -139,23 +144,23 @@ const hasProofKit = (opened: OpenedFormatRun): boolean =>
 
 const loadSourceFiles = async (projectFolderPath: string): Promise<BellResult<SourceFile[]>> =>
 {
-  const paths = await attemptFileSystemCall({
+  const sources = await attemptFileSystemCall({
     action: 'list the sources of',
     path: projectFolderPath,
-    call: () => loadPackageSourcePaths(projectFolderPath),
+    call: () => loadPackageSources(projectFolderPath),
   });
 
-  if (!paths.success)
+  if (!sources.success)
   {
-    return paths;
+    return sources;
   }
 
-  return collectEachResult(paths.value, async (path): Promise<BellResult<SourceFile>> =>
+  return collectEachResult(sources.value, async (source): Promise<BellResult<SourceFile>> =>
   {
-    const filePath = join(projectFolderPath, path);
+    const filePath = join(projectFolderPath, source.path);
     const content = await attemptFileSystemCall({ action: 'read', path: filePath, call: () => readFile(filePath) });
 
-    return content.success ? { success: true, value: { path: path, content: content.value } } : content;
+    return content.success ? { success: true, value: { ...source, content: content.value } } : content;
   });
 };
 
@@ -200,19 +205,6 @@ const saveFormattedFile = async (projectFolderPath: string, change: FileChange):
   return replaced.success ? { success: true, value: { path: change.path, isWritten: true } } : replaced;
 };
 
-// The scan of the sources gave each path its extension.
-const getSourceLanguage = (path: string): SourceLanguage =>
-{
-  const language = findSourceLanguage(path);
-
-  if (language === null)
-  {
-    throw new Error(`${path} is listed as a source but has no language.`);
-  }
-
-  return language;
-};
-
 const formatProject = async (params: {
   context: CommandContext;
   opened: OpenedFormatRun;
@@ -254,7 +246,7 @@ const formatProject = async (params: {
   const answers = await formatTexts({
     context: params.context,
     opened: params.opened,
-    sources: files.value.map((file) => ({ language: getSourceLanguage(file.path), content: file.content })),
+    sources: files.value,
   });
 
   if (!answers.success)
@@ -291,7 +283,7 @@ const formatPlacedMessage = (path: string, place: SourceTextPlace | null, messag
 };
 
 const buildUnformattedTextError = (params: {
-  answer: Exclude<FormatAnswer, { kind: 'formatted'; }>;
+  answer: FormatAnswerUnformatted;
   request: FormatRequestStdin;
   opened: OpenedFormatRun;
 }): BellError =>

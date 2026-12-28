@@ -251,7 +251,9 @@ type FormatAnswerUnsupported = {
   message: string;
 };
 
-export type FormatAnswer = FormatAnswerFormatted | FormatAnswerRejected | FormatAnswerUnsupported;
+export type FormatAnswerUnformatted = FormatAnswerRejected | FormatAnswerUnsupported;
+
+export type FormatAnswer = FormatAnswerFormatted | FormatAnswerUnformatted;
 
 // An error is a fault of the machine or of the toolchain, and says nothing about the project.
 export type ProofSystem = {

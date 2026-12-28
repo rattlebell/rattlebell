@@ -1,23 +1,10 @@
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { symlink } from 'node:fs/promises';
+import { join } from 'node:path';
 
-import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import { loadPackagePrograms, noPackagePrograms } from './package-programs.ts';
-
-const createSpecPackage = async (relativePaths: string[]): Promise<string> =>
-{
-  const folderPath = await createTemporaryFolder();
-
-  for (const relativePath of relativePaths)
-  {
-    await mkdir(dirname(join(folderPath, relativePath)), { recursive: true });
-    await writeFile(join(folderPath, relativePath), '');
-  }
-
-  return folderPath;
-};
+import { createSpecPackage } from './spec-package.fixtures.ts';
 
 describe('loadPackagePrograms', () =>
 {

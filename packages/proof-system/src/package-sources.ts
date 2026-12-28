@@ -1,3 +1,4 @@
+import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { Dirent } from 'node:fs';
 
 import { readdir } from 'node:fs/promises';
@@ -77,14 +78,22 @@ const listProgramFolderPaths = async (packageFolderPath: string): Promise<string
     .map((name) => `${PROGRAMS_FOLDER_NAME}/${name}`);
 };
 
-const isSourceFilePath = (filePath: string): boolean =>
-{
-  return !posix.basename(filePath).startsWith('.') && findSourceLanguage(filePath) !== null;
+export type PackageSource = {
+  // Relative to the package, with forward slashes.
+  path: string;
+  language: SourceLanguage;
 };
 
-// The files of a package and of its programs in a language of Rattle, each relative to the package, in the order of their
-// paths. One whose name starts with a dot, such as a draft, is no source, as a build and a pack leave it out.
-export const loadPackageSourcePaths = async (packageFolderPath: string): Promise<string[]> =>
+// null for a file whose name starts with a dot, such as a draft, which a build and a pack leave out too.
+const findPackageSource = (filePath: string): PackageSource | null =>
+{
+  const language = posix.basename(filePath).startsWith('.') ? null : findSourceLanguage(filePath);
+
+  return language === null ? null : { path: filePath, language: language };
+};
+
+// The files of a package and of its programs in a language of Rattle, in the order of their paths.
+export const loadPackageSources = async (packageFolderPath: string): Promise<PackageSource[]> =>
 {
   const filePaths = await findSourceFolderFilePaths(packageFolderPath);
 
@@ -95,5 +104,8 @@ export const loadPackageSourcePaths = async (packageFolderPath: string): Promise
     filePaths.push(...programFilePaths.map((filePath) => `${programFolderPath}/${filePath}`));
   }
 
-  return filePaths.filter(isSourceFilePath).toSorted(compareCodeUnits);
+  return filePaths
+    .toSorted(compareCodeUnits)
+    .map(findPackageSource)
+    .filter((source) => source !== null);
 };
