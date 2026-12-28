@@ -46,7 +46,7 @@ const buildSpecContext = (cwd: string): RecordingSpecContext =>
 
 const runSpecInit = (spec: Pick<RecordingSpecContext, 'context'>): ReturnType<typeof initCommand.run> =>
 {
-  return initCommand.run({ options: {}, positionals: [] }, spec.context);
+  return initCommand.run({ options: { from: false }, positionals: [] }, spec.context);
 };
 
 const createSpecProjectFolder = async (name: string): Promise<string> =>

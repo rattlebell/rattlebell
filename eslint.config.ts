@@ -213,8 +213,21 @@ const resolveFolderPattern: ImportPattern = {
 
 const belowCommandsPattern: ImportPattern = {
   regex: '^(\\.\\./)+commands/',
-  message: 'The commands build on the folders lib, resolve, and toolchain, so these import nothing of commands.',
+  message:
+    'The commands build on the folders lib, manifest-import, resolve, and toolchain, so these import nothing of commands.',
 };
+
+const manifestImportFolderPattern: ImportPattern = {
+  regex: '^(\\.\\./)+toolchain/',
+  message: 'The folder manifest-import reads files of other tools, so it imports nothing of the folder toolchain.',
+};
+
+// The files of the folder import each other as ./<file>, which the expression does not match.
+const manifestImportSurfacePattern = forbidPastSurface({
+  folderExpression: '(\\.\\./)+manifest-import',
+  surfaceFiles: ['import-manifest.ts', 'import-draft.ts'],
+  message: 'The other folders import of the folder manifest-import only import-manifest.ts and import-draft.ts.',
+});
 
 const checkerIsolationPattern: ImportPattern = {
   regex: '^(\\.\\./)+isolation/',
@@ -232,6 +245,7 @@ type RestrictedFolder = {
 const restrictedFolders: RestrictedFolder[] = [
   { path: 'apps/checker/src/', patterns: [checkerIsolationPattern] },
   { path: 'apps/cli/src/lib/', patterns: [toolchainUserPattern, belowCommandsPattern] },
+  { path: 'apps/cli/src/manifest-import/', patterns: [manifestImportFolderPattern, belowCommandsPattern] },
   { path: 'apps/cli/src/resolve/', patterns: [resolveFolderPattern, belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/', patterns: [belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/docker/', patterns: [dockerUserPattern] },
@@ -252,7 +266,7 @@ const getFilePatterns = (file: string): ImportPattern[] =>
     return patterns;
   }
 
-  const cliPatterns = [...patterns, terminalFolderPattern];
+  const cliPatterns = [...patterns, terminalFolderPattern, manifestImportSurfacePattern];
 
   return file === PROOF_SYSTEM_ROUTE_FILES ? cliPatterns : [...cliPatterns, proofSystemAdapterPattern];
 };
@@ -292,6 +306,8 @@ const pureFiles: PureFile[] = [
     // Called with args, parseArgs reads the line it is given and not process.argv.
     nodeImports: { moduleName: 'node:util', importNames: ['parseArgs'] },
   },
+  // Every file of the folder but the two that touch the file system or ask the registry, and the specs.
+  { file: 'apps/cli/src/manifest-import/!(foreign-files|import-manifest|*.spec).ts' },
   { file: 'apps/cli/src/resolve/**' },
   { file: 'apps/cli/src/update-notice/rules.ts' },
   { file: 'apps/cli/src/update-notice/update-command.ts' },

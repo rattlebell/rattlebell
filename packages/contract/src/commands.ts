@@ -185,11 +185,18 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Create rattlebell.json in the current folder.',
-    usage: 'bell init',
-    options: {},
-    allowPositionals: false,
+    usage: 'bell init [--from [<file>]]',
+    options: {
+      from: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Take the fields from the project file of another Rattle tool: maraca.toml, Seed.toml, rattlery.json, Rattle.json, BUILD.bazel, or BUILD. It lists what has no counterpart and what is left to decide, and changes no file of the other tool.',
+      },
+    },
+    allowPositionals: true,
     guide: manifestGuide,
-    note: null,
+    note: 'Without a file, --from takes the first one of these names in the current folder.',
   },
   add: {
     group: 'packages',
