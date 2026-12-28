@@ -119,16 +119,17 @@ The formatters run where the compiler does, directly on your machine or in Docke
 
 ## What it costs
 
-Measured on an x86-64 Linux machine with 4 CPUs, for one small file:
+One run of `bell fmt --check`, with the toolchain in the store, measured on an x86-64 Linux machine with 4 CPUs:
 
-| Formatter | Directly | In Docker     |
-| --------- | -------- | ------------- |
-| Rattle    | 2 ms     | 156 to 233 ms |
-| AnTT      | 4 ms     | 148 to 159 ms |
+| Sources of the project        | Directly | In Docker |
+| ----------------------------- | -------- | --------- |
+| 1 Rattle file                 | 0.19 s   | 0.37 s    |
+| 1 Rattle file and 1 AnTT file | 0.19 s   | 0.54 s    |
+| 101 Rattle and 100 AnTT files | 0.31 s   | 0.65 s    |
 
-These are the times of the formatters alone, without the start of `bell`. In Docker, most of it is the start of the container. A project with sources in both languages starts both formatters, one after the other.
+Most of it is the start of `bell` and, in Docker, that of the container. Each language has its own formatter, and so its own container.
 
-No Mac was measured. Docker emulates an x86-64 processor on Apple silicon, so expect a run to take longer there. To measure the whole command on your machine, run in a project:
+No Mac was measured. Docker emulates an x86-64 processor on Apple silicon, so expect a run to take longer there. To measure your machine, run in a project:
 
 ```sh
 time bell fmt --check
