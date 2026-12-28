@@ -86,16 +86,17 @@ export const isSubjectOf = (subject: string, proofName: string): boolean =>
 
 const SIZE_PROOF_ENDING = '-size';
 
-// The hand-written proofs that give a function its size, which the compiler asks of each total function that can call
-// itself, also through others, and takes from no other one.
-export const listSizeProofNames = (sources: SourceFile[]): string[] =>
+// The proofName of each function that has its size in a hand-written proof. The compiler asks for the size of each total
+// function that can call itself, also through others, and takes one of no other function.
+export const listProofNamesWithSize = (sources: SourceFile[]): string[] =>
 {
   return sources
     .filter((source) => proofPathPattern.test(source.path))
     .flatMap(listLines)
     .map(findDeclaredName)
     .filter((name) => name !== null)
-    .filter((name) => name.endsWith(SIZE_PROOF_ENDING));
+    .filter((name) => name.endsWith(SIZE_PROOF_ENDING))
+    .map((name) => name.slice(0, -SIZE_PROOF_ENDING.length));
 };
 
 // Whether one subject can be about two functions, since a hyphen also joins the parts of a proofName, as those of codec

@@ -4,7 +4,7 @@ import type { ProofFinding } from './proof-system.ts';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
-import { canShareSubject, findFindingSubject, isSubjectOf, listSizeProofNames } from './proof-names.ts';
+import { canShareSubject, findFindingSubject, isSubjectOf, listProofNamesWithSize } from './proof-names.ts';
 
 const proofLines = [
   'from Rattle.std.specs.Lists use',
@@ -85,9 +85,9 @@ describe('findFindingSubject', () =>
   });
 });
 
-describe('listSizeProofNames', () =>
+describe('listProofNamesWithSize', () =>
 {
-  it('names each size a proof declares, once per line that starts one, and none that a proof only uses', () =>
+  it('names the function of each size a proof declares, and none whose size a proof only uses', () =>
   {
     const lines = [
       'from invariants use show-size',
@@ -98,10 +98,10 @@ describe('listSizeProofNames', () =>
     ];
     const content = new TextEncoder().encode(lines.join('\n'));
 
-    expect(listSizeProofNames([
+    expect(listProofNamesWithSize([
       { ...proofFile, content: content },
       { ...proofFile, path: 'specs/Lib.antt', content: content },
-    ])).toEqual(['eq-size', 'hash-size']);
+    ])).toEqual(['eq', 'hash']);
   });
 });
 
