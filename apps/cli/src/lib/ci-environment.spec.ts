@@ -14,7 +14,7 @@ describe('isCiEnvironment', () =>
     expect(isCiEnvironment({ CI: value })).toBe(false);
   });
 
-  it.each(['true', 'TRUE', '1', 'yes'])('names a CI for CI=%j', (value) =>
+  it.each(['true', 'TRUE', '1', 'yes', 'off'])('names a CI for CI=%j', (value) =>
   {
     expect(isCiEnvironment({ CI: value })).toBe(true);
   });

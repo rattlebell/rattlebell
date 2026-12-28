@@ -658,6 +658,19 @@ describe('publishCommand', () =>
     expect(run.log).toEqual([]);
   });
 
+  it('ends offline with network-required before it asks GitHub, and still packs with --dry-run', async () =>
+  {
+    const run = buildSpecRun({ token: null, env: OIDC_OFFER_ENV });
+    const offlineRun: SpecRun = {
+      ...run,
+      context: { ...run.context, offline: { getOldestLoadTime: () => null } },
+    };
+
+    expect(getSpecError(await runPublish(offlineRun, false)).code).toBe('network-required');
+    expect(await runPublish(offlineRun, true)).toMatchObject({ success: true, value: { isDryRun: true } });
+    expect(run.log).toEqual([]);
+  });
+
   it.each(['oidc-token-refused', 'no-trusted-publisher', 'github-unreachable'] as const)(
     'passes on %s of the exchange with the message and fix of the registry and starts nothing',
     async (code) =>

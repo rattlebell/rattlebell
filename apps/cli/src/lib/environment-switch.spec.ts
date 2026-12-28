@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isEnvironmentSwitchOff } from './environment-switch.ts';
+import { isEnvironmentFlagSet, isEnvironmentSwitchOff } from './environment-switch.ts';
 
 describe('isEnvironmentSwitchOff', () =>
 {
@@ -17,5 +17,20 @@ describe('isEnvironmentSwitchOff', () =>
   it('answers false for an unset variable', () =>
   {
     expect(isEnvironmentSwitchOff({}, 'RATTLEBELL_SWITCH')).toBe(false);
+  });
+});
+
+describe('isEnvironmentFlagSet', () =>
+{
+  it.each([
+    { env: {}, set: false },
+    { env: { RATTLEBELL_FLAG: '' }, set: false },
+    { env: { RATTLEBELL_FLAG: '0' }, set: false },
+    { env: { RATTLEBELL_FLAG: 'False' }, set: false },
+    { env: { RATTLEBELL_FLAG: '1' }, set: true },
+    { env: { RATTLEBELL_FLAG: 'off' }, set: true },
+  ])('answers $set for $env', (testCase) =>
+  {
+    expect(isEnvironmentFlagSet(testCase.env, 'RATTLEBELL_FLAG')).toBe(testCase.set);
   });
 });
