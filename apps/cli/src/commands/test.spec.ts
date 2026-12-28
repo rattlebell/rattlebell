@@ -11,8 +11,8 @@ import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 import type { TestResult } from './test.ts';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { packageNameSchema, programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
 
 import { buildErrorBlocks } from '../output/error-view.ts';
@@ -26,6 +26,7 @@ import {
   setUpSpecCompilerProject,
   specAcceptedAnswer,
   specDependencyRefusedAnswer,
+  specTrustingAnswer,
 } from '../testing/proof-system.ts';
 import { checkCommand } from './check.ts';
 import { testCommand } from './test.ts';
@@ -48,13 +49,8 @@ const CHECK_INPUT = { options: { timeout: null }, positionals: [] };
 const APP = packageNameSchema.parse('app');
 const GEOMETRY = packageNameSchema.parse('geometry');
 
-const sourcesDigest = computeIntegrity(new TextEncoder().encode('the sources'));
-const otherSourcesDigest = computeIntegrity(new TextEncoder().encode('other sources'));
-
-const trustingAnswer: CheckAnswer = {
-  state: 'accepted',
-  cause: { kind: 'proved', assumed: { functionNames: ['clock::now'], isComplete: true } },
-};
+const sourcesDigest = buildSpecIntegrity('s');
+const otherSourcesDigest = buildSpecIntegrity('o');
 
 const libraryManifest = buildSpecCrateManifest({
   name: 'app',
@@ -495,45 +491,61 @@ describe('the output of testCommand', () =>
     });
   });
 
-  it('shows a project without a test as no failure', () =>
+  it('says calmly that a project has no test yet', () =>
   {
     expect(drawSpecResult(testCommand, buildResult([]))).toEqual({
       person: `
-  ▲ The project has no test yet
-    Nothing here is proved, as far as bell knows: b prove tries it
+  The project has no test yet
+  Nothing here is proved, as far as bell knows: b prove tries it
 `,
-      plain: `warning  The project has no test yet
-  Nothing here is proved, as far as bell knows: \`bell prove\` tries it
+      plain: `The project has no test yet
+Nothing here is proved, as far as bell knows: \`bell prove\` tries it
 `,
     });
     expect(testCommand.exitStatus?.(buildResult([]))).toBe(0);
   });
 
-  it.each<{ target: TestResult['target']; nameFilter: string | null; title: string; }>([
-    { target: { kind: 'library' }, nameFilter: null, title: 'The library has no test yet' },
+  it('warns where no test has the name, which is most likely mistyped', () =>
+  {
+    expect(drawSpecResult(testCommand, buildResult([], { nameFilter: 'x' }))).toEqual({
+      person: `
+  ▲ No test has "x" in its name
+    Nothing here is proved, as far as bell knows: b prove tries it
+`,
+      plain: `warning  No test has "x" in its name
+  Nothing here is proved, as far as bell knows: \`bell prove\` tries it
+`,
+    });
+  });
+
+  it.each<{ target: TestResult['target']; nameFilter: string | null; line: string; }>([
+    { target: { kind: 'library' }, nameFilter: null, line: 'The library has no test yet' },
     {
       target: { kind: 'program', name: programNameSchema.parse('serve') },
       nameFilter: null,
-      title: 'The program serve has no test yet',
+      line: 'The program serve has no test yet',
     },
     {
       target: { kind: 'test-file', name: testFileNameSchema.parse('volume') },
       nameFilter: null,
-      title: 'tests/volume has no test yet',
+      line: 'tests/volume has no test yet',
     },
-    { target: null, nameFilter: 'x', title: 'No test has "x" in its name' },
-    { target: { kind: 'library' }, nameFilter: 'x"\ny', title: `No test of the library has "x' y" in its name` },
-  ])('says "$title" where no test ran', ({ target, nameFilter, title }) =>
+    {
+      target: { kind: 'library' },
+      nameFilter: 'x"\ny',
+      line: `warning  No test of the library has "x' y" in its name`,
+    },
+  ])('says "$line" where the chosen target ran no test', ({ target, nameFilter, line }) =>
   {
     const result = buildResult([], { target: target, nameFilter: nameFilter });
 
-    expect(drawSpecResult(testCommand, result).plain).toContain(`warning  ${title}\n`);
+    expect(drawSpecResult(testCommand, result).plain.split('\n')[0]).toBe(line);
   });
 
   it.each<{ title: string; proof: TestResult['proof']; line: string; }>([
     {
       title: 'some of the proof is on trust',
-      proof: buildProof(trustingAnswer, specAcceptedAnswer),
+      proof: buildProof(specTrustingAnswer, specAcceptedAnswer),
       line: 'Proved for all inputs: 2 of 2 packages, by the last `bell check` of these sources, some of it on trust',
     },
     {

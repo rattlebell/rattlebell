@@ -43,6 +43,7 @@ import {
   buildPackageWithoutNameError,
   buildUnknownNameError,
   findScriptOptionError,
+  formatKeptArgumentsClause,
 } from '../resolve/run-choice.ts';
 import { findScriptChainError, parseRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
@@ -108,6 +109,7 @@ const chooseProjectProgram = (params: {
   wantedName: string | null;
   // Of this call, for the commands a fix names.
   variant: BuildVariant;
+  programArguments: string[];
 }): BellResult<ProgramName> =>
 {
   const packageText = formatPackageDisplayName(params.packageName);
@@ -124,6 +126,7 @@ const chooseProjectProgram = (params: {
     wantedName: params.wantedName,
     packageText: packageText,
     formatCall: (programName) => `bell ${toBuildCall('run', params.variant)} --bin ${programName}`,
+    keptArgumentsClause: formatKeptArgumentsClause({ hasProgramArguments: params.programArguments.length > 0 }, 1),
     unknownNameCode: 'invalid-request',
   });
 };
@@ -228,6 +231,7 @@ const runChosenProgram = async (params: {
     programNames: listProgramNames(run.project),
     wantedName: params.wantedName,
     variant: params.command,
+    programArguments: params.programArguments,
   });
 
   if (programName.success)

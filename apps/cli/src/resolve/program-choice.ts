@@ -3,6 +3,8 @@ import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 
 import { getRootProgramName } from '@rattlebell/contract/names';
 
+import { chooseNamed } from './name-choice.ts';
+
 type PackagePrograms = {
   packageName: PackageName;
   programNames: ProgramName[];
@@ -35,27 +37,22 @@ export const chooseProgram = (params: {
   packageText: string;
   // The call of the command that names the program.
   formatCall: (programName: ProgramName) => string;
+  // As formatKeptArgumentsClause of run-choice.ts words it; empty for a command that takes no arguments for a program.
+  keptArgumentsClause: string;
   // `bell run` keeps the invalid-request its released versions answer.
   unknownNameCode: 'invalid-request' | 'program-not-found';
 }): BellResult<ProgramName> =>
 {
-  const namesText = params.programNames.join(', ');
-  const exampleText = `\`${params.formatCall(params.programNames[0])}\``;
-
   if (params.wantedName !== null)
   {
-    const wantedProgramName = params.programNames.find((name) => name === params.wantedName);
-
-    return wantedProgramName === undefined
-      ? {
-        success: false,
-        error: {
-          code: params.unknownNameCode,
-          message: `${params.packageText} has no program "${params.wantedName}". It has ${namesText}.`,
-          fix: `Name one of them, such as ${exampleText}.`,
-        },
-      }
-      : { success: true, value: wantedProgramName };
+    return chooseNamed({
+      wantedName: params.wantedName,
+      names: params.programNames,
+      messageStart: `${params.packageText} has no program`,
+      formatCall: params.formatCall,
+      closestCallClause: params.keptArgumentsClause,
+      unknownNameCode: params.unknownNameCode,
+    });
   }
 
   const defaultName = findDefaultProgramName(params);
@@ -65,8 +62,10 @@ export const chooseProgram = (params: {
       success: false,
       error: {
         code: 'invalid-request',
-        message: `${params.packageText} has several programs, and none is named like it: ${namesText}.`,
-        fix: `Name the one to run, such as ${exampleText}.`,
+        message: `${params.packageText} has several programs, and none is named like it: ${
+          params.programNames.join(', ')
+        }.`,
+        fix: `Name the one to run, such as \`${params.formatCall(params.programNames[0])}\`.`,
       },
     }
     : { success: true, value: defaultName };

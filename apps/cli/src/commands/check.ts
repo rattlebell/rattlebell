@@ -13,7 +13,7 @@ import { formatCount } from '../lib/format-count.ts';
 import { rememberProof } from '../lib/known-proof.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
-import { buildNext } from '../output/blocks.ts';
+import { buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
 import {
   buildProvedBlock,
   buildUnprovedBlock,
@@ -129,9 +129,11 @@ export const checkCommand: Command<'check', CheckResult> = {
       ? buildProvedBlock({ packages: packages, state: 'verdict', title: 'Every contract holds' })
       : buildUnprovedBlock(packages, []);
 
+    const testNote = buildNote(parseAsideProse('`bell check` runs no test, `bell test` does'));
+
     if (reader.form === 'plain')
     {
-      return [summary, ...listPackageLines(packages, describeCheckAnswer)];
+      return [summary, ...listPackageLines(packages, describeCheckAnswer), testNote];
     }
 
     const hasOpenGoal = packages.some((crate) => countUnprovedGoals(crate.answer) > 0);
@@ -143,6 +145,7 @@ export const checkCommand: Command<'check', CheckResult> = {
         describeAnswer: describeCheckAnswer,
         isVerbose: reader.isVerbose,
       }),
+      testNote,
       ...(hasOpenGoal ? [buildNext({ command: 'prove', text: 'work on the open goals' })] : []),
     ];
   },

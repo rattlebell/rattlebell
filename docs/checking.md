@@ -43,6 +43,8 @@ When every package is accepted, `bell check` says so, and on a terminal rings it
 
     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     36 of 36 packages proved
+
+  bell check runs no test, bell test does
 ```
 
 Otherwise it counts the packages by their answer and names each one that is not accepted, with its cause and a line for each goal:
@@ -59,6 +61,8 @@ Otherwise it counts the packages by their answer and names each one that is not 
     src/main.rt:4:5 in add_one: overflow_add-result : (args.count + 1) < (2 ^ 8)
 
   The proof ended there, before it decided 1 package
+
+  bell check runs no test, bell test does
 
   Next   bell prove   work on the open goals
 ```

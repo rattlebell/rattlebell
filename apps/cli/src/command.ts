@@ -12,7 +12,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
 import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
-import { machineFormOptions } from '@rattlebell/contract/commands';
+import { commandCatalogue, machineFormOptions } from '@rattlebell/contract/commands';
 
 import type { CompilerStore } from './lib/compiler-store.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
@@ -262,6 +262,15 @@ export const buildInvalidArgumentsError = (
     message: message,
     fix:
       `Call the command as its usage shows: ${command.description.usage}. Run bell ${command.name} --help for what it does.`,
+  };
+};
+
+// The same answer from a command of the catalogue, as its failed result.
+export const refuseArguments = (commandName: CommandName, message: string): BellResult<never> =>
+{
+  return {
+    success: false,
+    error: buildInvalidArgumentsError({ name: commandName, description: commandCatalogue[commandName] }, message),
   };
 };
 

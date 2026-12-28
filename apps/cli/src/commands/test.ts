@@ -1,6 +1,11 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PackageTestFiles, TestAnswer, TestOutcome, TestTarget } from '@rattlebell/proof-system/proof-system';
+import type {
+  PackageTestFiles,
+  TestAnswer,
+  TestOutcomeTested,
+  TestTarget,
+} from '@rattlebell/proof-system/proof-system';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { KnownProof } from '../resolve/known-proof.ts';
@@ -32,8 +37,6 @@ export type TestResult = {
   // null where bell knows of no proof of these sources.
   proof: Pick<KnownProof, 'provedBy' | 'packages'> | null;
 };
-
-type TestOutcomeTested = Extract<TestOutcome, { kind: 'tested'; }>;
 
 const COMMAND_TEXT = 'bell test';
 

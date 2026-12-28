@@ -10,7 +10,7 @@ import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { ProveResult } from './prove.ts';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { getSpecValue } from '../testing/bell-result.ts';
@@ -24,6 +24,7 @@ import {
   specAcceptedAnswer,
   specDependencyRefusedAnswer,
   specOpenGoal,
+  specTrustingAnswer,
 } from '../testing/proof-system.ts';
 import { proveCommand } from './prove.ts';
 
@@ -37,7 +38,7 @@ const PROOFS_ROOT_PATH = 'proofs/Lib.antt';
 const NO_PROOFS_NOTICE =
   'The project has no proofs/Lib.antt. Run `bell prove --default-tactic` to write it, so that a tactic tries every goal.';
 
-const proofInputDigest = computeIntegrity(new TextEncoder().encode('the sources'));
+const proofInputDigest = buildSpecIntegrity('s');
 
 const goalsOpenAnswer: CheckAnswer = {
   state: 'refused',
@@ -120,37 +121,6 @@ describe('proveCommand', () =>
       provedBy: 'bell prove',
       packages: crates,
     });
-  });
-
-  it('remembers no proof without a digest of its input', async () =>
-  {
-    const project = await setUpSpecCompilerProject({
-      proofSystem: createAnsweringProofSystem(buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer)),
-    });
-
-    getSpecValue(await proveCommand.run(PROVE, project.context));
-
-    expect(await project.context.store.loadKnownProof(project.projectFolderPath)).toBeNull();
-  });
-
-  it('answers as ever where the proof cannot be remembered, and says so in a notice', async () =>
-  {
-    const crates = buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer);
-    const project = await setUpSpecCompilerProject({
-      proofSystem: createSpecProofSystem({
-        proveProject: () =>
-        {
-          return Promise.resolve({ success: true, value: { crates: crates, proofInputDigest: proofInputDigest } });
-        },
-      }),
-    });
-    vi.spyOn(project.context.store, 'saveKnownProof').mockResolvedValue({
-      success: false,
-      error: { code: 'file-system-failed', message: 'The disk is full.', fix: 'Free some space.' },
-    });
-
-    expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
-    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual(['The disk is full.']);
   });
 
   it('refuses a second run of the project while the first one proves, and leaves its folder and the project alone', async () =>
@@ -364,11 +334,7 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 
   it('keeps what an accepted package takes on trust in both forms', () =>
   {
-    const trustingAnswer: CheckAnswer = {
-      state: 'accepted',
-      cause: { kind: 'proved', assumed: { functionNames: ['clock::now'], isComplete: true } },
-    };
-    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(trustingAnswer, specAcceptedAnswer) });
+    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(specTrustingAnswer, specAcceptedAnswer) });
 
     expect(drawn.person).toContain(`
   Not proved, but taken on trust

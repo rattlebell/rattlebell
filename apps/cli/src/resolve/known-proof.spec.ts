@@ -5,7 +5,8 @@ import type { KnownProof } from './known-proof.ts';
 
 import { describe, expect, it } from 'vitest';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
+import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 
 import { buildSpecCrateAnswer, specAcceptedAnswer, specOpenGoal } from '../testing/proof-system.ts';
 import { chooseKnownProof, knownProofSchema, listAcceptedNames } from './known-proof.ts';
@@ -14,12 +15,7 @@ const refusedAnswer: CheckAnswer = {
   state: 'refused',
   cause: { kind: 'goals-unproved', goals: [specOpenGoal], goalCount: 1 },
 };
-const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 60 } };
-
-const buildDigest = (text: string): KnownProof['proofInputDigest'] =>
-{
-  return computeIntegrity(new TextEncoder().encode(text));
-};
+const timedOutAnswer = buildTimedOutAnswer(60);
 
 const buildCrates = (geometryAnswer: CheckAnswer, appAnswer: CheckAnswer): CrateAnswer[] =>
 {
@@ -29,7 +25,7 @@ const buildCrates = (geometryAnswer: CheckAnswer, appAnswer: CheckAnswer): Crate
 const buildKnownProof = (changes: Partial<KnownProof>): KnownProof =>
 {
   return {
-    proofInputDigest: buildDigest('the sources'),
+    proofInputDigest: buildSpecIntegrity('s'),
     provedBy: 'bell prove',
     packages: buildCrates(specAcceptedAnswer, specAcceptedAnswer),
     ...changes,
@@ -77,7 +73,7 @@ describe('chooseKnownProof', () =>
   it.each<ChoiceCase>([
     {
       title: 'takes the latest for other sources, also where it proved less',
-      recorded: { packages: allAccepted, proofInputDigest: buildDigest('the sources before') },
+      recorded: { packages: allAccepted, proofInputDigest: buildSpecIntegrity('o') },
       latest: { packages: buildCrates(timedOutAnswer, timedOutAnswer) },
       stays: 'latest',
     },

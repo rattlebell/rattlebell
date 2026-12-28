@@ -60,6 +60,11 @@ export const specAcceptedAnswer: CheckAnswer = {
   cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
 };
 
+export const specTrustingAnswer: CheckAnswer = {
+  state: 'accepted',
+  cause: { kind: 'proved', assumed: { functionNames: ['clock::now'], isComplete: true } },
+};
+
 // Its message has the form of a real run: the name of the goal, then what it says.
 export const specOpenGoal: UnprovedGoal = {
   place: { path: 'src/lib.rt', line: 3, column: 7 },

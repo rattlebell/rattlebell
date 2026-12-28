@@ -1,7 +1,7 @@
 import type { PackageName } from '@rattlebell/contract/names';
-import type { TestAnswer, TestAnswerTarget, TestFailure, TestTarget } from '@rattlebell/proof-system/proof-system';
+import type { TestAnswer, TestAnswerTarget, TestFailure } from '@rattlebell/proof-system/proof-system';
 
-import type { KnownProof } from '../resolve/known-proof.ts';
+import type { TestResult } from '../commands/test.ts';
 import type { Block, OutputReader, RichText } from './blocks.ts';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
@@ -14,23 +14,6 @@ import { formatSourceMessage, formatSourcePlace, formatTrust, splitForeignLines 
 import { quoteForeignText, toOneLine } from '../resolve/foreign-text.ts';
 import { buildAside, buildNote, buildStatus, parseAsideProse, parseProse } from './blocks.ts';
 import { countAnswers } from './proof-report.ts';
-
-type TestCounts = {
-  passed: number;
-  failed: number;
-  leftOut: number;
-};
-
-type TestReport = {
-  // Of the package at the root of the project.
-  name: PackageName;
-  target: TestTarget | null;
-  nameFilter: string | null;
-  durationMs: number;
-  counts: TestCounts;
-  tests: TestAnswer[];
-  proof: Pick<KnownProof, 'provedBy' | 'packages'> | null;
-};
 
 const SHOWN_LINE_MAX_COUNT = 20;
 
@@ -139,7 +122,7 @@ const listMessageLines = (failure: TestFailure, projectName: PackageName, isVerb
   return [originText === '' ? messageText : `${originText}: ${messageText}`, ...shownText.hiddenNotes];
 };
 
-const listFailureBlocks = (report: TestReport, reader: OutputReader): Block[] =>
+const listFailureBlocks = (report: TestResult, reader: OutputReader): Block[] =>
 {
   return report.tests.flatMap((test): Block[] =>
   {
@@ -156,7 +139,7 @@ const listFailureBlocks = (report: TestReport, reader: OutputReader): Block[] =>
   });
 };
 
-const buildProofLine = (report: TestReport): RichText =>
+const buildProofLine = (report: TestResult): RichText =>
 {
   if (report.proof === null)
   {
@@ -186,7 +169,7 @@ const buildProofLine = (report: TestReport): RichText =>
   );
 };
 
-const formatNoTestTitle = (report: TestReport): string =>
+const formatNoTestTitle = (report: TestResult): string =>
 {
   if (report.nameFilter !== null)
   {
@@ -210,7 +193,7 @@ type Headline = {
   title: string;
 };
 
-const buildHeadline = (counts: TestCounts): Headline =>
+const buildHeadline = (counts: TestResult['counts']): Headline =>
 {
   const ranCount = counts.passed + counts.failed;
 
@@ -230,17 +213,19 @@ const buildHeadline = (counts: TestCounts): Headline =>
     };
 };
 
-const buildSummaryBlock = (report: TestReport): Block =>
+const buildSummaryBlock = (report: TestResult): Block =>
 {
   const { counts } = report;
 
   if (report.tests.length === 0)
   {
-    return buildStatus({
-      state: 'attention',
-      title: formatNoTestTitle(report),
-      lines: [buildProofLine(report)],
-    });
+    const title = formatNoTestTitle(report);
+    const proofLine = buildProofLine(report);
+
+    // A name no test has is most likely mistyped, while nothing is wrong with a project that has no test yet.
+    return report.nameFilter === null
+      ? buildNote(title, proofLine)
+      : buildStatus({ state: 'attention', title: title, lines: [proofLine] });
   }
 
   return buildStatus({
@@ -300,7 +285,7 @@ const listLeftOutBlocks = (tests: TestAnswer[], reader: OutputReader): Block[] =
 
 // What a run of the tests shows, which is never a proof: each failed test, the counts with what is proved of the same
 // sources, and the tests left out.
-export const listTestBlocks = (report: TestReport, reader: OutputReader): Block[] =>
+export const listTestBlocks = (report: TestResult, reader: OutputReader): Block[] =>
 {
   return [
     ...listFailureBlocks(report, reader),

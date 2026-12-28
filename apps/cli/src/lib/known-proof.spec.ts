@@ -2,13 +2,12 @@ import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CheckAnswer } from '@rattlebell/contract/checks';
-
 import type { CommandEvent } from '../command.ts';
 import type { KnownProof } from '../resolve/known-proof.ts';
 import type { PackageStore } from './store.ts';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
+import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 
 import { getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
@@ -17,10 +16,10 @@ import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { findKnownProof, rememberProof } from './known-proof.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './store.ts';
 
-const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 60 } };
+const timedOutAnswer = buildTimedOutAnswer(60);
 
-const sourcesDigest = computeIntegrity(new TextEncoder().encode('the sources'));
-const otherSourcesDigest = computeIntegrity(new TextEncoder().encode('other sources'));
+const sourcesDigest = buildSpecIntegrity('s');
+const otherSourcesDigest = buildSpecIntegrity('o');
 
 const checkedProof: KnownProof = {
   proofInputDigest: sourcesDigest,

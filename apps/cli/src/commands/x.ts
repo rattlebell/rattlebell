@@ -94,6 +94,7 @@ export const xCommand: Command<'x', XResult> = {
       wantedName: input.options.bin,
       registry: findRegistryOption(context),
       formatCall: (name) => formatChangedCall({ bin: name }),
+      keptArgumentsClause: argumentsClause,
     });
 
     if (!programName.success)
