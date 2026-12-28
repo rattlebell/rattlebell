@@ -46,7 +46,7 @@ import { bringPublishedPrograms, loadPublishedPackage, loadRunMachine } from './
 vi.mock('../toolchain/published-build.ts', () => ({ buildPublishedPrograms: vi.fn() }));
 
 const TOKEN = 'bell_cli_spec';
-const CONFIRMED_CALL = 'bell x --yes --bin http @acme/http@1.2.0';
+const CONFIRMED_CALL = 'bell x --bin http --yes @acme/http@1.2.0';
 const HTTP = programNameSchema.parse('http');
 
 const httpFile = buildSpecProgramFile('http', '#!/bin/sh\necho http\n');

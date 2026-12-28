@@ -135,7 +135,9 @@ const listCommandsAfterEntries = (versions: ExcludableVersion[], registry: strin
     return addCommands;
   }
 
-  return [...addCommands, formatUpdateCommand(updateNames.length > NAMED_VERSION_MAX_COUNT ? [] : updateNames)];
+  const namedNames = updateNames.length > NAMED_VERSION_MAX_COUNT ? [] : updateNames;
+
+  return [...addCommands, formatUpdateCommand(namedNames, registry)];
 };
 
 export const buildReleaseAgeExclusion = (params: {

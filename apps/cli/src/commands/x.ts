@@ -55,14 +55,13 @@ export const xCommand: Command<'x', XResult> = {
       return argument;
     }
 
-    const { yes, ...otherOptions } = input.options;
     // The same call but for the options it changes.
     const formatChangedCall = (changes: CallOptions): string =>
     {
       return formatPackageCall({
         context: context,
         commandText: COMMAND_TEXT,
-        options: { yes: yes, ...otherOptions, ...changes },
+        options: { ...input.options, ...changes },
         ...argument.value,
       });
     };
@@ -107,7 +106,7 @@ export const xCommand: Command<'x', XResult> = {
       loaded: loaded.value,
       names: [programName.value],
       wantedTarget: input.options.target,
-      isConfirmed: yes,
+      isConfirmed: input.options.yes,
       commandText: COMMAND_TEXT,
       confirmedCallText: formatChangedCall({ yes: true }),
       findOtherWay: createOtherWaySearch({

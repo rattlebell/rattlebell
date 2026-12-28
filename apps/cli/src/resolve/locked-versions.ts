@@ -419,7 +419,7 @@ export const buildLockedVersionReport = (params: {
 
 const buildFixCommands = (root: ManifestDependencyLists, fact: LockedVersionFact): string[] =>
 {
-  const updateCommand = formatUpdateCommand([fact.name]);
+  const updateCommand = formatUpdateCommand([fact.name], null);
 
   // An entry of failedProofDependencies holds one exact version, which no update moves, so the add first takes the
   // package to dependencies, under a range.

@@ -86,6 +86,9 @@ export type ConflictContext = CandidateContext & {
   registry: string | null;
 };
 
+// What the call that waives a package takes over from the one that failed.
+type WaiverCallContext = Pick<ConflictContext, 'young' | 'registry'>;
+
 // How much of a conflict of combinations a text names, so it stays readable whatever the registry lists.
 const BLOCKED_PACKAGE_MAX_COUNT = 3;
 
@@ -525,7 +528,7 @@ const formatWaiverCommand = (params: {
   // What the waiver entry declares, null for the caret range bell add settles.
   range: Range | Version | null;
   list: WaivingListName;
-  context: Pick<ConflictContext, 'young' | 'registry'>;
+  context: WaiverCallContext;
 }): string =>
 {
   const commandText = formatAddCommand({
@@ -577,7 +580,7 @@ const getWaiverRange = (heldBack: HeldBackPackage, list: WaivingListName): Range
 
 const buildHeldBackWaiver = (
   heldBack: HeldBackPackage,
-  context: Pick<ConflictContext, 'young' | 'registry'>,
+  context: WaiverCallContext,
 ): HeldBackWaiver =>
 {
   const list = getHelpingList(heldBack.unaccepted);
@@ -598,7 +601,7 @@ const buildNotAcceptedError = (params: {
   requirements: RangeRequirement[];
   unaccepted: RefusedVersion<AcceptanceRefusal>[];
   commandRange: Range | null;
-  context: Pick<ConflictContext, 'young' | 'registry'>;
+  context: WaiverCallContext;
 }): BellError =>
 {
   const waiver = buildHeldBackWaiver(params, params.context);
@@ -639,7 +642,7 @@ const findRefusedVersionsError = (params: {
   versions: PackageVersion[];
   findRefusal: (version: PackageVersion) => CandidateRefusal | null;
   commandRange: Range | null;
-  context: Pick<ConflictContext, 'young' | 'registry'>;
+  context: WaiverCallContext;
 }): BellError | null =>
 {
   const heldBack = judgeHeldBackVersions(params.versions, params.findRefusal);

@@ -41,10 +41,11 @@ export const formatAddCommand = (params: {
   return (flag === null ? words : [...words, flag]).join(' ');
 };
 
-// Without a name, the command that updates every package.
-export const formatUpdateCommand = (names: PackageName[]): string =>
+// Without a name, the command that updates every package. The registry is the value of --registry the call needs, null
+// for none.
+export const formatUpdateCommand = (names: PackageName[], registry: string | null): string =>
 {
-  return ['bell update', ...names.map(formatPackageDisplayName)].join(' ');
+  return ['bell update', ...listOptionWords({ registry: registry }), ...names.map(formatPackageDisplayName)].join(' ');
 };
 
 // Whether the list is unsafeDependencies: the field isUnsafe of a --json result, for the scripts that read no list.
