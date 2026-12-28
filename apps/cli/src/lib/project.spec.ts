@@ -8,7 +8,7 @@ import { projectManifestSchema } from '@rattlebell/contract/manifest';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { loadLocalPackages, loadManifest, loadProject, saveManifest } from './project.ts';
+import { createManifest, loadLocalPackages, loadManifest, loadProject, saveManifest } from './project.ts';
 
 const writeSpecManifest = async (params: {
   folderPath: string;
@@ -541,5 +541,38 @@ describe('saveManifest', () =>
 }
 `);
     expect(await loadManifest(folderPath)).toEqual({ success: true, value: manifest });
+  });
+});
+
+describe('createManifest', () =>
+{
+  const manifest = projectManifestSchema.parse({
+    name: 'demo',
+    version: '0.1.0',
+    description: 'The package demo.',
+    license: 'MIT',
+    root: 'src/main.rt',
+  });
+
+  it('writes the manifest as saveManifest does', async () =>
+  {
+    const createdFolderPath = await createTemporaryFolder();
+    const savedFolderPath = await createTemporaryFolder();
+
+    await saveManifest({ folderPath: savedFolderPath, manifest: manifest });
+
+    expect(getSpecValue(await createManifest({ folderPath: createdFolderPath, manifest: manifest }))).toBe('created');
+    expect(await readFile(join(createdFolderPath, 'rattlebell.json'), 'utf8'))
+      .toBe(await readFile(join(savedFolderPath, 'rattlebell.json'), 'utf8'));
+  });
+
+  it('leaves a rattlebell.json that stands there as it is', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeFile(join(folderPath, 'rattlebell.json'), 'by hand');
+
+    expect(getSpecValue(await createManifest({ folderPath: folderPath, manifest: manifest }))).toBe('exists');
+    expect(await readFile(join(folderPath, 'rattlebell.json'), 'utf8')).toBe('by hand');
   });
 });

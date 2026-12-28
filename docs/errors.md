@@ -39,6 +39,13 @@ The status is the HTTP status the registry answers the code with. A code without
 
 <!-- bell:error-codes -->
 
+## New project errors
+
+These codes come from `bell new` and `bell init`, which [start a project](/docs/starting-a-project):
+
+- `folder-exists`: a folder, a file, or a link stands where `bell new` would make the folder of the project. The command changed nothing. The fix is another name, or `bell init` in that folder.
+- `manifest-exists`: the folder holds a `rattlebell.json` already, whatever stands in it, and no command overwrites one. The fix is to edit that file.
+
 ## Confirmation errors
 
 This code comes from a command that shows what a step does, and may ask a person, before it goes on:
@@ -88,7 +95,7 @@ These codes come from `bell add -g`, `bell update -g`, and `bell remove -g`:
 
 `bell` keeps folders of its own in a project, all below `.rattlebell/`: the links to the packages in `crates/`, the programs in `build/`, those of a release build in `release/`, and one folder for each check that runs.
 
-- `project-folder-linked`: a link or a file stands where one of these folders or `.rattlebell/` itself belongs. `bell` writes and deletes through no link of a project, since a project may be a clone that someone else wrote, and a link there would lead out of the project. The fix is to delete the link itself, not what it leads to, then run the command again.
+- `project-folder-linked`: a link or a file stands where one of these folders or `.rattlebell/` itself belongs. `bell` writes and deletes through no link of a project, since a project may be a clone that someone else wrote, and a link there would lead out of the project. The fix is to delete the link itself, not what it leads to, then run the command again. `bell init` ends with it too, before it writes anything, where `src` or the root file is a link, since `bell` reads and writes the sources of a project through no link. The fix there is to put the folder or the file itself in the place of the link, or to delete the link, then run `bell init` again.
 
 ## Work folder errors
 

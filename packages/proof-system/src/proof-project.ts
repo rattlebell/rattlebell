@@ -7,6 +7,8 @@ import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { getRootProgramName, listSortedPackageNames } from '@rattlebell/contract/names';
 
+import { CODE_FOLDER_NAME } from './source-folders.ts';
+
 export type ProofPackage = {
   // As the package or the project states it in rattlebell.json.
   manifest: Pick<ProjectManifest, 'name' | 'version' | 'root' | 'proof' | DependencyListName>;
@@ -41,13 +43,22 @@ type ProofProjectFault = ProofProjectPackageMissing | ProofProjectCycle | ProofP
 // A fault is a value, so each caller words its own error.
 export type ProofProjectResult = ProofProjectBuilt | ProofProjectFault;
 
-const programRootFileNames = ['main.rt', 'main.rs'];
+// The name a new project takes stands first.
+export const crateRootFileNames: Record<ProofCrate['kind'], [string, ...string[]]> = {
+  library: ['lib.rt', 'lib.rs'],
+  program: ['main.rt', 'main.rs'],
+};
+
+// Every root file the tools of Rattle take, relative to the folder of the crate, those of a library first.
+export const crateRootFilePaths = Object.values(crateRootFileNames)
+  .flat()
+  .map((fileName) => `${CODE_FOLDER_NAME}/${fileName}`);
 
 const getCrateKind = (rootFilePath: string): ProofCrate['kind'] =>
 {
   const rootFileName = rootFilePath.slice(rootFilePath.lastIndexOf('/') + 1);
 
-  return programRootFileNames.includes(rootFileName) ? 'program' : 'library';
+  return crateRootFileNames.program.includes(rootFileName) ? 'program' : 'library';
 };
 
 const buildProofCrate = (proofPackage: ProofPackage): ProofCrate =>

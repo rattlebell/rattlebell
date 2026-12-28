@@ -20,6 +20,7 @@ import { loginCommand } from './login.ts';
 import { logoutCommand } from './logout.ts';
 import { lsGlobalCommand } from './ls-global.ts';
 import { lsCommand } from './ls.ts';
+import { newCommand } from './new.ts';
 import { outdatedCommand } from './outdated.ts';
 import { packCommand } from './pack.ts';
 import { proveCommand } from './prove.ts';
@@ -51,6 +52,7 @@ const bindCatalogueCommand = <TName extends CommandName, TResult>(
 };
 
 const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
+  new: bindCatalogueCommand('new', newCommand),
   init: bindCatalogueCommand('init', initCommand),
   add: bindCatalogueCommand('add', addCommand),
   remove: bindCatalogueCommand('remove', removeCommand),

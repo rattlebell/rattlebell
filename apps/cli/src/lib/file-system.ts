@@ -206,6 +206,7 @@ const writeFileThroughTemporaryFile = async <T>(params: {
   return written;
 };
 
+// A rename replaces the target in one step, so a crash never leaves half of it.
 export const replaceFileWhole = async (params: {
   filePath: string;
   content: string | Uint8Array;
@@ -292,7 +293,31 @@ export const replaceFileKeepingAttributes = async (params: {
   });
 };
 
-// A hard link fails with EEXIST in one step when the target exists, so no file of another writer is ever replaced.
+// Links the source to the target, or copies it where the file system does not hard link: EXDEV across file systems,
+// EPERM where hard links are protected, and ENOTSUP or EOPNOTSUPP where they are unsupported, as on FAT and exFAT.
+// An existing target fails with EEXIST, from the link and from the copy alike.
+const createFileByLinkOrCopy = async (params: {
+  sourcePath: string;
+  targetPath: string;
+}): Promise<void> =>
+{
+  try
+  {
+    await link(params.sourcePath, params.targetPath);
+  }
+  catch (e)
+  {
+    if (!['EXDEV', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP'].includes(getSystemErrorCode(e)))
+    {
+      throw e;
+    }
+
+    await copyFile(params.sourcePath, params.targetPath, constants.COPYFILE_EXCL);
+  }
+};
+
+// A link or a copy fails with EEXIST when the target exists, so no file of another writer is ever replaced. A crash
+// during a copy can leave part of the file at the path, and a later call answers exists for it.
 export const createFileWhole = async (params: {
   filePath: string;
   content: string | Uint8Array;
@@ -306,7 +331,7 @@ export const createFileWhole = async (params: {
     {
       try
       {
-        await link(temporaryFilePath, params.filePath);
+        await createFileByLinkOrCopy({ sourcePath: temporaryFilePath, targetPath: params.filePath });
 
         return 'created';
       }
@@ -498,8 +523,8 @@ export const validateFreeDiskBytes = async (params: {
   };
 };
 
-// A hard link shares the bytes of the source; a file system that refuses one, across file systems (EXDEV) or where
-// hard links are protected (EPERM), gets a copy with the mode of the source.
+// A hard link shares the bytes of the source; a file system that does not hard link gets a copy with the mode of the
+// source, which a crash can leave half done.
 export const linkFileOrCopy = async (params: {
   sourcePath: string;
   targetPath: string;
@@ -510,19 +535,7 @@ export const linkFileOrCopy = async (params: {
     path: params.targetPath,
     call: async () =>
     {
-      try
-      {
-        await link(params.sourcePath, params.targetPath);
-      }
-      catch (e)
-      {
-        if (!['EXDEV', 'EPERM'].includes(getSystemErrorCode(e)))
-        {
-          throw e;
-        }
-
-        await copyFile(params.sourcePath, params.targetPath, constants.COPYFILE_EXCL);
-      }
+      await createFileByLinkOrCopy({ sourcePath: params.sourcePath, targetPath: params.targetPath });
 
       return null;
     },

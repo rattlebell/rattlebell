@@ -12,6 +12,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { loadPackagePrograms } from '../package-programs.ts';
 import { buildSpecManifest } from '../project-manifest.fixtures.ts';
 import { buildProofProject } from '../proof-project.ts';
+import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '../proofs-root.ts';
 
 export const greetingName = packageNameSchema.parse('acme__greeting');
 export const shoutName = packageNameSchema.parse('acme__shout');
@@ -22,13 +23,6 @@ export type SamplePackage = {
   // The text of each file, by its path within the package.
   files: Record<string, string>;
 };
-
-// Lets the tool prove by itself each goal of the package that follows from its hypotheses.
-const DEFAULT_TACTIC_TEXT = `from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-`;
 
 const buildSamplePackage = (params: {
   name: PackageName;
@@ -43,7 +37,7 @@ const buildSamplePackage = (params: {
       root: params.rootFilePath,
       dependencies: Object.fromEntries(params.dependencyNames.map((name) => [name, '^1.0.0'])),
     }),
-    files: { [params.rootFilePath]: params.rootText, 'proofs/Lib.antt': DEFAULT_TACTIC_TEXT },
+    files: { [params.rootFilePath]: params.rootText, [PROOFS_ROOT_PATH]: DEFAULT_TACTIC_PROOFS_TEXT },
   };
 };
 
@@ -149,7 +143,7 @@ export const addPrograms = (samplePackage: SamplePackage, rootTexts: Record<stri
   {
     return [
       [`bins/${name}/src/main.rt`, rootText],
-      [`bins/${name}/proofs/Lib.antt`, DEFAULT_TACTIC_TEXT],
+      [`bins/${name}/${PROOFS_ROOT_PATH}`, DEFAULT_TACTIC_PROOFS_TEXT],
     ];
   });
 
@@ -239,6 +233,7 @@ export const writeSampleProject = async (folderPath: string, samplePackages: Sam
   {
     const packageFolderPath = join(folderPath, samplePackage.manifest.name);
 
+    // Also for a package without files.
     await mkdir(packageFolderPath, { recursive: true });
     await writeFolderFiles(packageFolderPath, samplePackage.files);
 

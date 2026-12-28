@@ -11,14 +11,13 @@ import { PACKAGE_LOCAL_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { programNameSchema } from '@rattlebell/contract/names';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
+import { crateRootFileNames } from './proof-project.ts';
 import { CODE_FOLDER_NAME } from './source-folders.ts';
 
 // The programs of a package beside its root crate: each folder below bins/ is one, of the name of that folder.
 export const PROGRAMS_FOLDER_NAME = 'bins';
 
 export const noPackagePrograms: PackagePrograms = { found: [], faults: [] };
-
-const rootFileNames = ['main.rt', 'main.rs'];
 
 type FoundEntryProgram = {
   kind: 'program';
@@ -53,7 +52,10 @@ const findRootFileNames = async (programFolderPath: string): Promise<string[]> =
 
   const codeEntries = await listEntries(join(programFolderPath, CODE_FOLDER_NAME));
 
-  return rootFileNames.filter((name) => codeEntries.some((entry) => entry.name === name && entry.isFile()));
+  return crateRootFileNames.program.filter((name) =>
+  {
+    return codeEntries.some((entry) => entry.name === name && entry.isFile());
+  });
 };
 
 const readProgramFolder = async (packageFolderPath: string, folderName: string): Promise<FoundEntry> =>

@@ -9,6 +9,7 @@ export const docNavigation: DocNavigationGroup[] = [
     title: 'Start',
     slugs: [
       'getting-started',
+      'starting-a-project',
       'install-the-cli',
       'published-programs',
       'security',

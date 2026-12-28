@@ -125,6 +125,14 @@ RATTLE_RELEASE_PATH=<folder> RATTLE_RECORD_OUTPUT=1 pnpm --filter @rattlebell/pr
 
 To add a release, first give it an entry on top of the table `recordedCompilerIntegrities` in `src/cargo-rattle/recorded-runs.fixtures.ts`, then record every case against it. The run without an entry fails, and its message names the hash.
 
+One spec creates projects with `bell new` and `bell init`, then runs `bell check` and the commands of their workflow on them, against the real registry and the real compiler. CI runs it on every pull request. To run it yourself:
+
+```sh
+RATTLEBELL_END_TO_END=1 pnpm --filter rattlebell exec vitest run src/commands/new-project.end-to-end.spec.ts
+```
+
+It needs a machine that [runs the compiler](https://rattlebell.com/docs/building#where-the-compiler-runs) and takes about 3.3 GB of toolchain, which it downloads into `RATTLEBELL_HOME`, by default `~/.rattlebell`, where that folder lacks it. It publishes nothing.
+
 ## Changing the manifest
 
 `packages/contract/schema/rattlebell.json` is the JSON Schema of `rattlebell.json`, generated from `projectManifestSchema` in `packages/contract/src/manifest.ts`. `manifest-json-schema.spec.ts` fails when the file is stale. Renew it and commit it:
