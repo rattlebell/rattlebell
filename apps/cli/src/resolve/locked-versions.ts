@@ -6,6 +6,7 @@ import type {
   PackageDocument,
   PackageVersion,
   VersionCheckJudgment,
+  VersionDeprecation,
   YankedVersion,
 } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
@@ -18,7 +19,7 @@ import {
   formatPackageDisplayNames,
   listPackageNames,
 } from '@rattlebell/contract/names';
-import { listCountingCombinations } from '@rattlebell/contract/package-document';
+import { findPublishedDeprecation, listCountingCombinations } from '@rattlebell/contract/package-document';
 import { findContradictedCombinations } from '@rattlebell/resolver/search';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
@@ -97,16 +98,23 @@ export type UnprovedLockedVersions = {
   unchecked: UncheckedPackage[];
 };
 
-export type LockedVersionReport = {
-  yanked: YankedVersion[];
-  unchecked: UncheckedPackage[];
-  // The entries of every waiving list; the field keeps its name, because scripts read it from the --json result.
-  unsafe: WaivedLockedVersion[];
+export type DeprecatedVersion = {
+  name: PackageName;
+  version: Version;
+  deprecation: VersionDeprecation;
 };
 
-export type LockfileYankReport = Pick<LockedVersionReport, 'yanked' | 'unchecked'>;
-
-export type LockedPlatformReport = Pick<LockedVersionReport, 'unsafe'>;
+export type LockedVersionReport = {
+  yanks: {
+    yanked: YankedVersion[];
+    unchecked: UncheckedPackage[];
+  };
+  deprecated: DeprecatedVersion[];
+  platform: {
+    // The entries of every waiving list; the field keeps its name, because scripts read it from the --json result.
+    unsafe: WaivedLockedVersion[];
+  };
+};
 
 type LockedVersionFactYanked = YankedVersion & {
   kind: 'yanked';
@@ -354,6 +362,20 @@ const findWaivedLockedVersion = (params: {
   };
 };
 
+// A package whose document did not load is left out, since nothing says whether its version is deprecated.
+export const listDeprecatedVersions = (locked: AnsweredLockedVersion[]): DeprecatedVersion[] =>
+{
+  return locked.flatMap((answered): DeprecatedVersion[] =>
+  {
+    const listed = answered.document.success ? findListedVersion(answered.document.value, answered.version) : null;
+    const deprecation = listed === null ? null : findPublishedDeprecation(listed);
+
+    return deprecation === null
+      ? []
+      : [{ name: answered.name, version: answered.version, deprecation: deprecation }];
+  });
+};
+
 // For a name the root does not waive, the first document that did not load fails the report before any refused version.
 export const buildLockedVersionReport = (params: {
   locked: AnsweredLockedVersion[];
@@ -378,17 +400,19 @@ export const buildLockedVersionReport = (params: {
     return { success: false, error: buildUnacceptedLockError(refused) };
   }
 
+  const unsafe = versions.judged.flatMap((locked): WaivedLockedVersion[] =>
+  {
+    const waived = findWaivedLockedVersion({ root: params.root, compiler: params.compiler, judged: locked });
+
+    return waived === null ? [] : [waived];
+  });
+
   return {
     success: true,
     value: {
-      yanked: listYankedVersions(versions.judged),
-      unchecked: versions.unchecked,
-      unsafe: versions.judged.flatMap((locked): WaivedLockedVersion[] =>
-      {
-        const waived = findWaivedLockedVersion({ root: params.root, compiler: params.compiler, judged: locked });
-
-        return waived === null ? [] : [waived];
-      }),
+      yanks: { yanked: listYankedVersions(versions.judged), unchecked: versions.unchecked },
+      deprecated: listDeprecatedVersions(params.locked),
+      platform: { unsafe: unsafe },
     },
   };
 };

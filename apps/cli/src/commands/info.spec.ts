@@ -8,26 +8,24 @@ import type { PackageDocument, PackageVersion } from '@rattlebell/contract/packa
 
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import type { SpecPlatform } from '../testing/package-documents.ts';
+import type { SpecPackageVersionParams } from '../testing/package-documents.ts';
 import type { InfoResult } from './info.ts';
 
 import { buildRecordingSpecContext, countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { buildSpecPackageDocumentFromVersions, buildSpecPackageVersion } from '../testing/package-documents.ts';
+import {
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+  specDeprecation,
+} from '../testing/package-documents.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { infoCommand } from './info.ts';
 
 const INTEGRITY = `sha256-${'A'.repeat(43)}=`;
 
-const buildInfoVersion = (params: {
-  version: string;
-  state?: PackageVersion['state'];
-  repository?: string | null;
-  keywords?: string[];
-  yank?: PackageVersion['yank'];
-  publisher?: PackageVersion['publisher'];
-  platform?: SpecPlatform;
-}): PackageVersion =>
+const buildInfoVersion = (
+  params: Omit<SpecPackageVersionParams, 'name' | 'integrity' | 'publishedAt'>,
+): PackageVersion =>
 {
   return buildSpecPackageVersion({
     name: 'acme__file_path',
@@ -312,6 +310,73 @@ Keywords    none
 `);
     expect(drawn.person.replaceAll(/\s+/gu, ' ')).toContain(
       '1.3.0 published 2026-01-01 - accepted yanked 2026-02-01: Corrupts paths on Windows.',
+    );
+  });
+
+  it('names each distinct deprecation once above the versions, and only its time in their rows', () =>
+  {
+    const laterDeprecation = { message: 'Old.\nUse 2.', successor: null, deprecatedAt: '2026-12-05T00:00:00.000Z' };
+    const versions = [
+      buildInfoVersion({ version: '1.0.0', deprecation: specDeprecation }),
+      buildInfoVersion({ version: '1.1.0', deprecation: specDeprecation }),
+      buildInfoVersion({ version: '1.2.0', deprecation: laterDeprecation }),
+      buildInfoVersion({ version: '1.3.0', state: 'unpublished', deprecation: laterDeprecation }),
+      buildInfoVersion({ version: '2.0.0' }),
+    ];
+
+    expect(drawInfo(versions)).toEqual({
+      person: `
+  @acme/file_path
+
+  Owner        acme
+  Newest       2.0.0
+  Repository   none
+  Keywords     none
+
+  ▲ Deprecated: 3 of 4 published versions
+    2026-12-01, succeeded by @acme/fetch: No longer maintained.
+    2026-12-05: Old. Use 2.
+
+  Version   State         Published    Publisher   Platform check
+  1.0.0     published     2026-01-01   -           accepted         deprecated 2026-12-01
+  1.1.0     published     2026-01-01   -           accepted         deprecated 2026-12-01
+  1.2.0     published     2026-01-01   -           accepted         deprecated 2026-12-05
+  1.3.0     unpublished   2026-01-01   -           accepted
+  2.0.0     published     2026-01-01   -           accepted
+`,
+      plain: `@acme/file_path
+Owner       acme
+Newest      2.0.0
+Repository  none
+Keywords    none
+warning  Deprecated: 3 of 4 published versions
+  2026-12-01T00:00:00.000Z, succeeded by @acme/fetch: No longer maintained.
+  2026-12-05T00:00:00.000Z: Old. Use 2.
+Version  State        Published                 Publisher  Platform check
+1.0.0    published    2026-01-01T00:00:00.000Z  -          accepted        deprecated 2026-12-01T00:00:00.000Z
+1.1.0    published    2026-01-01T00:00:00.000Z  -          accepted        deprecated 2026-12-01T00:00:00.000Z
+1.2.0    published    2026-01-01T00:00:00.000Z  -          accepted        deprecated 2026-12-05T00:00:00.000Z
+1.3.0    unpublished  2026-01-01T00:00:00.000Z  -          accepted
+2.0.0    published    2026-01-01T00:00:00.000Z  -          accepted
+`,
+    });
+  });
+
+  it('says so when every published version is deprecated, and ends a row with the message of its yank', () =>
+  {
+    const drawn = drawInfo([
+      buildInfoVersion({ version: '1.0.0', deprecation: specDeprecation }),
+      buildInfoVersion({
+        version: '1.1.0',
+        deprecation: specDeprecation,
+        yank: { message: 'Corrupts paths\non Windows.', yankedAt: '2026-12-02T00:00:00.000Z' },
+      }),
+      buildInfoVersion({ version: '1.2.0', state: 'unpublished' }),
+    ]);
+
+    expect(drawn.plain).toContain('\nwarning  Deprecated: every published version\n');
+    expect(drawn.plain).toContain(
+      ' deprecated 2026-12-01T00:00:00.000Z, yanked 2026-12-02T00:00:00.000Z: Corrupts paths on Windows.\n',
     );
   });
 

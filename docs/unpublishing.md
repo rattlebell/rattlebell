@@ -39,6 +39,8 @@ The report names each such package with its locked version and the message of it
 
 The resolution and the report are work of the client. A `bell` from before yanking was added still resolves to a yanked version and reports none; update `bell` to get the behavior this page describes.
 
+To advise against a version that new installs may still take, such as one of a package that is no longer maintained, [deprecate](/docs/deprecating) it.
+
 ## bell yank
 
 ```sh

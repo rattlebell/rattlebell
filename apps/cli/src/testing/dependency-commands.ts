@@ -3,7 +3,12 @@ import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PackageDocument, PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
+import type {
+  PackageDocument,
+  PackageVersion,
+  VersionDeprecation,
+  VersionYank,
+} from '@rattlebell/contract/package-document';
 import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
@@ -20,13 +25,14 @@ import {
 import { vi } from 'vitest';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
+import type { InstallReport } from '../commands/install.ts';
 import type { JsonFileOutcome } from '../lib/json-file.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
 import type * as LinksModule from '../lib/links.ts';
 import type * as LockfileModule from '../lib/lockfile.ts';
 import type * as ProjectModule from '../lib/project.ts';
 import type { PackageStore } from '../lib/store.ts';
-import type { LockedPlatformReport, LockfileYankReport } from '../resolve/locked-versions.ts';
+import type { LockedVersionReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
 import type { LocalPackage, PassedOverPackage, ReleaseAgeHold } from '../resolve/resolve.ts';
 import type { SpecPackageVersionParams, SpecPlatform } from './package-documents.ts';
@@ -105,9 +111,18 @@ const buildEmptyCrateLinkChanges = (): CrateLinkChanges =>
 
 export const emptyCrateLinkChanges = buildEmptyCrateLinkChanges();
 
-export const emptyLockfileYankReport: LockfileYankReport = { yanked: [], unchecked: [] };
+export const emptyLockedVersionReport: LockedVersionReport = {
+  yanks: { yanked: [], unchecked: [] },
+  deprecated: [],
+  platform: { unsafe: [] },
+};
 
-export const emptyLockedPlatformReport: LockedPlatformReport = { unsafe: [] };
+// Of an install that has nothing to say beside its packages.
+export const emptyInstallReport: InstallReport = {
+  ...emptyLockedVersionReport,
+  passedOver: [],
+  releaseAgeExclusion: null,
+};
 
 export type SpecWaivingLists = {
   unsafeDependencies?: Record<string, string>;
@@ -232,14 +247,15 @@ export const buildLockedRegistryPackage = (
 export type SpecPackageDocumentDetails = {
   dependencies?: Record<string, Record<string, string>>;
   yanks?: Record<string, VersionYank>;
+  deprecations?: Record<string, VersionDeprecation>;
   // A version left out reads as accepted.
   platforms?: Record<string, SpecPlatform>;
   // A version left out reads as published.
   states?: Record<string, PackageVersion['state']>;
 };
 
-// The document of one package with its versions, each with the ranges of its dependencies, its yank, its platform state
-// or checks, and whether it is published.
+// The document of one package with its versions, each with the ranges of its dependencies, its yank, its deprecation, its
+// platform state or checks, and whether it is published.
 export const buildSpecPackageDocument = (
   name: string,
   versions: string[],
@@ -256,6 +272,7 @@ export const buildSpecPackageDocument = (
       state: details.states?.[version] ?? 'published',
       dependencies: details.dependencies?.[version] ?? {},
       yank: details.yanks?.[version] ?? null,
+      deprecation: details.deprecations?.[version] ?? null,
     };
     const platform = details.platforms?.[version];
 

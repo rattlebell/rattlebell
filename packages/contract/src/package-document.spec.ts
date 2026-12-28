@@ -9,6 +9,7 @@ import { buildSpecVersionEntry } from './package-document.fixtures.ts';
 import {
   findCountingCheck,
   findNewestResolvableVersion,
+  findPublishedDeprecation,
   getVersionCheckJudgment,
   getVersionCheckState,
   isVersionResolvable,
@@ -19,6 +20,11 @@ import {
 import { versionSchema } from './versions.ts';
 
 const yank = { message: 'Corrupts the cache on Windows; use 1.2.4.', yankedAt: '2026-12-01T00:00:00.000Z' };
+const deprecation = {
+  message: 'No longer maintained.',
+  successor: 'acme__paths',
+  deprecatedAt: '2026-12-02T00:00:00.000Z',
+};
 
 const newerCompiler = buildSpecFoundationCompiler('0.1.0-preview.10');
 const olderCompiler = buildSpecFoundationCompiler('0.1.0-preview.9');
@@ -81,6 +87,38 @@ describe('packageDocumentSchema', () =>
     };
 
     expect(packageDocumentSchema.parse(document)).toEqual(document);
+  });
+
+  it('keeps the deprecation of a version beside its yank, with a successor and without one', () =>
+  {
+    const document = {
+      name: 'file_path',
+      owner: 'acme',
+      versions: [
+        buildSpecVersionEntry('1.0.0', { yank: yank, deprecation: deprecation }),
+        buildSpecVersionEntry('1.1.0', { deprecation: { ...deprecation, successor: null } }),
+      ],
+    };
+
+    expect(packageDocumentSchema.parse(document)).toEqual(document);
+  });
+
+  it('reads a version of a registry that sends no deprecation as one that is not deprecated', () =>
+  {
+    const version = packageVersionSchema.parse(buildSpecVersionEntry('1.0.0', { deprecation: undefined }));
+
+    expect(version.deprecation).toBeNull();
+  });
+
+  // One refused message would refuse the whole document, and with it each install that reads the package.
+  it('reads a deprecation whose message no route takes', () =>
+  {
+    const message = `\u202E${'long '.repeat(1000)}`;
+    const version = packageVersionSchema.parse(
+      buildSpecVersionEntry('1.0.0', { deprecation: { ...deprecation, message: message } }),
+    );
+
+    expect(version.deprecation?.message).toBe(message);
   });
 
   it('drops a check whose distribution, target, or state it does not know', () =>
@@ -299,10 +337,28 @@ describe('isVersionResolvable', () =>
     expect(isVersionResolvable(buildCandidate('1.0.0', 'published'))).toBe(true);
   });
 
+  it('admits a deprecated version', () =>
+  {
+    const version = packageVersionSchema.parse(buildSpecVersionEntry('1.0.0', { deprecation: deprecation }));
+
+    expect(isVersionResolvable(version)).toBe(true);
+  });
+
   it('refuses a yanked version and an unpublished one', () =>
   {
     expect(isVersionResolvable(buildCandidate('1.0.0', 'published', true))).toBe(false);
     expect(isVersionResolvable(buildCandidate('1.0.0', 'unpublished'))).toBe(false);
+  });
+});
+
+describe('findPublishedDeprecation', () =>
+{
+  it('answers the deprecation of a published version, and null for an unpublished one', () =>
+  {
+    const version = packageVersionSchema.parse(buildSpecVersionEntry('1.0.0', { deprecation: deprecation }));
+
+    expect(findPublishedDeprecation(version)).toEqual(deprecation);
+    expect(findPublishedDeprecation({ ...version, state: 'unpublished' })).toBeNull();
   });
 });
 

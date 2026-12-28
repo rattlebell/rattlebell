@@ -9,14 +9,10 @@ import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
+import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { OutputReader, StatusRow } from '../output/blocks.ts';
-import type {
-  AnsweredLockedVersion,
-  LockedPlatformReport,
-  LockedVersionReport,
-  LockfileYankReport,
-} from '../resolve/locked-versions.ts';
+import type { AnsweredLockedVersion, LockedVersionReport } from '../resolve/locked-versions.ts';
 import type { ProjectMove } from '../resolve/project-move.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from '../resolve/resolve.ts';
@@ -44,21 +40,23 @@ import {
   loadProjectToolchainEntry,
 } from './toolchain-entry.ts';
 
-// What the lockfile cannot say of an install stands beside its packages: a registry package outside downloaded was
-// reused from the store, and a package the links name in neither list was linked already.
-export type InstallResult = {
-  packages: LockfileFormat2['packages'];
-  lockfileChanged: boolean;
-  // The registry packages this run fetched into the store.
-  downloaded: PackageName[];
-  links: CrateLinkChanges;
-  yanks: LockfileYankReport;
-  platform: LockedPlatformReport;
+// What an install reports beside its packages.
+export type InstallReport = LockedVersionReport & {
   // The names whose locked version this run changed or added; then those the command released that did not move, with
   // the combination refusals alone, since a pending or yanked version would else come up in every update.
   passedOver: PassedOverPackage[];
   // null when the minimum release age left no newer proved version out, or bell found no way to take one now.
   releaseAgeExclusion: ReleaseAgeExclusion | null;
+};
+
+// What the lockfile cannot say of an install stands beside its packages: a registry package outside downloaded was
+// reused from the store, and a package the links name in neither list was linked already.
+export type InstallResult = InstallReport & {
+  packages: LockfileFormat2['packages'];
+  lockfileChanged: boolean;
+  // The registry packages this run fetched into the store.
+  downloaded: PackageName[];
+  links: CrateLinkChanges;
 };
 
 // What an install replaced of the files of a project from before bell 0.9.0.
@@ -229,14 +227,14 @@ export const planResolvedInstall = async (params: {
   };
 };
 
-// Each locked registry version with the document of its package, or why that did not load.
+// Each version with the document of its package, or why that did not load.
 export const loadAnsweredLockedVersions = async (params: {
   loadDocument: LoadDocument;
-  lockfile: LockfileFormat2;
+  versions: LockedRegistryVersion[];
 }): Promise<AnsweredLockedVersion[]> =>
 {
   return Promise.all(
-    listLockedRegistryVersions(params.lockfile).map(async (locked): Promise<AnsweredLockedVersion> =>
+    params.versions.map(async (locked): Promise<AnsweredLockedVersion> =>
     {
       return { ...locked, document: await params.loadDocument(locked.name) };
     }),
@@ -254,7 +252,7 @@ const loadLockedVersionReport = async (params: {
 
   const answered = await loadAnsweredLockedVersions({
     loadDocument: params.loadDocument,
-    lockfile: params.plan.lockfile,
+    versions: listLockedRegistryVersions(params.plan.lockfile),
   });
 
   return buildLockedVersionReport({
@@ -298,6 +296,8 @@ type ProjectInstall = {
   // The one the project holds now.
   pin: CompilerPin | null;
   result: InstallResult;
+  // The part of the result for a command whose own result leaves the packages out.
+  report: InstallReport;
 };
 
 // Writes nothing unless the plan succeeds and its locked versions pass their report; then the record of the project,
@@ -419,6 +419,15 @@ export const installProject = async (params: {
     return linked;
   }
 
+  const report: InstallReport = {
+    ...plan.report,
+    passedOver: plan.passedOver,
+    // Of the manifest as written, whose range can admit less than the one the resolution read.
+    releaseAgeExclusion: plan.releaseAgeHold === null
+      ? null
+      : buildReleaseAgeExclusion(plan.manifest, plan.releaseAgeHold),
+  };
+
   return {
     success: true,
     value: {
@@ -429,14 +438,9 @@ export const installProject = async (params: {
         lockfileChanged: lockfileChanged,
         downloaded: downloaded.value.map((tarball) => tarball.name),
         links: linked.value,
-        yanks: { yanked: plan.report.yanked, unchecked: plan.report.unchecked },
-        platform: { unsafe: plan.report.unsafe },
-        passedOver: plan.passedOver,
-        // Of the manifest as written, whose range can admit less than the one the resolution read.
-        releaseAgeExclusion: plan.releaseAgeHold === null
-          ? null
-          : buildReleaseAgeExclusion(plan.manifest, plan.releaseAgeHold),
+        ...report,
       },
+      report: report,
     },
   };
 };

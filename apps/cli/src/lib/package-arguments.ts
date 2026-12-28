@@ -16,14 +16,14 @@ import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 
 import { listRegistryOptionWords } from './registry.ts';
 
-export type DependencyArgument = {
+export type PackageRangeArgument = {
   name: PackageName;
   // null when the argument names no range.
   range: Range | null;
 };
 
 // A typed name may be @Scope/Name or Scope__Name in any case; the crate name is lower case.
-const parseArgumentPackageName = (text: string): BellResult<PackageName> =>
+export const parseArgumentPackageName = (text: string): BellResult<PackageName> =>
 {
   return parsePackageDisplayName(text.toLowerCase());
 };
@@ -95,7 +95,8 @@ const parseArgumentParts = <TSchema extends z.ZodType>(params: {
   return { success: true, value: { name: name.value, version: version.data } };
 };
 
-const parseDependencyArgument = (text: string): BellResult<DependencyArgument> =>
+// The purpose says what the command does without a range, such as `to take the newest version`.
+const parseRangeArgument = (text: string, rangelessPurpose: string): BellResult<PackageRangeArgument> =>
 {
   const parts = parseArgumentParts({
     text: text,
@@ -107,7 +108,7 @@ const parseDependencyArgument = (text: string): BellResult<DependencyArgument> =
         message:
           `The argument "${text}" names the range "${fault.versionText}", which is not a range of semantic versions.`,
         fix:
-          `Write the range after the last @ as a semantic version range, such as ${fault.displayName}@^1.2.0, or leave out the @ to take the newest version.`,
+          `Write the range after the last @ as a semantic version range, such as ${fault.displayName}@^1.2.0, or leave out the @ ${rangelessPurpose}.`,
       };
     },
   });
@@ -167,12 +168,12 @@ const parseArgumentList = <TArgument>(params: {
   return { success: true, value: parsedArguments };
 };
 
-export const parseDependencyArguments = (positionals: string[], usage: string): BellResult<DependencyArgument[]> =>
+export const parseDependencyArguments = (positionals: string[], usage: string): BellResult<PackageRangeArgument[]> =>
 {
   return parseArgumentList({
     positionals: positionals,
     usage: usage,
-    parseArgument: parseDependencyArgument,
+    parseArgument: (text) => parseRangeArgument(text, 'to take the newest version'),
     getArgumentName: (argument) =>
     {
       return argument.name;
@@ -219,12 +220,13 @@ export const findAbsentPackagesError = (params: {
   };
 };
 
-const findSinglePositional = (params: {
+const parseSingleArgument = <TArgument>(params: {
   positionals: string[];
   usage: string;
   expected: string;
   fix: string;
-}): BellResult<string> =>
+  parseArgument: (text: string) => BellResult<TArgument>;
+}): BellResult<TArgument> =>
 {
   const [text, ...rest] = params.positionals;
 
@@ -242,24 +244,33 @@ const findSinglePositional = (params: {
     };
   }
 
-  return { success: true, value: text };
+  return params.parseArgument(text);
 };
 
 export const parsePackageNameArgument = (positionals: string[], usage: string): BellResult<PackageName> =>
 {
-  const text = findSinglePositional({
+  return parseSingleArgument({
     positionals: positionals,
     usage: usage,
     expected: 'one package name',
     fix: `Run \`${usage}\` with one package name, written as @acme/file_path or as acme__file_path.`,
+    parseArgument: parseArgumentPackageName,
   });
+};
 
-  if (!text.success)
-  {
-    return text;
-  }
-
-  return parseArgumentPackageName(text.value);
+export const parsePackageRangeArgument = (
+  positionals: string[],
+  usage: string,
+): BellResult<PackageRangeArgument> =>
+{
+  return parseSingleArgument({
+    positionals: positionals,
+    usage: usage,
+    expected: 'one package as <name>[@<range>]',
+    fix:
+      `Run \`${usage}\` with one package, written as @acme/file_path or, for a range of its versions, as @acme/file_path@^1.2.0.`,
+    parseArgument: (text) => parseRangeArgument(text, 'to name every version'),
+  });
 };
 
 export type PackageVersionArgument = {
@@ -274,49 +285,47 @@ export const parsePackageVersionArgument = (
 {
   const fix =
     `Run \`${usage}\` with one package version, written as @acme/file_path@1.0.0 or as acme__file_path@1.0.0.`;
-  const single = findSinglePositional({
+
+  return parseSingleArgument({
     positionals: positionals,
     usage: usage,
     expected: 'one package version as <name>@<version>',
     fix: fix,
-  });
-
-  if (!single.success)
-  {
-    return single;
-  }
-
-  const parts = parseArgumentParts({
-    text: single.value,
-    schema: versionSchema,
-    buildFaultError: (fault) =>
+    parseArgument: (text) =>
     {
-      return {
-        code: 'invalid-request',
-        message: `The version "${fault.versionText}" is not a semantic version.`,
-        fix: fix,
-      };
+      const parts = parseArgumentParts({
+        text: text,
+        schema: versionSchema,
+        buildFaultError: (fault) =>
+        {
+          return {
+            code: 'invalid-request',
+            message: `The version "${fault.versionText}" is not a semantic version.`,
+            fix: fix,
+          };
+        },
+      });
+
+      if (!parts.success)
+      {
+        return parts;
+      }
+
+      if (parts.value.version === null)
+      {
+        return {
+          success: false,
+          error: {
+            code: 'invalid-request',
+            message: `The argument "${text}" names no version.`,
+            fix: fix,
+          },
+        };
+      }
+
+      return { success: true, value: { name: parts.value.name, version: parts.value.version } };
     },
   });
-
-  if (!parts.success)
-  {
-    return parts;
-  }
-
-  if (parts.value.version === null)
-  {
-    return {
-      success: false,
-      error: {
-        code: 'invalid-request',
-        message: `The argument "${single.value}" names no version.`,
-        fix: fix,
-      },
-    };
-  }
-
-  return { success: true, value: { name: parts.value.name, version: parts.value.version } };
 };
 
 export type PackageArgument = {
@@ -327,29 +336,26 @@ export type PackageArgument = {
 
 export const parsePackageArgument = (positionals: string[], usage: string): BellResult<PackageArgument> =>
 {
-  const single = findSinglePositional({
+  return parseSingleArgument({
     positionals: positionals,
     usage: usage,
     expected: 'one package as <name>[@<version>]',
     fix: `Run \`${usage}\` with one package, written as @acme/http or, for one exact version, as @acme/http@1.2.0.`,
-  });
-
-  if (!single.success)
-  {
-    return single;
-  }
-
-  return parseArgumentParts({
-    text: single.value,
-    schema: versionSchema,
-    buildFaultError: (fault) =>
+    parseArgument: (text) =>
     {
-      return {
-        code: 'invalid-request',
-        message: `The argument "${single.value}" names "${fault.versionText}", which is not one exact version.`,
-        fix:
-          `Write an exact version after the last @, such as ${fault.displayName}@1.2.0, and no range, or leave out the @ to take the newest version.`,
-      };
+      return parseArgumentParts({
+        text: text,
+        schema: versionSchema,
+        buildFaultError: (fault) =>
+        {
+          return {
+            code: 'invalid-request',
+            message: `The argument "${text}" names "${fault.versionText}", which is not one exact version.`,
+            fix:
+              `Write an exact version after the last @, such as ${fault.displayName}@1.2.0, and no range, or leave out the @ to take the newest version.`,
+          };
+        },
+      });
     },
   });
 };

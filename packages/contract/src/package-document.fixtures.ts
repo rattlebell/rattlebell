@@ -15,6 +15,7 @@ export const buildSpecVersionEntry = (version: string, fields: object = {}): obj
     repository: null,
     keywords: [],
     yank: null,
+    deprecation: null,
     publisher: null,
     trustedPublisher: null,
     checks: [],
