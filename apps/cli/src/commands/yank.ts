@@ -8,9 +8,9 @@ import { publishRoutes } from '@rattlebell/contract/routes/publish';
 
 import type { Command } from '../command.ts';
 
+import { runLoggedInCommand } from '../lib/logged-in-command.ts';
+import { formatNoticeTextFix, parseOptionRequest } from '../lib/option-request.ts';
 import { formatPackageArgument, parsePackageVersionArgument } from '../lib/package-arguments.ts';
-import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
-import { parseVersionNoticeRequest } from '../lib/version-notice-request.ts';
 import { buildAside, buildStatus } from '../output/blocks.ts';
 import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 
@@ -20,20 +20,24 @@ type YankRequest = z.output<typeof publishRoutes.yankVersion.request>;
 
 const parseYankRequest = (positionals: string[], message: string | null): BellResult<YankRequest> =>
 {
-  return parseVersionNoticeRequest({
+  const argument = parsePackageVersionArgument(positionals, commandCatalogue.yank.usage);
+
+  return parseOptionRequest({
     commandName: 'yank',
-    messagePurpose: 'tells each user of the version why it is yanked',
     example: 'bell yank @acme/file_path@1.2.0 --message "Corrupts paths on Windows; take 1.2.1."',
+    requiredOptions: [
+      { name: 'message', text: message, purpose: 'tells each user of the version why it is yanked' },
+    ],
+    fields: argument.success ? { success: true, value: { ...argument.value, message: message } } : argument,
     schema: publishRoutes.yankVersion.request,
-    message: message,
-    fields: parsePackageVersionArgument(positionals, commandCatalogue.yank.usage),
+    optionFixes: { message: formatNoticeTextFix('message') },
   });
 };
 
 export const yankCommand: Command<'yank', YankResult> = {
   run: (input, context) =>
   {
-    return runPublishedVersionCommand({
+    return runLoggedInCommand({
       request: parseYankRequest(input.positionals, input.options.message),
       // The message stays a placeholder, since repeating its text would need the quoting of the user's shell.
       formatCommandLine: (request) =>

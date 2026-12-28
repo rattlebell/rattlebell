@@ -19,6 +19,7 @@ import { formatNumber } from '../lib/format-number.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
+import { formatIsoTime } from '../output/format-iso-time.ts';
 import { formatDeprecationLine } from '../output/version-notice-text.ts';
 import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 import { defaultReleaseAgeSettings, findReleaseAgeWait, formatReleaseAgeWait } from '../resolve/version-refusals.ts';
@@ -71,14 +72,6 @@ const buildFactTable = (result: InfoResult): Block =>
       ...downloadRows,
     ],
   };
-};
-
-const ISO_DAY_LENGTH = '2026-01-01'.length;
-
-// The day alone for a person, the exact time for everyone else.
-const formatIsoTime = (isoTime: string, reader: OutputReader): string =>
-{
-  return reader.form === 'person' ? isoTime.slice(0, ISO_DAY_LENGTH) : isoTime;
 };
 
 // One deprecation often marks many versions, so its message stands here once and not in their rows.
