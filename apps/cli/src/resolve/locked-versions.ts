@@ -317,8 +317,8 @@ const listYankedVersions = (judged: JudgedLockedVersion[]): YankedVersion[] =>
   });
 };
 
-// null for a name in no waiving list, for a version its document does not list, which has no state to waive, and for one
-// its entry does not lift.
+// null for a name in no waiving list, for a version its document does not list, which has no state to waive, and for a
+// version held back that its entry does not lift.
 const findWaivedLockedVersion = (params: {
   root: ManifestDependencyLists;
   compiler: CompilerIdentity | null;
