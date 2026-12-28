@@ -121,17 +121,18 @@ const parseFiling = (positionals: string[], texts: AdvisoryFieldTexts): BellResu
   });
 };
 
-// The failures of a request the registry may have carried out: its answer got lost, or bell does not read it.
-const openOutcomeCodes: BellErrorCode[] = ['registry-unreachable', 'internal'];
+// The failures of a request the registry may have carried out: its answer got lost, bell does not read it, or it names a
+// fault of the registry itself.
+const unknownOutcomeCodes: BellErrorCode[] = ['registry-unreachable', 'internal'];
 
 // A code of its own, because a script may run a command again after the code of the failure.
-const explainOpenOutcome = (params: {
+const explainUnknownOutcome = (params: {
   context: CommandContext;
   name: PackageName;
   answer: BellResult<Advisory>;
 }): BellResult<Advisory> =>
 {
-  if (params.answer.success || !openOutcomeCodes.includes(params.answer.error.code))
+  if (params.answer.success || !unknownOutcomeCodes.includes(params.answer.error.code))
   {
     return params.answer;
   }
@@ -214,7 +215,7 @@ const fileAdvisory = async (params: {
 
   const filed = await params.context.registry.advisories.fileAdvisory(params.filing);
 
-  return explainOpenOutcome({
+  return explainUnknownOutcome({
     context: params.context,
     name: params.filing.name,
     answer: explainRouteNotFound(filed, missingRoute),
@@ -284,6 +285,8 @@ export const advisoryChangeCommand: Command<'advisory change', Advisory> = {
   blocks: (advisory, reader) => buildOutcomeBlocks({ done: 'Changed', advisory: advisory, reader: reader }),
 };
 
+// Asks nothing, as a change does not: only a filing makes a text public, and a withdrawn advisory stays readable and can
+// still be changed.
 export const advisoryWithdrawCommand: Command<'advisory withdraw', Advisory> = {
   run: (input, context) =>
   {

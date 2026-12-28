@@ -2,7 +2,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CommandContext } from '../command.ts';
 
-// The routes of these commands accept a login of the browser or a token of kind cli, never one of kind ci.
+// Every route that runLoggedInCommand calls accepts a login of the browser or a token of kind cli, never one of kind ci.
 const buildNotLoggedInError = (params: { registryUrl: string; commandLine: string; }): BellError =>
 {
   return {
