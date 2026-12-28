@@ -21,6 +21,7 @@ import type {
   ProofOutcome,
   ProofRun,
   ProofSystem,
+  RunFolders,
   SourceError,
   SourcesRejected,
   TestAnswer,
@@ -126,9 +127,7 @@ type PreparedProject = {
   proofInputDigest: Integrity;
 };
 
-type PreparingRun = Pick<ProjectRun, 'toolchain' | 'workFolderPath'>;
-
-const prepareProject = async (toolProject: ToolProject, run: PreparingRun): Promise<BellResult<PreparedProject>> =>
+const prepareProject = async (toolProject: ToolProject, run: RunFolders): Promise<BellResult<PreparedProject>> =>
 {
   const folders = getToolFolders(run.workFolderPath);
   const written = await writeToolProject({
@@ -170,7 +169,7 @@ type OpenedProjectEnded = {
 type OpenedProject = OpenedProjectReady | OpenedProjectEnded;
 
 // Prepares the project of a run that answers the whole project at once, as a proof does not.
-const openProject = async (toolProject: ToolProject, run: PreparingRun): Promise<OpenedProject> =>
+const openProject = async (toolProject: ToolProject, run: RunFolders): Promise<OpenedProject> =>
 {
   const prepared = await prepareProject(toolProject, run);
 

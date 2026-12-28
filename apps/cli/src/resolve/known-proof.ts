@@ -27,7 +27,7 @@ export const listAcceptedNames = (packages: CrateAnswer[]): string[] =>
   return packages.filter((crate) => crate.answer.state === 'accepted').map((crate) => crate.name);
 };
 
-const refusesAccepted = (recorded: KnownProof, latest: KnownProof): boolean =>
+const hasRefusedAcceptedPackage = (recorded: KnownProof, latest: KnownProof): boolean =>
 {
   const acceptedNames = listAcceptedNames(recorded.packages);
 
@@ -38,7 +38,7 @@ const refusesAccepted = (recorded: KnownProof, latest: KnownProof): boolean =>
 // an earlier one proved; one that refuses what the earlier one accepted does.
 export const chooseKnownProof = (recorded: KnownProof, latest: KnownProof): KnownProof =>
 {
-  if (recorded.proofInputDigest !== latest.proofInputDigest || refusesAccepted(recorded, latest))
+  if (recorded.proofInputDigest !== latest.proofInputDigest || hasRefusedAcceptedPackage(recorded, latest))
   {
     return latest;
   }

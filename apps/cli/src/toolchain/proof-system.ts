@@ -1,5 +1,5 @@
 import type { StartTool, ToolHost } from '@rattlebell/proof-system/cargo-rattle';
-import type { ProjectRun, ProofSystem } from '@rattlebell/proof-system/proof-system';
+import type { ProofSystem, RunFolders } from '@rattlebell/proof-system/proof-system';
 
 import type { CompilerCommandText, CompilerRoute, CompilerRouteContainer } from './host.ts';
 
@@ -25,9 +25,6 @@ const buildContainerName = (userId: number, workFolderPath: string): string =>
 
   return `rattlebell-${userId}-${digest.slice(0, FOLDER_DIGEST_LENGTH)}`;
 };
-
-// The run whose folders the tool works on.
-type RunFolders = Pick<ProjectRun, 'toolchain' | 'workFolderPath'>;
 
 const buildContainerToolStart = (params: {
   route: CompilerRouteContainer;

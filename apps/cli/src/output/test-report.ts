@@ -4,9 +4,8 @@ import type { TestAnswer, TestAnswerTarget, TestFailure, TestTarget } from '@rat
 import type { KnownProof } from '../resolve/known-proof.ts';
 import type { Block, OutputReader, RichText } from './blocks.ts';
 
-import { CHECK_SOURCE_MESSAGE_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
-import { cutMessage } from '@rattlebell/contract/reported-text';
+import { cutMessage, cutToMessageEnd } from '@rattlebell/contract/reported-text';
 
 import { formatCount } from '../lib/format-count.ts';
 import { formatDuration } from '../lib/format-duration.ts';
@@ -49,17 +48,9 @@ const messageBound: TextBound = {
   cutLines: (lines) => lines.slice(0, SHOWN_LINE_MAX_COUNT),
 };
 
-const cutToEnd = (text: string): string =>
-{
-  const end = text.slice(-CHECK_SOURCE_MESSAGE_MAX_LENGTH);
-
-  // Cuts between two characters, never inside one.
-  return end.isWellFormed() ? end : end.slice(1);
-};
-
 // What stands right above a failure is what its reader looks for.
 const printedTextBound: TextBound = {
-  cutText: cutToEnd,
+  cutText: cutToMessageEnd,
   cutLines: (lines) => lines.slice(-SHOWN_LINE_MAX_COUNT),
 };
 

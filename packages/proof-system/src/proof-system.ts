@@ -86,6 +86,9 @@ export type ProjectRun = {
   reportLine: (line: string, isRoutine: boolean) => void;
 };
 
+// The part of a run that says which folders of this machine it works on.
+export type RunFolders = Pick<ProjectRun, 'toolchain' | 'workFolderPath'>;
+
 export type ProofRun = ProjectRun & { toolchain: InstalledProofToolchain; };
 
 // A build for development compiles fast; one for release takes longer, for a program that runs faster.
@@ -234,7 +237,7 @@ type TestAnswerFailed = {
 
 export type TestAnswer = TestAnswerPassed | TestAnswerLeftOut | TestAnswerFailed;
 
-type TestOutcomeTested = {
+export type TestOutcomeTested = {
   kind: 'tested';
   // Every one the run was asked for, also behind one that failed; none of a package below the root.
   tests: TestAnswer[];
