@@ -2,9 +2,9 @@
 
 This page describes `rattlebell.json`, the manifest of a package, with every key, its meaning, and its default.
 
-Every project has one `rattlebell.json` in its root folder. `bell new` creates it in a new folder, and `bell init` in the current one, with the newest release of the Rattle compiler that can prove as its [rattle](#rattle); see [Starting a project](/docs/starting-a-project). A key the manifest does not know is refused, so a typo fails loudly instead of being ignored.
+Every project has one `rattlebell.json` in its root folder. `bell new` creates it in a new folder, and `bell init` in the current one, with the newest release of the Rattle compiler that can prove as its [rattle](#rattle); see [Starting a project](/docs/starting-a-project). `bell init --from` takes the fields from the project file of another Rattle tool; see [Moving to rattlebell](/docs/moving-to-rattlebell). A key the manifest does not know is refused, so a typo fails loudly instead of being ignored.
 
-`rattlebell.json` is the only manifest of a project: `bell` neither writes nor reads a `Rattle.json` there, so `cargo rattle` run by hand in a project needs one you write yourself.
+`rattlebell.json` is the only manifest of a project: `bell` writes no `Rattle.json` there and reads one only for `bell init --from`, so `cargo rattle` run by hand in a project needs one you write yourself.
 
 ## Example
 

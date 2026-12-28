@@ -1,0 +1,82 @@
+# Moving to rattlebell
+
+This page explains how `bell init --from` creates `rattlebell.json` from the project file of another Rattle tool, what it takes over, and what it leaves for you to decide.
+
+## One command
+
+Run it in the folder of the package:
+
+```sh
+bell init --from Rattle.json
+```
+
+Without a file, `bell init --from` takes the first of these files the current folder holds, and names the others it found:
+
+| File                       | Tool                            |
+| -------------------------- | ------------------------------- |
+| `maraca.toml`, `Seed.toml` | Maraca                          |
+| `rattlery.json`            | Rattlery                        |
+| `Rattle.json`              | cargo-rattle                    |
+| `BUILD.bazel`, `BUILD`     | Bazel, with the rules of Rattle |
+
+The command writes `rattlebell.json` and nothing else: it changes no file of the other tool, so both can stand side by side until you are done. As every `bell init`, it stops when the folder holds a `rattlebell.json` already, and it pins the newest release of the Rattle compiler.
+
+It reads some files beside the one you name: `rattle.toml` for `Rattle.json`, and for a package of Bazel or Rattlery the `BUILD.bazel`, `rattlery.json`, `rtly.toml`, and `rattle.toml` in its folder and the nearest `MODULE.bazel` at or above it. It runs none of them. Of a `BUILD.bazel` it reads the values that are written out, and lists each one that only Bazel can work out, such as a `select` or a `glob`.
+
+## What it takes over
+
+| Key of `rattlebell.json` | cargo-rattle                             | Maraca                                      | Rattlery and Bazel                                            |
+| ------------------------ | ---------------------------------------- | ------------------------------------------- | ------------------------------------------------------------- |
+| `name`                   | the crate of the current folder          | `crate_name`, else `name`                   | the name of the `rattle_library`, else of the `rattle_binary` |
+| `version`                | `version`                                | `version`                                   | `version` of `rattlery.json`, else of `module`                |
+| `description`, `license` | `rattle.toml`                            | the keys of the same name                   | `rattlery.json`, else `rattle.toml`                           |
+| `repository`             | `rattle.toml`                            | `repository`                                | the address in `rattlery.json`, else `rattle.toml`            |
+| `keywords`               | none                                     | `keywords`                                  | `rattlery.json`                                               |
+| `readme`                 | none                                     | `readme`                                    | none                                                          |
+| `root`                   | the file in `src/`                       | `root`, else the file its `kind` stands for | `root`, else the file in `src/`                               |
+| `dependencies`           | the `deps` of the crate, with `packages` | `[dependencies]`                            | `deps`, with `MODULE.bazel` and `rtly.toml`                   |
+
+A range keeps its meaning. A bare version such as `1.2.0` stands for `^1.2.0` in each of these tools, so `bell` writes it that way.
+
+`rattlebell.json` describes one crate. Where the other file holds several, `bell` takes the one of the current folder and lists the others, each of which needs a `bell init --from` in its own folder.
+
+A value the file lacks gets a default you should look at: the version `0.1.0`, a description made from the name, and the license `LicenseRef-undecided`. `bell` never fills in a license nobody gave.
+
+## Which dependencies it writes
+
+A package can have another name on rattlebell than elsewhere, and a name alone proves nothing: anybody can publish a package under a name that is still free. So `bell` writes a dependency of a registry only when all of this holds:
+
+- The other file names an owner on GitHub for it, such as `github.com/acme/bits`.
+- rattlebell holds exactly one package of that crate name whose verified owner is the same one: `bits` or `@acme/bits`.
+- One of its published versions lies in the range.
+
+Every other dependency stays out of `rattlebell.json` and is listed as undecided, with the reason and with the packages that may be meant. Look at each one, then run the `bell add` it names. What the package page says of its repository never decides, because its publisher writes that text.
+
+A dependency on a folder, such as `{ path = "../strings" }`, becomes a [path dependency](/docs/manifest#dependencies). Where that folder has no `rattlebell.json` yet, `bell` says so: run `bell init --from` there too.
+
+The crates of the toolchain, such as `std` and `alloc`, need no entry.
+
+## What is left at the end
+
+The command ends with what it did not settle:
+
+- **To decide**: a key of `rattlebell.json` whose value you should look at, and why, such as a default or a setting of the other tool that comes close to a key. `unproved` and `axioms` come close to [proof](/docs/manifest#proof), and the cooldown of Maraca to [minimumReleaseAgeHours](/docs/manifest#minimumreleaseagehours).
+- **Undecided dependencies**: as above.
+- **Without a counterpart**: each key of the other files `rattlebell.json` has no place for, such as dependencies of tests, features, and workspaces.
+- **Not read**: each place of a file `bell` could not read, with its line.
+
+Of a `BUILD.bazel`, only `load` and `exports_files` are not listed, since they say nothing about the package.
+
+With `--json`, the same lists stand in `imported`; see [JSON output](/docs/json-output#an-import).
+
+When the registry does not answer, `bell` writes the manifest all the same, and the dependencies it could not look up are undecided.
+
+## After the import
+
+```sh
+bell install
+bell build
+bell check
+```
+
+A program beside a library in one folder moves to a folder of its own, `bins/<name>/src/main.rt`; see [Programs](/docs/manifest#programs). Once everything builds, delete the files of the other tool, or keep them for the people who still use it.

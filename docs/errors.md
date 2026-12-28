@@ -46,6 +46,13 @@ These codes come from `bell new` and `bell init`, which [start a project](/docs/
 - `folder-exists`: a folder, a file, or a link stands where `bell new` would make the folder of the project. The command changed nothing. The fix is another name, or `bell init` in that folder.
 - `manifest-exists`: the folder holds a `rattlebell.json` already, whatever stands in it, and no command overwrites one. The fix is to edit that file.
 
+## Import errors
+
+These codes come from `bell init --from`, which reads the project file of [another Rattle tool](/docs/moving-to-rattlebell). The command writes nothing when it ends with one:
+
+- `foreign-manifest-not-found`: no file stands at the path the call names, or, without one, the current folder holds none of the files `bell` reads. The fix lists their names.
+- `invalid-foreign-manifest`: `bell` cannot take a package from the file. The message names the cause: a file name of no tool it knows, a file that is too large or does not parse, a value of the wrong type, no crate for the current folder, where the fix names the folders to run the command in, several libraries in one `BUILD.bazel`, a package of Maraca that holds proofs and no Rattle code, or more dependencies than a `rattlebell.json` takes.
+
 ## Confirmation errors
 
 This code comes from a command that shows what a step does, and may ask a person, before it goes on:
