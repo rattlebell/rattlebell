@@ -23,7 +23,7 @@ import type { CredentialsStore } from './lib/credentials.ts';
 import type { Block, OutputReader } from './output/blocks.ts';
 import type { TerminalInput, TerminalOutput, TerminalScreens } from './terminal/index.ts';
 import type { HostUser } from './toolchain/host.ts';
-import type { UpdateNoticeSources } from './update-notice/notice.ts';
+import type { ProgramCommand, UpdateNoticeSources } from './update-notice/notice.ts';
 
 import manifest from '../package.json' with { type: 'json' };
 import { parseCommandArguments, readCommandLine } from './command-line.ts';
@@ -386,8 +386,7 @@ const findProcessUser = (): HostUser | null =>
 // The copy of bell that runs, as its entry knows it.
 export type BellCopy = {
   install: BellInstall;
-  // Starts this copy again, with the arguments that follow it.
-  programCommand: [string, ...string[]];
+  programCommand: ProgramCommand;
 };
 
 export const runBellProcess = async (copy: BellCopy): Promise<void> =>
@@ -408,7 +407,7 @@ export const runBellProcess = async (copy: BellCopy): Promise<void> =>
     screens: findProcessScreens(),
     terminalInput: findProcessTerminalInput(),
     programStreams: getProcessProgramStreams(),
-    programName: findProgramName({ env: env, scriptPath: process.argv[1] ?? '' }),
+    programName: findProgramName({ env: env, calledPath: process.argv[1] ?? '' }),
     animationSeed: Math.random(),
     install: copy.install,
     buildContext: buildProcessContext,

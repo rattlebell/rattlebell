@@ -2,7 +2,16 @@ import { execFileSync } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const isWindows = process.platform === 'win32';
+import { bellProgramNames, PROGRAM_NAME } from '../src/lib/program-name.ts';
+
+export const isWindows = process.platform === 'win32';
+
+export const executableName = isWindows ? `${PROGRAM_NAME}.exe` : PROGRAM_NAME;
+
+// The files beside the executable that start it under its other names.
+export const otherProgramFileNames = bellProgramNames
+  .filter((programName) => programName !== PROGRAM_NAME)
+  .map((programName) => isWindows ? `${programName}.cmd` : programName);
 
 // The words a person reads in place of those of Node.js.
 const systemNames: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macos', win32: 'windows' };

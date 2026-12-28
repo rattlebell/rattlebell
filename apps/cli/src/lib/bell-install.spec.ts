@@ -17,6 +17,18 @@ describe('findBellInstall', () =>
     },
     {
       fileUrl:
+        'file:///home/ada/.local/share/pnpm/global/5/.pnpm/rattlebell@0.4.0/node_modules/rattlebell/dist/bell.mjs',
+      description: 'installed with pnpm',
+      updateText: 'Update with: pnpm add --global rattlebell',
+    },
+    {
+      fileUrl:
+        'file:///home/ada/.local/share/pnpm/store/v11/links/@/rattlebell/0.4.0/b45bf456b59a603e9aa8f4fe539ceec0ba5f102cc53d97cfb9bf863c089e7f70/node_modules/rattlebell/dist/bell.mjs',
+      description: 'installed with pnpm',
+      updateText: 'Update with: pnpm add --global rattlebell',
+    },
+    {
+      fileUrl:
         'file:///home/ada/.local/share/pnpm/global/v11/166cf-0/node_modules/.pnpm/rattlebell@0.4.0/node_modules/rattlebell/dist/bell.mjs',
       description: 'installed with pnpm',
       updateText: 'Update with: pnpm add --global rattlebell',

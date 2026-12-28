@@ -3,7 +3,7 @@ import type { IncomingMessage, RequestListener } from 'node:http';
 import type { Version } from '@rattlebell/contract/versions';
 
 import type { FakeUpdateNoticeSources } from '../testing/update-notice-sources.ts';
-import type { UpdateNoticeSources } from './notice.ts';
+import type { ProgramCommand, UpdateNoticeSources } from './notice.ts';
 import type { UpdateCheck, UpdateCheckPace } from './rules.ts';
 
 import { once } from 'node:events';
@@ -173,7 +173,7 @@ describe('startUpdateNotice', () =>
 describe('createUpdateNoticeSources', () =>
 {
   // The flag starts a .ts file on the lowest Node.js the CLI takes too.
-  const SPEC_PROGRAM_COMMAND: [string, ...string[]] = [
+  const SPEC_PROGRAM_COMMAND: ProgramCommand = [
     process.execPath,
     '--experimental-strip-types',
     join(import.meta.dirname, '../bell.ts'),

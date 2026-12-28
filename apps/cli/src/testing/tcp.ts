@@ -3,26 +3,20 @@ import type { Server } from 'node:net';
 import { once } from 'node:events';
 import { connect, createServer } from 'node:net';
 
+import { listenOnFreePort } from '@rattlebell/child-process/free-port';
 import { onTestFinished } from 'vitest';
 
 // The free port of 127.0.0.1 the server listens on, until the current test finished.
 export const listenOnSpecPort = async (server: Server): Promise<number> =>
 {
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
+  const port = await listenOnFreePort(server);
+
   onTestFinished(() =>
   {
     server.close();
   });
 
-  const address = server.address();
-
-  if (address === null || typeof address === 'string')
-  {
-    throw new Error('A server that listens on TCP has an address with a port.');
-  }
-
-  return address.port;
+  return port;
 };
 
 // A port of 127.0.0.1 nothing listens on.

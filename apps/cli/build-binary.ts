@@ -5,23 +5,31 @@ import { bundleNodeApp } from '@rattlebell/release/bundle-node-app';
 import { copyLicenceFiles } from '@rattlebell/release/licence-files';
 import { packNodeBinary } from '@rattlebell/release/pack-node-binary';
 
-import { binaryBuildFolderPath, packBinaryArchive } from './release/binary-archive.ts';
-import { bellProgramNames, PROGRAM_NAME } from './src/lib/program-name.ts';
+import {
+  binaryBuildFolderPath,
+  executableName,
+  isWindows,
+  otherProgramFileNames,
+  packBinaryArchive,
+} from './release/binary-archive.ts';
 
-const isWindows = process.platform === 'win32';
+// Relative to this folder.
+const BUNDLE_PATH = 'dist-binary/bell.cjs';
+
 const contentFolderPath = join(binaryBuildFolderPath, 'content');
-const executableName = isWindows ? `${PROGRAM_NAME}.exe` : PROGRAM_NAME;
 
-const writeOtherName = async (programName: string): Promise<void> =>
+const writeOtherProgramFile = async (fileName: string): Promise<void> =>
 {
+  const filePath = join(contentFolderPath, fileName);
+
   if (isWindows)
   {
-    await writeFile(join(contentFolderPath, `${programName}.cmd`), `@"%~dp0${executableName}" %*\r\n`);
+    await writeFile(filePath, `@"%~dp0${executableName}" %*\r\n`);
 
     return;
   }
 
-  await symlink(executableName, join(contentFolderPath, programName));
+  await symlink(executableName, filePath);
 };
 
 const nodeFolderPath = dirname(process.execPath);
@@ -37,20 +45,20 @@ await copyFile(nodeLicencePath, join(contentFolderPath, 'LICENSE-node'));
 
 await bundleNodeApp({
   entryPoint: 'src/bell-binary.ts',
-  outFile: 'dist-binary/bell.cjs',
+  outFile: BUNDLE_PATH,
   target: 'node24',
   workingDirectory: import.meta.dirname,
   noticesPath: join(contentFolderPath, 'THIRD-PARTY-NOTICES'),
 });
 
 await packNodeBinary({
-  mainPath: join(binaryBuildFolderPath, 'bell.cjs'),
+  mainPath: join(import.meta.dirname, BUNDLE_PATH),
   outputPath: join(contentFolderPath, executableName),
 });
 
-for (const programName of bellProgramNames.filter((name) => name !== PROGRAM_NAME))
+for (const fileName of otherProgramFileNames)
 {
-  await writeOtherName(programName);
+  await writeOtherProgramFile(fileName);
 }
 
 await packBinaryArchive(contentFolderPath);
