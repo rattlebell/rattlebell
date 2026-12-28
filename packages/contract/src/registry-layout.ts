@@ -13,7 +13,7 @@ import type { Integrity, Version } from './versions.ts';
 
 import { compilerKeySchema, formatCompilerKey } from './compilers.ts';
 import { packageNameSchema } from './names.ts';
-import { buildGithubRepositoryUrl, PUBLIC_REPOSITORY } from './site.ts';
+import { RELEASES_URL } from './site.ts';
 import { integrityToHexDigest, sha256HexDigestExpression, versionSchema } from './versions.ts';
 
 export const REGISTRY_BASE_PATH = '/registry';
@@ -205,9 +205,7 @@ export const buildProofKitArchivePath = (proofKit: ProofKitIdentity): string =>
 
 const buildReleaseAssetUrl = (tag: string, assetName: string): string =>
 {
-  const releasesUrl = `${buildGithubRepositoryUrl(PUBLIC_REPOSITORY)}/releases`;
-
-  return `${releasesUrl}/download/${tag}/${assetName}`;
+  return `${RELEASES_URL}/download/${tag}/${assetName}`;
 };
 
 // An asset as the REST API of GitHub answers it. The digest is `sha256:<hex>`, or null where GitHub holds none.

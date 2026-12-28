@@ -3,8 +3,6 @@ import type { Version } from '@rattlebell/contract/versions';
 import type { UpdateNoticeSources } from '../update-notice/notice.ts';
 import type { UpdateCheck } from '../update-notice/rules.ts';
 
-export const SPEC_UPDATE_COMMAND = 'brew upgrade rattlebell';
-
 export type FakeUpdateNoticeSources = {
   sources: UpdateNoticeSources;
   // Each check saved, in order.
@@ -47,7 +45,6 @@ export const buildFakeUpdateNoticeSources = (params: {
       return Promise.race([params.answer, aborted]);
     },
     now: () => params.now,
-    updateCommand: SPEC_UPDATE_COMMAND,
   };
 
   return { sources: sources, saved: saved, requests: requests };

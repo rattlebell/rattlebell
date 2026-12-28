@@ -1,6 +1,6 @@
 # Install the CLI
 
-This page shows how to install the command `bell` with curl, Homebrew, npm, pnpm, or bun, and how to load its shell completion.
+This page shows how to install the command `bell` with curl, Homebrew, npm, pnpm, or bun, or as one file, and how to load its shell completion.
 
 Every way installs the same release, the one npm holds, with the command `bell`, its short form `b`, and its long form `rattlebell`. All three run the same program.
 
@@ -55,6 +55,57 @@ The CLI comes from the Homebrew tap [`homebrew-rattlebell`](https://github.com/r
 brew install rattlebell/rattlebell/rattlebell
 ```
 
+## Standalone binary
+
+Each [release on GitHub](https://github.com/rattlebell/rattlebell/releases/latest) after 0.12.0 holds `bell` as one file that needs no Node.js on the machine:
+
+| System                 | File                      | Needs                                            |
+| ---------------------- | ------------------------- | ------------------------------------------------ |
+| Linux on x86-64        | `bell-linux-x64.tar.gz`   | glibc 2.28 or newer and libstdc++, so not Alpine |
+| Linux on arm64         | `bell-linux-arm64.tar.gz` | glibc 2.28 or newer and libstdc++, so not Alpine |
+| macOS on Apple silicon | `bell-macos-arm64.tar.gz` | macOS 13.5 or newer                              |
+| macOS on Intel         | `bell-macos-x64.tar.gz`   | macOS 13.5 or newer                              |
+| Windows on x86-64      | `bell-windows-x64.zip`    | Windows 10 or newer                              |
+
+Download the file of your system and the list of the checksums, here for Linux on x86-64:
+
+```sh
+curl -fLO https://github.com/rattlebell/rattlebell/releases/latest/download/bell-linux-x64.tar.gz
+curl -fLO https://github.com/rattlebell/rattlebell/releases/latest/download/SHA256SUMS
+```
+
+Check the archive before you unpack it, on macOS with `shasum --algorithm 256` in place of `sha256sum`:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+On Windows, compare what `Get-FileHash bell-windows-x64.zip` prints in PowerShell with the line of the file in `SHA256SUMS`.
+
+The [GitHub CLI](https://cli.github.com) also proves that the workflow of the public repository built the archive:
+
+```sh
+gh attestation verify bell-linux-x64.tar.gz --repo rattlebell/rattlebell
+```
+
+Then unpack it into a folder of its own, and add that folder to your `PATH`:
+
+```sh
+mkdir -p ~/.local/share/bell
+tar -xzf bell-linux-x64.tar.gz -C ~/.local/share/bell
+```
+
+On Windows, `Expand-Archive bell-windows-x64.zip -DestinationPath $HOME\bell` does it in PowerShell.
+
+The archive holds `bell`, the names `b` and `rattlebell`, which start the `bell` beside them, and the licences.
+
+No developer known to Apple or Microsoft signs the file, so the system may stop one that a browser downloaded:
+
+- macOS refuses to open it. Once the checks above passed, run `xattr -d com.apple.quarantine bell` in its folder. A file downloaded with `curl` carries no such mark.
+- Windows says that it protected your PC. Once the checks above passed, choose "More info", then "Run anyway".
+
+To uninstall, delete the folder.
+
 ## Shell completion
 
 `bell completion <shell>` prints a script that completes the commands of `bell` and the options of each in bash, zsh, or fish, for `bell` and `rattlebell` alike. Load it from the startup file of your shell: each new shell then completes the commands of the `bell` it runs, also after an update.
@@ -85,7 +136,7 @@ Open a new shell, type `bell` and a space, and press Tab.
 bell --version
 ```
 
-This prints the version, and asks npm on every call whether a newer one is out, which a line below the version then names.
+On a terminal, this prints the version and how this `bell` was installed, such as `installed with Homebrew` or `standalone binary`, where its folder shows that. In a pipe, it prints the version alone. On a terminal, it also asks npm on every call whether a newer one is out, which a line below the version then names.
 
 Next, create your first project as [Getting started](/docs/getting-started) shows.
 
@@ -98,5 +149,6 @@ Update `bell` the way you installed it:
 - npm: `npm install --global rattlebell`
 - pnpm: `pnpm add --global rattlebell`
 - bun: `bun add --global rattlebell`
+- standalone binary: download the archive of the [latest release](https://github.com/rattlebell/rattlebell/releases/latest) and unpack it over the old one
 
-When npm holds a newer version, `bell` names it now and then on a line of its own, with the command that updates your install; [RATTLEBELL_UPDATE_NOTICE](/docs/environment-variables#rattlebell_update_notice) says how often, and switches that off.
+When npm holds a newer version, `bell` names it now and then on a line of its own, with the command that updates your install, or the page to download the binary from; [RATTLEBELL_UPDATE_NOTICE](/docs/environment-variables#rattlebell_update_notice) says how often, and switches that off.

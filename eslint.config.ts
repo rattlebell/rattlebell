@@ -292,9 +292,9 @@ const pureFiles: PureFile[] = [
     // Called with args, parseArgs reads the line it is given and not process.argv.
     nodeImports: { moduleName: 'node:util', importNames: ['parseArgs'] },
   },
+  { file: 'apps/cli/src/lib/bell-install.ts' },
   { file: 'apps/cli/src/resolve/**' },
   { file: 'apps/cli/src/update-notice/rules.ts' },
-  { file: 'apps/cli/src/update-notice/update-command.ts' },
   { file: 'apps/cli/release/npm-release-tag.ts' },
   { file: 'apps/cli/release/changelog.ts', patterns: [installFreeReleaseNotesPattern] },
   { file: 'apps/cli/release/pull-request-title.ts', patterns: [installFreeTitleCheckPattern] },
@@ -377,7 +377,13 @@ export default defineConfig(
   ]),
   {
     files: ['apps/cli/src/**'],
-    ignores: ['apps/cli/src/**/*.spec.ts', 'apps/cli/src/testing/**', 'apps/cli/src/terminal/process-terminal.ts'],
+    ignores: [
+      'apps/cli/src/**/*.spec.ts',
+      'apps/cli/src/testing/**',
+      'apps/cli/src/terminal/process-terminal.ts',
+      // Its stdout is the pipe of the bell that started it, never a terminal.
+      'apps/cli/src/update-notice/print-answer.ts',
+    ],
     rules: {
       'no-console': 'error',
       'no-restricted-properties': [

@@ -362,6 +362,34 @@ describe('runBell', () =>
     expect(rows.at(-1)).toContain('bell 999.0.0 is out');
   });
 
+  it.each([
+    { description: 'standalone binary', pattern: /^ {2}bell \d+\.\d+\.\d+\S*, standalone binary$/u },
+    { description: null, pattern: /^ {2}bell \d+\.\d+\.\d+[^\s,]*$/u },
+  ])('names the install $description behind the version for a person', async (testCase) =>
+  {
+    const terminal = buildHeadlessTerminalOutput({ columns: 80, hasColors: true });
+
+    await startSpecBell({
+      ...specBell,
+      argv: ['--version'],
+      output: terminal.output,
+      screens: buildScreens(terminal.screen),
+      install: { description: testCase.description, updateText: '' },
+    });
+
+    expect(await terminal.readScreenRows()).toEqual(['', expect.stringMatching(testCase.pattern)]);
+  });
+
+  it('writes the bare version in the plain form and as JSON, whatever the install', async () =>
+  {
+    const install = { description: 'standalone binary', updateText: '' };
+    const plain = await runSpecBell({ ...specBell, argv: ['--version'], install: install });
+    const json = await runSpecBell({ ...specBell, argv: ['--version', '--json'], install: install });
+
+    expect(plain.stdout).toMatch(/^\d+\.\d+\.\d+[^\s,]*\n$/u);
+    expect(parseJsonOutcome(json)).toEqual({ ok: true, result: plain.stdout.trimEnd() });
+  });
+
   it('writes the version for --version before npm answers, then names the newer version', async () =>
   {
     const answer = Promise.withResolvers<Version | null>();

@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 
 import { loadJsonFile, saveJsonFileInPrivateFolder } from '../lib/json-file.ts';
+import { PRINT_ANSWER_ARGUMENT } from './print-answer.ts';
 import { buildNextUpdateCheck, isIntervalPassedSince, npmDistTagsSchema, updateCheckSchema } from './rules.ts';
 
 export const NPM_DIST_TAGS_URL = 'https://registry.npmjs.org/-/package/rattlebell/dist-tags';
@@ -18,23 +19,9 @@ export type UpdateNoticeSources = {
   // Answers null at once when the signal aborts, and leaves nothing behind that holds the process.
   fetchLatestVersion: (signal: AbortSignal) => Promise<Version | null>;
   now: () => Date;
-  // The command the notice names.
-  updateCommand: string;
 };
 
 const runFile = promisify(execFile);
-
-// Prints nothing for an error status. The timeout ends a request whose bell is gone. CommonJS, because Node starts no
-// module from the command line in a working folder that was removed.
-const PRINT_ANSWER_SCRIPT = `
-fetch(process.argv[1], { signal: AbortSignal.timeout(10_000) }).then(async (response) =>
-{
-  if (response.ok)
-  {
-    process.stdout.write(await response.text());
-  }
-});
-`;
 
 // Asks in a process of its own, because only the end of a process ends a DNS lookup that gets no answer: in the
 // process of bell it holds even process.exit for about 10 seconds. Not through runChildProcess, which takes Ctrl+C
@@ -42,14 +29,17 @@ fetch(process.argv[1], { signal: AbortSignal.timeout(10_000) }).then(async (resp
 const fetchNpmLatestVersion = async (params: {
   distTagsUrl: string;
   env: Record<string, string>;
+  programCommand: [string, ...string[]];
   signal: AbortSignal;
 }): Promise<Version | null> =>
 {
+  const [executablePath, ...programArguments] = params.programCommand;
+
   try
   {
     const child = await runFile(
-      process.execPath,
-      ['--input-type=commonjs', '--eval', PRINT_ANSWER_SCRIPT, params.distTagsUrl],
+      executablePath,
+      [...programArguments, PRINT_ANSWER_ARGUMENT, params.distTagsUrl],
       { env: buildChildProcessEnv(params.env), signal: params.signal },
     );
     const parsed = npmDistTagsSchema.safeParse(JSON.parse(child.stdout));
@@ -66,7 +56,8 @@ export const createUpdateNoticeSources = (params: {
   checkFilePath: string;
   distTagsUrl: string;
   env: Record<string, string>;
-  updateCommand: string;
+  // Starts this copy of bell again, with the arguments that follow it.
+  programCommand: [string, ...string[]];
 }): UpdateNoticeSources =>
 {
   return {
@@ -83,13 +74,17 @@ export const createUpdateNoticeSources = (params: {
     },
     fetchLatestVersion: (signal) =>
     {
-      return fetchNpmLatestVersion({ distTagsUrl: params.distTagsUrl, env: params.env, signal: signal });
+      return fetchNpmLatestVersion({
+        distTagsUrl: params.distTagsUrl,
+        env: params.env,
+        programCommand: params.programCommand,
+        signal: signal,
+      });
     },
     now: () =>
     {
       return new Date();
     },
-    updateCommand: params.updateCommand,
   };
 };
 
@@ -136,6 +131,8 @@ export const startUpdateNotice = async (params: {
   sources: UpdateNoticeSources;
   pace: UpdateCheckPace;
   runningVersion: Version;
+  // The sentence the notice ends with.
+  updateText: string;
 }): Promise<{ finish: () => Promise<string | null>; }> =>
 {
   const kept = await params.sources.loadCheck();
@@ -157,7 +154,7 @@ export const startUpdateNotice = async (params: {
         now: params.sources.now(),
         noticeIntervalMs: params.pace.noticeIntervalMs,
         runningVersion: params.runningVersion,
-        updateCommand: params.sources.updateCommand,
+        updateText: params.updateText,
       });
 
       if (next.check !== null && next.check !== kept)
