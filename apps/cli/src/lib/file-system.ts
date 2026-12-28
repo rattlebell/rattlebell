@@ -669,6 +669,7 @@ const replaceWindowsLink = async (params: {
 };
 
 // A link another process saves between the deletion and the rename fails the rename, and the next attempt deletes it too.
+// Windows answers that with the code of a refused right, so every failure is tried again. One that lasts leaves no link.
 const WINDOWS_LINK_MAX_ATTEMPTS = 10;
 
 // Puts the link in the place of a link or a file, which a rename does in one step everywhere but on Windows.

@@ -98,14 +98,14 @@ export const isNativeCompilerHost = (host: CompilerHost): boolean =>
   return host.platform === 'linux' && host.arch === 'x64';
 };
 
-// Whether bell runs the compiler of x86-64 Linux in Docker on this system. The container shares the CPU of x86-64 Linux,
-// which needs AVX2 there too.
+// Whether bell runs the compiler of x86-64 Linux in Docker on this system, whatever the CPU.
 const isContainerCompilerPlatform = (platform: string): boolean =>
 {
   return platform === 'darwin' || platform === 'linux';
 };
 
-// Whether the hardware and the system of this machine let it build a program, whatever Python or Docker it lacks.
+// Whether the hardware and the system of this machine let it build a program, whatever Python or Docker it lacks. x86-64
+// Linux needs AVX2 with Docker too, since the container shares its CPU.
 const canBuildProgram = (host: CompilerHost, cpuInfoText: string | null): boolean =>
 {
   return isNativeCompilerHost(host) ? hasAvx2Flag(cpuInfoText) : isContainerCompilerPlatform(host.platform);
