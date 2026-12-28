@@ -1,18 +1,16 @@
 import type { CheckProvenance } from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
-import type { BellResult } from '@rattlebell/contract/errors';
 import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
 
 import { join } from 'node:path';
 
-import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS, parseTimeoutSeconds } from '@rattlebell/child-process/child-process';
-import { commandCatalogue } from '@rattlebell/contract/commands';
+import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/child-process';
 
-import { buildInvalidArgumentsError } from '../command.ts';
 import { createProjectFolder } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
 import { buildNext } from '../output/blocks.ts';
 import {
@@ -39,33 +37,15 @@ const WORK_FOLDER_PARENT_NAME = '.rattlebell';
 
 const WORK_FOLDER_PREFIX = 'check-';
 
-const parseTimeoutOption = (timeoutText: string | null): BellResult<number | null> =>
-{
-  if (timeoutText === null)
-  {
-    return { success: true, value: null };
-  }
-
-  const seconds = parseTimeoutSeconds(timeoutText);
-
-  if (seconds === null)
-  {
-    return {
-      success: false,
-      error: buildInvalidArgumentsError(
-        { name: 'check', description: commandCatalogue.check },
-        `--timeout takes a whole number of seconds from 1 to ${CHILD_PROCESS_TIMEOUT_MAX_SECONDS}, but got: ${timeoutText}.`,
-      ),
-    };
-  }
-
-  return { success: true, value: seconds };
-};
-
 export const checkCommand: Command<'check', CheckResult> = {
   run: async (input, context) =>
   {
-    const timeoutSeconds = parseTimeoutOption(input.options.timeout);
+    const timeoutSeconds = parsePositiveIntegerOption({
+      commandName: 'check',
+      optionName: 'timeout',
+      text: input.options.timeout,
+      maximum: CHILD_PROCESS_TIMEOUT_MAX_SECONDS,
+    });
 
     if (!timeoutSeconds.success)
     {

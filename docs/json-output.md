@@ -234,10 +234,50 @@ For every other project `pin` is `null` and `hasReplacedLockfile` is `false`. Th
 
 - each entry of `added` in the result of `bell add`;
 - each entry of `dependencies` in the result of `bell ls`;
+- each entry of `packages` in the result of `bell tree`, `null` for an indirect dependency;
 - the result of `bell why`, `null` when the project does not list the package itself;
 - each entry of `platform.unsafe` in the result of `bell install` and `bell update`, and under `install` in that of `bell add` and `bell remove`. `platform.unsafe` holds the packages of `unsafeDependencies` and of `failedProofDependencies`.
 
 Where `isUnsafe` stands beside it, that is `true` for `unsafeDependencies` alone.
+
+## The graph of a project
+
+The result of [bell tree](/docs/dependencies#the-whole-tree) holds the whole graph of dependencies, also with `--depth`:
+
+- `projectName`: the name of the project.
+- `depth`: the number of levels `--depth` asks the text to draw, `null` without it.
+- `packages`: every package a dependency of the project leads to, once each, sorted by name. Each entry has its `name`, its `list`, and in `locked` its entry of [rattlebell.lock](/docs/lockfile), `null` when the lockfile holds none.
+
+The graph starts at the entries whose `list` is not `null`, the direct dependencies. From each package it goes on to the names in `locked.dependencies`, and `packages` holds an entry for each of them:
+
+```json
+{
+  "projectName": "my_app",
+  "depth": null,
+  "packages": [
+    {
+      "name": "itoa",
+      "locked": {
+        "source": "registry",
+        "version": "0.4.0",
+        "integrity": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+        "dependencies": []
+      },
+      "list": null
+    },
+    {
+      "name": "serde",
+      "locked": {
+        "source": "registry",
+        "version": "1.2.3",
+        "integrity": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+        "dependencies": ["itoa"]
+      },
+      "list": "dependencies"
+    }
+  ]
+}
+```
 
 ## A change of the pin
 

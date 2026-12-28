@@ -101,7 +101,7 @@ These codes come from an install into the store under `RATTLEBELL_HOME`, of a pa
 This code comes from [bell build](/docs/building#a-current-install), [bell run](/docs/running), [bell check](/docs/checking), and [bell prove](/docs/proving), which work with the installed packages:
 
 - `not-installed`: the project does not hold what `rattlebell.lock` locks. The fix is `bell install` in the folder of the project, then the same command again. No command installs by itself. `bell run <name>` ends so before it looks for the name [in the dependencies](/docs/running#a-program-of-a-dependency), also for a name that nothing has. The causes are:
-  - The project has no `rattlebell.lock`. `bell why` and `bell outdated` end with this cause too.
+  - The project has no `rattlebell.lock`. `bell tree`, `bell why`, and `bell outdated` end with this cause too.
   - A locked package is not installed, or another one stands in its place, such as after a pull without `bell install`. A package of the registry is compared by its version and its integrity, also one far below a direct dependency. A path dependency is compared by its folder and not by its version, so you can change its version without an install.
   - The folder of an installed package holds no `rattlebell.json`.
   - A package depends on one that `rattlebell.lock` does not hold.

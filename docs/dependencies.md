@@ -1,6 +1,6 @@
 # Dependencies
 
-This page explains how dependencies are declared, how their ranges resolve, and how the minimum release age holds back new versions.
+This page explains how dependencies are declared, how their ranges resolve, how `bell tree` shows the whole graph of them, and how the minimum release age holds back new versions.
 
 ## Declaring a dependency
 
@@ -48,12 +48,39 @@ A package deep in the graph can decide the version of a name for every package, 
 
 ```sh
 $ bell why itoa
-itoa 0.4.0 is in the graph of my_app through 2 chains, shortest first:
-  my_app → serde 1.2.3 → itoa 0.4.0
-  my_app → @acme/strings 2.1.0 → serde 1.2.3 → itoa 0.4.0
+itoa 0.4.0 is in the graph of my_app through 2 chains
+my_app → serde 1.2.3 → itoa 0.4.0
+my_app → @acme/strings 2.1.0 → serde 1.2.3 → itoa 0.4.0
 ```
 
 It reads only `rattlebell.json` and [rattlebell.lock](/docs/lockfile) and sends no request to the registry, so run `bell install` first. A name the lockfile does not hold fails with the error `not-in-graph`. With `--json`, the result holds the chains as data, each from a direct dependency of the project to the package, with the locked entry of each package.
+
+## The whole tree
+
+`bell tree` shows the whole graph of dependencies: the direct dependencies of your project by name, and below each package the packages it depends on, each with its locked version or path. On a terminal it draws a tree; in a pipe or in CI, it prints one line for each way from the project down to where a branch ends:
+
+```sh
+$ bell tree
+my_app → @acme/strings 2.1.0 → serde 1.2.3 → itoa 0.4.0
+my_app → @acme/strings 2.1.0 → serde 1.2.3 → text 2.0.3 (in unsafeDependencies)
+my_app → serde 1.2.3 (shown above)
+my_app → text 2.0.3 (in unsafeDependencies)
+```
+
+A package whose platform check your project waives carries the list that waives it at every place it stands: `(in unsafeDependencies)` for an [unsafe dependency](/docs/platform-checks#unsafe-dependencies), and `(in failedProofDependencies)` for [a version whose proof failed](/docs/platform-checks#a-version-whose-proof-failed). `not installed` stands in place of the version when `rattlebell.lock` holds no entry for the package.
+
+The dependencies of a package are drawn once. Where the package comes again, its line ends in `(shown above)`.
+
+`--depth <levels>` draws only so many levels, and `--depth 1` the direct dependencies alone. A package whose dependencies the depth cuts off says so on its line, such as `(2 dependencies not shown)`:
+
+```sh
+$ bell tree --depth 1
+my_app → @acme/strings 2.1.0 (1 dependency not shown)
+my_app → serde 1.2.3 (2 dependencies not shown)
+my_app → text 2.0.3 (in unsafeDependencies)
+```
+
+Like `bell why`, it reads only `rattlebell.json` and `rattlebell.lock` and sends no request to the registry, so run `bell install` first. With `--json`, the result holds the whole graph, also with `--depth`: every package once, with its locked entry and the list of your project it stands in; see [The graph of a project](/docs/json-output#the-graph-of-a-project).
 
 ## Minimum release age
 

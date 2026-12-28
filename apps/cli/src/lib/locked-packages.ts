@@ -1,8 +1,10 @@
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ManifestDependencyLists } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
-import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
+import { getDirectDependencies } from '@rattlebell/contract/manifest';
+import { findOwnEntry, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
 
 // A package of the registry as the lockfile pins it.
 export type LockedRegistryVersion = {
@@ -164,4 +166,19 @@ export const collectReachableNames = <TName extends string>(params: {
   }
 
   return reachedNames;
+};
+
+// Every package a dependency of the manifest leads to, also one the lockfile holds no entry for.
+export const collectProjectPackageNames = (
+  manifest: ManifestDependencyLists,
+  packages: LockfileFormat2['packages'],
+): Set<PackageName> =>
+{
+  return collectReachableNames({
+    startNames: listPackageNames(getDirectDependencies(manifest)),
+    getNextNames: (name) =>
+    {
+      return findOwnEntry(packages, name)?.dependencies ?? [];
+    },
+  });
 };
