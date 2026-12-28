@@ -42,7 +42,7 @@ A script you call runs with the rights of your user, and everything it starts ca
 
 It protects against a clone that leads `bell` out of its own folder, or that brings along what a build or a proof takes as its own work.
 
-A project you cloned is someone else's folder. `bell` creates `.rattlebell/` and each folder below it step by step, and ends with `project-folder-linked` when a link stands in the place of one, so no command writes or deletes outside the project through it. The folders `bell build` and `bell prove` keep between their runs stand under `RATTLEBELL_HOME`, for your user alone, and `bell check` works in a new folder on each run. See [Building](/docs/building#where-it-keeps-its-files).
+A project you cloned is someone else's folder. `bell` creates `.rattlebell/` and each folder below it step by step, and ends with `project-folder-linked` when a link stands in the place of one, so no command writes or deletes outside the project through it. The folders `bell build`, `bell prove`, and `bell test` keep between their runs stand under `RATTLEBELL_HOME`, for your user alone, and `bell check` works in a new folder on each run. See [Building](/docs/building#where-it-keeps-its-files).
 
 The packages are taken as they are linked in `.rattlebell/crates/`, and `bell` does not check their files again before a build. So run `bell install` first in a project you cloned: it points each link at the package `rattlebell.lock` names, also a link that came with the clone.
 
@@ -59,12 +59,14 @@ What such a source could reach depends on [where the compiler runs](/docs/buildi
 
 For a program of the project, [bell run](/docs/running) builds as `bell build` does and then starts the program, which holds the code of its packages. Directly on x86-64 Linux, and natively on a Mac, that program runs with the rights of your user. In Docker it can change the folder of the project and use the network, and it reaches nothing else of your files. Everywhere it gets the variables of your shell, without those of `bell`.
 
+[bell test](/docs/testing) builds the project too and then runs its tests, which call the code of its packages. The tests of a package you depend on never run, but its code does, wherever a test of yours reaches it. Directly on x86-64 Linux, a test runs with the rights of your user. `bell` hands it no variable of your shell but `PATH`, which is no barrier, as for the compiler above. In Docker, a test runs in the container of the compiler, without a network, and reaches nothing of your machine but the [work folder of the command](/docs/building#where-it-keeps-its-files).
+
 `bell run <name>` can also start a [program of a direct dependency](/docs/running#a-program-of-a-dependency), which `bell` builds from the installed source. That is code of the package itself, and it can reach what a program of the project can. `bell` asks no question before it, unlike `bell x`, since the project names the package itself. The source was checked when `bell install` fetched it, [against the integrity in `rattlebell.lock`](#the-integrity-of-a-tarball), and is not checked again; a [path dependency](#what-rattlebell-does-not-check) has no integrity. In a project you cloned, [run `bell install` first](#the-project-folder). The program built from it is not the file the platform proved. That it gets no variable of `bell` is [no barrier](/docs/running#variables-of-the-program) to code that looks for your token.
 
 So for a package you do not trust:
 
 - Read what the platform says of it before you build it: it proves published versions on machines of its own; see [What the platform checks](/docs/platform-checks#what-the-platform-checks) for which and when.
-- Build and prove it in Docker or on a machine you can throw away, with nothing on it you would miss. On x86-64 Linux with Python 3.11 or later, `bell` never chooses Docker by itself: run `bell` itself in a container you start, or in a virtual machine. On a Mac, leave out `--target`.
+- Build, test, and prove it in Docker or on a machine you can throw away, with nothing on it you would miss. On x86-64 Linux with Python 3.11 or later, `bell` never chooses Docker by itself: run `bell` itself in a container you start, or in a virtual machine. On a Mac, leave out `--target`.
 - Take the answer of `bell check` as what the proof says of honest sources, not as a judgment on a package written to deceive.
 
 ## Running a published program

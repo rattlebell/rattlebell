@@ -470,6 +470,10 @@ The result of [bell x](/docs/published-programs) holds:
 
 `--json` stands before the name of the package, since everything behind it goes to the program.
 
+## What a test run leaves
+
+The result of `bell test` holds the `counts` of the tests that passed, failed, and were left out, an entry in `tests` for each of them, and in `proof` what `bell` knows of a proof of the same sources. [Testing](/docs/testing#the-json-result) lists its fields.
+
 ## The kept programs
 
 The results of the four commands that [keep programs as commands](/docs/published-programs#keep-a-program-as-a-command) describe a command in the same words:
@@ -524,7 +528,7 @@ The result of `bell ls -g` holds the `commandFolder` and in `packages` an entry 
 
 ## The answer for a package
 
-Each entry of `packages` in the result of `bell check` and of `bell prove` holds the `name`, the `version`, and the `answer`: a `state` of `accepted`, `refused`, `undecided`, or `uncheckable`, and a `cause` with a `kind`. The kinds and their fields stand in [The JSON result](/docs/checking#the-json-result) of a check.
+Each entry of `packages` in the result of `bell check` and of `bell prove`, and in the `proof` of that of `bell test`, holds the `name`, the `version`, and the `answer`: a `state` of `accepted`, `refused`, `undecided`, or `uncheckable`, and a `cause` with a `kind`. The kinds and their fields stand in [The JSON result](/docs/checking#the-json-result) of a check.
 
 The result of `bell check` also names the `compiler` and, in `provenance`, what the answers were made with. That of `bell prove` names neither, since it gives no verdict.
 
@@ -537,7 +541,7 @@ The result of `bell check` also names the `compiler` and, in `provenance`, what 
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-`bell check`, `bell prove`, `bell fmt`, and `bell audit` have statuses of their own; see [Checking](/docs/checking#exit-status), [Proving](/docs/proving#exit-status), [Formatting](/docs/formatting#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell audit` that ends with 2 or 3, or with 1 for a package it could not check, prints `ok: true` and its findings. So read `ok` to tell a finding in the project from an error of the command.
+`bell test`, `bell check`, `bell prove`, `bell fmt`, and `bell audit` have statuses of their own; see [Testing](/docs/testing#exit-status), [Checking](/docs/checking#exit-status), [Proving](/docs/proving#exit-status), [Formatting](/docs/formatting#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell test` that ends with 2 because a test failed prints `ok: true` and its result. A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell audit` that ends with 2 or 3, or with 1 for a package it could not check, prints `ok: true` and its findings. So read `ok` to tell a finding in the project from an error of the command.
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 
