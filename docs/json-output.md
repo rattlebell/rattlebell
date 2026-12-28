@@ -395,6 +395,17 @@ More kinds can join, so let a script pass over a `kind` it does not know. Every 
 
 The command has [exit statuses of its own](/docs/installing#bell-audit).
 
+## What a fetch loaded
+
+The result of [bell fetch](/docs/offline#bell-fetch) holds:
+
+- `packages`: each package as the lockfile locks it, by its name.
+- `downloaded`: the names of the packages this run downloaded; the store held the others.
+- `yanks` and `platform`: what the result of `bell install` holds under the same names.
+- `toolchain`: the toolchain of the pin, with the fields `toolchain`, `installed`, and `proofKit` of `bell toolchain install`; `null` for a project without a pin. `proofKit` is `null` where the lockfile locks none.
+- `macToolchain`: the same for the toolchain [for a Mac](/docs/lockfile#mactoolchain); `null` where the lockfile locks none, and on every other machine.
+- `image`: the Docker image of the compiler, with its `reference` and whether this run pulled it as `isPulled`; `null` on a machine that runs the compiler without Docker, and for a project without a pin.
+
 ## What a build leaves
 
 The result of `bell build` holds:
