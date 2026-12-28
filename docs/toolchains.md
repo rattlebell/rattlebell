@@ -17,7 +17,7 @@ The page [Toolchains](/toolchains) lists every toolchain with its integrities an
 
 ## Proof kits
 
-The proof kit holds the prover and the recorded proofs of the library of Rattle, so a proof of your project does not begin with that of the library. [bell check](/docs/checking) and [bell prove](/docs/proving) need it, and `bell build` does not. [bell fmt](/docs/formatting#antt-files-it-skips) formats more files with it, but never downloads it.
+The proof kit holds the prover and the recorded proofs of the library of Rattle, so a proof of your project does not begin with that of the library. [bell check](/docs/checking), [bell prove](/docs/proving), and [bell mutate](/docs/mutating) need it and download it when the store lacks it, and `bell build` does not need it. [bell fmt](/docs/formatting#antt-files-it-skips) formats more files with it, but never downloads it.
 
 A release can stand in the registry without a proof kit for a while. It builds projects then, and proves none.
 
