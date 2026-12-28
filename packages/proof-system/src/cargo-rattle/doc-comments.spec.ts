@@ -80,6 +80,21 @@ describe('findDocComment', () =>
       expected: 'One. /* two */',
     },
     {
+      title: 'a line that ends as a block comment does, below a line comment that holds the start of one',
+      text: '/// Lists src/*.rt.\nfn one() {}\n\n/// Ends at the next */\n@fn two() {}',
+      expected: 'Ends at the next */',
+    },
+    {
+      title: 'a line that ends as a block comment does, below a text that holds the start of one',
+      text: 'const FILES: &str = "src/*.rt";\n/// Ends at the next */\n@fn two() {}',
+      expected: 'Ends at the next */',
+    },
+    {
+      title: 'two lines that hold the start and the end of a block comment',
+      text: '/// Skips from /*\n/// to the next */\n@fn skip() {}',
+      expected: 'Skips from /*\nto the next */',
+    },
+    {
       title: 'the line above a block comment that documents',
       text: '/// One.\n/** No. */\n@fn add() {}',
       expected: 'One.',
@@ -115,6 +130,10 @@ describe('findDocComment', () =>
     {
       title: 'code with a block comment after it stands between',
       text: '/// Of one.\nfn one() {} /* it */\n@fn add() {}',
+    },
+    {
+      title: 'a block comment that starts after code ends on a line like one that documents',
+      text: 'fn one() {} /* it\n/// No. */\n@fn add() {}',
     },
     {
       title: 'something stands before the declaration on its line',
