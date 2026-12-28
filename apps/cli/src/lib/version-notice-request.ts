@@ -4,13 +4,15 @@ import type { z } from 'zod';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { VERSION_NOTICE_MESSAGE_MAX_LENGTH } from '@rattlebell/contract/limits';
 
-export const buildMissingMessageError = (params: {
+type VersionNoticeCommand = {
   commandName: 'yank' | 'deprecate';
   // What the message does for its readers, such as `tells each user of the version why it is yanked`.
   messagePurpose: string;
   // A whole call with a message.
   example: string;
-}): BellError =>
+};
+
+const buildMissingMessageError = (params: VersionNoticeCommand): BellError =>
 {
   return {
     code: 'invalid-request',
@@ -31,14 +33,29 @@ const optionFixes = new Map<PropertyKey | undefined, string>([
   ],
 ]);
 
-// The input holds a parsed name and a parsed version or range, so only the text of an option can fail. Each issue
-// message of the contract ends a sentence that starts with that option.
-export const parseVersionNoticeRequest = <TSchema extends z.ZodType>(
-  schema: TSchema,
-  input: z.input<TSchema>,
+// The fields hold a parsed name and a parsed version or range, so only the text of an option can fail the schema. Each
+// issue message of the contract ends a sentence that starts with that option.
+export const parseVersionNoticeRequest = <TSchema extends z.ZodType<unknown, { message: string; }>>(
+  params: VersionNoticeCommand & {
+    schema: TSchema;
+    // null when the call holds no --message.
+    message: string | null;
+    // The parsed fields beside the message.
+    fields: BellResult<Omit<z.input<TSchema>, 'message'>>;
+  },
 ): BellResult<z.output<TSchema>> =>
 {
-  const request = schema.safeParse(input);
+  if (params.message === null)
+  {
+    return { success: false, error: buildMissingMessageError(params) };
+  }
+
+  if (!params.fields.success)
+  {
+    return params.fields;
+  }
+
+  const request = params.schema.safeParse({ ...params.fields.value, message: params.message });
 
   if (request.success)
   {
