@@ -14,6 +14,7 @@ import type {
 import type { CommandContext } from '../command.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
 import type { BuildCommand, BuildVariant } from '../resolve/build-command.ts';
+import type { CompilerCommandText } from './host.ts';
 import type { CompilerRun, OpenedBuildRun } from './project-run.ts';
 
 import { readFile } from 'node:fs/promises';
@@ -96,12 +97,12 @@ type SourcesTexts = {
   rejectedFix: string;
 };
 
-export const buildProjectSourcesTexts = (command: BuildCommand): SourcesTexts =>
+export const buildProjectSourcesTexts = (commandText: CompilerCommandText): SourcesTexts =>
 {
   return {
     sourcesText: 'the sources of the project',
     rejectedFix:
-      `Fix each error at the place it names, or, in an installed package, install another version of it, then run \`${command.text}\` again.`,
+      `Fix each error at the place it names, or, in an installed package, install another version of it, then run \`${commandText}\` again.`,
   };
 };
 
@@ -132,7 +133,7 @@ type BuildSubject = SourcesTexts & {
 const buildProjectSubject = (command: BuildCommand): BuildSubject =>
 {
   return {
-    ...buildProjectSourcesTexts(command),
+    ...buildProjectSourcesTexts(command.text),
     outputSubfolderPath: '',
     workFolder: {
       name: `build${folderEndingsByTarget[command.target].workFolderEnding}`,
