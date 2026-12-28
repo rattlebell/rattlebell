@@ -1,12 +1,13 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { SourceLint } from '../proof-system.ts';
+import type { LintOutcomeLinted, SourceError, SourceLint, SourcesRejected } from '../proof-system.ts';
 import type { LintedCrate, LintRun } from './lint-steps.ts';
 
+import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
 import { buildLintReportReader, lintSteps, readStepLints } from './lint-steps.ts';
-import { readSpecLines, specProjectWithPrograms } from './spec-project.fixtures.ts';
+import { compilerBugMessages, readSpecLines, specProjectWithPrograms } from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
 const toolProject = buildToolProject(specProjectWithPrograms);
@@ -15,7 +16,7 @@ const readLints = (params: {
   subject: SourceLint['subject'];
   lines: string[];
   exitCode: number;
-}): Result<SourceLint[], string> =>
+}): Result<LintOutcomeLinted | SourcesRejected, string> =>
 {
   const run: LintRun = {
     end: { kind: 'exited', exitCode: params.exitCode },
@@ -55,6 +56,18 @@ const contractLintLines = [
   ...buildExcerptLines('acme__top/src/lib.rt:3:14'),
 ];
 
+const contractLint: SourceLint = {
+  name: 'always_true',
+  subject: 'contract',
+  level: 'warning',
+  message: 'this clause promises nothing',
+  suggestion: 'say what it gives',
+  place: { path: 'src/lib.rt', line: 3, column: 14 },
+};
+
+// The client of a container engine writes it to the stderr it shares with the step.
+const STRAY_LINE = 'WARNING: Error loading config file: open /home/jane/.docker/config.json: permission denied';
+
 const CONTRACT_END_LINE = "error: can't read acme__top/src/lib.rt/none: Not a directory (os error 20)";
 
 const contractClosingLines = ['1 contract warning. They change nothing that is proved.', CONTRACT_END_LINE];
@@ -71,15 +84,18 @@ describe('readStepLints', () =>
 
     expect(lints).toEqual({
       success: true,
-      value: [
-        unusedVariableLint,
-        {
-          ...unusedVariableLint,
-          level: 'error',
-          message: 'unused variable: `count`',
-          place: { path: 'src/lib.rt', line: 2, column: 1 },
-        },
-      ],
+      value: {
+        kind: 'linted',
+        lints: [
+          unusedVariableLint,
+          {
+            ...unusedVariableLint,
+            level: 'error',
+            message: 'unused variable: `count`',
+            place: { path: 'src/lib.rt', line: 2, column: 1 },
+          },
+        ],
+      },
     });
   });
 
@@ -101,14 +117,17 @@ describe('readStepLints', () =>
 
     expect(lints).toEqual({
       success: true,
-      value: [{
-        name: 'blind_equality',
-        subject: 'contract',
-        level: 'warning',
-        message: 'this clause says `left` and\n`right` are equal',
-        suggestion: 'say it\n\nanother way',
-        place: { path: 'bins/serve/src/main.rt', line: 10, column: 9 },
-      }],
+      value: {
+        kind: 'linted',
+        lints: [{
+          name: 'blind_equality',
+          subject: 'contract',
+          level: 'warning',
+          message: 'this clause says `left` and\n`right` are equal',
+          suggestion: 'say it\n\nanother way',
+          place: { path: 'bins/serve/src/main.rt', line: 10, column: 9 },
+        }],
+      },
     });
   });
 
@@ -124,7 +143,10 @@ describe('readStepLints', () =>
       exitCode: 0,
     });
 
-    expect(lints).toEqual({ success: true, value: [{ ...unusedVariableLint, place: null }] });
+    expect(lints).toEqual({
+      success: true,
+      value: { kind: 'linted', lints: [{ ...unusedVariableLint, place: null }] },
+    });
   });
 
   it('takes a line of a new lint for its start, also where no blank line ends the excerpt before it', () =>
@@ -135,11 +157,109 @@ describe('readStepLints', () =>
       exitCode: 0,
     });
 
-    expect(lints).toEqual({ success: true, value: [unusedVariableLint, unusedVariableLint] });
+    expect(lints).toEqual({
+      success: true,
+      value: { kind: 'linted', lints: [unusedVariableLint, unusedVariableLint] },
+    });
+  });
+
+  it.each<{ title: string; subject: SourceLint['subject']; lines: string[]; exitCode: number; lint: SourceLint; }>([
+    {
+      title: 'before the lints of the code',
+      subject: 'code',
+      lines: [STRAY_LINE, ...unusedVariableLines, 'found 1 warning'],
+      exitCode: 0,
+      lint: unusedVariableLint,
+    },
+    {
+      title: 'before the lints of the contracts',
+      subject: 'contract',
+      lines: [STRAY_LINE, ...contractLintLines, ...contractClosingLines],
+      exitCode: 1,
+      lint: contractLint,
+    },
+    {
+      title: 'between a lint and the count',
+      subject: 'contract',
+      lines: [...contractLintLines, 'help: read the guide', ...contractClosingLines],
+      exitCode: 1,
+      lint: contractLint,
+    },
+  ])('passes over a line that is neither of a lint nor the count, $title', (testCase) =>
+  {
+    expect(readLints(testCase)).toEqual({ success: true, value: { kind: 'linted', lints: [testCase.lint] } });
+  });
+
+  it.each<{ title: string; subject: SourceLint['subject']; lines: string[]; error: SourceError; }>([
+    {
+      title: 'the step over the contracts names an error of the sources',
+      subject: 'contract',
+      lines: [
+        'error: computing this constant faulted: LossyCast',
+        ' --> acme__top/src/lib.rt:1:1',
+        '  |',
+        '1 | pub const LOW: u8 = 0x1234_u16 as u8;',
+        '  | ^',
+        '',
+        'found 1 error',
+      ],
+      error: {
+        crateName: toolProject.rootCrate.name,
+        message: 'computing this constant faulted: LossyCast',
+        place: { path: 'src/lib.rt', line: 1, column: 1 },
+      },
+    },
+    {
+      title: 'an error lies in a dependency, which answers for it',
+      subject: 'code',
+      lines: [
+        ...unusedVariableLines,
+        'error: nothing named `missing` is in scope',
+        ...buildExcerptLines('acme__middle/src/lib.rt:2:5'),
+        'found 1 error',
+      ],
+      error: {
+        crateName: packageNameSchema.parse('acme__middle'),
+        message: 'nothing named `missing` is in scope',
+        place: { path: 'src/lib.rt', line: 2, column: 5 },
+      },
+    },
+    {
+      title: 'an error carries a code, which its message leaves out',
+      subject: 'contract',
+      lines: [
+        "error[short-lived-value]: a borrowed value doesn't live long enough",
+        ...buildExcerptLines('acme__top/src/lib.rt:3:7'),
+        'found 1 error',
+      ],
+      error: {
+        crateName: toolProject.rootCrate.name,
+        message: "a borrowed value doesn't live long enough",
+        place: { path: 'src/lib.rt', line: 3, column: 7 },
+      },
+    },
+  ])('rejects the sources where $title', ({ subject, lines, error }) =>
+  {
+    expect(readLints({ subject: subject, lines: lines, exitCode: 1 })).toEqual({
+      success: true,
+      value: { kind: 'sources-rejected', errors: [error] },
+    });
+  });
+
+  it.each(compilerBugMessages)('fails in the words of the compiler for a bug of its own with a place: %s', (message) =>
+  {
+    const lints = readLints({
+      subject: 'contract',
+      lines: [`error: ${message}`, ...buildExcerptLines('acme__top/src/lib.rt:1:1'), 'found 1 error'],
+      exitCode: 1,
+    });
+
+    expect(lints).toEqual({ success: false, error: message });
   });
 
   it.each<{ title: string; subject: SourceLint['subject']; lines: string[]; exitCode: number; }>([
     { title: 'rattle lint is silent', subject: 'code', lines: [], exitCode: 0 },
+    { title: 'rattle lint is silent behind a stray line', subject: 'code', lines: [STRAY_LINE], exitCode: 0 },
     {
       title: 'the step over the contracts says so',
       subject: 'contract',
@@ -148,7 +268,7 @@ describe('readStepLints', () =>
     },
   ])('answers no lint where $title', (testCase) =>
   {
-    expect(readLints(testCase)).toEqual({ success: true, value: [] });
+    expect(readLints(testCase)).toEqual({ success: true, value: { kind: 'linted', lints: [] } });
   });
 
   it.each<{ title: string; subject: SourceLint['subject']; lines: string[]; exitCode: number; cause: string; }>([
@@ -209,12 +329,18 @@ describe('readStepLints', () =>
         'the output of rattle lint cannot be read: it names no place for "warning: something without a place [new_lint]"',
     },
     {
-      title: 'a line is neither of a lint nor the count',
+      title: 'a stray line is the last one, which it names as the cause',
       subject: 'contract',
-      lines: [...contractLintLines, 'help: read the guide', ...contractClosingLines],
+      lines: [...contractLintLines, 'the engine lost the container'],
       exitCode: 1,
-      cause:
-        'the output of rattle theorem --lint-contracts cannot be read: it holds the line "help: read the guide", which has no known form',
+      cause: 'the engine lost the container',
+    },
+    {
+      title: 'a stray line came, and the step went on without its count',
+      subject: 'code',
+      lines: [STRAY_LINE, ...unusedVariableLines],
+      exitCode: 1,
+      cause: 'it says no more',
     },
   ])('fails where $title', (testCase) =>
   {
@@ -227,6 +353,10 @@ describe('lintSteps', () =>
   const crate: LintedCrate = {
     name: 'acme__top',
     rootFilePath: 'acme__top/src/lib.rt',
+    otherCrates: [
+      { name: 'acme__base', rootFilePath: 'acme__base/src/lib.rt' },
+      { name: 'acme__middle', rootFilePath: 'acme__middle/src/lib.rs' },
+    ],
     outputPath: '/work/temporary/linted',
     logic: {
       hashesPath: '/kit/logic.hashes',
@@ -236,7 +366,7 @@ describe('lintSteps', () =>
     interfaces: [{ interfacePath: '/std/core.rti', codegenInterfacePath: '/std/core.rtc' }],
   };
 
-  it('lints the code of a crate by its root file alone', () =>
+  it('lints the code of a crate by its root file, with those of the other crates', () =>
   {
     expect(lintSteps.code.buildArguments(crate)).toEqual([
       'lint',
@@ -245,6 +375,8 @@ describe('lintSteps', () =>
       '--output',
       '/work/temporary/linted',
       'acme__top/src/lib.rt',
+      'acme__base=acme__base/src/lib.rt',
+      'acme__middle=acme__middle/src/lib.rs',
     ]);
   });
 

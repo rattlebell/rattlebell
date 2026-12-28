@@ -3,6 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CheckRun } from './cargo-rattle/check-report.ts';
 import type { ToolRunEnd } from './cargo-rattle/diagnostic-lines.ts';
+import type { CrateRootFile } from './cargo-rattle/lint-steps.ts';
 import type { ToolFolders } from './cargo-rattle/project-folder.ts';
 import type { CheckedLogic } from './cargo-rattle/proof-kit.ts';
 import type { ToolProject } from './cargo-rattle/tool-project.ts';
@@ -19,6 +20,7 @@ import type {
   ProjectRun,
   ProjectRunTimedOut,
   ProjectRunUnanswered,
+  ProofCrate,
   ProofOutcome,
   ProofRun,
   ProofSystem,
@@ -531,6 +533,11 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
     : sourceTexts;
 };
 
+const buildCrateRootFile = (crate: ProofCrate): CrateRootFile =>
+{
+  return { name: crate.name, rootFilePath: `${crate.name}/${crate.rootFilePath}` };
+};
+
 // The lints of the root and its programs, whose interfaces a check left in the target folder.
 const lintCheckedSources = async (params: {
   host: ToolHost;
@@ -556,8 +563,8 @@ const lintCheckedSources = async (params: {
         folders: folders,
         bound: params.bound,
         compilerArguments: buildArguments({
-          name: crate.name,
-          rootFilePath: `${crate.name}/${crate.rootFilePath}`,
+          ...buildCrateRootFile(crate),
+          otherCrates: toolProject.crates.filter((entry) => entry.name !== crate.name).map(buildCrateRootFile),
           outputPath: join(folders.temporaryFolderPath, 'linted'),
           logic: params.logic,
           interfaces: listCrateInterfaces({
@@ -566,8 +573,8 @@ const lintCheckedSources = async (params: {
             crate: crate,
           }),
         }),
-        // The outcome holds every lint, and an error what else the step says.
-        reportLine: (line) => params.run.reportLine(line, true),
+        // The outcome holds what a line of a known form says, and no other line.
+        reportLine: (line, isKnown) => params.run.reportLine(line, isKnown),
         reader: buildLintReportReader(toolProject, subject),
       });
 
@@ -590,7 +597,12 @@ const lintCheckedSources = async (params: {
         return { success: false, error: buildToolError(commandText, stepLints.error) };
       }
 
-      lints.push(...stepLints.value);
+      if (stepLints.value.kind === 'sources-rejected')
+      {
+        return { success: true, value: stepLints.value };
+      }
+
+      lints.push(...stepLints.value.lints);
     }
   }
 

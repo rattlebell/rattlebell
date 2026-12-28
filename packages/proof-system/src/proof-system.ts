@@ -187,7 +187,7 @@ export type SourceLint = {
   place: SourcePlace | null;
 };
 
-type LintOutcomeLinted = {
+export type LintOutcomeLinted = {
   kind: 'linted';
   // Those of the contracts first, and within each subject those of the crate of the root before those of its programs.
   lints: SourceLint[];

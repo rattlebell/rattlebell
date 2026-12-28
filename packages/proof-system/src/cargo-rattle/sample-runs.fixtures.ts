@@ -40,12 +40,14 @@ import {
   buildShoutPackageWith,
   greetingAllocatorPackage,
   greetingBazelFilePackage,
+  greetingDeprecatedPackage,
   greetingLenderPackage,
   greetingLintedPackage,
   greetingName,
   greetingPackage,
   greetingTextPackage,
   greetingWithoutTextPackage,
+  shoutAcrossCratesPackage,
   shoutLintedPackage,
   shoutName,
   shoutPackage,
@@ -806,6 +808,78 @@ const lintRuns: SampleRun[] = [
         ],
       },
     },
+  }),
+  buildProjectSample({
+    title: 'lists the lints for what another crate marks, at the place that uses it',
+    recordingName: 'lints-across-crates',
+    packages: [greetingDeprecatedPackage, shoutAcrossCratesPackage],
+    method: 'lintProject',
+    expected: {
+      success: true,
+      value: {
+        kind: 'linted',
+        lints: [
+          {
+            name: 'deprecated',
+            subject: 'code',
+            level: 'warning',
+            message: 'function `greeting_volume` is deprecated: take shout_volume',
+            suggestion: null,
+            place: { path: 'src/lib.rt', line: 3, column: 21 },
+          },
+          {
+            name: 'unused_must_use',
+            subject: 'code',
+            level: 'warning',
+            message: 'unused result of `shout_volume`, which is `#[must_use]`: use it, or write `let _ = ..`',
+            suggestion: null,
+            place: { path: 'bins/serve/src/main.rt', line: 4, column: 5 },
+          },
+        ],
+      },
+    },
+  }),
+  buildProjectSample({
+    title: 'lists the lint for what a crate marks that the root reaches through another one alone',
+    recordingName: 'lints-through-crate',
+    packages: [
+      buildGreetingPackage(`#[must_use]
+pub fn greeting_volume() -> u8 {
+    1
+}
+`),
+      buildShoutPackage('pub use acme__greeting::greeting_volume;\n'),
+      buildAppPackage(`fn main() {
+    acme__shout::greeting_volume();
+}
+`),
+    ],
+    method: 'lintProject',
+    expected: {
+      success: true,
+      value: {
+        kind: 'linted',
+        lints: [{
+          name: 'unused_must_use',
+          subject: 'code',
+          level: 'warning',
+          message: 'unused result of `greeting_volume`, which is `#[must_use]`: use it, or write `let _ = ..`',
+          suggestion: null,
+          place: { path: 'src/main.rt', line: 2, column: 18 },
+        }],
+      },
+    },
+  }),
+  buildProjectSample({
+    title: 'names the error of a constant that the check takes and a step of the compiler does not',
+    recordingName: 'lints-constant-rejected',
+    packages: [buildGreetingPackage('pub const LOW: u8 = 0x1234_u16 as u8;\n')],
+    method: 'lintProject',
+    expected: buildSourcesRejected({
+      crateName: greetingName,
+      message: 'computing this constant faulted: LossyCast',
+      place: { path: 'src/lib.rt', line: 1, column: 1 },
+    }),
   }),
   buildProjectSample({
     title: 'answers no lint for a project the compiler advises nothing against',
