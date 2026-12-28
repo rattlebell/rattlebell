@@ -2,18 +2,13 @@ import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfi
 import type { ManifestDependencyLists } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
+import { findOwnEntry } from '@rattlebell/contract/names';
 
-import { collectNamesReachableFromManifest, formatLockedPackage } from './locked-packages.ts';
+import { collectNamesReachableFromManifest } from './locked-packages.ts';
 
 export type DependencyChainLink = {
   name: PackageName;
   locked: LockedPackage;
-};
-
-export const formatDependencyChainLink = (link: DependencyChainLink): string =>
-{
-  return `${formatPackageDisplayName(link.name)} ${formatLockedPackage(link.locked)}`;
 };
 
 // The shortest chain to each locked package the direct dependencies reach, the first by name among equals.

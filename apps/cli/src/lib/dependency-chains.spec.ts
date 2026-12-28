@@ -5,7 +5,7 @@ import type { LockedPackage } from '@rattlebell/contract/lockfile';
 import { findOwnEntry, packageNameSchema } from '@rattlebell/contract/names';
 
 import { buildSpecAppLockfile, buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
-import { collectShortestChains, formatDependencyChainLink } from './dependency-chains.ts';
+import { collectShortestChains } from './dependency-chains.ts';
 
 // The dependencies of http stand out of order, so the first chain by name does not follow from the lockfile.
 const { packages } = buildSpecAppLockfile({
@@ -64,18 +64,5 @@ describe('collectShortestChains', () =>
     const chain = collectShortestChains(manifest, packages).get(packageNameSchema.parse(example.target)) ?? null;
 
     expect(chain).toEqual(example.chain?.map((name) => ({ name: name, locked: getLockedEntry(name) })) ?? null);
-  });
-});
-
-describe('formatDependencyChainLink', () =>
-{
-  it('writes the package with its locked version or its path', () =>
-  {
-    const texts = ['json', 'acme__local'].map((name) =>
-    {
-      return formatDependencyChainLink({ name: packageNameSchema.parse(name), locked: getLockedEntry(name) });
-    });
-
-    expect(texts).toEqual(['json 1.0.0', '@acme/local path ../local']);
   });
 });
