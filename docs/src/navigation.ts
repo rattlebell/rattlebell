@@ -30,6 +30,7 @@ export const docNavigation: DocNavigationGroup[] = [
       'proving',
       'formatting',
       'toolchains',
+      'offline',
     ],
   },
   {

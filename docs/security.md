@@ -129,6 +129,12 @@ They protect against building with a package whose proofs do not hold.
 
 The platform proves published versions itself, [each right after its publish](/docs/platform-checks#what-the-platform-checks), and accepts a version, refuses it, or answers that it cannot check it, which is `uncheckable` and no fault found in it. `bell install` takes only versions the platform accepted, with the pinned Rattle where the project [pins one](/docs/installing#the-rattle-that-counts), and fails with `version-not-accepted` when a range holds none, also while the check of a version has no answer yet. It puts together only versions the platform accepted with each other, since a proof holds for the versions of the dependencies it was proved with. Only your project decides to build with a package the platform has not accepted, by naming it in `unsafeDependencies`, which alone takes an `uncheckable` version and never takes one the platform refused. A refused version needs an entry of its own in `failedProofDependencies`, which `bell add` writes only after it showed what failed and a person typed the name of the package. Each install names the packages of both lists with their state. See [Platform checks](/docs/platform-checks).
 
+## No silent step offline
+
+It protects against somebody who blocks your network to hide that a version was refused or yanked.
+
+An install asks the registry about every locked package, and one it cannot ask about ends it, unless your project waives the check of that package. `bell` saves each answer, but never goes back to an older one by itself: only `--offline`, or `RATTLEBELL_OFFLINE`, takes what the store remembers. Such a run says how old its oldest answer is, and a version the store knows as refused stays refused. What the registry learned since, it cannot see. See [Offline](/docs/offline).
+
 ## What rattlebell does not check
 
 - **The declared proof of a package.** The platform proves a package itself, and takes no claim of the `proof` of `rattlebell.json`, which its publisher declares, as proved. The registry verifies none of it, and the website shows it as declared. A declared axiom or unproved module makes the package `uncheckable`. See [Manifest](/docs/manifest#proof).
