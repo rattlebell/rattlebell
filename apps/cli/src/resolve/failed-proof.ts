@@ -7,6 +7,7 @@ import { formatCompilerText, isSameCompiler } from '@rattlebell/contract/compile
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { getVersionCheckJudgment } from '@rattlebell/contract/package-document';
 
+import type { AddedPackage } from '../lib/dependency-lists.ts';
 import type { PackageVersionArgument } from '../lib/package-arguments.ts';
 import type { VersionRefusalNotAccepted } from './version-refusals.ts';
 
@@ -23,7 +24,11 @@ type RefusedAnswer = Extract<ListedCheckAnswer, { state: 'refused'; }>;
 
 export const formatAllowFailedProofCommand = (argument: PackageVersionArgument): string =>
 {
-  return formatAddCommand({ name: argument.name, range: argument.version, list: 'failedProofDependencies' });
+  return formatAddCommand({
+    options: {},
+    packages: [{ name: argument.name, range: argument.version }],
+    list: 'failedProofDependencies',
+  });
 };
 
 // null stands for a version the platform accepted.
@@ -33,10 +38,11 @@ const buildNotRefusedError = (
 ): BellError =>
 {
   const versionText = formatPackageVersionDisplayName(argument.name, argument.version);
+  const packages: [AddedPackage] = [{ name: argument.name, range: argument.version }];
 
   if (platformRefusal === null)
   {
-    const command = formatAddCommand({ name: argument.name, range: argument.version, list: 'dependencies' });
+    const command = formatAddCommand({ options: {}, packages: packages, list: 'dependencies' });
 
     return {
       code: 'invalid-request',
@@ -45,7 +51,7 @@ const buildNotRefusedError = (
     };
   }
 
-  const unsafeCommand = formatAddCommand({ name: argument.name, range: argument.version, list: 'unsafeDependencies' });
+  const unsafeCommand = formatAddCommand({ options: {}, packages: packages, list: 'unsafeDependencies' });
 
   return {
     code: 'invalid-request',

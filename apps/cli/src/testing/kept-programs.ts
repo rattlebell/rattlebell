@@ -47,7 +47,7 @@ export const addSpecPrograms = (params: {
 }): Promise<BellResult<AddGlobalResult>> =>
 {
   return addGlobalCommand.run({
-    options: { global: true, bin: params.bin ?? null, yes: params.yes ?? true },
+    options: { 'global': true, 'allow-young': false, 'bin': params.bin ?? null, 'yes': params.yes ?? true },
     positionals: [params.argument],
   }, params.context);
 };

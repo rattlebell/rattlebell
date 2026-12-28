@@ -82,6 +82,16 @@ export const machineFormOptions = {
   },
 } as const satisfies CommandOptions;
 
+// Of each command that takes a published program without a project, where no file keeps what the option lifts.
+const youngProgramOptions = {
+  'allow-young': {
+    type: 'boolean',
+    default: false,
+    description:
+      'Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule.',
+  },
+} as const satisfies CommandOptions;
+
 export const DEFAULT_REGISTRY_URL = PRODUCTION_ORIGIN;
 
 export const COMPLETION_SHELLS = ['bash', 'zsh', 'fish'] as const;
@@ -195,8 +205,14 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Add dependencies to rattlebell.json and install them.',
-    usage: 'bell add [--unsafe | --allow-failed-proof] <name>[@<range>]...',
+    usage: 'bell add [--allow-young] [--unsafe | --allow-failed-proof] <name>[@<range>]...',
     options: {
+      'allow-young': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Take versions younger than the minimum release age, and add each package that needs it to minimumReleaseAgeExclude in rattlebell.json. It lifts the age alone.',
+      },
       'unsafe': {
         type: 'boolean',
         default: false,
@@ -317,8 +333,9 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Run a program of a published package, without a project and without a compiler.',
-    usage: 'bell x [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]',
+    usage: 'bell x [--allow-young] [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]',
     options: {
+      ...youngProgramOptions,
       bin: {
         type: 'string',
         default: null,
@@ -331,7 +348,7 @@ export const commandCatalogue = {
         default: null,
         valueName: 'target',
         description:
-          'Take the program for this target, which has to be the one of this machine: x86_64-linux, or aarch64-darwin on a Mac with Apple silicon, which builds the program from its source. Such a program is tested, not proved.',
+          'Take the program for this target. x86_64-linux is the proved file, which macOS and Linux on another processor run in Docker, also without this option. aarch64-darwin builds the program from its source on a Mac with Apple silicon and starts it without Docker. Such a program is tested, not proved.',
       },
       yes: {
         type: 'boolean',
@@ -666,9 +683,10 @@ export const commandCatalogue = {
     group: 'machine',
     alias: 'install -g',
     summary: 'Keep the programs of a published package as commands of your user.',
-    usage: 'bell add -g [--bin <program>] [--yes] <name>[@<version>]',
+    usage: 'bell add -g [--allow-young] [--bin <program>] [--yes] <name>[@<version>]',
     options: {
       ...machineFormOptions,
+      ...youngProgramOptions,
       bin: {
         type: 'string',
         default: null,

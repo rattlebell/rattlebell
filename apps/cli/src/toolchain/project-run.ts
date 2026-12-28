@@ -1,5 +1,5 @@
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type {
   InstalledProofToolchain,
@@ -17,9 +17,6 @@ import type { DependencyPrograms } from '../resolve/run-choice.ts';
 import type { CompilerCommandText, CompilerRoute, ProgramRoute } from './host.ts';
 import type { ToolchainInstallParams } from './project-toolchain.ts';
 
-import { setTimeout as waitFor } from 'node:timers/promises';
-
-import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 import { compilerTargetTexts, PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -30,8 +27,7 @@ import { formatInstallFix } from '../resolve/installed-packages.ts';
 import { buildDependencyProofProject, buildInstalledProofProject } from '../resolve/proof-project.ts';
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { compilerImage } from './compiler-image.ts';
-import { DOCKER_PROBE_TIMEOUT_MS, findDockerFault, findMissingImageFault, openDockerDesktop } from './docker/client.ts';
-import { offerDockerStart } from './docker/start.ts';
+import { loadMissingImageFault, prepareDocker } from './docker/start.ts';
 import {
   buildPythonUnusableError,
   compilerRouteToProgramRoute,
@@ -142,42 +138,6 @@ const findPinnedToolchain = (
   return { success: true, value: lockedForMac };
 };
 
-// Null once Docker answers, also where a person had bell open it.
-const prepareDocker = async (params: RunParams, folderPath: string): Promise<BellError | null> =>
-{
-  const { context, commandText } = params;
-  const env = buildChildProcessEnv(context.env);
-  const findFault = (timeoutMs: number): Promise<BellError | null> =>
-  {
-    return findDockerFault({
-      commandText: commandText,
-      platform: context.host.platform,
-      folderPath: folderPath,
-      env: env,
-      timeoutMs: timeoutMs,
-    });
-  };
-  const fault = await findFault(DOCKER_PROBE_TIMEOUT_MS);
-
-  if (fault === null)
-  {
-    return null;
-  }
-
-  return offerDockerStart({
-    fault: fault,
-    platform: context.host.platform,
-    askPerson: context.askPerson,
-    report: context.report,
-    machine: {
-      openDocker: () => openDockerDesktop({ folderPath: folderPath, env: env }),
-      findFault: findFault,
-      now: context.now,
-      wait: waitFor,
-    },
-  });
-};
-
 // The route of this machine, once everything it needs of the machine answers.
 const loadCompilerRoute = async (
   params: TargetedRunParams,
@@ -220,7 +180,11 @@ const loadCompilerRoute = async (
     return route;
   }
 
-  const dockerFault = await prepareDocker(params, folderPath);
+  const dockerFault = await prepareDocker({
+    context: params.context,
+    commandText: params.commandText,
+    folderPath: folderPath,
+  });
   const pythonFault = route.value.pythonFault;
 
   if (pythonFault === null)
@@ -452,13 +416,11 @@ const readyStoredRoute = async (
     return { success: true, value: params.route };
   }
 
-  const missingImageFault = await findMissingImageFault({
-    image: compilerImage.reference,
+  const missingImageFault = await loadMissingImageFault({
+    context: params.context,
     commandText: params.commandText,
-    platform: params.context.host.platform,
     folderPath: params.projectFolderPath,
-    env: buildChildProcessEnv(params.context.env),
-    timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
+    image: compilerImage.reference,
   });
 
   // The image may go between the look at it and the run.

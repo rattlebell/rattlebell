@@ -21,7 +21,10 @@ export const specTwoDependenciesManifest = buildSpecManifest({ json: '^1.0.0', a
 const runAdd = (context: CommandContext, isUnsafe: boolean): Promise<BellResult<unknown>> =>
 {
   return addCommand.run(
-    { options: { 'unsafe': isUnsafe, 'allow-failed-proof': false }, positionals: ['json@^1.2.0'] },
+    {
+      options: { 'allow-young': false, 'unsafe': isUnsafe, 'allow-failed-proof': false },
+      positionals: ['json@^1.2.0'],
+    },
     context,
   );
 };

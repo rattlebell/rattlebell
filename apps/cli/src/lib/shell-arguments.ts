@@ -18,3 +18,20 @@ export const quoteShellArgument = (argument: string): string =>
 
   return quotePosixShellText(argument);
 };
+
+// The options of a call bell suggests, by their long names without the dashes. A call that lacks one holds null for an
+// option with a value, and false for one without.
+export type CallOptions = Record<string, string | boolean | null>;
+
+export const listOptionWords = (options: CallOptions): string[] =>
+{
+  return Object.entries(options).flatMap(([name, value]) =>
+  {
+    if (value === null || value === false)
+    {
+      return [];
+    }
+
+    return value === true ? [`--${name}`] : [`--${name}`, quoteShellArgument(value)];
+  });
+};

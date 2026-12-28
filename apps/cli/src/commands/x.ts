@@ -6,6 +6,7 @@ import { processEndToExitStatus } from '@rattlebell/child-process/foreground-pro
 import { commandCatalogue } from '@rattlebell/contract/commands';
 
 import type { Command } from '../command.ts';
+import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
@@ -51,19 +52,19 @@ export const xCommand: Command<'x', XResult> = {
     }
 
     const { resolved } = loaded.value;
-    const formatCall = (optionWords: string[]): string =>
+    const formatCall = (options: CallOptions): string =>
     {
       return formatPackageCall({
         context: context,
         commandText: COMMAND_TEXT,
-        optionWords: optionWords,
+        options: options,
         ...argument.value,
       });
     };
     const programName = choosePublishedProgram({
       resolved: resolved,
       wantedName: input.options.bin,
-      formatCall: (name) => formatCall(['--bin', name]),
+      formatCall: (name) => formatCall({ bin: name }),
     });
 
     if (!programName.success)
@@ -71,7 +72,6 @@ export const xCommand: Command<'x', XResult> = {
       return programName;
     }
 
-    const binWords = input.options.bin === null ? [] : ['--bin', programName.value];
     const programs = await bringPublishedPrograms({
       context: context,
       loaded: loaded.value,
@@ -79,7 +79,7 @@ export const xCommand: Command<'x', XResult> = {
       wantedTarget: input.options.target,
       isConfirmed: input.options.yes,
       commandText: COMMAND_TEXT,
-      confirmedCallText: formatCall(['--yes', ...binWords]),
+      confirmedCallText: formatCall({ yes: true, bin: input.options.bin }),
     });
 
     if (!programs.success)

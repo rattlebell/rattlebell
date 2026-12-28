@@ -24,20 +24,20 @@ import {
 import { VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type { LoadDocument, PassedOverVersion, VersionSearch } from './resolve.ts';
+import type { LoadDocument, PassedOverVersion, PublishedVersionSearchResolved } from './resolve.ts';
 import type {
   CandidateContext,
   CandidateRefusal,
   HeldBackVersions,
   RefusedVersion,
   ReleaseAgeWait,
+  YoungVersion,
 } from './version-refusals.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { searchPublishedVersions } from './resolve.ts';
 import {
-  buildProjectlessContext,
   findCandidateRefusal,
   findCombinedVersionRefusal,
   findListedVersion,
@@ -65,6 +65,8 @@ export type ResolvedPackage = {
   provedWith: CompilerIdentity;
   // Newer versions it did not take, newest first.
   passedOver: PassedOverVersion[];
+  // Its own version and those below it that are younger than the default minimum release age, by name.
+  youngVersions: YoungVersion[];
 };
 
 type PublishedPackageRequest = {
@@ -74,7 +76,8 @@ type PublishedPackageRequest = {
   // The sentence that names the way to another version; null where a call without a version takes the newest one.
   otherVersionFix: string | null;
   loadDocument: LoadDocument;
-  now: Date;
+  // As buildProjectlessContext builds it.
+  context: CandidateContext;
 };
 
 const versionRefusalCodes = [
@@ -117,7 +120,7 @@ export const isSameCombination = (
 
 const buildResolvedPackage = (
   name: PackageName,
-  search: Extract<VersionSearch, { kind: 'resolved'; }>,
+  search: PublishedVersionSearchResolved,
 ): ResolvedPackage =>
 {
   const taken = search.decisions.get(name);
@@ -150,6 +153,7 @@ const buildResolvedPackage = (
     programSet: check.programSets?.find((set) => isSameCombination(set.dependencies, dependencies)) ?? null,
     provedWith: check.compiler,
     passedOver: search.passedOver.find((passed) => passed.name === name)?.passedOver ?? [],
+    youngVersions: search.youngVersions,
   };
 };
 
@@ -371,16 +375,12 @@ const buildCombinationsError = (params: {
 };
 
 // For a version that could be taken itself, but with none of the versions below it that the platform proved it with.
-const loadCombinationsError = async (params: {
-  request: PublishedPackageRequest;
-  context: CandidateContext;
-  version: PackageVersion;
-}): Promise<BellError> =>
+const loadCombinationsError = async (request: PublishedPackageRequest, version: PackageVersion): Promise<BellError> =>
 {
-  const combinations = listCountingCombinations(params.version, null);
+  const combinations = listCountingCombinations(version, null);
   const combinedNames = [...new Set(combinations.flatMap(listPackageNames))].toSorted(compareCodeUnits);
   const documents = collectResults(
-    await Promise.all(combinedNames.map((combinedName) => params.request.loadDocument(combinedName))),
+    await Promise.all(combinedNames.map((combinedName) => request.loadDocument(combinedName))),
   );
 
   if (!documents.success)
@@ -389,12 +389,12 @@ const loadCombinationsError = async (params: {
   }
 
   const heldBackTexts = listHeldBackBelow({
-    context: params.context,
+    context: request.context,
     combinations: combinations,
     documents: documents.value,
   });
 
-  return buildCombinationsError({ request: params.request, version: params.version, heldBackTexts: heldBackTexts });
+  return buildCombinationsError({ request: request, version: version, heldBackTexts: heldBackTexts });
 };
 
 const loadNotTakenError = async (request: PublishedPackageRequest): Promise<BellError> =>
@@ -422,10 +422,9 @@ const loadNotTakenError = async (request: PublishedPackageRequest): Promise<Bell
       });
   }
 
-  const context = buildProjectlessContext(request.now);
   const findRefusal = (version: PackageVersion): CandidateRefusal | null =>
   {
-    return findCandidateRefusal({ context: context, name: request.name, version: version });
+    return findCandidateRefusal({ context: request.context, name: request.name, version: version });
   };
   const heldBack = judgeHeldBackVersions(versions, findRefusal);
 
@@ -447,7 +446,7 @@ const loadNotTakenError = async (request: PublishedPackageRequest): Promise<Bell
     throw new Error(`No version of ${request.name} is a candidate, and nothing holds them back.`);
   }
 
-  return await loadCombinationsError({ request: request, context: context, version: newestCandidate });
+  return await loadCombinationsError(request, newestCandidate);
 };
 
 const buildSearchGaveUpError = (request: PublishedPackageRequest): VersionRefusalError =>
@@ -470,10 +469,10 @@ export const resolvePublishedPackage = async (
 ): Promise<BellResult<ResolvedPackage>> =>
 {
   const search = await searchPublishedVersions({
+    context: params.context,
     name: params.name,
     range: getRequestedRange(params.version),
     loadDocument: params.loadDocument,
-    now: params.now,
   });
 
   switch (search.kind)

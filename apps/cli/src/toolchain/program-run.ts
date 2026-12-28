@@ -12,6 +12,8 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import { compilerImage } from './compiler-image.ts';
 import { runDockerProgram } from './docker/program.ts';
+import { loadMissingImageFault, prepareDocker } from './docker/start.ts';
+import { targetToProgramRoute } from './host.ts';
 import { createProgramStart, runHostProcess } from './program-start.ts';
 
 const programMachineTexts = {
@@ -26,6 +28,49 @@ const formatListeningLine = (name: PackageName, port: RelayedPort): string =>
     : `, since the port ${port.containerPort} is taken on this machine`;
 
   return `${formatPackageDisplayName(name)} listens on http://127.0.0.1:${port.hostPort}${takenText}`;
+};
+
+// How this machine runs a published program for the target, once everything it needs of the machine answers.
+export const prepareProgramRoute = async (params: {
+  context: CommandContext;
+  commandText: CompilerCommandText;
+  // One findProgramMachine names for the machine.
+  target: CompilerTarget;
+  // Where the program will run.
+  folderPath: string;
+}): Promise<BellResult<ProgramRoute>> =>
+{
+  const route = targetToProgramRoute(params.target, params.context.host);
+
+  if (route.kind === 'native')
+  {
+    return { success: true, value: route };
+  }
+
+  const dockerFault = await prepareDocker(params);
+
+  if (dockerFault !== null)
+  {
+    return { success: false, error: dockerFault };
+  }
+
+  const missingImageFault = await loadMissingImageFault({ ...params, image: compilerImage.reference });
+
+  if (missingImageFault !== null && missingImageFault.code !== 'docker-run-failed')
+  {
+    return { success: false, error: missingImageFault };
+  }
+
+  if (missingImageFault !== null)
+  {
+    params.context.report({
+      kind: 'notice',
+      text:
+        `${params.commandText} runs the program in Docker, which first downloads the image ${compilerImage.reference}, once for this machine.`,
+    });
+  }
+
+  return { success: true, value: route };
 };
 
 // Runs the program to its end. It gets the environment of the shell but no variable of bell.
