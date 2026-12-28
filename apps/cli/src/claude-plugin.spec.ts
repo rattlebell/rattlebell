@@ -79,7 +79,8 @@ describe('the skill of the plugin', () =>
   });
 
   // The skill reaches its users before the next release of bell does. So a failure after a rename asks for the old name
-  // back in the catalogue, not for the new one in the skill.
+  // back in the catalogue, not for the new one in the skill. And bell run and bell x hand every option behind the name to
+  // the program without an error, so an argument for a program is an option of bell in the wrong place.
   it.each(callsOfCommand.map((argv) => ({ argv: argv })))('names a call bell takes in $argv', ({ argv }) =>
   {
     expect(getSpecValue(parseSpecLine(argv, commands)).input.programArguments).toEqual([]);
