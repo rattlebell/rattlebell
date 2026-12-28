@@ -2,27 +2,26 @@ import { describe, expect, it } from 'vitest';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
+import type { CandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type { ResolvedPackage } from './published-package.ts';
-import type { CandidateContext } from './version-refusals.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
-import { buildContradictingDependencies } from '@rattlebell/resolver/contradicting-packages.fixtures';
-
-import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecAcceptedCheck,
-  buildSpecAgedPackageDocument,
-  buildSpecIntegrity,
   buildSpecProgramCheck,
   buildSpecServedProgram,
   specCompiler,
   specOtherCompiler,
-} from '../testing/package-documents.ts';
+} from '@rattlebell/contract/package-document.fixtures';
+import { versionSchema } from '@rattlebell/contract/versions';
+import { buildContradictingDependencies } from '@rattlebell/resolver/contradicting-packages.fixtures';
+import { buildProjectlessContext } from '@rattlebell/resolver/version-refusals';
+
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { buildSpecAgedPackageDocument, buildSpecIntegrity } from '../testing/package-documents.ts';
 import { isVersionRefusalError, resolvePublishedPackage } from './published-package.ts';
-import { buildProjectlessContext } from './version-refusals.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 

@@ -7,6 +7,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { buildSpecProgramCheck } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandContext } from '../command.ts';
@@ -18,7 +19,6 @@ import type { SpecProgramFile, SpecPublishedPackage } from './published-programs
 import { addGlobalCommand } from '../commands/add-global.ts';
 import { updateGlobalCommand } from '../commands/update-global.ts';
 import { KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
-import { buildSpecProgramCheck } from './package-documents.ts';
 import { buildSpecProgramFile } from './published-programs.ts';
 
 // A program that says its name and its version, at a path of its version alone.

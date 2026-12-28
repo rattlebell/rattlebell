@@ -4,19 +4,20 @@ import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
+import type { YoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { anyVersionRange, buildCaretRange, buildExactRange } from '@rattlebell/contract/versions';
+import { buildYoungVersionRule, formatReleaseAgeExclusions } from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { AddedPackage } from '../lib/dependency-lists.ts';
 import type { PackageRangeArgument, PackageVersionArgument } from '../lib/package-arguments.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { StatusRow } from '../output/blocks.ts';
-import type { YoungVersionRule } from '../resolve/version-refusals.ts';
 import type { InstallResult, ProjectInstall } from './install.ts';
 
 import { formatAddCommand, formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
@@ -33,7 +34,6 @@ import {
   formatAllowFailedProofCommand,
   formatFailedProof,
 } from '../resolve/failed-proof.ts';
-import { buildYoungVersionRule, formatReleaseAgeExclusions } from '../resolve/version-refusals.ts';
 import { installProject } from './install.ts';
 import { buildRunToolchainLoader, loadProjectToolchainEntry } from './toolchain-entry.ts';
 import { buildChangedProjectError, confirmStep } from './unconfirmed-step.ts';

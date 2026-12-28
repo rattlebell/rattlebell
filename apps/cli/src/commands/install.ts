@@ -3,11 +3,13 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { YoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import { isDeepStrictEqual } from 'node:util';
 
 import { findOwnEntry } from '@rattlebell/contract/names';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
+import { isCombinationRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
@@ -18,7 +20,6 @@ import type { AnsweredLockedVersion, LockedVersionReport } from '../resolve/lock
 import type { ProjectMove } from '../resolve/project-move.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from '../resolve/resolve.ts';
-import type { YoungVersionRule } from '../resolve/version-refusals.ts';
 import type { LoadToolchains } from './toolchain-entry.ts';
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
@@ -35,7 +36,6 @@ import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { buildReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { loadNeededReleaseAgeExclusions, resolveDependencies } from '../resolve/resolve.ts';
 import { formatLostMacToolchain, lockToolchains } from '../resolve/toolchain-lock.ts';
-import { isCombinationRefusal } from '../resolve/version-refusals.ts';
 import { confirmProjectMove, findChangedMoveError, formatShortCommit } from './project-move-question.ts';
 import {
   buildRunToolchainLoader,

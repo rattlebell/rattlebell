@@ -1,19 +1,19 @@
 import type { PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
+import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
 
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
-import { describe, expect, it } from 'vitest';
-
-import type { SpecPlatform } from '../testing/package-documents.ts';
-import type { CandidateRefusal, RefusedVersion, VersionRefusalNotAccepted } from './version-refusals.ts';
-
 import {
   buildSpecPackageVersion,
   specAcceptedElsewhere,
-  specAcceptedElsewhereRefusal,
   specCompiler,
-} from '../testing/package-documents.ts';
+} from '@rattlebell/contract/package-document.fixtures';
+import { versionSchema } from '@rattlebell/contract/versions';
+import { describe, expect, it } from 'vitest';
+
+import type { CandidateRefusal, RefusedVersion, VersionRefusalNotAccepted } from './version-refusals.ts';
+
+import { specAcceptedElsewhereRefusal } from './version-refusals.fixtures.ts';
 import {
   formatRefusedVersion,
   formatUnprovedVersion,

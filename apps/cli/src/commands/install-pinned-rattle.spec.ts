@@ -8,6 +8,7 @@ import type { SpecPerson } from '../testing/command-context.ts';
 import type { InstallCommandResult } from './install.ts';
 
 import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
+import { specAcceptedElsewhere, specOtherCompiler } from '@rattlebell/contract/package-document.fixtures';
 
 import '../testing/dependency-command-mocks.ts';
 
@@ -31,7 +32,6 @@ import {
   specWorld,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { specAcceptedElsewhere, specOtherCompiler } from '../testing/package-documents.ts';
 import { installCommand } from './install.ts';
 
 // The real resolver runs here, which install.spec.ts replaces. Without a person, nobody can answer a question.
