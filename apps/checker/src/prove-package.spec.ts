@@ -44,24 +44,15 @@ type SpecProof = ProverReport & {
 // The proof system leaves its programs below the work folder of a run.
 type AnswerSpecRun = (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
 
-const buildSpecProofSystem = (runs: ProofRun[], answerRun: AnswerSpecRun): ProofSystem =>
+const buildSpecProofSystem = (runs: ProofRun[], answerRun: AnswerSpecRun): Pick<ProofSystem, 'proveProject'> =>
 {
-  const refuseRun = (): never =>
-  {
-    throw new Error('A check proves and does nothing else.');
-  };
-
   return {
-    identity: { name: 'spec', methodVersion: 1 },
     proveProject: (run) =>
     {
       runs.push(run);
 
       return answerRun(run);
     },
-    buildProject: refuseRun,
-    loadContracts: refuseRun,
-    formatSources: refuseRun,
   };
 };
 
