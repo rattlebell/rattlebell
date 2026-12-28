@@ -7,20 +7,18 @@ import '../testing/dependency-command-mocks.ts';
 
 import type { AuditResult } from './audit.ts';
 
-import { buildNotStoredError, formatDocumentText } from '../lib/offline.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
   buildSpecLockfile,
   buildSpecManifest,
+  buildSpecOfflineCommandContext,
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
-  toSpecName,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { specOfflineRun } from '../testing/offline-run.ts';
 import { auditCommand } from './audit.ts';
 import { whyCommand } from './why.ts';
 
@@ -315,25 +313,8 @@ warning  Could not check 1 package for a yank or the platform checks
       json: buildLockedRegistryPackage('json', '1.0.0'),
     });
 
-    const context = buildSpecCommandContext();
     const error = getSpecError(
-      await auditCommand.run({ options: {}, positionals: [] }, {
-        ...context,
-        offline: specOfflineRun,
-        registry: {
-          ...context.registry,
-          packages: {
-            ...context.registry.packages,
-            getPackageDocument: (request) =>
-            {
-              return Promise.resolve({
-                success: false,
-                error: buildNotStoredError([formatDocumentText(toSpecName(request.name))]),
-              });
-            },
-          },
-        },
-      }),
+      await auditCommand.run({ options: {}, positionals: [] }, buildSpecOfflineCommandContext()),
     );
 
     expect(error.code).toBe('not-stored');
