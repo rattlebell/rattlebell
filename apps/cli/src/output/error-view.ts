@@ -112,11 +112,14 @@ const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
       next: 'login',
     };
   },
+  // The fix of the error leaves --offline out: an agent follows it word for word, and would fall back to older answers
+  // the user never chose.
   'registry-unreachable': (error, call) =>
   {
     return {
       headline: 'No answer from the network',
-      sentence: `${error.message} Check your connection`,
+      sentence:
+        `${error.message} Check your connection. With \`--offline\` bell takes what this machine holds, but cannot see a refusal or a yank that came after the last load`,
       next: call.command,
     };
   },

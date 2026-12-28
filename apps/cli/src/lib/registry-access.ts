@@ -111,10 +111,20 @@ const refuseRequest: typeof fetch = () =>
   return Promise.resolve(Response.json(buildNetworkRequiredError(), { status: 503 }));
 };
 
+const refuseDownload = (): Promise<BellResult<Response>> =>
+{
+  return Promise.resolve({ success: false, error: buildNetworkRequiredError() });
+};
+
 const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords): RegistryAccess =>
 {
   const loadTimes: number[] = [];
-  const client = buildRegistryClient({ registryUrl: params.registryUrl, fetch: refuseRequest }, params.token);
+  const client: RegistryClient = {
+    ...buildRegistryClient({ registryUrl: params.registryUrl, fetch: refuseRequest }, params.token),
+    // These two read no refusal and take any status for a file the registry does not hold.
+    fetchTarball: refuseDownload,
+    fetchToolchainArchive: refuseDownload,
+  };
 
   return {
     registry: buildSavingClient(client, records, async (thing) =>

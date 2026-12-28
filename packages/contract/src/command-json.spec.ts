@@ -195,6 +195,19 @@ describe('checkCommandJsonDocumentSchema', () =>
   });
 
   it.each([
+    { ok: true, result: { packages: [] }, asOf: '2026-12-20T14:03:00.000Z' },
+    {
+      ok: false,
+      error: { code: 'not-stored', message: 'This machine does not hold it.', fix: 'Run bell fetch.' },
+      asOf: '2026-12-20T14:03:00.000Z',
+    },
+  ])('reads the time of the answers a run offline took from the store, beside ok $ok', (document) =>
+  {
+    expect(checkCommandJsonDocumentSchema.parse(document)).toEqual(document);
+  });
+
+  it.each([
+    ['a time that is none', { ok: true, result: { packages: [] }, asOf: 'yesterday' }],
     ['a state no check has', { ok: true, result: { packages: [{ name: 'app', version: '1.0.0', state: 'skipped' }] } }],
     ['a refused package without its refusal', {
       ok: true,

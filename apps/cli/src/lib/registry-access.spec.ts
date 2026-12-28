@@ -1,0 +1,286 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import type { BellError } from '@rattlebell/contract/errors';
+import type { PackageName } from '@rattlebell/contract/names';
+
+import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
+
+import type { CommandEvent } from '../command.ts';
+import type { RegistryAccess } from './registry-access.ts';
+
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { listSpecNoticeTexts, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import { specListedRelease } from '../testing/compiler-release.ts';
+import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { openRegistryAccess } from './registry-access.ts';
+import { createRegistryRecords } from './registry-records.ts';
+
+const LOADED_AT = new Date('2026-12-20T14:03:00.000Z');
+const LATER_LOADED_AT = new Date('2026-12-24T09:00:00.000Z');
+const NOW = new Date('2026-12-28T12:00:00.000Z');
+
+const geometry = packageNameSchema.parse('geometry');
+const strings = packageNameSchema.parse('strings');
+
+const toolchainList = { toolchains: [specListedRelease] };
+
+const notFoundError: BellError = {
+  code: 'not-found',
+  message: 'There is no such package.',
+  fix: 'Check the name.',
+};
+
+const buildSpecDocument = (name: PackageName) =>
+{
+  return buildSpecAgedPackageDocument({ name: name, now: NOW, versions: [{ version: '1.2.0' }] });
+};
+
+const buildDocumentRoute = (name: PackageName): string =>
+{
+  return `GET /api/v1/packages/${name}/document`;
+};
+
+const TOOLCHAIN_LIST_ROUTE = 'GET /api/v1/toolchain-list';
+
+type SpecAccess = {
+  access: RegistryAccess;
+  events: CommandEvent[];
+};
+
+const openSpecAccess = (params: {
+  storeFolderPath: string;
+  isOffline: boolean;
+  now?: () => Date;
+  fetch?: typeof fetch;
+}): SpecAccess =>
+{
+  const events: CommandEvent[] = [];
+  const access = openRegistryAccess({
+    registryUrl: SPEC_REGISTRY_URL,
+    token: 'bell_cli_spec',
+    fetch: params.fetch ?? fakeRegistry.fetch,
+    now: params.now ?? (() => NOW),
+    report: (event) =>
+    {
+      events.push(event);
+    },
+    storeFolderPath: params.storeFolderPath,
+    isOffline: params.isOffline,
+  });
+
+  return { access: access, events: events };
+};
+
+// Loads the document as a run online at the given time does.
+const loadOnlineAt = async (storeFolderPath: string, name: PackageName, loadedAt: Date): Promise<void> =>
+{
+  fakeRegistry.answerRoute(buildDocumentRoute(name), [buildJsonAnswer(200, buildSpecDocument(name))]);
+
+  const { access } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false, now: () => loadedAt });
+
+  getSpecValue(await access.registry.packages.getPackageDocument({ name: name }));
+};
+
+beforeEach(() =>
+{
+  fakeRegistry.reset();
+});
+
+describe('openRegistryAccess with the network', () =>
+{
+  it('never answers from the store where the network fails', async () =>
+  {
+    const storeFolderPath = await createTemporaryFolder();
+    await loadOnlineAt(storeFolderPath, geometry, LOADED_AT);
+    fakeRegistry.answerRoute(TOOLCHAIN_LIST_ROUTE, [buildJsonAnswer(200, toolchainList), UNREACHABLE_ANSWER]);
+    fakeRegistry.answerRoute(buildDocumentRoute(geometry), [UNREACHABLE_ANSWER]);
+
+    const { access } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false });
+    getSpecValue(await access.registry.toolchains.getToolchainList({}));
+
+    const document = await access.registry.packages.getPackageDocument({ name: geometry });
+    const list = await access.registry.toolchains.getToolchainList({});
+
+    expect(getSpecError(document).code).toBe('registry-unreachable');
+    expect(getSpecError(list).code).toBe('registry-unreachable');
+    expect(access.offline).toBeNull();
+  });
+
+  it('saves an answer with the time from before its request', async () =>
+  {
+    const storeFolderPath = await createTemporaryFolder();
+    fakeRegistry.answerRoute(buildDocumentRoute(geometry), [buildJsonAnswer(200, buildSpecDocument(geometry))]);
+    let clock = LOADED_AT;
+
+    const { access } = openSpecAccess({
+      storeFolderPath: storeFolderPath,
+      isOffline: false,
+      now: () => clock,
+      fetch: (input, init) =>
+      {
+        clock = NOW;
+
+        return fakeRegistry.fetch(input, init);
+      },
+    });
+    getSpecValue(await access.registry.packages.getPackageDocument({ name: geometry }));
+
+    const records = createRegistryRecords({ storeFolderPath: storeFolderPath, registryUrl: SPEC_REGISTRY_URL });
+
+    expect(getSpecValue(await records.getPackageDocumentFile(geometry).load())).toEqual({
+      loadedAt: LOADED_AT,
+      answer: { success: true, value: buildSpecDocument(geometry) },
+    });
+  });
+
+  it.each([
+    { title: 'an unreachable registry', answer: UNREACHABLE_ANSWER },
+    { title: 'a refusal', answer: buildJsonAnswer(429, { code: 'rate-limited', message: 'Slow.', fix: 'Wait.' }) },
+    { title: 'a broken answer', answer: buildJsonAnswer(200, {}) },
+  ])('keeps the record as it stands for $title', async ({ answer }) =>
+  {
+    const storeFolderPath = await createTemporaryFolder();
+    await loadOnlineAt(storeFolderPath, geometry, LOADED_AT);
+    fakeRegistry.answerRoute(buildDocumentRoute(geometry), [answer]);
+
+    const online = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false });
+    const offline = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: true });
+
+    expect((await online.access.registry.packages.getPackageDocument({ name: geometry })).success).toBe(false);
+    expect(getSpecValue(await offline.access.registry.packages.getPackageDocument({ name: geometry }))).toEqual(
+      buildSpecDocument(geometry),
+    );
+    expect(offline.access.offline?.getOldestLoadTime()).toEqual(LOADED_AT);
+  });
+
+  it('answers although it cannot save, and tells once a run that older records are left', async () =>
+  {
+    const storeFolderPath = await createTemporaryFolder();
+    const packagesPath = join(storeFolderPath, '.registry', encodeURIComponent(SPEC_REGISTRY_URL), 'packages');
+    const { access, events } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false });
+
+    expect(access.findRecordFault()).toBeNull();
+
+    for (const name of [geometry, strings])
+    {
+      // No file replaces a folder, and no deletion of a file takes it.
+      await mkdir(join(packagesPath, `${name}.json`), { recursive: true });
+      fakeRegistry.answerRoute(buildDocumentRoute(name), [buildJsonAnswer(200, buildSpecDocument(name))]);
+
+      expect(getSpecValue(await access.registry.packages.getPackageDocument({ name: name }))).toEqual(
+        buildSpecDocument(name),
+      );
+    }
+
+    expect(listSpecNoticeTexts(events)).toEqual([
+      expect.stringContaining('a later run with --offline would take an older answer'),
+    ]);
+    expect(access.findRecordFault()?.message).toContain('geometry.json');
+  });
+
+  it('shows no notice where no older record is left, and still answers the fault', async () =>
+  {
+    const storeFolderPath = join(await createTemporaryFolder(), 'store');
+    await writeFile(storeFolderPath, '');
+    fakeRegistry.answerRoute(buildDocumentRoute(geometry), [buildJsonAnswer(200, buildSpecDocument(geometry))]);
+
+    const { access, events } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false });
+    getSpecValue(await access.registry.packages.getPackageDocument({ name: geometry }));
+
+    expect(events).toEqual([]);
+    expect(access.findRecordFault()?.code).toBe('file-system-failed');
+  });
+});
+
+describe('openRegistryAccess offline', () =>
+{
+  it('answers what a run online saved, a not-found too, and sends no request', async () =>
+  {
+    const storeFolderPath = await createTemporaryFolder();
+    await loadOnlineAt(storeFolderPath, geometry, LOADED_AT);
+    fakeRegistry.answerRoute(buildDocumentRoute(strings), [buildJsonAnswer(404, notFoundError)]);
+    fakeRegistry.answerRoute(TOOLCHAIN_LIST_ROUTE, [buildJsonAnswer(200, toolchainList)]);
+
+    const online = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false });
+    await online.access.registry.packages.getPackageDocument({ name: strings });
+    await online.access.registry.toolchains.getToolchainList({});
+    fakeRegistry.reset();
+
+    const { registry } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: true }).access;
+
+    expect(getSpecValue(await registry.packages.getPackageDocument({ name: geometry }))).toEqual(
+      buildSpecDocument(geometry),
+    );
+    expect(getSpecError(await registry.packages.getPackageDocument({ name: strings }))).toEqual(notFoundError);
+    expect(getSpecValue(await registry.toolchains.getToolchainList({}))).toEqual(toolchainList);
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('names what the store does not hold', async () =>
+  {
+    const { registry, offline } = openSpecAccess({
+      storeFolderPath: await createTemporaryFolder(),
+      isOffline: true,
+    }).access;
+
+    expect(getSpecError(await registry.packages.getPackageDocument({ name: geometry }))).toMatchObject({
+      code: 'not-stored',
+      message: expect.stringContaining('the document of geometry') as unknown,
+    });
+    expect(getSpecError(await registry.toolchains.getToolchainList({}))).toMatchObject({
+      code: 'not-stored',
+      message: expect.stringContaining('the list of the toolchains') as unknown,
+    });
+    expect(offline?.getOldestLoadTime()).toBeNull();
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('refuses every other call with network-required, downloads too, and sends no request', async () =>
+  {
+    const { registry, fetch: refusingFetch } = openSpecAccess({
+      storeFolderPath: await createTemporaryFolder(),
+      isOffline: true,
+    }).access;
+    const { compiler, archives } = specListedRelease;
+
+    const answers = await Promise.all([
+      registry.auth.getAccount({}),
+      registry.packages.searchPackages({ query: 'http' }),
+      registry.fetchTarball({ name: geometry, version: versionSchema.parse('1.2.0') }),
+      registry.fetchToolchainArchive({ target: 'x86_64-linux', rattle: compiler.commit }),
+      registry.fetchCompilerArchive({ compiler: compiler, kind: 'build', integrity: archives.build.integrity }),
+    ]);
+
+    expect(answers.map((answer) => answer.success ? null : answer.error.code)).toEqual(
+      answers.map(() => 'network-required'),
+    );
+    expect((await refusingFetch('https://bucket.test/upload', { method: 'PUT' })).ok).toBe(false);
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('answers the time of the oldest answer it took, and of no other', async () =>
+  {
+    const storeFolderPath = await createTemporaryFolder();
+    await loadOnlineAt(storeFolderPath, geometry, LOADED_AT);
+    await loadOnlineAt(storeFolderPath, strings, LATER_LOADED_AT);
+
+    const { registry, offline } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: true }).access;
+
+    expect(offline?.getOldestLoadTime()).toBeNull();
+
+    await registry.packages.getPackageDocument({ name: strings });
+
+    expect(offline?.getOldestLoadTime()).toEqual(LATER_LOADED_AT);
+
+    await registry.packages.getPackageDocument({ name: geometry });
+    await registry.packages.getPackageDocument({ name: strings });
+
+    expect(offline?.getOldestLoadTime()).toEqual(LOADED_AT);
+  });
+});

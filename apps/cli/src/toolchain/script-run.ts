@@ -4,6 +4,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { CommandContext } from '../command.ts';
 import type { RunningScript } from '../resolve/running-scripts.ts';
 
+import { OFFLINE_SWITCH } from '../lib/offline.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { formatRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
@@ -16,7 +17,7 @@ const LINUX_ARGUMENT_MAX_BYTES = 128 * 1024 - 1;
 
 // Every variable of the shell, those of bell included, since a script such as one with `bell publish` needs them.
 const buildScriptEnv = (
-  context: Pick<CommandContext, 'env' | 'registryUrl'>,
+  context: Pick<CommandContext, 'env' | 'registryUrl' | 'offline'>,
   runningScripts: RunningScript[],
 ): Record<string, string> =>
 {
@@ -33,6 +34,16 @@ const buildScriptEnv = (
   if (registry !== null)
   {
     env['RATTLEBELL_REGISTRY'] = registry;
+  }
+
+  // A bell inside the script runs as this one, also where --offline or --no-offline stood over the variable.
+  if (context.offline === null)
+  {
+    delete env[OFFLINE_SWITCH];
+  }
+  else
+  {
+    env[OFFLINE_SWITCH] = '1';
   }
 
   return env;
