@@ -7,6 +7,7 @@
   "exports": {
     "./contradicting-packages.fixtures": "./src/contradicting-packages.fixtures.ts",
     "./format-relative-time": "./src/format-relative-time.ts",
+    "./get-or-build-value": "./src/get-or-build-value.ts",
     "./memoize-load": "./src/memoize-load.ts",
     "./platform-check-resolution": "./src/platform-check-resolution.ts",
     "./range-judgment": "./src/range-judgment.ts",

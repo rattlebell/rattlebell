@@ -10,6 +10,9 @@ import { formatEntryMark } from '../core/mark-text.ts';
 import { isManifestDocument } from './manifest-document.ts';
 import { judgeEntries, readManifestDocument, toEditorRange } from './manifest-reading.ts';
 
+// The source of each diagnostic, by which the quick fix finds its own.
+export const MARK_SOURCE = 'rattlebell';
+
 const DRAW_DELAY_MS = 500;
 
 const markSeverities = {
@@ -31,7 +34,7 @@ const buildDiagnostics = (document: TextDocument, judged: JudgedEntry): Diagnost
   {
     const diagnostic = new Diagnostic(range, formatEntryMark(judged.entry.name, mark), markSeverities[mark.kind]);
 
-    diagnostic.source = 'rattlebell';
+    diagnostic.source = MARK_SOURCE;
 
     if (mark.kind === 'deprecated')
     {
