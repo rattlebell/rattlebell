@@ -84,6 +84,17 @@ const setUpLookups = (params: { registryOrigin?: string | null; isLookupEnabled?
   };
 };
 
+const createNetworkLookups = (registryOrigin: string, deadlineMs: number): RegistryLookups =>
+{
+  return createRegistryLookups({
+    registryOrigin: registryOrigin,
+    isLookupEnabled: true,
+    fetch: createDeadlineFetch(deadlineMs),
+    readClock: () => new Date(0),
+    writeLogLine: () => undefined,
+  });
+};
+
 describe('lookUpEntry', () =>
 {
   it('answers the document without a token, and asks for no toolchain without a pin', async () =>
@@ -208,13 +219,7 @@ describe('lookUpEntry', () =>
         response.end();
       },
     });
-    const lookups = createRegistryLookups({
-      registryOrigin: registry.url,
-      isLookupEnabled: true,
-      fetch: createDeadlineFetch(10_000),
-      readClock: () => new Date(0),
-      writeLogLine: () => undefined,
-    });
+    const lookups = createNetworkLookups(registry.url, 10_000);
 
     expect(await lookups.lookUpEntry(buildLookup())).toMatchObject({
       kind: 'registry-failed',
@@ -222,6 +227,23 @@ describe('lookUpEntry', () =>
     });
     expect(registry.requests).toEqual([{ path: DOCUMENT_PATH, authorization: null }]);
     expect(otherHost.requests).toEqual([]);
+  });
+
+  it('gives up a document that stalls in its body until the deadline', async () =>
+  {
+    const registry = await startSpecRegistry({
+      [DOCUMENT_PATH]: (_, response) =>
+      {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.write('{"name":');
+      },
+    });
+    const lookups = createNetworkLookups(registry.url, 300);
+
+    expect(await lookups.lookUpEntry(buildLookup())).toMatchObject({
+      kind: 'registry-failed',
+      error: { code: 'registry-unreachable' },
+    });
   });
 });
 
