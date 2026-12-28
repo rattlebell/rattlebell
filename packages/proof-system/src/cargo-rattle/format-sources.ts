@@ -3,7 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
 import type { FormatAnswer, FormatRun } from '../proof-system.ts';
-import type { FormatterLine, PreparedText } from './format-answer.ts';
+import type { FormatterLine, PreparedTextReady } from './format-answer.ts';
 import type { ToolFolders } from './project-folder.ts';
 import type { ToolHost } from './tool-run.ts';
 
@@ -24,7 +24,7 @@ import {
   readKitModuleFolders,
   restoreText,
 } from './format-answer.ts';
-import { buildReadError, getToolFolders } from './project-folder.ts';
+import { buildReadError, getToolFolders, PROOF_KIT_FOLDER_NAME, writeProjectAnew } from './project-folder.ts';
 import { buildToolEnv } from './tool-run.ts';
 
 const ANTT_PROJECT_FILE_NAME = 'antt-project.json';
@@ -36,7 +36,7 @@ type SourceCopy = {
   language: SourceLanguage;
   // Within the folder of the copies.
   name: string;
-  prepared: Extract<PreparedText, { kind: 'ready'; }>;
+  prepared: PreparedTextReady;
 };
 
 const buildFormatterError = (language: SourceLanguage, cause: string): BellError =>
@@ -76,7 +76,7 @@ const findFormatterError = async (run: FormatRun, language: SourceLanguage): Pro
 // null for a toolchain without a proof kit.
 const loadRecipeText = async (toolchainFolderPath: string): Promise<BellResult<string | null>> =>
 {
-  const recipePath = join(toolchainFolderPath, 'prove', 'recipe.json');
+  const recipePath = join(toolchainFolderPath, PROOF_KIT_FOLDER_NAME, 'recipe.json');
   const recipeText = await attemptSystemCall(() => readFile(recipePath, 'utf8'));
 
   if (recipeText.success)
@@ -111,7 +111,7 @@ const writeAnttProjects = async (params: {
     const projectText = buildKitModuleProject({
       toolchainFolderPath: params.toolchainFolderPath,
       name: name,
-      sourceFolderPath: join(params.toolchainFolderPath, 'prove', 'source', relativePath),
+      sourceFolderPath: join(params.toolchainFolderPath, PROOF_KIT_FOLDER_NAME, 'source', relativePath),
     });
 
     await mkdir(projectPath, { recursive: true });
@@ -145,50 +145,34 @@ const writeCopies = async (
     return recipeText;
   }
 
-  const kitModulesFolderPath = join(folders.workFolderPath, 'kit-modules');
-  const written = await attemptSystemCall(async () =>
-  {
-    await rm(folders.projectFolderPath, { recursive: true, force: true });
-    await rm(kitModulesFolderPath, { recursive: true, force: true });
-
-    for (const folderPath of [folders.projectFolderPath, folders.homeFolderPath, folders.temporaryFolderPath])
+  return writeProjectAnew({
+    folders: folders,
+    subject: 'the sources',
+    likelyCauses: `missing permissions or a full disk at ${folders.workFolderPath}`,
+    write: async () =>
     {
-      await mkdir(folderPath, { recursive: true });
-    }
+      const kitModulesFolderPath = join(folders.workFolderPath, 'kit-modules');
 
-    for (const copy of copies)
-    {
-      await writeFile(join(folders.projectFolderPath, copy.name), copy.prepared.content);
-    }
+      await rm(kitModulesFolderPath, { recursive: true, force: true });
 
-    if (recipeText !== null)
-    {
-      await writeAnttProjects({
-        toolchainFolderPath: toolchainFolderPath,
-        recipeText: recipeText.value,
-        copiesFolderPath: folders.projectFolderPath,
-        kitModulesFolderPath: kitModulesFolderPath,
-      });
-    }
-  });
+      for (const copy of copies)
+      {
+        await writeFile(join(folders.projectFolderPath, copy.name), copy.prepared.content);
+      }
 
-  if (written.success)
-  {
-    return { success: true, value: null };
-  }
+      if (recipeText !== null)
+      {
+        await writeAnttProjects({
+          toolchainFolderPath: toolchainFolderPath,
+          recipeText: recipeText.value,
+          copiesFolderPath: folders.projectFolderPath,
+          kitModulesFolderPath: kitModulesFolderPath,
+        });
+      }
 
-  const systemCode = written.error.code;
-  const workFolderPath = folders.workFolderPath;
-
-  return {
-    success: false,
-    error: {
-      code: 'file-system-failed',
-      message: `rattlebell could not prepare the sources in ${workFolderPath}: the file system answered ${systemCode}.`,
-      fix:
-        `Find why the file system answered ${systemCode}, such as missing permissions or a full disk at ${workFolderPath}. Fix that cause, then run the same command again.`,
+      return null;
     },
-  };
+  });
 };
 
 // Answers the copies the formatter refused, by their names.

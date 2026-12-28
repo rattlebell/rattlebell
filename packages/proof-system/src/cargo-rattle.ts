@@ -43,6 +43,7 @@ import {
   buildReadError,
   getToolFolders,
   loadProofRecordText,
+  PROOF_KIT_FOLDER_NAME,
   writeToolProject,
 } from './cargo-rattle/project-folder.ts';
 import { parseProofRecord, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
@@ -61,8 +62,6 @@ export { isIllegalInstructionLine, startNativeTool } from './cargo-rattle/tool-r
 
 // The version 2 proves the programs below bins/ of a package with it, which the version 1 left out.
 export const cargoRattleIdentity: ProofSystemIdentity = { name: 'cargo-rattle', methodVersion: 2 };
-
-const PROOF_KIT_FOLDER_NAME = 'prove';
 
 const buildToolchainError = (cause: string): BellError =>
 {

@@ -12,6 +12,9 @@ import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { findSourceFolderFilePaths } from '../package-sources.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
 
+// Below the folder of a toolchain that holds its proof kit.
+export const PROOF_KIT_FOLDER_NAME = 'prove';
+
 // The folders below the work folder of a run. The tool writes to no other place.
 export type ToolFolders = {
   workFolderPath: string;
@@ -56,6 +59,49 @@ export const copyCrateSources = async (params: {
   return sourcePaths;
 };
 
+// Empties the folder of the project of what an earlier run left, makes the folders a program of the toolchain needs, and
+// has the project written, where an error of the file system is thrown as it is.
+export const writeProjectAnew = async <TWritten>(params: {
+  folders: ToolFolders;
+  // What is written, such as `the project`.
+  subject: string;
+  // Such as missing permissions, for a person who looks for the cause of an error.
+  likelyCauses: string;
+  write: () => Promise<TWritten>;
+}): Promise<BellResult<TWritten>> =>
+{
+  const { workFolderPath, projectFolderPath, homeFolderPath, temporaryFolderPath } = params.folders;
+  const written = await attemptSystemCall(async () =>
+  {
+    await rm(projectFolderPath, { recursive: true, force: true });
+
+    for (const folderPath of [projectFolderPath, homeFolderPath, temporaryFolderPath])
+    {
+      await mkdir(folderPath, { recursive: true });
+    }
+
+    return params.write();
+  });
+
+  if (written.success)
+  {
+    return written;
+  }
+
+  const systemCode = written.error.code;
+
+  return {
+    success: false,
+    error: {
+      code: 'file-system-failed',
+      message:
+        `rattlebell could not prepare ${params.subject} in ${workFolderPath}: the file system answered ${systemCode}.`,
+      fix:
+        `Find why the file system answered ${systemCode}, such as ${params.likelyCauses}. Fix that cause, then run the same command again.`,
+    },
+  };
+};
+
 export type WrittenProject = {
   // The crates whose package holds no regular file at the path of its root.
   rootlessCrateNames: PackageName[];
@@ -69,69 +115,52 @@ export const writeToolProject = async (
 ): Promise<BellResult<WrittenProject>> =>
 {
   const projectFolderPath = folders.projectFolderPath;
-  const written = await attemptSystemCall(async () =>
-  {
-    await rm(projectFolderPath, { recursive: true, force: true });
-    await rm(join(folders.targetFolderPath, PROOF_RECORD_PATH), { force: true });
 
-    for (const folderPath of [projectFolderPath, folders.homeFolderPath, folders.temporaryFolderPath])
+  return writeProjectAnew({
+    folders: folders,
+    subject: 'the project',
+    likelyCauses:
+      `missing permissions or a full disk at ${folders.workFolderPath}, or a source file of a package that cannot be read`,
+    write: async () =>
     {
-      await mkdir(folderPath, { recursive: true });
-    }
+      await rm(join(folders.targetFolderPath, PROOF_RECORD_PATH), { force: true });
 
-    for (const file of toolProject.generatedFiles)
-    {
-      const filePath = join(projectFolderPath, file.relativePath);
-
-      await mkdir(dirname(filePath), { recursive: true });
-      await writeFile(filePath, file.text);
-    }
-
-    const rootlessCrateNames: PackageName[] = [];
-
-    for (const crate of toolProject.crates)
-    {
-      const copiedPaths = await copyCrateSources({
-        crate: crate,
-        crateFolderPath: join(projectFolderPath, crate.name),
-        isSourcePath: toolProject.isSourcePath,
-      });
-
-      if (!copiedPaths.includes(crate.rootFilePath))
+      for (const file of toolProject.generatedFiles)
       {
-        rootlessCrateNames.push(crate.name);
+        const filePath = join(projectFolderPath, file.relativePath);
+
+        await mkdir(dirname(filePath), { recursive: true });
+        await writeFile(filePath, file.text);
       }
-    }
 
-    for (const { crate } of toolProject.programs)
-    {
-      await copyCrateSources({
-        crate: crate,
-        crateFolderPath: join(projectFolderPath, crate.name),
-        isSourcePath: toolProject.isSourcePath,
-      });
-    }
+      const rootlessCrateNames: PackageName[] = [];
 
-    return { rootlessCrateNames: rootlessCrateNames };
-  });
+      for (const crate of toolProject.crates)
+      {
+        const copiedPaths = await copyCrateSources({
+          crate: crate,
+          crateFolderPath: join(projectFolderPath, crate.name),
+          isSourcePath: toolProject.isSourcePath,
+        });
 
-  if (written.success)
-  {
-    return written;
-  }
+        if (!copiedPaths.includes(crate.rootFilePath))
+        {
+          rootlessCrateNames.push(crate.name);
+        }
+      }
 
-  const systemCode = written.error.code;
-  const workFolderPath = folders.workFolderPath;
+      for (const { crate } of toolProject.programs)
+      {
+        await copyCrateSources({
+          crate: crate,
+          crateFolderPath: join(projectFolderPath, crate.name),
+          isSourcePath: toolProject.isSourcePath,
+        });
+      }
 
-  return {
-    success: false,
-    error: {
-      code: 'file-system-failed',
-      message: `rattlebell could not prepare the project in ${workFolderPath}: the file system answered ${systemCode}.`,
-      fix:
-        `Find why the file system answered ${systemCode}, such as missing permissions or a full disk at ${workFolderPath}, or a source file of a package that cannot be read. Fix that cause, then run the same command again.`,
+      return { rootlessCrateNames: rootlessCrateNames };
     },
-  };
+  });
 };
 
 export const buildReadError = (params: {
