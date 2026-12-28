@@ -1,9 +1,9 @@
-import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { CheckAnswer, UnprovedGoal } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import type { CrateAnswer, ProofCrate, ProvedProgram, SourceError } from '../proof-system.ts';
+import type { CrateAnswer, DetailedAnswer, ProofCrate, ProvedProgram, SourceError } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ProofRecord } from './proof-record.ts';
 import type { CrateFindings, ProveEnd, ProveReportRun } from './prove-report.ts';
@@ -38,7 +38,7 @@ const buildSourceRejectedAnswer = (error: Pick<SourceError, 'message' | 'place'>
 
 type AnsweredCrate = {
   crate: ProofCrate;
-  answer: CheckAnswer;
+  answer: DetailedAnswer;
 };
 
 // What a crate that depends on the answered one takes over from it: the package that failed itself, however far below.
@@ -72,7 +72,10 @@ const notReachedAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'not-
 
 // Fills in the crates without an answer of their own: a refusal below counts before a crate below that cannot be
 // checked, and a crate no cause reaches was not reached, since the run ended at another one.
-const completeCrateAnswers = (crates: ProofCrate[], ownAnswers: Map<PackageName, CheckAnswer>): CrateAnswer[] =>
+const completeCrateAnswers = (
+  crates: ProofCrate[],
+  ownAnswers: Map<PackageName, DetailedAnswer>,
+): CrateAnswer<DetailedAnswer>[] =>
 {
   const answeredByName = new Map<PackageName, AnsweredCrate>();
 
@@ -394,7 +397,7 @@ const buildOwnAnswer = (params: {
   crateName: PackageName;
   findings: CrateFindings;
   check: CheckRun | null;
-}): CheckAnswer =>
+}): DetailedAnswer =>
 {
   const [firstGoal, ...otherGoals] = params.findings.goals;
 
@@ -432,9 +435,25 @@ const buildOwnAnswer = (params: {
   return buildNoVerdictAnswer(params.findings.undecidedCause ?? 'cargo-rattle names no cause');
 };
 
+// The answer as a check gives it, which names each open goal and nothing the tool says beside it.
+export const toCheckAnswer = (answer: DetailedAnswer): CheckAnswer =>
+{
+  if (answer.state !== 'refused' || answer.cause.kind !== 'goals-unproved')
+  {
+    return answer;
+  }
+
+  const goals = answer.cause.goals.map((goal): UnprovedGoal =>
+  {
+    return { place: goal.place, functionName: goal.functionName, message: goal.message };
+  });
+
+  return { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: answer.cause.goalCount } };
+};
+
 type ProofAnswers = {
   // One per package.
-  crates: CrateAnswer[];
+  crates: CrateAnswer<DetailedAnswer>[];
   // The programs of the package whose proof the run made; none where it accepted nothing.
   programs: ProvedToolProgram[];
 };

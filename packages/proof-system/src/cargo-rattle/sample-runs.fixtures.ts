@@ -7,9 +7,15 @@ import type {
   BuildRun,
   ContractsOutcome,
   CrateAnswer,
+  DetailedAnswer,
+  DetailedProofOutcome,
   FunctionCounts,
+  GoalDetails,
   InstalledProofToolchain,
+  KnownFact,
+  OpenGoal,
   ProofOutcome,
+  ProofPaste,
   ProofRun,
   ProofSystem,
   SourceError,
@@ -51,7 +57,7 @@ import {
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
 
-export type SampleOutcome = ProofOutcome | BuildOutcome | ContractsOutcome;
+export type SampleOutcome = ProofOutcome | DetailedProofOutcome | BuildOutcome | ContractsOutcome;
 
 // One run of the adapter with the answer it gives. The spec of the adapter replays what the tool wrote for it, and the
 // conformance spec runs it against a release.
@@ -61,7 +67,7 @@ export type SampleRun = {
   recordingName: string;
   // The root last.
   packages: SamplePackage[];
-  method: 'proveProject' | 'buildProject' | 'loadContracts';
+  method: 'proveProject' | 'proveProjectInDetail' | 'buildProject' | 'loadContracts';
   // Of buildProject alone; development when left out.
   buildMode?: BuildMode;
   timeoutSeconds: number;
@@ -74,15 +80,19 @@ const buildProofSample = (params: {
   title: string;
   recordingName: string;
   packages: SamplePackage[];
+  // proveProject when left out.
+  method?: 'proveProject' | 'proveProjectInDetail';
   // One per package, in their order.
-  answers: CheckAnswer[];
-  // The names of the programs of the root, each with that of its crate; none when left out.
+  answers: DetailedAnswer[];
+  // The names of the programs of the root, each with that of its crate, which proveProject alone answers; none when left
+  // out.
   crateNamesByProgram?: Record<string, string>;
   // RUN_TIMEOUT_SECONDS when left out.
   timeoutSeconds?: number;
 }): SampleRun =>
 {
-  const crates = params.answers.map((answer, index): CrateAnswer =>
+  const method = params.method ?? 'proveProject';
+  const crates = params.answers.map((answer, index): CrateAnswer<DetailedAnswer> =>
   {
     const samplePackage = params.packages[index];
 
@@ -98,10 +108,15 @@ const buildProofSample = (params: {
     title: params.title,
     recordingName: params.recordingName,
     packages: params.packages,
-    method: 'proveProject',
+    method: method,
     timeoutSeconds: params.timeoutSeconds ?? RUN_TIMEOUT_SECONDS,
     buildExpected: (workFolderPath, programIntegrities) =>
     {
+      if (method === 'proveProjectInDetail')
+      {
+        return { success: true, value: { crates: crates } };
+      }
+
       const programs = Object.entries(params.crateNamesByProgram ?? {}).map(([name, crateName]) =>
       {
         const integrity = programIntegrities[crateName];
@@ -252,6 +267,143 @@ const allocatorUnsupportedAnswer: CheckAnswer = {
   cause: { kind: 'setting-unsupported', settings: ['global-allocator'] },
 };
 
+const buildServeAnswerPaste = (answerName: string): ProofPaste =>
+{
+  return {
+    purpose: 'answer',
+    destination: { kind: 'folder', path: 'bins/serve/proofs' },
+    text: `from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.serve.crate.needs use ${answerName}-goal
+pub ${answerName} {𝓁} : ${answerName}-goal {𝓁}
+-- A tactic sees inside an \`unfoldable\` spec only with the line \`unfolding NAME\` here.
+${answerName} known = grind_qf
+`,
+  };
+};
+
+const countStepsInvariantsPaste: ProofPaste = {
+  purpose: 'invariants',
+  destination: { kind: 'file', path: 'bins/serve/proofs/Invariants.antt' },
+  text: `from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.serve.crate.given use count_steps-given
+abbrev pub count_steps {𝓁} : count_steps-given {𝓁, _}
+count_steps = record { loop-step = ..; loop-step-measure = ..; }
+`,
+};
+
+const countStepsFacts: KnownFact[] = [
+  { name: 'this-call', text: 'ThisCall' },
+  { name: 'args', text: '{ limit : ℕ; }' },
+  { name: 'ranges', text: '{ limit : args.limit < (2 ^ 8); }' },
+];
+
+const countStepsLoopFacts: KnownFact[] = [
+  ...countStepsFacts,
+  {
+    name: 'loop-step',
+    text:
+      '{ step : ℕ; invariant : count_steps.loop-step { this-call = this-call; args = args; limit = args.limit; step = loop-step.step; step-initial = 0; }; }',
+  },
+  { name: 'ranges-loop-step', text: '{ step : loop-step.step < (2 ^ 8); }' },
+];
+
+const countStepsRunningFacts: KnownFact[] = [
+  ...countStepsLoopFacts,
+  { name: 'loop-step-test', text: '{ is : loop-step.step < args.limit; }' },
+];
+
+const countStepsSteppedFacts: KnownFact[] = [
+  ...countStepsRunningFacts,
+  { name: 'step', text: '{ result : ℕ; is : step.result ≡ loop-step.step + 1; range : step.result < (2 ^ 8); }' },
+];
+
+const buildCountStepsGoal = (params: {
+  line: number;
+  column: number;
+  message: string;
+  details: Pick<GoalDetails, 'facts' | 'notes' | 'pastes'>;
+}): OpenGoal =>
+{
+  return {
+    place: { path: 'bins/serve/src/main.rt', line: params.line, column: params.column },
+    functionName: 'count_steps',
+    message: params.message,
+    brokenBy: null,
+    givens: [
+      { name: 'loop-step', type: 'count_steps-loop-step → Type κ' },
+      { name: 'loop-step-measure', type: 'count_steps-loop-step-measure → ℕ' },
+    ],
+    notes: [],
+    pastes: [countStepsInvariantsPaste],
+    ...params.details,
+  };
+};
+
+const detailedServeGoals: OpenGoal[] = [
+  buildCountStepsGoal({
+    line: 10,
+    column: 5,
+    message:
+      'loop-step-init : count_steps.loop-step { this-call = this-call; args = args; limit = args.limit; step = 0; step-initial = 0; }',
+    details: {
+      facts: countStepsFacts,
+      notes: [
+        'count_steps-loop-step is { this-call : ThisCall; args : { limit : ℕ; }; limit : ℕ; step : ℕ; step-initial : ℕ; }',
+        'count_steps-loop-step-measure is { args : { limit : ℕ; }; limit : ℕ; step : ℕ; }',
+      ],
+      pastes: [countStepsInvariantsPaste, buildServeAnswerPaste('count_steps-loop-step-init')],
+    },
+  }),
+  buildCountStepsGoal({
+    line: 11,
+    column: 9,
+    message: 'overflow_add-step : (loop-step.step + 1) < (2 ^ 8)',
+    details: { facts: countStepsRunningFacts },
+  }),
+  buildCountStepsGoal({
+    line: 10,
+    column: 5,
+    message:
+      'loop-step-preserved : count_steps.loop-step { this-call = this-call; args = args; limit = args.limit; step = step.result; step-initial = 0; }',
+    details: { facts: countStepsSteppedFacts },
+  }),
+  buildCountStepsGoal({
+    line: 10,
+    column: 5,
+    message:
+      'loop-step-smaller : (count_steps.loop-step-measure { args = { limit = args.limit; }; limit = args.limit; step = step.result; }) < (count_steps.loop-step-measure { args = { limit = args.limit; }; limit = args.limit; step = loop-step.step; })',
+    details: { facts: countStepsSteppedFacts },
+  }),
+  buildCountStepsGoal({
+    line: 13,
+    column: 5,
+    message: 'returns : ⟦result ≡ limit⟧ where limit = args.limit, result = loop-step.step',
+    details: {
+      facts: [...countStepsLoopFacts, { name: 'loop-step-test', text: '{ is : args.limit ≤ loop-step.step; }' }],
+    },
+  }),
+  {
+    place: { path: 'bins/serve/src/main.rt', line: 2, column: 5 },
+    functionName: 'add_louder',
+    message: 'overflow_add-result : (args.volume + args.step) < (2 ^ 8)',
+    brokenBy: { values: [{ name: 'volume', value: '255' }, { name: 'step', value: '1' }], caveat: null },
+    facts: [
+      { name: 'this-call', text: 'ThisCall' },
+      { name: 'args', text: '{ volume : ℕ; step : ℕ; }' },
+      { name: 'ranges', text: '{ volume : args.volume < (2 ^ 8); step : args.step < (2 ^ 8); }' },
+    ],
+    givens: [],
+    notes: [
+      'change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.',
+      'Take `known.args.volume` = `255`, `known.args.step` = `1`: the hypotheses hold, and the goal fails, since `Prim.Native.Nat.◌<◌ (Prim.Native.Nat.◌+◌ known.args.volume known.args.step) (Prim.Native.Nat.◌^◌ 2 8)`',
+      'does not hold',
+    ],
+    pastes: [buildServeAnswerPaste('add_louder-overflow_add-result')],
+  },
+];
+
 const proofRuns: SampleRun[] = [
   buildProofSample({
     title: 'accepts each crate of a library, which it proves below a program of its own',
@@ -331,6 +483,42 @@ fn main() -> u8 {
           }],
           goalCount: 1,
         },
+      },
+    ],
+  }),
+  buildProofSample({
+    title: 'says in detail what is known of each open goal of a program beside a library',
+    recordingName: 'library-program-goals-detailed',
+    method: 'proveProjectInDetail',
+    packages: [
+      greetingPackage,
+      addPrograms(shoutPackage, {
+        serve: `fn add_louder(volume: u8, step: u8) -> u8 {
+    volume + step
+}
+
+#[total]
+fn count_steps(limit: u8) -> u8
+    ensures { result ≡ limit }
+{
+    let mut step = 0;
+    while step < limit {
+        step += 1;
+    }
+    step
+}
+
+fn main() -> u8 {
+    add_louder(1, count_steps(2))
+}
+`,
+      }),
+    ],
+    answers: [
+      undecidedInRefusedRun,
+      {
+        state: 'refused',
+        cause: { kind: 'goals-unproved', goals: detailedServeGoals, goalCount: detailedServeGoals.length },
       },
     ],
   }),
