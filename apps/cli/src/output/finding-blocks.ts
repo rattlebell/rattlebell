@@ -28,7 +28,7 @@ export const groupFindings = <TName extends string, TItem>(params: {
   });
 };
 
-// One block for each kind of what a command found, with the lines of each finding; none for a kind without a finding.
+// The block of one kind of what a command found, with the lines of each finding; none where it found nothing of it.
 export const listFindingBlocks = <TItem>(params: {
   state: FindingGroup['state'];
   items: TItem[];
