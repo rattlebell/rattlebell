@@ -220,7 +220,7 @@ export const findAbsentPackagesError = (params: {
   };
 };
 
-const parseSingleArgument = <TArgument>(params: {
+export const parseSingleArgument = <TArgument>(params: {
   positionals: string[];
   usage: string;
   expected: string;
