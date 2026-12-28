@@ -167,6 +167,48 @@ fn main() -> u8 {
 `,
 });
 
+// The compiler advises against its code, which it denies itself, and against its contract.
+export const greetingLintedPackage = buildGreetingPackage(`#![deny(unused_variables)]
+
+pub fn greeting_volume() -> u8
+    ensures { ⊤ }
+{
+    let extra = 1;
+    1
+}
+`);
+
+// It has lints of its own of each kind, beside those of the program.
+export const shoutLintedPackage = addPrograms(
+  buildShoutPackage(`#![deny(unused_variables)]
+
+use acme__greeting::greeting_volume;
+use std::collections::BTreeMap;
+
+pub fn shout_volume(factor: u8) -> u8
+    ensures { ⊤ }
+{
+    greeting_volume() * 10
+}
+`),
+  {
+    serve: `use acme__shout::shout_volume;
+
+fn serve_volume(guests: u8) -> u8
+    requires { ⊥ }
+{
+    shout_volume(guests)
+}
+
+fn helper() {}
+
+fn main() -> u8 {
+    serve_volume(2)
+}
+`,
+  },
+);
+
 export const buildAppPackage = (rootText: string): SamplePackage =>
 {
   return buildSamplePackage({

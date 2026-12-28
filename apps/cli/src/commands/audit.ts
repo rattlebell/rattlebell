@@ -13,10 +13,11 @@ import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildAside, buildStatus, parseAsideProse } from '../output/blocks.ts';
+import { getFindingsExitStatus, listFindingBlocks } from '../output/finding-blocks.ts';
 import {
+  formatPackageCount,
   formatWaivedLine,
   formatYankedLine,
-  listPackageBlocks,
   listUncheckedBlocks,
 } from '../output/install-report.ts';
 import { buildPackageText } from '../output/locked-package.ts';
@@ -95,14 +96,14 @@ const formatFixLine = (finding: AuditFinding): string =>
   return `Fix: ${finding.fixCommands.map((command) => `\`${command}\``).join(', then ')}`;
 };
 
-const listFindingBlocks = (result: AuditResult): Block[] =>
+const listGroupBlocks = (result: AuditResult): Block[] =>
 {
   return Object.entries(findingGroups).flatMap(([kind, group]) =>
   {
-    return listPackageBlocks({
+    return listFindingBlocks({
       state: group.state,
       items: result.findings.filter((finding) => finding.kind === kind),
-      formatTitle: (packages) => `${group.title}: ${packages}`,
+      formatTitle: (count) => `${group.title}: ${formatPackageCount(count)}`,
       buildLines: (finding): RichText[] =>
       {
         return [
@@ -169,20 +170,13 @@ export const auditCommand: Command<'audit', AuditResult> = {
       return [buildStatus({ state: 'done', title: 'Nothing in the locked graph is known to be bad' })];
     }
 
-    return [...listFindingBlocks(result), ...listUncheckedBlocks(result.unchecked)];
+    return [...listGroupBlocks(result), ...listUncheckedBlocks(result.unchecked)];
   },
   exitStatus: (result) =>
   {
-    if (result.findings.some((finding) => findingGroups[finding.kind].state === 'broken'))
-    {
-      return 2;
-    }
+    const findingsStatus = getFindingsExitStatus(result.findings.map((finding) => findingGroups[finding.kind].state));
 
-    if (result.unchecked.length > 0)
-    {
-      return 1;
-    }
-
-    return result.findings.length === 0 ? 0 : 3;
+    // A package without an answer may hide a finding that is broken, so it outweighs one that needs attention.
+    return findingsStatus !== 2 && result.unchecked.length > 0 ? 1 : findingsStatus;
   },
 };

@@ -8,7 +8,7 @@ import { listFolderFilePaths } from '@rattlebell/archive/archive.fixtures';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import { getToolFolders, loadProofRecordText, writeToolProject } from './project-folder.ts';
+import { getToolFolders, loadToolText, writeToolProject } from './project-folder.ts';
 import { greetingPackage, shoutPackage, writeSampleProject } from './sample-packages.fixtures.ts';
 import { buildProofToolProject, buildToolProject } from './tool-project.ts';
 
@@ -133,7 +133,6 @@ describe('writeToolProject', () =>
 
     expect(await readdir(folders.projectFolderPath)).not.toContain('acme__old');
     expect(await listFolderFilePaths(folders.targetFolderPath)).toEqual(['prove/cache']);
-    expect(await loadProofRecordText(folders)).toEqual({ success: true, value: null });
   });
 
   it('copies a file a proof stops on for every other command, also over the project of a proof', async () =>
@@ -167,16 +166,32 @@ describe('writeToolProject', () =>
   });
 });
 
-describe('loadProofRecordText', () =>
+describe('loadToolText', () =>
 {
-  it('says that the record cannot be read, with its path and the system code', async () =>
+  it('answers the text of the file, and null where there is none', async () =>
   {
-    const folders = getToolFolders(await createTemporaryFolder());
-    const recordPath = join(folders.targetFolderPath, 'prove', 'record.json');
+    const folderPath = await createTemporaryFolder();
+    const recordPath = join(folderPath, 'record.json');
 
-    await mkdir(recordPath, { recursive: true });
+    await writeFile(recordPath, '{}');
 
-    expect(await loadProofRecordText(folders)).toMatchObject({
+    expect(await loadToolText({ subject: 'the record of the proof', path: recordPath })).toEqual({
+      success: true,
+      value: '{}',
+    });
+    expect(await loadToolText({ subject: 'the recipe', path: join(folderPath, 'recipe.json') })).toEqual({
+      success: true,
+      value: null,
+    });
+  });
+
+  it('says that the file cannot be read, with its path and the system code', async () =>
+  {
+    const recordPath = join(await createTemporaryFolder(), 'record.json');
+
+    await mkdir(recordPath);
+
+    expect(await loadToolText({ subject: 'the record of the proof', path: recordPath })).toMatchObject({
       success: false,
       error: {
         code: 'file-system-failed',

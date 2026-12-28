@@ -1,4 +1,8 @@
-import type { ChildProcessEnd, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import type {
+  ChildProcessEnd,
+  ChildProcessLineReporter,
+  ChildProcessOutcome,
+} from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { InstalledToolchain } from '../proof-system.ts';
@@ -16,10 +20,14 @@ import { toolPythonText } from '../tool-python.ts';
 // the folder of the toolchain and writes the work folder of the run, and no other of this machine. An error is a fault
 // of that way, such as a container engine that does not answer, and ends the run as it is.
 export type StartTool = (
-  params: Omit<Parameters<typeof runChildProcess>[0], 'user'>,
+  params: Omit<Parameters<typeof runChildProcess>[0], 'user'> & {
+    // Both absolute, and holding every path of the command.
+    toolchainFolderPath: string;
+    workFolderPath: string;
+  },
 ) => Promise<BellResult<ChildProcessOutcome>>;
 
-// Starts the tool as a program of this machine.
+// Starts the tool as a program of this machine, which can reach both folders as they stand.
 export const startNativeTool: StartTool = async (tool) =>
 {
   return { success: true, value: await runChildProcess(tool) };
@@ -51,9 +59,19 @@ const TOOL_STOP_GRACE_MS = 2000;
 const KEPT_ERROR_LINE_MAX_COUNT = 1000;
 
 const TOOL_FILE_NAME = 'cargo-rattle';
+const COMPILER_FILE_NAME = 'rattle';
 
 // What the tool says on a Python too old for it, before it does anything.
 const PYTHON_REFUSED_PREFIX = 'cargo-rattle: this needs Python';
+
+export const buildToolchainError = (cause: string): BellError =>
+{
+  return {
+    code: 'toolchain-not-installed',
+    message: `The toolchain cannot answer: ${cause}.`,
+    fix: 'Install the toolchain again, then run the same command again.',
+  };
+};
 
 const buildPythonError = (host: ToolHost, cause: string): BellError =>
 {
@@ -113,22 +131,18 @@ const toToolRunEnd = (end: ChildProcessEnd, bound: RunBound): ToolRunEnd =>
   return { kind: 'timed-out', timeoutSeconds: bound.timeoutSeconds };
 };
 
-export type ToolRunParams = {
+type BoundedRunParams = {
   host: ToolHost;
   toolchain: InstalledToolchain;
   folders: ToolFolders;
-  // The command of the tool with the options that are its own.
-  toolArguments: string[];
   bound: RunBound;
-  // Takes each line of stderr, which the tool writes for a person.
-  reportLine: (line: string) => void;
 };
 
-// Runs one command of the tool in the folder of the project, within what is left of the bound of the run; where nothing
-// is left, it starts nothing. An error is a fault of the machine.
-export const runTool = async (
-  params: ToolRunParams & { takeOutputLine: (line: string) => void; },
-): Promise<BellResult<ToolRun>> =>
+// Runs a program of the toolchain in the folder of the project, within what is left of the bound of the run; where
+// nothing is left, it starts nothing. An error is a fault of the way it starts.
+const runBounded = async (
+  params: BoundedRunParams & { command: string[]; onLine: ChildProcessLineReporter; },
+): Promise<BellResult<ChildProcessOutcome>> =>
 {
   const secondsLeft = params.bound === null
     ? null
@@ -136,13 +150,35 @@ export const runTool = async (
 
   if (secondsLeft !== null && secondsLeft <= 0)
   {
-    const end = toToolRunEnd({ kind: 'timed-out', exitCode: null }, params.bound);
-
-    return { success: true, value: { end: end, errorLines: [] } };
+    return { success: true, value: { kind: 'timed-out', exitCode: null } };
   }
 
+  return params.host.startTool({
+    command: params.command,
+    folderPath: params.folders.projectFolderPath,
+    env: buildToolEnv(params.host, params.folders),
+    timeout: secondsLeft === null ? null : { afterMs: secondsLeft * 1000, graceMs: TOOL_STOP_GRACE_MS },
+    onLine: params.onLine,
+    toolchainFolderPath: params.toolchain.folderPath,
+    workFolderPath: params.folders.workFolderPath,
+  });
+};
+
+export type ToolRunParams = BoundedRunParams & {
+  // The command of the tool with the options that are its own.
+  toolArguments: string[];
+  // Takes each line of stderr, which the tool writes for a person.
+  reportLine: (line: string) => void;
+};
+
+// Runs one command of the tool. An error is a fault of the machine.
+export const runTool = async (
+  params: ToolRunParams & { takeOutputLine: (line: string) => void; },
+): Promise<BellResult<ToolRun>> =>
+{
   const errorLines: string[] = [];
-  const started = await params.host.startTool({
+  const started = await runBounded({
+    ...params,
     command: [
       params.host.pythonPath,
       // Python reads no variable and no module from outside its own installation.
@@ -155,9 +191,6 @@ export const runTool = async (
       '--target-dir',
       params.folders.targetFolderPath,
     ],
-    folderPath: params.folders.projectFolderPath,
-    env: buildToolEnv(params.host, params.folders),
-    timeout: secondsLeft === null ? null : { afterMs: secondsLeft * 1000, graceMs: TOOL_STOP_GRACE_MS },
     onLine: (stream, line) =>
     {
       if (stream === 'stdout')
@@ -221,4 +254,53 @@ export const runReportingTool = async <TFindings, TEnd>(
   }
 
   return { success: true, value: { ...run.value, report: report } };
+};
+
+// Runs a step of the compiler itself, which writes to stderr alone, and reads its lines as they come.
+export const runCompiler = async <TFindings, TEnd>(
+  params: BoundedRunParams & {
+    compilerArguments: string[];
+    reportLine: (line: string) => void;
+    reader: ToolReportReader<TFindings, TEnd>;
+  },
+): Promise<BellResult<ToolReportRun<TFindings, TEnd>>> =>
+{
+  const compilerPath = join(params.toolchain.folderPath, COMPILER_FILE_NAME);
+  let report = params.reader.emptyReport;
+
+  const started = await runBounded({
+    ...params,
+    command: [compilerPath, ...params.compilerArguments],
+    onLine: (stream, line) =>
+    {
+      if (stream !== 'stderr')
+      {
+        return;
+      }
+
+      // A step that is kept from going on past its answer complains of that, which is no error of the run.
+      if (report.end === null)
+      {
+        params.reportLine(line);
+      }
+
+      report = params.reader.takeLine(report, line);
+    },
+  });
+
+  if (!started.success)
+  {
+    return started;
+  }
+
+  const outcome = started.value;
+
+  if (outcome.kind === 'not-started')
+  {
+    const cause = `the system could not start ${compilerPath} and answered ${outcome.errorCode}`;
+
+    return { success: false, error: buildToolchainError(cause) };
+  }
+
+  return { success: true, value: { end: toToolRunEnd(outcome, params.bound), report: report } };
 };
