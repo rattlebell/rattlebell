@@ -1,33 +1,41 @@
+import type { BellErrorCode, BellResult } from '@rattlebell/contract/errors';
+import type { PackageDocument } from '@rattlebell/contract/package-document';
+
 import { packageDocumentSchema } from '@rattlebell/contract/package-document';
 import { buildSpecVersionEntry } from '@rattlebell/contract/package-document.fixtures';
 import { rangeSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import type { DependencyMatch, DocumentLookup, UndecidedReason } from './dependency-match.ts';
-import type { ForeignDependency } from './foreign/package.ts';
+import type { DependencyMatch, RegistryDependency, UndecidedReason } from './dependency-match.ts';
 
-import { listLookupNames, matchDependency } from './dependency-match.ts';
+import { findLookupError, listLookupNames, matchDependency } from './dependency-match.ts';
+import { buildForeignDependency } from './foreign/package.fixtures.ts';
 
-const caretRange = rangeSchema.parse('^1.0.0');
+type DocumentAnswer = BellResult<PackageDocument>;
 
-const buildDependency = (fields: Partial<ForeignDependency> = {}): ForeignDependency =>
+const buildDependency = (fields: Partial<RegistryDependency> = {}): RegistryDependency =>
 {
   return {
-    crateName: 'bits',
-    requirement: '1.0.0',
-    range: caretRange,
+    ...buildForeignDependency(),
     source: { kind: 'github', owner: 'Acme-Labs', origin: 'github.com/Acme-Labs/bits' },
     ...fields,
   };
 };
 
-const buildLookup = (params: { name: string; owner: string; versions: object[]; }): DocumentLookup =>
+const buildAnswer = (params: { name: string; owner: string; versions: object[]; }): DocumentAnswer =>
 {
-  return { kind: 'found', document: packageDocumentSchema.parse(params) };
+  return { success: true, value: packageDocumentSchema.parse(params) };
 };
 
-const flatLookup = buildLookup({ name: 'bits', owner: 'stranger', versions: [buildSpecVersionEntry('1.2.0')] });
-const scopedLookup = buildLookup({
+const buildFailedAnswer = (code: BellErrorCode): DocumentAnswer =>
+{
+  return { success: false, error: { code: code, message: 'No document.', fix: 'Try again.' } };
+};
+
+const absentAnswer = buildFailedAnswer('not-found');
+const unreachableAnswer = buildFailedAnswer('registry-unreachable');
+const flatAnswer = buildAnswer({ name: 'bits', owner: 'stranger', versions: [buildSpecVersionEntry('1.2.0')] });
+const scopedAnswer = buildAnswer({
   name: 'acme_labs__bits',
   owner: 'acme_labs',
   versions: [
@@ -64,11 +72,21 @@ describe('listLookupNames', () =>
   });
 });
 
+describe('findLookupError', () =>
+{
+  it('answers the error of a request the registry did not answer alone', () =>
+  {
+    expect(findLookupError(flatAnswer)).toBeNull();
+    expect(findLookupError(absentAnswer)).toBeNull();
+    expect(findLookupError(unreachableAnswer)).toMatchObject({ code: 'registry-unreachable' });
+  });
+});
+
 describe('matchDependency', () =>
 {
   it('takes the package of the named owner and never the one of a stranger', () =>
   {
-    expect(matchDependency(buildDependency(), [flatLookup, scopedLookup])).toEqual({
+    expect(matchDependency(buildDependency(), [flatAnswer, scopedAnswer])).toEqual({
       kind: 'matched',
       name: 'acme_labs__bits',
       range: '^1.0.0',
@@ -79,33 +97,26 @@ describe('matchDependency', () =>
   {
     const dependency = buildDependency({ requirement: null, range: null });
 
-    expect(matchDependency(dependency, [flatLookup, scopedLookup])).toMatchObject({ range: '^1.2.0' });
+    expect(matchDependency(dependency, [flatAnswer, scopedAnswer])).toMatchObject({ range: '^1.2.0' });
   });
 
-  it.each<{ reason: UndecidedReason; dependency?: Partial<ForeignDependency>; lookups: DocumentLookup[]; }>([
-    { reason: 'no-package', lookups: [{ kind: 'absent' }, { kind: 'absent' }] },
-    { reason: 'other-owner', lookups: [flatLookup, { kind: 'absent' }] },
-    { reason: 'several-packages', lookups: [scopedLookup, scopedLookup] },
-    { reason: 'registry-not-reached', lookups: [{ kind: 'unanswered' }, scopedLookup] },
+  it.each<{ reason: UndecidedReason; dependency?: Partial<RegistryDependency>; answers: DocumentAnswer[]; }>([
+    { reason: 'no-package', answers: [absentAnswer, absentAnswer] },
+    { reason: 'other-owner', answers: [flatAnswer, absentAnswer] },
+    { reason: 'several-packages', answers: [scopedAnswer, scopedAnswer] },
+    { reason: 'registry-not-reached', answers: [unreachableAnswer, scopedAnswer] },
     {
       reason: 'no-version-in-range',
       dependency: { range: rangeSchema.parse('^1.3.0') },
-      lookups: [scopedLookup],
+      answers: [scopedAnswer],
     },
-    { reason: 'range-not-read', dependency: { range: null }, lookups: [scopedLookup] },
-    { reason: 'no-owner-named', dependency: { source: { kind: 'unnamed' } }, lookups: [] },
-    { reason: 'no-owner-named', dependency: { source: { kind: 'other', origin: 'x.test/a.tgz' } }, lookups: [] },
-    { reason: 'no-package-name', dependency: { crateName: 'my-bits' }, lookups: [] },
-    { reason: 'same-folder', dependency: { source: { kind: 'same-folder' } }, lookups: [] },
-  ])('leaves a dependency undecided as $reason', ({ reason, dependency, lookups }) =>
+    { reason: 'range-not-read', dependency: { range: null }, answers: [scopedAnswer] },
+    { reason: 'no-owner-named', dependency: { source: { kind: 'unnamed' } }, answers: [] },
+    { reason: 'no-owner-named', dependency: { source: { kind: 'other', origin: 'x.test/a.tgz' } }, answers: [] },
+    { reason: 'no-package-name', dependency: { crateName: 'my-bits' }, answers: [] },
+    { reason: 'same-folder', dependency: { source: { kind: 'same-folder' } }, answers: [] },
+  ])('leaves a dependency undecided as $reason', ({ reason, dependency, answers }) =>
   {
-    expect(matchDependency(buildDependency(dependency), lookups)).toEqual(buildUndecided(reason));
-  });
-
-  it('leaves a dependency by path to the disk', () =>
-  {
-    const source = { kind: 'path' as const, folder: { file: 'Rattle.json', path: '../bits' } };
-
-    expect(matchDependency(buildDependency({ source: source }), [])).toBeNull();
+    expect(matchDependency(buildDependency(dependency), answers)).toEqual(buildUndecided(reason));
   });
 });

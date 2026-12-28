@@ -3,63 +3,41 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import type { DependencyMatch } from './dependency-match.ts';
+import type { DependencyMatch, RegistryDependency } from './dependency-match.ts';
 import type { ForeignDependency, ForeignPackage, ManifestKey } from './foreign/package.ts';
-import type { DiskFacts, ImportedManifest, ProbedFolder } from './import-draft.ts';
+import type { ImportedManifest, ProbedFolder, SettledDependency } from './import-draft.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { draftImport, parseImportedName } from './import-draft.ts';
+import { buildForeignDependency, buildForeignPackage } from './foreign/package.fixtures.ts';
+import { draftImport, parseImportedName, validateDependencyCount } from './import-draft.ts';
 
 const caretRange = rangeSchema.parse('^1.0.0');
 
-const buildForeignPackage = (fields: Partial<ForeignPackage> = {}): ForeignPackage =>
+const settleByPath = (fields: Partial<ForeignDependency>, folder: ProbedFolder): SettledDependency =>
+{
+  const source = { kind: 'path' as const, folder: { file: 'maraca.toml', path: folder.path } };
+
+  return { kind: 'path', dependency: buildForeignDependency({ source: source, ...fields }), folder: folder };
+};
+
+const settleByRegistry = (fields: Partial<RegistryDependency>, match: DependencyMatch): SettledDependency =>
 {
   return {
-    tool: 'maraca',
-    crateName: 'demo',
-    version: '1.2.0',
-    description: 'A demo.',
-    license: 'MIT',
-    repository: 'https://github.com/acme/demo',
-    readme: 'README.md',
-    keywords: ['bits'],
-    root: { kind: 'sought', paths: ['src/lib.rt', 'src/lib.rs', 'lib.rt'] },
-    dependencies: [],
-    libraryCrateNames: [],
-    otherCrates: [],
-    foreignKeys: [],
-    unreadParts: [],
-    decisions: [],
-    ...fields,
+    kind: 'registry',
+    dependency: { ...buildForeignDependency(), source: { kind: 'unnamed' }, ...fields },
+    match: match,
+    candidates: [],
   };
-};
-
-const buildDependency = (fields: Partial<ForeignDependency> = {}): ForeignDependency =>
-{
-  return { crateName: 'bits', requirement: '1.0.0', range: caretRange, source: { kind: 'unnamed' }, ...fields };
-};
-
-type SpecDependency = {
-  dependency: ForeignDependency;
-  match?: DependencyMatch;
-  folder?: ProbedFolder;
 };
 
 const draftSpecImport = (
   fields: Partial<ForeignPackage>,
-  options: { dependencies?: SpecDependency[]; standingRootPaths?: string[]; } = {},
+  options: { dependencies?: SettledDependency[]; standingRootPaths?: string[]; } = {},
 ): ImportedManifest =>
 {
   const dependencies = options.dependencies ?? [];
-  const diskFacts: DiskFacts = {
-    standingRootPaths: options.standingRootPaths ?? ['src/lib.rt'],
-    probedFolders: new Map(
-      dependencies.flatMap((entry) => entry.folder === undefined ? [] : [[entry.dependency, entry.folder]]),
-    ),
-    otherCrates: [],
-  };
   const foreignPackage = buildForeignPackage({
-    dependencies: dependencies.map((entry) => entry.dependency),
+    dependencies: dependencies.map((settled) => settled.dependency),
     ...fields,
   });
   const drafted = draftImport({
@@ -67,11 +45,8 @@ const draftSpecImport = (
     foreignPackage: foreignPackage,
     readFiles: ['maraca.toml'],
     unreadManifests: [],
-    diskFacts: diskFacts,
-    matches: new Map(
-      dependencies.flatMap((entry) => entry.match === undefined ? [] : [[entry.dependency, entry.match]]),
-    ),
-    candidates: new Map(),
+    diskFacts: { standingRootPaths: options.standingRootPaths ?? ['src/lib.rt'], otherCrates: [] },
+    dependencies: dependencies,
     lookupError: null,
   });
 
@@ -96,12 +71,15 @@ describe('parseImportedName', () =>
     expect(error.message).toContain('from maraca.toml: its crate has the name "my-demo"');
     expect(error.fix).toContain('Rename the crate');
   });
+});
 
+describe('validateDependencyCount', () =>
+{
   it('refuses more dependencies than a manifest holds', () =>
   {
-    const dependencies = Array.from({ length: 65 }, () => buildDependency());
+    const dependencies = Array.from({ length: 65 }, () => buildForeignDependency());
     const error = getSpecError(
-      parseImportedName('maraca.toml', buildForeignPackage({ dependencies: dependencies })),
+      validateDependencyCount('maraca.toml', buildForeignPackage({ dependencies: dependencies })),
     );
 
     expect(error.code).toBe('invalid-foreign-manifest');
@@ -193,10 +171,12 @@ describe('draftImport', () =>
   it('writes a matched dependency and says what the user confirms', () =>
   {
     const drafted = draftSpecImport({}, {
-      dependencies: [{
-        dependency: buildDependency({ requirement: null, range: null }),
-        match: { kind: 'matched', name: packageNameSchema.parse('acme__bits'), range: caretRange },
-      }],
+      dependencies: [
+        settleByRegistry(
+          { requirement: null, range: null },
+          { kind: 'matched', name: packageNameSchema.parse('acme__bits'), range: caretRange },
+        ),
+      ],
     });
 
     expect(drafted.fields.dependencies).toEqual({ acme__bits: '^1.0.0' });
@@ -214,25 +194,22 @@ describe('draftImport', () =>
     const invalidError = { code: 'invalid-manifest' as const, message: 'It is no JSON.', fix: 'Repair it.' };
     const drafted = draftSpecImport({}, {
       dependencies: [
-        {
-          dependency: buildDependency({ range: rangeSchema.parse('^3.0.0') }),
-          folder: {
-            path: '../bits',
-            pathPackage: {
-              kind: 'found',
-              name: packageNameSchema.parse('acme__bits'),
-              version: versionSchema.parse('1.0.0'),
-            },
+        settleByPath({ range: rangeSchema.parse('^3.0.0') }, {
+          path: '../bits',
+          pathPackage: {
+            kind: 'found',
+            name: packageNameSchema.parse('acme__bits'),
+            version: versionSchema.parse('1.0.0'),
           },
-        },
-        {
-          dependency: buildDependency({ crateName: 'text', requirement: 'odd', range: null }),
-          folder: { path: '../text', pathPackage: { kind: 'absent' } },
-        },
-        {
-          dependency: buildDependency({ crateName: 'paths' }),
-          folder: { path: '../paths', pathPackage: { kind: 'invalid', error: invalidError } },
-        },
+        }),
+        settleByPath({ crateName: 'text', requirement: 'odd', range: null }, {
+          path: '../text',
+          pathPackage: { kind: 'absent' },
+        }),
+        settleByPath({ crateName: 'paths' }, {
+          path: '../paths',
+          pathPackage: { kind: 'invalid', error: invalidError },
+        }),
       ],
     });
 
@@ -254,18 +231,12 @@ describe('draftImport', () =>
   {
     const drafted = draftSpecImport({}, {
       dependencies: [
-        {
-          dependency: buildDependency({ source: { kind: 'other', origin: 'x.test/bits.tgz' } }),
-          match: { kind: 'undecided', reason: 'no-owner-named' },
-        },
-        {
-          dependency: buildDependency({ crateName: 'demo_macros' }),
-          folder: { path: '', pathPackage: { kind: 'absent' } },
-        },
-        {
-          dependency: buildDependency({ crateName: 'my-bits' }),
-          folder: { path: '../b', pathPackage: { kind: 'absent' } },
-        },
+        settleByRegistry(
+          { source: { kind: 'other', origin: 'x.test/bits.tgz' } },
+          { kind: 'undecided', reason: 'no-owner-named' },
+        ),
+        settleByPath({ crateName: 'demo_macros' }, { path: '', pathPackage: { kind: 'absent' } }),
+        settleByPath({ crateName: 'my-bits' }, { path: '../b', pathPackage: { kind: 'absent' } }),
       ],
     });
 
@@ -273,7 +244,7 @@ describe('draftImport', () =>
     expect(drafted.report.undecidedDependencies).toMatchObject([
       { crateName: 'bits', origin: 'x.test/bits.tgz', reason: 'no-owner-named' },
       { crateName: 'demo_macros', origin: null, reason: 'same-folder' },
-      { crateName: 'my-bits', reason: 'no-package-name' },
+      { crateName: 'my-bits', origin: '../b', reason: 'no-package-name' },
     ]);
   });
 
@@ -285,9 +256,9 @@ describe('draftImport', () =>
     };
     const drafted = draftSpecImport({}, {
       dependencies: [
-        { dependency: buildDependency({ crateName: 'constructor' }), match: matchTo('constructor') },
-        { dependency: buildDependency({ crateName: 'again' }), match: matchTo('constructor') },
-        { dependency: buildDependency({ crateName: 'self_named' }), match: matchTo('demo') },
+        settleByRegistry({ crateName: 'constructor' }, matchTo('constructor')),
+        settleByRegistry({ crateName: 'again' }, matchTo('constructor')),
+        settleByRegistry({ crateName: 'self_named' }, matchTo('demo')),
       ],
     });
 

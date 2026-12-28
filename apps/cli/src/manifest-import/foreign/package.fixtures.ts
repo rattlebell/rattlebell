@@ -1,34 +1,41 @@
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import { rangeSchema } from '@rattlebell/contract/versions';
 
-import type { ForeignFile, ForeignFiles, ForeignPackage } from './package.ts';
+import type { ForeignDependency, ForeignFile, ForeignPackage } from './package.ts';
 
 export const buildForeignFile = (path: string, text: string, currentFolderPath = ''): ForeignFile =>
 {
   return { path: path, text: text, currentFolderPath: currentFolderPath };
 };
 
-type ReadPackage = (files: ForeignFiles) => BellResult<ForeignPackage>;
-
-export const readValidPackage = (readPackage: ReadPackage, ...files: ForeignFiles): ForeignPackage =>
+export const buildForeignPackage = (fields: Partial<ForeignPackage> = {}): ForeignPackage =>
 {
-  const result = readPackage(files);
-
-  if (!result.success)
-  {
-    throw new Error(`${result.error.message} ${result.error.fix}`);
-  }
-
-  return result.value;
+  return {
+    tool: 'maraca',
+    crateName: 'demo',
+    version: '1.2.0',
+    description: 'A demo.',
+    license: 'MIT',
+    repository: 'https://github.com/acme/demo',
+    readme: 'README.md',
+    keywords: ['bits'],
+    root: { kind: 'sought', paths: ['src/lib.rt', 'src/lib.rs', 'lib.rt'] },
+    dependencies: [],
+    libraryCrateNames: [],
+    otherCrates: [],
+    foreignKeys: [],
+    unreadParts: [],
+    decisions: [],
+    ...fields,
+  };
 };
 
-export const readRefusal = (readPackage: ReadPackage, ...files: ForeignFiles): BellError =>
+export const buildForeignDependency = (fields: Partial<ForeignDependency> = {}): ForeignDependency =>
 {
-  const result = readPackage(files);
-
-  if (result.success)
-  {
-    throw new Error(`The reader takes ${result.value.crateName}.`);
-  }
-
-  return result.error;
+  return {
+    crateName: 'bits',
+    requirement: '1.0.0',
+    range: rangeSchema.parse('^1.0.0'),
+    source: { kind: 'unnamed' },
+    ...fields,
+  };
 };

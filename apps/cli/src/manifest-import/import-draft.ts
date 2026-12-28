@@ -1,16 +1,17 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { RootKind } from '@rattlebell/contract/rattle-manifest';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { MANIFEST_DEPENDENCY_MAX_COUNT, MANIFEST_DESCRIPTION_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { MANIFEST_ROOT_DEFAULT, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { findOwnEntry, parsePackageName } from '@rattlebell/contract/names';
-import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
+import { getRootKind, rootFilePaths } from '@rattlebell/contract/rattle-manifest';
 import { cutText } from '@rattlebell/contract/reported-text';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
-import type { DependencyMatch, UndecidedReason } from './dependency-match.ts';
+import type { DependencyMatch, RegistryDependency, UndecidedReason } from './dependency-match.ts';
 import type {
   ForeignDependency,
   ForeignKey,
@@ -22,7 +23,7 @@ import type {
 
 import { quoteShortLine, toShortLine } from '../resolve/foreign-text.ts';
 import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
-import { buildInvalidForeignManifestError } from './foreign/package.ts';
+import { refuseForeignManifest } from './foreign/package.ts';
 
 type PathPackageFound = {
   kind: 'found';
@@ -57,8 +58,6 @@ type OtherCrate = {
 export type DiskFacts = {
   // Of the sought root files and of those the tools of Rattle take.
   standingRootPaths: string[];
-  // Of each dependency by path.
-  probedFolders: Map<ForeignDependency, ProbedFolder>;
   otherCrates: OtherCrate[];
 };
 
@@ -68,6 +67,23 @@ export type DependencyCandidate = {
   // The call that adds it from the registry of this run.
   addCall: string;
 };
+
+export type SettledDependencyPath = {
+  kind: 'path';
+  dependency: ForeignDependency;
+  folder: ProbedFolder;
+};
+
+type SettledDependencyRegistry = {
+  kind: 'registry';
+  dependency: RegistryDependency;
+  match: DependencyMatch;
+  // Empty where the registry was not searched.
+  candidates: DependencyCandidate[];
+};
+
+// A dependency with what the disk or the registry says of it.
+export type SettledDependency = SettledDependencyPath | SettledDependencyRegistry;
 
 type ImportedDependencyRegistry = {
   kind: 'registry';
@@ -170,7 +186,6 @@ const buildDrafted = <TValue>(value: TValue, ...decisions: ImportDecision[]): Dr
   return { value: value, decisions: decisions };
 };
 
-// The name the package takes. Holds before any request, as the count of the dependencies does.
 export const parseImportedName = (file: string, foreignPackage: ForeignPackage): BellResult<PackageName> =>
 {
   const name = parsePackageName(foreignPackage.crateName);
@@ -191,20 +206,22 @@ export const parseImportedName = (file: string, foreignPackage: ForeignPackage):
     };
   }
 
+  return name;
+};
+
+export const validateDependencyCount = (file: string, foreignPackage: ForeignPackage): BellResult<null> =>
+{
   if (foreignPackage.dependencies.length > MANIFEST_DEPENDENCY_MAX_COUNT)
   {
-    return {
-      success: false,
-      error: buildInvalidForeignManifestError({
-        file: file,
-        problem:
-          `it names ${foreignPackage.dependencies.length} dependencies, and a package holds at most ${MANIFEST_DEPENDENCY_MAX_COUNT}`,
-        fix: `Remove the dependencies the package does not use from ${file}, or split the package.`,
-      }),
-    };
+    return refuseForeignManifest({
+      file: file,
+      problem:
+        `it names ${foreignPackage.dependencies.length} dependencies, and a package holds at most ${MANIFEST_DEPENDENCY_MAX_COUNT}`,
+      fix: `Remove the dependencies the package does not use from ${file}, or split the package.`,
+    });
   }
 
-  return name;
+  return { success: true, value: null };
 };
 
 const draftVersion = (stated: string | null, defaultVersion: Version): Drafted<Version> =>
@@ -320,10 +337,6 @@ const draftKeywords = (stated: string[]): Drafted<string[]> =>
     });
 };
 
-type RootKind = keyof typeof rootFilePathsByKind;
-
-const programRootExpression = /(?:^|\/)main\.r[ts]$/u;
-
 const formatOtherRootText = (params: { path: string; kind: RootKind; root: string | null; }): string =>
 {
   if (params.root === null)
@@ -331,9 +344,7 @@ const formatOtherRootText = (params: { path: string; kind: RootKind; root: strin
     return `${params.path} stands too, so write it as the root if the package is that ${params.kind}`;
   }
 
-  const rootKind: RootKind = programRootExpression.test(params.root) ? 'program' : 'library';
-
-  if (params.kind === rootKind)
+  if (params.kind === getRootKind(params.root))
   {
     return `${params.path} stands beside the root ${quoteShortLine(params.root)}, and bell builds the root alone`;
   }
@@ -374,24 +385,23 @@ const draftRoot = (foreignPackage: ForeignPackage, standingRootPaths: string[]):
   const found = findRoot(foreignPackage, standingRootPaths);
   const root = found.value;
   const decisions = [...found.decisions];
-  const takenPaths = [...rootFilePathsByKind.library, ...rootFilePathsByKind.program];
 
-  if (root !== null && !takenPaths.includes(root))
+  if (root !== null && !rootFilePaths.includes(root))
   {
     decisions.push({
       key: 'root',
-      text: `The tools of Rattle do not take ${quoteShortLine(root)} as a root file, only ${takenPaths.join(', ')}`,
+      text: `The tools of Rattle do not take ${quoteShortLine(root)} as a root file, only ${rootFilePaths.join(', ')}`,
     });
   }
 
-  for (const kind of ['library', 'program'] as const)
+  for (const path of rootFilePaths)
   {
-    for (const path of rootFilePathsByKind[kind])
+    if (path !== root && standingRootPaths.includes(path))
     {
-      if (path !== root && standingRootPaths.includes(path))
-      {
-        decisions.push({ key: 'root', text: formatOtherRootText({ path: path, kind: kind, root: root }) });
-      }
+      decisions.push({
+        key: 'root',
+        text: formatOtherRootText({ path: path, kind: getRootKind(path), root: root }),
+      });
     }
   }
 
@@ -407,7 +417,7 @@ type DraftedDependencyTaken = {
 
 type DraftedDependencyUndecided = {
   kind: 'undecided';
-  reason: UndecidedReason;
+  dependency: UndecidedDependency;
 };
 
 type DraftedDependency = DraftedDependencyTaken | DraftedDependencyUndecided;
@@ -419,7 +429,7 @@ const listOtherNameTexts = (crateName: string, name: PackageName): string[] =>
     : [`The crate ${quoteShortLine(crateName)} is the package ${name}, so the sources must name it ${name}`];
 };
 
-const formatPathPackageTexts = (dependency: ForeignDependency, folder: ProbedFolder): string[] =>
+const formatPathPackageTexts = ({ dependency, folder }: SettledDependencyPath): string[] =>
 {
   const { pathPackage } = folder;
   const pathText = quoteShortLine(folder.path);
@@ -446,11 +456,30 @@ const formatPathPackageTexts = (dependency: ForeignDependency, folder: ProbedFol
   }
 };
 
-const draftPathDependency = (dependency: ForeignDependency, folder: ProbedFolder): DraftedDependency =>
+const buildUndecidedPath = (
+  { dependency, folder }: SettledDependencyPath,
+  reason: UndecidedReason,
+): DraftedDependency =>
 {
+  return {
+    kind: 'undecided',
+    dependency: {
+      crateName: dependency.crateName,
+      requirement: dependency.requirement,
+      origin: folder.path || null,
+      reason: reason,
+      candidates: [],
+    },
+  };
+};
+
+const draftPathDependency = (settled: SettledDependencyPath): DraftedDependency =>
+{
+  const { dependency, folder } = settled;
+
   if (folder.path === '')
   {
-    return { kind: 'undecided', reason: 'same-folder' };
+    return buildUndecidedPath(settled, 'same-folder');
   }
 
   const name: BellResult<PackageName> = folder.pathPackage.kind === 'found'
@@ -459,10 +488,10 @@ const draftPathDependency = (dependency: ForeignDependency, folder: ProbedFolder
 
   if (!name.success)
   {
-    return { kind: 'undecided', reason: 'no-package-name' };
+    return buildUndecidedPath(settled, 'no-package-name');
   }
 
-  const texts = formatPathPackageTexts(dependency, folder);
+  const texts = formatPathPackageTexts(settled);
 
   if (dependency.requirement !== null && dependency.range === null)
   {
@@ -484,11 +513,35 @@ const draftPathDependency = (dependency: ForeignDependency, folder: ProbedFolder
   };
 };
 
-const draftRegistryDependency = (dependency: ForeignDependency, match: DependencyMatch): DraftedDependency =>
+const getSourceOrigin = (dependency: RegistryDependency): string | null =>
 {
+  switch (dependency.source.kind)
+  {
+    case 'github':
+    case 'other':
+      return dependency.source.origin;
+    case 'same-folder':
+    case 'unnamed':
+      return null;
+  }
+};
+
+const draftRegistryDependency = (settled: SettledDependencyRegistry): DraftedDependency =>
+{
+  const { dependency, match } = settled;
+
   if (match.kind === 'undecided')
   {
-    return match;
+    return {
+      kind: 'undecided',
+      dependency: {
+        crateName: dependency.crateName,
+        requirement: dependency.requirement,
+        origin: getSourceOrigin(dependency),
+        reason: match.reason,
+        candidates: settled.candidates,
+      },
+    };
   }
 
   const texts = listOtherNameTexts(dependency.crateName, match.name);
@@ -505,18 +558,14 @@ const draftRegistryDependency = (dependency: ForeignDependency, match: Dependenc
   };
 };
 
-const getOrigin = (dependency: ForeignDependency, diskFacts: DiskFacts): string | null =>
+const draftDependency = (settled: SettledDependency): DraftedDependency =>
 {
-  switch (dependency.source.kind)
+  switch (settled.kind)
   {
     case 'path':
-      return diskFacts.probedFolders.get(dependency)?.path || null;
-    case 'github':
-    case 'other':
-      return dependency.source.origin;
-    case 'same-folder':
-    case 'unnamed':
-      return null;
+      return draftPathDependency(settled);
+    case 'registry':
+      return draftRegistryDependency(settled);
   }
 };
 
@@ -527,30 +576,9 @@ type DraftParams = {
   readFiles: string[];
   unreadManifests: string[];
   diskFacts: DiskFacts;
-  // Of each dependency that is none by path.
-  matches: Map<ForeignDependency, DependencyMatch>;
-  // Of the undecided dependencies the registry was searched for.
-  candidates: Map<ForeignDependency, DependencyCandidate[]>;
+  // Those of the package, in its order.
+  dependencies: SettledDependency[];
   lookupError: BellError | null;
-};
-
-const draftDependency = (dependency: ForeignDependency, params: DraftParams): DraftedDependency =>
-{
-  const folder = params.diskFacts.probedFolders.get(dependency);
-
-  if (folder !== undefined)
-  {
-    return draftPathDependency(dependency, folder);
-  }
-
-  const match = params.matches.get(dependency);
-
-  if (match === undefined)
-  {
-    throw new Error(`The dependency ${dependency.crateName} was neither probed nor matched.`);
-  }
-
-  return draftRegistryDependency(dependency, match);
 };
 
 const toManifestEntry = (dependency: ImportedDependency): ProjectManifest['dependencies'][PackageName] =>
@@ -581,29 +609,21 @@ const draftDependencies = (params: DraftParams): DraftedDependencies =>
     drafted.decisions.push({ key: 'dependencies', text: text });
   };
 
-  for (const dependency of params.foreignPackage.dependencies)
+  for (const settled of params.dependencies)
   {
-    const draft = draftDependency(dependency, params);
+    const draft = draftDependency(settled);
 
     if (draft.kind === 'undecided')
     {
-      drafted.undecided.push({
-        crateName: dependency.crateName,
-        requirement: dependency.requirement,
-        origin: getOrigin(dependency, params.diskFacts),
-        reason: draft.reason,
-        candidates: params.candidates.get(dependency) ?? [],
-      });
+      drafted.undecided.push(draft.dependency);
       continue;
     }
 
-    const { name } = draft.dependency;
+    const { crateName, name } = draft.dependency;
 
     if (name === params.name)
     {
-      addDecision(
-        `The dependency ${quoteShortLine(dependency.crateName)} has the name of the package itself and is left out`,
-      );
+      addDecision(`The dependency ${quoteShortLine(crateName)} has the name of the package itself and is left out`);
       continue;
     }
 
@@ -611,7 +631,7 @@ const draftDependencies = (params: DraftParams): DraftedDependencies =>
     {
       addDecision(
         `The dependency ${
-          quoteShortLine(dependency.crateName)
+          quoteShortLine(crateName)
         } is the package ${name} a second time, and only the first one is taken`,
       );
       continue;

@@ -1,37 +1,23 @@
-import type { BellError } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
+
+import { getFileName } from '@rattlebell/contract/file-name';
+import { posix } from 'node:path';
 
 import type { ForeignFile } from './package.ts';
 
+import { formatShortList } from '../../lib/format-limited-list.ts';
 import { quoteShortLine } from '../../resolve/foreign-text.ts';
-import { getForeignFileName } from './documents.ts';
-import { formatCrateList } from './names.ts';
-import { buildInvalidForeignManifestError } from './package.ts';
+import { refuseForeignManifest } from './package.ts';
 
 const absolutePathExpression = /^(?:\/|[A-Za-z]:)/u;
 
 // Without the parts that lead nowhere; empty for the folder it starts at.
 const normalizeFolderPath = (path: string): string =>
 {
-  const parts: string[] = [];
+  // The first dot keeps a path that starts with a slash relative, and the last one drops a slash at the end.
+  const joined = posix.join('.', path, '.');
 
-  for (const part of path.split('/'))
-  {
-    if (part === '' || part === '.')
-    {
-      continue;
-    }
-
-    if (part === '..' && parts.length > 0 && parts.at(-1) !== '..')
-    {
-      parts.pop();
-    }
-    else
-    {
-      parts.push(part);
-    }
-  }
-
-  return parts.join('/');
+  return joined === '.' ? '' : joined;
 };
 
 // null for a path from the root of a disk, which names no folder beside the file.
@@ -53,22 +39,22 @@ export type CrateFolder = {
   folderPath: string;
 };
 
-export const buildNoCrateHereError = (file: ForeignFile, crates: [CrateFolder, ...CrateFolder[]]): BellError =>
+export const refuseNoCrateHere = (file: ForeignFile, crates: [CrateFolder, ...CrateFolder[]]): BellResult<never> =>
 {
-  const fileName = getForeignFileName(file);
+  const fileName = getFileName(file.path);
   const fileFolderPath = file.path.slice(0, -fileName.length);
   const formatFolder = (crate: CrateFolder): string =>
   {
     return quoteShortLine(joinFolderPaths(fileFolderPath, crate.folderPath) || '.');
   };
-  const crateList = formatCrateList(crates.map((crate) =>
+  const crateList = formatShortList(crates.map((crate) =>
   {
     return `${quoteShortLine(crate.crateName)} in ${formatFolder(crate)}`;
   }));
   const [firstCrate] = crates;
   const firstDepth = firstCrate.folderPath === '' ? 0 : firstCrate.folderPath.split('/').length;
 
-  return buildInvalidForeignManifestError({
+  return refuseForeignManifest({
     file: file.path,
     problem: `the current folder holds none of its crates, which are ${crateList}`,
     fix: `Run the command in the folder of the crate to import, such as \`bell init --from ${

@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { ForeignPackage } from './foreign/package.ts';
 
-import { buildForeignFile, readRefusal, readValidPackage } from './foreign/package.fixtures.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { buildForeignFile } from './foreign/package.fixtures.ts';
 import { readMaracaPackage } from './maraca.ts';
 
 const readMaraca = (text: string): ForeignPackage =>
 {
-  return readValidPackage(readMaracaPackage, buildForeignFile('maraca.toml', text));
+  return getSpecValue(readMaracaPackage([buildForeignFile('maraca.toml', text)]));
 };
 
 describe('readMaracaPackage', () =>
@@ -164,7 +165,7 @@ odd = "latest"
     ['[package]\nname = secret\n', 'it is not valid TOML'],
   ])('refuses %j', (text, problem) =>
   {
-    const error = readRefusal(readMaracaPackage, buildForeignFile('maraca.toml', text));
+    const error = getSpecError(readMaracaPackage([buildForeignFile('maraca.toml', text)]));
 
     expect(error.code).toBe('invalid-foreign-manifest');
     expect(error.message).toContain(problem);
@@ -173,10 +174,8 @@ odd = "latest"
 
   it('names the folder of the crate where the file stands above', () =>
   {
-    const error = readRefusal(
-      readMaracaPackage,
-      buildForeignFile('../../maraca.toml', '[package]\nname = "app"\n', 'crates/util'),
-    );
+    const file = buildForeignFile('../../maraca.toml', '[package]\nname = "app"\n', 'crates/util');
+    const error = getSpecError(readMaracaPackage([file]));
 
     expect(error.message).toContain('which are "app" in "../.."');
     expect(error.fix).toContain('`bell init --from maraca.toml` in "../.."');

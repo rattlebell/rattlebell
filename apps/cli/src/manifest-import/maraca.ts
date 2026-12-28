@@ -11,15 +11,15 @@ import type {
   ForeignFile,
   ForeignFiles,
   ForeignPackage,
+  ManifestKey,
 } from './foreign/package.ts';
 
-import { parseForeignDocument } from './foreign/documents.ts';
-import { buildNoCrateHereError } from './foreign/folders.ts';
-import { listForeignKeys } from './foreign/keys.ts';
-import { buildInvalidForeignManifestError } from './foreign/package.ts';
+import { optionalTextSchema, parseForeignDocument } from './foreign/documents.ts';
+import { refuseNoCrateHere } from './foreign/folders.ts';
+import { buildNearKeys, listForeignKeys } from './foreign/keys.ts';
+import { refuseForeignManifest } from './foreign/package.ts';
 import { cargoRequirementToRange } from './foreign/ranges.ts';
 import { toOriginSource, toPathSource } from './foreign/sources.ts';
-import { optionalTextSchema } from './rattle-toml.ts';
 
 const packageSchema = z.object({
   name: optionalTextSchema,
@@ -72,18 +72,20 @@ const maracaSchema = z.object({
   audit: z.object({}).optional(),
 });
 
+const policyNearKeys: Record<string, ManifestKey> = {
+  cooldown_hours: 'minimumReleaseAgeHours',
+  allow_unproved: 'unsafeDependencies',
+};
+
+// Maraca takes each key of a policy with a hyphen too.
+const hyphenatedPolicyNearKeys = Object.fromEntries(
+  Object.entries(policyNearKeys).map(([key, nearKey]) => [key.replaceAll('_', '-'), nearKey]),
+);
+
 const nearKeys: NearKeys = {
-  'package.proved': 'proof',
-  'seed.proved': 'proof',
   'toolchain.rattle': 'rattle',
-  'policy.cooldown_hours': 'minimumReleaseAgeHours',
-  'policy.cooldown-hours': 'minimumReleaseAgeHours',
-  'policy.allow_unproved': 'unsafeDependencies',
-  'policy.allow-unproved': 'unsafeDependencies',
-  'audit.cooldown_hours': 'minimumReleaseAgeHours',
-  'audit.cooldown-hours': 'minimumReleaseAgeHours',
-  'audit.allow_unproved': 'unsafeDependencies',
-  'audit.allow-unproved': 'unsafeDependencies',
+  ...buildNearKeys(['package', 'seed'], { proved: 'proof' }),
+  ...buildNearKeys(['policy', 'audit'], { ...policyNearKeys, ...hyphenatedPolicyNearKeys }),
 };
 
 const toDependencySource = (file: ForeignFile, table: DependencyTable): ForeignDependencySource =>
@@ -121,20 +123,13 @@ type MaracaCrate = {
 
 const findCrate = (file: ForeignFile, manifest: z.infer<typeof maracaSchema>): BellResult<MaracaCrate> =>
 {
-  const refuse = (problem: string, fix: string): BellResult<MaracaCrate> =>
-  {
-    return {
-      success: false,
-      error: buildInvalidForeignManifestError({ file: file.path, problem: problem, fix: fix }),
-    };
-  };
-
   if (manifest.package !== undefined && manifest.seed !== undefined)
   {
-    return refuse(
-      'it holds both [package] and [seed], which name one table',
-      `Keep one of them in ${file.path}, then run the command again.`,
-    );
+    return refuseForeignManifest({
+      file: file.path,
+      problem: 'it holds both [package] and [seed], which name one table',
+      fix: `Keep one of them in ${file.path}, then run the command again.`,
+    });
   }
 
   const table = manifest.package ?? manifest.seed;
@@ -142,23 +137,26 @@ const findCrate = (file: ForeignFile, manifest: z.infer<typeof maracaSchema>): B
 
   if (table === undefined || crateName === null)
   {
-    return refuse(
-      'it names no package',
-      'Run the command in the folder of a package, whose file has a name in [package].',
-    );
+    return refuseForeignManifest({
+      file: file.path,
+      problem: 'it names no package',
+      fix: 'Run the command in the folder of a package, whose file has a name in [package].',
+    });
   }
 
   if (table.kind === 'root')
   {
-    return refuse(
-      'its kind is "root", a library of proofs alone, and rattlebell builds no proof library without Rattle code',
-      'Keep the package in Maraca, or move its proofs into a package that has a root file in Rattle.',
-    );
+    return refuseForeignManifest({
+      file: file.path,
+      problem:
+        'its kind is "root", a library of proofs alone, and rattlebell builds no proof library without Rattle code',
+      fix: 'Keep the package in Maraca, or move its proofs into a package that has a root file in Rattle.',
+    });
   }
 
   return file.currentFolderPath === ''
     ? { success: true, value: { crateName: crateName, table: table } }
-    : { success: false, error: buildNoCrateHereError(file, [{ crateName: crateName, folderPath: '' }]) };
+    : refuseNoCrateHere(file, [{ crateName: crateName, folderPath: '' }]);
 };
 
 export const readMaracaPackage = (files: ForeignFiles): BellResult<ForeignPackage> =>

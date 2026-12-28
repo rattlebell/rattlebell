@@ -6,11 +6,16 @@ import type { ForeignKey, ManifestKey } from './package.ts';
 // The keys of one file that come near one of rattlebell.json, each with the keys above it, such as toolchain.rattle.
 export type NearKeys = Record<string, ManifestKey>;
 
-const getOwnValue = (holder: unknown, key: PropertyKey): unknown =>
+// What the tools call the proofs of a crate.
+export const proofNearKeys: Record<string, ManifestKey> = { proved: 'proof', unproved: 'proof', axioms: 'proof' };
+
+// Each of the keys below each of the holders.
+export const buildNearKeys = (holders: string[], keys: Record<string, ManifestKey>): NearKeys =>
 {
-  return typeof holder === 'object' && holder !== null && Object.hasOwn(holder, key)
-    ? Reflect.get(holder, key)
-    : undefined;
+  return Object.fromEntries(holders.flatMap((holder) =>
+  {
+    return Object.entries(keys).map(([key, nearKey]) => [`${holder}.${key}`, nearKey]);
+  }));
 };
 
 // The keys of the input the output of its schema lacks, at any depth.
@@ -23,8 +28,6 @@ export const listForeignKeys = (params: {
 {
   return listDroppedFields({ input: params.input, output: params.output, path: [] }).flatMap((fields) =>
   {
-    const holder = fields.path.reduce<unknown>((value, key) => getOwnValue(value, key), params.input);
-
     return fields.keys.map((key) =>
     {
       const keyPath = [...fields.path, key].map(String).join('.');
@@ -32,7 +35,7 @@ export const listForeignKeys = (params: {
       return {
         file: params.file,
         key: keyPath,
-        value: getOwnValue(holder, key),
+        value: fields.holder[key],
         nearKey: findOwnEntry(params.nearKeys, keyPath),
       };
     });

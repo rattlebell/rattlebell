@@ -4,7 +4,7 @@ import type { NearKeys } from '../foreign/keys.ts';
 import type { ForeignFile, ForeignKey, ForeignUnreadPart, ManifestKey } from '../foreign/package.ts';
 import type { StarlarkCall } from './starlark-calls.ts';
 
-import { listForeignKeys } from '../foreign/keys.ts';
+import { buildNearKeys, listForeignKeys, proofNearKeys } from '../foreign/keys.ts';
 
 // What a call of a BUILD.bazel or a MODULE.bazel says in the words of the import.
 
@@ -16,20 +16,13 @@ const callNearKeys: NearKeys = { license: 'license', licenses: 'license' };
 const argumentNearKeys: NearKeys = {
   'package.default_applicable_licenses': 'license',
   'package.default_package_metadata': 'license',
-  'rattle_library.applicable_licenses': 'license',
-  'rattle_library.licenses': 'license',
-  'rattle_library.package_metadata': 'license',
-  'rattle_library.proved': 'proof',
-  'rattle_library.unproved': 'proof',
-  'rattle_library.axioms': 'proof',
-  'rattle_library.root': 'root',
-  'rattle_binary.applicable_licenses': 'license',
-  'rattle_binary.licenses': 'license',
-  'rattle_binary.package_metadata': 'license',
-  'rattle_binary.proved': 'proof',
-  'rattle_binary.unproved': 'proof',
-  'rattle_binary.axioms': 'proof',
-  'rattle_binary.root': 'root',
+  ...buildNearKeys(['rattle_library', 'rattle_binary'], {
+    ...proofNearKeys,
+    root: 'root',
+    applicable_licenses: 'license',
+    licenses: 'license',
+    package_metadata: 'license',
+  }),
 };
 
 // The arguments that pin a module: of a bazel_dep, of the overrides by version, by git, and by archive.

@@ -348,6 +348,11 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/src/manifest-import/!(foreign-files|import-manifest|*.spec).ts' },
   // Every file of the two folders but the specs.
   { file: 'apps/cli/src/manifest-import/{bazel,foreign}/!(*.spec).ts' },
+  {
+    file: 'apps/cli/src/manifest-import/foreign/folders.ts',
+    // The functions of posix compute on the text of a path and read no file system.
+    nodeImports: { moduleName: 'node:path', importNames: ['posix'] },
+  },
   { file: 'apps/cli/src/resolve/**' },
   // A spec holds the workflow against the docs, which it reads from the disk.
   { file: 'apps/cli/src/scaffold/!(*.spec).ts' },
