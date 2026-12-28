@@ -265,8 +265,7 @@ export const commandCatalogue = {
   audit: {
     group: 'packages',
     alias: null,
-    summary:
-      'List the locked packages known to be bad, with the path that brings each in and the command that fixes it.',
+    summary: 'List the locked packages known to be bad, with the path that brings each in and how to fix it.',
     usage: 'bell audit',
     options: {},
     allowPositionals: false,

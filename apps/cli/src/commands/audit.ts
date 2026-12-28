@@ -1,23 +1,14 @@
-import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
-import type { ManifestDependencyLists } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
-import { getDirectDependencies } from '@rattlebell/contract/manifest';
-import {
-  findOwnEntry,
-  formatPackageDisplayName,
-  formatPackageVersionDisplayName,
-  listSortedPackageNames,
-} from '@rattlebell/contract/names';
+import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { DependencyChainLink } from '../lib/dependency-chains.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 import type { LockedVersionFinding, UncheckedPackage } from '../resolve/locked-versions.ts';
 
-import { findShortestChain, formatLink } from '../lib/dependency-chains.ts';
-import { collectReachableNames } from '../lib/locked-packages.ts';
+import { collectShortestChains, formatDependencyChainLink } from '../lib/dependency-chains.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { buildAside, buildStatus, parseAsideProse } from '../output/blocks.ts';
 import {
@@ -55,30 +46,12 @@ const findingGroups: Record<LockedVersionFinding['kind'], FindingGroup> = {
     state: 'broken',
     title: 'Yanked',
     note:
-      'An update keeps a yanked version when no other one fits the ranges that lead to it; then give the first package of its path a newer range with `bell add`',
+      `An update keeps a yanked version when no other one fits what holds it. Then change that: its entry in overrides of ${MANIFEST_FILE_NAME}, the range in the manifest of a path dependency, or, with \`bell add\`, the range of the first package of its path`,
   },
   'unpublished': { state: 'broken', title: 'Unpublished', note: null },
   'not-listed': { state: 'broken', title: 'Not listed by the registry', note: null },
   'not-accepted': { state: 'broken', title: 'Not accepted by the platform', note: null },
   'waived': { state: 'attention', title: 'Waived by the project', note: null },
-};
-
-// Object.keys widens the keys of the table to string; the table holds no key beyond the kinds.
-const findingKinds = Object.keys(findingGroups) as LockedVersionFinding['kind'][];
-
-// In code-unit order, so the first name to reach a package stands on the first of its shortest chains by name.
-const collectReachedPackages = (
-  manifest: ManifestDependencyLists,
-  packages: LockfileFormat2['packages'],
-): Map<PackageName, PackageName | null> =>
-{
-  return collectReachableNames({
-    startNames: listSortedPackageNames(getDirectDependencies(manifest)),
-    getNextNames: (name) =>
-    {
-      return (findOwnEntry(packages, name)?.dependencies ?? []).toSorted(compareCodeUnits);
-    },
-  });
 };
 
 const formatFindingLine = (finding: AuditFinding): string =>
@@ -105,15 +78,18 @@ const formatPathLine = (finding: AuditFinding, projectName: PackageName): string
 
   return finding.chain.length === 0
     ? `Path: none, no dependency of ${projectText} leads to it any more`
-    : `Path: ${[projectText, ...finding.chain.map(formatLink)].join(' → ')}`;
+    : `Path: ${[projectText, ...finding.chain.map(formatDependencyChainLink)].join(' → ')}`;
+};
+
+const formatFixLine = (finding: AuditFinding): string =>
+{
+  return `Fix: ${finding.fixCommands.map((command) => `\`${command}\``).join(', then ')}`;
 };
 
 const listFindingBlocks = (result: AuditResult): Block[] =>
 {
-  return findingKinds.flatMap((kind) =>
+  return Object.entries(findingGroups).flatMap(([kind, group]) =>
   {
-    const group = findingGroups[kind];
-
     return listPackageBlocks({
       state: group.state,
       items: result.findings.filter((finding) => finding.kind === kind),
@@ -123,7 +99,7 @@ const listFindingBlocks = (result: AuditResult): Block[] =>
         return [
           formatFindingLine(finding),
           buildAside(formatPathLine(finding, result.projectName)),
-          parseAsideProse(`Fix: \`${finding.fixCommand}\``),
+          parseAsideProse(formatFixLine(finding)),
         ];
       },
       note: group.note === null ? null : parseAsideProse(group.note),
@@ -162,7 +138,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
       return { success: false, error: firstUnchecked.error };
     }
 
-    const reachedFrom = collectReachedPackages(project.manifest, lockfile.packages);
+    const chains = collectShortestChains(project.manifest, lockfile.packages);
 
     return {
       success: true,
@@ -170,13 +146,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
         projectName: project.manifest.name,
         findings: findings.map((finding): AuditFinding =>
         {
-          const chain = findShortestChain({
-            reachedFrom: reachedFrom,
-            packages: lockfile.packages,
-            targetName: finding.name,
-          });
-
-          return { ...finding, chain: chain };
+          return { ...finding, chain: chains.get(finding.name) ?? [] };
         }),
         unchecked: unchecked,
       },

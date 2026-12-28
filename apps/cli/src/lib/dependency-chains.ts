@@ -1,43 +1,41 @@
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ManifestDependencyLists } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 
-import { formatLockedPackage } from './locked-packages.ts';
+import { collectReachedPackages, formatLockedPackage } from './locked-packages.ts';
 
 export type DependencyChainLink = {
   name: PackageName;
   locked: LockedPackage;
 };
 
-export const formatLink = (link: DependencyChainLink): string =>
+export const formatDependencyChainLink = (link: DependencyChainLink): string =>
 {
   return `${formatPackageDisplayName(link.name)} ${formatLockedPackage(link.locked)}`;
 };
 
-// The chain that leads to the package in the walk of collectReachableNames from the direct dependencies of the project;
-// empty for a package the walk did not reach.
-export const findShortestChain = (params: {
-  reachedFrom: Map<PackageName, PackageName | null>;
-  packages: LockfileFormat2['packages'];
-  targetName: PackageName;
-}): DependencyChainLink[] =>
+// The shortest chain to each locked package the direct dependencies reach, the first by name among equals.
+export const collectShortestChains = (
+  manifest: ManifestDependencyLists,
+  packages: LockfileFormat2['packages'],
+): Map<PackageName, DependencyChainLink[]> =>
 {
-  const chain: DependencyChainLink[] = [];
-  let name = params.reachedFrom.has(params.targetName) ? params.targetName : null;
+  const chains = new Map<PackageName, DependencyChainLink[]>();
 
-  while (name !== null)
+  // Breadth-first, so the chain of the name that reached a package stands before the package takes its turn.
+  for (const [name, reachedFromName] of collectReachedPackages(manifest, packages))
   {
-    const locked = findOwnEntry(params.packages, name);
+    const locked = findOwnEntry(packages, name);
 
-    if (locked === null)
+    if (locked !== null)
     {
-      return [];
-    }
+      const chainBefore = reachedFromName === null ? [] : chains.get(reachedFromName) ?? [];
 
-    chain.unshift({ name: name, locked: locked });
-    name = params.reachedFrom.get(name) ?? null;
+      chains.set(name, [...chainBefore, { name: name, locked: locked }]);
+    }
   }
 
-  return chain;
+  return chains;
 };

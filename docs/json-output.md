@@ -307,7 +307,7 @@ More kinds can join, so let a script pass over a `kind` it does not know. Every 
 
 - `name` and `version`: the package and its locked version.
 - `chain`: the shortest chain of dependencies from the project to the package, the first one `bell why` lists. Each link holds the `name` and, in `locked`, its entry of `rattlebell.lock`. It is empty when no dependency leads to the package any more.
-- `fixCommand`: the command that fixes the finding. A `bell update` keeps a yanked version, and exits with 0, when no other one fits the ranges that lead to it. Then give the package that `chain[0].name` names a newer range with `bell add`.
+- `fixCommands`: the commands that fix the finding, one or two, in the order to run them. An update can keep a yanked version; [bell audit](/docs/installing#bell-audit) says what to change then. The first package of the path it speaks of is `chain[0].name`.
 
 ```json
 {
@@ -318,7 +318,7 @@ More kinds can join, so let a script pass over a `kind` it does not know. Every 
       "name": "json",
       "version": "1.2.0",
       "yank": { "message": "Loses data on a full disk", "yankedAt": "2026-11-02T09:14:00.000Z" },
-      "fixCommand": "bell update json",
+      "fixCommands": ["bell update json"],
       "chain": [
         {
           "name": "json",
@@ -336,7 +336,7 @@ More kinds can join, so let a script pass over a `kind` it does not know. Every 
 }
 ```
 
-The command has [exit statuses of its own](#exit-status).
+The command has [exit statuses of its own](/docs/installing#bell-audit).
 
 ## What a build leaves
 
@@ -458,9 +458,7 @@ The result of `bell check` also names the `compiler` and, in `provenance`, what 
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-`bell check` and `bell prove` have statuses of their own; see [Checking](/docs/checking#exit-status) and [Proving](/docs/proving#exit-status). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. So read `ok` to tell a finding in the project from an error of the command.
-
-`bell audit` prints `ok: true` with every status it takes from what it found: 0 for nothing, 2 for a finding of the kind `yanked`, `unpublished`, `not-listed`, or `not-accepted`, whatever its `reason`, 3 for findings of the kind `waived` alone, and 1 when it has none of status 2 but a package stands in `unchecked`. A 1 with `ok: false` is an error of the command.
+`bell check`, `bell prove`, and `bell audit` have statuses of their own; see [Checking](/docs/checking#exit-status), [Proving](/docs/proving#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell audit` that ends with 2 or 3, or with 1 for a package it could not check, prints `ok: true` and its findings. So read `ok` to tell a finding in the project from an error of the command.
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 

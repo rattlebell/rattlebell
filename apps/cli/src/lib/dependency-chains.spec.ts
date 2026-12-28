@@ -2,28 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import type { LockedPackage } from '@rattlebell/contract/lockfile';
 
-import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { findOwnEntry, packageNameSchema } from '@rattlebell/contract/names';
 
-import { findShortestChain, formatLink } from './dependency-chains.ts';
-import { collectReachableNames } from './locked-packages.ts';
+import { buildSpecAppLockfile, buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
+import { collectShortestChains, formatDependencyChainLink } from './dependency-chains.ts';
 
-const buildLockedEntry = (dependencies: string[]): Record<string, unknown> =>
-{
-  return { source: 'registry', version: '1.0.0', integrity: `sha256-${'A'.repeat(43)}=`, dependencies: dependencies };
-};
-
-const { packages } = lockfileFormat2Schema.parse({
-  formatVersion: 2,
-  packages: {
-    http: buildLockedEntry(['json', 'tls']),
-    acme__local: { source: 'path', path: '../local', dependencies: ['json', 'yaml'] },
-    tls: buildLockedEntry(['bytes', 'http']),
-    json: buildLockedEntry(['bytes']),
-    bytes: buildLockedEntry([]),
-    yaml: buildLockedEntry([]),
-    stale: buildLockedEntry([]),
-  },
+// The dependencies of http stand out of order, so the first chain by name does not follow from the lockfile.
+const { packages } = buildSpecAppLockfile({
+  http: buildSpecRegistryEntry(['tls', 'json']),
+  acme__local: { source: 'path', path: '../local', dependencies: ['json', 'yaml'] },
+  tls: buildSpecRegistryEntry(['bytes', 'http']),
+  json: buildSpecRegistryEntry(['bytes']),
+  bytes: buildSpecRegistryEntry([]),
+  yaml: buildSpecRegistryEntry([]),
+  stale: buildSpecRegistryEntry([]),
 });
 
 const getLockedEntry = (name: string): LockedPackage =>
@@ -38,27 +30,7 @@ const getLockedEntry = (name: string): LockedPackage =>
   return locked;
 };
 
-const findChainNames = (startNames: string[], targetName: string): string[] =>
-{
-  const chain = findShortestChain({
-    reachedFrom: collectReachableNames({
-      startNames: startNames.map((name) => packageNameSchema.parse(name)),
-      getNextNames: (name) =>
-      {
-        return findOwnEntry(packages, name)?.dependencies ?? [];
-      },
-    }),
-    packages: packages,
-    targetName: packageNameSchema.parse(targetName),
-  });
-
-  // Each link holds the entry the lockfile has for its name.
-  expect(chain).toEqual(chain.map((link) => ({ name: link.name, locked: getLockedEntry(link.name) })));
-
-  return chain.map((link) => link.name);
-};
-
-describe('findShortestChain', () =>
+describe('collectShortestChains', () =>
 {
   it.each([
     { title: 'a direct dependency as a chain of itself', starts: ['http', 'json'], target: 'json', chain: ['json'] },
@@ -70,26 +42,38 @@ describe('findShortestChain', () =>
       chain: ['http', 'json', 'bytes'],
     },
     {
+      title: 'the first by name of two direct dependencies that lead to it',
+      starts: ['tls', 'json'],
+      target: 'bytes',
+      chain: ['json', 'bytes'],
+    },
+    {
       title: 'a chain through a path dependency',
-      starts: ['acme__local', 'http'],
+      starts: ['http', 'acme__local'],
       target: 'yaml',
       chain: ['acme__local', 'yaml'],
     },
-    { title: 'no chain to a package nothing leads to', starts: ['http'], target: 'stale', chain: [] },
-    { title: 'no chain to a package the lockfile does not hold', starts: ['missing'], target: 'missing', chain: [] },
+    { title: 'no chain to a package nothing leads to', starts: ['http'], target: 'stale', chain: null },
+    { title: 'no chain to a package the lockfile does not hold', starts: ['missing'], target: 'missing', chain: null },
   ])('finds $title', (example) =>
   {
-    expect(findChainNames(example.starts, example.target)).toEqual(example.chain);
+    const manifest = buildSpecCrateManifest({
+      name: 'app',
+      dependencies: Object.fromEntries(example.starts.map((name) => [name, '^1.0.0'])),
+    });
+    const chain = collectShortestChains(manifest, packages).get(packageNameSchema.parse(example.target)) ?? null;
+
+    expect(chain).toEqual(example.chain?.map((name) => ({ name: name, locked: getLockedEntry(name) })) ?? null);
   });
 });
 
-describe('formatLink', () =>
+describe('formatDependencyChainLink', () =>
 {
   it('writes the package with its locked version or its path', () =>
   {
     const texts = ['json', 'acme__local'].map((name) =>
     {
-      return formatLink({ name: packageNameSchema.parse(name), locked: getLockedEntry(name) });
+      return formatDependencyChainLink({ name: packageNameSchema.parse(name), locked: getLockedEntry(name) });
     });
 
     expect(texts).toEqual(['json 1.0.0', '@acme/local path ../local']);

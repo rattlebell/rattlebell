@@ -13,7 +13,7 @@ import {
   lockfileFormat2Schema,
 } from '@rattlebell/contract/lockfile';
 import { getDirectDependencies, getEffectiveRange, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
+import { listPackageEntries, listSortedPackageNames } from '@rattlebell/contract/names';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { LocalPackage } from '../resolve/resolve.ts';
@@ -21,7 +21,7 @@ import type { JsonFileOutcome } from './json-file.ts';
 
 import { findLockedMacToolchain, findLockedToolchain, formatToolchainText } from '../resolve/toolchain-lock.ts';
 import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
-import { collectProjectPackageNames } from './locked-packages.ts';
+import { collectReachedPackages } from './locked-packages.ts';
 
 const LOCKFILE_FROZEN_FIX =
   `Run \`bell install --no-frozen-lockfile\` outside CI to write ${LOCKFILE_FILE_NAME} from the manifests, then commit the new ${LOCKFILE_FILE_NAME}.`;
@@ -329,11 +329,10 @@ const findUnreachedPackageMismatches = (params: {
   packages: LockfileFormat2['packages'];
 }): string[] =>
 {
-  const reachedNames = collectProjectPackageNames(params.rootManifest, params.packages);
+  const reachedPackages = collectReachedPackages(params.rootManifest, params.packages);
 
-  return listPackageNames(params.packages)
-    .filter((name) => !reachedNames.has(name))
-    .toSorted()
+  return listSortedPackageNames(params.packages)
+    .filter((name) => !reachedPackages.has(name))
     .map((name) => `${name} is locked but no manifest reaches it, so an install would prune it`);
 };
 
