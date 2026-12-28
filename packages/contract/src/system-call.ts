@@ -24,3 +24,25 @@ export const attemptSystemCall = async <T>(call: () => Promise<T>): Promise<Resu
     return { success: false, error: e };
   }
 };
+
+// Answers null where the system answers one of the codes, such as ENOENT for an entry already gone; every other error
+// stays thrown.
+export const tolerateSystemCodes = async <T>(
+  toleratedSystemCodes: string[],
+  call: () => Promise<T>,
+): Promise<T | null> =>
+{
+  const outcome = await attemptSystemCall(call);
+
+  if (outcome.success)
+  {
+    return outcome.value;
+  }
+
+  if (toleratedSystemCodes.includes(outcome.error.code))
+  {
+    return null;
+  }
+
+  throw outcome.error;
+};
