@@ -88,7 +88,7 @@ A version can stand in two groups, such as one that is yanked and waived. Each f
   bell add, the range of the first package of its path
 ```
 
-An update that keeps a yanked version still exits with 0. The form of `bell add` that changes a range is `bell add <name>@<range>`.
+A `bell update` that keeps a yanked version still exits with 0, so run `bell audit` again to see whether the version moved. The form of `bell add` that changes a range is `bell add <name>@<range>`.
 
 The command needs only `rattlebell.json` and `rattlebell.lock`, resolves nothing, and changes nothing, so it also answers for a lockfile that a frozen install refuses. Its exit status tells a script what it found:
 

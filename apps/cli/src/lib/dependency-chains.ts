@@ -11,7 +11,8 @@ export type DependencyChainLink = {
   locked: LockedPackage;
 };
 
-// The shortest chain to each locked package the direct dependencies reach, the first by name among equals.
+// The shortest chain to each locked package the direct dependencies reach, the first by name among equals. It has to stay
+// the one compareChains of bell why puts first, as the docs of bell audit promise.
 export const collectShortestChains = (
   manifest: ManifestDependencyLists,
   packages: LockfileFormat2['packages'],
