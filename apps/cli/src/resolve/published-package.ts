@@ -31,13 +31,13 @@ import {
   isVersionSatisfying,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
+import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import { findFirstToComeOfAge, formatHeldBackVersions, judgeRange } from '@rattlebell/resolver/range-judgment';
 import { VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
 import {
   findCombinedVersionRefusal,
   findListedVersion,
   formatReleaseAgeWaitFix,
-  formatVersionList,
   formatVersionRefusal,
   formatYankNote,
   getLastReleaseAgeEnd,
@@ -262,7 +262,7 @@ const formatNamedVersionReason = (heldBack: HeldBackVersions): string =>
       return heldBack.versions.map(formatYankNote).join('');
     case 'not-accepted':
     case 'too-young':
-      return `: ${formatVersionList(heldBack.versions.map((refused) => formatVersionRefusal(refused.reason)))}`;
+      return `: ${formatShortList(heldBack.versions.map((refused) => formatVersionRefusal(refused.reason)))}`;
   }
 };
 
@@ -403,7 +403,7 @@ const buildCombinationsError = (params: {
 
   if (params.heldBackTexts.length > 0)
   {
-    messageTexts.push(`Held back: ${formatVersionList(params.heldBackTexts)}.`);
+    messageTexts.push(`Held back: ${formatShortList(params.heldBackTexts)}.`);
   }
 
   return {

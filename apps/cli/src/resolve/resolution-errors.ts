@@ -43,7 +43,7 @@ import {
   isVersionSatisfying,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
-import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
+import { formatLimitedList, formatShortList } from '@rattlebell/resolver/format-limited-list';
 import {
   buildUnresolvableReason,
   listContradictedVersions,
@@ -62,7 +62,6 @@ import {
   formatReleaseAgeEnd,
   formatReleaseAgeExclusions,
   formatReleaseAgeWaitFix,
-  formatVersionList,
   formatVersionRefusal,
   formatYankedVersions,
   getHelpingList,
@@ -406,7 +405,7 @@ const formatTakenFrom = (name: PackageName, youngVersions: YoungVersions): strin
   const otherTexts = youngVersions
     .filter((young) => young.name !== name)
     .map((young) => formatPackageVersionDisplayName(young.name, young.version));
-  const otherListText = formatVersionList(otherTexts);
+  const otherListText = formatShortList(otherTexts);
   const togetherText = otherTexts.length === 0
     ? ''
     : ` together with ${otherListText}, which ${otherTexts.length === 1 ? 'is' : 'are'} too young as well,`;
@@ -467,7 +466,7 @@ const buildReleaseAgeError = (params: {
 
   if (others.length > 0)
   {
-    messageTexts.push(`Also held back: ${formatVersionList(others.map(formatRefusedVersion))}.`);
+    messageTexts.push(`Also held back: ${formatShortList(others.map(formatRefusedVersion))}.`);
   }
 
   return {
@@ -1052,14 +1051,14 @@ const listDisputeClauses = (dependency: DisputedDependency): string[] =>
 
   if (excluded.length > 0)
   {
-    const versionsText = formatVersionList(excluded.map((disputed) => disputed.version));
+    const versionsText = formatShortList(excluded.map((disputed) => disputed.version));
 
     clauses.push(`${formatKeepingOut(requirements)} ${packageText} ${versionsText}`);
   }
 
   if (refused.length > 0)
   {
-    const versionsText = formatVersionList(refused.map(formatRefusedVersion));
+    const versionsText = formatShortList(refused.map(formatRefusedVersion));
 
     clauses.push(`${packageText} ${versionsText} ${refused.length === 1 ? 'is' : 'are'} held back`);
   }

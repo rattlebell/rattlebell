@@ -10,3 +10,11 @@ export const formatLimitedList = (params: {
 
   return restCount > 0 ? `${listText}, and ${restCount} more` : listText;
 };
+
+// How many texts a short list names before it counts the rest.
+const SHORT_LIST_MAX_COUNT = 5;
+
+export const formatShortList = (texts: string[]): string =>
+{
+  return formatLimitedList({ texts: texts, limit: SHORT_LIST_MAX_COUNT, separator: ', ' });
+};

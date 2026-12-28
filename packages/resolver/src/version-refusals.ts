@@ -26,7 +26,7 @@ import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
 import type { MissingCombination } from './search.ts';
 
-import { formatLimitedList } from './format-limited-list.ts';
+import { formatLimitedList, formatShortList } from './format-limited-list.ts';
 import { formatRelativeTime } from './format-relative-time.ts';
 
 type VersionRefusalYanked = {
@@ -212,9 +212,6 @@ export const buildCandidateContext = (
 };
 
 const MILLISECONDS_PER_HOUR = 3_600_000;
-
-// How many versions, or packages at a version, an error lists.
-const LISTED_VERSION_MAX_COUNT = 5;
 
 // How much of a missing combination a text names, so it stays readable whatever the registry lists.
 const COMBINATION_MAX_COUNT = 5;
@@ -422,12 +419,6 @@ export const findUnavailableVersionRefusal = (
   return indexed.state === 'unpublished' ? { kind: 'unpublished' } : null;
 };
 
-// Each text is a version, with what an error says of it.
-export const formatVersionList = (texts: string[]): string =>
-{
-  return formatLimitedList({ texts: texts, limit: LISTED_VERSION_MAX_COUNT, separator: ', ' });
-};
-
 const formatCombination = (combination: DependencyCombination): string =>
 {
   return formatLimitedList({
@@ -559,7 +550,7 @@ export const formatYankNote = (version: PackageVersion): string =>
 
 export const formatYankedVersions = (versions: PackageVersion[]): string =>
 {
-  return formatVersionList(
+  return formatShortList(
     sortVersionsNewestFirst(versions).map((version) => `${version.version}${formatYankNote(version)}`),
   );
 };

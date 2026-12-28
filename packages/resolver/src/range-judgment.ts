@@ -14,10 +14,10 @@ import type {
   VersionRefusalTooYoung,
 } from './version-refusals.ts';
 
+import { formatShortList } from './format-limited-list.ts';
 import {
   findCandidateRefusal,
   formatRefusedVersion,
-  formatVersionList,
   formatYankedVersions,
   judgeHeldBackVersions,
   listPublishedVersions,
@@ -166,6 +166,6 @@ export const formatHeldBackVersions = (heldBack: HeldBackVersions): string =>
       return formatYankedVersions(heldBack.versions);
     case 'not-accepted':
     case 'too-young':
-      return formatVersionList(sortVersionsNewestFirst(heldBack.versions).map(formatRefusedVersion));
+      return formatShortList(sortVersionsNewestFirst(heldBack.versions).map(formatRefusedVersion));
   }
 };
