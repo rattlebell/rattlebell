@@ -15,7 +15,9 @@ import {
 } from './diagnostic-lines.ts';
 import { findAnsweringCrateNameOfFile } from './tool-project.ts';
 
-const ERROR_LINE_PREFIX = 'error: ';
+// The compiler names the code of an error that has one, such as `error[moved-value]: `.
+const errorPrefixPattern = /error(?:\[[^\]]+\])?: /u;
+const errorLineExpression = new RegExp(`^${errorPrefixPattern.source}(.*)$`, 'su');
 const HELP_LINE_PREFIX = 'help: ';
 
 // The errors of the sources that build finds and check does not, since check makes no code and links nothing, without
@@ -96,7 +98,9 @@ const listPrintedErrors = (errorLines: string[]): PrintedError[] =>
 {
   return errorLines.flatMap((line, lineIndex) =>
   {
-    if (!line.startsWith(ERROR_LINE_PREFIX))
+    const message = errorLineExpression.exec(line)?.[1];
+
+    if (message === undefined)
     {
       return [];
     }
@@ -104,7 +108,7 @@ const listPrintedErrors = (errorLines: string[]): PrintedError[] =>
     const followingLines = errorLines.slice(lineIndex + 1);
 
     return [{
-      message: line.slice(ERROR_LINE_PREFIX.length),
+      message: message,
       place: readPlaceLine(followingLines[0] ?? ''),
       followingLines: followingLines,
     }];
@@ -154,16 +158,16 @@ export const readSourcesRejected = (errors: ToolSourceError[]): Result<SourcesRe
 };
 
 // What a command that failed says of it: its errors with the help below them, else its last line.
-export const formatToolRefusal = (errorLines: string[]): string =>
+const formatToolRefusal = (errorLines: string[]): string =>
 {
   const toolLines = errorLines.filter((line) =>
   {
-    return line.startsWith(ERROR_LINE_PREFIX) || line.startsWith(HELP_LINE_PREFIX);
+    return errorLineExpression.test(line) || line.startsWith(HELP_LINE_PREFIX);
   });
   const shownLines = toolLines.length === 0 ? errorLines.slice(-1) : toolLines;
   const shownText = shownLines.join('\n');
 
-  return shownText === '' ? NO_MORE_TEXT : shownText.replace(ERROR_LINE_PREFIX, '');
+  return shownText === '' ? NO_MORE_TEXT : shownText.replace(errorPrefixPattern, '');
 };
 
 // Why build refused the project, or the timeout that ended the check for it; fails with the fault of the machine or of

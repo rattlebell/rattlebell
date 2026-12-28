@@ -60,7 +60,7 @@ The tests of a package you depend on never run. A test uses what the package its
 
 A proof takes the test functions in `src/` for code like any other. So a test there has to keep the `requires` of each function it calls: one that breaks it on purpose, to see the function panic, passes here and stays an open goal of `bell prove`.
 
-A mistake in the sources ends the command with [build-failed](/docs/errors) and the place of each error, also one in a test. So does a link in `tests/`, since `bell` reads no link and a test it left out in silence would look like one that passed.
+A mistake in the sources ends the command with [build-failed](/docs/errors) and the place of each error, also one in a test. So does a link in `tests/`, at any depth, since `bell` reads no link and a test it left out in silence would look like one that passed. A link whose name starts with a dot, or that stands in a folder with such a name, is left out.
 
 ## Choose the tests
 

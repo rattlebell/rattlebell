@@ -1,4 +1,5 @@
 import type { Result } from '@rattlebell/contract/errors';
+import type { Version } from '@rattlebell/contract/versions';
 
 import type { TestAnswer, TestAnswerTarget, TestFailure, TestTarget } from '../proof-system.ts';
 import type { ToolRunEndFinished } from './diagnostic-lines.ts';
@@ -6,6 +7,7 @@ import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { parseJsonText } from '@rattlebell/contract/json-text';
+import { versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
 import { buildUnreadableCause, locateSourceError, NO_MORE_TEXT } from './diagnostic-lines.ts';
@@ -72,42 +74,83 @@ export const listToolTestTargets = (toolProject: ToolProject, target: TestTarget
 const NOTE_PREFIX = 'note: ';
 const RETURNED_ERROR_PREFIX = 'Error: ';
 
-// A test that has to panic failed for what it did not do, so a panic text beside this note is not the reason.
-const panicExpectedPattern = /^(?:test did not panic as expected|panic did not contain expected string)/u;
+// The notes that say no more than that the program panicked.
+const panickedNotePattern = /^the (?:example|test) panicked/u;
+
+// The note that says itself why a panic, which stands in the output, is not the expected one.
+const otherPanicNotePattern = /^panic did not contain expected string/u;
 
 const LINE_NUMBER_PATTERN = '([1-9]\\d{0,8})';
 
-const panicLineExpression = new RegExp(
-  `^(?:thread '.*' )?panicked at (.+):${LINE_NUMBER_PATTERN}:${LINE_NUMBER_PATTERN}:$`,
+const PANIC_START_PATTERN = "^(?:thread '.*?' )?panicked";
+
+const placedPanicLineExpression = new RegExp(
+  `${PANIC_START_PATTERN} at (.+):${LINE_NUMBER_PATTERN}:${LINE_NUMBER_PATTERN}:$`,
   'u',
 );
+
+// How a program words a panic whose place it does not know, such as an overflow in 128-bit arithmetic.
+const placelessPanicLineExpression = new RegExp(`${PANIC_START_PATTERN}: (.*)$`, 'su');
 
 // Why a test failed, with what it printed beside that.
 type FailureText = Pick<TestFailure, 'message' | 'printedText'>;
 
 // Its message is empty for a panic without a text.
 type Panic = FailureText & {
-  place: ToolPlace;
+  // null where the program names none.
+  place: ToolPlace | null;
   // The line that names the place.
-  placeLine: string;
+  placeLine: string | null;
 };
 
-// The last panic a program printed, whose text stands below its place; null for a program that printed none.
+type PanicStart = Pick<Panic, 'place' | 'placeLine'> & {
+  // What the line itself says of the reason; null where that starts below it.
+  text: string | null;
+};
+
+const readPanicLine = (panicLine: string): PanicStart | null =>
+{
+  const [, file, line, column] = placedPanicLineExpression.exec(panicLine) ?? [];
+
+  if (file !== undefined)
+  {
+    return {
+      place: { file: file, line: Number(line), column: Number(column) },
+      placeLine: panicLine,
+      text: null,
+    };
+  }
+
+  const text = placelessPanicLineExpression.exec(panicLine)?.[1];
+
+  return text === undefined ? null : { place: null, placeLine: null, text: text };
+};
+
+// The last panic a program printed; null for a program that printed none.
 const findLastPanic = (printedText: string): Panic | null =>
 {
   const lines = printedText.split(/\r?\n/u);
-  // A test can print the start of such a line itself, which then ends the text.
-  const panicIndex = lines.findLastIndex((line, i) => i < lines.length - 1 && panicLineExpression.test(line));
-  const [placeLine, file, line, column] = panicLineExpression.exec(lines[panicIndex] ?? '') ?? [];
 
-  return placeLine === undefined || file === undefined
-    ? null
-    : {
-      place: { file: file, line: Number(line), column: Number(column) },
-      placeLine: placeLine,
-      message: lines.slice(panicIndex + 1).join('\n').trim(),
-      printedText: lines.slice(0, panicIndex).join('\n'),
-    };
+  for (const [i, line] of [...lines.entries()].toReversed())
+  {
+    const panicStart = readPanicLine(line);
+    // A test can print the start of a line that names a place itself, which then ends the text.
+    const isCutOff = panicStart?.text === null && i === lines.length - 1;
+
+    if (panicStart !== null && !isCutOff)
+    {
+      const messageLines = [...(panicStart.text === null ? [] : [panicStart.text]), ...lines.slice(i + 1)];
+
+      return {
+        place: panicStart.place,
+        placeLine: panicStart.placeLine,
+        message: messageLines.join('\n').trim(),
+        printedText: lines.slice(0, i).join('\n'),
+      };
+    }
+  }
+
+  return null;
 };
 
 const findReturnedError = (printedText: string): FailureText | null =>
@@ -129,11 +172,21 @@ type FailedRun = {
   note: string;
 };
 
+// The panic for which a test failed. Under any other note the output can hold one that is not the reason, such as that of
+// a child the test started.
+const findReasonPanic = (failedRun: FailedRun): Panic | null =>
+{
+  const { note, printedText } = failedRun;
+  const isPanicReason = note === '' || panickedNotePattern.test(note) || otherPanicNotePattern.test(note);
+
+  return isPanicReason ? findLastPanic(printedText) : null;
+};
+
 const chooseFailureText = (failedRun: FailedRun, panic: Panic | null): FailureText | Panic =>
 {
   const { note, printedText } = failedRun;
 
-  if (panic !== null && panic.message !== '' && !panicExpectedPattern.test(note))
+  if (panic !== null && panic.message !== '' && !otherPanicNotePattern.test(note))
   {
     return panic;
   }
@@ -149,16 +202,17 @@ const chooseFailureText = (failedRun: FailedRun, panic: Panic | null): FailureTe
 const buildTestFailure = (params: {
   toolProject: ToolProject;
   failedRun: FailedRun;
-  panic: Panic | null;
-  // Where the reader looks for the failure; null for none.
-  place: ToolPlace | null;
+  // Of an example in the docs, whose panic names a file the tool made of it; null for a test whose panic names the place.
+  examplePlace: ToolPlace | null;
 }): TestFailure =>
 {
-  const place = params.place ?? { file: null, line: null, column: null };
-  const failureText = chooseFailureText(params.failedRun, params.panic);
+  const panic = findReasonPanic(params.failedRun);
+  const place = params.examplePlace ?? panic?.place ?? { file: null, line: null, column: null };
+  const failureText = chooseFailureText(params.failedRun, panic);
   const { error } = locateSourceError(params.toolProject, { message: failureText.message, ...place });
+  const placeLine = 'placeLine' in failureText ? failureText.placeLine : null;
   // Of a panic outside the project, such as in the standard library, nothing but its line says where it was.
-  const placeLines = error.place === null && 'placeLine' in failureText ? [failureText.placeLine] : [];
+  const placeLines = error.place === null && placeLine !== null ? [placeLine] : [];
 
   return {
     ...error,
@@ -197,12 +251,10 @@ const buildTestAnswer = (toolProject: ToolProject, target: TestAnswerTarget, tes
     case 'failed':
     {
       const note = test.note.startsWith(NOTE_PREFIX) ? test.note.slice(NOTE_PREFIX.length) : test.note;
-      const panic = findLastPanic(test.output);
       const failure = buildTestFailure({
         toolProject: toolProject,
         failedRun: { printedText: test.output, note: note.trim() },
-        panic: panic,
-        place: panic?.place ?? null,
+        examplePlace: null,
       });
 
       return { target: target, name: test.name, outcome: 'failed', failure: failure };
@@ -290,13 +342,35 @@ export const readTestReport = (params: {
 };
 
 const docTestCountPattern = /^running (\d+) doc tests?$/u;
-const docTestLinePattern = /^test (.+) \.\.\. (ok|FAILED|ignored)$/u;
 const noDocTestsPattern = /^cargo[ -]rattle: no doc tests in /u;
 
 // Such as `src/lib.rt - volume (line 10)`, or without the item for an example of the whole module.
 const docTestNameExpression = new RegExp(`^(.+) - (?:.* )?\\(line ${LINE_NUMBER_PATTERN}\\)$`, 'u');
 
 const docTestOutcomeSchema = z.enum(['ok', 'FAILED', 'ignored']);
+
+const docTestLineExpression = new RegExp(`^test (.+) \\.\\.\\. (${docTestOutcomeSchema.options.join('|')})$`, 'u');
+
+type DocTestCount = {
+  count: number;
+  // Of the line that says it.
+  lineIndex: number;
+};
+
+const findDocTestCount = (outputLines: string[]): DocTestCount | null =>
+{
+  for (const [i, line] of outputLines.entries())
+  {
+    const countText = docTestCountPattern.exec(line)?.[1];
+
+    if (countText !== undefined)
+    {
+      return { count: Number(countText), lineIndex: i };
+    }
+  }
+
+  return null;
+};
 
 type DocTest = {
   name: string;
@@ -305,7 +379,7 @@ type DocTest = {
 
 const readDocTestLine = (line: string): DocTest | null =>
 {
-  const [, name, outcomeText] = docTestLinePattern.exec(line) ?? [];
+  const [, name, outcomeText] = docTestLineExpression.exec(line) ?? [];
 
   return name === undefined ? null : { name: name, outcome: docTestOutcomeSchema.parse(outcomeText) };
 };
@@ -372,11 +446,24 @@ const EXAMPLE_NOT_COMPILED_NOTE = 'the example did not compile';
 
 const exampleCrateNameTakenPattern = /^error: two crates are named `app`$/mu;
 
-// Every example of a run is built beside the same crates, so what one says here holds for all of them. One marked
-// `compile_fail` passes for this refusal, though nobody compiled it.
-const isExampleCrateNameTaken = (failedRuns: FailedRun[]): boolean =>
+// The compilers known to build each example as a crate named `app`.
+const appExampleCompilerVersions = [versionSchema.parse('0.1.0-preview.4')];
+
+// Every example of a run is built beside the same crates, so one refusal holds for all of them. An example marked
+// `compile_fail` passes for it, though nobody compiled it, so of a compiler known to refuse, the names of the crates
+// decide; of any other, what a failed example says.
+const isExampleCrateNameTaken = (params: {
+  toolProject: ToolProject;
+  compilerVersion: Version | null;
+  failedRuns: FailedRun[];
+}): boolean =>
 {
-  return failedRuns.some(({ note, printedText }) =>
+  if (appExampleCompilerVersions.some((version) => version === params.compilerVersion))
+  {
+    return params.toolProject.crates.some((crate) => crate.name === 'app');
+  }
+
+  return params.failedRuns.some(({ note, printedText }) =>
   {
     return note === EXAMPLE_NOT_COMPILED_NOTE && exampleCrateNameTakenPattern.test(printedText);
   });
@@ -386,25 +473,26 @@ const isExampleCrateNameTaken = (failedRuns: FailedRun[]): boolean =>
 // cause for which its output does not count.
 export const readDocTestReport = (params: {
   toolProject: ToolProject;
+  compilerVersion: Version | null;
   end: ToolRunEndFinished;
   // What it wrote to stdout.
   outputLines: string[];
 }): Result<TestAnswer[] | null, string> =>
 {
-  const countIndex = params.outputLines.findIndex((line) => docTestCountPattern.test(line));
+  const docTestCount = findDocTestCount(params.outputLines);
 
-  if (countIndex === -1)
+  if (docTestCount === null)
   {
     const isWithoutDocTests = params.outputLines.some((line) => noDocTestsPattern.test(line));
 
     return { success: true, value: isWithoutDocTests && findEndFault(params.end, false) === null ? [] : null };
   }
 
+  const { count, lineIndex } = docTestCount;
   // Every answer stands above the first line an example printed.
-  const count = Number(docTestCountPattern.exec(params.outputLines[countIndex] ?? '')?.[1]);
-  const answersEndIndex = countIndex + 1 + count;
+  const answersEndIndex = lineIndex + 1 + count;
   const docTests = params.outputLines
-    .slice(countIndex + 1, answersEndIndex)
+    .slice(lineIndex + 1, answersEndIndex)
     .map(readDocTestLine)
     .filter((docTest) => docTest !== null);
 
@@ -430,7 +518,11 @@ export const readDocTestReport = (params: {
 
   const failedRunsByName = new Map(failedNames.map((name, i) => [name, failedRuns[i]]));
   const target: TestAnswerTarget = { kind: 'documentation' };
-  const exampleCrateNameTaken = isExampleCrateNameTaken(failedRuns);
+  const exampleCrateNameTaken = isExampleCrateNameTaken({
+    toolProject: params.toolProject,
+    compilerVersion: params.compilerVersion,
+    failedRuns: failedRuns,
+  });
 
   return {
     success: true,
@@ -461,8 +553,7 @@ export const readDocTestReport = (params: {
       const failure = buildTestFailure({
         toolProject: params.toolProject,
         failedRun: failedRun,
-        panic: findLastPanic(failedRun.printedText),
-        place: readDocTestPlace(docTest.name),
+        examplePlace: readDocTestPlace(docTest.name),
       });
 
       return { target: target, name: docTest.name, outcome: 'failed', failure: failure };

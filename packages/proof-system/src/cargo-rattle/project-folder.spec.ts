@@ -7,11 +7,12 @@ import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { listFolderFilePaths } from '@rattlebell/archive/archive.fixtures';
-import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
+import { loadPackageTestFiles } from '../package-tests.ts';
 import { getRootCrate } from '../proof-project.ts';
 import { getToolFolders, loadProofRecordText, writeToolProject } from './project-folder.ts';
 import {
@@ -47,7 +48,7 @@ const createSpecProject = async (): Promise<SpecProject> =>
 };
 
 const specBasis: WriteParams['basis'] = {
-  compilerIntegrity: computeIntegrity(new TextEncoder().encode('a compiler')),
+  compilerIntegrity: buildSpecIntegrity('s'),
   proofSystem: { name: 'cargo-rattle', methodVersion: 2 },
 };
 
@@ -207,11 +208,7 @@ describe('writeToolProject', () =>
         },
       },
     ]);
-    const secretFolderPath = await createTemporaryFolder();
     const folders = getToolFolders(join(folderPath, 'work'));
-
-    await writeFile(join(secretFolderPath, 'secret.rt'), 'the secret');
-    await symlink(secretFolderPath, join(folderPath, 'packages', 'acme__shout', 'tests', 'deep', 'secrets'));
 
     await writeSpecProject(buildTestToolProject(project, { found: [], faults: [] }), folders);
 
@@ -229,6 +226,25 @@ describe('writeToolProject', () =>
       'tests/deep/.notes.txt',
       'tests/volumes.rt',
     ]);
+  });
+
+  it('follows no link below tests/, which the test files name as a fault', async () =>
+  {
+    const { project, packagesFolderPath, folders } = await createSpecProject();
+    const shoutFolderPath = join(packagesFolderPath, 'acme__shout');
+    const secretFolderPath = await createTemporaryFolder();
+
+    await writeFile(join(secretFolderPath, 'secret.rt'), 'the secret');
+    await mkdir(join(shoutFolderPath, 'tests', 'deep'), { recursive: true });
+    await writeFile(join(shoutFolderPath, 'tests', 'deep', 'notes.txt'), 'a text');
+    await symlink(secretFolderPath, join(shoutFolderPath, 'tests', 'deep', 'secrets'));
+
+    const testFiles = await loadPackageTestFiles(shoutFolderPath);
+
+    await writeSpecProject(buildTestToolProject(project, testFiles), folders);
+
+    expect(testFiles.faults).toEqual(['"tests/deep/secrets" is a link, and no test run follows one']);
+    expect(await listFolderFilePaths(join(folders.projectFolderPath, 'tests'))).toEqual(['deep/notes.txt']);
   });
 
   it('writes no tests/ for a package without one, and follows no link to one', async () =>
@@ -346,7 +362,7 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
       computeSpecDigest({ packages: specPackages, changeProject: buildFaultyProject }),
       computeSpecDigest({
         packages: specPackages,
-        basis: { compilerIntegrity: computeIntegrity(new TextEncoder().encode('another compiler')) },
+        basis: { compilerIntegrity: buildSpecIntegrity('o') },
       }),
       computeSpecDigest({
         packages: specPackages,

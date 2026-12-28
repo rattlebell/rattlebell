@@ -76,26 +76,42 @@ describe('loadPackageTestFiles', () =>
     });
   });
 
-  it('follows no link, and names each one as a fault', async () =>
+  it('follows no link, and names each one at any depth once as a fault', async () =>
   {
     const outsideFolderPath = await createSpecPackage(['volume.rt']);
-    const folderPath = await createSpecPackage(['tests/large/data.rt']);
+    const folderPath = await createSpecPackage(['tests/large/data.rt', 'tests/cases/a.txt', 'tests/cases/deep/a.txt']);
     const linkedFolderPath = await createSpecPackage([]);
 
     await symlink(join(outsideFolderPath, 'volume.rt'), join(folderPath, 'tests', 'volume.rt'));
     await symlink(join(outsideFolderPath, 'volume.rt'), join(folderPath, 'tests', 'large', 'main.rt'));
+    await symlink(join(outsideFolderPath, 'volume.rt'), join(folderPath, 'tests', 'cases', 'b.txt'));
+    await symlink(outsideFolderPath, join(folderPath, 'tests', 'cases', 'deep', 'folder'));
     await symlink(outsideFolderPath, join(linkedFolderPath, 'tests'));
 
     expect(await loadPackageTestFiles(folderPath)).toEqual({
       found: [],
       faults: [
-        '"tests/large/main.rt" is a link, and no test run follows one',
         '"tests/volume.rt" is a link, and no test run follows one',
+        '"tests/cases/b.txt" is a link, and no test run follows one',
+        '"tests/cases/deep/folder" is a link, and no test run follows one',
+        '"tests/large/main.rt" is a link, and no test run follows one',
       ],
     });
     expect(await loadPackageTestFiles(linkedFolderPath)).toEqual({
       found: [],
       faults: ['tests is a link, and no test run follows one'],
     });
+  });
+
+  it('names no link whose name, or that of a folder above it, starts with a dot', async () =>
+  {
+    const outsideFolderPath = await createSpecPackage(['volume.rt']);
+    const folderPath = await createSpecPackage(['tests/cases/a.txt', 'tests/cases/.drafts/a.txt']);
+
+    await symlink(outsideFolderPath, join(folderPath, 'tests', '.link'));
+    await symlink(outsideFolderPath, join(folderPath, 'tests', 'cases', '.link'));
+    await symlink(outsideFolderPath, join(folderPath, 'tests', 'cases', '.drafts', 'link'));
+
+    expect(await loadPackageTestFiles(folderPath)).toEqual({ found: [], faults: [] });
   });
 });

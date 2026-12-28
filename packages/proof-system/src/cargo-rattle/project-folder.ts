@@ -13,8 +13,7 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
-import { loadFolderEntries } from '../package-entries.ts';
-import { findFilePaths, findSourceFolderFilePaths } from '../package-sources.ts';
+import { findFolderFilePaths, findSourceFolderFilePaths } from '../package-sources.ts';
 import { TESTS_FOLDER_NAME } from '../package-tests.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
 import { getCrateFolderPath, isProofSourcePath } from './tool-project.ts';
@@ -80,30 +79,13 @@ export const copyCrateSources = async (params: {
   return sourcePaths;
 };
 
-// Every file of tests/, since a test can read any of them, but what loadFolderEntries leaves out: the tool would run a
-// file directly below it whose name starts with a dot, which names no test file.
+// Every file of tests/, since a test can read any of them, but those directly below it whose name starts with a dot: the
+// tool would run one, though it names no test file.
 const findTestFolderFilePaths = async (packageFolderPath: string): Promise<string[]> =>
 {
-  const entries = await loadFolderEntries(packageFolderPath, TESTS_FOLDER_NAME);
-  const filePaths: string[] = [];
+  const filePaths = await findFolderFilePaths(packageFolderPath, [TESTS_FOLDER_NAME]);
 
-  // A link is a fault of the test files, for which no run starts.
-  for (const entry of entries === 'linked' ? [] : entries)
-  {
-    const entryPath = `${TESTS_FOLDER_NAME}/${entry.name}`;
-
-    if (entry.isFile())
-    {
-      filePaths.push(entryPath);
-    }
-
-    if (entry.isDirectory())
-    {
-      filePaths.push(...await findFilePaths(packageFolderPath, entryPath));
-    }
-  }
-
-  return filePaths;
+  return filePaths.filter((filePath) => !filePath.startsWith(`${TESTS_FOLDER_NAME}/.`));
 };
 
 // Empties the folder of the project of what an earlier run left, makes the folders a program of the toolchain needs, and
@@ -246,21 +228,18 @@ export const writeToolProject = async (params: {
   basis: ProofBasis;
 }): Promise<BellResult<WrittenProject>> =>
 {
-  const { toolProject, folders } = params;
-  const projectFolderPath = folders.projectFolderPath;
-
   return writeProjectAnew({
-    folders: folders,
+    folders: params.folders,
     subject: 'the project',
     likelyCauses:
-      `missing permissions or a full disk at ${folders.workFolderPath}, or a source file of a package that cannot be read`,
+      `missing permissions or a full disk at ${params.folders.workFolderPath}, or a source file of a package that cannot be read`,
     write: async () =>
     {
-      await rm(join(folders.targetFolderPath, PROOF_RECORD_PATH), { force: true });
+      await rm(join(params.folders.targetFolderPath, PROOF_RECORD_PATH), { force: true });
 
-      for (const file of toolProject.generatedFiles)
+      for (const file of params.toolProject.generatedFiles)
       {
-        const filePath = join(projectFolderPath, file.relativePath);
+        const filePath = join(params.folders.projectFolderPath, file.relativePath);
 
         await mkdir(dirname(filePath), { recursive: true });
         await writeFile(filePath, file.text);
@@ -269,13 +248,18 @@ export const writeToolProject = async (params: {
       const rootlessCrateNames: PackageName[] = [];
       const inputFiles: ProofInputFile[] = [];
 
-      for (const crate of [...toolProject.crates, ...toolProject.programs.map((program) => program.crate)])
+      const programCrates = params.toolProject.programs.map((program) => program.crate);
+
+      for (const crate of [...params.toolProject.crates, ...programCrates])
       {
-        const crateFolderPath = join(projectFolderPath, getCrateFolderPath(toolProject.crateFolderPaths, crate.name));
+        const crateFolderPath = join(
+          params.folders.projectFolderPath,
+          getCrateFolderPath(params.toolProject.crateFolderPaths, crate.name),
+        );
         const copiedPaths = await copyCrateSources({
           crate: crate,
           crateFolderPath: crateFolderPath,
-          isSourcePath: toolProject.isSourcePath,
+          isSourcePath: params.toolProject.isSourcePath,
         });
 
         inputFiles.push(
@@ -283,26 +267,26 @@ export const writeToolProject = async (params: {
         );
 
         // A program without its root file is a fault of the programs already.
-        if (toolProject.crates.includes(crate) && !copiedPaths.includes(crate.rootFilePath))
+        if (params.toolProject.crates.includes(crate) && !copiedPaths.includes(crate.rootFilePath))
         {
           rootlessCrateNames.push(crate.name);
         }
       }
 
-      if (toolProject.testFiles !== null)
+      if (params.toolProject.testFiles !== null)
       {
-        const packageFolderPath = toolProject.rootCrate.folderPath;
+        const packageFolderPath = params.toolProject.rootCrate.folderPath;
 
         await copyFiles({
           sourceFolderPath: packageFolderPath,
-          targetFolderPath: projectFolderPath,
+          targetFolderPath: params.folders.projectFolderPath,
           filePaths: await findTestFolderFilePaths(packageFolderPath),
         });
       }
 
       return {
         rootlessCrateNames: rootlessCrateNames,
-        proofInputDigest: computeProofInputDigest(toolProject, inputFiles, params.basis),
+        proofInputDigest: computeProofInputDigest(params.toolProject, inputFiles, params.basis),
       };
     },
   });

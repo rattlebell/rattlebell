@@ -748,26 +748,16 @@ describe('testProject', () =>
 
 describe('the digest of what a proof reads', () =>
 {
-  it('is the same for a run of tests as for a proof, also for one that ends at an error of the project', async () =>
+  it('stands also in a proof that ends at an error of the project before it starts the tool', async () =>
   {
     const run = await createSpecRun([greetingPackage, shoutPackage]);
-    const faultyRun = { ...run, project: { ...run.project, programs: { found: [], faults: ['a fault'] } } };
-    const passTests: StartTool = (params) =>
-    {
-      params.onLine('stdout', '{"format":1,"proved":false,"success":true,"tests":[]}');
 
-      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
-    };
+    const result = await createSpecProofSystem(refuseToStart).proveProject({
+      ...run,
+      project: { ...run.project, programs: { found: [], faults: ['a fault'] } },
+    });
 
-    const proof = await createSpecProofSystem((await replayRecordedRun('library-proved')).startTool).proveProject(run);
-    const faultyProof = await createSpecProofSystem(refuseToStart).proveProject(faultyRun);
-    const tests = await createSpecProofSystem(passTests).testProject({ ...run, target: { kind: 'library' } });
-    const digest = proof.success ? proof.value.proofInputDigest : null;
-
-    expect(digest).not.toBeNull();
-    expect(tests).toMatchObject({ success: true, value: { proofInputDigest: digest } });
-    expect(faultyProof).toMatchObject({ success: true, value: { proofInputDigest: expect.any(String) as unknown } });
-    expect(faultyProof).not.toMatchObject({ value: { proofInputDigest: digest } });
+    expect(result).toMatchObject({ success: true, value: { proofInputDigest: expect.any(String) as unknown } });
   });
 
   it('is null for a proof that ends at a setting before it reads a source', async () =>

@@ -6,11 +6,13 @@ import type { PackageTestFiles } from './proof-system.ts';
 
 import { join, posix } from 'node:path';
 
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { TEST_FILE_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { testFileNameSchema } from '@rattlebell/contract/names';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
 import { buildEntryFault, formatEntryPath, listEntries, loadPackageEntries } from './package-entries.ts';
+import { findFolderLinkPaths } from './package-sources.ts';
 import { crateRootFileNames } from './proof-project.ts';
 
 // The tests of a package beside its code: each file of Rattle directly below tests/ is a program of tests of the name of
@@ -46,13 +48,6 @@ const readTestFolder = async (
   const folderPath = `${TESTS_FOLDER_NAME}/${folderName}`;
   const entries = await listEntries(join(packageFolderPath, folderPath));
   const rootEntries = crateRootFileNames.program.flatMap((name) => entries.filter((entry) => entry.name === name));
-  const linkedRoot = rootEntries.find((entry) => entry.isSymbolicLink());
-
-  if (linkedRoot !== undefined)
-  {
-    return buildEntryFault(`${formatEntryPath(`${folderPath}/${linkedRoot.name}`)} is a link, and ${LINK_CLAUSE}`);
-  }
-
   const [rootFile, otherRootFile] = rootEntries.filter((entry) => entry.isFile());
 
   if (rootFile === undefined)
@@ -99,6 +94,17 @@ const listNamesakeFaults = (testFiles: TestFile[]): string[] =>
   });
 };
 
+// The links deeper than directly below tests/, which loadPackageEntries names itself.
+const findNestedLinkFaults = async (packageFolderPath: string): Promise<string[]> =>
+{
+  const linkPaths = await findFolderLinkPaths(packageFolderPath, [TESTS_FOLDER_NAME]);
+
+  return linkPaths
+    .filter((linkPath) => posix.dirname(linkPath) !== TESTS_FOLDER_NAME)
+    .toSorted(compareCodeUnits)
+    .map((linkPath) => `${formatEntryPath(linkPath)} is a link, and ${LINK_CLAUSE}`);
+};
+
 // Reads the names of the files alone. An error of the file system is thrown as it is.
 export const loadPackageTestFiles = async (packageFolderPath: string): Promise<PackageTestFiles> =>
 {
@@ -111,6 +117,10 @@ export const loadPackageTestFiles = async (packageFolderPath: string): Promise<P
 
   return {
     found: [...new Set(entries.found.map((testFile) => testFile.name))],
-    faults: [...entries.faults, ...listNamesakeFaults(entries.found)],
+    faults: [
+      ...entries.faults,
+      ...await findNestedLinkFaults(packageFolderPath),
+      ...listNamesakeFaults(entries.found),
+    ],
   };
 };

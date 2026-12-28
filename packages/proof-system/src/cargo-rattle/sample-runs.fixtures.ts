@@ -34,9 +34,9 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import { SPEC_BUILD_ARCHIVE, SPEC_PROOF_KIT_ARCHIVE } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
-import { compareVersions, versionSchema } from '@rattlebell/contract/versions';
+import { versionSchema } from '@rattlebell/contract/versions';
 
-import { cargoRattleFirstTestingVersion, cargoRattleIdentity, createCargoRattle } from '../cargo-rattle.ts';
+import { canCompilerRunTests, cargoRattleIdentity, createCargoRattle } from '../cargo-rattle.ts';
 import { loadPackageTestFiles } from '../package-tests.ts';
 import { getRootCrate } from '../proof-project.ts';
 import { getToolFolders, writeToolProject } from './project-folder.ts';
@@ -107,8 +107,7 @@ export type SampleRun = {
 // Whether the tool of the release has the command of the sample.
 export const isSampleRunOfVersion = (sampleRun: SampleRun, version: RecordedVersion): boolean =>
 {
-  return sampleRun.method !== 'testProject'
-    || compareVersions(versionSchema.parse(version), cargoRattleFirstTestingVersion) >= 0;
+  return sampleRun.method !== 'testProject' || canCompilerRunTests(versionSchema.parse(version));
 };
 
 const RUN_TIMEOUT_SECONDS = 300;
@@ -1049,6 +1048,20 @@ const testRuns: SampleRun[] = [
     ],
   }),
   buildTestSample({
+    title: 'leaves out an example of such a library that should not compile, where the run holds no other',
+    recordingName: 'library-named-app-example-tested',
+    packages: [libraryNamedAppPackage],
+    testChoice: { target: null, nameFilter: '(line 4)', includesIgnored: false },
+    tests: [
+      {
+        target: documentationTarget,
+        name: 'src/lib.rt - halve (line 4)',
+        outcome: 'left-out',
+        reason: EXAMPLE_CRATE_NAME_TAKEN_REASON,
+      },
+    ],
+  }),
+  buildTestSample({
     title: 'runs the tests of a program whose name holds a text, the ignored ones with them',
     recordingName: 'program-target-tested',
     packages: [greetingPackage, shoutPackage, appWithTestsPackage],
@@ -1076,6 +1089,16 @@ const testRuns: SampleRun[] = [
     error: {
       message: 'nothing named `missing` is in scope',
       place: { path: 'tests/volume.rt', line: 3, column: 5 },
+    },
+  }),
+  buildTestsRejectedSample({
+    title: 'rejects the tests for an error the compiler prints with its code',
+    recordingName: 'test-file-moved-value-rejected',
+    testFileText:
+      '#[test]\nfn is_loud() {\n    let volume = String::from("loud");\n    drop(volume);\n    drop(volume);\n}\n',
+    error: {
+      message: 'this value may have been moved',
+      place: { path: 'tests/volume.rt', line: 5, column: 5 },
     },
   }),
   buildTestsRejectedSample({

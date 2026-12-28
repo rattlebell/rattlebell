@@ -305,6 +305,55 @@ describe('readTestRefusal', () =>
     });
   });
 
+  const movedValueLines = ['error[moved-value]: this value may have been moved', ' --> src/lib.rt:3:5'];
+  const movedValueError = {
+    crateName: 'acme__top',
+    message: 'this value may have been moved',
+    place: { path: 'src/lib.rt', line: 3, column: 5 },
+  };
+
+  it.each([
+    {
+      title: 'an error with a code',
+      errorLines: [...movedValueLines, 'found 1 error', 'error: could not compile `acme__top`'],
+      errors: [movedValueError],
+    },
+    {
+      title: 'an error with a code beside one without',
+      errorLines: [
+        ...movedValueLines,
+        '',
+        'error: nothing named `missing` is in scope',
+        ' --> src/lib.rt:4:5',
+        '',
+        'found 2 errors',
+        'error: could not compile `acme__top`',
+      ],
+      errors: [
+        movedValueError,
+        {
+          crateName: 'acme__top',
+          message: 'nothing named `missing` is in scope',
+          place: { path: 'src/lib.rt', line: 4, column: 5 },
+        },
+      ],
+    },
+  ])('takes $title', ({ errorLines, errors }) =>
+  {
+    expect(readSpecRefusal(errorLines)).toEqual({
+      success: true,
+      value: { kind: 'sources-rejected', errors: errors },
+    });
+  });
+
+  it('fails in the words of the compiler, without the code, for an error with one that names no source', () =>
+  {
+    expect(readSpecRefusal(['error[lost-value]: the disk is gone'])).toEqual({
+      success: false,
+      error: 'the disk is gone',
+    });
+  });
+
   it.each([
     { filePath: 'tests/common.rt', crateName: 'acme__top' },
     { filePath: 'dependencies/acme__base/src/gone.rt', crateName: 'acme__base' },

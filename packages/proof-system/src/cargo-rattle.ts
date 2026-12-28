@@ -76,6 +76,12 @@ export const cargoRattleIdentity: ProofSystemIdentity = { name: 'cargo-rattle', 
 // The first compiler whose tool runs tests by itself. The one of an earlier release only starts Bazel for them.
 export const cargoRattleFirstTestingVersion = versionSchema.parse('0.1.0-preview.4');
 
+// A compiler without a version counts as too old.
+export const canCompilerRunTests = (compilerVersion: Version | null): boolean =>
+{
+  return compilerVersion !== null && compareVersions(compilerVersion, cargoRattleFirstTestingVersion) >= 0;
+};
+
 const buildToolchainError = (cause: string): BellError =>
 {
   return {
@@ -548,7 +554,12 @@ const listTestCommands = (toolProject: ToolProject, run: TestRun): TestCommand[]
     trailingArguments: [],
     readAnswers: (end, outputLines) =>
     {
-      return readDocTestReport({ toolProject: toolProject, end: end, outputLines: outputLines });
+      return readDocTestReport({
+        toolProject: toolProject,
+        compilerVersion: run.toolchain.compiler.version,
+        end: end,
+        outputLines: outputLines,
+      });
     },
   };
 
@@ -628,7 +639,7 @@ const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<Tes
 {
   const compilerVersion = run.toolchain.compiler.version;
 
-  if (compilerVersion === null || compareVersions(compilerVersion, cargoRattleFirstTestingVersion) < 0)
+  if (!canCompilerRunTests(compilerVersion))
   {
     return { success: false, error: buildTooOldError(compilerVersion) };
   }

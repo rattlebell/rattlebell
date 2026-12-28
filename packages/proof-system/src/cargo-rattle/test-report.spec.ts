@@ -1,9 +1,15 @@
+import type { Version } from '@rattlebell/contract/versions';
+
 import type { TestTarget } from '../proof-system.ts';
 import type { ToolRunEndFinished } from './diagnostic-lines.ts';
+import type { ToolProject } from './tool-project.ts';
 
 import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
+import { noPackagePrograms } from '../package-programs.ts';
+import { buildSpecCrate } from '../proof-crate.fixtures.ts';
 import { specProgramProject, specProjectWithPrograms } from './spec-project.fixtures.ts';
 import {
   EXAMPLE_CRATE_NAME_TAKEN_REASON,
@@ -196,6 +202,34 @@ describe('readTestReport', () =>
       place: null,
     },
     {
+      title: 'the note of a program that ended early, where a child it started panicked',
+      output: 'panicked at src/lib.rt:4:5:\nexpected of the child\n',
+      note: 'note: the program ended with status 0 before the test returned',
+      message: 'the program ended with status 0 before the test returned',
+      printedText: 'panicked at src/lib.rt:4:5:\nexpected of the child\n',
+      crateName: 'acme__top',
+      place: null,
+    },
+    {
+      title: 'the text of a panic that names no place',
+      output: 'panicked: attempt to add with overflow\n',
+      note: '',
+      message: 'attempt to add with overflow',
+      printedText: '',
+      crateName: 'acme__top',
+      place: null,
+    },
+    {
+      title: 'the text of the last panic, which names no place, below one that does',
+      output:
+        "panicked at src/lib.rt:1:1:\nthe first\nthread 'tests::spec' panicked: attempt to add with overflow\nin 128 bits\n",
+      note: '',
+      message: 'attempt to add with overflow\nin 128 bits',
+      printedText: 'panicked at src/lib.rt:1:1:\nthe first',
+      crateName: 'acme__top',
+      place: null,
+    },
+    {
       title: 'the note of a crash',
       output: 'Error: not the reason\n',
       note:
@@ -325,9 +359,22 @@ describe('readTestReport', () =>
 
 describe('readDocTestReport', () =>
 {
-  const readLines = (outputLines: string[], end: ToolRunEndFinished): ReturnType<typeof readDocTestReport> =>
+  const laterVersion = versionSchema.parse('0.1.0-preview.5');
+
+  // Of a compiler of which nothing is known, unless the case names one.
+  const readLines = (
+    outputLines: string[],
+    end: ToolRunEndFinished,
+    toolProject: ToolProject = libraryToolProject,
+    compilerVersion: Version = laterVersion,
+  ): ReturnType<typeof readDocTestReport> =>
   {
-    return readDocTestReport({ toolProject: libraryToolProject, end: end, outputLines: outputLines });
+    return readDocTestReport({
+      toolProject: toolProject,
+      compilerVersion: compilerVersion,
+      end: end,
+      outputLines: outputLines,
+    });
   };
 
   // The output of one failed example, with what the tool says of it.
@@ -406,6 +453,45 @@ describe('readDocTestReport', () =>
         },
         { target: documentation, name: 'src/lib.rt - volume (line 14)', outcome: 'left-out', reason: null },
       ],
+    });
+  });
+
+  const appToolProject = buildTestToolProject(
+    { crates: [buildSpecCrate('app')], programs: noPackagePrograms },
+    { found: [], faults: [] },
+  );
+  const refusingVersion = versionSchema.parse('0.1.0-preview.4');
+  const leftOut = { outcome: 'left-out', reason: EXAMPLE_CRATE_NAME_TAKEN_REASON };
+
+  it.each([
+    {
+      title: 'leaves out an example that passed beside a crate named app, of a compiler that refuses the name',
+      toolProject: appToolProject,
+      version: refusingVersion,
+      answer: leftOut,
+    },
+    {
+      title: 'takes an example that passed beside a crate named app for passed, of a later compiler',
+      toolProject: appToolProject,
+      version: laterVersion,
+      answer: { outcome: 'passed' },
+    },
+    {
+      title: 'takes an example that passed beside no crate named app for passed, of a compiler that refuses the name',
+      toolProject: libraryToolProject,
+      version: refusingVersion,
+      answer: { outcome: 'passed' },
+    },
+  ])('$title', ({ toolProject, version, answer }) =>
+  {
+    expect(readLines(
+      ['running 1 doc test', 'test src/lib.rt - halve (line 4) ... ok'],
+      passedEnd,
+      toolProject,
+      version,
+    )).toEqual({
+      success: true,
+      value: [{ target: { kind: 'documentation' }, name: 'src/lib.rt - halve (line 4)', ...answer }],
     });
   });
 
