@@ -33,6 +33,8 @@ A yank marks a published version as one that new installs should no longer take,
 - A yank of a version that is yanked already replaces its message.
 - Unpublishing a yanked version within its window removes the yank with the version.
 
+To advise against a version that new installs may still take, such as one of a package that is no longer maintained, [deprecate](/docs/deprecating) it.
+
 The report names each such package with its locked version and the message of its yank. To read it, an install loads the document of each package of the registry in the lockfile, a frozen install too. The report names a package of `unsafeDependencies` or `failedProofDependencies` whose document did not load as unchecked, since its yank is unknown; for every other package, see [Platform checks](/docs/platform-checks#what-an-install-takes). In the `--json` result, the report holds `yanked`, each entry with `name`, `version`, and `yank` with `message` and `yankedAt`, and `unchecked`, the packages of these two lists whose yank is unknown.
 
 The resolution and the report are work of the client. A `bell` from before yanking was added still resolves to a yanked version and reports none; update `bell` to get the behavior this page describes.

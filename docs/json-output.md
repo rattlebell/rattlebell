@@ -207,6 +207,12 @@ Two more fields hold `null` or an object of one of these two kinds:
 
 Beside them stand `platformRefusal` in `platform.unsafe` and `newestPlatformRefusal` in `bell outdated`, each `null` for a version accepted for the project, else a `reason` of the kind `not-accepted`. The state alone stands in `state` and in `newestPlatformCheckState`, `accepted-elsewhere` among its values.
 
+## Deprecated versions
+
+The result of `bell install`, of `bell update`, and of `bell outdated` lists in `deprecated` each package whose locked version its owner [deprecated](/docs/deprecating), with its `name`, its `version`, and the `deprecation`: the `message`, the `successor` or `null`, and `deprecatedAt`. The result of `bell add` and of `bell remove` holds the same under `install`. In the result of `bell info`, each version of the `document` holds its `deprecation`, or `null`.
+
+The result of `bell deprecate` holds the `name` of the package, the `versions` it marked, and the `deprecation` they hold now. The result of `bell undeprecate` holds the same with `null` as the `deprecation`.
+
 ## A project moved over
 
 The result of `bell install` names in `move` what the install replaced in a project of `bell` before version 0.9.0, which `bell install --no-frozen-lockfile` does, and a yes to its question on a terminal; see [Moving a project](/docs/installing#moving-a-project-of-bell-before-090):
