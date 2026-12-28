@@ -1,5 +1,4 @@
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
-import type { SampleRun } from './cargo-rattle/sample-runs.fixtures.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
 import type { InstalledProofToolchain } from './proof-system.ts';
 
@@ -16,31 +15,25 @@ export type AcceptedRun = {
   startTool: StartTool;
 };
 
-const isAcceptedProof = (sampleRun: SampleRun): boolean =>
-{
-  // The answers name no path of the work folder.
-  const expected = sampleRun.buildExpected('/work');
-
-  return expected.success
-    && 'crates' in expected.value
-    && expected.value.crates.every((crate) => crate.answer.state === 'accepted');
-};
-
 export const createAcceptedRuns = async (): Promise<AcceptedRun[]> =>
 {
   const toolchain = buildSampleToolchain(await createReleaseFolder());
   const acceptedRuns: AcceptedRun[] = [];
 
-  for (const sampleRun of sampleRuns.filter(isAcceptedProof))
+  for (const sampleRun of sampleRuns)
   {
     const replayed = await replayRecordedRun(sampleRun.recordingName);
 
-    acceptedRuns.push({
-      title: sampleRun.title,
-      packages: sampleRun.packages,
-      toolchain: toolchain,
-      startTool: replayed.startTool,
-    });
+    // The tool records programs only for a proof it accepts, so a run holding hashes accepts its packages.
+    if (Object.keys(replayed.getProgramIntegrities()).length > 0)
+    {
+      acceptedRuns.push({
+        title: sampleRun.title,
+        packages: sampleRun.packages,
+        toolchain: toolchain,
+        startTool: replayed.startTool,
+      });
+    }
   }
 
   return acceptedRuns;

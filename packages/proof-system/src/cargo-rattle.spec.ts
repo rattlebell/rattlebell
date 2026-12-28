@@ -13,7 +13,7 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createCargoRattle } from './cargo-rattle.ts';
-import { replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
+import { recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
 import {
   addPrograms,
   appPackage,
@@ -21,7 +21,13 @@ import {
   shoutPackage,
   shoutWithProgramsPackage,
 } from './cargo-rattle/sample-packages.fixtures.ts';
-import { createReleaseFolder, createSampleRun, runSample, sampleRuns } from './cargo-rattle/sample-runs.fixtures.ts';
+import {
+  buildSampleToolchain,
+  createReleaseFolder,
+  createSampleRun,
+  runSample,
+  sampleRuns,
+} from './cargo-rattle/sample-runs.fixtures.ts';
 
 const PYTHON_PATH = '/usr/bin/python3';
 
@@ -39,7 +45,7 @@ const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun 
 {
   return createSampleRun({
     packages: samplePackages,
-    releaseFolderPath: await createReleaseFolder(),
+    toolchain: buildSampleToolchain(await createReleaseFolder()),
     buildMode: 'development',
     timeoutSeconds: 60,
   });
@@ -60,18 +66,18 @@ const getProofRecordPath = (run: ProofRun): string =>
   return join(run.workFolderPath, 'target', 'prove', 'record.json');
 };
 
-describe('createCargoRattle', () =>
+describe.each(recordedVersions)('createCargoRattle with the output of %s', (version) =>
 {
   for (const sampleRun of sampleRuns)
   {
     it(sampleRun.title, async () =>
     {
-      const replayed = await replayRecordedRun(sampleRun.recordingName);
+      const replayed = await replayRecordedRun(sampleRun.recordingName, version);
       const { result, expected } = await runSample({
         sampleRun: sampleRun,
-        releaseFolderPath: await createReleaseFolder(),
+        toolchain: buildSampleToolchain(await createReleaseFolder(), version),
         pythonPath: PYTHON_PATH,
-        startTool: replayed.startTool,
+        tool: replayed,
       });
 
       expect(result).toEqual(expected);

@@ -18,6 +18,13 @@ describe('readFunctionCounts', () =>
     });
   });
 
+  it('reads the same counts where the tool names itself as on a machine without cargo', () =>
+  {
+    expect(readFunctionCounts(COUNTS_LINE.replace('cargo rattle', 'cargo-rattle'))).toEqual(
+      readFunctionCounts(COUNTS_LINE),
+    );
+  });
+
   it('reads the counts of a single function', () =>
   {
     expect(readFunctionCounts(
@@ -51,7 +58,7 @@ describe('findFunctionCounts', () =>
 
 describe('isRoutineLine', () =>
 {
-  it.each([
+  const routineLines = [
     '   Compiling acme__app v1.2.0 (/work/project)',
     '    Finished `dev` profile target(s) in 0.38s',
     '    Checking the proof kit of /release',
@@ -65,15 +72,27 @@ describe('isRoutineLine', () =>
     'note: this code is specialized, so no theorem covers it',
     COUNTS_LINE,
     "note: assumed and not proved: no foreign function, and the compiler, the proof checker and the standard library's contracts (rattle/docs/THREAT_MODEL.md)",
+    "note: assumed and not proved: no foreign function found in the source, and the compiler, the proof checker and the standard library's contracts (rattle/docs/THREAT_MODEL.md)",
     'note: `cargo rattle status` lists every function; `--json` gives the same for tools',
     "note: this is plain Rattle: a build with no proof checks each index, sum, division and shift as the program runs, as Rust's debug build does. To show that none of them can fail, run `cargo rattle prove`; to leave the checks out of a build, add `--unchecked`. Code of the standard library is never checked here.",
     'note: this proof is for no features (another feature set is another program).',
     "note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them.",
+    "note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them.",
     'note: proved up to assumptions: 1 foreign function (acme__shout::getpid) is taken on trust, as the contract that is stated for it says; `cargo rattle status` lists them',
-  ])('counts "%s"', (line) =>
+  ];
+
+  it.each(routineLines)('counts "%s"', (line) =>
   {
     expect(isRoutineLine(line)).toBe(true);
   });
+
+  it.each(routineLines.filter((line) => line.includes('cargo rattle')))(
+    'counts it where the tool names itself as on a machine without cargo: "%s"',
+    (line) =>
+    {
+      expect(isRoutineLine(line.replaceAll('cargo rattle', 'cargo-rattle'))).toBe(true);
+    },
+  );
 
   it.each([
     'warning: unused variable: `volume`',
@@ -86,6 +105,8 @@ describe('isRoutineLine', () =>
     "note: O3 declined 6 of 27781 functions, which aren't optimized",
     "note: `acme__shout::finish` is left to the baseline generator (lowering: shared code doesn't cover this use of a generic type or of a witness)",
     'note: proved up to assumptions: 1 axiom is taken on trust; `cargo rattle status` lists them',
+    'note: `prove` ran no tests, and this package has 1 `#[test]` function: a test that fails need not stop a proof. Run them with `cargo-rattle test`.',
+    'note: a file in specs/, lemmas/ or proofs/ is no .antt file, so it is left out and nothing in it is checked: "proofs/notes.md"',
     '',
   ])('does not count "%s"', (line) =>
   {
