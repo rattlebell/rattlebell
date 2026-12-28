@@ -3,12 +3,12 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { findDependencyList, getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { findOwnEntry, formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { findOwnEntry, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { isVersionSatisfying, rangeSchema } from '@rattlebell/contract/versions';
 
 import type { ReleaseAgeHold } from './resolve.ts';
 
-import { formatAddCommand } from '../lib/dependency-lists.ts';
+import { formatAddCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
 import { buildReleaseAgeExclusions, formatLimitedList, formatReleaseAgeExclusions } from './version-refusals.ts';
 
 type ExcludableVersion = {
@@ -65,18 +65,14 @@ const listCommands = (versions: ExcludableVersion[]): string[] =>
       : [formatAddCommand({ name: name, range: rangeSchema.parse(`^${version}`), list: outgrownList })];
   });
   const updateNames = versions.filter(({ outgrownList }) => outgrownList === null)
-    .map(({ name }) => formatPackageDisplayName(name));
+    .map(({ name }) => name);
 
   if (updateNames.length === 0)
   {
     return addCommands;
   }
 
-  const updateCommand = updateNames.length > NAMED_VERSION_MAX_COUNT
-    ? 'bell update'
-    : `bell update ${updateNames.join(' ')}`;
-
-  return [...addCommands, updateCommand];
+  return [...addCommands, formatUpdateCommand(updateNames.length > NAMED_VERSION_MAX_COUNT ? [] : updateNames)];
 };
 
 export const formatReleaseAgeExclusion = (exclusion: ReleaseAgeExclusion): string =>

@@ -2,6 +2,8 @@ import type { DependencyListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
+
 import { formatPackageArgument } from './package-arguments.ts';
 import { quoteShellArgument } from './shell-arguments.ts';
 
@@ -23,6 +25,12 @@ export const formatAddCommand = (params: {
   const flag = addFlags[params.list];
 
   return flag === null ? `bell add ${argumentText}` : `bell add ${argumentText} ${flag}`;
+};
+
+// Without a name, the command that updates every package.
+export const formatUpdateCommand = (names: PackageName[]): string =>
+{
+  return ['bell update', ...names.map(formatPackageDisplayName)].join(' ');
 };
 
 // Whether the list is unsafeDependencies: the field isUnsafe of a --json result, for the scripts that read no list.
