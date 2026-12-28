@@ -14,6 +14,7 @@ import {
   buildCommandTakenError,
   buildRefusedProgramError,
   findCommandState,
+  formatKeptUpdateCall,
   listTakenCommands,
   planCommandLinks,
   selectRequestedPrograms,
@@ -59,6 +60,19 @@ describe('findCommandState', () =>
   ])('answers $state for $placeState.kind and a $programState.kind file', ({ placeState, programState, state }) =>
   {
     expect(findCommandState(placeState, programState)).toBe(state);
+  });
+});
+
+describe('formatKeptUpdateCall', () =>
+{
+  it.each([
+    { registryUrl: 'https://registry.example', registryWord: 'https://registry.example' },
+    { registryUrl: 'http://[::1]:3000', registryWord: "'http://[::1]:3000'" },
+  ])('names the registry of the package as a shell reads it, $registryWord', ({ registryUrl, registryWord }) =>
+  {
+    expect(formatKeptUpdateCall(buildSpecKeptPackage({ registryUrl: registryUrl }))).toBe(
+      `bell update -g --registry ${registryWord} @acme/http`,
+    );
   });
 });
 
