@@ -1,17 +1,18 @@
 import type { BellError } from '@rattlebell/contract/errors';
+import type { SpecAnsweredVersion } from '@rattlebell/resolver/range-judgment.fixtures';
 
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { specAcceptedElsewhere, specCompiler, specOtherCompiler } from '@rattlebell/contract/package-document.fixtures';
+import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
 import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refusals.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import type { EntryJudgment, EntryJudgmentJudged } from './entry-judgment.ts';
-import type { SpecAnsweredVersion } from './judged-entries.fixtures.ts';
 import type { LookupFailure } from './lookup-plan.ts';
 import type { ManifestListName } from './manifest-text.ts';
 
 import { judgeEntry } from './entry-judgment.ts';
-import { buildSpecAnswer, judgeSpecEntry, planSpecEntry, SPEC_NOW } from './judged-entries.fixtures.ts';
+import { buildSpecAnswer, judgeSpecEntry, planSpecEntry } from './judged-entries.fixtures.ts';
 
 const expectJudged = (judgment: EntryJudgment): EntryJudgmentJudged =>
 {
@@ -279,6 +280,7 @@ describe('judgeEntry', () =>
 
   it.each<LookupFailure>([
     { kind: 'lookups-off' },
+    { kind: 'no-registry' },
     { kind: 'registry-failed', error: registryError },
     { kind: 'compiler-not-listed', pin: SPEC_PIN },
   ])('passes on the failure $kind', (failure) =>

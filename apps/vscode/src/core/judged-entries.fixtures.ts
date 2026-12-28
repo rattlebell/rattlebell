@@ -13,9 +13,6 @@ import { judgeEntry } from './entry-judgment.ts';
 import { planEntry } from './lookup-plan.ts';
 import { readManifestText } from './manifest-text.ts';
 
-export type { SpecAnsweredVersion } from '@rattlebell/resolver/range-judgment.fixtures';
-export { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
-
 export const SPEC_HTTP = packageNameSchema.parse('acme__http');
 
 // What the registry says of SPEC_HTTP.
