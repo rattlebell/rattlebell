@@ -4,7 +4,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { CommandContext } from '../command.ts';
 import type { RunningScript } from '../resolve/running-scripts.ts';
 
-import { listRegistryOptionWords } from '../lib/registry.ts';
+import { findRegistryOption } from '../lib/registry.ts';
 import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { formatRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
 import { createScriptStart, runHostProcess } from './program-start.ts';
@@ -28,9 +28,11 @@ const buildScriptEnv = (
   // The launcher sets it for this one call of bell.
   delete env['RATTLEBELL_CALLED_AS'];
 
-  if (listRegistryOptionWords(context).length > 0)
+  const registry = findRegistryOption(context);
+
+  if (registry !== null)
   {
-    env['RATTLEBELL_REGISTRY'] = context.registryUrl;
+    env['RATTLEBELL_REGISTRY'] = registry;
   }
 
   return env;

@@ -22,22 +22,31 @@ describe('buildNamedRunCommand', () =>
 {
   it.each(
     [
-      { mode: 'development', target: 'x86_64-linux', words: ['serve'], text: 'bell run serve' },
+      { mode: 'development', target: 'x86_64-linux', options: {}, words: ['serve'], text: 'bell run serve' },
       {
         mode: 'release',
         target: 'aarch64-darwin',
+        options: { registry: 'http://[::1]:3000', package: null },
         words: ['serve'],
-        text: 'bell run --release --target aarch64-darwin serve',
+        text: `bell run --release --target aarch64-darwin --registry 'http://[::1]:3000' serve`,
       },
-      { mode: 'development', target: 'x86_64-linux', words: [`it's`, 'a b'], text: `bell run 'it'\\''s' 'a b'` },
+      {
+        mode: 'development',
+        target: 'x86_64-linux',
+        options: {},
+        words: [`it's`, 'a b'],
+        text: `bell run 'it'\\''s' 'a b'`,
+      },
     ] as const,
   )('answers $text, which a shell reads back as it was called', (testCase) =>
   {
-    expect(buildNamedRunCommand(testCase, [...testCase.words])).toEqual({
-      mode: testCase.mode,
-      target: testCase.target,
-      text: testCase.text,
+    const command = buildNamedRunCommand({
+      variant: testCase,
+      options: testCase.options,
+      words: [...testCase.words],
     });
+
+    expect(command).toEqual({ mode: testCase.mode, target: testCase.target, text: testCase.text });
   });
 });
 
