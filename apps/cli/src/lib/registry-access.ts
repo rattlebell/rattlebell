@@ -25,7 +25,7 @@ type AnswerSavedThing = <T>(params: {
 }) => Promise<BellResult<T>>;
 
 // The client with its two calls whose answers the store saves led through answerSavedThing.
-const buildSavingClient = (params: {
+const buildStoreRoutedClient = (params: {
   client: RegistryClient;
   records: RegistryRecords;
   answerSavedThing: AnswerSavedThing;
@@ -81,7 +81,7 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
   };
 
   return {
-    registry: buildSavingClient({
+    registry: buildStoreRoutedClient({
       client: buildRegistryClient(params, params.token),
       records: records,
       answerSavedThing: async (thing) =>
@@ -132,7 +132,7 @@ const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords
   };
 
   return {
-    registry: buildSavingClient({
+    registry: buildStoreRoutedClient({
       client: client,
       records: records,
       answerSavedThing: async (thing) =>
