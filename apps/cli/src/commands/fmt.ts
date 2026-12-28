@@ -11,6 +11,7 @@ import type { Command, CommandContext } from '../command.ts';
 import type { Block, NextStep } from '../output/blocks.ts';
 import type {
   FileChange,
+  FileWrite,
   FormatResult,
   FormatResultProject,
   FormatResultStdin,
@@ -31,7 +32,7 @@ import {
   ABSENT_SYSTEM_CODES,
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
-  replaceFileKeepingMode,
+  replaceFileKeepingAttributes,
 } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
@@ -66,8 +67,6 @@ const COMMAND_TEXT = 'bell fmt';
 const WORK_FOLDER_PREFIX = '.format-';
 
 const PROOF_KIT_COMMAND_TEXT = 'bell toolchain install --proof-kit';
-
-const PERMISSION_BITS = 0o7777;
 
 const refuseArguments = (message: string): BellResult<never> =>
 {
@@ -164,12 +163,6 @@ const loadSourceFiles = async (projectFolderPath: string): Promise<BellResult<So
   });
 };
 
-type FileWrite = {
-  path: string;
-  // False where the file no longer held the text the formatter got.
-  isWritten: boolean;
-};
-
 const saveFormattedFile = async (projectFolderPath: string, change: FileChange): Promise<BellResult<FileWrite>> =>
 {
   const filePath = join(projectFolderPath, change.path);
@@ -182,7 +175,7 @@ const saveFormattedFile = async (projectFolderPath: string, change: FileChange):
       const stats = await lstat(filePath);
 
       // A link that took the place of the file meanwhile is none of its sources.
-      return stats.isFile() ? { content: await readFile(filePath), mode: stats.mode & PERMISSION_BITS } : null;
+      return stats.isFile() ? { content: await readFile(filePath), stats: stats } : null;
     },
   });
 
@@ -191,18 +184,23 @@ const saveFormattedFile = async (projectFolderPath: string, change: FileChange):
     return current;
   }
 
-  if (current.value === null || !isSameContent(current.value.content, change.content))
+  if (current.value !== null && isSameContent(current.value.content, change.formattedContent))
   {
-    return { success: true, value: { path: change.path, isWritten: false } };
+    return { success: true, value: { path: change.path, outcome: 'formatted-meanwhile' } };
   }
 
-  const replaced = await replaceFileKeepingMode({
+  if (current.value === null || !isSameContent(current.value.content, change.content))
+  {
+    return { success: true, value: { path: change.path, outcome: 'changed-meanwhile' } };
+  }
+
+  const replaced = await replaceFileKeepingAttributes({
     filePath: filePath,
     content: change.formattedContent,
-    fileMode: current.value.mode,
+    stats: current.value.stats,
   });
 
-  return replaced.success ? { success: true, value: { path: change.path, isWritten: true } } : replaced;
+  return replaced.success ? { success: true, value: { path: change.path, outcome: 'written' } } : replaced;
 };
 
 const formatProject = async (params: {
@@ -211,8 +209,7 @@ const formatProject = async (params: {
   isCheck: boolean;
 }): Promise<BellResult<FormatResultProject>> =>
 {
-  const projectFolderPath = params.opened.project.folderPath;
-  const files = await loadSourceFiles(projectFolderPath);
+  const files = await loadSourceFiles(params.opened.project.folderPath);
 
   if (!files.success)
   {
@@ -231,7 +228,7 @@ const formatProject = async (params: {
 
     return {
       success: true,
-      value: buildProjectFormatResult({ ...base, joined: joined, changedMeanwhilePaths: [] }),
+      value: buildProjectFormatResult({ ...base, joined: joined, writes: [] }),
     };
   }
 
@@ -257,7 +254,7 @@ const formatProject = async (params: {
   const joined = joinFormatAnswers(files.value, answers.value);
   const writes = await collectEachResult(
     params.isCheck ? [] : joined.changes,
-    (change) => saveFormattedFile(projectFolderPath, change),
+    (change) => saveFormattedFile(params.opened.project.folderPath, change),
   );
 
   if (!writes.success)
@@ -267,11 +264,7 @@ const formatProject = async (params: {
 
   return {
     success: true,
-    value: buildProjectFormatResult({
-      ...base,
-      joined: joined,
-      changedMeanwhilePaths: writes.value.filter((write) => !write.isWritten).map((write) => write.path),
-    }),
+    value: buildProjectFormatResult({ ...base, joined: joined, writes: writes.value }),
   };
 };
 
@@ -400,57 +393,38 @@ const buildSummaryBlock = (result: FormatResultProject): Block | null =>
   });
 };
 
-const listFailedBlocks = (result: FormatResultProject): Block[] =>
+const listLeftFileBlocks = (result: FormatResultProject): Block[] =>
 {
   const rejectedLines = result.failed.flatMap((file) =>
   {
     return file.kind === 'rejected' ? [formatPlacedMessage(file.path, file.place, file.message)] : [];
   });
   const changedPaths = result.failed.flatMap((file) => file.kind === 'changed-meanwhile' ? [toOneLine(file.path)] : []);
-  const blocks: Block[] = [];
-
-  if (rejectedLines.length > 0)
-  {
-    blocks.push(buildStatus({
-      state: 'broken',
+  const skippedLines = result.skipped.map((file) => formatPlacedMessage(file.path, null, file.message));
+  const kitLines = result.skipped.length === 0 || result.hasProofKit
+    ? []
+    : [parseAsideProse(`The proof kit of the toolchain may help: run \`${PROOF_KIT_COMMAND_TEXT}\``)];
+  const statuses = [
+    {
+      state: 'broken' as const,
       title: `The formatter refuses ${formatCount(rejectedLines.length, 'file', 'files')}`,
       lines: rejectedLines,
-    }));
-  }
-
-  if (changedPaths.length > 0)
-  {
-    blocks.push(buildStatus({
-      state: 'attention',
+    },
+    {
+      state: 'attention' as const,
       title: `${formatCount(changedPaths.length, 'file', 'files')} changed meanwhile, so another run has to format ${
         changedPaths.length === 1 ? 'it' : 'them'
       }`,
       lines: changedPaths,
-    }));
-  }
+    },
+    {
+      state: 'attention' as const,
+      title: `The formatter skips ${formatCount(result.skipped.length, 'file', 'files')}`,
+      lines: [...skippedLines, ...kitLines],
+    },
+  ];
 
-  return blocks;
-};
-
-const listSkippedBlocks = (result: FormatResultProject): Block[] =>
-{
-  if (result.skipped.length === 0)
-  {
-    return [];
-  }
-
-  const kitLines = result.hasProofKit
-    ? []
-    : [parseAsideProse(`The proof kit of the toolchain may help: run \`${PROOF_KIT_COMMAND_TEXT}\``)];
-
-  return [buildStatus({
-    state: 'attention',
-    title: `The formatter skips ${formatCount(result.skipped.length, 'file', 'files')}`,
-    lines: [
-      ...result.skipped.map((file) => formatPlacedMessage(file.path, null, file.message)),
-      ...kitLines,
-    ],
-  })];
+  return statuses.filter((status) => status.lines.length > 0).map((status) => buildStatus(status));
 };
 
 const listNextSteps = (result: FormatResultProject): NextStep[] =>
@@ -467,8 +441,7 @@ const listProjectBlocks = (result: FormatResultProject): Block[] =>
 
   return [
     ...(summary === null ? [] : [summary]),
-    ...listFailedBlocks(result),
-    ...listSkippedBlocks(result),
+    ...listLeftFileBlocks(result),
     buildNext(...listNextSteps(result)),
   ];
 };

@@ -3,11 +3,13 @@ import type { Dirent, Stats } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import {
   chmod,
+  chown,
   constants,
   copyFile,
   link,
   lstat,
   mkdir,
+  mkdtemp,
   readdir,
   readlink,
   realpath,
@@ -18,7 +20,7 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { attemptSystemCall, isSystemError } from '@rattlebell/contract/system-call';
@@ -208,25 +210,91 @@ export const replaceFileWhole = async (params: {
   });
 };
 
-// As replaceFileWhole, for a file of the user: the new one has exactly the mode, which the umask else narrows.
-export const replaceFileKeepingMode = async (params: {
+type FileAttributes = Pick<Stats, 'mode' | 'uid' | 'gid' | 'nlink'>;
+
+// The system refuses the owner or the group: to a user without the right, and, in a container that maps the users,
+// one it does not map.
+const OWNER_REFUSAL_CODES = ['EPERM', 'EINVAL'];
+
+// False where the system refuses the owner or the group.
+const copyFileAttributes = async (filePath: string, attributes: FileAttributes): Promise<boolean> =>
+{
+  const { uid, gid } = await lstat(filePath);
+
+  if (uid !== attributes.uid || gid !== attributes.gid)
+  {
+    try
+    {
+      await chown(filePath, attributes.uid, attributes.gid);
+    }
+    catch (e)
+    {
+      if (OWNER_REFUSAL_CODES.includes(getSystemErrorCode(e)))
+      {
+        return false;
+      }
+
+      throw e;
+    }
+  }
+
+  // Last, because a change of the owner takes the setuid and setgid bits.
+  await chmod(filePath, attributes.mode);
+
+  return true;
+};
+
+// Neither creates a file nor follows a link, should the file have gone or become one meanwhile.
+const IN_PLACE_WRITE_FLAGS = constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW;
+
+// For a file of the user, which keeps its mode, owner, group, and hard links. It is replaced whole where a new file can
+// have all of them, else written in place.
+export const replaceFileKeepingAttributes = async (params: {
   filePath: string;
   content: string | Uint8Array;
-  fileMode: number;
+  // Of the file as it stands.
+  stats: FileAttributes;
 }): Promise<BellResult<null>> =>
 {
-  return writeFileThroughTemporaryFile({
-    filePath: params.filePath,
-    content: params.content,
-    fileMode: params.fileMode,
-    placeTemporaryFile: async (temporaryFilePath) =>
+  // Beside the file, so on its file system, and with a dot name, which no listing of sources looks into.
+  const folderPathPrefix = join(dirname(params.filePath), '.bell-');
+  const temporaryFolderPath = await attemptFileSystemCall({
+    action: 'create a fresh folder at',
+    path: folderPathPrefix,
+    call: () => mkdtemp(folderPathPrefix),
+  });
+
+  if (!temporaryFolderPath.success)
+  {
+    return temporaryFolderPath;
+  }
+
+  const temporaryFilePath = join(temporaryFolderPath.value, basename(params.filePath));
+  const written = await attemptFileSystemCall({
+    action: 'write',
+    path: params.filePath,
+    call: async () =>
     {
-      await chmod(temporaryFilePath, params.fileMode);
-      await rename(temporaryFilePath, params.filePath);
+      // Also before a write in place, so a full disk fails here and not on the text of the user.
+      await writeFile(temporaryFilePath, params.content);
+
+      if (params.stats.nlink === 1 && await copyFileAttributes(temporaryFilePath, params.stats))
+      {
+        await rename(temporaryFilePath, params.filePath);
+      }
+      else
+      {
+        await writeFile(params.filePath, params.content, { flag: IN_PLACE_WRITE_FLAGS });
+      }
 
       return null;
     },
   });
+
+  // One that stays harms nothing, since no command looks into it.
+  await deleteFolder(temporaryFolderPath.value);
+
+  return written;
 };
 
 // A hard link fails with EEXIST in one step when the target exists, so no file of another writer is ever replaced.

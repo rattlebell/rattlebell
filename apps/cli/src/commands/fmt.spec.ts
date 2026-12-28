@@ -1,7 +1,10 @@
-import { chmod, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import type * as FileSystem from 'node:fs/promises';
+
+import { chmod, chown, link, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { writeFilesBelow } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { findSourceFolderFilePaths } from '@rattlebell/proof-system/package-sources';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { FormatAnswer, FormatRun, SourceText } from '@rattlebell/proof-system/proof-system';
@@ -24,8 +27,18 @@ import { fmtCommand } from './fmt.ts';
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-const FORMAT = { options: { check: false, stdin: false }, positionals: [] };
-const CHECK = { options: { check: true, stdin: false }, positionals: [] };
+// Every call stays real; a spec may look at the disk at the moment of a rename.
+vi.mock('node:fs/promises', async (importOriginal) =>
+{
+  const actual = await importOriginal<typeof FileSystem>();
+
+  return { ...actual, rename: vi.fn(actual.rename) };
+});
+
+const actualFileSystem = await vi.importActual<typeof FileSystem>('node:fs/promises');
+
+const formatInput = { options: { check: false, stdin: false }, positionals: [] };
+const checkInput = { options: { check: true, stdin: false }, positionals: [] };
 
 const REJECTED_MESSAGE = 'expected `;`';
 const UNSUPPORTED_MESSAGE = 'not formatted: unknown fixities of operators';
@@ -119,7 +132,7 @@ describe('fmtCommand on a project', () =>
       files: { ...mixedFiles, 'src/.draft.rt': '  draft', 'README.md': '  text', 'src/notes.txt': '  notes' },
     });
 
-    const result = getSpecValue(await fmtCommand.run(FORMAT, project.context));
+    const result = getSpecValue(await fmtCommand.run(formatInput, project.context));
 
     expect(result).toEqual({
       source: 'project',
@@ -148,7 +161,7 @@ describe('fmtCommand on a project', () =>
     const project = await setUp({ files: { 'src/lib.rt': 'tidy' } });
     const storeFolderPath = project.context.store.rootFolderPath;
 
-    getSpecValue(await fmtCommand.run(FORMAT, project.context));
+    getSpecValue(await fmtCommand.run(formatInput, project.context));
 
     const workFolderPath = project.proofSystem.formatRuns[0]?.workFolderPath ?? '';
 
@@ -161,14 +174,14 @@ describe('fmtCommand on a project', () =>
     const project = await setUp({ files: { 'src/lib.rt': ' loose' } });
     await rm(project.context.store.rootFolderPath, { recursive: true, force: true });
 
-    expect(getSpecValue(await fmtCommand.run(FORMAT, project.context))).toMatchObject({ changed: ['src/lib.rt'] });
+    expect(getSpecValue(await fmtCommand.run(formatInput, project.context))).toMatchObject({ changed: ['src/lib.rt'] });
   });
 
   it('writes nothing with --check, and lists the same files', async () =>
   {
     const project = await setUp({ files: mixedFiles });
 
-    expect(getSpecValue(await fmtCommand.run(CHECK, project.context))).toMatchObject({
+    expect(getSpecValue(await fmtCommand.run(checkInput, project.context))).toMatchObject({
       isCheck: true,
       changed: ['bins/serve/src/main.rt', 'src/lib.rt'],
     });
@@ -181,10 +194,66 @@ describe('fmtCommand on a project', () =>
     const filePath = join(project.projectFolderPath, 'src/lib.rt');
     await chmod(filePath, 0o777);
 
-    getSpecValue(await fmtCommand.run(FORMAT, project.context));
+    getSpecValue(await fmtCommand.run(formatInput, project.context));
 
     expect(await project.loadText('src/lib.rt')).toBe('loose');
     expect(await loadPermissionBits(filePath)).toBe(0o777);
+  });
+
+  it('keeps a second hard link of a file it writes', async () =>
+  {
+    const project = await setUp({ files: { 'src/lib.rt': ' loose' } });
+    await link(join(project.projectFolderPath, 'src/lib.rt'), join(project.projectFolderPath, 'linked.rt'));
+
+    expect(getSpecValue(await fmtCommand.run(formatInput, project.context))).toMatchObject({ changed: ['src/lib.rt'] });
+
+    expect(await project.loadText('src/lib.rt')).toBe('loose');
+    expect(await project.loadText('linked.rt')).toBe('loose');
+    expect(await readdir(join(project.projectFolderPath, 'src'))).toEqual(['lib.rt']);
+  });
+
+  it.skipIf(process.getuid?.() !== 0)('keeps the owner and the group of a file of another user', async () =>
+  {
+    const project = await setUp({ files: { 'src/lib.rt': ' loose' } });
+    const filePath = join(project.projectFolderPath, 'src/lib.rt');
+    await chown(filePath, 1000, 1000);
+
+    getSpecValue(await fmtCommand.run(formatInput, project.context));
+
+    expect(await project.loadText('src/lib.rt')).toBe('loose');
+    expect(await stat(filePath)).toMatchObject({ uid: 1000, gid: 1000 });
+  });
+
+  it('shows a command that lists the sources no other file while it replaces one, and leaves none', async () =>
+  {
+    const project = await setUp({ files: { 'src/lib.rt': ' loose' } });
+    const listedPaths: string[][] = [];
+    vi.mocked(rename).mockImplementationOnce(async (sourcePath, targetPath) =>
+    {
+      listedPaths.push(await findSourceFolderFilePaths(project.projectFolderPath));
+      await actualFileSystem.rename(sourcePath, targetPath);
+    });
+
+    getSpecValue(await fmtCommand.run(formatInput, project.context));
+
+    expect(listedPaths).toEqual([['src/lib.rt']]);
+    expect(await project.loadText('src/lib.rt')).toBe('loose');
+    expect(await readdir(join(project.projectFolderPath, 'src'))).toEqual(['lib.rt']);
+  });
+
+  it('takes a file that another writer formatted meanwhile as done', async () =>
+  {
+    let folderPath = '';
+    const project = await setUp({
+      files: { 'src/lib.rt': ' loose' },
+      proofSystem: createFormatter(() => writeFile(join(folderPath, 'src/lib.rt'), 'loose')),
+    });
+    folderPath = project.projectFolderPath;
+
+    const result = getSpecValue(await fmtCommand.run(formatInput, project.context));
+
+    expect(result).toMatchObject({ fileCount: 1, changed: [], failed: [] });
+    expect(fmtCommand.exitStatus?.(result)).toBe(0);
   });
 
   it('leaves a file that changed, went, or became a link while the formatter worked', async () =>
@@ -202,7 +271,7 @@ describe('fmtCommand on a project', () =>
     });
     folderPath = project.projectFolderPath;
 
-    const result = getSpecValue(await fmtCommand.run(FORMAT, project.context));
+    const result = getSpecValue(await fmtCommand.run(formatInput, project.context));
 
     expect(result).toMatchObject({
       changed: ['src/d.rt'],
@@ -218,7 +287,7 @@ describe('fmtCommand on a project', () =>
   {
     const project = await setUp();
 
-    const result = getSpecValue(await fmtCommand.run(CHECK, project.context));
+    const result = getSpecValue(await fmtCommand.run(checkInput, project.context));
 
     expect(result).toMatchObject({ fileCount: 0, changed: [], failed: [], skipped: [] });
     expect(fmtCommand.exitStatus?.(result)).toBe(0);
@@ -241,7 +310,7 @@ describe('fmtCommand on a project', () =>
       }),
     });
 
-    expect(await fmtCommand.run(FORMAT, project.context)).toEqual({ success: false, error: error });
+    expect(await fmtCommand.run(formatInput, project.context)).toEqual({ success: false, error: error });
     expect(await project.loadText('src/lib.rt')).toBe(' loose');
     expect(project.reportedEvents).toContainEqual({
       kind: 'compiler-output',
@@ -265,7 +334,7 @@ describe('fmtCommand on a project', () =>
     });
     folderPath = project.projectFolderPath;
 
-    expect(getSpecError(await fmtCommand.run(FORMAT, project.context))).toMatchObject({
+    expect(getSpecError(await fmtCommand.run(formatInput, project.context))).toMatchObject({
       code: 'file-system-failed',
       message: expect.stringContaining('specs/z.antt') as unknown,
     });
@@ -281,7 +350,7 @@ describe('fmtCommand on a project', () =>
       installedLockfile: specAppLockfile,
     });
 
-    expect(getSpecValue(await fmtCommand.run(FORMAT, project.context))).toMatchObject({ changed: ['src/lib.rt'] });
+    expect(getSpecValue(await fmtCommand.run(formatInput, project.context))).toMatchObject({ changed: ['src/lib.rt'] });
   });
 });
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
-import type { FormatResult, FormatResultProject, SourceFile } from './format-outcome.ts';
+import type { FileWrite, FormatResult, FormatResultProject, SourceFile } from './format-outcome.ts';
 
 import { buildProjectFormatResult, getFormatExitStatus, joinFormatAnswers } from './format-outcome.ts';
 
@@ -52,15 +52,29 @@ describe('joinFormatAnswers', () =>
 
 describe('buildProjectFormatResult', () =>
 {
-  it('lists a file that changed meanwhile as failed and not as changed, in the order of the paths', () =>
-  {
-    const params = { isCheck: false, hasProofKit: true, fileCount: 4, joined: joined };
+  const params = { isCheck: false, hasProofKit: true, fileCount: 4, joined: joined };
 
-    expect(buildProjectFormatResult({ ...params, changedMeanwhilePaths: [] })).toMatchObject({
-      changed: ['b.rt'],
+  it.each<{ title: string; writes: FileWrite[]; changed: string[]; }>([
+    { title: 'a file it wrote as changed', writes: [{ path: 'b.rt', outcome: 'written' }], changed: ['b.rt'] },
+    { title: 'a file a check would write as changed', writes: [], changed: ['b.rt'] },
+    {
+      title: 'a file another writer formatted nowhere',
+      writes: [{ path: 'b.rt', outcome: 'formatted-meanwhile' }],
+      changed: [],
+    },
+  ])('lists $title', (testCase) =>
+  {
+    expect(buildProjectFormatResult({ ...params, writes: testCase.writes })).toMatchObject({
+      changed: testCase.changed,
       failed: [rejectedRow],
     });
-    expect(buildProjectFormatResult({ ...params, changedMeanwhilePaths: ['b.rt'] })).toEqual({
+  });
+
+  it('lists a file that changed meanwhile as failed and not as changed, in the order of the paths', () =>
+  {
+    expect(
+      buildProjectFormatResult({ ...params, writes: [{ path: 'b.rt', outcome: 'changed-meanwhile' }] }),
+    ).toEqual({
       source: 'project',
       isCheck: false,
       fileCount: 4,
