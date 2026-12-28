@@ -1,3 +1,5 @@
+import { getFileName } from '@rattlebell/contract/file-name';
+
 import type { ForeignDependency, ForeignDependencySource } from '../foreign/package.ts';
 import type { RattleryDependency } from '../rattlery.ts';
 import type { BazelModule, ModuleDependency, ModuleOverride } from './module.ts';
@@ -36,9 +38,7 @@ export const parseBazelLabel = (text: string): BazelLabel =>
   return {
     repositoryName: repositoryName === '' ? null : repositoryName,
     packagePath: packagePath,
-    targetName: targetIndex === -1
-      ? packagePath.slice(packagePath.lastIndexOf('/') + 1)
-      : packageText.slice(targetIndex + 1),
+    targetName: targetIndex === -1 ? getFileName(packagePath) : packageText.slice(targetIndex + 1),
   };
 };
 
@@ -68,13 +68,11 @@ const findModuleSource = (params: {
   otherSource: ForeignDependencySource;
 }): { source: ForeignDependencySource; takenOverride: ModuleOverride | null; } =>
 {
-  const { module, override } = params;
-
-  if (module !== null && override?.kind === 'folder')
+  if (params.module !== null && params.override?.kind === 'folder')
   {
     return {
-      source: toPathSource(module.file.path, `${override.place}/${params.packagePath}`),
-      takenOverride: override,
+      source: toPathSource(params.module.file.path, `${params.override.place}/${params.packagePath}`),
+      takenOverride: params.override,
     };
   }
 
@@ -83,9 +81,9 @@ const findModuleSource = (params: {
     return { source: toOriginSource(params.rattleryDependency.address), takenOverride: null };
   }
 
-  return override === null
+  return params.override === null
     ? { source: params.otherSource, takenOverride: null }
-    : { source: toOriginSource(override.place), takenOverride: override };
+    : { source: toOriginSource(params.override.place), takenOverride: params.override };
 };
 
 export const resolveModuleCrate = (params: {
@@ -133,21 +131,23 @@ const resolveOwnLabel = (params: {
   module: BazelModule | null;
 }): ResolvedLabelCrate =>
 {
-  const { packagePath, targetName } = params.label;
   let source: ForeignDependencySource = { kind: 'other', origin: params.text };
 
-  if (packagePath === null || packagePath === params.packagePath)
+  if (params.label.packagePath === null || params.label.packagePath === params.packagePath)
   {
     source = { kind: 'same-folder' };
   }
   else if (params.module !== null)
   {
-    source = { kind: 'path', folder: { file: params.module.file.path, path: joinFolderPaths('', packagePath) } };
+    source = {
+      kind: 'path',
+      folder: { file: params.module.file.path, path: joinFolderPaths('', params.label.packagePath) },
+    };
   }
 
   return {
     kind: 'crate',
-    dependency: { crateName: targetName, requirement: null, range: null, source: source },
+    dependency: { crateName: params.label.targetName, requirement: null, range: null, source: source },
     takenCalls: [],
     rattleryDependency: null,
   };

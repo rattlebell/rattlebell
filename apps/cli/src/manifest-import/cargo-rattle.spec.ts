@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import type { ForeignPackage } from './foreign/package.ts';
 
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { readCargoRattlePackage } from './cargo-rattle.ts';
-import { buildForeignFile, readRefusal, readValidPackage } from './foreign/package.fixtures.ts';
+import { buildForeignFile } from './foreign/package.fixtures.ts';
 
 const readRattleJson = (manifest: unknown, currentFolderPath = ''): ForeignPackage =>
 {
-  return readValidPackage(
-    readCargoRattlePackage,
-    buildForeignFile('Rattle.json', JSON.stringify(manifest), currentFolderPath),
-  );
+  const file = buildForeignFile('Rattle.json', JSON.stringify(manifest), currentFolderPath);
+
+  return getSpecValue(readCargoRattlePackage([file]));
 };
 
 const appManifest = {
@@ -45,11 +45,10 @@ checked = "2026-12-01"
       features: { default: [] },
     };
 
-    expect(readValidPackage(
-      readCargoRattlePackage,
+    expect(getSpecValue(readCargoRattlePackage([
       buildForeignFile('Rattle.json', JSON.stringify(rattleJson)),
       buildForeignFile('rattle.toml', rattleToml),
-    )).toEqual({
+    ]))).toEqual({
       tool: 'cargo-rattle',
       crateName: 'json',
       version: '0.1.0',
@@ -154,11 +153,10 @@ checked = "2026-12-01"
 
   it('leaves a second version to the user', () =>
   {
-    const { version, foreignKeys } = readValidPackage(
-      readCargoRattlePackage,
+    const { version, foreignKeys } = getSpecValue(readCargoRattlePackage([
       buildForeignFile('Rattle.json', '{"name":"a","version":"0.2.0","crates":{"a":{}}}'),
       buildForeignFile('rattle.toml', '[package]\nversion = "0.1.0"\n'),
-    );
+    ]));
 
     expect(version).toBe('0.2.0');
     expect(foreignKeys).toEqual([
@@ -168,10 +166,8 @@ checked = "2026-12-01"
 
   it('names the crates with their folders and the call to run in the first one', () =>
   {
-    const error = readRefusal(
-      readCargoRattlePackage,
-      buildForeignFile('../Rattle.json', JSON.stringify(appManifest), 'docs'),
-    );
+    const file = buildForeignFile('../Rattle.json', JSON.stringify(appManifest), 'docs');
+    const error = getSpecError(readCargoRattlePackage([file]));
 
     expect(error.message).toContain('which are "app" in "..", "app_greet" in "../crates/app_greet"');
     expect(error.fix).toContain('such as `bell init --from Rattle.json` in "..".');
@@ -181,10 +177,8 @@ checked = "2026-12-01"
   {
     const names = Array.from({ length: 100 }, (_, index) => `c${index}`);
     const crates = Object.fromEntries(names.map((name) => [name, { path: `crates/${name}` }]));
-    const error = readRefusal(
-      readCargoRattlePackage,
-      buildForeignFile('Rattle.json', JSON.stringify({ crates: crates })),
-    );
+    const file = buildForeignFile('Rattle.json', JSON.stringify({ crates: crates }));
+    const error = getSpecError(readCargoRattlePackage([file]));
 
     expect(error.message).toContain('"c4" in "crates/c4", and 95 more');
     expect(error.message).not.toContain('"c5"');
@@ -213,7 +207,7 @@ checked = "2026-12-01"
     [{ crates: { a: { path: '../a' } } }, 'crates.a.path: not a folder inside the package', 'Correct the value'],
   ])('refuses %j', (manifest, problem, fix) =>
   {
-    const error = readRefusal(readCargoRattlePackage, buildForeignFile('Rattle.json', JSON.stringify(manifest)));
+    const error = getSpecError(readCargoRattlePackage([buildForeignFile('Rattle.json', JSON.stringify(manifest))]));
 
     expect(error.code).toBe('invalid-foreign-manifest');
     expect(error.message).toContain(problem);
@@ -223,7 +217,7 @@ checked = "2026-12-01"
   it('writes the name of a crate into a message as one line', () =>
   {
     const manifest = { crates: { 'a\n\u001B[31m\u202E"b': { path: 'x' } } };
-    const error = readRefusal(readCargoRattlePackage, buildForeignFile('Rattle.json', JSON.stringify(manifest)));
+    const error = getSpecError(readCargoRattlePackage([buildForeignFile('Rattle.json', JSON.stringify(manifest))]));
 
     expect(error.message).toContain(`"a [31m'b" in "x"`);
   });
@@ -231,10 +225,8 @@ checked = "2026-12-01"
   it('reads a deep value no schema names', () =>
   {
     const deepText = `${'['.repeat(100_000)}${']'.repeat(100_000)}`;
-    const { foreignKeys } = readValidPackage(
-      readCargoRattlePackage,
-      buildForeignFile('Rattle.json', `{"crates":{"a":{"deep":${deepText}}},"deep":${deepText}}`),
-    );
+    const file = buildForeignFile('Rattle.json', `{"crates":{"a":{"deep":${deepText}}},"deep":${deepText}}`);
+    const { foreignKeys } = getSpecValue(readCargoRattlePackage([file]));
 
     expect(foreignKeys.map((foreignKey) => foreignKey.key)).toEqual(['deep', 'crates.a.deep']);
   });

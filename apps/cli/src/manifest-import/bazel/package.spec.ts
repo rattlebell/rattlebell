@@ -2,14 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import type { ForeignPackage } from '../foreign/package.ts';
 
-import { buildForeignFile, readRefusal, readValidPackage } from '../foreign/package.fixtures.ts';
+import { getSpecError, getSpecValue } from '../../testing/bell-result.ts';
+import { buildForeignFile } from '../foreign/package.fixtures.ts';
 import { readBazelPackage } from './package.ts';
 
 const loadLine = 'load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")\n';
 
 const readBuild = (text: string): ForeignPackage =>
 {
-  return readValidPackage(readBazelPackage, buildForeignFile('BUILD.bazel', `${loadLine}${text}`));
+  return getSpecValue(readBazelPackage([buildForeignFile('BUILD.bazel', `${loadLine}${text}`)]));
 };
 
 describe('readBazelPackage', () =>
@@ -53,8 +54,7 @@ rattle_test(
 )
 `;
 
-    expect(readValidPackage(
-      readBazelPackage,
+    expect(getSpecValue(readBazelPackage([
       buildForeignFile('rattlery.json', JSON.stringify(rattleryJson)),
       buildForeignFile('BUILD.bazel', `${loadLine}${build}`),
       buildForeignFile(
@@ -62,7 +62,7 @@ rattle_test(
         'dependencies = ["github.com/acme/flat_lib@>2.1"]\ncooldown_hours = 24\ntoolchain = "0.1.0"\n',
       ),
       buildForeignFile('MODULE.bazel', module),
-    )).toEqual({
+    ]))).toEqual({
       tool: 'rattlery',
       crateName: 'geometry',
       version: '1.4.0',
@@ -131,7 +131,7 @@ rattle_test(
       name: 'acme/bit-math',
       deps: [{ name: 'gitlab.com/acme/tools/hex-codec', version: '1.0.0' }],
     });
-    const result = readValidPackage(readBazelPackage, buildForeignFile('rattlery.json', text));
+    const result = getSpecValue(readBazelPackage([buildForeignFile('rattlery.json', text)]));
 
     expect(result).toMatchObject({
       crateName: 'bit_math',
@@ -154,8 +154,7 @@ bazel_dep(name = "hex", version = "1.0.0", dev_dependency = True)
 local_path_override(module_name = "hex", path = "../hex")
 bazel_dep(name = "platforms", version = "1.1.0")
 `;
-    const { dependencies, foreignKeys, libraryCrateNames, tool, version } = readValidPackage(
-      readBazelPackage,
+    const { dependencies, foreignKeys, libraryCrateNames, tool, version } = getSpecValue(readBazelPackage([
       buildForeignFile(
         'BUILD.bazel',
         `load("@rattle_lang//bazel:rules.bzl", library = "rattle_library")
@@ -176,7 +175,7 @@ library(
 `,
       ),
       buildForeignFile('../../MODULE.bazel', module, 'shapes/circles'),
-    );
+    ]));
     const buildPathSource = (path: string): unknown =>
     {
       return { kind: 'path', folder: { file: '../../MODULE.bazel', path: path } };
@@ -211,14 +210,13 @@ archive_override(
     urls = ["https://github.com/acme/words/archive/v1.2.0.zip", "https://mirror.test/words.zip"],
 )
 `;
-    const { dependencies, foreignKeys } = readValidPackage(
-      readBazelPackage,
+    const { dependencies, foreignKeys } = getSpecValue(readBazelPackage([
       buildForeignFile(
         'BUILD.bazel',
         `${loadLine}rattle_library(name = "circles", deps = ["@bits//tools/count", "@words"])`,
       ),
       buildForeignFile('MODULE.bazel', module),
-    );
+    ]));
 
     expect(dependencies).toEqual([
       {
@@ -242,8 +240,7 @@ archive_override(
 
   it('takes the owner of a package of Rattlery from its address, wherever its archive lies', () =>
   {
-    const { dependencies, foreignKeys } = readValidPackage(
-      readBazelPackage,
+    const { dependencies, foreignKeys } = getSpecValue(readBazelPackage([
       buildForeignFile('rattlery.json', '{"deps":[{"name":"github.com/acme/bits","version":"1.0.0"}]}'),
       buildForeignFile(
         'BUILD.bazel',
@@ -253,7 +250,7 @@ archive_override(
         'MODULE.bazel',
         'archive_override(module_name = "rtly_github.com_acme_bits", urls = "https://mirror.test/bits.zip")',
       ),
-    );
+    ]));
 
     expect(dependencies.map((dependency) => dependency.source)).toEqual([
       { kind: 'github', owner: 'acme', origin: 'github.com/acme/bits' },
@@ -320,13 +317,12 @@ rattle_library(
 
   it('reads BUILD.bazel before BUILD, and the metadata of rattle.toml', () =>
   {
-    const result = readValidPackage(
-      readBazelPackage,
+    const result = getSpecValue(readBazelPackage([
       buildForeignFile('rattlery.json', '{"name":"acme/a","license":"MIT"}'),
       buildForeignFile('BUILD', `${loadLine}rattle_library(name = "old")`),
       buildForeignFile('BUILD.bazel', `${loadLine}rattle_library(name = "new")`),
       buildForeignFile('rattle.toml', '[package]\nlicense = "Apache-2.0"\nrepository = "https://example.org/a"\n'),
-    );
+    ]));
 
     expect(result).toMatchObject({
       crateName: 'new',
@@ -345,7 +341,7 @@ rattle_library(
     ['rattle_library(name = "a", deps = "b")', 'deps: Invalid input: expected array, received string'],
   ])('refuses %j', (text, problem) =>
   {
-    const error = readRefusal(readBazelPackage, buildForeignFile('BUILD.bazel', `${loadLine}${text}`));
+    const error = getSpecError(readBazelPackage([buildForeignFile('BUILD.bazel', `${loadLine}${text}`)]));
 
     expect(error.code).toBe('invalid-foreign-manifest');
     expect(error.message).toContain(problem);
@@ -355,13 +351,15 @@ rattle_library(
   {
     const text = 'load("//tools:defs.bzl", "rattle_library")\nrattle_library(name = "a")\n';
 
-    expect(readRefusal(readBazelPackage, buildForeignFile('BUILD.bazel', text)).message).toContain('no rattle_library');
+    const error = getSpecError(readBazelPackage([buildForeignFile('BUILD.bazel', text)]));
+
+    expect(error.message).toContain('no rattle_library');
   });
 
   it('names the folder of the crate where the file stands elsewhere', () =>
   {
     const file = buildForeignFile('../circles/BUILD.bazel', `${loadLine}rattle_library(name = "circles")`, '../lines');
 
-    expect(readRefusal(readBazelPackage, file).fix).toContain('`bell init --from BUILD.bazel` in "../circles"');
+    expect(getSpecError(readBazelPackage([file])).fix).toContain('`bell init --from BUILD.bazel` in "../circles"');
   });
 });

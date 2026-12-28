@@ -4,11 +4,10 @@ import { join } from 'node:path';
 import { specManifestFields } from '@rattlebell/contract/manifest.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import type { ForeignDependency, ForeignPackage } from './foreign/package.ts';
-
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolderOfFiles } from '../testing/temporary-folder.ts';
-import { loadForeignFiles, probeForeignPackage } from './foreign-files.ts';
+import { loadForeignFiles, probeForeignFolder, probeForeignPackage } from './foreign-files.ts';
+import { buildForeignPackage } from './foreign/package.fixtures.ts';
 
 describe('loadForeignFiles', () =>
 {
@@ -76,54 +75,40 @@ describe('loadForeignFiles', () =>
   });
 });
 
-const buildPathDependency = (path: string): ForeignDependency =>
+describe('probeForeignFolder', () =>
 {
-  return {
-    crateName: 'bits',
-    requirement: null,
-    range: null,
-    source: { kind: 'path', folder: { file: '../Rattle.json', path: path } },
-  };
-};
-
-describe('probeForeignPackage', () =>
-{
-  it('reads the root files and each folder, from the folder of the file that names it', async () =>
+  it.each([
+    { path: 'bits', probed: { path: '../bits', pathPackage: { kind: 'found', name: 'acme__demo', version: '1.0.0' } } },
+    {
+      path: 'broken',
+      probed: { path: '../broken', pathPackage: { kind: 'invalid', error: { code: 'invalid-manifest' } } },
+    },
+    { path: 'missing', probed: { path: '../missing', pathPackage: { kind: 'absent' } } },
+    { path: 'app', probed: { path: '', pathPackage: { kind: 'absent' } } },
+  ])('reads the folder $path from the folder of the file that names it', async ({ path, probed }) =>
   {
     const root = await createTemporaryFolderOfFiles({
       'app/src/main.rt': '',
-      'app/src/lib.rt/x': '',
-      'app/lib.rt': '',
       'bits/rattlebell.json': JSON.stringify(specManifestFields),
       'broken/rattlebell.json': '{',
     });
-    const dependencies = ['bits', 'broken', 'missing', 'app'].map(buildPathDependency);
-    const foreignPackage: ForeignPackage = {
-      tool: 'cargo-rattle',
-      crateName: 'app',
-      version: null,
-      description: null,
-      license: null,
-      repository: null,
-      readme: null,
-      keywords: [],
+
+    expect(await probeForeignFolder(join(root, 'app'), { file: '../Rattle.json', path: path })).toMatchObject(probed);
+  });
+});
+
+describe('probeForeignPackage', () =>
+{
+  it('finds the root files that stand and the folder of each other crate', async () =>
+  {
+    const cwd = await createTemporaryFolderOfFiles({ 'src/main.rt': '', 'src/lib.rt/x': '', 'lib.rt': '' });
+    const foreignPackage = buildForeignPackage({
       root: { kind: 'sought', paths: ['src/lib.rt', 'lib.rt'] },
-      dependencies: dependencies,
-      libraryCrateNames: [],
       otherCrates: [{ crateName: 'util', folder: { file: '../Rattle.json', path: 'crates/util' } }],
-      foreignKeys: [],
-      unreadParts: [],
-      decisions: [],
-    };
-    const facts = getSpecValue(await probeForeignPackage(join(root, 'app'), foreignPackage));
+    });
+    const facts = getSpecValue(await probeForeignPackage(cwd, foreignPackage));
 
     expect(facts.standingRootPaths).toEqual(['lib.rt', 'src/main.rt']);
     expect(facts.otherCrates).toEqual([{ crateName: 'util', path: '../crates/util' }]);
-    expect(dependencies.map((dependency) => facts.probedFolders.get(dependency))).toMatchObject([
-      { path: '../bits', pathPackage: { kind: 'found', name: 'acme__demo', version: '1.0.0' } },
-      { path: '../broken', pathPackage: { kind: 'invalid', error: { code: 'invalid-manifest' } } },
-      { path: '../missing', pathPackage: { kind: 'absent' } },
-      { path: '', pathPackage: { kind: 'absent' } },
-    ]);
   });
 });

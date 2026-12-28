@@ -1,4 +1,4 @@
-import type { BellError } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { Range } from '@rattlebell/contract/versions';
 
@@ -140,17 +140,20 @@ export type ForeignPackage = {
   decisions: ImportDecision[];
 };
 
-export const buildInvalidForeignManifestError = (params: {
+export const refuseForeignManifest = (params: {
   // The path of the ForeignFile.
   file: string;
   // Follows a colon and ends without a period.
   problem: string;
   fix: string;
-}): BellError =>
+}): BellResult<never> =>
 {
   return {
-    code: 'invalid-foreign-manifest',
-    message: `bell init cannot take a package from ${params.file}: ${params.problem}.`,
-    fix: params.fix,
+    success: false,
+    error: {
+      code: 'invalid-foreign-manifest',
+      message: `bell init cannot take a package from ${params.file}: ${params.problem}.`,
+      fix: params.fix,
+    },
   };
 };

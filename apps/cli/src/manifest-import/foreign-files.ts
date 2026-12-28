@@ -3,16 +3,17 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
+import { rootFilePaths } from '@rattlebell/contract/rattle-manifest';
+import { decodeUtf8Text } from '@rattlebell/contract/utf8-text';
 
-import type { ForeignDependency, ForeignFile, ForeignFiles, ForeignFolder, ForeignPackage } from './foreign/package.ts';
+import type { ForeignFile, ForeignFiles, ForeignFolder, ForeignPackage } from './foreign/package.ts';
 import type { ForeignFormat } from './formats.ts';
 import type { DiskFacts, PathPackage, ProbedFolder } from './import-draft.ts';
 
 import { attemptFileSystemCall, findInNearestFolder, loadEntryStats } from '../lib/file-system.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { loadPathManifest, toProjectRelativePath } from '../lib/project.ts';
-import { buildInvalidForeignManifestError } from './foreign/package.ts';
+import { refuseForeignManifest } from './foreign/package.ts';
 import { findForeignFormat, foreignFormats } from './formats.ts';
 
 const FOREIGN_FILE_MAX_BYTES = 1_048_576;
@@ -24,24 +25,6 @@ export type LoadedForeignFiles = {
   files: ForeignFiles;
   // The files of other formats in the current folder that stay unread, only where the call named none.
   unreadManifests: string[];
-};
-
-// null for a text that is no UTF-8. The decoder drops a byte order mark.
-const decodeUtf8Text = (bytes: Uint8Array): string | null =>
-{
-  try
-  {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  }
-  catch (e)
-  {
-    if (e instanceof TypeError)
-    {
-      return null;
-    }
-
-    throw e;
-  }
 };
 
 // null where no regular file stands at the path: a link and a folder are passed over.
@@ -63,14 +46,11 @@ const loadForeignFile = async (cwd: string, filePath: string): Promise<BellResul
 
   if (stats.value.size > FOREIGN_FILE_MAX_BYTES)
   {
-    return {
-      success: false,
-      error: buildInvalidForeignManifestError({
-        file: path,
-        problem: `it is larger than ${formatByteSize(FOREIGN_FILE_MAX_BYTES)}, the most bell reads of such a file`,
-        fix: `Check whether ${path} is the project file it is named after, or write rattlebell.json by hand.`,
-      }),
-    };
+    return refuseForeignManifest({
+      file: path,
+      problem: `it is larger than ${formatByteSize(FOREIGN_FILE_MAX_BYTES)}, the most bell reads of such a file`,
+      fix: `Check whether ${path} is the project file it is named after, or write rattlebell.json by hand.`,
+    });
   }
 
   const bytes = await attemptFileSystemCall({ action: 'read', path: filePath, call: () => readFile(filePath) });
@@ -84,19 +64,20 @@ const loadForeignFile = async (cwd: string, filePath: string): Promise<BellResul
 
   if (text === null)
   {
-    return {
-      success: false,
-      error: buildInvalidForeignManifestError({
-        file: path,
-        problem: 'it is not UTF-8 text',
-        fix: `Save ${path} as UTF-8, then run the command again.`,
-      }),
-    };
+    return refuseForeignManifest({
+      file: path,
+      problem: 'it is not UTF-8 text',
+      fix: `Save ${path} as UTF-8, then run the command again.`,
+    });
   }
 
   return {
     success: true,
-    value: { path: path, text: text, currentFolderPath: toProjectRelativePath(dirname(filePath), cwd) },
+    value: {
+      path: path,
+      text: text.replace(/^\uFEFF/u, ''),
+      currentFolderPath: toProjectRelativePath(dirname(filePath), cwd),
+    },
   };
 };
 
@@ -134,14 +115,11 @@ const loadNamedFile = async (cwd: string, from: string): Promise<BellResult<Foun
 
   if (format === null)
   {
-    return {
-      success: false,
-      error: buildInvalidForeignManifestError({
-        file: from,
-        problem: 'its name is none of a project file bell reads',
-        fix: `Run bell init --from with a file named ${readNamesText}.`,
-      }),
-    };
+    return refuseForeignManifest({
+      file: from,
+      problem: 'its name is none of a project file bell reads',
+      fix: `Run bell init --from with a file named ${readNamesText}.`,
+    });
   }
 
   const file = await loadForeignFile(cwd, filePath);
@@ -153,14 +131,11 @@ const loadNamedFile = async (cwd: string, from: string): Promise<BellResult<Foun
 
   if (file.value === null)
   {
-    return {
-      success: false,
-      error: buildInvalidForeignManifestError({
-        file: from,
-        problem: 'it is no regular file',
-        fix: 'Run bell init --from with the path of the file itself, not of a folder or a link.',
-      }),
-    };
+    return refuseForeignManifest({
+      file: from,
+      problem: 'it is no regular file',
+      fix: 'Run bell init --from with the path of the file itself, not of a folder or a link.',
+    });
   }
 
   return {
@@ -337,44 +312,30 @@ const listStandingRootPaths = async (cwd: string, paths: string[]): Promise<Bell
   return { success: true, value: standingPaths };
 };
 
-// What stands at the paths the package names, each path relative to the current folder.
+export const probeForeignFolder = async (cwd: string, folder: ForeignFolder): Promise<ProbedFolder> =>
+{
+  const folderPath = resolveForeignFolder(cwd, folder);
+
+  return { path: toProjectRelativePath(cwd, folderPath), pathPackage: await loadPathPackage(folderPath) };
+};
+
 export const probeForeignPackage = async (
   cwd: string,
   foreignPackage: ForeignPackage,
 ): Promise<BellResult<DiskFacts>> =>
 {
   const soughtPaths = foreignPackage.root.kind === 'sought' ? foreignPackage.root.paths : [];
-  const standingRootPaths = await listStandingRootPaths(cwd, [
-    ...soughtPaths,
-    ...rootFilePathsByKind.library,
-    ...rootFilePathsByKind.program,
-  ]);
+  const standingRootPaths = await listStandingRootPaths(cwd, [...soughtPaths, ...rootFilePaths]);
 
   if (!standingRootPaths.success)
   {
     return standingRootPaths;
   }
 
-  const probedFolders = new Map<ForeignDependency, ProbedFolder>();
-
-  for (const dependency of foreignPackage.dependencies)
-  {
-    if (dependency.source.kind === 'path')
-    {
-      const folderPath = resolveForeignFolder(cwd, dependency.source.folder);
-
-      probedFolders.set(dependency, {
-        path: toProjectRelativePath(cwd, folderPath),
-        pathPackage: await loadPathPackage(folderPath),
-      });
-    }
-  }
-
   return {
     success: true,
     value: {
       standingRootPaths: standingRootPaths.value,
-      probedFolders: probedFolders,
       otherCrates: foreignPackage.otherCrates.map((crate) =>
       {
         const folderPath = resolveForeignFolder(cwd, crate.folder);

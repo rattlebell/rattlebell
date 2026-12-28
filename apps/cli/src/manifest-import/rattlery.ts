@@ -1,17 +1,17 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Range } from '@rattlebell/contract/versions';
 
+import { getFileName } from '@rattlebell/contract/file-name';
 import { buildGithubRepositoryUrl } from '@rattlebell/contract/site';
 import { z } from 'zod';
 
 import type { KeyStatement, NearKeys } from './foreign/keys.ts';
 import type { ForeignFiles, ForeignKey } from './foreign/package.ts';
 
-import { parseCompanionDocument } from './foreign/documents.ts';
+import { optionalTextSchema, parseCompanionDocument } from './foreign/documents.ts';
 import { listForeignKeys } from './foreign/keys.ts';
 import { toCrateName } from './foreign/names.ts';
 import { minimumVersionToRange, rattleryRequirementToRange } from './foreign/ranges.ts';
-import { optionalTextSchema } from './rattle-toml.ts';
 
 export const RATTLERY_MANIFEST_FILE_NAME = 'rattlery.json';
 export const RATTLERY_CONFIG_FILE_NAME = 'rtly.toml';
@@ -70,7 +70,7 @@ export const listAddressModuleNames = (address: string): string[] =>
 
 export const getAddressCrateName = (address: string): string =>
 {
-  return toCrateName(address.slice(address.lastIndexOf('/') + 1));
+  return toCrateName(getFileName(address));
 };
 
 // null for a name that is no address.
@@ -135,9 +135,9 @@ export const readRattlery = (files: ForeignFiles): BellResult<RattleryPackage> =
     return config;
   }
 
-  const manifestPath = manifest.value?.file.path ?? RATTLERY_MANIFEST_FILE_NAME;
-  const configPath = config.value?.file.path ?? RATTLERY_CONFIG_FILE_NAME;
-  const configEntries = (config.value?.value.dependencies ?? []).map((entry, index): RattleryDependency =>
+  const manifestPath = manifest.value.file.path;
+  const configPath = config.value.file.path;
+  const configEntries = config.value.value.dependencies.map((entry, index): RattleryDependency =>
   {
     const separatorIndex = entry.indexOf('@');
     const requirement = separatorIndex === -1 ? null : entry.slice(separatorIndex + 1);
@@ -149,7 +149,7 @@ export const readRattlery = (files: ForeignFiles): BellResult<RattleryPackage> =
       entryKeys: [{ file: configPath, key: `dependencies.${index}`, value: entry, nearKey: null }],
     };
   });
-  const manifestEntries = (manifest.value?.value.deps ?? []).map((entry, index): RattleryDependency =>
+  const manifestEntries = manifest.value.value.deps.map((entry, index): RattleryDependency =>
   {
     return {
       address: toFullAddress(entry.name),
@@ -160,9 +160,9 @@ export const readRattlery = (files: ForeignFiles): BellResult<RattleryPackage> =
   });
   const buildStatement = (field: 'version' | 'description' | 'license'): KeyStatement =>
   {
-    return { file: manifestPath, key: field, value: manifest.value?.value[field] ?? null };
+    return { file: manifestPath, key: field, value: manifest.value.value[field] };
   };
-  const name = manifest.value?.value.name ?? null;
+  const { name } = manifest.value.value;
 
   return {
     success: true,
@@ -171,19 +171,19 @@ export const readRattlery = (files: ForeignFiles): BellResult<RattleryPackage> =
       version: buildStatement('version'),
       description: buildStatement('description'),
       license: buildStatement('license'),
-      keywords: manifest.value?.value.keywords ?? [],
+      keywords: manifest.value.value.keywords,
       dependencies: mergeDependencies([...configEntries, ...manifestEntries]),
       foreignKeys: [
         ...listForeignKeys({
           file: manifestPath,
-          input: manifest.value?.input,
-          output: manifest.value?.value,
+          input: manifest.value.input,
+          output: manifest.value.value,
           nearKeys: manifestNearKeys,
         }),
         ...listForeignKeys({
           file: configPath,
-          input: config.value?.input,
-          output: config.value?.value,
+          input: config.value.input,
+          output: config.value.value,
           nearKeys: configNearKeys,
         }),
       ],

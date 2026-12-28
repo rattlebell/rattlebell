@@ -5,17 +5,17 @@ import { z } from 'zod';
 import type { ForeignFile, ForeignFiles, ForeignKey, ForeignUnreadPart } from '../foreign/package.ts';
 import type { StarlarkCall } from './starlark-calls.ts';
 
-import { findForeignFile, parseForeignValue } from '../foreign/documents.ts';
+import { findForeignFile, optionalTextSchema, parseForeignValue } from '../foreign/documents.ts';
 import { callToForeignKey, linesToUnreadParts, listArgumentKeys, listUnreadArguments } from './calls.ts';
 import { readStarlarkCalls } from './starlark-calls.ts';
 
 export const MODULE_FILE_NAME = 'MODULE.bazel';
 
-const moduleArgumentsSchema = z.object({ name: z.string().optional(), version: z.string().optional() });
+const moduleArgumentsSchema = z.object({ name: optionalTextSchema, version: optionalTextSchema });
 const dependencyArgumentsSchema = z.object({
   name: z.string().optional(),
-  version: z.string().optional(),
-  repo_name: z.string().optional(),
+  version: optionalTextSchema,
+  repo_name: optionalTextSchema,
 });
 
 // Each call that puts a module in a place of its own, with its argument that names the place.
@@ -87,8 +87,8 @@ export const readBazelModule = (files: ForeignFiles): BellResult<BazelModule | n
         return values;
       }
 
-      name = values.value.name || null;
-      version = values.value.version || null;
+      name = values.value.name;
+      version = values.value.version;
     }
 
     if (call.name === 'bazel_dep')
@@ -102,11 +102,14 @@ export const readBazelModule = (files: ForeignFiles): BellResult<BazelModule | n
 
       if (values.value.name !== undefined)
       {
-        dependencyByRepository.set(values.value.repo_name || values.value.name, {
+        // The schema answers null for an argument the call does not hold.
+        const heldValues = Object.entries(values.value).filter(([key]) => Object.hasOwn(call.namedValues, key));
+
+        dependencyByRepository.set(values.value.repo_name ?? values.value.name, {
           call: call,
-          takenValues: values.value,
+          takenValues: Object.fromEntries(heldValues),
           moduleName: values.value.name,
-          version: values.value.version || null,
+          version: values.value.version,
         });
       }
     }
@@ -162,17 +165,18 @@ export const listModuleKeys = (params: {
   takenCalls: TakenCall[];
 }): ForeignKey[] =>
 {
-  const { file, name, calls } = params.module;
   const takenValuesByCall = new Map(params.takenCalls.map((taken) => [taken.call, taken.takenValues]));
 
-  return calls.flatMap((call) =>
+  return params.module.calls.flatMap((call) =>
   {
     // The name of a module is no name of a crate, so it stays out of what the user settles.
-    const moduleValues = name === params.crateName ? { name: name, version: null } : { version: null };
+    const moduleValues = params.module.name === params.crateName
+      ? { name: params.module.name, version: null }
+      : { version: null };
     const takenValues = call.name === 'module' ? moduleValues : takenValuesByCall.get(call);
 
     return takenValues === undefined
-      ? [callToForeignKey(file, call)]
-      : listArgumentKeys({ file: file, call: call, ruleName: call.name, takenValues: takenValues });
+      ? [callToForeignKey(params.module.file, call)]
+      : listArgumentKeys({ file: params.module.file, call: call, ruleName: call.name, takenValues: takenValues });
   });
 };

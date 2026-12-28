@@ -1,4 +1,4 @@
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 
 import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
 import { z } from 'zod';
@@ -17,12 +17,13 @@ import type { ResolvedLabel } from './labels.ts';
 import type { BazelModule } from './module.ts';
 import type { StarlarkCall, StarlarkCalls } from './starlark-calls.ts';
 
+import { formatShortList } from '../../lib/format-limited-list.ts';
 import { quoteShortLine } from '../../resolve/foreign-text.ts';
 import { findForeignFile, parseForeignValue } from '../foreign/documents.ts';
-import { buildNoCrateHereError } from '../foreign/folders.ts';
+import { refuseNoCrateHere } from '../foreign/folders.ts';
 import { takeFirstStatement } from '../foreign/keys.ts';
-import { formatCrateList, listOtherNames } from '../foreign/names.ts';
-import { buildInvalidForeignManifestError } from '../foreign/package.ts';
+import { listOtherNames } from '../foreign/names.ts';
+import { refuseForeignManifest } from '../foreign/package.ts';
 import { readRattleToml } from '../rattle-toml.ts';
 import {
   buildAddressRepositoryUrl,
@@ -113,14 +114,11 @@ const collectTargets = (file: ForeignFile, calls: StarlarkCall[]): BellResult<Bu
 
     if (ruleName !== undefined && typeof name !== 'string')
     {
-      return {
-        success: false,
-        error: buildInvalidForeignManifestError({
-          file: file.path,
-          problem: `the ${ruleName} on line ${call.line} has no name bell can read`,
-          fix: `Write its name as a plain text in ${file.path}, then run the command again.`,
-        }),
-      };
+      return refuseForeignManifest({
+        file: file.path,
+        problem: `the ${ruleName} on line ${call.line} has no name bell can read`,
+        fix: `Write its name as a plain text in ${file.path}, then run the command again.`,
+      });
     }
 
     if (ruleName !== undefined && typeof name === 'string')
@@ -132,15 +130,6 @@ const collectTargets = (file: ForeignFile, calls: StarlarkCall[]): BellResult<Bu
   return { success: true, value: targets };
 };
 
-const buildNoTargetError = (file: ForeignFile): BellError =>
-{
-  return buildInvalidForeignManifestError({
-    file: file.path,
-    problem: `it holds no rattle_library and no rattle_binary of ${RULES_LABEL_END.slice(2)} that bell can read`,
-    fix: 'Run the command in the folder whose BUILD.bazel holds the crate.',
-  });
-};
-
 // The one library, or without a library the one program.
 const pickTarget = (file: ForeignFile, targets: BuildTarget[]): BellResult<BuildTarget> =>
 {
@@ -150,21 +139,22 @@ const pickTarget = (file: ForeignFile, targets: BuildTarget[]): BellResult<Build
 
   if (target === undefined)
   {
-    return { success: false, error: buildNoTargetError(file) };
+    return refuseForeignManifest({
+      file: file.path,
+      problem: `it holds no rattle_library and no rattle_binary of ${RULES_LABEL_END.slice(2)} that bell can read`,
+      fix: 'Run the command in the folder whose BUILD.bazel holds the crate.',
+    });
   }
 
   if (candidates.length > 1)
   {
-    return {
-      success: false,
-      error: buildInvalidForeignManifestError({
-        file: file.path,
-        problem: `it holds several targets of ${target.ruleName}, which are ${
-          formatCrateList(candidates.map((candidate) => quoteShortLine(candidate.crateName)))
-        }, and a rattlebell.json holds one crate`,
-        fix: 'Move each of them into a folder with a BUILD.bazel of its own, then run the command there.',
-      }),
-    };
+    return refuseForeignManifest({
+      file: file.path,
+      problem: `it holds several targets of ${target.ruleName}, which are ${
+        formatShortList(candidates.map((candidate) => quoteShortLine(candidate.crateName)))
+      }, and a rattlebell.json holds one crate`,
+      fix: 'Move each of them into a folder with a BUILD.bazel of its own, then run the command there.',
+    });
   }
 
   return { success: true, value: target };
@@ -196,15 +186,14 @@ const readBuildFacts = (params: {
   places: DependencyPlaces;
 }): BellResult<BuildFacts> =>
 {
-  const { file, build, places } = params;
-  const targets = collectTargets(file, build.calls);
+  const targets = collectTargets(params.file, params.build.calls);
 
   if (!targets.success)
   {
     return targets;
   }
 
-  const target = pickTarget(file, targets.value);
+  const target = pickTarget(params.file, targets.value);
 
   if (!target.success)
   {
@@ -212,7 +201,7 @@ const readBuildFacts = (params: {
   }
 
   const { call, crateName, ruleName } = target.value;
-  const values = parseForeignValue({ file: file, input: call.namedValues, schema: targetArgumentsSchema });
+  const values = parseForeignValue({ file: params.file, input: call.namedValues, schema: targetArgumentsSchema });
 
   if (!values.success)
   {
@@ -220,9 +209,12 @@ const readBuildFacts = (params: {
   }
 
   const { root: rootText, ...takenValues } = values.value;
-  const root = findNamedRoot(rootText, places.packagePath);
+  const root = findNamedRoot(rootText, params.places.packagePath);
   const targetCalls = new Set(targets.value.map((other) => other.call));
-  const otherCalls = build.calls.filter((other) => !targetCalls.has(other) && !buildOnlyCallNames.includes(other.name));
+  const otherCalls = params.build.calls.filter((other) =>
+  {
+    return !targetCalls.has(other) && !buildOnlyCallNames.includes(other.name);
+  });
   const unreadDeps = call.unreadArguments.find((argument) => argument.key === 'deps');
 
   return {
@@ -230,11 +222,11 @@ const readBuildFacts = (params: {
     value: {
       crateName: crateName,
       root: root ?? { kind: 'sought', paths: rootFilePathsByKind[rootKindByRule[ruleName]] },
-      resolvedLabels: values.value.deps.map((text) => resolveBazelLabel({ text: text, ...places })),
+      resolvedLabels: values.value.deps.map((text) => resolveBazelLabel({ text: text, ...params.places })),
       otherCrateNames: targets.value.filter((other) => other !== target.value).map((other) => other.crateName),
       foreignKeys: [
         ...listArgumentKeys({
-          file: file,
+          file: params.file,
           call: call,
           ruleName: ruleName,
           // A root outside of the package is left to the user.
@@ -243,19 +235,19 @@ const readBuildFacts = (params: {
         ...otherCalls.flatMap((other) =>
         {
           return other.name === 'package'
-            ? listArgumentKeys({ file: file, call: other, ruleName: other.name, takenValues: {} })
-            : [callToForeignKey(file, other)];
+            ? listArgumentKeys({ file: params.file, call: other, ruleName: other.name, takenValues: {} })
+            : [callToForeignKey(params.file, other)];
         }),
       ],
       unreadParts: [
-        ...linesToUnreadParts(file, build.unreadLines),
-        ...[call, ...otherCalls].flatMap((readCall) => listUnreadArguments(file, readCall)),
+        ...linesToUnreadParts(params.file, params.build.unreadLines),
+        ...[call, ...otherCalls].flatMap((readCall) => listUnreadArguments(params.file, readCall)),
       ],
       decisions: unreadDeps === undefined ? [] : [{
         key: 'dependencies',
         text: `Bazel alone evaluates the deps of ${
           quoteShortLine(crateName)
-        } on line ${unreadDeps.line} of ${file.path}, so add each of its crates yourself`,
+        } on line ${unreadDeps.line} of ${params.file.path}, so add each of its crates yourself`,
       }],
     },
   };
@@ -267,28 +259,23 @@ const readAddressFacts = (params: {
   module: BazelModule | null;
 }): BellResult<BuildFacts> =>
 {
-  const { address, dependencies } = params.rattlery;
-
-  if (address === null)
+  if (params.rattlery.address === null)
   {
-    return {
-      success: false,
-      error: buildInvalidForeignManifestError({
-        file: params.file.path,
-        problem: 'it has no name, and no BUILD.bazel beside it names a crate',
-        fix: `Add the address of the package as its name to ${params.file.path}, then run the command again.`,
-      }),
-    };
+    return refuseForeignManifest({
+      file: params.file.path,
+      problem: 'it has no name, and no BUILD.bazel beside it names a crate',
+      fix: `Add the address of the package as its name to ${params.file.path}, then run the command again.`,
+    });
   }
 
-  const crateName = getAddressCrateName(address);
+  const crateName = getAddressCrateName(params.rattlery.address);
 
   return {
     success: true,
     value: {
       crateName: crateName,
       root: { kind: 'sought', paths: rootFilePathsByKind.library },
-      resolvedLabels: dependencies.map((dependency) =>
+      resolvedLabels: params.rattlery.dependencies.map((dependency) =>
       {
         const [moduleName = ''] = listAddressModuleNames(dependency.address);
 
@@ -308,7 +295,7 @@ const readAddressFacts = (params: {
       decisions: [{
         key: 'name',
         text: `No BUILD.bazel names the crate, so ${quoteShortLine(crateName)} is the last part of the address ${
-          quoteShortLine(address)
+          quoteShortLine(params.rattlery.address)
         }`,
       }],
     },
@@ -376,7 +363,7 @@ export const readBazelPackage = (files: ForeignFiles): BellResult<ForeignPackage
 
   if (namedFile.currentFolderPath !== '')
   {
-    return { success: false, error: buildNoCrateHereError(namedFile, [{ crateName: crateName, folderPath: '' }]) };
+    return refuseNoCrateHere(namedFile, [{ crateName: crateName, folderPath: '' }]);
   }
 
   const statements = rattleToml.value.statements;

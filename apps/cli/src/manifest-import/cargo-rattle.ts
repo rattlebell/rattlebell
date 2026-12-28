@@ -1,7 +1,7 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { findOwnEntry, isLibraryCrateName } from '@rattlebell/contract/names';
-import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
+import { rootFilePaths } from '@rattlebell/contract/rattle-manifest';
 import { z } from 'zod';
 
 import type { CrateFolder } from './foreign/folders.ts';
@@ -15,15 +15,16 @@ import type {
   ForeignPackage,
 } from './foreign/package.ts';
 
+import { formatShortList } from '../lib/format-limited-list.ts';
 import { quoteShortLine } from '../resolve/foreign-text.ts';
-import { parseForeignDocument } from './foreign/documents.ts';
-import { buildNoCrateHereError, toForeignFolderPath } from './foreign/folders.ts';
-import { listForeignKeys, takeFirstStatement } from './foreign/keys.ts';
-import { formatCrateList, listOtherNames, toCrateName } from './foreign/names.ts';
-import { buildInvalidForeignManifestError } from './foreign/package.ts';
+import { optionalTextSchema, parseForeignDocument } from './foreign/documents.ts';
+import { refuseNoCrateHere, toForeignFolderPath } from './foreign/folders.ts';
+import { buildNearKeys, listForeignKeys, proofNearKeys, takeFirstStatement } from './foreign/keys.ts';
+import { listOtherNames, toCrateName } from './foreign/names.ts';
+import { refuseForeignManifest } from './foreign/package.ts';
 import { cargoRattleVersionToRange } from './foreign/ranges.ts';
 import { toOriginSource, toPathSource } from './foreign/sources.ts';
-import { optionalTextSchema, readRattleToml } from './rattle-toml.ts';
+import { readRattleToml } from './rattle-toml.ts';
 
 const isFolderInPackage = (text: string): boolean =>
 {
@@ -63,8 +64,6 @@ const manifestNearKeys: NearKeys = {
   repository: 'repository',
 };
 
-const crateNearKeys: NearKeys = { proved: 'proof', unproved: 'proof', axioms: 'proof' };
-
 const findNoCrateError = (file: ForeignFile, document: { input: unknown; value: CargoRattleManifest; }): {
   problem: string;
   fix: string;
@@ -103,10 +102,7 @@ const findCrateHere = (file: ForeignFile, document: {
 
   if (firstCrate === undefined)
   {
-    return {
-      success: false,
-      error: buildInvalidForeignManifestError({ file: file.path, ...findNoCrateError(file, document) }),
-    };
+    return refuseForeignManifest({ file: file.path, ...findNoCrateError(file, document) });
   }
 
   const cratesHere = crates.filter((crate) => crate.folderPath === file.currentFolderPath);
@@ -115,21 +111,18 @@ const findCrateHere = (file: ForeignFile, document: {
 
   if (crate === undefined)
   {
-    return { success: false, error: buildNoCrateHereError(file, [firstCrate, ...furtherCrates]) };
+    return refuseNoCrateHere(file, [firstCrate, ...furtherCrates]);
   }
 
   if (cratesHere.length > 1 && crate.crateName !== ownCrateName)
   {
-    return {
-      success: false,
-      error: buildInvalidForeignManifestError({
-        file: file.path,
-        problem: `the current folder holds several of its crates, which are ${
-          formatCrateList(cratesHere.map((crateHere) => quoteShortLine(crateHere.crateName)))
-        }`,
-        fix: 'Move each of them into a folder of its own, then run the command again.',
-      }),
-    };
+    return refuseForeignManifest({
+      file: file.path,
+      problem: `the current folder holds several of its crates, which are ${
+        formatShortList(cratesHere.map((crateHere) => quoteShortLine(crateHere.crateName)))
+      }`,
+      fix: 'Move each of them into a folder of its own, then run the command again.',
+    });
   }
 
   return { success: true, value: { crate: crate, otherCrates: crates.filter((other) => other !== crate) } };
@@ -205,11 +198,10 @@ const resolvePackageCrate = (params: {
   namedPackage: NamedPackage;
 }): ResolvedCrate =>
 {
-  const { listed, required } = params.namedPackage;
-  const requirement = required?.entry.version ?? listed?.entry.version ?? null;
-  const path = listed?.entry.path;
-  const from = required?.entry.from;
-  const origin = from ?? listed?.entry.url;
+  const requirement = params.namedPackage.required?.entry.version ?? params.namedPackage.listed?.entry.version ?? null;
+  const path = params.namedPackage.listed?.entry.path;
+  const from = params.namedPackage.required?.entry.from;
+  const origin = from ?? params.namedPackage.listed?.entry.url;
   const originSource: ForeignDependencySource = origin === undefined ? { kind: 'unnamed' } : toOriginSource(origin);
   const listedKeys = path === undefined && from === undefined ? ['version', 'url'] : ['version', 'path'];
   const requiredKeys = path === undefined ? ['version', 'from'] : ['version'];
@@ -225,8 +217,12 @@ const resolvePackageCrate = (params: {
       range: requirement === null ? null : cargoRattleVersionToRange(requirement),
       source: path === undefined ? originSource : toPathSource(params.file.path, path),
     },
-    packages: listed === null ? {} : { [listed.name]: pickKeys(listed.entry, listedKeys) },
-    requires: required === null ? {} : { [required.name]: pickKeys(required.entry, requiredKeys) },
+    packages: params.namedPackage.listed === null
+      ? {}
+      : { [params.namedPackage.listed.name]: pickKeys(params.namedPackage.listed.entry, listedKeys) },
+    requires: params.namedPackage.required === null
+      ? {}
+      : { [params.namedPackage.required.name]: pickKeys(params.namedPackage.required.entry, requiredKeys) },
   };
 };
 
@@ -275,10 +271,7 @@ const listManifestKeys = (params: {
   resolvedCrates: ResolvedCrate[];
 }): ForeignKey[] =>
 {
-  const cratePath = `crates.${params.crateName}.`;
-  const nearKeys = Object.fromEntries(
-    Object.entries(crateNearKeys).map(([key, nearKey]) => [`${cratePath}${key}`, nearKey]),
-  );
+  const cratePath = `crates.${params.crateName}`;
 
   return listForeignKeys({
     file: params.file.path,
@@ -289,10 +282,10 @@ const listManifestKeys = (params: {
       packages: Object.fromEntries(params.resolvedCrates.flatMap((crate) => Object.entries(crate.packages))),
       requires: Object.fromEntries(params.resolvedCrates.flatMap((crate) => Object.entries(crate.requires))),
     },
-    nearKeys: { ...manifestNearKeys, ...nearKeys },
+    nearKeys: { ...manifestNearKeys, ...buildNearKeys([cratePath], proofNearKeys) },
   })
     // The settings of another crate belong to its own import.
-    .filter((foreignKey) => !foreignKey.key.startsWith('crates.') || foreignKey.key.startsWith(cratePath));
+    .filter((foreignKey) => !foreignKey.key.startsWith('crates.') || foreignKey.key.startsWith(`${cratePath}.`));
 };
 
 export const readCargoRattlePackage = (files: ForeignFiles): BellResult<ForeignPackage> =>
@@ -345,7 +338,7 @@ export const readCargoRattlePackage = (files: ForeignFiles): BellResult<ForeignP
       readme: null,
       keywords: [],
       // The tool goes by the files that stand, and takes a library before a program of the same folder.
-      root: { kind: 'sought', paths: [...rootFilePathsByKind.library, ...rootFilePathsByKind.program] },
+      root: { kind: 'sought', paths: rootFilePaths },
       dependencies: resolvedCrates.map((crate) => crate.dependency),
       libraryCrateNames: crateNames.filter((name) => !resolvedNames.has(name)),
       otherCrates: found.value.otherCrates.map((crate) =>

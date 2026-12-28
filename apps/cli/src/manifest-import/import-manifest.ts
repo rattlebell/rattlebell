@@ -1,61 +1,90 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageDocument } from '@rattlebell/contract/package-document';
 
 import { packageSearchTextSchema } from '@rattlebell/contract/package-search';
 
 import type { CommandContext } from '../command.ts';
-import type { DependencyMatch, DocumentLookup } from './dependency-match.ts';
+import type { RegistryDependency } from './dependency-match.ts';
 import type { ForeignDependency } from './foreign/package.ts';
-import type { DependencyCandidate, ImportedManifest } from './import-draft.ts';
+import type {
+  DependencyCandidate,
+  ImportedManifest,
+  SettledDependency,
+  SettledDependencyPath,
+} from './import-draft.ts';
 
 import { startCountedActivity } from '../lib/counted-activity.ts';
 import { formatPackageCall } from '../lib/package-arguments.ts';
-import { isCandidateHelpful, listLookupNames, matchDependency } from './dependency-match.ts';
-import { loadForeignFiles, probeForeignPackage } from './foreign-files.ts';
-import { draftImport, parseImportedName } from './import-draft.ts';
+import { findLookupError, isCandidateHelpful, listLookupNames, matchDependency } from './dependency-match.ts';
+import { loadForeignFiles, probeForeignFolder, probeForeignPackage } from './foreign-files.ts';
+import { draftImport, parseImportedName, validateDependencyCount } from './import-draft.ts';
 
 // More of them help nobody to choose; the closest one stands first.
 const CANDIDATE_MAX_COUNT = 5;
 
+type ProbedDependencyRegistry = {
+  kind: 'registry';
+  dependency: RegistryDependency;
+};
+
+type ProbedDependency = SettledDependencyPath | ProbedDependencyRegistry;
+
 type Answered<TValue> = {
-  dependency: ForeignDependency;
   value: TValue;
   // The first request the registry did not answer; null when it answered each one.
   error: BellError | null;
 };
 
+type RegistryStepSettled = {
+  kind: 'settled';
+  dependency: SettledDependency;
+};
+
+type RegistryStepRequest = {
+  kind: 'request';
+  send: () => Promise<Answered<SettledDependency>>;
+};
+
+// What is left to ask the registry about one dependency.
+type RegistryStep = RegistryStepSettled | RegistryStepRequest;
+
+const probeDependencies = async (cwd: string, dependencies: ForeignDependency[]): Promise<ProbedDependency[]> =>
+{
+  const probedDependencies: ProbedDependency[] = [];
+
+  for (const dependency of dependencies)
+  {
+    if (dependency.source.kind === 'path')
+    {
+      const folder = await probeForeignFolder(cwd, dependency.source.folder);
+
+      probedDependencies.push({ kind: 'path', dependency: dependency, folder: folder });
+    }
+    else
+    {
+      probedDependencies.push({ kind: 'registry', dependency: { ...dependency, source: dependency.source } });
+    }
+  }
+
+  return probedDependencies;
+};
+
 const lookUpDependency = async (
   context: CommandContext,
-  dependency: ForeignDependency,
-): Promise<Answered<DocumentLookup[]>> =>
+  names: PackageName[],
+): Promise<Answered<BellResult<PackageDocument>[]>> =>
 {
-  const documents = await Promise.all(
-    listLookupNames(dependency).map((name) => context.registry.packages.getPackageDocument({ name: name })),
+  const answers = await Promise.all(
+    names.map((name) => context.registry.packages.getPackageDocument({ name: name })),
   );
-  let firstError: BellError | null = null;
 
-  const lookups = documents.map((document): DocumentLookup =>
-  {
-    if (document.success)
-    {
-      return { kind: 'found', document: document.value };
-    }
-
-    if (document.error.code === 'not-found')
-    {
-      return { kind: 'absent' };
-    }
-
-    firstError ??= document.error;
-
-    return { kind: 'unanswered' };
-  });
-
-  return { dependency: dependency, value: lookups, error: firstError };
+  return { value: answers, error: answers.map(findLookupError).find((error) => error !== null) ?? null };
 };
 
 const searchCandidates = async (
   context: CommandContext,
-  dependency: ForeignDependency,
+  dependency: RegistryDependency,
 ): Promise<Answered<DependencyCandidate[]>> =>
 {
   const query = packageSearchTextSchema.parse(dependency.crateName);
@@ -63,7 +92,7 @@ const searchCandidates = async (
 
   if (!found.success)
   {
-    return { dependency: dependency, value: [], error: found.error };
+    return { value: [], error: found.error };
   }
 
   const candidates = found.value.packages.flatMap((listing): DependencyCandidate[] =>
@@ -85,26 +114,86 @@ const searchCandidates = async (
     return [{ name: listing.name, latestVersion: listing.latestVersion, addCall: addCall }];
   });
 
-  return { dependency: dependency, value: candidates.slice(0, CANDIDATE_MAX_COUNT), error: null };
+  return { value: candidates.slice(0, CANDIDATE_MAX_COUNT), error: null };
 };
 
-// Asks for every dependency at once. A failure stays with its dependency.
-const askForEach = async <TValue>(params: {
+const buildMatchedDependency = (
+  dependency: RegistryDependency,
+  answers: BellResult<PackageDocument>[],
+): SettledDependency =>
+{
+  return {
+    kind: 'registry',
+    dependency: dependency,
+    match: matchDependency(dependency, answers),
+    candidates: [],
+  };
+};
+
+const planLookup = (context: CommandContext, probed: ProbedDependency): RegistryStep =>
+{
+  if (probed.kind === 'path')
+  {
+    return { kind: 'settled', dependency: probed };
+  }
+
+  const names = listLookupNames(probed.dependency);
+
+  if (names.length === 0)
+  {
+    return { kind: 'settled', dependency: buildMatchedDependency(probed.dependency, []) };
+  }
+
+  return {
+    kind: 'request',
+    send: async () =>
+    {
+      const answered = await lookUpDependency(context, names);
+
+      return { value: buildMatchedDependency(probed.dependency, answered.value), error: answered.error };
+    },
+  };
+};
+
+const planSearch = (context: CommandContext, settled: SettledDependency): RegistryStep =>
+{
+  if (settled.kind === 'path' || settled.match.kind === 'matched' || !isCandidateHelpful[settled.match.reason])
+  {
+    return { kind: 'settled', dependency: settled };
+  }
+
+  return {
+    kind: 'request',
+    send: async () =>
+    {
+      const answered = await searchCandidates(context, settled.dependency);
+
+      return { value: { ...settled, candidates: answered.value }, error: answered.error };
+    },
+  };
+};
+
+// Sends every request at once and keeps the order of the steps. A failure stays with its dependency.
+const runRegistrySteps = async (params: {
   context: CommandContext;
   label: string;
-  dependencies: ForeignDependency[];
-  ask: (context: CommandContext, dependency: ForeignDependency) => Promise<Answered<TValue>>;
-}): Promise<Answered<TValue>[]> =>
+  steps: RegistryStep[];
+}): Promise<Answered<SettledDependency>[]> =>
 {
   const countDone = startCountedActivity({
     report: params.context.report,
     label: params.label,
-    total: params.dependencies.length,
+    total: params.steps.filter((step) => step.kind === 'request').length,
   });
 
-  return Promise.all(params.dependencies.map(async (dependency) =>
+  return Promise.all(params.steps.map(async (step) =>
   {
-    const answered = await params.ask(params.context, dependency);
+    if (step.kind === 'settled')
+    {
+      return { value: step.dependency, error: null };
+    }
+
+    const answered = await step.send();
 
     countDone();
 
@@ -140,6 +229,13 @@ export const importManifest = async (params: {
     return name;
   }
 
+  const dependencyCount = validateDependencyCount(files[0].path, foreignPackage.value);
+
+  if (!dependencyCount.success)
+  {
+    return dependencyCount;
+  }
+
   const diskFacts = await probeForeignPackage(params.context.cwd, foreignPackage.value);
 
   if (!diskFacts.success)
@@ -147,39 +243,17 @@ export const importManifest = async (params: {
     return diskFacts;
   }
 
-  const { dependencies } = foreignPackage.value;
-  const lookups = await askForEach({
+  const probedDependencies = await probeDependencies(params.context.cwd, foreignPackage.value.dependencies);
+  const lookups = await runRegistrySteps({
     context: params.context,
     label: 'Looking up the dependencies',
-    dependencies: dependencies.filter((dependency) => listLookupNames(dependency).length > 0),
-    ask: lookUpDependency,
+    steps: probedDependencies.map((probed) => planLookup(params.context, probed)),
   });
-
-  const lookupsByDependency = new Map(lookups.map((answered) => [answered.dependency, answered.value]));
-  const matches = new Map<ForeignDependency, DependencyMatch>();
-
-  for (const dependency of dependencies)
-  {
-    const match = matchDependency(dependency, lookupsByDependency.get(dependency) ?? []);
-
-    if (match !== null)
-    {
-      matches.set(dependency, match);
-    }
-  }
-
-  const searches = await askForEach({
+  const searches = await runRegistrySteps({
     context: params.context,
     label: 'Searching packages for the undecided dependencies',
-    dependencies: dependencies.filter((dependency) =>
-    {
-      const match = matches.get(dependency);
-
-      return match?.kind === 'undecided' && isCandidateHelpful[match.reason];
-    }),
-    ask: searchCandidates,
+    steps: lookups.map((answered) => planSearch(params.context, answered.value)),
   });
-
   const lookupError = [...lookups, ...searches].find((answered) => answered.error !== null)?.error ?? null;
 
   return {
@@ -190,8 +264,7 @@ export const importManifest = async (params: {
       readFiles: files.map((file) => file.path),
       unreadManifests: unreadManifests,
       diskFacts: diskFacts.value,
-      matches: matches,
-      candidates: new Map(searches.map((answered) => [answered.dependency, answered.value])),
+      dependencies: searches.map((answered) => answered.value),
       lookupError: lookupError,
     }),
   };
