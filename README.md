@@ -42,7 +42,7 @@ A security-first package manager and registry for the language Rattle, which pro
 
 - **The registry proves every version itself.** It builds each new version and checks its proofs in a container of its own. What the publisher says about them counts for nothing. [How a check works →](https://rattlebell.com/docs/platform-checks)
 - **A new version waits 72 hours.** Until then no install takes it, so there is time to notice one pushed with a stolen account. [Minimum release age →](https://rattlebell.com/docs/dependencies#minimum-release-age)
-- **Programs run without a compiler.** On x86-64 Linux, `bell x` downloads the program the proof ended with, checks it, and starts it. [Published programs →](https://rattlebell.com/docs/published-programs)
+- **Programs run without a compiler.** `bell x` downloads the program the proof ended with, checks it, and starts it, on x86-64 Linux by itself and on a Mac in Docker. [Published programs →](https://rattlebell.com/docs/published-programs)
 - **Every package is pinned by its hash.** The lockfile holds the SHA-256 of each one, and `bell` unpacks nothing that does not match. [Lockfile →](https://rattlebell.com/docs/lockfile)
 
 All of this is on by default.
