@@ -48,7 +48,7 @@ import type {
   YoungVersions,
 } from './version-refusals.ts';
 
-import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
+import { collectReachableNames, findLockedRegistryPackage } from '../lib/locked-packages.ts';
 import {
   buildCombinationConflictError,
   buildRangeOnlyConflictError,
@@ -96,6 +96,8 @@ export type ReleaseAgeHold = {
   versions: { name: PackageName; version: Version; }[];
   // What that graph holds that is too young, so an exclusion of each name lets it stand.
   youngVersions: YoungVersions;
+  // The names of versions that need such an exclusion, for themselves or for a package below them.
+  namesNeedingExclusion: Set<PackageName>;
 };
 
 // A path dependency of the root, or of another path dependency.
@@ -128,7 +130,7 @@ type ReleaseAgeLift = {
 // What lets the newest versions of the released names stand in spite of the minimum release age.
 export type NeededReleaseAgeExclusions = {
   // The entries of minimumReleaseAgeExclude, empty where nothing in the graph is too young.
-  entries: string[];
+  entries: SearchRoot['minimumReleaseAgeExclude'];
   // The released names that need them, for themselves or for a package below them.
   releasedNames: Set<PackageName>;
 };
@@ -694,6 +696,27 @@ const loadReleaseAgeLift = async (
   return first === undefined ? null : { decisions: outcome.decisions, youngVersions: [first, ...further] };
 };
 
+// Those of the names that need an exclusion, for themselves or for a package below them.
+const findNamesNeedingExclusion = (params: {
+  decisions: Map<PackageName, Decision>;
+  youngVersions: YoungVersion[];
+  names: PackageName[];
+}): Set<PackageName> =>
+{
+  return new Set(params.names.filter((name) =>
+  {
+    const reachedNames = collectReachableNames({
+      startNames: [name],
+      getNextNames: (reachedName) =>
+      {
+        return listSortedPackageNames(params.decisions.get(reachedName)?.version.dependencies ?? {});
+      },
+    });
+
+    return params.youngVersions.some((young) => reachedNames.has(young.name));
+  }));
+};
+
 // Only the names that move off their locks count, as a version nobody asked for would else come up in every install.
 const loadReleaseAgeHold = async (
   context: SearchContext,
@@ -723,6 +746,7 @@ const loadReleaseAgeHold = async (
   return versions.length === 0 ? null : {
     versions: versions.toSorted((left, right) => compareCodeUnits(left.name, right.name)),
     youngVersions: lift.youngVersions,
+    namesNeedingExclusion: findNamesNeedingExclusion({ ...lift, names: versions.map(({ name }) => name) }),
   };
 };
 
@@ -1052,31 +1076,6 @@ const buildProjectContext = (params: ResolutionInputs, fixed: FixedGraph): Searc
   });
 };
 
-const hasYoungVersionInReach = (params: {
-  decisions: Map<PackageName, Decision>;
-  youngVersions: YoungVersion[];
-  name: PackageName;
-}): boolean =>
-{
-  const reachedNames = new Set([params.name]);
-
-  // A set hands out the names added to it while the loop runs.
-  for (const name of reachedNames)
-  {
-    if (params.youngVersions.some((young) => young.name === name))
-    {
-      return true;
-    }
-
-    for (const dependencyName of listSortedPackageNames(params.decisions.get(name)?.version.dependencies ?? {}))
-    {
-      reachedNames.add(dependencyName);
-    }
-  }
-
-  return false;
-};
-
 // Its error speaks of no wait, since no graph stands without the minimum release age either.
 export const loadNeededReleaseAgeExclusions = async (
   params: Omit<ResolutionInputs, 'young'>,
@@ -1098,16 +1097,23 @@ export const loadNeededReleaseAgeExclusions = async (
     case 'resolved':
     {
       const youngVersions = listYoungDecisions(context, outcome.decisions);
-      const releasedNames = [...params.released].filter((name) =>
-      {
-        return hasYoungVersionInReach({ decisions: outcome.decisions, youngVersions: youngVersions, name: name });
+      const releasedNames = findNamesNeedingExclusion({
+        decisions: outcome.decisions,
+        youngVersions: youngVersions,
+        names: [...params.released],
       });
+
+      // A name that stays at its lock can spare a package beside it the young version, so the graph is searched anew.
+      if (releasedNames.size < params.released.size)
+      {
+        return await loadNeededReleaseAgeExclusions({ ...params, released: releasedNames });
+      }
 
       return {
         success: true,
         value: {
           entries: buildReleaseAgeExclusions(youngVersions.map((young) => young.name)),
-          releasedNames: new Set(releasedNames),
+          releasedNames: releasedNames,
         },
       };
     }

@@ -523,11 +523,18 @@ const formatWaiverCommand = (params: {
   // What the waiver entry declares, null for the caret range bell add settles.
   range: Range | Version | null;
   list: WaivingListName;
+  young: YoungVersionRule;
 }): string =>
 {
-  return `To build with ${formatPackageDisplayName(params.name)} anyway, add it to ${params.list}: ${
-    formatAddCommand({ options: {}, packages: [{ name: params.name, range: params.range }], list: params.list })
-  }.${waiverTexts[params.list].commandNote}`;
+  const commandText = formatAddCommand({
+    options: { 'allow-young': params.young.kind === 'take' },
+    packages: [{ name: params.name, range: params.range }],
+    list: params.list,
+  });
+
+  return `To build with ${formatPackageDisplayName(params.name)} anyway, add it to ${params.list}: ${commandText}.${
+    waiverTexts[params.list].commandNote
+  }`;
 };
 
 const formatWaiverWarning = (name: PackageName, list: WaivingListName): string =>
@@ -565,12 +572,17 @@ const getWaiverRange = (heldBack: HeldBackPackage, list: WaivingListName): Range
   }
 };
 
-const buildHeldBackWaiver = (heldBack: HeldBackPackage): HeldBackWaiver =>
+const buildHeldBackWaiver = (heldBack: HeldBackPackage, young: YoungVersionRule): HeldBackWaiver =>
 {
   const list = getHelpingList(heldBack.unaccepted);
 
   return {
-    commandText: formatWaiverCommand({ name: heldBack.name, range: getWaiverRange(heldBack, list), list: list }),
+    commandText: formatWaiverCommand({
+      name: heldBack.name,
+      range: getWaiverRange(heldBack, list),
+      list: list,
+      young: young,
+    }),
     warningText: formatWaiverWarning(heldBack.name, list),
   };
 };
@@ -580,9 +592,10 @@ const buildNotAcceptedError = (params: {
   requirements: RangeRequirement[];
   unaccepted: RefusedVersion<AcceptanceRefusal>[];
   commandRange: Range | null;
+  young: YoungVersionRule;
 }): BellError =>
 {
-  const waiver = buildHeldBackWaiver(params);
+  const waiver = buildHeldBackWaiver(params, params.young);
 
   return {
     code: 'version-not-accepted',
@@ -620,6 +633,7 @@ const findRefusedVersionsError = (params: {
   versions: PackageVersion[];
   findRefusal: (version: PackageVersion) => CandidateRefusal | null;
   commandRange: Range | null;
+  young: YoungVersionRule;
 }): BellError | null =>
 {
   const heldBack = judgeHeldBackVersions(params.versions, params.findRefusal);
@@ -634,6 +648,7 @@ const findRefusedVersionsError = (params: {
         requirements: params.requirements,
         unaccepted: heldBack.versions,
         commandRange: params.commandRange,
+        young: params.young,
       });
     case 'too-young':
     case undefined:
@@ -688,6 +703,7 @@ const buildUnresolvableError = (params: {
         versions: versions,
         findRefusal: findVersionRefusal,
         commandRange: commandRange,
+        young: params.context.young,
       });
     },
   });
@@ -1228,7 +1244,12 @@ export const buildCombinationConflictError = (params: {
   );
   const waiverText = params.hasWaiverSearchGivenUp
     ? formatWaiverSearchGivenUp(holder.name)
-    : formatWaiverCommand({ name: holder.name, range: commandRange, list: 'unsafeDependencies' });
+    : formatWaiverCommand({
+      name: holder.name,
+      range: commandRange,
+      list: 'unsafeDependencies',
+      young: params.context.young,
+    });
   const fixTexts = ['Stop and ask your user which of these ways to take.'];
 
   if (params.youngVersions !== null)

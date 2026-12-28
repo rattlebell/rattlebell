@@ -1672,6 +1672,31 @@ describe('resolveDependencies with proved versions the minimum release age holds
     expect(resolution.releaseAgeHold).toMatchObject({
       versions: [{ name: 'file_path', version: '1.1.0' }],
       youngVersions: [{ name: 'text', version: '1.1.0' }],
+      namesNeedingExclusion: new Set(['file_path']),
+    });
+  });
+
+  it('says that a held version needs no exclusion where only a young package beside it keeps it out', async () =>
+  {
+    const resolution = getSpecValue(
+      await resolveWith({
+        root: buildManifest({ dependencies: { http: '^1.0.0', text: '^1.0.0' } }),
+        documents: [
+          buildPackageDocument('http', [
+            { version: '1.0.0', dependencies: { text: '~1.0.0' } },
+            { version: '1.1.0', hoursAgo: 5, dependencies: { text: '^1.0.0' } },
+          ]),
+          buildPackageDocument('text', [{ version: '1.0.0' }, { version: '1.0.5' }, { version: '1.1.0' }]),
+        ],
+        locked: buildLockfile({ http: { version: '1.0.0' }, text: { version: '1.0.0' } }),
+        released: ['text'],
+      }),
+    );
+
+    expect(resolution.releaseAgeHold).toMatchObject({
+      versions: [{ name: 'text', version: '1.1.0' }],
+      youngVersions: [{ name: 'http', version: '1.1.0' }],
+      namesNeedingExclusion: new Set(),
     });
   });
 
@@ -1824,6 +1849,29 @@ describe('loadNeededReleaseAgeExclusions', () =>
     );
 
     expect(needed).toEqual({ entries: ['alpha'], releasedNames: new Set(['alpha']) });
+  });
+
+  it.each<{ title: string; range: string; entries: string[]; }>([
+    { title: 'nothing where the named package stays at its lock without it', range: '^1.0.0', entries: [] },
+    { title: 'it where the range of the named package needs it', range: '^1.1.0', entries: ['http'] },
+  ])('names of a young package beside the named one $title', async ({ range, entries }) =>
+  {
+    const needed = getSpecValue(
+      await loadExclusions({
+        root: buildManifest({ dependencies: { http: '^1.0.0', text: range } }),
+        documents: [
+          buildPackageDocument('http', [
+            { version: '1.0.0', dependencies: { text: '~1.0.0' } },
+            { version: '1.1.0', hoursAgo: 5, dependencies: { text: '^1.0.0' } },
+          ]),
+          buildPackageDocument('text', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+        ],
+        locked: buildLockfile({ http: { version: '1.0.0' }, text: { version: '1.0.0' } }),
+        released: ['text'],
+      }),
+    );
+
+    expect(needed).toEqual({ entries: entries, releasedNames: new Set() });
   });
 
   it('takes no young version the platform has not accepted', async () =>
