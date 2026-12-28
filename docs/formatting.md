@@ -18,7 +18,7 @@ bell fmt [--check] [--stdin [<file>]]
 
 It needs `rattlebell.json` with a pin and `rattlebell.lock`, but no current install: it reads no installed package, so it also works right after a pull. When the store lacks the toolchain, it downloads the build archive first, and never the [proof kit](/docs/toolchains#proof-kits).
 
-A file keeps its permissions, and is replaced whole or not at all. When you save a file while the formatter works on it, your text stays, and `bell fmt` names the file so that you run it again.
+A file keeps its owner and its permissions, and is replaced whole or not at all. Two kinds of files are written in place instead: one with a second hard link, and one whose owner or group you may not give to a new file. When you save a file while the formatter works on it, your text stays, and `bell fmt` names the file so that you run it again.
 
 ## What it formats
 

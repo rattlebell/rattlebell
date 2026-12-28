@@ -48,7 +48,14 @@ export type FileChange = SourceFile & {
   formattedContent: Uint8Array;
 };
 
-export type JoinedFormatAnswers = {
+// What came of a change on disk: this run wrote it, the file held the formatted text already, or it held another text than
+// the one the formatter got, or was gone.
+export type FileWrite = {
+  path: string;
+  outcome: 'written' | 'formatted-meanwhile' | 'changed-meanwhile';
+};
+
+type JoinedFormatAnswers = {
   changes: FileChange[];
   rejected: UnformattedFileRejected[];
   skipped: FormatResultProject['skipped'];
@@ -104,13 +111,14 @@ export const buildProjectFormatResult = (params: {
   hasProofKit: boolean;
   fileCount: number;
   joined: JoinedFormatAnswers;
-  // Of the changes, those whose file no longer held the text the formatter got.
-  changedMeanwhilePaths: string[];
+  // One for each change; empty with --check, which writes none.
+  writes: FileWrite[];
 }): FormatResultProject =>
 {
-  const changedMeanwhile = params.changedMeanwhilePaths.map((path): UnformattedFileChanged =>
+  const unwrittenPaths = params.writes.filter((write) => write.outcome !== 'written').map((write) => write.path);
+  const changedMeanwhile = params.writes.flatMap((write): UnformattedFileChanged[] =>
   {
-    return { kind: 'changed-meanwhile', path: path };
+    return write.outcome === 'changed-meanwhile' ? [{ kind: write.outcome, path: write.path }] : [];
   });
 
   return {
@@ -119,7 +127,7 @@ export const buildProjectFormatResult = (params: {
     fileCount: params.fileCount,
     changed: params.joined.changes
       .map((change) => change.path)
-      .filter((path) => !params.changedMeanwhilePaths.includes(path)),
+      .filter((path) => !unwrittenPaths.includes(path)),
     failed: [...params.joined.rejected, ...changedMeanwhile]
       .toSorted((left, right) => compareCodeUnits(left.path, right.path)),
     skipped: params.joined.skipped,
