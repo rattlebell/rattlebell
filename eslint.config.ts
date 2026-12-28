@@ -210,14 +210,15 @@ const toolchainUserPattern: ImportPattern = {
   allowTypeImports: true,
 };
 
-const resolveFolderPattern: ImportPattern = {
+const valueFolderPattern: ImportPattern = {
   regex: '^(\\.\\./)+toolchain/',
-  message: 'The folder resolve decides over values, so it imports nothing of the folder toolchain.',
+  message: 'The folders resolve and scaffold work over values, so they import nothing of the folder toolchain.',
 };
 
 const belowCommandsPattern: ImportPattern = {
   regex: '^(\\.\\./)+commands/',
-  message: 'The commands build on the folders lib, resolve, and toolchain, so these import nothing of commands.',
+  message:
+    'The commands build on the folders lib, resolve, scaffold, and toolchain, so these import nothing of commands.',
 };
 
 const checkerIsolationPattern: ImportPattern = {
@@ -236,7 +237,8 @@ type RestrictedFolder = {
 const restrictedFolders: RestrictedFolder[] = [
   { path: 'apps/checker/src/', patterns: [checkerIsolationPattern] },
   { path: 'apps/cli/src/lib/', patterns: [toolchainUserPattern, belowCommandsPattern] },
-  { path: 'apps/cli/src/resolve/', patterns: [resolveFolderPattern, belowCommandsPattern] },
+  { path: 'apps/cli/src/resolve/', patterns: [valueFolderPattern, belowCommandsPattern] },
+  { path: 'apps/cli/src/scaffold/', patterns: [valueFolderPattern, belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/', patterns: [belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/docker/', patterns: [dockerUserPattern] },
   { path: 'apps/cli/terminal-picture/', patterns: [terminalPicturePattern] },
@@ -299,6 +301,8 @@ const pureFiles: PureFile[] = [
   },
   { file: 'apps/cli/src/lib/bell-install.ts' },
   { file: 'apps/cli/src/resolve/**' },
+  // A spec holds the workflow against the docs, which it reads from the disk.
+  { file: 'apps/cli/src/scaffold/!(*.spec).ts' },
   { file: 'apps/cli/src/update-notice/rules.ts' },
   { file: 'apps/cli/release/npm-release-tag.ts' },
   { file: 'apps/cli/release/changelog.ts', patterns: [installFreeReleaseNotesPattern] },
