@@ -3,7 +3,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
-import { buildGzipTarball } from '@rattlebell/archive/archive.fixtures';
+import { buildFileEntries, buildGzipArchive } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
@@ -62,18 +62,18 @@ export type CheckedPackage = {
 };
 
 // The tarball of a package with the manifest and the files, each text by its path.
-export const packPackageFiles = async (
+export const packPackageFiles = (
   manifest: Record<string, unknown>,
   files: Record<string, string>,
-): Promise<Pick<CheckedPackage, 'tarball' | 'integrity'>> =>
+): Pick<CheckedPackage, 'tarball' | 'integrity'> =>
 {
   const packedFiles = { [MANIFEST_FILE_NAME]: JSON.stringify(manifest), ...files };
-  const tarball = await buildGzipTarball({ files: packedFiles, entryPaths: Object.keys(packedFiles) });
+  const tarball = buildGzipArchive(buildFileEntries(packedFiles));
 
   return { tarball: tarball, integrity: computeIntegrity(tarball) };
 };
 
-export const buildCheckedPackage = async (params: {
+export const buildCheckedPackage = (params: {
   name: PackageName;
   version: Version;
   dependencies: Record<string, string>;
@@ -81,7 +81,7 @@ export const buildCheckedPackage = async (params: {
   manifestChanges?: Record<string, unknown>;
   // Beside its manifest and its root file, each text by its path.
   extraFiles?: Record<string, string>;
-}): Promise<CheckedPackage> =>
+}): CheckedPackage =>
 {
   const manifest = {
     name: params.name,
@@ -97,20 +97,20 @@ export const buildCheckedPackage = async (params: {
     name: params.name,
     version: params.version,
     dependencies: params.dependencies,
-    ...await packPackageFiles(manifest, files),
+    ...packPackageFiles(manifest, files),
   };
 };
 
 // acme__parser 1.4.0, the version under check, and core_text 2.0.1 below it.
-export const buildParserPackages = async (): Promise<{ parser: CheckedPackage; text: CheckedPackage; }> =>
+export const buildParserPackages = (): { parser: CheckedPackage; text: CheckedPackage; } =>
 {
   return {
-    parser: await buildCheckedPackage({
+    parser: buildCheckedPackage({
       name: parserName,
       version: parserVersion,
       dependencies: { [textName]: '^2.0.0' },
     }),
-    text: await buildCheckedPackage({ name: textName, version: textVersion, dependencies: {} }),
+    text: buildCheckedPackage({ name: textName, version: textVersion, dependencies: {} }),
   };
 };
 

@@ -3,26 +3,17 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { setTimeout } from 'node:timers/promises';
 
-import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import {
-  buildBrokenSource,
-  buildCountingSource,
-  createTemporaryFolder,
-  removeTemporaryFolders,
-} from './archive.fixtures.ts';
+import { buildBrokenSource, buildCountingSource } from './archive.fixtures.ts';
 import { computeIntegrity } from './integrity.ts';
 import { drainServedFile, spoolVerifiedFile } from './served-file.ts';
 
 const FILE_BYTES = Buffer.from('the bytes of a program');
 const FILE_TEXT = 'the program serve';
-
-afterEach(async () =>
-{
-  await removeTemporaryFolders();
-});
 
 const spoolFile = (stream: Readable, filePath: string): Promise<BellResult<null>> =>
 {

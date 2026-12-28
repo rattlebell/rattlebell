@@ -3,23 +3,23 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import {
+  buildFileEntries,
   buildFixtureEntryBlocks,
-  buildGzipTarball,
+  buildGzipArchive,
   buildPaxBlock,
   buildRawGzipTarball,
   buildZstdArchive,
   buildZstdPolyglotTarball,
   compilerBuildFixtureEntries,
   compilerProofKitFixtureEntries,
-  createTemporaryFolder,
   PACKAGE_MANIFEST,
-  removeTemporaryFolders,
   sumFixtureFileBodyBytes,
   writeFolderFiles,
 } from './archive.fixtures.ts';
@@ -43,11 +43,6 @@ const DISK_FULL_ERROR: BellError = {
   fix: 'Free space.',
 };
 
-afterEach(async () =>
-{
-  await removeTemporaryFolders();
-});
-
 const packPackageBytes = async (): Promise<Buffer> =>
 {
   const folderPath = await createTemporaryFolder();
@@ -60,14 +55,6 @@ const packPackageBytes = async (): Promise<Buffer> =>
   }
 
   return Buffer.from(packed.value.bytes);
-};
-
-const buildRefusedBytes = async (): Promise<Buffer> =>
-{
-  return buildGzipTarball({
-    files: { ...PACKAGE_FILES, 'build.sh': 'echo' },
-    entryPaths: ['rattlebell.json', 'build.sh'],
-  });
 };
 
 const listFolderFiles = async (folderPath: string): Promise<string[]> =>
@@ -275,7 +262,10 @@ describe('unpackArchive', () =>
 
   it('refuses a package with a refused entry and writes nothing', async () =>
   {
-    const run = await unpackIntoWorkFolder({ bytes: await buildRefusedBytes(), rules: packageArchiveRules });
+    const run = await unpackIntoWorkFolder({
+      bytes: buildGzipArchive(buildFileEntries({ ...PACKAGE_FILES, 'build.sh': 'echo' })),
+      rules: packageArchiveRules,
+    });
 
     expect(run.result.success ? null : run.result.error.code).toBe('archive-entry-refused');
     expect(await isPathPresent(run.targetFolderPath)).toBe(false);

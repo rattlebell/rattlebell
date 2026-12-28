@@ -1,43 +1,29 @@
 import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { ARCHIVE_COMPRESSED_MAX_BYTES } from '@rattlebell/contract/limits';
 
 import {
   buildCountingSource,
+  buildFileEntries,
   buildFixtureEntryBlocks,
-  buildGzipTarball,
+  buildGzipArchive,
   buildPaxBlock,
   buildRawGzipTarball,
-  removeTemporaryFolders,
 } from './archive.fixtures.ts';
 import { ARCHIVE_DECOMPRESSED_MAX_BYTES } from './inspect.ts';
 import type { ArchiveFilePage, ArchiveListRefusal } from './read.ts';
 import { listArchiveFiles, readArchiveFile, STORED_ARCHIVE_READ_LIMITS } from './read.ts';
 import type { ArchiveWalkResult } from './walk.ts';
 
-afterEach(async () =>
-{
-  await removeTemporaryFolders();
-});
-
-// The files in the order of the archive: rattlebell.json, src/a.rt, src/b.rt, README.md, docs/guide.md, with the
-// folder docs/ between rattlebell.json and src/a.rt. Path lengths: 15, 8, 8, 9, 13.
-const buildDemoTarball = (): Promise<Buffer> =>
-{
-  return buildGzipTarball({
-    files: {
-      'rattlebell.json': '{}',
-      'src/a.rt': 'a',
-      'src/b.rt': 'bb',
-      'README.md': '# Demo',
-      'docs/guide.md': '# How',
-    },
-    entryPaths: ['rattlebell.json', 'docs', 'src/a.rt', 'src/b.rt', 'README.md'],
-  });
-};
+// The lengths of the file paths: 15, 8, 8, 9, 13.
+const demoTarball = buildGzipArchive([
+  ...buildFileEntries({ 'rattlebell.json': '{}' }),
+  { path: 'docs/', type: 'Directory', mode: 0o755, body: '' },
+  ...buildFileEntries({ 'src/a.rt': 'a', 'src/b.rt': 'bb', 'README.md': '# Demo', 'docs/guide.md': '# How' }),
+]);
 
 // A large file that gzip barely shrinks, so a walk that stops before it pulls far fewer bytes than the archive holds.
 const buildNoiseText = (): string =>
@@ -57,10 +43,8 @@ const listDemoFiles = async (params: {
   maxPathLength: number;
 }): Promise<ArchiveWalkResult<ArchiveFilePage, ArchiveListRefusal>> =>
 {
-  const tarball = await buildDemoTarball();
-
   return listArchiveFiles({
-    source: Readable.from([tarball]),
+    source: Readable.from([demoTarball]),
     signal: buildOpenSignal(),
     firstFileIndex: params.firstFileIndex,
     maxFileCount: params.maxFileCount,
@@ -218,10 +202,8 @@ describe('readArchiveFile', () =>
 {
   it('answers the bytes of the file with the path', async () =>
   {
-    const tarball = await buildDemoTarball();
-
     const read = await readArchiveFile({
-      source: Readable.from([tarball]),
+      source: Readable.from([demoTarball]),
       signal: buildOpenSignal(),
       path: 'src/b.rt',
       maxBytes: 100,
@@ -232,10 +214,8 @@ describe('readArchiveFile', () =>
 
   it.each(['src/c.rt', './src/a.rt', 'SRC/A.RT', 'docs', 'docs/'])('answers missing for the path %s', async (path) =>
   {
-    const tarball = await buildDemoTarball();
-
     const read = await readArchiveFile({
-      source: Readable.from([tarball]),
+      source: Readable.from([demoTarball]),
       signal: buildOpenSignal(),
       path: path,
       maxBytes: 100,
@@ -246,10 +226,8 @@ describe('readArchiveFile', () =>
 
   it('answers too-large for a file past the most bytes allowed', async () =>
   {
-    const tarball = await buildDemoTarball();
-
     const read = await readArchiveFile({
-      source: Readable.from([tarball]),
+      source: Readable.from([demoTarball]),
       signal: buildOpenSignal(),
       path: 'README.md',
       maxBytes: 5,
@@ -261,10 +239,7 @@ describe('readArchiveFile', () =>
   it('answers too-large from the header without pulling the bytes of the file', async () =>
   {
     const noise = buildNoiseText();
-    const tarball = await buildGzipTarball({
-      files: { 'noise.rt': noise, 'rattlebell.json': '{}' },
-      entryPaths: ['noise.rt', 'rattlebell.json'],
-    });
+    const tarball = buildGzipArchive(buildFileEntries({ 'noise.rt': noise, 'rattlebell.json': '{}' }));
     const counting = buildCountingSource(tarball, 16 * 1024);
 
     const read = await readArchiveFile({
@@ -280,10 +255,7 @@ describe('readArchiveFile', () =>
 
   it('stops at the file it found without pulling the bytes behind it', async () =>
   {
-    const tarball = await buildGzipTarball({
-      files: { 'rattlebell.json': '{}', 'noise.rt': buildNoiseText() },
-      entryPaths: ['rattlebell.json', 'noise.rt'],
-    });
+    const tarball = buildGzipArchive(buildFileEntries({ 'rattlebell.json': '{}', 'noise.rt': buildNoiseText() }));
     const counting = buildCountingSource(tarball, 16 * 1024);
 
     const read = await readArchiveFile({
@@ -299,10 +271,7 @@ describe('readArchiveFile', () =>
 
   it('answers the file it found unharmed by a source that fails after it', async () =>
   {
-    const tarball = await buildGzipTarball({
-      files: { 'rattlebell.json': '{}', 'noise.rt': buildNoiseText() },
-      entryPaths: ['rattlebell.json', 'noise.rt'],
-    });
+    const tarball = buildGzipArchive(buildFileEntries({ 'rattlebell.json': '{}', 'noise.rt': buildNoiseText() }));
     let pulledChunkCount = 0;
     const failingSource = new Readable({
       read(): void

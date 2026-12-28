@@ -6,20 +6,15 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { gunzipSync } from 'node:zlib';
 
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { ARCHIVE_UNPACKED_MAX_BYTES } from '@rattlebell/contract/limits';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import type { ReadEntry, WriteEntry } from 'tar';
 import { create, Parser } from 'tar';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  createTemporaryFolder,
-  PACKAGE_MANIFEST,
-  refusedReadmes,
-  removeTemporaryFolders,
-  writeFolderFiles,
-} from './archive.fixtures.ts';
+import { PACKAGE_MANIFEST, refusedReadmes, writeFolderFiles } from './archive.fixtures.ts';
 import { readArchiveEntries } from './inspect.ts';
 import { formatArchiveFileName, packPackageFolder } from './pack.ts';
 import { isLegalFileName, isPackableFileName, packageArchiveRules, parsePublishedManifestText } from './rules.ts';
@@ -117,11 +112,6 @@ beforeEach(async () =>
 {
   folderPath = await createTemporaryFolder();
   listing.afterEach = () => Promise.resolve();
-});
-
-afterEach(async () =>
-{
-  await removeTemporaryFolders();
 });
 
 describe('packPackageFolder', () =>

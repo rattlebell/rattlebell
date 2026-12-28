@@ -1,11 +1,10 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
 
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { create, Header, Pax } from 'tar';
+import { Header, Pax } from 'tar';
 
 export const PACKAGE_MANIFEST = {
   name: 'acme__demo',
@@ -102,24 +101,6 @@ export const refusedReadmes: RefusedReadme[] = [
   },
 ];
 
-const temporaryFolders: string[] = [];
-
-export const createTemporaryFolder = async (): Promise<string> =>
-{
-  const folderPath = await fs.mkdtemp(path.join(os.tmpdir(), 'bell-archive-'));
-  temporaryFolders.push(folderPath);
-
-  return folderPath;
-};
-
-export const removeTemporaryFolders = async (): Promise<void> =>
-{
-  for (const folderPath of temporaryFolders.splice(0))
-  {
-    await fs.rm(folderPath, { recursive: true, force: true });
-  }
-};
-
 export const writeFolderFiles = async (folderPath: string, files: Record<string, string | Uint8Array>): Promise<void> =>
 {
   for (const [filePath, content] of Object.entries(files))
@@ -133,31 +114,6 @@ export const writeFolderFiles = async (folderPath: string, files: Record<string,
 export const writeEmptyFolderFiles = (folderPath: string, relativePaths: string[]): Promise<void> =>
 {
   return writeFolderFiles(folderPath, Object.fromEntries(relativePaths.map((relativePath) => [relativePath, ''])));
-};
-
-export const buildGzipTarball = async (params: {
-  files: Record<string, string>;
-  entryPaths: string[];
-  symlinks?: Record<string, string>;
-}): Promise<Buffer> =>
-{
-  const folderPath = await createTemporaryFolder();
-  await writeFolderFiles(folderPath, params.files);
-
-  for (const [linkPath, linkTarget] of Object.entries(params.symlinks ?? {}))
-  {
-    await fs.symlink(linkTarget, path.join(folderPath, linkPath));
-  }
-
-  const chunks: Buffer[] = [];
-  const stream = create({ gzip: true, cwd: folderPath, portable: true, preservePaths: true }, params.entryPaths);
-
-  for await (const chunk of stream)
-  {
-    chunks.push(Buffer.from(chunk));
-  }
-
-  return Buffer.concat(chunks);
 };
 
 const TAR_BLOCK_BYTE_COUNT = 512;
@@ -182,6 +138,15 @@ export type ArchiveFixtureEntry = {
   mode: number;
   // The target of a symbolic link.
   body: string;
+};
+
+// A file for each text, by its path.
+export const buildFileEntries = (files: Record<string, string>): ArchiveFixtureEntry[] =>
+{
+  return Object.entries(files).map(([filePath, text]) =>
+  {
+    return { path: filePath, type: 'File', mode: 0o644, body: text };
+  });
 };
 
 export const compilerBuildFixtureEntries: ArchiveFixtureEntry[] = [
