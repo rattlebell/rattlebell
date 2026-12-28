@@ -224,24 +224,13 @@ export const describeProofAnswer = (answer: DetailedAnswer, isVerbose: boolean):
   };
 };
 
-const formatGoalLine = (line: GoalLine): string =>
-{
-  // Each line of a detail, so its further lines stay deeper than its first.
-  const detailTexts = line.details.map((detail) => `    ${detail.replaceAll('\n', '\n    ')}`);
-
-  return [`  ${line.text}`, ...detailTexts].join('\n');
-};
-
-export const formatAnswerDescription = (description: AnswerDescription): string =>
-{
-  return description.goalLines.length === 0
-    ? description.clause
-    : [`${description.clause}:`, ...description.goalLines.map(formatGoalLine)].join('\n');
-};
-
 // The answer as the clause that follows the name of the package, for a check on this machine and one of the platform.
 // Unproved goals follow it, each on a line of its own.
 export const formatCheckAnswer = (answer: ListedCheckAnswer): string =>
 {
-  return formatAnswerDescription(describeCheckAnswer(answer));
+  const description = describeCheckAnswer(answer);
+
+  return description.goalLines.length === 0
+    ? description.clause
+    : [`${description.clause}:`, ...description.goalLines.map((line) => `  ${line.text}`)].join('\n');
 };

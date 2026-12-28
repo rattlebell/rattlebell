@@ -8,13 +8,7 @@ import type { GoalLine } from './answer-text.ts';
 import { checkAnswerSchema } from '@rattlebell/contract/checks';
 
 import { buildSpecGoalsAnswer, specDetailedGoal } from '../testing/proof-system.ts';
-import {
-  describeProofAnswer,
-  formatAnswerDescription,
-  formatCheckAnswer,
-  formatSourceMessage,
-  formatSourcePlace,
-} from './answer-text.ts';
+import { describeProofAnswer, formatCheckAnswer, formatSourceMessage, formatSourcePlace } from './answer-text.ts';
 
 const place = { path: 'src/lib.rt', line: 12, column: 5 };
 const areaGoal = { place: place, functionName: 'geometry::area', message: 'postcondition not satisfied' };
@@ -49,17 +43,6 @@ describe('describeProofAnswer', () =>
         'known: requires : { a : ℕ;\n      b : ℕ; }',
       ],
     }]);
-  });
-
-  it('keeps a comment within a fact from swallowing the line behind it, each deeper than the first', () =>
-  {
-    const goal: OpenGoal = { ...areaGoal, facts: [{ name: 'join', text: '{ a : ℕ;\n-- one way\nb : ℕ; }' }] };
-
-    expect(formatAnswerDescription(describeProofAnswer(buildSpecGoalsAnswer([goal]), true))).toBe(`1 open goal:
-  src/lib.rt:12:5 in geometry::area: postcondition not satisfied
-    known: join : { a : ℕ;
-        -- one way
-        b : ℕ; }`);
   });
 
   it('says why the values say less, in brackets', () =>
