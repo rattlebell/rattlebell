@@ -1,72 +1,73 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ListedCheckAnswer } from '@rattlebell/contract/checks';
-import type { DetailedAnswer, OpenGoal } from '@rattlebell/proof-system/proof-system';
+import type { OpenGoal } from '@rattlebell/proof-system/proof-system';
+
+import type { GoalLine } from './answer-text.ts';
 
 import { checkAnswerSchema } from '@rattlebell/contract/checks';
 
-import { describeProofAnswer, formatCheckAnswer, formatSourceMessage, formatSourcePlace } from './answer-text.ts';
+import { buildSpecGoalsAnswer, specDetailedGoal } from '../testing/proof-system.ts';
+import {
+  describeProofAnswer,
+  formatAnswerDescription,
+  formatCheckAnswer,
+  formatSourceMessage,
+  formatSourcePlace,
+} from './answer-text.ts';
 
 const place = { path: 'src/lib.rt', line: 12, column: 5 };
 const areaGoal = { place: place, functionName: 'geometry::area', message: 'postcondition not satisfied' };
 const packageBelow = { name: 'acme__geometry', version: '1.2.0' };
 
-const overflowGoal: OpenGoal = {
-  place: { path: 'src/lib.rt', line: 8, column: 6 },
-  functionName: 'midpoint',
-  message: 'overflow_add-result : (args.a + args.b) < (2 ^ 32)',
-  brokenBy: { values: [{ name: 'a', value: '2147483648' }, { name: 'b', value: '2147483648' }], caveat: null },
-  facts: [
-    { name: 'this-call', text: 'ThisCall' },
-    { name: 'requires', text: '⟦a ≤ b⟧ where a = args.a, b = args.b' },
-    { name: 'requires', text: '{ a : ℕ;\n  b : ℕ; }' },
-  ],
-  givens: [{ name: 'loop-step', type: 'midpoint-loop-step → Type κ' }],
-  notes: ['does not hold'],
-  pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
-};
+const DETAILED_GOAL_TEXT = 'src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)';
+const BREAKING_VALUES_TEXT = 'fails at a = 2147483648, b = 2147483648';
 
-const OVERFLOW_GOAL_LINE = 'src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)';
-const OVERFLOW_VALUES_LINE = '  fails at a = 2147483648, b = 2147483648';
-
-const buildGoalsAnswer = (goals: OpenGoal[], goalCount: number = goals.length): DetailedAnswer =>
+const listProofGoalLines = (goal: OpenGoal, isVerbose = false): GoalLine[] =>
 {
-  return { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: goalCount } };
-};
-
-const listProofGoalTexts = (goal: OpenGoal, isVerbose = false): string[] =>
-{
-  return describeProofAnswer(buildGoalsAnswer([goal]), isVerbose).goalTexts;
+  return describeProofAnswer(buildSpecGoalsAnswer([goal]), isVerbose).goalLines;
 };
 
 describe('describeProofAnswer', () =>
 {
   it('puts the values that break a goal below it, then each known fact once by its name', () =>
   {
-    expect(describeProofAnswer(buildGoalsAnswer([overflowGoal]), false)).toEqual({
+    expect(describeProofAnswer(buildSpecGoalsAnswer([specDetailedGoal]), false)).toEqual({
       clause: '1 open goal',
-      goalTexts: [OVERFLOW_GOAL_LINE, OVERFLOW_VALUES_LINE, '  known: this-call, requires'],
+      goalLines: [{ text: DETAILED_GOAL_TEXT, details: [BREAKING_VALUES_TEXT, 'known: this-call, requires'] }],
     });
   });
 
-  it('gives each fact whole on one line where the reader asks for all', () =>
+  it('gives each fact whole where the reader asks for all, with its line breaks', () =>
   {
-    expect(listProofGoalTexts(overflowGoal, true)).toEqual([
-      OVERFLOW_GOAL_LINE,
-      OVERFLOW_VALUES_LINE,
-      '  known: this-call : ThisCall',
-      '  known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b',
-      '  known: requires : { a : ℕ; b : ℕ; }',
-    ]);
+    expect(listProofGoalLines(specDetailedGoal, true)).toEqual([{
+      text: DETAILED_GOAL_TEXT,
+      details: [
+        BREAKING_VALUES_TEXT,
+        'known: this-call : ThisCall',
+        'known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b',
+        'known: requires : { a : ℕ;\n      b : ℕ; }',
+      ],
+    }]);
+  });
+
+  it('keeps a comment within a fact from swallowing the line behind it, each deeper than the first', () =>
+  {
+    const goal: OpenGoal = { ...areaGoal, facts: [{ name: 'join', text: '{ a : ℕ;\n-- one way\nb : ℕ; }' }] };
+
+    expect(formatAnswerDescription(describeProofAnswer(buildSpecGoalsAnswer([goal]), true))).toBe(`1 open goal:
+  src/lib.rt:12:5 in geometry::area: postcondition not satisfied
+    known: join : { a : ℕ;
+        -- one way
+        b : ℕ; }`);
   });
 
   it('says why the values say less, in brackets', () =>
   {
     const brokenBy = { values: [{ name: 'a', value: '7' }], caveat: 'the tactic left out\nfacts' };
 
-    expect(listProofGoalTexts({ ...overflowGoal, brokenBy: brokenBy, facts: [] })).toEqual([
-      OVERFLOW_GOAL_LINE,
-      '  fails at a = 7 (the tactic left out facts)',
+    expect(listProofGoalLines({ ...specDetailedGoal, brokenBy: brokenBy, facts: [] })).toEqual([
+      { text: DETAILED_GOAL_TEXT, details: ['fails at a = 7 (the tactic left out facts)'] },
     ]);
   });
 
@@ -74,32 +75,38 @@ describe('describeProofAnswer', () =>
   {
     const brokenBy = { values: [{ name: 'a\u202E', value: '7\n8' }], caveat: null };
 
-    expect(listProofGoalTexts({ ...overflowGoal, brokenBy: brokenBy, facts: [{ name: 'b\nc', text: '' }] })).toEqual([
-      OVERFLOW_GOAL_LINE,
-      '  fails at a = 7 8',
-      '  known: b c',
+    const facts = [{ name: 'b\nc', text: 'd\u202E' }];
+    const goal: OpenGoal = { ...specDetailedGoal, brokenBy: brokenBy, facts: facts };
+
+    expect(listProofGoalLines(goal)).toEqual([
+      { text: DETAILED_GOAL_TEXT, details: ['fails at a = 7 8', 'known: b c'] },
+    ]);
+    expect(listProofGoalLines(goal, true)).toEqual([
+      { text: DETAILED_GOAL_TEXT, details: ['fails at a = 7 8', 'known: b c : d'] },
     ]);
   });
 
   it.each([false, true])('has no line for what the proof system does not say, with isVerbose %s', (isVerbose) =>
   {
-    expect(listProofGoalTexts({ ...overflowGoal, brokenBy: null, facts: [] }, isVerbose)).toEqual([OVERFLOW_GOAL_LINE]);
-    expect(listProofGoalTexts(areaGoal, isVerbose)).toEqual([
-      'src/lib.rt:12:5 in geometry::area: postcondition not satisfied',
+    expect(listProofGoalLines({ ...specDetailedGoal, brokenBy: null, facts: [] }, isVerbose)).toEqual([
+      { text: DETAILED_GOAL_TEXT, details: [] },
+    ]);
+    expect(listProofGoalLines(areaGoal, isVerbose)).toEqual([
+      { text: 'src/lib.rt:12:5 in geometry::area: postcondition not satisfied', details: [] },
     ]);
   });
 
-  it('counts the goals not listed by the goals, not by the lines below them', () =>
+  it('counts at the end the goals not listed', () =>
   {
-    expect(describeProofAnswer(buildGoalsAnswer([overflowGoal, areaGoal], 5), true).goalTexts.at(-1))
-      .toBe('and 3 more goals not listed');
+    expect(describeProofAnswer(buildSpecGoalsAnswer([specDetailedGoal, areaGoal], 5), true).goalLines.at(-1))
+      .toEqual({ text: 'and 3 more goals not listed', details: [] });
   });
 
   it('describes an answer without an open goal as a check does', () =>
   {
     expect(describeProofAnswer({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 1 } }, true)).toEqual({
       clause: 'undecided, since the timeout of 1 second stopped the proof',
-      goalTexts: [],
+      goalLines: [],
     });
   });
 });
@@ -248,7 +255,7 @@ describe('formatCheckAnswer', () =>
 
   it('says nothing of a goal beyond its message', () =>
   {
-    expect(formatCheckAnswer(buildGoalsAnswer([overflowGoal]))).toBe(`refused, with 1 unproved goal:
+    expect(formatCheckAnswer(buildSpecGoalsAnswer([specDetailedGoal]))).toBe(`refused, with 1 unproved goal:
   src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)`);
   });
 

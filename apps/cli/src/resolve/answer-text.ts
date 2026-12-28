@@ -75,7 +75,8 @@ const listFactTexts = (facts: KnownFact[], isVerbose: boolean): string[] =>
 {
   if (isVerbose)
   {
-    return facts.map((fact) => `known: ${toOneLine(fact.name)} : ${toOneLine(fact.text)}`);
+    // On one line, a comment within the fact would swallow what stands behind it.
+    return facts.map((fact) => `known: ${toOneLine(fact.name)} : ${formatSourceMessage(fact.text)}`);
   }
 
   const names = new Set(facts.map((fact) => toOneLine(fact.name)));
@@ -83,19 +84,25 @@ const listFactTexts = (facts: KnownFact[], isVerbose: boolean): string[] =>
   return names.size === 0 ? [] : [`known: ${[...names].join(', ')}`];
 };
 
-// What breaks the goal, then what is known at it, each line deeper than the goal.
-const listGoalDetailTexts = (goal: OpenGoal, isVerbose: boolean): string[] =>
+// What breaks the goal, then what is known at it.
+const listGoalDetails = (goal: OpenGoal, isVerbose: boolean): string[] =>
 {
   const valueTexts = goal.brokenBy === undefined || goal.brokenBy === null ? [] : [formatBreakingValues(goal.brokenBy)];
 
-  return [...valueTexts, ...listFactTexts(goal.facts ?? [], isVerbose)].map((text) => `  ${text}`);
+  return [...valueTexts, ...listFactTexts(goal.facts ?? [], isVerbose)];
 };
 
-// The lines of each goal of the answer without a proof, and at the end how many goals it does not list.
-const listGoalTexts = (
+export type GoalLine = {
+  text: string;
+  // What is known of the goal, each to stand one step deeper than the text.
+  details: string[];
+};
+
+// Each goal of the answer without a proof, and at the end how many goals it does not list.
+const listGoalLines = (
   answer: ListedCheckAnswer | DetailedAnswer,
-  formatGoalLines: (goal: OpenGoal) => string[],
-): string[] =>
+  listDetails: (goal: OpenGoal) => string[],
+): GoalLine[] =>
 {
   if (answer.state !== 'refused' || answer.cause?.kind !== 'goals-unproved')
   {
@@ -103,12 +110,12 @@ const listGoalTexts = (
   }
 
   const goals: OpenGoal[] = answer.cause.goals;
-  const goalTexts = goals.flatMap(formatGoalLines);
+  const goalLines = goals.map((goal): GoalLine => ({ text: formatUnprovedGoal(goal), details: listDetails(goal) }));
   const unlistedCount = countUnprovedGoals(answer) - goals.length;
 
   return unlistedCount > 0
-    ? [...goalTexts, `and ${formatCount(unlistedCount, 'more goal', 'more goals')} not listed`]
-    : goalTexts;
+    ? [...goalLines, { text: `and ${formatCount(unlistedCount, 'more goal', 'more goals')} not listed`, details: [] }]
+    : goalLines;
 };
 
 const formatRefusedCause = (cause: CauseOf<'refused'>, goalCount: number): string =>
@@ -189,15 +196,15 @@ const formatAnswerClause = (answer: ListedCheckAnswer): string =>
 export type AnswerDescription = {
   // Follows the name of the package.
   clause: string;
-  // The unproved goals, each to stand on a line of its own below the clause, and behind each what is known of it.
-  goalTexts: string[];
+  // The unproved goals, to stand below the clause, and at the end how many more there are.
+  goalLines: GoalLine[];
 };
 
 export const describeCheckAnswer = (answer: ListedCheckAnswer): AnswerDescription =>
 {
   return {
     clause: formatAnswerClause(answer),
-    goalTexts: listGoalTexts(answer, (goal) => [formatUnprovedGoal(goal)]),
+    goalLines: listGoalLines(answer, () => []),
   };
 };
 
@@ -213,15 +220,23 @@ export const describeProofAnswer = (answer: DetailedAnswer, isVerbose: boolean):
 
   return {
     clause: formatCount(goalCount, 'open goal', 'open goals'),
-    goalTexts: listGoalTexts(answer, (goal) => [formatUnprovedGoal(goal), ...listGoalDetailTexts(goal, isVerbose)]),
+    goalLines: listGoalLines(answer, (goal) => listGoalDetails(goal, isVerbose)),
   };
+};
+
+const formatGoalLine = (line: GoalLine): string =>
+{
+  // Each line of a detail, so its further lines stay deeper than its first.
+  const detailTexts = line.details.map((detail) => `    ${detail.replaceAll('\n', '\n    ')}`);
+
+  return [`  ${line.text}`, ...detailTexts].join('\n');
 };
 
 export const formatAnswerDescription = (description: AnswerDescription): string =>
 {
-  return description.goalTexts.length === 0
+  return description.goalLines.length === 0
     ? description.clause
-    : [`${description.clause}:`, ...description.goalTexts.map((text) => `  ${text}`)].join('\n');
+    : [`${description.clause}:`, ...description.goalLines.map(formatGoalLine)].join('\n');
 };
 
 // The answer as the clause that follows the name of the package, for a check on this machine and one of the platform.

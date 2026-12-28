@@ -11,9 +11,11 @@ import type {
   BuildRun,
   BuiltProgram,
   CrateAnswer,
+  DetailedAnswer,
   FormatAnswer,
   FormatRun,
   FunctionCounts,
+  OpenGoal,
   ProofRun,
   ProofSystem,
 } from '@rattlebell/proof-system/proof-system';
@@ -47,10 +49,7 @@ import { createTemporaryFolder } from './temporary-folder.ts';
 
 const specCrateVersion = versionSchema.parse('1.0.0');
 
-export const buildSpecCrateAnswer = <TAnswer extends CheckAnswer>(
-  name: string,
-  answer: TAnswer,
-): CrateAnswer<TAnswer> =>
+export const buildSpecCrateAnswer = (name: string, answer: CheckAnswer): CrateAnswer =>
 {
   return { name: packageNameSchema.parse(name), version: specCrateVersion, answer: answer };
 };
@@ -65,6 +64,27 @@ export const specOpenGoal: UnprovedGoal = {
   place: { path: 'src/lib.rt', line: 3, column: 7 },
   functionName: 'scale',
   message: 'returns : ⟦result ≡ x + x + 1⟧ where x = args.x',
+};
+
+// With all a proof system can say of a goal; two of its facts share a name, and one has two lines.
+export const specDetailedGoal: OpenGoal = {
+  place: { path: 'src/lib.rt', line: 8, column: 6 },
+  functionName: 'midpoint',
+  message: 'overflow_add-result : (args.a + args.b) < (2 ^ 32)',
+  brokenBy: { values: [{ name: 'a', value: '2147483648' }, { name: 'b', value: '2147483648' }], caveat: null },
+  facts: [
+    { name: 'this-call', text: 'ThisCall' },
+    { name: 'requires', text: '⟦a ≤ b⟧ where a = args.a, b = args.b' },
+    { name: 'requires', text: '{ a : ℕ;\n  b : ℕ; }' },
+  ],
+  givens: [{ name: 'loop-step', type: 'midpoint-loop-step → Type κ' }],
+  notes: ['does not hold'],
+  pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
+};
+
+export const buildSpecGoalsAnswer = (goals: OpenGoal[], goalCount: number = goals.length): DetailedAnswer =>
+{
+  return { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: goalCount } };
 };
 
 // Of a package above geometry.

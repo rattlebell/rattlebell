@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { CrateAnswer, DetailedAnswer } from '@rattlebell/proof-system/proof-system';
+import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { ProveResult } from './prove.ts';
@@ -18,10 +18,12 @@ import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   buildSpecCrateAnswer,
+  buildSpecGoalsAnswer,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specAcceptedAnswer,
   specDependencyRefusedAnswer,
+  specDetailedGoal,
   specOpenGoal,
 } from '../testing/proof-system.ts';
 import { proveCommand } from './prove.ts';
@@ -62,36 +64,14 @@ const uncheckableAnswer: CheckAnswer = {
   cause: { kind: 'setting-unsupported', settings: ['root'] },
 };
 
-const detailedAnswer: DetailedAnswer = {
-  state: 'refused',
-  cause: {
-    kind: 'goals-unproved',
-    goals: [
-      {
-        place: { path: 'src/lib.rt', line: 8, column: 6 },
-        functionName: 'midpoint',
-        message: 'overflow_add-result : (args.a + args.b) < (2 ^ 32)',
-        brokenBy: { values: [{ name: 'a', value: '2147483648' }, { name: 'b', value: '2147483648' }], caveat: null },
-        facts: [
-          { name: 'this-call', text: 'ThisCall' },
-          { name: 'requires', text: '⟦a ≤ b⟧ where a = args.a, b = args.b' },
-        ],
-        givens: [],
-        notes: ['does not hold'],
-        pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
-      },
-      specOpenGoal,
-    ],
-    goalCount: 2,
-  },
-};
+const detailedAnswer = buildSpecGoalsAnswer([specDetailedGoal, specOpenGoal]);
 
-const buildCrateAnswers = (geometry: DetailedAnswer, app: DetailedAnswer): CrateAnswer<DetailedAnswer>[] =>
+const buildCrateAnswers = (geometry: CheckAnswer, app: CheckAnswer): CrateAnswer[] =>
 {
   return [buildSpecCrateAnswer('geometry', geometry), buildSpecCrateAnswer('app', app)];
 };
 
-const createAnsweringProofSystem = (crates: CrateAnswer<DetailedAnswer>[]): SpecProofSystem =>
+const createAnsweringProofSystem = (crates: CrateAnswer[]): SpecProofSystem =>
 {
   return createSpecProofSystem({
     proveProjectInDetail: () => Promise.resolve({ success: true, value: { crates: crates } }),
@@ -340,11 +320,15 @@ Only \`bell check\` gives the verdict
       fails at a = 2147483648, b = 2147483648
       known: this-call : ThisCall
       known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b
+      known: requires : { a : ℕ;
+            b : ℕ; }
 `);
     expect(drawnWhole.plain).toContain(`
     fails at a = 2147483648, b = 2147483648
     known: this-call : ThisCall
     known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b
+    known: requires : { a : ℕ;
+          b : ℕ; }
 `);
   });
 
