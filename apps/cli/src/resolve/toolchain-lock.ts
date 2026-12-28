@@ -14,20 +14,16 @@ import {
   PROVING_COMPILER_TARGET,
 } from '@rattlebell/contract/compilers';
 import {
+  findImportedToolchain,
   findNewestInstallableToolchain,
   findPinnedToolchain,
   getToolchainIntegrities,
   isToolchainOfPin,
+  listImportedToolchains,
 } from '@rattlebell/contract/listed-toolchains';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
 export const NO_TOOLCHAIN_LISTED_TEXT = 'The registry lists no toolchain that bell can install yet.';
-
-// A toolchain the registry built itself has no archive bell installs, so the list counts as if it held none.
-const listImportedToolchains = (toolchains: ListedToolchain[]): ImportedToolchain[] =>
-{
-  return toolchains.filter((toolchain) => toolchain.kind === 'imported');
-};
 
 // The locked entry while the pin picks it. Null asks the caller to read the list of the registry for
 // lockListedToolchain.
@@ -77,10 +73,7 @@ export const findListedMacToolchain = (
   compiler: CompilerIdentity,
 ): ImportedToolchain | null =>
 {
-  const macCompiler = toMacCompiler(compiler);
-
-  return listImportedToolchains(toolchains)
-    .find((toolchain) => isSameCompiler(toolchain.compiler, macCompiler)) ?? null;
+  return findImportedToolchain(toolchains, toMacCompiler(compiler));
 };
 
 // The newest release the list holds for a Mac and for x86-64 Linux alike, since a project locks the second in any case.
@@ -290,10 +283,9 @@ export const findListedToolchain = (
   locked: LockedCompilerToolchain,
 ): BellResult<ImportedToolchain | null> =>
 {
-  const listed = listImportedToolchains(toolchains)
-    .find((toolchain) => isSameCompiler(toolchain.compiler, locked.compiler));
+  const listed = findImportedToolchain(toolchains, locked.compiler);
 
-  if (listed === undefined)
+  if (listed === null)
   {
     return { success: true, value: null };
   }

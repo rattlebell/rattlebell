@@ -3,7 +3,7 @@ import type { ImportedToolchain, ListedCompilerArchive, ListedToolchain } from '
 
 import type { RepositoryRelease } from './gh.ts';
 
-import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
+import { getCompilerArchives, listImportedToolchains } from '@rattlebell/contract/listed-toolchains';
 import {
   buildCompilerProofKitReleaseTag,
   isCompilerProofKitReleaseAsset,
@@ -44,7 +44,7 @@ export const listProofKitReleases = (toolchains: ListedToolchain[]): ProofKitRel
 {
   const releases: ProofKitRelease[] = [];
 
-  for (const toolchain of toolchains.filter((candidate) => candidate.kind === 'imported'))
+  for (const toolchain of listImportedToolchains(toolchains))
   {
     const { build, proofKit } = getCompilerArchives(toolchain);
 
@@ -128,7 +128,7 @@ export const planProofKitReleases = (params: {
 
   // The registry never withdraws every imported toolchain at once, and the ones it built itself, which it lists as
   // evidence, ask for no release. An imported one without a kit is enough to trust the list.
-  if (!params.toolchains.some((toolchain) => toolchain.kind === 'imported'))
+  if (listImportedToolchains(params.toolchains).length === 0)
   {
     return { success: false, error: kitRepositoryReleases.length === 0 ? 'before-first-import' : 'untrusted-list' };
   }
