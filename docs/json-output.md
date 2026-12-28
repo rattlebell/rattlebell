@@ -59,7 +59,7 @@ What the command does from now until its next activity or its outcome, such as t
 
 ### compiler-output
 
-One line a program of the toolchain, such as its compiler or its prover, printed for a person during one of the [commands that run the toolchain](/docs/building#where-the-compiler-runs), and during `bell x`, `bell add -g`, or `bell update -g` on a Mac with Apple silicon. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
+One line a program of the toolchain, such as its compiler or its prover, printed for a person during one of the [commands that run the toolchain](/docs/building#where-the-compiler-runs), and during `bell x --target aarch64-darwin`, `bell add -g`, or `bell update -g` on a Mac with Apple silicon. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
 
 ```json
 { "kind": "compiler-output", "stream": "stderr", "line": "a line the compiler printed" }
@@ -159,16 +159,19 @@ A `reason` of the kind `too-young` says that the [minimum release age](/docs/dep
 }
 ```
 
-Beside `passedOver` stands `releaseAgeExclusion`, `null` when the minimum release age kept out no newer proved version the command would else have taken. Else its `versions` lists each of them with its `name`, its `version`, and its `outgrownList`: the list of `rattlebell.json` whose range has to admit the version first, or `null` when `bell update` takes it as the ranges stand. Its `entries` are what `minimumReleaseAgeExclude` needs for them, each dependency that is too young as well included:
+Beside `passedOver` stands `releaseAgeExclusion`, `null` when the minimum release age kept out no newer proved version the command would else have taken. Else its `versions` lists each of them with its `name`, its `version`, and its `outgrownList`: the list of `rattlebell.json` whose range has to admit the version first, or `null` when `bell update` takes it as the ranges stand. Its `entries` are what `minimumReleaseAgeExclude` needs for them, each dependency that is too young as well included. Its `addCommands` are the calls of [bell add --allow-young](/docs/dependencies#take-a-young-version-now) that write these entries and take the versions, one for each list of `rattlebell.json` they stand in. It is empty where the project does not list one of the packages itself:
 
 ```json
 {
   "releaseAgeExclusion": {
     "versions": [{ "name": "acme__http", "version": "1.3.0", "outgrownList": null }],
-    "entries": ["acme__*"]
+    "entries": ["acme__*"],
+    "addCommands": ["bell add --allow-young @acme/http@^1.2.0"]
   }
 }
 ```
+
+The result of `bell add` holds `addedReleaseAgeExclusions`: the entries `--allow-young` wrote into `minimumReleaseAgeExclude`, and an empty list where it wrote none.
 
 In the result of `bell outdated`, `newestReleaseAgeWait` holds the `comesOfAgeAt` and the `remainingMs` of a newest version that is too young, and is `null` for any other; `newestComesOfAgeAt` holds the time alone. In the result of `bell info`, `tooYoung` lists the published versions that are too young and not yanked, each with its `version`, `comesOfAgeAt`, and `remainingMs`.
 
@@ -417,6 +420,8 @@ The result of [bell x](/docs/published-programs) holds:
 - `name` and `version`: the package and the version it took.
 - `program`: the name of the program.
 - `target`: the target of its file, `x86_64-linux` or `aarch64-darwin`.
+- `route`: `native` where the machine started the program itself, and `container` where it ran [in Docker](/docs/published-programs#in-docker).
+- `youngVersions`: the version and the packages below it that are younger than 72 hours, each with its `name`, its `version`, and its `publishedAt`; empty without a young one. Only `--allow-young` lets one in.
 - `origin`: `proved` for the file the registry serves, and `built` for a program a Mac with Apple silicon built from its source, which is tested, not proved.
 - `integrity`: the SHA-256 of the file, written as in [rattlebell.lock](/docs/lockfile#integrity).
 - `path`: where the file stands on this machine.
@@ -437,6 +442,7 @@ The result of `bell add -g` holds:
 
 - `name` and `version`: the package and the version that is kept now.
 - `outcome`: `added` for a package that was not kept before, `updated` for one that was and changed, or `unchanged`.
+- `youngVersions`: as for `bell x` in [What a run leaves](#what-a-run-leaves), also for a version that was kept while it was young.
 - `commands`: every command of the package that is kept now, sorted by name.
 - `removedCommands`: the names of the commands it took away.
 - `commandFolder`: the folder new commands go to.
@@ -447,6 +453,7 @@ The result of `bell add -g` holds:
   "name": "ratwc",
   "version": "1.2.0",
   "outcome": "added",
+  "youngVersions": [],
   "commands": [
     {
       "name": "ratwc",

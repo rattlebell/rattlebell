@@ -122,7 +122,7 @@ The minimum age in hours of a version before it is installed. A version younger 
 
 ### minimumReleaseAgeExclude
 
-The packages the minimum release age does not hold back. Each entry is a package name, or `scope__*` for every package of a scope. Defaults to `[]`.
+The packages the minimum release age does not hold back. Each entry is a package name, or `scope__*` for every package of a scope. Defaults to `[]`. [bell add --allow-young](/docs/dependencies#take-a-young-version-now) writes the entries a young version needs, and you remove them again by hand.
 
 ### private
 
