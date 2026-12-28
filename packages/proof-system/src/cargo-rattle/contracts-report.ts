@@ -2,7 +2,7 @@ import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { ContractClause, ContractsOutcome, FunctionContract } from '../proof-system.ts';
+import type { ContractClause, ContractsOutcome, FunctionContract, SourceRange } from '../proof-system.ts';
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
@@ -48,6 +48,15 @@ const functionLineSchema = z.object({
   reason: z.literal('function'),
   path: z.string(),
   at: placeSchema,
+  // null for a function with no body in the source, or one a macro wrote.
+  body: z.object({
+    file: z.string(),
+    byte_start: z.number().int().nonnegative(),
+    byte_end: z.number().int().nonnegative(),
+  }).nullable(),
+  // How the proofs name it.
+  antt: z.object({ name: z.string() }),
+  const: z.boolean(),
   header: z.string(),
   from_macro: z.boolean(),
   exported: z.boolean(),
@@ -115,6 +124,14 @@ const toContractClause = (params: {
   };
 };
 
+const toBodyRange = (line: FunctionLine): SourceRange | null =>
+{
+  // The range counts in the file of the function, so one in another file says nothing.
+  return line.body === null || line.body.file !== line.at.file
+    ? null
+    : { startByte: line.body.byte_start, endByte: line.body.byte_end };
+};
+
 const toFunctionContract = (params: {
   toolProject: ToolProject;
   crateName: PackageName;
@@ -129,7 +146,10 @@ const toFunctionContract = (params: {
   return {
     crateName: params.crateName,
     path: params.line.path,
+    proofName: params.line.antt.name,
     place: params.place,
+    body: toBodyRange(params.line),
+    isConst: params.line.const,
     signature: params.line.header,
     parameters: params.line.parameters.map((parameter) =>
     {

@@ -10,10 +10,13 @@ import type {
   BuildOutcome,
   BuildRun,
   BuiltProgram,
+  ContractsOutcome,
   CrateAnswer,
   FormatAnswer,
   FormatRun,
   FunctionCounts,
+  ProjectRun,
+  ProofFindings,
   ProofRun,
   ProofSystem,
 } from '@rattlebell/proof-system/proof-system';
@@ -79,12 +82,15 @@ export type SpecProofSystem = {
   starts: SpecProofSystemStart[];
   proofRuns: ProofRun[];
   buildRuns: BuildRun[];
+  contractsRuns: ProjectRun[];
   formatRuns: FormatRun[];
 };
 
 type SpecProofSystemAnswers = {
-  proveProject?: (run: ProofRun) => Promise<BellResult<{ crates: CrateAnswer[]; }>>;
+  // The findings left out, the run has none and says so.
+  proveProject?: (run: ProofRun) => Promise<BellResult<{ crates: CrateAnswer[]; findings?: ProofFindings; }>>;
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
+  loadContracts?: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
 };
 
@@ -99,6 +105,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const starts: SpecProofSystemStart[] = [];
   const proofRuns: ProofRun[] = [];
   const buildRuns: BuildRun[] = [];
+  const contractsRuns: ProjectRun[] = [];
   const formatRuns: FormatRun[] = [];
 
   const proofSystem: ProofSystem = {
@@ -109,8 +116,20 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
 
       const outcome = await (answers.proveProject ?? refuseSpecRun)(run);
 
-      // No command reads the proved programs.
-      return outcome.success ? { success: true, value: { ...outcome.value, programs: [] } } : outcome;
+      if (!outcome.success)
+      {
+        return outcome;
+      }
+
+      return {
+        success: true,
+        value: {
+          crates: outcome.value.crates,
+          // No command reads the proved programs.
+          programs: [],
+          findings: outcome.value.findings ?? { entries: [], isComplete: true },
+        },
+      };
     },
     buildProject: (run) =>
     {
@@ -118,7 +137,12 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
 
       return (answers.buildProject ?? refuseSpecRun)(run);
     },
-    loadContracts: refuseSpecRun,
+    loadContracts: (run) =>
+    {
+      contractsRuns.push(run);
+
+      return (answers.loadContracts ?? refuseSpecRun)(run);
+    },
     formatSources: (run) =>
     {
       formatRuns.push(run);
@@ -137,6 +161,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     starts: starts,
     proofRuns: proofRuns,
     buildRuns: buildRuns,
+    contractsRuns: contractsRuns,
     formatRuns: formatRuns,
   };
 };

@@ -4,12 +4,12 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofCrate } from '../proof-system.ts';
 import type { SourcePathPredicate, ToolProject } from './tool-project.ts';
 
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
-import { findSourceFolderFilePaths } from '../package-sources.ts';
+import { copyPackageFiles, findSourceFolderFilePaths } from '../package-sources.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
 
 // Below the folder of a toolchain that holds its proof kit.
@@ -46,15 +46,13 @@ export const copyCrateSources = async (params: {
   const filePaths = await findSourceFolderFilePaths(params.crate.folderPath);
   const sourcePaths = filePaths.filter((filePath) => params.isSourcePath(params.crate, filePath));
 
+  // Also for a crate without a file.
   await mkdir(params.crateFolderPath, { recursive: true });
-
-  for (const sourcePath of sourcePaths)
-  {
-    const targetPath = join(params.crateFolderPath, sourcePath);
-
-    await mkdir(dirname(targetPath), { recursive: true });
-    await copyFile(join(params.crate.folderPath, sourcePath), targetPath);
-  }
+  await copyPackageFiles({
+    fromFolderPath: params.crate.folderPath,
+    toFolderPath: params.crateFolderPath,
+    filePaths: sourcePaths,
+  });
 
   return sourcePaths;
 };

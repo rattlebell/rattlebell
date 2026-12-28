@@ -104,6 +104,29 @@ export type ProvedProgram = {
   integrity: Integrity;
 };
 
+// An error of the compiler in the sources of a project.
+export type SourceError = {
+  crateName: PackageName;
+  message: string;
+  // null for an error of the whole crate.
+  place: SourcePlace | null;
+};
+
+// An unproved goal of a run, or an error of it.
+export type ProofFinding = SourceError & {
+  // The proofName of the function a goal is of; null for an error, which names none.
+  functionName: string | null;
+  // False where it leaves open whether the code is right: a goal whose proof ran into a limit, a limit or a bug of the
+  // compiler, a fault of the machine, or code the proof system does not support.
+  isRefusal: boolean;
+};
+
+export type ProofFindings = {
+  entries: ProofFinding[];
+  // False where the run found more than the entries hold, or ended before it could say.
+  isComplete: boolean;
+};
+
 export type ProofOutcome = {
   // Every program of the root where the run accepted each crate, else none.
   programs: ProvedProgram[];
@@ -111,14 +134,8 @@ export type ProofOutcome = {
   // undecided for every crate, also one it had found an open goal of; a run that ended at what it found in one crate
   // answers undecided with the cause not-reached for each crate it did not decide.
   crates: CrateAnswer[];
-};
-
-// An error of the compiler in the sources of a project.
-export type SourceError = {
-  crateName: PackageName;
-  message: string;
-  // null for an error of the whole crate.
-  place: SourcePlace | null;
+  // What the answers rest on, each on its own, where an answer holds the one cause that decides its crate.
+  findings: ProofFindings;
 };
 
 // The compiler rejects the sources of the project, and will on each run.
@@ -186,12 +203,24 @@ export type ContractClause = {
   place: SourcePlace | null;
 };
 
+// In bytes of the file, the end excluded.
+export type SourceRange = {
+  startByte: number;
+  endByte: number;
+};
+
 // What a function promises, as its source says it. It says nothing about whether that is proved.
 export type FunctionContract = {
   crateName: PackageName;
   // As the compiler names it, such as geometry::Point::scale; no other function of the project has it.
   path: string;
+  // As a proof names it, such as Point-scale. The root and a program beside it can each have a function of the same one.
+  proofName: string;
   place: SourcePlace;
+  // Where its body stands in the file of place, with the braces; null where the source holds none, as for a method a
+  // trait only requires, one a macro wrote, or a function of another language.
+  body: SourceRange | null;
+  isConst: boolean;
   // Its text up to the first clause or the body.
   signature: string;
   parameters: ContractParameter[];
