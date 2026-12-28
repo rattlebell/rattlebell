@@ -118,7 +118,7 @@ flowchart TD
     publish["<b>bell publish</b><br>The version is fixed, its number never used again"]
     prove["<b>The registry builds and proves it</b><br>in a container of its own, with every version below it"]
     verdict{"Verdict"}
-    wait["<b>72 hours</b><br>Time to notice a stolen account"]
+    wait["<b>72 hours old</b>, counted from the publish<br>Time to notice a stolen account"]
     install["<b>bell install takes it</b><br>and pins its hash in the lockfile"]
     held["<b>Held back</b><br>A project takes it only by naming it"]
 
@@ -131,7 +131,7 @@ Proved means that the code keeps the contracts it states. Whether they are the o
 
 ## How it compares
 
-As of 28 December 2026, with the rows where rattlebell is behind. Something here is wrong or out of date? [Tell us](https://github.com/rattlebell/rattlebell/issues/new).
+As of 28 December 2026, with the rows where rattlebell is behind. Something here is wrong or out of date? [Tell us](https://github.com/rattlebell/rattlebell/issues/new/choose).
 
 |                                            | rattlebell | Rattlery | Maraca  | Rattle Registry | RattleRack |
 | ------------------------------------------ | ---------- | -------- | ------- | --------------- | ---------- |
@@ -153,23 +153,9 @@ The source of `bell`, the command line of rattlebell, and of what stands around 
 
 The registry behind [rattlebell.com](https://rattlebell.com), its API and its website, is not open source.
 
-| Folder                   | What it holds                                                     |
-| ------------------------ | ----------------------------------------------------------------- |
-| `apps/cli`               | the command `bell`, published to npm as `rattlebell`              |
-| `apps/checker`           | the platform checker: proves one published version                |
-| `apps/kit-publisher`     | the hourly job that publishes the proof kits as GitHub releases   |
-| `packages/contract`      | the formats that cross a boundary, and the client of the registry |
-| `packages/resolver`      | the search for dependency versions, for `bell` and the registry   |
-| `packages/proof-system`  | the interface to what proves, builds, and reads a project         |
-| `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
-| `packages/child-process` | the runner of a child process, for every app                      |
-| `packages/release`       | the release of an app: its bundle, its notices, its release tag   |
-| `examples`               | three small packages of Rattle source                             |
-| `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
-
 ## Contributing
 
-[Open an issue](https://github.com/rattlebell/rattlebell/issues/new) for a bug, a question, or an idea. Contributions come as issues and pull requests; [CONTRIBUTING.md](CONTRIBUTING.md) says how.
+[Open an issue](https://github.com/rattlebell/rattlebell/issues/new/choose) for a bug, a question, or an idea. Contributions come as issues and pull requests; [CONTRIBUTING.md](CONTRIBUTING.md) says how, from the setup to [what is where](CONTRIBUTING.md#what-is-where).
 
 ## Security
 
