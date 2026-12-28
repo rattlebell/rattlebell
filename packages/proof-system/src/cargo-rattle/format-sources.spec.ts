@@ -181,7 +181,7 @@ describe('formatSources', () =>
     const run = await createSpecRun([buildSource('antt', 'a\n')]);
     const toolchainFolderPath = run.toolchain.folderPath;
     const moduleFolderPath = join(run.workFolderPath, 'kit-modules', 'RattleSep');
-    const baseMounts = { std: join(toolchainFolderPath, 'lib'), native: join(toolchainFolderPath, 'lib', 'native') };
+    const baseMounts = { std: `${toolchainFolderPath}/lib`, native: `${toolchainFolderPath}/lib/native` };
 
     await writeFolderFiles(toolchainFolderPath, {
       'prove/recipe.json': JSON.stringify([{ args: ['RattleSep=logic/sep/src'] }]),

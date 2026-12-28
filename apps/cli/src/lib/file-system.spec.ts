@@ -15,6 +15,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { toSystemFileMode } from '@rattlebell/archive/archive.fixtures';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -331,7 +332,8 @@ describe('replaceFileWhole', () =>
     const error = getSpecError(await replaceFileWhole({ filePath: filePath, content: 'new' }));
 
     expect(error.code).toBe('file-system-failed');
-    expect(error.message).toBe(`rattlebell could not write ${filePath}: the file system answered ENOTDIR.`);
+    // ENOTDIR, or ENOENT on Windows.
+    expect(error.message).toContain(`rattlebell could not write ${filePath}: the file system answered EN`);
   });
 
   it('keeps a folder in the place of the file, leaving no temporary file', async () =>
@@ -378,11 +380,14 @@ describe('replaceFileKeepingAttributes', () =>
 
   it('writes the file in place where the system refuses its mode', async () =>
   {
-    await chmod(filePath, 0o755);
     const stats = await lstat(filePath);
     vi.mocked(chmod).mockRejectedValue(buildSystemError('EPERM'));
 
-    const outcome = await replaceFileKeepingAttributes({ filePath: filePath, content: 'new', stats: stats });
+    const outcome = await replaceFileKeepingAttributes({
+      filePath: filePath,
+      content: 'new',
+      stats: { mode: stats.mode ^ 0o111, uid: stats.uid, gid: stats.gid, nlink: 1 },
+    });
 
     expect(outcome).toEqual({ success: true, value: null });
     expect(await readFile(filePath, 'utf8')).toBe('new');
@@ -415,7 +420,7 @@ describe('replaceFileKeepingAttributes', () =>
 
     expect(outcome).toEqual({ success: true, value: null });
     expect(await readFile(filePath, 'utf8')).toBe('new');
-    expect(await loadPermissionBits(filePath)).toBe(0o777);
+    expect(await loadPermissionBits(filePath)).toBe(toSystemFileMode(0o777));
     expect((await lstat(filePath)).ino).not.toBe(stats.ino);
     expect(await readdir(testFolderPath)).toEqual(['present.txt']);
   });

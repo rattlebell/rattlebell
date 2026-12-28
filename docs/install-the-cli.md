@@ -37,7 +37,7 @@ On Windows with an x86-64 processor, with neither Node.js nor npm on the machine
 irm https://rattlebell.com/install.ps1 | iex
 ```
 
-This is the way to take on Windows, since the commands it installs hand every argument on as PowerShell gave it; [npm on Windows](#npm-on-windows) says what the other ways change.
+This is the way to take on Windows, since the commands it installs hand every argument on as PowerShell gave it; [npm on Windows](#npm-on-windows) says what the launchers of npm change.
 
 The script needs no administrator and changes no `PATH`. It installs for your user alone:
 
@@ -135,7 +135,7 @@ tar -xzf bell-linux-x64.tar.gz -C ~/.local/share/bell
 
 On Windows, `Expand-Archive bell-windows-x64.zip -DestinationPath $HOME\bell -Force` does it in PowerShell; `-Force` lets the same command replace an older `bell`.
 
-The archive holds `bell`, the names `b` and `rattlebell`, which start the `bell` beside them, and the licences.
+The archive holds `bell`, the names `b` and `rattlebell`, which start the `bell` beside them, and the licences. On Windows, the two names are `.cmd` files, which lose a `^` as the [`bell.cmd` of npm](#npm-on-windows) does; `bell.exe` itself loses nothing.
 
 No developer known to Apple or Microsoft signs the file, so the system may stop one that a browser downloaded:
 

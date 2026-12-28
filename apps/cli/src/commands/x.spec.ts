@@ -413,6 +413,8 @@ describe('bell x of a young version', () =>
 
   it('runs the newest accepted one with the option, with the young package below it, and writes no file', async () =>
   {
+    skipWithoutPosixShell();
+
     const oldFile = buildScriptFile('old', 'echo old');
     const published = await setUpSpecPublishedPackage({
       files: [httpFile, oldFile],
@@ -477,6 +479,8 @@ describe('bell x of a young version', () =>
 
   it('asks nothing again after a yes, and still wants the option', async () =>
   {
+    skipWithoutPosixShell();
+
     const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: SPEC_YOUNG_FIELDS });
     const person = buildSpecPerson('y');
 
