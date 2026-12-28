@@ -91,6 +91,8 @@ describe('the skill of the plugin', () =>
     expect(callsOfCommand).toEqual(expect.arrayContaining([['run', '--json', '<name>'], ['x', '--json', '<name>']]));
   });
 
+  // A call without a command, such as bell --help, holds global options, which every command takes. An option alone
+  // belongs to the command the text speaks of.
   it('names only options bell has, in a call without a command and alone', () =>
   {
     const unknownCalls = callsWithoutCommand.filter((argv) =>
