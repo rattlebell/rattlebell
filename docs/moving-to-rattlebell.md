@@ -25,18 +25,18 @@ It reads some files beside the one you name: `rattle.toml` for `Rattle.json`, an
 
 ## What it takes over
 
-| Key of `rattlebell.json` | cargo-rattle                             | Maraca                                      | Rattlery and Bazel                                            |
-| ------------------------ | ---------------------------------------- | ------------------------------------------- | ------------------------------------------------------------- |
-| `name`                   | the crate of the current folder          | `crate_name`, else `name`                   | the name of the `rattle_library`, else of the `rattle_binary` |
-| `version`                | `version`                                | `version`                                   | `version` of `rattlery.json`, else of `module`                |
-| `description`, `license` | `rattle.toml`                            | the keys of the same name                   | `rattlery.json`, else `rattle.toml`                           |
-| `repository`             | `rattle.toml`                            | `repository`                                | the address in `rattlery.json`, else `rattle.toml`            |
-| `keywords`               | none                                     | `keywords`                                  | `rattlery.json`                                               |
-| `readme`                 | none                                     | `readme`                                    | none                                                          |
-| `root`                   | the file in `src/`                       | `root`, else the file its `kind` stands for | `root`, else the file in `src/`                               |
-| `dependencies`           | the `deps` of the crate, with `packages` | `[dependencies]`                            | `deps`, with `MODULE.bazel` and `rtly.toml`                   |
+| Key of `rattlebell.json` | cargo-rattle                                            | Maraca                                      | Rattlery and Bazel                                                 |
+| ------------------------ | ------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------ |
+| `name`                   | the crate of the current folder                         | `crate_name`, else `name`                   | the name of the `rattle_library`, else of the `rattle_binary`      |
+| `version`                | `version`, else `rattle.toml`                           | `version`                                   | `version` of `rattlery.json`, else of `module`, else `rattle.toml` |
+| `description`, `license` | `rattle.toml`                                           | the keys of the same name                   | `rattlery.json`, else `rattle.toml`                                |
+| `repository`             | `rattle.toml`                                           | `repository`                                | `rattle.toml`, else the address in `rattlery.json`                 |
+| `keywords`               | none                                                    | `keywords`                                  | `rattlery.json`                                                    |
+| `readme`                 | none                                                    | `readme`                                    | none                                                               |
+| `root`                   | the file in `src/`                                      | `root`, else the file its `kind` stands for | `root`, else the file in `src/`                                    |
+| `dependencies`           | the `deps` of the crate, with `packages` and `requires` | `[dependencies]`                            | `deps`, with `MODULE.bazel`, `rattlery.json`, and `rtly.toml`      |
 
-A range keeps its meaning. A bare version such as `1.2.0` stands for `^1.2.0` in each of these tools, so `bell` writes it that way.
+A range keeps its meaning. A bare version such as `1.2.0` becomes `^1.2.0`. Of cargo-rattle, `0.0.3` becomes `~0.0.3`, since that tool also takes `0.0.4` for it.
 
 `rattlebell.json` describes one crate. Where the other file holds several, `bell` takes the one of the current folder and lists the others, each of which needs a `bell init --from` in its own folder.
 
@@ -58,12 +58,13 @@ The crates of the toolchain, such as `std` and `alloc`, need no entry.
 
 ## What is left at the end
 
-The command ends with what it did not settle:
+The command ends with what it did not settle, each list only where it has an entry:
 
-- **To decide**: a key of `rattlebell.json` whose value you should look at, and why, such as a default or a setting of the other tool that comes close to a key. `unproved` and `axioms` come close to [proof](/docs/manifest#proof), and the cooldown of Maraca to [minimumReleaseAgeHours](/docs/manifest#minimumreleaseagehours).
-- **Undecided dependencies**: as above.
-- **Without a counterpart**: each key of the other files `rattlebell.json` has no place for, such as dependencies of tests, features, and workspaces.
-- **Not read**: each place of a file `bell` could not read, with its line.
+- **To decide in rattlebell.json**: a key whose value you should look at, and why, such as a default or a setting of the other tool that comes close to a key. `unproved` and `axioms` come close to [proof](/docs/manifest#proof), and the cooldown of Maraca to [minimumReleaseAgeHours](/docs/manifest#minimumreleaseagehours).
+- **Left out until you decide**: the undecided dependencies, as above.
+- **Not imported**: the other crates of the file, each with its folder.
+- **Without a counterpart in rattlebell.json**: each key of the other files `rattlebell.json` has no place for, such as dependencies of tests, features, and workspaces.
+- **Not read, since only the other tool evaluates it**: each place of a file `bell` could not read, with its line.
 
 Of a `BUILD.bazel`, only `load` and `exports_files` are not listed, since they say nothing about the package.
 
