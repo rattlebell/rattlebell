@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { BellError } from '@rattlebell/contract/errors';
 
-import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { DEAD_PID } from '../testing/dead-process.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildOwnerHash, loadCurrentPidNamespace } from './entry-owner.ts';
@@ -49,6 +49,36 @@ describe('runInNewWorkFolder', () =>
 
     expect(outcome).toEqual({ success: true, value: 'answer' });
     expect(await readdir(parentFolderPath)).toEqual([]);
+  });
+
+  it('creates a missing parent and leaves it', async () =>
+  {
+    const parentFolderPath = join(await createTemporaryFolder(), 'home', 'store');
+
+    const outcome = await runInNewWorkFolder({
+      parentFolderPath: parentFolderPath,
+      prefix: 'job-',
+      run: () => Promise.resolve({ success: true, value: 'answer' }),
+      reportLeftover: throwLeftover,
+    });
+
+    expect(outcome).toEqual({ success: true, value: 'answer' });
+    expect(await readdir(parentFolderPath)).toEqual([]);
+  });
+
+  it('answers file-system-failed for a parent below a file, and runs no job', async () =>
+  {
+    const filePath = join(await createTemporaryFolder(), 'file.txt');
+    await writeFile(filePath, 'content');
+
+    const outcome = await runInNewWorkFolder({
+      parentFolderPath: join(filePath, 'store'),
+      prefix: 'job-',
+      run: () => Promise.reject(new Error('The job ran.')),
+      reportLeftover: throwLeftover,
+    });
+
+    expect(getSpecError(outcome).code).toBe('file-system-failed');
   });
 
   it('deletes the folder when the job throws', async () =>

@@ -221,13 +221,6 @@ export const createProgramStore = (rootFolderPath: string): ProgramStore =>
           return { success: true, value: stored.value };
         }
 
-        const created = await createFolder({ folderPath: rootFolderPath });
-
-        if (!created.success)
-        {
-          return created;
-        }
-
         return await runInNewWorkFolder({
           parentFolderPath: rootFolderPath,
           prefix: WORK_FOLDER_PREFIX,
