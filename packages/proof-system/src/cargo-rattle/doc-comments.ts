@@ -213,7 +213,8 @@ const findTextEndBefore = (text: string, offset: number): number =>
   return end;
 };
 
-// null where no block comment ends at the end, and where another one ends within it, whose start is not the next one.
+// null where no block comment ends at the end, and for one that holds another, whose start is not the next one above. So
+// the search for doc lines stops at such a comment, and misses the ones above it.
 const findBlockCommentStart = (text: string, end: number): number | null =>
 {
   if (!text.endsWith('*/', end))
