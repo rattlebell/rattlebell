@@ -11,8 +11,10 @@ import {
   packageNameSchema,
 } from '@rattlebell/contract/names';
 import { RATTLE_MANIFEST_FILE_NAME } from '@rattlebell/contract/rattle-manifest';
+import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
 import { getRootCrate, listProgramErrors } from '../proof-project.ts';
+import { CODE_FOLDER_NAME, logicFolderNames } from '../source-folders.ts';
 
 type ToolProjectFile = {
   // Relative to the folder of the project, with forward slashes.
@@ -173,12 +175,6 @@ export const listLinkedPrograms = (toolProject: ToolProject): LinkedProgram[] =>
   ];
 };
 
-const CODE_FOLDER_NAME = 'src';
-const logicFolderNames = ['specs', 'lemmas', 'proofs'];
-
-// The folders of a crate the tool reads.
-export const sourceFolderNames = [CODE_FOLDER_NAME, ...logicFolderNames];
-
 // The root files the tool knows. It takes no other, and makes a crate of each one it finds.
 const toolRootFilePaths = ['src/lib.rt', 'src/lib.rs', 'src/main.rt', 'src/main.rs'];
 
@@ -214,7 +210,7 @@ export const isCrateSourcePath: SourcePathPredicate = (crate, relativePath) =>
     return true;
   }
 
-  return relativePath.endsWith('.antt')
+  return findSourceLanguage(relativePath) === 'antt'
     && !getFileName(relativePath).startsWith('.')
     && logicFolderNames.some((folderName) => relativePath.startsWith(`${folderName}/`));
 };
