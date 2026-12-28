@@ -1,30 +1,30 @@
 import type { Integrity, Version } from '@rattlebell/contract/versions';
-import type { ManifestFile } from './manifest-file.ts';
+import type { WindowsArchive } from './windows-archive.ts';
 
 import { buildReleaseAssetUrl } from '@rattlebell/contract/registry-layout';
 
-import { buildBinaryArchiveName } from '../binary-names.ts';
-import { CLI_RELEASE_TAG_PREFIX } from '../npm-release-tag.ts';
+import { SCOOP_APP_NAME } from '../../src/lib/package-manager-ids.ts';
+import { buildCliReleaseTag } from '../npm-release-tag.ts';
 import { getListedIntegrity } from './checksum-list.ts';
 import { buildNixRelease } from './nix.ts';
 import { buildScoopManifest } from './scoop.ts';
+import { windowsArchiveName } from './windows-archive.ts';
 import { buildWingetManifests } from './winget.ts';
 
-// checksums holds the archives of the release and the tarball of the npm package, as pnpm pack names it. No manifest
-// names an archive of macOS, which a release may come without.
-export const buildPackageManifests = (version: Version, checksums: Map<string, Integrity>): ManifestFile[] =>
+// The text of each file by its path below the folder packaging of the repository. checksums holds the archives of the
+// release and the tarball of the npm package, as pnpm pack names it. No manifest names an archive of macOS, which a
+// release may come without.
+export const buildPackageManifests = (version: Version, checksums: Map<string, Integrity>): Record<string, string> =>
 {
-  const archiveName = buildBinaryArchiveName('win32', 'x64');
-  const windowsArchive = {
+  const windowsArchive: WindowsArchive = {
     version: version,
-    archiveName: archiveName,
-    archiveUrl: buildReleaseAssetUrl(`${CLI_RELEASE_TAG_PREFIX}${version}`, archiveName),
-    archiveIntegrity: getListedIntegrity(checksums, archiveName),
+    archiveUrl: buildReleaseAssetUrl(buildCliReleaseTag(version), windowsArchiveName),
+    archiveIntegrity: getListedIntegrity(checksums, windowsArchiveName),
   };
 
-  return [
-    buildScoopManifest(windowsArchive),
+  return {
+    [`scoop/${SCOOP_APP_NAME}.json`]: buildScoopManifest(windowsArchive),
     ...buildWingetManifests(windowsArchive),
-    buildNixRelease(version, getListedIntegrity(checksums, `rattlebell-${version}.tgz`)),
-  ];
+    'nix/release.json': buildNixRelease(version, getListedIntegrity(checksums, `rattlebell-${version}.tgz`)),
+  };
 };

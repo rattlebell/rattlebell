@@ -11,9 +11,7 @@ const TARBALL_LINE = '9b26d5d5ef09772088b5c07c61d68cc330d733a8ad9fead7f58dabae1a
 
 const buildSpecManifests = (lines: string[]): Record<string, string> =>
 {
-  const files = buildPackageManifests(version, parseChecksumList(lines.join('\n')));
-
-  return Object.fromEntries(files.map((file) => [file.path, file.content]));
+  return buildPackageManifests(version, parseChecksumList(lines.join('\n')));
 };
 
 describe('buildPackageManifests', () =>

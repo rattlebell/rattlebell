@@ -8,7 +8,8 @@ import type { StartTool, ToolHost } from './tool-run.ts';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-import { writeEmptyFolderFiles, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeEmptyFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it } from 'vitest';
 

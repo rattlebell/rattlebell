@@ -1,33 +1,26 @@
-import type { Integrity, Version } from '@rattlebell/contract/versions';
-import type { ManifestFile } from './manifest-file.ts';
+import type { WindowsArchive } from './windows-archive.ts';
 
 import { buildReleaseAssetUrl } from '@rattlebell/contract/registry-layout';
 import { RELEASES_URL } from '@rattlebell/contract/site';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import manifest from '../../package.json' with { type: 'json' };
-import { SCOOP_APP_NAME } from '../../src/lib/package-manager-ids.ts';
 import { buildExecutableName, listOtherPrograms } from '../binary-names.ts';
-import { CLI_RELEASE_TAG_PREFIX } from '../npm-release-tag.ts';
-import { buildJsonFile } from './manifest-file.ts';
+import { buildCliReleaseTag, CLI_RELEASE_TAG_PREFIX } from '../npm-release-tag.ts';
+import { formatJsonFileText } from './json-text.ts';
+import { windowsArchiveName } from './windows-archive.ts';
 
-export const buildScoopManifest = (params: {
-  version: Version;
-  // The zip of Windows on x86-64.
-  archiveName: string;
-  archiveUrl: string;
-  archiveIntegrity: Integrity;
-}): ManifestFile =>
+export const buildScoopManifest = (windowsArchive: WindowsArchive): string =>
 {
-  return buildJsonFile(`scoop/${SCOOP_APP_NAME}.json`, {
-    version: params.version,
+  return formatJsonFileText({
+    version: windowsArchive.version,
     description: manifest.description,
     homepage: manifest.homepage,
     license: manifest.license,
     architecture: {
       '64bit': {
-        url: params.archiveUrl,
-        hash: integrityToHexDigest(params.archiveIntegrity),
+        url: windowsArchive.archiveUrl,
+        hash: integrityToHexDigest(windowsArchive.archiveIntegrity),
       },
     },
     bin: [buildExecutableName('win32'), ...listOtherPrograms('win32').map((program) => program.fileName)],
@@ -40,7 +33,7 @@ export const buildScoopManifest = (params: {
     autoupdate: {
       architecture: {
         '64bit': {
-          url: buildReleaseAssetUrl(`${CLI_RELEASE_TAG_PREFIX}$version`, params.archiveName),
+          url: buildReleaseAssetUrl(buildCliReleaseTag('$version'), windowsArchiveName),
         },
       },
       hash: {

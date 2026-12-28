@@ -6,7 +6,7 @@ import type { ProofProject } from '../proof-system.ts';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { loadPackagePrograms } from '../package-programs.ts';

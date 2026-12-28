@@ -69,6 +69,11 @@ describe('findBellInstall', () =>
       updateText: 'Update with: scoop update rattlebell',
     },
     {
+      fileUrl: 'file:///C:/ProgramData/scoop/apps/rattlebell/current/bell.exe',
+      description: 'installed with Scoop',
+      updateText: 'Update with: scoop update --global rattlebell',
+    },
+    {
       fileUrl:
         'file:///C:/Users/ada/AppData/Local/Microsoft/WinGet/Packages/rattlebell.rattlebell_Microsoft.Winget.Source_8wekyb3d8bbwe/bell.exe',
       description: 'installed with winget',

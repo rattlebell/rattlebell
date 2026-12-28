@@ -6,7 +6,7 @@ import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/
 import type { PackageName } from '@rattlebell/contract/names';
 import type { MockInstance } from 'vitest';
 
-import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { packPackageFolder } from '@rattlebell/archive/pack';
 import { bellErrorStatus } from '@rattlebell/contract/errors';
 import { projectManifestSchema, publishedManifestSchema } from '@rattlebell/contract/manifest';

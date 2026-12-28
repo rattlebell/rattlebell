@@ -1,15 +1,19 @@
+import type { Version } from '@rattlebell/contract/versions';
+import type { WindowsArchive } from './package-managers/windows-archive.ts';
+
 import { ok } from 'node:assert';
 import { exec } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtempDisposable, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { listenOnFreePort } from '@rattlebell/child-process/free-port';
-import { PUBLIC_REPOSITORY } from '@rattlebell/contract/site';
+import { PUBLIC_REPOSITORY_FULL_NAME } from '@rattlebell/contract/site';
 import { integrityToHexDigest, versionSchema } from '@rattlebell/contract/versions';
 
 import {
@@ -19,7 +23,7 @@ import {
   WINGET_PACKAGE_ID,
 } from '../src/lib/package-manager-ids.ts';
 import { archiveName, archivePath } from './binary-archive.ts';
-import { CLI_RELEASE_TAG_PREFIX } from './npm-release-tag.ts';
+import { buildCliReleaseTag, CLI_RELEASE_TAG_PREFIX } from './npm-release-tag.ts';
 import { buildScoopManifest } from './package-managers/scoop.ts';
 import { buildWingetManifests } from './package-managers/winget.ts';
 
@@ -30,6 +34,8 @@ type PackageManager = {
   // As bell names it.
   installer: string;
   platforms: NodeJS.Platform[];
+  // What it reads of the latest version from the work folder, each text by its path there.
+  buildLocalFiles: () => Record<string, string>;
   installCommand: string;
   updateCommand: string;
   // Starts the bell it installed.
@@ -38,17 +44,14 @@ type PackageManager = {
 
 const runShellCommand = promisify(exec);
 
-const workFolderPath = await realpath(await mkdtemp(join(tmpdir(), 'bell-package-managers-')));
+await using workFolder = await mkdtempDisposable(join(tmpdir(), 'bell-package-managers-'));
+const workFolderPath = await realpath(workFolder.path);
 const terminalScriptPath = join(workFolderPath, 'terminal.cjs');
 
 const archive = await readFile(archivePath);
 const archiveIntegrity = computeIntegrity(archive);
 
-const versionBefore = versionSchema.parse('0.0.1');
-const versionAfter = versionSchema.parse('0.0.2');
-let latestVersion = versionBefore;
-
-const server = createServer((request, response) =>
+await using server = createServer((request, response) =>
 {
   const body = pathToBody(new URL(request.url ?? '/', origin).pathname);
 
@@ -57,19 +60,28 @@ const server = createServer((request, response) =>
 });
 const origin = `http://127.0.0.1:${await listenOnFreePort(server)}`;
 
-const buildArchivePath = (version: string): string =>
+// A version counts as installed once the output holds it, so neither may be a part of the address, whose numbers between
+// dots end at 255, or of what else a package manager prints.
+const versionBefore = versionSchema.parse('0.4711.1');
+const versionAfter = versionSchema.parse('0.4711.2');
+ok(!origin.includes(versionBefore) && !origin.includes(versionAfter), `${origin} holds a version of the check.`);
+
+let latestVersion = versionBefore;
+
+const buildArchivePath = (version: Version): string =>
 {
-  return `/download/${CLI_RELEASE_TAG_PREFIX}${version}/${archiveName}`;
+  return `/download/${buildCliReleaseTag(version)}/${archiveName}`;
 };
 
-const buildLatestArchive = () =>
+const buildLatestArchiveUrl = (): string =>
 {
-  return {
-    version: latestVersion,
-    archiveName: archiveName,
-    archiveUrl: `${origin}${buildArchivePath(latestVersion)}`,
-    archiveIntegrity: archiveIntegrity,
-  };
+  return `${origin}${buildArchivePath(latestVersion)}`;
+};
+
+// Only for the package managers of Windows, where the archive of this system is the one of Windows.
+const buildLatestWindowsArchive = (): WindowsArchive =>
+{
+  return { version: latestVersion, archiveUrl: buildLatestArchiveUrl(), archiveIntegrity: archiveIntegrity };
 };
 
 // A release as the REST API of GitHub answers it, old enough for the time mise lets pass before it takes one.
@@ -90,12 +102,12 @@ const buildGithubRelease = (tag: string, assets: { name: string; browser_downloa
 
 const buildLatestGithubRelease = () =>
 {
-  return buildGithubRelease(`${CLI_RELEASE_TAG_PREFIX}${latestVersion}`, [
-    { name: archiveName, browser_download_url: buildLatestArchive().archiveUrl },
+  return buildGithubRelease(buildCliReleaseTag(latestVersion), [
+    { name: archiveName, browser_download_url: buildLatestArchiveUrl() },
   ]);
 };
 
-const API_PATH = `/api/repos/${PUBLIC_REPOSITORY.owner}/${PUBLIC_REPOSITORY.name}/releases`;
+const API_PATH = `/api/repos/${PUBLIC_REPOSITORY_FULL_NAME}/releases`;
 
 const pathToBody = (path: string): Buffer | string | null =>
 {
@@ -104,28 +116,15 @@ const pathToBody = (path: string): Buffer | string | null =>
     case buildArchivePath(latestVersion):
       return archive;
     case '/rattlebell.json':
-      return buildScoopManifest(buildLatestArchive()).content;
+      return buildScoopManifest(buildLatestWindowsArchive());
     case API_PATH:
       // The newest release of the repository may be one of proof kits.
       return JSON.stringify([buildGithubRelease('proof-kit@0.0.0', []), buildLatestGithubRelease()]);
     case `${API_PATH}/latest`:
-    case `${API_PATH}/tags/${CLI_RELEASE_TAG_PREFIX}${latestVersion}`:
+    case `${API_PATH}/tags/${buildCliReleaseTag(latestVersion)}`:
       return JSON.stringify(buildLatestGithubRelease());
     default:
       return null;
-  }
-};
-
-const publishVersion = async (version: typeof latestVersion): Promise<void> =>
-{
-  latestVersion = version;
-
-  for (const file of buildWingetManifests(buildLatestArchive()))
-  {
-    const filePath = join(workFolderPath, file.path);
-
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, file.content);
   }
 };
 
@@ -137,6 +136,7 @@ const packageManagers: PackageManager[] = [
   {
     installer: 'mise',
     platforms: ['darwin', 'linux', 'win32'],
+    buildLocalFiles: () => ({}),
     installCommand:
       `mise use --global "${MISE_TOOL_NAME}[version_prefix=${CLI_RELEASE_TAG_PREFIX},api_url=${origin}/api]"`,
     updateCommand: MISE_UPDATE_COMMAND,
@@ -145,6 +145,7 @@ const packageManagers: PackageManager[] = [
   {
     installer: 'Scoop',
     platforms: ['win32'],
+    buildLocalFiles: () => ({}),
     installCommand: `scoop install ${origin}/rattlebell.json`,
     updateCommand: SCOOP_UPDATE_COMMAND,
     versionCommand: 'bell --version',
@@ -152,6 +153,7 @@ const packageManagers: PackageManager[] = [
   {
     installer: 'winget',
     platforms: ['win32'],
+    buildLocalFiles: () => buildWingetManifests(buildLatestWindowsArchive()),
     installCommand: `winget install ${wingetArguments}`,
     // The command bell names reads the source of winget, which this stand-in does not replace.
     updateCommand: `winget upgrade ${wingetArguments}`,
@@ -190,6 +192,12 @@ const runLoggedCommand = async (command: string, env: NodeJS.ProcessEnv): Promis
 await writeFile(terminalScriptPath, 'process.stdout.isTTY = true; process.stdout.hasColors = () => false;');
 const personEnv = { CI: undefined, NODE_OPTIONS: `--require=${terminalScriptPath}` };
 
+const publishVersion = async (packageManager: PackageManager, version: Version): Promise<void> =>
+{
+  latestVersion = version;
+  await writeFolderFiles(workFolderPath, packageManager.buildLocalFiles());
+};
+
 const validateInstall = async (packageManager: PackageManager, command: string): Promise<void> =>
 {
   // Each package manager names the version it installed. A request is no sign of it: mise takes an archive whose digest it
@@ -207,14 +215,9 @@ for (const packageManager of packageManagers)
 
   await test(`${packageManager.installer} installs bell and updates it`, { skip: isOfOtherSystem }, async () =>
   {
-    await publishVersion(versionBefore);
+    await publishVersion(packageManager, versionBefore);
     await validateInstall(packageManager, packageManager.installCommand);
-    await publishVersion(versionAfter);
+    await publishVersion(packageManager, versionAfter);
     await validateInstall(packageManager, packageManager.updateCommand);
   });
 }
-
-// Not in the hook after of node:test, which runs once the first awaited test ended. A failed test does not throw here.
-server.close();
-server.closeAllConnections();
-await rm(workFolderPath, { recursive: true, force: true });

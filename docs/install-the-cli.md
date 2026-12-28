@@ -186,7 +186,7 @@ Update `bell` the way you installed it:
 - pnpm: `pnpm add --global rattlebell`
 - bun: `bun add --global rattlebell`
 - mise: `mise upgrade github:rattlebell/rattlebell`
-- Scoop: `scoop update rattlebell`
+- Scoop: `scoop update rattlebell`, or `scoop update --global rattlebell` for an install with `--global`
 - Nix: `nix profile upgrade rattlebell`
 - standalone binary: download the archive of the [latest release](https://github.com/rattlebell/rattlebell/releases/latest) and unpack it over the old one
 

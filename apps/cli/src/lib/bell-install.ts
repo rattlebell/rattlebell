@@ -6,7 +6,6 @@ import {
   SCOOP_APP_NAME,
   SCOOP_UPDATE_COMMAND,
   WINGET_PACKAGE_ID,
-  WINGET_UPDATE_COMMAND,
 } from './package-manager-ids.ts';
 
 // How the running copy of bell was installed.
@@ -25,6 +24,9 @@ type KnownInstall = {
 };
 
 const NPM_UPDATE_COMMAND = 'npm install --global rattlebell';
+
+// Below the folder Scoop installs into, for one user or for the whole machine.
+const scoopExecutablePattern = `/apps/${SCOOP_APP_NAME}/[^/]+/bell\\.exe$`;
 
 // Nix and the formula of Homebrew hold the npm package too, so their folders decide before the ones of the package
 // managers of Node.js.
@@ -68,8 +70,15 @@ const knownInstalls: KnownInstall[] = [
     installer: 'mise',
     updateCommand: MISE_UPDATE_COMMAND,
   },
+  // Scoop refuses the update of a global install without --global, so the default folder of one decides before the row of
+  // every other folder.
   {
-    fileUrlExpression: new RegExp(`/apps/${SCOOP_APP_NAME}/[^/]+/bell\\.exe$`, 'u'),
+    fileUrlExpression: new RegExp(`/ProgramData/scoop${scoopExecutablePattern}`, 'u'),
+    installer: 'Scoop',
+    updateCommand: `scoop update --global ${SCOOP_APP_NAME}`,
+  },
+  {
+    fileUrlExpression: new RegExp(scoopExecutablePattern, 'u'),
     installer: 'Scoop',
     updateCommand: SCOOP_UPDATE_COMMAND,
   },
@@ -77,7 +86,7 @@ const knownInstalls: KnownInstall[] = [
   {
     fileUrlExpression: new RegExp(`/WinGet/Packages/${WINGET_PACKAGE_ID.replace('.', '\\.')}_[^/]+/`, 'u'),
     installer: 'winget',
-    updateCommand: WINGET_UPDATE_COMMAND,
+    updateCommand: `winget upgrade ${WINGET_PACKAGE_ID}`,
   },
 ];
 

@@ -1,11 +1,10 @@
 import type { Integrity, Version } from '@rattlebell/contract/versions';
-import type { ManifestFile } from './manifest-file.ts';
 
-import { buildJsonFile } from './manifest-file.ts';
+import { formatJsonFileText } from './json-text.ts';
 
 // What packaging/nix/package.nix reads: the release it takes from npm, and the integrity of its tarball, which Nix takes
 // as it stands.
-export const buildNixRelease = (version: Version, tarballIntegrity: Integrity): ManifestFile =>
+export const buildNixRelease = (version: Version, tarballIntegrity: Integrity): string =>
 {
-  return buildJsonFile('nix/release.json', { version: version, hash: tarballIntegrity });
+  return formatJsonFileText({ version: version, hash: tarballIntegrity });
 };

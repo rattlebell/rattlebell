@@ -1,6 +1,7 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { readScriptArguments } from '@rattlebell/release/check-script';
 
@@ -13,12 +14,11 @@ const [version, checksumListPath, outputFolderPath] = readScriptArguments(
 );
 
 const checksums = parseChecksumList(await readFile(checksumListPath, 'utf8'));
+const manifests = buildPackageManifests(versionSchema.parse(version), checksums);
 
-for (const file of buildPackageManifests(versionSchema.parse(version), checksums))
+await writeFolderFiles(outputFolderPath, manifests);
+
+for (const manifestPath of Object.keys(manifests))
 {
-  const filePath = join(outputFolderPath, file.path);
-
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, file.content);
-  console.log(filePath);
+  console.log(join(outputFolderPath, manifestPath));
 }
