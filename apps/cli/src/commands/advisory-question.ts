@@ -11,7 +11,7 @@ import type { AskPerson, PersonQuestion } from '../command.ts';
 import type { Block } from '../output/blocks.ts';
 
 import { formatReachedVersions } from '../lib/reached-versions.ts';
-import { buildAdvisoryWordBlocks } from '../output/advisory-text.ts';
+import { buildAdvisoryFieldBlocks } from '../output/advisory-text.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 import { confirmStep, isYesAnswer } from './unconfirmed-step.ts';
@@ -46,17 +46,16 @@ const listStandingBlocks = (name: PackageName, advisories: Advisory[]): Block[] 
 
 const buildFilingQuestion = (params: FilingToConfirm): PersonQuestion =>
 {
-  const { name } = params.filing;
-  const reachedText = formatReachedVersions({ name: name, versions: params.reachedVersions });
+  const reachedText = formatReachedVersions({ name: params.filing.name, versions: params.reachedVersions });
 
   return {
     blocks: [
       buildStatus({
         state: 'attention',
-        title: `This advisory for ${formatPackageDisplayName(name)} will be public`,
+        title: `This advisory for ${formatPackageDisplayName(params.filing.name)} will be public`,
         body: [
-          ...buildAdvisoryWordBlocks(params.filing, 'person'),
-          ...listStandingBlocks(name, params.advisories),
+          ...buildAdvisoryFieldBlocks(params.filing),
+          ...listStandingBlocks(params.filing.name, params.advisories),
           buildNote(
             `It reaches ${reachedText}.`,
             'Everyone can read it at once. It can be withdrawn, but not deleted.',

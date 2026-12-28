@@ -32,8 +32,8 @@ export const toOneLine = (text: string): string =>
   return toOneLineWithout(text, unseenCharacterExpression);
 };
 
-// The message of a yank or a deprecation as one line. It keeps the joiners and the variation selectors, which the
-// contract lets a message hold, since scripts and emoji need them.
+// The message of a yank or a deprecation as one line, or a one-line text of an advisory, such as its summary. It keeps
+// the joiners and the variation selectors, which the contract lets such a text hold, since scripts and emoji need them.
 export const toVersionNoticeLine = (message: string): string =>
 {
   return toOneLineWithout(message, versionNoticeRefusedCharacters);

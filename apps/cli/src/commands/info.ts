@@ -57,7 +57,7 @@ const listCurrentVersionRows = (versions: PackageVersion[]): string[][] =>
   ];
 };
 
-const buildFactTable = (result: InfoResult): Block =>
+const buildPackageTable = (result: InfoResult): Block =>
 {
   const downloadRows = result.weeklyDownloads === null
     ? []
@@ -131,7 +131,7 @@ const formatVersionNote = (params: {
   return notes.length === 0 ? null : notes.join(', ');
 };
 
-const VERSION_COLUMNS = ['Version', 'State', 'Published', 'Publisher', 'Platform check'];
+const versionColumns = ['Version', 'State', 'Published', 'Publisher', 'Platform check'];
 
 const buildVersionTable = (result: InfoResult, reader: OutputReader): Block =>
 {
@@ -153,7 +153,7 @@ const buildVersionTable = (result: InfoResult, reader: OutputReader): Block =>
     return note === null ? cells : [...cells, [{ role: 'attention', text: note }]];
   });
 
-  return { kind: 'table', header: VERSION_COLUMNS, rows: rows };
+  return { kind: 'table', header: versionColumns, rows: rows };
 };
 
 // Those of the project around the command. bell info answers outside a project too, and says when it cannot read one.
@@ -234,7 +234,7 @@ export const infoCommand: Command<'info', InfoResult> = {
   {
     return [
       buildNote(formatPackageDisplayName(result.document.name)),
-      buildFactTable(result),
+      buildPackageTable(result),
       ...listDeprecationBlocks(result.document.versions, reader),
       buildVersionTable(result, reader),
     ];

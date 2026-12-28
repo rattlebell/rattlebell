@@ -4,12 +4,14 @@ import type { Advisory } from '@rattlebell/contract/advisories';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import { buildSpecAdvisory } from '@rattlebell/contract/advisories.fixtures';
-import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { bellErrorStatus } from '@rattlebell/contract/errors';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
+import type { AdvisoryFieldTexts } from '../lib/advisory-fields.ts';
 import type { SpecPerson } from '../testing/command-context.ts';
 
+import { noAdvisoryFieldTexts } from '../testing/advisory-field-texts.ts';
 import { getSpecError } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, buildSpecPerson, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { buildSpecPackageDocument } from '../testing/dependency-commands.ts';
@@ -33,6 +35,8 @@ const INFO_ROUTE = `GET ${ADVISORY_PATH}`;
 const WITHDRAW_ROUTE = `POST ${ADVISORY_PATH}/withdrawal`;
 
 const REGISTRY_FIX = 'Try again after an update of the registry.';
+const FILE_MISSING_ROUTE_FIX =
+  `Say it in the README of the next version you publish, or yank a broken version with \`bell yank @acme/file_path@<version> --message <message>\`. ${REGISTRY_FIX}`;
 
 const name = packageNameSchema.parse('acme__file_path');
 const advisory = buildSpecAdvisory();
@@ -47,19 +51,16 @@ const withdrawn = buildSpecAdvisory({
 
 const unknownError: BellError = { code: 'not-found', message: 'Nothing here.', fix: 'Check the name.' };
 
-const noTexts = { summary: null, affected: null, severity: null, details: null, aliases: null, references: null };
-const requiredTexts = {
-  ...noTexts,
+const requiredTexts: AdvisoryFieldTexts = {
+  ...noAdvisoryFieldTexts,
   summary: 'A crafted path escapes the folder it is joined to.',
   affected: '>=1.0.0 <1.4.2',
   severity: 'high',
 };
 
-type FieldTexts = { [TName in keyof typeof noTexts]: string | null; };
-
 const runSpecFile = (params: {
   positionals?: string[];
-  texts?: Partial<FieldTexts>;
+  texts?: Partial<AdvisoryFieldTexts>;
   yes?: boolean;
   token?: string | null;
   person?: SpecPerson;
@@ -79,7 +80,7 @@ const runSpecFile = (params: {
 };
 
 const runSpecChange = (params: {
-  texts: Partial<FieldTexts>;
+  texts: Partial<AdvisoryFieldTexts>;
   positionals?: string[];
   token?: string | null;
 }): Promise<BellResult<Advisory>> =>
@@ -89,7 +90,7 @@ const runSpecChange = (params: {
   });
 
   return advisoryChangeCommand.run(
-    { options: { ...noTexts, ...params.texts }, positionals: params.positionals ?? [ID] },
+    { options: { ...noAdvisoryFieldTexts, ...params.texts }, positionals: params.positionals ?? [ID] },
     context,
   );
 };
@@ -248,6 +249,16 @@ File it? [y/N]`]);
     expect(error.code).toBe('invalid-request');
     expect(error.message).toMatch(message);
     expect(error.fix).not.toBe('');
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it.each(['', 'High', 'severe'])('refuses the severity "%s" with the ones there are', async (severity) =>
+  {
+    expect(getSpecError(await runSpecFile({ texts: { severity: severity } }))).toEqual({
+      code: 'invalid-request',
+      message: 'The option --severity is not low, medium, high, or critical.',
+      fix: 'Write one of low, medium, high, or critical after --severity, then run the command again.',
+    });
     expect(fakeRegistry.requests).toEqual([]);
   });
 
@@ -422,18 +433,45 @@ describe('bell advisory ls', () =>
   {
     expect(drawSpecResult(advisoryLsCommand, { name: name, advisories: [advisory, withdrawn] })).toEqual({
       person: `
-  Id                     Severity   Affected                           Published    Withdrawn    Summary
-  RATTLEBELL-2026-0001   high       >=1.0.0 <1.4.2 || >=2.0.0 <2.1.0   2026-12-01   -            A crafted path
-                                                                                                 escapes the folder
-                                                                                                 it is joined to.
-  RATTLEBELL-2026-0002   low        *                                  2026-12-01   2026-12-03   Filed by mistake.
+  RATTLEBELL-2026-0001
+    Summary     A crafted path escapes the folder it is joined to.
+    Severity    high
+    Affected    >=1.0.0 <1.4.2 || >=2.0.0 <2.1.0
+    Published   2026-12-01
+
+  RATTLEBELL-2026-0002
+    Summary     Filed by mistake.
+    Severity    low
+    Affected    *
+    Published   2026-12-01
+    Withdrawn   2026-12-03
 `,
-      plain:
-        `Id                    Severity  Affected                          Published                 Withdrawn                 Summary
-RATTLEBELL-2026-0001  high      >=1.0.0 <1.4.2 || >=2.0.0 <2.1.0  2026-12-01T10:00:00.000Z  -                         A crafted path escapes the folder it is joined to.
-RATTLEBELL-2026-0002  low       *                                 2026-12-01T10:00:00.000Z  2026-12-03T10:00:00.000Z  Filed by mistake.
+      plain: `RATTLEBELL-2026-0001:
+  Summary    A crafted path escapes the folder it is joined to.
+  Severity   high
+  Affected   >=1.0.0 <1.4.2 || >=2.0.0 <2.1.0
+  Published  2026-12-01T10:00:00.000Z
+
+RATTLEBELL-2026-0002:
+  Summary    Filed by mistake.
+  Severity   low
+  Affected   *
+  Published  2026-12-01T10:00:00.000Z
+  Withdrawn  2026-12-03T10:00:00.000Z
 `,
     });
+  });
+
+  it.each([1, 20])('fits a terminal of 80 columns with an advisory of %i ranges', (rangeCount) =>
+  {
+    const affected = Array.from({ length: rangeCount }, (_, index) =>
+    {
+      return { introduced: `${index + 1}.0.0`, fixed: `${index + 1}.4.2` };
+    });
+    const result = { name: name, advisories: [buildSpecAdvisory({ affected: affected })] };
+    const { person } = drawSpecResult(advisoryLsCommand, result, { columns: 80 });
+
+    expect(person.split('\n').filter((line) => line.length > 80)).toEqual([]);
   });
 
   it('says that a package has none', () =>
@@ -449,8 +487,8 @@ RATTLEBELL-2026-0002  low       *                                 2026-12-01T10:
     const hostile = buildSpecAdvisory({ summary: 'One.\nRATTLEBELL-2026-0009\u001b[2J\u202E' });
     const { plain } = drawSpecResult(advisoryLsCommand, { name: name, advisories: [hostile] });
 
-    expect(plain.trimEnd().split('\n')).toHaveLength(2);
-    expect(plain).toContain('-          One. RATTLEBELL-2026-0009[2J\n');
+    expect(plain.trimEnd().split('\n')).toHaveLength(5);
+    expect(plain).toContain('\n  Summary    One. RATTLEBELL-2026-0009[2J\n');
   });
 });
 
@@ -522,24 +560,28 @@ describe('a registry that refuses a writing command', () =>
 
         return runSpecFile({ yes: true });
       },
-      packageText: '@acme/file_path',
+      missingRouteFix: FILE_MISSING_ROUTE_FIX,
     },
     {
       title: 'change',
       route: CHANGE_ROUTE,
       run: () => runSpecChange({ texts: { severity: 'low' } }),
-      packageText: '<name>',
+      missingRouteFix: `It holds no advisory to change either. ${REGISTRY_FIX}`,
     },
-    { title: 'withdraw', route: WITHDRAW_ROUTE, run: () => runSpecWithdraw(), packageText: '<name>' },
+    {
+      title: 'withdraw',
+      route: WITHDRAW_ROUTE,
+      run: () => runSpecWithdraw(),
+      missingRouteFix: `It holds no advisory to withdraw either. ${REGISTRY_FIX}`,
+    },
   ];
 
-  const buildNotImplementedError = (packageText: string): BellError =>
+  const buildNotImplementedError = (fix: string): BellError =>
   {
     return {
       code: 'not-implemented',
       message: `The registry ${SPEC_REGISTRY_URL} takes no advisories yet, so nothing changed.`,
-      fix:
-        `Say it in the README of the next version you publish, or yank a broken version with \`bell yank ${packageText}@<version> --message <message>\`. ${REGISTRY_FIX}`,
+      fix: fix,
     };
   };
 
@@ -547,7 +589,37 @@ describe('a registry that refuses a writing command', () =>
   {
     fakeRegistry.answerRoute(command.route, [buildJsonAnswer(404, unknownError)]);
 
-    expect(getSpecError(await command.run())).toEqual(buildNotImplementedError(command.packageText));
+    expect(getSpecError(await command.run())).toEqual(buildNotImplementedError(command.missingRouteFix));
+  });
+
+  it.each([
+    { code: 'registry-unreachable', answer: UNREACHABLE_ANSWER, message: 'The registry did not answer' },
+    {
+      code: 'internal',
+      answer: buildJsonAnswer(500, { code: 'internal', message: 'Broken.', fix: 'Run the command again.' }),
+      message: 'Broken.',
+    },
+  ])('sends file to the list after $code, which leaves open whether the advisory was filed', async (example) =>
+  {
+    answerPackage([]);
+    fakeRegistry.answerRoute(FILE_ROUTE, [example.answer]);
+
+    const error = getSpecError(await runSpecFile({ yes: true }));
+
+    expect(error.code).toBe(example.code);
+    expect(error.message).toContain(example.message);
+    expect(error.fix).toBe(
+      'The registry may hold the advisory already. Look with `bell advisory ls @acme/file_path` before you file it again.',
+    );
+  });
+
+  it('keeps the fix of a request before the filing, which files nothing', async () =>
+  {
+    answerPackage([]);
+    fakeRegistry.answerRoute(DOCUMENT_ROUTE, [UNREACHABLE_ANSWER]);
+
+    expect(getSpecError(await runSpecFile({ yes: true })).fix).toContain('then run the command again.');
+    expect(listWrites()).toEqual([]);
   });
 
   it('ends file before the question where it lacks the list', async () =>
@@ -557,7 +629,9 @@ describe('a registry that refuses a writing command', () =>
     answerPackage([]);
     fakeRegistry.answerRoute(LIST_ROUTE, [buildJsonAnswer(404, unknownError)]);
 
-    expect(getSpecError(await runSpecFile({ person: person }))).toEqual(buildNotImplementedError('@acme/file_path'));
+    expect(getSpecError(await runSpecFile({ person: person }))).toEqual(
+      buildNotImplementedError(FILE_MISSING_ROUTE_FIX),
+    );
     expect(person.questions).toEqual([]);
     expect(listWrites()).toEqual([]);
   });

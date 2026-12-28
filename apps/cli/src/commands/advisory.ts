@@ -1,5 +1,5 @@
 import type { Advisory } from '@rattlebell/contract/advisories';
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellErrorCode, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { z } from 'zod';
 
@@ -10,8 +10,9 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { advisoriesRoutes } from '@rattlebell/contract/routes/advisories';
 
 import type { Command, CommandContext } from '../command.ts';
-import type { AdvisoryFields, AdvisoryFieldTexts } from '../lib/advisory-fields.ts';
-import type { Block, OutputReader, RichText } from '../output/blocks.ts';
+import type { AdvisoryFieldTexts, ParsedAdvisoryFields } from '../lib/advisory-fields.ts';
+import type { MissingRoute } from '../lib/missing-route.ts';
+import type { Block, OutputReader } from '../output/blocks.ts';
 import type { AdvisoryFiling } from './advisory-question.ts';
 
 import { advisoryOptionFixes, formatAdvisoryFieldWords, parseAdvisoryFields } from '../lib/advisory-fields.ts';
@@ -27,10 +28,8 @@ import {
 import { parseOptionRequest } from '../lib/option-request.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { buildNoVersionReachedError } from '../lib/reached-versions.ts';
-import { buildAdvisoryBlocks } from '../output/advisory-text.ts';
-import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
-import { formatIsoTime } from '../output/format-iso-time.ts';
-import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
+import { buildAdvisoryBlocks, buildAdvisorySection } from '../output/advisory-text.ts';
+import { buildNote, buildStatus } from '../output/blocks.ts';
 import { confirmFiling } from './advisory-question.ts';
 
 export type AdvisoryLsResult = {
@@ -41,11 +40,15 @@ export type AdvisoryLsResult = {
 
 type AdvisoryChange = z.output<typeof advisoriesRoutes.changeAdvisory.request>;
 
-const WRITE_LACK = 'takes no advisories yet, so nothing changed';
-const READ_LACK = 'serves no advisories yet';
+const buildMissingWriteRoute = (context: CommandContext, fix: string): MissingRoute =>
+{
+  return { context: context, lack: 'takes no advisories yet, so nothing changed', fix: fix };
+};
 
-// Stands where the call names an advisory alone, whose package bell does not know.
-const PACKAGE_PLACEHOLDER = '<name>';
+const buildMissingReadRoute = (context: CommandContext): MissingRoute =>
+{
+  return { context: context, lack: 'serves no advisories yet', fix: REGISTRY_UPDATE_FIX };
+};
 
 const loadPackageAdvisories = (context: CommandContext, name: PackageName): Promise<BellResult<Advisory[]>> =>
 {
@@ -79,7 +82,7 @@ const buildOutcomeBlocks = (params: { done: string; advisory: Advisory; reader: 
 const parseArgumentAndFields = <TArgument>(
   argument: BellResult<TArgument>,
   texts: AdvisoryFieldTexts,
-): BellResult<{ argument: TArgument; fields: AdvisoryFields; }> =>
+): BellResult<{ argument: TArgument; fields: ParsedAdvisoryFields; }> =>
 {
   if (!argument.success)
   {
@@ -118,21 +121,36 @@ const parseFiling = (positionals: string[], texts: AdvisoryFieldTexts): BellResu
   });
 };
 
+// The failures of a request the registry may have carried out: its answer got lost, or bell does not read it.
+const openOutcomeCodes: BellErrorCode[] = ['registry-unreachable', 'internal'];
+
+// A second filing makes a second advisory, so where the outcome is open the way leads over the list.
+const explainOpenOutcome = (answer: BellResult<Advisory>, name: PackageName): BellResult<Advisory> =>
+{
+  if (answer.success || !openOutcomeCodes.includes(answer.error.code))
+  {
+    return answer;
+  }
+
+  const listCommand = `bell advisory ls ${formatPackageDisplayName(name)}`;
+  const fix = `The registry may hold the advisory already. Look with \`${listCommand}\` before you file it again.`;
+
+  return { success: false, error: { ...answer.error, fix: fix } };
+};
+
 const fileAdvisory = async (params: {
   context: CommandContext;
   filing: AdvisoryFiling;
   isConfirmed: boolean;
 }): Promise<BellResult<Advisory>> =>
 {
-  const { context, filing } = params;
-  const missingRoute = {
-    context: context,
-    lack: WRITE_LACK,
-    fix: formatOtherNoticeFix(formatPackageDisplayName(filing.name)),
-  };
+  const missingRoute = buildMissingWriteRoute(
+    params.context,
+    formatOtherNoticeFix(formatPackageDisplayName(params.filing.name)),
+  );
   const [document, listAnswer] = await Promise.all([
-    context.registry.packages.getPackageDocument({ name: filing.name }),
-    loadPackageAdvisories(context, filing.name),
+    params.context.registry.packages.getPackageDocument({ name: params.filing.name }),
+    loadPackageAdvisories(params.context, params.filing.name),
   ]);
 
   if (!document.success)
@@ -148,15 +166,15 @@ const fileAdvisory = async (params: {
   }
 
   const reachedVersions = listAffectedVersions(
-    filing.affected,
+    params.filing.affected,
     document.value.versions.map((version) => version.version),
   );
 
   if (reachedVersions.length === 0)
   {
     const error = buildNoVersionReachedError({
-      name: filing.name,
-      rangeText: formatAffectedRanges(filing.affected),
+      name: params.filing.name,
+      rangeText: formatAffectedRanges(params.filing.affected),
       versionText: 'version',
     });
 
@@ -166,8 +184,8 @@ const fileAdvisory = async (params: {
   const confirmed: BellResult<null> = params.isConfirmed
     ? { success: true, value: null }
     : await confirmFiling({
-      askPerson: context.askPerson,
-      filing: filing,
+      askPerson: params.context.askPerson,
+      filing: params.filing,
       reachedVersions: reachedVersions,
       advisories: advisories.value,
     });
@@ -177,7 +195,9 @@ const fileAdvisory = async (params: {
     return confirmed;
   }
 
-  return explainRouteNotFound(await context.registry.advisories.fileAdvisory(filing), missingRoute);
+  const filed = await params.context.registry.advisories.fileAdvisory(params.filing);
+
+  return explainOpenOutcome(explainRouteNotFound(filed, missingRoute), params.filing.name);
 };
 
 export const advisoryFileCommand: Command<'advisory file', Advisory> = {
@@ -233,11 +253,10 @@ export const advisoryChangeCommand: Command<'advisory change', Advisory> = {
       context: context,
       callRegistry: async (change) =>
       {
-        return explainRouteNotFound(await context.registry.advisories.changeAdvisory(change), {
-          context: context,
-          lack: WRITE_LACK,
-          fix: formatOtherNoticeFix(PACKAGE_PLACEHOLDER),
-        });
+        return explainRouteNotFound(
+          await context.registry.advisories.changeAdvisory(change),
+          buildMissingWriteRoute(context, `It holds no advisory to change either. ${REGISTRY_UPDATE_FIX}`),
+        );
       },
     });
   },
@@ -253,19 +272,15 @@ export const advisoryWithdrawCommand: Command<'advisory withdraw', Advisory> = {
       context: context,
       callRegistry: async (id) =>
       {
-        return explainRouteNotFound(await context.registry.advisories.withdrawAdvisory({ id: id }), {
-          context: context,
-          lack: WRITE_LACK,
-          fix: formatOtherNoticeFix(PACKAGE_PLACEHOLDER),
-        });
+        return explainRouteNotFound(
+          await context.registry.advisories.withdrawAdvisory({ id: id }),
+          buildMissingWriteRoute(context, `It holds no advisory to withdraw either. ${REGISTRY_UPDATE_FIX}`),
+        );
       },
     });
   },
   blocks: (advisory, reader) => buildOutcomeBlocks({ done: 'Withdrew', advisory: advisory, reader: reader }),
 };
-
-// The words of the author come last, so a long summary moves no column of bell.
-const ADVISORY_COLUMNS = ['Id', 'Severity', 'Affected', 'Published', 'Withdrawn', 'Summary'];
 
 export const advisoryLsCommand: Command<'advisory ls', AdvisoryLsResult> = {
   run: async (input, context) =>
@@ -278,10 +293,8 @@ export const advisoryLsCommand: Command<'advisory ls', AdvisoryLsResult> = {
     }
 
     const advisories = await explainPackageRouteNotFound(await loadPackageAdvisories(context, name.value), {
-      context: context,
+      ...buildMissingReadRoute(context),
       name: name.value,
-      lack: READ_LACK,
-      fix: REGISTRY_UPDATE_FIX,
     });
 
     return advisories.success
@@ -290,24 +303,9 @@ export const advisoryLsCommand: Command<'advisory ls', AdvisoryLsResult> = {
   },
   blocks: (result, reader) =>
   {
-    if (result.advisories.length === 0)
-    {
-      return [buildNote(`${formatPackageDisplayName(result.name)} has no security advisory`)];
-    }
-
-    const rows = result.advisories.map((advisory): RichText[] =>
-    {
-      return [
-        advisory.id,
-        advisory.severity,
-        formatAffectedRanges(advisory.affected),
-        formatIsoTime(advisory.publishedAt, reader),
-        advisory.withdrawnAt === null ? buildAside('-') : formatIsoTime(advisory.withdrawnAt, reader),
-        toVersionNoticeLine(advisory.summary),
-      ];
-    });
-
-    return [{ kind: 'table', header: ADVISORY_COLUMNS, rows: rows }];
+    return result.advisories.length === 0
+      ? [buildNote(`${formatPackageDisplayName(result.name)} has no security advisory`)]
+      : result.advisories.map((advisory) => buildAdvisorySection(advisory, reader));
   },
 };
 
@@ -321,11 +319,10 @@ export const advisoryInfoCommand: Command<'advisory info', Advisory> = {
       return id;
     }
 
-    return explainRouteNotFound(await context.registry.advisories.getAdvisory({ id: id.value }), {
-      context: context,
-      lack: READ_LACK,
-      fix: REGISTRY_UPDATE_FIX,
-    });
+    return explainRouteNotFound(
+      await context.registry.advisories.getAdvisory({ id: id.value }),
+      buildMissingReadRoute(context),
+    );
   },
   blocks: (advisory, reader) =>
   {

@@ -10,7 +10,7 @@ import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@ratt
 import { buildWebVersionFolderPath } from '@rattlebell/contract/web-paths';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
-import type { RichText } from '../output/blocks.ts';
+import type { Fact } from '../output/blocks.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { FindOtherWay, ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
@@ -20,7 +20,7 @@ import type { PreparedBuild } from '../toolchain/published-build.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { formatRelativeTime } from '../lib/format-relative-time.ts';
-import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
+import { buildAside, buildFactTable, buildNote, buildStatus } from '../output/blocks.ts';
 import { toOneLine } from '../resolve/foreign-text.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
 import { findProgramSupply, getSupplyTarget } from '../resolve/published-program.ts';
@@ -209,9 +209,7 @@ const formatVersionAge = (publishedAt: string, now: Date): string =>
   return formatRelativeTime(Math.min(-1, Date.parse(publishedAt) - now.getTime()));
 };
 
-type VersionFact = [label: string, text: string];
-
-const listAgeFacts = (resolved: ResolvedPackage, now: Date): VersionFact[] =>
+const listAgeFacts = (resolved: ResolvedPackage, now: Date): Fact[] =>
 {
   const isYoung = resolved.youngVersions.some((young) => young.name === resolved.name);
   const youngBelow = resolved.youngVersions.filter((young) => young.name !== resolved.name);
@@ -230,11 +228,11 @@ const listAgeFacts = (resolved: ResolvedPackage, now: Date): VersionFact[] =>
         ? `${ageText}, less than the ${projectlessRoot.minimumReleaseAgeHours} hours bell waits for by default`
         : ageText,
     ],
-    ...(youngTexts.length === 0 ? [] : [['Young below', formatVersionList(youngTexts)] satisfies VersionFact]),
+    ...(youngTexts.length === 0 ? [] : [['Young below', formatVersionList(youngTexts)] satisfies Fact]),
   ];
 };
 
-const listVersionFacts = (params: VersionToConfirm): VersionFact[] =>
+const listVersionFacts = (params: VersionToConfirm): Fact[] =>
 {
   const { resolved, sourceUrl } = params.loaded;
   const { registryUrl } = params.context;
@@ -242,19 +240,19 @@ const listVersionFacts = (params: VersionToConfirm): VersionFact[] =>
   const newestPassedOver = resolved.passedOver[0];
 
   return [
-    ...params.supplies.map((supply): VersionFact => ['Program', formatSupply(supply)]),
+    ...params.supplies.map((supply): Fact => ['Program', formatSupply(supply)]),
     ...listAgeFacts(resolved, params.context.now()),
     ['Owner', resolved.owner],
     ['License', toOneLine(resolved.version.license)],
-    ...[...licensesPaths].flatMap((path): VersionFact[] =>
+    ...[...licensesPaths].flatMap((path): Fact[] =>
     {
       return path === null ? [] : [['License texts', `${registryUrl}${path}`]];
     }),
     ['Source', sourceUrl],
-    ...(registryUrl === DEFAULT_REGISTRY_URL ? [] : [['Registry', registryUrl] satisfies VersionFact]),
+    ...(registryUrl === DEFAULT_REGISTRY_URL ? [] : [['Registry', registryUrl] satisfies Fact]),
     ...(newestPassedOver === undefined
       ? []
-      : [['Not taken', toOneLine(formatRefusedVersion(newestPassedOver))] satisfies VersionFact]),
+      : [['Not taken', toOneLine(formatRefusedVersion(newestPassedOver))] satisfies Fact]),
   ];
 };
 
@@ -292,11 +290,7 @@ const buildVersionQuestion = (params: VersionToConfirm): PersonQuestion =>
         state: 'attention',
         title: `Code of ${formatResolvedPackage(params.loaded.resolved)} will run ${texts.title}`,
         body: [
-          {
-            kind: 'table',
-            header: null,
-            rows: listVersionFacts(params).map(([label, text]): RichText[] => [buildAside(label), text]),
-          },
+          buildFactTable(listVersionFacts(params)),
           buildNote(...supplyKinds.map((kind) => proofTexts[kind].meaning)),
           ...(texts.reach === null ? [] : [buildNote(texts.reach)]),
           buildNote(buildAside(texts.approval)),
