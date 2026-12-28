@@ -26,10 +26,12 @@ import {
 } from '../testing/compiler-release.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import {
-  findStoredBuildToolchain,
+  findMissingArchiveTexts,
   installBuildToolchain,
   installFormatToolchain,
+  installIntoStore,
   installProofToolchain,
+  toArchivesKey,
 } from './project-toolchain.ts';
 
 const COMPILER_TEXT = 'Rattle Foundation 0.1.0-preview.3';
@@ -108,55 +110,73 @@ const listWithArchives = (archives: Partial<ImportedToolchain['archives']>): Lis
   return [{ ...specListedRelease, archives: { ...specListedRelease.archives, ...archives } }];
 };
 
-describe('findStoredBuildToolchain', () =>
+describe('toArchivesKey', () =>
 {
-  it('answers the toolchain of the store as an install does', async () =>
+  it('leaves the proof kit out of the key of a build', () =>
   {
-    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
-    const installed = getSpecValue(await installBuildToolchain({ ...world, toolchain: specLockedRelease }));
-
-    const found = await findStoredBuildToolchain({
-      compilers: world.compilers,
-      toolchain: specLockedRelease,
-      projectFolderPath: '/work/app',
-      commandText: 'bell run serve',
-    });
-
-    expect(getSpecValue(found).toolchain).toEqual(installed.toolchain);
+    expect(toArchivesKey(specLockedRelease, 'build')).toEqual({ success: true, value: lockedBuild });
   });
 
-  it.each(
-    [
-      {
-        toolchain: specLockedRelease,
-        commandText: 'bell run serve',
-        toolchainText: COMPILER_TEXT,
-        installCall: 'bell toolchain install',
-      },
-      {
-        toolchain: specLockedMacBuild,
-        commandText: 'bell run --target aarch64-darwin serve',
-        toolchainText: `${COMPILER_TEXT} for macOS on Apple silicon`,
-        installCall: 'bell toolchain install --target aarch64-darwin',
-      },
-    ] as const,
-  )('names $installCall for a toolchain the store lacks', async (testCase) =>
+  it('takes the whole release for a proof', () =>
   {
-    const world = await setUpSpecWorld({ toolchains: [] });
+    expect(toArchivesKey(specLockedRelease, 'release')).toEqual({ success: true, value: specLockedRelease });
+  });
 
-    const found = await findStoredBuildToolchain({
-      compilers: world.compilers,
-      toolchain: testCase.toolchain,
-      projectFolderPath: '/work/app',
-      commandText: testCase.commandText,
-    });
+  it('answers proof-kit-not-found for a proof where the lockfile locks no proof kit', () =>
+  {
+    expect(getSpecError(toArchivesKey(lockedBuild, 'release')).code).toBe('proof-kit-not-found');
+  });
+});
 
-    expect(getSpecError(found)).toEqual({
-      code: 'toolchain-not-installed',
-      message:
-        `The store does not hold the toolchain of ${testCase.toolchainText}, and \`${testCase.commandText}\` downloads nothing.`,
-      fix: `Run \`${testCase.installCall}\` in /work/app, then run \`${testCase.commandText}\` again.`,
+describe('findMissingArchiveTexts', () =>
+{
+  it('names both parts of a release for an empty store, and the build alone for a build', async () =>
+  {
+    const { compilers } = await setUpSpecWorld({ toolchains: [] });
+
+    expect(await findMissingArchiveTexts(compilers, specLockedRelease)).toEqual([
+      `the toolchain of ${COMPILER_TEXT}`,
+      `the proof kit of ${COMPILER_TEXT}`,
+    ]);
+    expect(await findMissingArchiveTexts(compilers, lockedBuild)).toEqual([`the toolchain of ${COMPILER_TEXT}`]);
+    expect(await findMissingArchiveTexts(compilers, toLockedBuild(specLockedMacBuild))).toEqual([
+      `the toolchain of ${COMPILER_TEXT} for macOS on Apple silicon`,
+    ]);
+  });
+
+  it('names the proof kit alone beside a stored build, and nothing once the store holds the release', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    getSpecValue(await installBuildToolchain({ ...world, toolchain: specLockedRelease }));
+
+    expect(await findMissingArchiveTexts(world.compilers, lockedBuild)).toEqual([]);
+    expect(await findMissingArchiveTexts(world.compilers, specLockedRelease)).toEqual([
+      `the proof kit of ${COMPILER_TEXT}`,
+    ]);
+
+    getSpecValue(await installProofToolchain({ ...world, toolchain: specLockedRelease }));
+
+    expect(await findMissingArchiveTexts(world.compilers, specLockedRelease)).toEqual([]);
+  });
+});
+
+describe('installIntoStore', () =>
+{
+  it('says of each part whether it was downloaded', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    const install = (isProofKitWanted: boolean): ReturnType<typeof installIntoStore> =>
+    {
+      return installIntoStore({ context: world, toolchain: specLockedRelease, isProofKitWanted: isProofKitWanted });
+    };
+
+    expect(getSpecValue(await install(false))).toEqual({
+      toolchain: specLockedRelease,
+      installed: true,
+      proofKit: null,
     });
+    expect(getSpecValue(await install(true))).toMatchObject({ installed: false, proofKit: { installed: true } });
+    expect(getSpecValue(await install(true))).toMatchObject({ installed: false, proofKit: { installed: false } });
   });
 });
 

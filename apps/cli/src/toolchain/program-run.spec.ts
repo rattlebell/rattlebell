@@ -8,6 +8,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { ProgramRoute } from './host.ts';
+import type { PreparedProgramRoute } from './program-run.ts';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 
@@ -20,12 +21,13 @@ import {
 } from '../testing/command-context.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
 import { createSpecDocker } from '../testing/docker.ts';
+import { specOfflineRun } from '../testing/offline-run.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { compilerImage } from './compiler-image.ts';
 import { prepareProgramRoute, runBuiltProgram } from './program-run.ts';
 
 type PreparedRoute = {
-  route: BellResult<ProgramRoute>;
+  route: BellResult<PreparedProgramRoute>;
   events: CommandEvent[];
 };
 
@@ -40,6 +42,7 @@ const prepareSpecRoute = async (params: {
   target: CompilerTarget;
   // Of the folder that holds `docker`; null for a machine without one.
   dockerFolderPath: string | null;
+  isOffline?: boolean;
 }): Promise<PreparedRoute> =>
 {
   const events: CommandEvent[] = [];
@@ -55,7 +58,7 @@ const prepareSpecRoute = async (params: {
     },
   });
   const route = await prepareProgramRoute({
-    context: context,
+    context: { ...context, offline: params.isOffline === true ? specOfflineRun : null },
     commandText: 'bell x',
     target: params.target,
     folderPath: folderPath,
@@ -73,7 +76,10 @@ describe('prepareProgramRoute', () =>
   {
     const prepared = await prepareSpecRoute({ ...testCase, dockerFolderPath: null });
 
-    expect(prepared).toEqual({ route: { success: true, value: { kind: 'native' } }, events: [] });
+    expect(prepared).toEqual({
+      route: { success: true, value: { route: { kind: 'native' }, isImageAbsent: false } },
+      events: [],
+    });
   });
 
   it('says nothing where the image is on the machine already', async () =>
@@ -85,7 +91,10 @@ describe('prepareProgramRoute', () =>
       dockerFolderPath: docker.folderPath,
     });
 
-    expect(prepared).toEqual({ route: { success: true, value: containerRoute }, events: [] });
+    expect(prepared).toEqual({
+      route: { success: true, value: { route: containerRoute, isImageAbsent: false } },
+      events: [],
+    });
   });
 
   it('says that a first run downloads the image, and lets it', async () =>
@@ -97,10 +106,26 @@ describe('prepareProgramRoute', () =>
       dockerFolderPath: docker.folderPath,
     });
 
-    expect(prepared.route).toEqual({ success: true, value: containerRoute });
+    expect(prepared.route).toEqual({ success: true, value: { route: containerRoute, isImageAbsent: true } });
     expect(listSpecNoticeTexts(prepared.events)).toEqual([
       `bell x runs the program in Docker, which first downloads the image ${compilerImage.reference}, once for this machine.`,
     ]);
+  });
+
+  it('announces no download of the image offline', async () =>
+  {
+    const docker = await createSpecDocker('exit 1');
+    const prepared = await prepareSpecRoute({
+      host: SPEC_CONTAINER_HOST,
+      target: 'x86_64-linux',
+      dockerFolderPath: docker.folderPath,
+      isOffline: true,
+    });
+
+    expect(prepared).toEqual({
+      route: { success: true, value: { route: containerRoute, isImageAbsent: true } },
+      events: [],
+    });
   });
 
   it('answers the fault of a machine without Docker', async () =>
