@@ -231,6 +231,15 @@ const findBlockCommentStart = (text: string, end: number): number | null =>
   return null;
 };
 
+// false where the mark at the offset stands within a line comment or a text of its line, which then takes it whole.
+const isBlockCommentOpening = (text: string, offset: number): boolean =>
+{
+  const lineStart = text.lastIndexOf('\n', offset) + 1;
+  const parts = text.slice(lineStart, offset + '/*'.length).match(attributeNest.partPattern);
+
+  return parts?.at(-1) === '/*';
+};
+
 // The doc lines above the declaration, in their order. It reads upwards, since a file also holds code of another language
 // with comments of its own, and only the place is surely code of Rattle.
 const readDocLinesAbove = (source: SourceText, placeLineIndex: number): string[] =>
@@ -252,7 +261,8 @@ const readDocLinesAbove = (source: SourceText, placeLineIndex: number): string[]
     const lineComment = matchTextAt(source.text, line.start + line.indent, lineCommentPattern);
     const blockCommentStart = findBlockCommentStart(source.text, end);
     // The last line of a block comment can look like a line comment.
-    const isLineComment = lineComment !== null && (blockCommentStart === null || blockCommentStart > line.start);
+    const isLineComment = lineComment !== null
+      && (blockCommentStart === null || !isBlockCommentOpening(source.text, blockCommentStart));
 
     if (isLineComment && isDocLine(lineComment))
     {
