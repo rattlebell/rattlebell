@@ -41,7 +41,7 @@ Every answer carries its provenance: the integrity of the compiler and of both a
 The checker prints its log to stdout, one JSON object per line, each with its `time`, the `runId` of the check, and its `event`. These tell how a check went:
 
 - `step-ended` follows each step, `toolchain`, `tarballs`, `proof`, and, for an accepted version with programs, `programs`, with its `durationMs`.
-- `prover-stderr` carries each line the process of the proof printed to stderr. Where the run stopped at a package below the version, a line names that package and why it is undecided.
+- `prover-stderr` carries each line the process of the proof printed to stderr. Where the run stopped below the version, a line names each package it stopped at and why that one is undecided.
 - `check-undecided` names the reason of an answer without a verdict.
 - `check-answered` names the state and the kind of its cause.
 - `program-not-saved` names a proved program whose file the checker did not store, and why.
