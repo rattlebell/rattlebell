@@ -7,7 +7,7 @@ import type { Command } from '../command.ts';
 import type { Block, StatusRow } from '../output/blocks.ts';
 import type { LockedVersionReport } from '../resolve/locked-versions.ts';
 import type { ProjectToolchainFetch } from '../toolchain/project-fetch.ts';
-import type { FrozenInstall, InstallResult } from './install.ts';
+import type { BroughtPackages, FrozenInstall } from './install.ts';
 
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { buildNetworkRequiredError } from '../lib/offline.ts';
@@ -21,15 +21,12 @@ import { fetchProjectToolchain } from '../toolchain/project-fetch.ts';
 import { loadFrozenInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
-export type FetchResult =
-  & Pick<InstallResult, 'packages' | 'downloaded'>
-  & LockedVersionReport
-  & {
-    // null for a project that pins no toolchain.
-    toolchain: ProjectToolchainFetch['toolchain'] | null;
-    macToolchain: ProjectToolchainFetch['macToolchain'];
-    image: ProjectToolchainFetch['image'];
-  };
+export type FetchResult = BroughtPackages & LockedVersionReport & {
+  // null for a project that pins no toolchain.
+  toolchain: ProjectToolchainFetch['toolchain'] | null;
+  macToolchain: ProjectToolchainFetch['macToolchain'];
+  image: ProjectToolchainFetch['image'];
+};
 
 const nothingFetched = { toolchain: null, macToolchain: null, image: null };
 

@@ -7,6 +7,7 @@ import '../testing/dependency-command-mocks.ts';
 
 import type { AuditResult } from './audit.ts';
 
+import { buildNotStoredError, formatDocumentText } from '../lib/offline.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildLockedRegistryPackage,
@@ -16,8 +17,10 @@ import {
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
+  toSpecName,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { specOfflineRun } from '../testing/offline-run.ts';
 import { auditCommand } from './audit.ts';
 import { whyCommand } from './why.ts';
 
@@ -302,6 +305,39 @@ warning  Could not check 1 package for a yank or the platform checks
     lockDirectJson();
 
     expect(getSpecError(await runAudit()).code).toBe('not-found');
+  });
+
+  it('names every document in one error where a run offline holds none', async () =>
+  {
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__ini: '^5.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      acme__ini: buildLockedRegistryPackage('acme__ini', '5.0.0'),
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+    });
+
+    const context = buildSpecCommandContext();
+    const error = getSpecError(
+      await auditCommand.run({ options: {}, positionals: [] }, {
+        ...context,
+        offline: specOfflineRun,
+        registry: {
+          ...context.registry,
+          packages: {
+            ...context.registry.packages,
+            getPackageDocument: (request) =>
+            {
+              return Promise.resolve({
+                success: false,
+                error: buildNotStoredError([formatDocumentText(toSpecName(request.name))]),
+              });
+            },
+          },
+        },
+      }),
+    );
+
+    expect(error.code).toBe('not-stored');
+    expect(error.message).toContain('does not hold the document of @acme/ini and the document of json.');
   });
 
   it('answers not-installed for a project without a lockfile, naming the same command to run again', async () =>

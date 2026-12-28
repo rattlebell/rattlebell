@@ -107,6 +107,7 @@ describe('fetchCommand', () =>
       packages: { geometry: { version: '1.0.0' }, shapes: { version: '1.0.0' } },
       downloaded: ['geometry', 'shapes'],
       yanks: { yanked: [], unchecked: [] },
+      deprecated: [],
       platform: { unsafe: [] },
       toolchain: { toolchain: specLockedRelease, installed: true, proofKit: { installed: true } },
       macToolchain: null,
