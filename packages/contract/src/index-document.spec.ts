@@ -34,6 +34,7 @@ describe('indexDocumentSchema', () =>
     repository: null,
     keywords: [],
     yank: yank,
+    deprecation: null,
     publisher: null,
     trustedPublisher: null,
   };
