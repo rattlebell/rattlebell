@@ -72,6 +72,9 @@ checks = "1"
     const program = readMaraca('[seed]\nname = "cli"\nkind = "bin"\n[audit]\ncooldown-hours = 24\n');
 
     expect(named).toMatchObject({ crateName: 'grid', version: null, root: { kind: 'named', path: 'src/float.rt' } });
+    expect(named.foreignKeys).toEqual([
+      { file: 'maraca.toml', key: 'seed.name', value: 'acme_grid', nearKey: 'name' },
+    ]);
     expect(program.root).toEqual({ kind: 'sought', paths: ['src/main.rt', 'src/main.rs', 'main.rt', 'main.rs'] });
     expect(program.foreignKeys).toEqual([
       { file: 'maraca.toml', key: 'audit.cooldown-hours', value: 24, nearKey: 'minimumReleaseAgeHours' },

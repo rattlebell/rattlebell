@@ -5,7 +5,6 @@ import { rootFilePaths } from '@rattlebell/contract/rattle-manifest';
 import { z } from 'zod';
 
 import type { CrateFolder } from './foreign/folders.ts';
-import type { NearKeys } from './foreign/keys.ts';
 import type {
   ForeignDependency,
   ForeignDependencySource,
@@ -19,6 +18,7 @@ import { formatShortList } from '../lib/format-limited-list.ts';
 import { quoteShortLine } from '../resolve/foreign-text.ts';
 import { optionalTextSchema, parseForeignDocument } from './foreign/documents.ts';
 import { refuseNoCrateHere, toForeignFolderPath } from './foreign/folders.ts';
+import { listLackedDependencyDecisions } from './foreign/further-crates.ts';
 import { buildNearKeys, listForeignKeys, proofNearKeys, takeFirstStatement } from './foreign/keys.ts';
 import { listOtherNames, toCrateName } from './foreign/names.ts';
 import { refuseForeignManifest } from './foreign/package.ts';
@@ -49,20 +49,15 @@ const requirementSchema = z.union([z.string(), z.object({ version: z.string(), f
 const cargoRattleSchema = z.object({
   name: optionalTextSchema,
   version: optionalTextSchema,
+  description: optionalTextSchema,
+  license: optionalTextSchema,
+  repository: optionalTextSchema,
   crates: z.record(z.string(), crateSchema).default({}),
   packages: z.record(z.string(), listedPackageSchema).default({}),
   requires: z.record(z.string(), requirementSchema).default({}),
 });
 
 type CargoRattleManifest = z.infer<typeof cargoRattleSchema>;
-
-// Maraca reads the last three from a Rattle.json too.
-const manifestNearKeys: NearKeys = {
-  rattle: 'rattle',
-  description: 'description',
-  license: 'license',
-  repository: 'repository',
-};
 
 const findNoCrateError = (file: ForeignFile, document: { input: unknown; value: CargoRattleManifest; }): {
   problem: string;
@@ -192,6 +187,27 @@ type ResolvedCrate = {
   requires: Record<string, unknown>;
 };
 
+const toPackageCrateSource = (params: {
+  file: ForeignFile;
+  crateName: string;
+  namedPackage: NamedPackage;
+}): ForeignDependencySource =>
+{
+  const listed = params.namedPackage.listed;
+
+  if (listed?.entry.path !== undefined)
+  {
+    // The folder of the package NAME holds the crate NAME, and the file names no folder of a crate NAME_….
+    return toCrateName(listed.name) === params.crateName
+      ? toPathSource(params.file.path, listed.entry.path)
+      : { kind: 'package-folder', origin: listed.entry.path };
+  }
+
+  const origin = params.namedPackage.required?.entry.from ?? listed?.entry.url;
+
+  return origin === undefined ? { kind: 'unnamed' } : toOriginSource(origin);
+};
+
 const resolvePackageCrate = (params: {
   file: ForeignFile;
   crateName: string;
@@ -201,8 +217,6 @@ const resolvePackageCrate = (params: {
   const requirement = params.namedPackage.required?.entry.version ?? params.namedPackage.listed?.entry.version ?? null;
   const path = params.namedPackage.listed?.entry.path;
   const from = params.namedPackage.required?.entry.from;
-  const origin = from ?? params.namedPackage.listed?.entry.url;
-  const originSource: ForeignDependencySource = origin === undefined ? { kind: 'unnamed' } : toOriginSource(origin);
   const listedKeys = path === undefined && from === undefined ? ['version', 'url'] : ['version', 'path'];
   const requiredKeys = path === undefined ? ['version', 'from'] : ['version'];
   const pickKeys = (entry: Record<string, unknown>, keys: string[]): Record<string, unknown> =>
@@ -215,7 +229,7 @@ const resolvePackageCrate = (params: {
       crateName: params.crateName,
       requirement: requirement,
       range: requirement === null ? null : cargoRattleVersionToRange(requirement),
-      source: path === undefined ? originSource : toPathSource(params.file.path, path),
+      source: toPackageCrateSource(params),
     },
     packages: params.namedPackage.listed === null
       ? {}
@@ -263,29 +277,61 @@ const resolveCrate = (params: {
   };
 };
 
+// Without the crates of the toolchain.
+const resolveDependencies = (params: {
+  file: ForeignFile;
+  manifest: CargoRattleManifest;
+  packages: ReadonlyMap<string, NamedPackage>;
+  // The crate whose dependencies these are.
+  crateName: string;
+}): ResolvedCrate[] =>
+{
+  const crateNames = findOwnEntry(params.manifest.crates, params.crateName)?.deps ?? [];
+
+  return crateNames
+    .map((name) => resolveCrate({ ...params, crateName: name }))
+    .filter((crate) => crate !== null);
+};
+
+const removeCrates = (input: unknown, crateNames: ReadonlySet<string>): unknown =>
+{
+  if (typeof input !== 'object' || input === null || !('crates' in input))
+  {
+    return input;
+  }
+
+  const crates = Object.entries(input.crates ?? {}).filter(([name]) => !crateNames.has(name));
+
+  return { ...input, crates: Object.fromEntries(crates) };
+};
+
 const listManifestKeys = (params: {
   file: ForeignFile;
   input: unknown;
   manifest: CargoRattleManifest;
-  crateName: string;
+  // The crates of the current folder.
+  cratesHere: CrateFolder[];
   resolvedCrates: ResolvedCrate[];
 }): ForeignKey[] =>
 {
-  const cratePath = `crates.${params.crateName}`;
+  const crateNamesHere = new Set(params.cratesHere.map((crate) => crate.crateName));
+  const crateNamesElsewhere = new Set(Object.keys(params.manifest.crates).filter((name) => !crateNamesHere.has(name)));
 
   return listForeignKeys({
     file: params.file.path,
-    input: params.input,
+    // The settings of a crate in another folder belong to its own import.
+    input: removeCrates(params.input, crateNamesElsewhere),
     // An entry no dependency rests on is missing here, so it is listed as a whole.
     output: {
       ...params.manifest,
       packages: Object.fromEntries(params.resolvedCrates.flatMap((crate) => Object.entries(crate.packages))),
       requires: Object.fromEntries(params.resolvedCrates.flatMap((crate) => Object.entries(crate.requires))),
     },
-    nearKeys: { ...manifestNearKeys, ...buildNearKeys([cratePath], proofNearKeys) },
-  })
-    // The settings of another crate belong to its own import.
-    .filter((foreignKey) => !foreignKey.key.startsWith('crates.') || foreignKey.key.startsWith(`${cratePath}.`));
+    nearKeys: {
+      rattle: 'rattle',
+      ...buildNearKeys([...crateNamesHere].map((name) => `crates.${name}`), proofNearKeys),
+    },
+  });
 };
 
 export const readCargoRattlePackage = (files: ForeignFiles): BellResult<ForeignPackage> =>
@@ -315,16 +361,27 @@ export const readCargoRattlePackage = (files: ForeignFiles): BellResult<ForeignP
 
   const crateName = found.value.crate.crateName;
   const statements = rattleToml.value.statements;
-  const version = takeFirstStatement('version', [
-    { file: file.path, key: 'version', value: manifest.version },
-    statements.version,
-  ]);
+  const takeField = (
+    field: 'version' | 'description' | 'license' | 'repository',
+  ): ReturnType<typeof takeFirstStatement> =>
+  {
+    return takeFirstStatement(field, [{ file: file.path, key: field, value: manifest[field] }, statements[field]]);
+  };
+  const version = takeField('version');
+  const description = takeField('description');
+  const license = takeField('license');
+  const repository = takeField('repository');
   const packages = collectPackagesByCrateName(manifest);
   const crateNames = findOwnEntry(manifest.crates, crateName)?.deps ?? [];
-  const resolvedCrates = crateNames
-    .map((name) => resolveCrate({ file: file, manifest: manifest, packages: packages, crateName: name }))
-    .filter((crate) => crate !== null);
-  const resolvedNames = new Set(resolvedCrates.map((crate) => crate.dependency.crateName));
+  const resolvedCrates = resolveDependencies({
+    file: file,
+    manifest: manifest,
+    packages: packages,
+    crateName: crateName,
+  });
+  const dependencies = resolvedCrates.map((crate) => crate.dependency);
+  const resolvedNames = new Set(dependencies.map((dependency) => dependency.crateName));
+  const furtherCratesHere = found.value.otherCrates.filter((crate) => crate.folderPath === file.currentFolderPath);
 
   return {
     success: true,
@@ -332,14 +389,14 @@ export const readCargoRattlePackage = (files: ForeignFiles): BellResult<ForeignP
       tool: 'cargo-rattle',
       crateName: crateName,
       version: version.value,
-      description: statements.description.value,
-      license: statements.license.value,
-      repository: statements.repository.value,
+      description: description.value,
+      license: license.value,
+      repository: repository.value,
       readme: null,
       keywords: [],
       // The tool goes by the files that stand, and takes a library before a program of the same folder.
       root: { kind: 'sought', paths: rootFilePaths },
-      dependencies: resolvedCrates.map((crate) => crate.dependency),
+      dependencies: dependencies,
       libraryCrateNames: crateNames.filter((name) => !resolvedNames.has(name)),
       otherCrates: found.value.otherCrates.map((crate) =>
       {
@@ -347,18 +404,32 @@ export const readCargoRattlePackage = (files: ForeignFiles): BellResult<ForeignP
       }),
       foreignKeys: [
         ...listOtherNames(crateName, [{ file: file.path, key: 'name', value: manifest.name }, statements.name]),
-        ...version.overruledKeys,
+        ...[version, description, license, repository].flatMap((field) => field.overruledKeys),
         ...listManifestKeys({
           file: file,
           input: document.value.input,
           manifest: manifest,
-          crateName: crateName,
+          cratesHere: [found.value.crate, ...furtherCratesHere],
           resolvedCrates: resolvedCrates,
         }),
         ...rattleToml.value.foreignKeys,
       ],
       unreadParts: [],
-      decisions: [],
+      decisions: furtherCratesHere.flatMap((crate) =>
+      {
+        const furtherCrates = resolveDependencies({
+          file: file,
+          manifest: manifest,
+          packages: packages,
+          crateName: crate.crateName,
+        });
+
+        return listLackedDependencyDecisions({
+          crateName: crate.crateName,
+          dependencies: furtherCrates.map((furtherCrate) => furtherCrate.dependency),
+          packageCrateNames: resolvedNames,
+        });
+      }),
     },
   };
 };

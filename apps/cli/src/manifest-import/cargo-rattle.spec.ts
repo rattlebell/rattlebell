@@ -151,6 +151,76 @@ checked = "2026-12-01"
     ]);
   });
 
+  it('takes the folder of a package as the path of the crate of its name alone', () =>
+  {
+    const readDependencies = (deps: string[]): ForeignPackage['dependencies'] =>
+    {
+      return readRattleJson({
+        crates: { app: { deps: deps } },
+        packages: { http: { version: '0.1.0', path: '../http' } },
+      }).dependencies;
+    };
+    const furtherCrate = {
+      crateName: 'http_tls',
+      requirement: '0.1.0',
+      range: '^0.1.0',
+      source: { kind: 'package-folder', origin: '../http' },
+    };
+
+    expect(readDependencies(['http_tls'])).toEqual([furtherCrate]);
+    expect(readDependencies(['http', 'http_tls'])).toEqual([
+      {
+        crateName: 'http',
+        requirement: '0.1.0',
+        range: '^0.1.0',
+        source: { kind: 'path', folder: { file: 'Rattle.json', path: '../http' } },
+      },
+      furtherCrate,
+    ]);
+  });
+
+  it('lists the settings and the lacked dependencies of a further crate in the current folder alone', () =>
+  {
+    const { foreignKeys, decisions } = readRattleJson({
+      name: 'a',
+      crates: {
+        'a': { deps: ['std', 'bits'], unproved: ['io'] },
+        'cli': { deps: ['std', 'a', 'bits', 'args'], unproved: ['env'], const_eval: true },
+        'a.b': { path: 'b', deps: ['text'], unproved: ['net'] },
+      },
+      packages: {
+        bits: { version: '1.0.0', url: 'https://github.com/acme/bits' },
+        args: { version: '2.0.0', url: 'https://github.com/acme/args' },
+      },
+    });
+
+    expect(foreignKeys.map((foreignKey) => [foreignKey.key, foreignKey.nearKey])).toEqual([
+      ['crates.a.unproved', 'proof'],
+      ['crates.cli.unproved', 'proof'],
+      ['crates.cli.const_eval', null],
+      ['packages.args', null],
+    ]);
+    expect(decisions).toEqual([{
+      key: 'dependencies',
+      text:
+        'The crate "cli" in the same folder also depends on "args", so add what it needs if you keep it in this package',
+    }]);
+  });
+
+  it('takes the metadata of Rattle.json before the one of rattle.toml', () =>
+  {
+    const metadata = { description: 'An app.', license: 'MIT', repository: 'https://github.com/acme/app' };
+    const { foreignKeys, ...foreignPackage } = getSpecValue(readCargoRattlePackage([
+      buildForeignFile('Rattle.json', JSON.stringify({ ...metadata, crates: { app: {} } })),
+      buildForeignFile('rattle.toml', '[package]\ndescription = "An app."\nlicense = "Apache-2.0"\n'),
+    ]));
+
+    expect(foreignPackage).toMatchObject(metadata);
+    expect(foreignKeys).toEqual([
+      { file: 'rattle.toml', key: 'package.license', value: 'Apache-2.0', nearKey: 'license' },
+    ]);
+  });
+
   it('leaves a second version to the user', () =>
   {
     const { version, foreignKeys } = getSpecValue(readCargoRattlePackage([
