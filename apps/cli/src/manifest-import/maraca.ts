@@ -17,6 +17,7 @@ import type {
 import { optionalTextSchema, parseForeignDocument } from './foreign/documents.ts';
 import { refuseNoCrateHere } from './foreign/folders.ts';
 import { buildNearKeys, listForeignKeys } from './foreign/keys.ts';
+import { listOtherNames } from './foreign/names.ts';
 import { refuseForeignManifest } from './foreign/package.ts';
 import { cargoRequirementToRange } from './foreign/ranges.ts';
 import { toOriginSource, toPathSource } from './foreign/sources.ts';
@@ -202,12 +203,20 @@ export const readMaracaPackage = (files: ForeignFiles): BellResult<ForeignPackag
         .map(([name, entry]) => buildDependency({ file: file, crateName: name, entry: entry })),
       libraryCrateNames: dependencies.map(([name]) => name).filter(isLibraryCrateName),
       otherCrates: [],
-      foreignKeys: listForeignKeys({
-        file: file.path,
-        input: document.value.input,
-        output: manifest,
-        nearKeys: nearKeys,
-      }),
+      foreignKeys: [
+        ...listOtherNames(crateName, [{
+          file: file.path,
+          key: manifest.package === undefined ? 'seed.name' : 'package.name',
+          // A name with a hyphen that is the crate name itself is no other name.
+          value: table.name === crateName ? null : table.name,
+        }]),
+        ...listForeignKeys({
+          file: file.path,
+          input: document.value.input,
+          output: manifest,
+          nearKeys: nearKeys,
+        }),
+      ],
       unreadParts: [],
       decisions: [],
     },
