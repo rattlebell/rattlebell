@@ -1,0 +1,220 @@
+import { ok } from 'node:assert';
+import { exec } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+
+import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { listenOnFreePort } from '@rattlebell/child-process/free-port';
+import { PUBLIC_REPOSITORY } from '@rattlebell/contract/site';
+import { integrityToHexDigest, versionSchema } from '@rattlebell/contract/versions';
+
+import {
+  MISE_TOOL_NAME,
+  MISE_UPDATE_COMMAND,
+  SCOOP_UPDATE_COMMAND,
+  WINGET_PACKAGE_ID,
+} from '../src/lib/package-manager-ids.ts';
+import { archiveName, archivePath } from './binary-archive.ts';
+import { CLI_RELEASE_TAG_PREFIX } from './npm-release-tag.ts';
+import { buildScoopManifest } from './package-managers/scoop.ts';
+import { buildWingetManifests } from './package-managers/winget.ts';
+
+// Installs the archive of build:binary through each package manager of this system, from a stand-in of the releases on
+// 127.0.0.1, and updates it. Scoop and winget leave bell on the machine, so this is a check for a machine of the CI.
+
+type PackageManager = {
+  // As bell names it.
+  installer: string;
+  platforms: NodeJS.Platform[];
+  installCommand: string;
+  updateCommand: string;
+  // Starts the bell it installed.
+  versionCommand: string;
+};
+
+const runShellCommand = promisify(exec);
+
+const workFolderPath = await realpath(await mkdtemp(join(tmpdir(), 'bell-package-managers-')));
+const terminalScriptPath = join(workFolderPath, 'terminal.cjs');
+
+const archive = await readFile(archivePath);
+const archiveIntegrity = computeIntegrity(archive);
+
+const versionBefore = versionSchema.parse('0.0.1');
+const versionAfter = versionSchema.parse('0.0.2');
+let latestVersion = versionBefore;
+
+const server = createServer((request, response) =>
+{
+  const body = pathToBody(new URL(request.url ?? '/', origin).pathname);
+
+  response.statusCode = body === null ? 404 : 200;
+  response.end(body);
+});
+const origin = `http://127.0.0.1:${await listenOnFreePort(server)}`;
+
+const buildArchivePath = (version: string): string =>
+{
+  return `/download/${CLI_RELEASE_TAG_PREFIX}${version}/${archiveName}`;
+};
+
+const buildLatestArchive = () =>
+{
+  return {
+    version: latestVersion,
+    archiveName: archiveName,
+    archiveUrl: `${origin}${buildArchivePath(latestVersion)}`,
+    archiveIntegrity: archiveIntegrity,
+  };
+};
+
+// A release as the REST API of GitHub answers it, old enough for the time mise lets pass before it takes one.
+const buildGithubRelease = (tag: string, assets: { name: string; browser_download_url: string; }[]) =>
+{
+  return {
+    tag_name: tag,
+    draft: false,
+    prerelease: false,
+    created_at: '2026-01-01T00:00:00Z',
+    published_at: '2026-01-01T00:00:00Z',
+    assets: assets.map((asset) =>
+    {
+      return { ...asset, url: asset.browser_download_url, digest: `sha256:${integrityToHexDigest(archiveIntegrity)}` };
+    }),
+  };
+};
+
+const buildLatestGithubRelease = () =>
+{
+  return buildGithubRelease(`${CLI_RELEASE_TAG_PREFIX}${latestVersion}`, [
+    { name: archiveName, browser_download_url: buildLatestArchive().archiveUrl },
+  ]);
+};
+
+const API_PATH = `/api/repos/${PUBLIC_REPOSITORY.owner}/${PUBLIC_REPOSITORY.name}/releases`;
+
+const pathToBody = (path: string): Buffer | string | null =>
+{
+  switch (path)
+  {
+    case buildArchivePath(latestVersion):
+      return archive;
+    case '/rattlebell.json':
+      return buildScoopManifest(buildLatestArchive()).content;
+    case API_PATH:
+      // The newest release of the repository may be one of proof kits.
+      return JSON.stringify([buildGithubRelease('proof-kit@0.0.0', []), buildLatestGithubRelease()]);
+    case `${API_PATH}/latest`:
+    case `${API_PATH}/tags/${CLI_RELEASE_TAG_PREFIX}${latestVersion}`:
+      return JSON.stringify(buildLatestGithubRelease());
+    default:
+      return null;
+  }
+};
+
+const publishVersion = async (version: typeof latestVersion): Promise<void> =>
+{
+  latestVersion = version;
+
+  for (const file of buildWingetManifests(buildLatestArchive()))
+  {
+    const filePath = join(workFolderPath, file.path);
+
+    await mkdir(dirname(filePath), { recursive: true });
+    await writeFile(filePath, file.content);
+  }
+};
+
+const wingetManifestsPath = join(workFolderPath, 'winget');
+const wingetArguments = `--manifest "${wingetManifestsPath}" --accept-package-agreements --disable-interactivity`;
+const wingetInstallPath = `%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\${WINGET_PACKAGE_ID}__DefaultSource`;
+
+const packageManagers: PackageManager[] = [
+  {
+    installer: 'mise',
+    platforms: ['darwin', 'linux', 'win32'],
+    installCommand:
+      `mise use --global "${MISE_TOOL_NAME}[version_prefix=${CLI_RELEASE_TAG_PREFIX},api_url=${origin}/api]"`,
+    updateCommand: MISE_UPDATE_COMMAND,
+    versionCommand: 'mise exec -- bell --version',
+  },
+  {
+    installer: 'Scoop',
+    platforms: ['win32'],
+    installCommand: `scoop install ${origin}/rattlebell.json`,
+    updateCommand: SCOOP_UPDATE_COMMAND,
+    versionCommand: 'bell --version',
+  },
+  {
+    installer: 'winget',
+    platforms: ['win32'],
+    installCommand: `winget install ${wingetArguments}`,
+    // The command bell names reads the source of winget, which this stand-in does not replace.
+    updateCommand: `winget upgrade ${wingetArguments}`,
+    // winget puts the folder on the PATH of the processes that start after it alone.
+    versionCommand: `"${wingetInstallPath}\\bell.exe" --version`,
+  },
+];
+
+const runLoggedCommand = async (command: string, env: NodeJS.ProcessEnv): Promise<string> =>
+{
+  console.log(`$ ${command}`);
+
+  const output = await runShellCommand(command, {
+    cwd: workFolderPath,
+    env: {
+      ...process.env,
+      MISE_DATA_DIR: join(workFolderPath, 'mise'),
+      MISE_CONFIG_DIR: join(workFolderPath, 'mise-config'),
+      MISE_STATE_DIR: join(workFolderPath, 'mise-state'),
+      MISE_CACHE_DIR: join(workFolderPath, 'mise-cache'),
+      // Its host of the version lists knows nothing of the stand-in, and a cached list nothing of the second version.
+      MISE_USE_VERSIONS_HOST: '0',
+      MISE_FETCH_REMOTE_VERSIONS_CACHE: '0',
+      ...env,
+    },
+  });
+
+  const text = `${output.stdout}${output.stderr}`;
+
+  console.log(text);
+
+  return text;
+};
+
+// bell names its install to a person alone, whom it sees by a terminal and outside of a CI.
+await writeFile(terminalScriptPath, 'process.stdout.isTTY = true; process.stdout.hasColors = () => false;');
+const personEnv = { CI: undefined, NODE_OPTIONS: `--require=${terminalScriptPath}` };
+
+const validateInstall = async (packageManager: PackageManager, command: string): Promise<void> =>
+{
+  // Each package manager names the version it installed. A request is no sign of it: mise takes an archive whose digest it
+  // knows from its cache.
+  const installText = await runLoggedCommand(command, {});
+  ok(installText.includes(latestVersion), `The package manager did not install ${latestVersion}.`);
+
+  const versionText = await runLoggedCommand(packageManager.versionCommand, personEnv);
+  ok(versionText.includes(`installed with ${packageManager.installer}`), 'bell does not name the package manager.');
+};
+
+for (const packageManager of packageManagers)
+{
+  const isOfOtherSystem = !packageManager.platforms.includes(process.platform);
+
+  await test(`${packageManager.installer} installs bell and updates it`, { skip: isOfOtherSystem }, async () =>
+  {
+    await publishVersion(versionBefore);
+    await validateInstall(packageManager, packageManager.installCommand);
+    await publishVersion(versionAfter);
+    await validateInstall(packageManager, packageManager.updateCommand);
+  });
+}
+
+// Not in the hook after of node:test, which runs once the first awaited test ended. A failed test does not throw here.
+server.close();
+server.closeAllConnections();
+await rm(workFolderPath, { recursive: true, force: true });
