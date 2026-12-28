@@ -203,7 +203,7 @@ export const buildProofKitArchivePath = (proofKit: ProofKitIdentity): string =>
   return buildArchivePath('proofKit', listProofKitSegments(proofKit));
 };
 
-const buildReleaseAssetUrl = (tag: string, assetName: string): string =>
+export const buildReleaseAssetUrl = (tag: string, assetName: string): string =>
 {
   return `${RELEASES_URL}/download/${tag}/${assetName}`;
 };

@@ -48,6 +48,32 @@ describe('findBellInstall', () =>
       description: 'installed with npm',
       updateText: 'Update with: npm install --global rattlebell',
     },
+    {
+      fileUrl: 'file:///nix/store/dgqdkdlil2krbz98nw5sqrznl66j8q3m-rattlebell-0.12.0/lib/rattlebell/dist/bell.mjs',
+      description: 'installed with Nix',
+      updateText: 'Update with: nix profile upgrade rattlebell',
+    },
+    {
+      fileUrl: 'file:///home/ada/.local/share/mise/installs/github-rattlebell-rattlebell/0.13.0/bell',
+      description: 'installed with mise',
+      updateText: 'Update with: mise upgrade github:rattlebell/rattlebell',
+    },
+    {
+      fileUrl: 'file:///C:/Users/ada/AppData/Local/mise/installs/github-rattlebell-rattlebell/0.13.0/bell.exe',
+      description: 'installed with mise',
+      updateText: 'Update with: mise upgrade github:rattlebell/rattlebell',
+    },
+    {
+      fileUrl: 'file:///C:/Users/ada/scoop/apps/rattlebell/current/bell.exe',
+      description: 'installed with Scoop',
+      updateText: 'Update with: scoop update rattlebell',
+    },
+    {
+      fileUrl:
+        'file:///C:/Users/ada/AppData/Local/Microsoft/WinGet/Packages/rattlebell.rattlebell_Microsoft.Winget.Source_8wekyb3d8bbwe/bell.exe',
+      description: 'installed with winget',
+      updateText: 'Update with: winget upgrade rattlebell.rattlebell',
+    },
   ])('answers "$description" for $fileUrl', (testCase) =>
   {
     expect(findBellInstall({ fileUrl: testCase.fileUrl, otherwise: unknownPackageInstall })).toEqual({
