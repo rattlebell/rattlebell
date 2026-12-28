@@ -14,7 +14,7 @@ export const findProgramName = (params: {
   calledPath: string;
 }): string =>
 {
-  // Set by the launcher of install.sh, which runs the script by its own path.
+  // Set by a launcher that starts bell by a path of its own: the one of install.sh, and the .cmd files of the binary.
   const calledAs = params.env['RATTLEBELL_CALLED_AS'] ?? basename(params.calledPath);
 
   return calledAs === SHORT_PROGRAM_NAME ? SHORT_PROGRAM_NAME : PROGRAM_NAME;
