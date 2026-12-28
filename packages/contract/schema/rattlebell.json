@@ -1,0 +1,357 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$",
+      "description": "The name of the package, which is also the name of its crate. Write the crate name, such as `acme__file_path` for the package shown as `@acme/file_path`.",
+      "examples": [
+        "acme__file_path",
+        "file_path"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$",
+      "description": "The version of the package, a semantic version such as `1.2.0`.",
+      "examples": [
+        "1.2.0"
+      ]
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "A description of the package in at most 300 characters.",
+      "examples": [
+        "Paths of files, parsed and joined without surprises."
+      ]
+    },
+    "license": {
+      "type": "string",
+      "description": "The license of the package as an SPDX expression, such as `MIT` or `MIT OR Apache-2.0`.",
+      "examples": [
+        "MIT",
+        "MIT OR Apache-2.0"
+      ]
+    },
+    "repository": {
+      "default": null,
+      "description": "The URL of the source repository of the package.",
+      "examples": [
+        "https://github.com/acme/file_path"
+      ],
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "readme": {
+      "default": null,
+      "description": "The Markdown file the package page shows as the README, as a path from the root of the package, such as `docs/OVERVIEW.md`.",
+      "examples": [
+        "docs/OVERVIEW.md"
+      ],
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!\\/)(?!(?:[^\\\\]*\\/)?\\.\\.(?:\\/|$))[^\\\\]*$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "keywords": {
+      "default": [],
+      "description": "A list of keywords that help people find the package.",
+      "examples": [
+        [
+          "path",
+          "file"
+        ]
+      ],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "root": {
+      "default": "src/lib.rt",
+      "description": "The root file of the crate.",
+      "examples": [
+        "src/lib.rt",
+        "src/main.rt"
+      ],
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!\\/)(?!(?:[^\\\\]*\\/)?\\.\\.(?:\\/|$))[^\\\\]*$"
+    },
+    "targets": {
+      "default": [],
+      "description": "A list of targets of the package.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "proof": {
+      "default": null,
+      "description": "What the publisher declares about the proofs of the crate. The website shows it as declared and not verified: the registry checks none of it.",
+      "examples": [
+        {
+          "proved": false,
+          "unprovedModules": [
+            "join"
+          ],
+          "axioms": []
+        }
+      ],
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "proved": {
+              "type": "boolean",
+              "description": "Whether the publisher declares the crate proved, `true` or `false`."
+            },
+            "unprovedModules": {
+              "default": [],
+              "description": "The modules without a proof.",
+              "examples": [
+                [
+                  "join"
+                ]
+              ],
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "axioms": {
+              "default": [],
+              "description": "The axioms the proofs rest on.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "required": [
+            "proved"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "minimumReleaseAgeHours": {
+      "default": 72,
+      "description": "The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2329610472
+    },
+    "minimumReleaseAgeExclude": {
+      "default": [],
+      "description": "The packages the minimum release age does not hold back. Each entry is a package name, or `scope__*` for every package of a scope.",
+      "examples": [
+        [
+          "acme__*"
+        ]
+      ],
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$"
+          },
+          {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*__\\*$"
+          }
+        ]
+      }
+    },
+    "private": {
+      "default": false,
+      "description": "`true` marks a package that is never published, such as an application.",
+      "type": "boolean"
+    },
+    "rattle": {
+      "default": null,
+      "description": "The pin: the release of the Rattle compiler that builds and checks the project, as its distribution and its version joined by `@`, such as `rattle-foundation@0.1.0-preview.3`.",
+      "examples": [
+        "rattle-foundation@0.1.0-preview.3"
+      ],
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^(?:rattle-foundation@(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?)$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "scripts": {
+      "default": {},
+      "description": "The scripts of the project: shell commands that `bell run` starts by their names. Each key is the name of a script, and each value its command.",
+      "examples": [
+        {
+          "dev": "bell run --bin serve -- --port 8000",
+          "docs:build": "mkdocs build"
+        }
+      ],
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9][-A-Za-z0-9_.:]*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "allOf": [
+          {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          {
+            "type": "string",
+            "pattern": "^[^\\u0000-\\u0008\\u000A-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2028\\u2029\\u2066-\\u2069]*$"
+          }
+        ]
+      }
+    },
+    "dependencies": {
+      "default": {},
+      "description": "The dependencies of the package, at most 64 entries. Each key is a package name, and each value is either a semver range of the registry, such as `\"^2.1.0\"`, or a path for local work, such as `{ \"path\": \"../foo\" }`.",
+      "examples": [
+        {
+          "text_utf8": "^2.1.0",
+          "acme__strings": {
+            "path": "../strings",
+            "version": "^2.1.0"
+          }
+        }
+      ],
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The `path` is the folder of another package on this machine, relative to the folder of this manifest.",
+                "examples": [
+                  "../strings"
+                ]
+              },
+              "version": {
+                "description": "The `version` is a range the package in the folder must satisfy, which `bell publish` publishes in place of the path. A publish refuses a path dependency without a `version`.",
+                "examples": [
+                  "^2.1.0"
+                ],
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "unsafeDependencies": {
+      "default": {},
+      "description": "The dependencies the project builds with although the platform has not accepted them, or not with the pinned `rattle`, or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is a semver range of the registry, such as `\"^2.1.0\"`, never a path.",
+      "examples": [
+        {
+          "text_utf8": "^2.1.0"
+        }
+      ],
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "failedProofDependencies": {
+      "default": {},
+      "description": "The dependencies the project builds with although the platform refused their proofs. Each key is a package name, and each value is one exact version, such as `\"2.1.0\"`, never a range or a path.",
+      "examples": [
+        {
+          "text_utf8": "2.1.0"
+        }
+      ],
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$"
+      }
+    },
+    "overrides": {
+      "default": {},
+      "description": "Ranges that replace the ranges of the graph. Each key is a package name, and each value is a semver range of the registry, such as `\"^2.1.0\"`.",
+      "examples": [
+        {
+          "text_utf8": "^2.1.0"
+        }
+      ],
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "required": [
+    "name",
+    "version",
+    "description",
+    "license"
+  ],
+  "additionalProperties": false,
+  "$id": "https://rattlebell.com/schema/rattlebell.json",
+  "title": "Manifest of a rattlebell package",
+  "description": "rattlebell.json, the manifest of a package of the language Rattle, which bell reads."
+}

@@ -10,5 +10,8 @@
   "scripts": {
     "typecheck": "tsc --project tsconfig.json",
     "test": "vitest run --passWithNoTests"
+  },
+  "devDependencies": {
+    "@rattlebell/contract": "workspace:*"
   }
 }

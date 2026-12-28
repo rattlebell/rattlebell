@@ -24,6 +24,7 @@ import {
   parseCompilerPin,
   sortCompilersNewestFirst,
 } from './compilers.ts';
+import { compilerPinTexts, SPEC_COMPILER_PIN } from './manifest.fixtures.ts';
 
 const FOUNDATION_KEY = `rattle-foundation@${SPEC_FOUNDATION_VERSION}@${SPEC_FOUNDATION_COMMIT}@x86_64-linux`;
 const ANTHROPIC_KEY = `anthropic@${SPEC_ANTHROPIC_COMMIT}@x86_64-linux`;
@@ -134,36 +135,20 @@ describe('the key of a compiler', () =>
 
 describe('the pin of a compiler', () =>
 {
-  const pin = `rattle-foundation@${SPEC_FOUNDATION_VERSION}`;
-
   it('gives a release, and the release gives the pin back', () =>
   {
-    const release = compilerPinToRelease(compilerPinSchema.parse(pin));
+    const release = compilerPinToRelease(compilerPinSchema.parse(SPEC_COMPILER_PIN));
 
     expect(release).toEqual({ distribution: 'rattle-foundation', name: SPEC_FOUNDATION_VERSION });
-    expect(formatCompilerPin(release)).toBe(pin);
+    expect(formatCompilerPin(release)).toBe(SPEC_COMPILER_PIN);
   });
 
-  it('is the text it was read from', () =>
+  it.each(compilerPinTexts.accepted)('is the text it was read from, for %s', (text) =>
   {
-    expect(parseCompilerPin(pin)).toEqual({ success: true, value: pin });
+    expect(parseCompilerPin(text)).toEqual({ success: true, value: text });
   });
 
-  it.each([
-    { text: SPEC_ANTHROPIC_COMMIT, fault: 'is a commit alone, the form bell read before version 0.9.0' },
-    { text: SPEC_FOUNDATION_VERSION, fault: 'is not a distribution and a version joined by @' },
-    { text: `${pin}@${SPEC_FOUNDATION_COMMIT}`, fault: 'is not a distribution and a version joined by @' },
-    { text: '', fault: 'is not a distribution and a version joined by @' },
-    {
-      text: 'somebody@1.0.0',
-      fault: 'names no distribution of Rattle; the known ones are rattle-foundation, anthropic',
-    },
-    { text: 'rattle-foundation@v0.1.0', fault: 'names no semantic version of its distribution' },
-    { text: 'rattle-foundation@^0.1.0', fault: 'names no semantic version of its distribution' },
-    { text: `rattle-foundation@${SPEC_FOUNDATION_COMMIT}`, fault: 'names no semantic version of its distribution' },
-    { text: 'anthropic@1.0.0', fault: 'names no full commit of its distribution, which has no versions' },
-    { text: `anthropic@${SPEC_ANTHROPIC_COMMIT}`, fault: 'names a distribution rattlebell no longer supports' },
-  ])('is not $text, which $fault', (testCase) =>
+  it.each(compilerPinTexts.refused)('is not $text, which $fault', (testCase) =>
   {
     expect(parseCompilerPin(testCase.text)).toEqual({
       success: false,
@@ -177,7 +162,7 @@ describe('the pin of a compiler', () =>
 
   it('picks each compiler of its version, whatever the commit, and none of another distribution', () =>
   {
-    const release = compilerPinToRelease(compilerPinSchema.parse(pin));
+    const release = compilerPinToRelease(compilerPinSchema.parse(SPEC_COMPILER_PIN));
 
     expect(isCompilerOfRelease(buildSpecFoundationCompiler(), release)).toBe(true);
     expect(isCompilerOfRelease(buildSpecFoundationCompiler(SPEC_FOUNDATION_VERSION, 'a'.repeat(40)), release))

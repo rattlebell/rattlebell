@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { BellResult, Result } from './errors.ts';
 import type { Version } from './versions.ts';
 
-import { compareVersions, versionSchema } from './versions.ts';
+import { compareVersions, VERSION_PATTERN, versionSchema } from './versions.ts';
 
 type CompilerDistribution = {
   // On GitHub.
@@ -50,8 +50,10 @@ type DefaultDistributionName = {
 // The distribution whose compilers a reader without a pin goes by.
 export const DEFAULT_COMPILER_DISTRIBUTION: DefaultDistributionName = 'rattle-foundation';
 
+const COMMIT_PATTERN = '[0-9a-f]{40}';
+
 // The full object id git prints of a commit in the repository of the distribution.
-export const compilerCommitSchema = z.string().regex(/^[0-9a-f]{40}$/u).brand<'CompilerCommit'>();
+export const compilerCommitSchema = z.string().regex(new RegExp(`^${COMMIT_PATTERN}$`, 'u')).brand<'CompilerCommit'>();
 
 export type CompilerCommit = z.infer<typeof compilerCommitSchema>;
 
@@ -280,6 +282,15 @@ const parsePinText = (text: string): Result<CompilerRelease, PinFault> =>
   return { success: true, value: release.value };
 };
 
+// The form of a pin for an editor; the refinement of compilerPinSchema decides, since it names the fault.
+const compilerPinPattern = compilerDistributionNames
+  .filter((name) => compilerDistributions[name].use === 'supported')
+  .map((name) =>
+  {
+    return `${name}${PART_SEPARATOR}${compilerDistributions[name].hasVersions ? VERSION_PATTERN : COMMIT_PATTERN}`;
+  })
+  .join('|');
+
 // The `rattle` of rattlebell.json, such as `rattle-foundation@0.1.0-preview.3`. Its commit and its hashes stand in the
 // lockfile.
 export const compilerPinSchema = z.string().superRefine((text, context) =>
@@ -290,7 +301,7 @@ export const compilerPinSchema = z.string().superRefine((text, context) =>
   {
     context.addIssue({ code: 'custom', message: pinFaultMessages[release.error] });
   }
-}).brand<'CompilerPin'>();
+}).meta({ pattern: `^(?:${compilerPinPattern})$` }).brand<'CompilerPin'>();
 
 export type CompilerPin = z.infer<typeof compilerPinSchema>;
 
