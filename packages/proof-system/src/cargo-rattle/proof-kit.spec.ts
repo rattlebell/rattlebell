@@ -1,8 +1,43 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseCheckedLogic } from './proof-kit.ts';
+import { parseCheckedLogic, parseKitModuleFolders } from './proof-kit.ts';
 
 const PROOF_KIT_PATH = '/toolchain/prove';
+
+describe('parseKitModuleFolders', () =>
+{
+  it('finds each module of the logic in the arguments of the steps, each below the kit', () =>
+  {
+    const recipe = [
+      { label: '//library/core:core', args: ['interface', '--crate-name', 'core'] },
+      { args: ['RattleGenerated=logic/generated/src', 'Alloc.antt=library/alloc/proofs/Alloc.antt'] },
+      { args: ['RattleGenerated=logic/generated/src', 'RattleCallTable=external/+call_table+call_table/src'] },
+    ];
+
+    expect(parseKitModuleFolders(JSON.stringify(recipe), PROOF_KIT_PATH)).toEqual({
+      RattleGenerated: '/toolchain/prove/source/logic/generated/src',
+      RattleCallTable: '/toolchain/prove/source/external/+call_table+call_table/src',
+    });
+  });
+
+  it.each([
+    'RattleSep=../logic/src',
+    'RattleSep=logic/../../src',
+    'RattleSep=/logic/src',
+    'RattleSep=logic//src',
+    'RattleSep=',
+    'Rattle/../Sep=logic/src',
+    '../RattleSep=logic/src',
+  ])('leaves out %s', (argument) =>
+  {
+    expect(parseKitModuleFolders(JSON.stringify([{ args: [argument] }]), PROOF_KIT_PATH)).toEqual({});
+  });
+
+  it.each([null, '', '{}', '[{"args":"RattleSep=logic/sep/src"}]'])('finds none in the text %j', (text) =>
+  {
+    expect(parseKitModuleFolders(text, PROOF_KIT_PATH)).toEqual({});
+  });
+});
 
 const logicStep = {
   label: '//bazel:checked_logic',

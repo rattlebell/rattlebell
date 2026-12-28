@@ -40,7 +40,7 @@ export type ToolHost = {
 };
 
 // The whole environment of a program of the toolchain, which gets no variable of this process.
-export const buildToolEnv = (host: ToolHost, folders: ToolFolders): Record<string, string> =>
+const buildToolEnv = (host: ToolHost, folders: ToolFolders): Record<string, string> =>
 {
   return {
     PATH: host.pathVariable,
@@ -113,15 +113,34 @@ export type ToolRun = {
   errorLines: string[];
 };
 
-type BoundedRunParams = {
+type ProgramRunParams = {
   host: ToolHost;
   toolchain: InstalledToolchain;
   folders: ToolFolders;
+};
+
+// Starts a program of the toolchain in the folder of the project. An error is a fault of the way it starts.
+export const startToolchainProgram = async (
+  params: ProgramRunParams & Pick<Parameters<StartTool>[0], 'command' | 'timeout' | 'onLine'>,
+): Promise<BellResult<ChildProcessOutcome>> =>
+{
+  return params.host.startTool({
+    command: params.command,
+    folderPath: params.folders.projectFolderPath,
+    env: buildToolEnv(params.host, params.folders),
+    timeout: params.timeout,
+    onLine: params.onLine,
+    toolchainFolderPath: params.toolchain.folderPath,
+    workFolderPath: params.folders.workFolderPath,
+  });
+};
+
+type BoundedRunParams = ProgramRunParams & {
   bound: RunBound;
 };
 
-// Runs a program of the toolchain in the folder of the project, within what is left of the bound of the run; where
-// nothing is left, it starts nothing. An error is a fault of the way it starts.
+// Runs a program within what is left of the bound of the run; where nothing is left, it starts nothing. An error is a
+// fault of the way it starts.
 const runBounded = async (
   params: BoundedRunParams & {
     command: string[];
@@ -140,14 +159,13 @@ const runBounded = async (
     return { success: true, value: { kind: 'timed-out', timeoutSeconds: params.bound.timeoutSeconds } };
   }
 
-  const started = await params.host.startTool({
+  const started = await startToolchainProgram({
+    host: params.host,
+    toolchain: params.toolchain,
+    folders: params.folders,
     command: params.command,
-    folderPath: params.folders.projectFolderPath,
-    env: buildToolEnv(params.host, params.folders),
     timeout: secondsLeft === null ? null : { afterMs: secondsLeft * 1000, graceMs: TOOL_STOP_GRACE_MS },
     onLine: params.onLine,
-    toolchainFolderPath: params.toolchain.folderPath,
-    workFolderPath: params.folders.workFolderPath,
   });
 
   if (!started.success)
