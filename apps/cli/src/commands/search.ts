@@ -10,12 +10,12 @@ import { keywordRuleText, toKeyword } from '@rattlebell/contract/keywords';
 import { PACKAGE_SEARCH_TEXT_MAX_LENGTH, PACKAGE_SEARCH_WORD_MAX_COUNT } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { packageSearchTextSchema, toPackageSearchText } from '@rattlebell/contract/package-search';
+import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command } from '../command.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 
 import { buildAside, buildNote } from '../output/blocks.ts';
-import { formatVersionRefusal } from '../resolve/version-refusals.ts';
 
 export type SearchResult = {
   // The words as the registry searched them, in the form of toPackageSearchText; empty when the search took none.

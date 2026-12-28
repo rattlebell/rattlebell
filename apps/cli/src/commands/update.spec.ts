@@ -5,6 +5,7 @@ import type { VersionYank } from '@rattlebell/contract/package-document';
 
 import type { UpdateResult } from './update.ts';
 
+import { specDeprecation } from '@rattlebell/contract/package-document.fixtures';
 import {
   buildContradictingDependencies,
   buildContradictingRootRanges,
@@ -29,7 +30,6 @@ import {
   toSpecName,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { specDeprecation } from '../testing/package-documents.ts';
 import { updateCommand } from './update.ts';
 
 const runUpdate = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<UpdateResult>> =>

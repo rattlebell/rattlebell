@@ -6,8 +6,10 @@ import type { Version } from '@rattlebell/contract/versions';
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
+import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { buildWebVersionFolderPath } from '@rattlebell/contract/web-paths';
+import { formatRefusedVersion } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
 import type { RichText } from '../output/blocks.ts';
@@ -19,11 +21,9 @@ import type { PreparedBuild } from '../toolchain/published-build.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
-import { toOneLine } from '../resolve/foreign-text.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
 import { findProgramSupply, hasServedFileOfEach } from '../resolve/published-program.ts';
 import { buildMacToolchainNotListedError, findMacBuildToolchain } from '../resolve/toolchain-lock.ts';
-import { formatRefusedVersion } from '../resolve/version-refusals.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';

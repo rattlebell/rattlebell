@@ -32,6 +32,12 @@ export const buildExactRange = (version: Version): Range =>
   return rangeSchema.parse(version);
 };
 
+// The range a manifest declares for a version bell picked. Below 1.0.0 it admits no other minor version.
+export const buildCaretRange = (version: Version): Range =>
+{
+  return rangeSchema.parse(`^${version}`);
+};
+
 // The one rule of which version a range picks: the resolver of the CLI and the witness of a publish both ask here,
 // so a version the registry counts as satisfying is one the CLI resolves. The witness passes only the versions
 // isVersionResolvable of package-document.ts admits.

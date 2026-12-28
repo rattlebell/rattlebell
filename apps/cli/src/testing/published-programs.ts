@@ -1,5 +1,7 @@
+import type { SpecRegistry, SpecRequest } from '@rattlebell/child-process/spec-registry.fixtures';
 import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { PackageVersion } from '@rattlebell/contract/package-document';
+import type { SpecPackageVersionParams, SpecProgramSet } from '@rattlebell/contract/package-document.fixtures';
 import type { Integrity } from '@rattlebell/contract/versions';
 import type { RequestListener } from 'node:http';
 
@@ -7,35 +9,21 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
-
-import type { CommandContext, CommandEvent } from '../command.ts';
-import type { SpecPackageVersionParams, SpecProgramSet } from './package-documents.ts';
-
-import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
-import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from '../lib/program-approvals.ts';
-import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.ts';
-import { buildSpecCommandContextFromFetch } from './command-context.ts';
+import { answerJson, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
   buildSpecProgramCheck,
   buildSpecServedProgram,
-} from './package-documents.ts';
+} from '@rattlebell/contract/package-document.fixtures';
+
+import type { CommandContext, CommandEvent } from '../command.ts';
+
+import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
+import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from '../lib/program-approvals.ts';
+import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.ts';
+import { buildSpecCommandContextFromFetch } from './command-context.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
-
-type SpecRequest = {
-  // With its query.
-  path: string;
-  authorization: string | null;
-};
-
-type SpecRegistry = {
-  // Without a slash at its end, as bell takes the origin of a registry.
-  url: string;
-  // In the order they came.
-  requests: SpecRequest[];
-};
 
 export const answerBytes = (bytes: Buffer): RequestListener =>
 {
@@ -54,36 +42,7 @@ export const answerRedirect = (url: string): RequestListener =>
   };
 };
 
-const answerJson = (status: number, text: string): RequestListener =>
-{
-  return (_, response) =>
-  {
-    response.writeHead(status, { 'content-type': 'application/json' });
-    response.end(text);
-  };
-};
-
-const answerUnknownPath = answerJson(
-  404,
-  JSON.stringify({ code: 'not-found', message: 'There is nothing here.', fix: 'Look elsewhere.' }),
-);
-
 export const SPEC_DOCUMENT_PATH = '/api/v1/packages/acme__http/document';
-
-// A registry on this machine that answers each path, its query included, and records every request.
-export const startSpecRegistry = async (answers: Record<string, RequestListener>): Promise<SpecRegistry> =>
-{
-  const requests: SpecRequest[] = [];
-  const url = await startLoopbackServer((request, response) =>
-  {
-    const path = request.url ?? '';
-
-    requests.push({ path: path, authorization: request.headers.authorization ?? null });
-    (answers[path] ?? answerUnknownPath)(request, response);
-  });
-
-  return { url: new URL(url).origin, requests: requests };
-};
 
 export type SpecProgramFile = {
   program: ReturnType<typeof buildSpecServedProgram>;

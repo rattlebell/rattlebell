@@ -7,19 +7,18 @@ import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type { ResolvedPackage } from './published-package.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
-import { buildContradictingDependencies } from '@rattlebell/resolver/contradicting-packages.fixtures';
-
-import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecAcceptedCheck,
-  buildSpecAgedPackageDocument,
-  buildSpecIntegrity,
   buildSpecProgramCheck,
   buildSpecServedProgram,
   specCompiler,
   specOtherCompiler,
-} from '../testing/package-documents.ts';
+} from '@rattlebell/contract/package-document.fixtures';
+import { versionSchema } from '@rattlebell/contract/versions';
+import { buildContradictingDependencies } from '@rattlebell/resolver/contradicting-packages.fixtures';
+
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { buildSpecAgedPackageDocument, buildSpecIntegrity } from '../testing/package-documents.ts';
 import { isVersionRefusalError, resolvePublishedPackage } from './published-package.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');

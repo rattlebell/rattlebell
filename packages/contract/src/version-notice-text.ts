@@ -1,8 +1,7 @@
-import type { VersionDeprecation } from '@rattlebell/contract/package-document';
+import type { VersionDeprecation } from './package-document.ts';
 
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
-
-import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
+import { toVersionNoticeLine } from './foreign-text.ts';
+import { formatPackageDisplayName } from './names.ts';
 
 export const DEPRECATED_VERSION_INSTALLS_TEXT = 'A deprecated version still installs as before';
 

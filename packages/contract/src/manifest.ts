@@ -18,7 +18,7 @@ import { PRODUCTION_ORIGIN } from './site.ts';
 import { buildExactRange, rangeSchema, versionSchema } from './versions.ts';
 import { WEB_MANIFEST_SCHEMA_PATH } from './web-paths.ts';
 
-export const MANIFEST_FILE_NAME = 'rattlebell.json';
+export { MANIFEST_FILE_NAME } from './manifest-file-name.ts';
 
 export const MANIFEST_ROOT_DEFAULT = 'src/lib.rt';
 

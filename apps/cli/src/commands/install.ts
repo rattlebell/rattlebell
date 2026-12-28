@@ -6,6 +6,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { findOwnEntry } from '@rattlebell/contract/names';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
+import { isCombinationRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
@@ -31,7 +32,6 @@ import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { buildReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { resolveDependencies } from '../resolve/resolve.ts';
 import { formatLostMacToolchain, lockToolchains } from '../resolve/toolchain-lock.ts';
-import { isCombinationRefusal } from '../resolve/version-refusals.ts';
 import { confirmProjectMove, findChangedMoveError, formatShortCommit } from './project-move-question.ts';
 import {
   buildRunToolchainLoader,

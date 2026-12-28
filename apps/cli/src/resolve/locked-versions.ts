@@ -11,6 +11,13 @@ import type {
 } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 import type { MissingCombination, VersionGraph } from '@rattlebell/resolver/search';
+import type {
+  AcceptanceRefusal,
+  CombinationRefusal,
+  RefusedVersion,
+  UnavailableVersionRefusal,
+  VersionRefusalNotAccepted,
+} from '@rattlebell/resolver/version-refusals';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import {
@@ -21,17 +28,6 @@ import {
 } from '@rattlebell/contract/names';
 import { findPublishedDeprecation, listCountingCombinations } from '@rattlebell/contract/package-document';
 import { findContradictedCombinations } from '@rattlebell/resolver/search';
-
-import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type {
-  AcceptanceRefusal,
-  CombinationRefusal,
-  RefusedVersion,
-  UnavailableVersionRefusal,
-  VersionRefusalNotAccepted,
-} from './version-refusals.ts';
-
-import { formatAddCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
 import {
   findAcceptanceRefusal,
   findListedVersion,
@@ -41,7 +37,11 @@ import {
   getHelpingList,
   isCombinationRefusal,
   isVersionWaived,
-} from './version-refusals.ts';
+} from '@rattlebell/resolver/version-refusals';
+
+import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
+
+import { formatAddCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
 
 export type AnsweredLockedVersion = LockedRegistryVersion & {
   document: BellResult<PackageDocument>;

@@ -5,10 +5,11 @@ import type { ManifestDependencyLists, ProjectManifest, WaivingListName } from '
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
-import type { MissingCombination } from '@rattlebell/resolver/search';
 
 import { formatCompilerText } from '@rattlebell/contract/compilers';
+import { quoteForeignLine, toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
+import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
 import { findDependencyList } from '@rattlebell/contract/manifest';
 import {
   findOwnEntry,
@@ -23,9 +24,9 @@ import {
 } from '@rattlebell/contract/package-document';
 import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
-import { formatRemainingTime } from '../lib/format-remaining-time.ts';
-import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
-import { quoteForeignLine, toVersionNoticeLine } from './foreign-text.ts';
+import type { MissingCombination } from './search.ts';
+
+import { formatRemainingTime } from './format-remaining-time.ts';
 
 type VersionRefusalYanked = {
   kind: 'yanked';
