@@ -62,7 +62,11 @@ const listCommands = (versions: ExcludableVersion[]): string[] =>
   {
     return outgrownList === null
       ? []
-      : [formatAddCommand({ name: name, range: rangeSchema.parse(`^${version}`), list: outgrownList })];
+      : [formatAddCommand({
+        options: {},
+        packages: [{ name: name, range: rangeSchema.parse(`^${version}`) }],
+        list: outgrownList,
+      })];
   });
   const updateNames = versions.filter(({ outgrownList }) => outgrownList === null)
     .map(({ name }) => name);

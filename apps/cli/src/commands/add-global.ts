@@ -12,6 +12,7 @@ import { compareVersions } from '@rattlebell/contract/versions';
 import type { Command, CommandContext } from '../command.ts';
 import type { KeptCommand, KeptPackage, KeptPackageChanges, RequestedPrograms } from '../lib/kept-programs.ts';
 import type { PackageArgument } from '../lib/package-arguments.ts';
+import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 
@@ -22,6 +23,7 @@ import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatKeptUpdateCall } from '../resolve/kept-programs.ts';
 import { resolvePublishedPackage } from '../resolve/published-package.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
+import { buildProjectlessContext } from '../resolve/version-refusals.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import { buildCommandTable, listRemovedLines } from './kept-command-blocks.ts';
@@ -75,7 +77,7 @@ const reportNewerVersion = async (params: {
     version: null,
     otherVersionFix: null,
     loadDocument: params.loadDocument,
-    now: params.context.now(),
+    context: buildProjectlessContext({ now: params.context.now(), young: { kind: 'wait' }, ageMetVersions: {} }),
   });
 
   if (newest.success && compareVersions(newest.value.version.version, params.keptPackage.version) > 0)
@@ -171,12 +173,12 @@ const addPackagePrograms = async (params: {
     await reportNewerVersion({ context: params.context, loadDocument: loadDocument, keptPackage: keptPackage });
   }
 
-  const formatAddCall = (optionWords: string[]): string =>
+  const formatAddCall = (options: CallOptions): string =>
   {
     return formatPackageCall({
       context: params.context,
       commandText: COMMAND_TEXT,
-      optionWords: optionWords,
+      options: options,
       name: params.argument.name,
       version: params.argument.version,
     });
@@ -185,7 +187,7 @@ const addPackagePrograms = async (params: {
     resolved: loaded.value.resolved,
     keptPackage: keptPackage,
     wantedName: params.wantedName,
-    formatCall: (programName) => formatAddCall(['--bin', programName]),
+    formatCall: (programName) => formatAddCall({ bin: programName }),
   });
 
   if (!requestedPrograms.success)
@@ -204,7 +206,7 @@ const addPackagePrograms = async (params: {
     suggestedVersion: wantedVersion,
     isConfirmed: params.isConfirmed,
     commandText: COMMAND_TEXT,
-    confirmedCallText: formatAddCall(['--yes', ...(params.wantedName === null ? [] : ['--bin', params.wantedName])]),
+    confirmedCallText: formatAddCall({ yes: true, bin: params.wantedName }),
   });
 
   if (!outcome.success)

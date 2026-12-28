@@ -504,7 +504,7 @@ const formatPublishedCall = (context: CommandContext, name: string): string | nu
   const argument = parsePackageArgument([name], commandCatalogue.x.usage);
 
   return argument.success
-    ? formatPackageCall({ context: context, commandText: 'bell x', optionWords: [], ...argument.value })
+    ? formatPackageCall({ context: context, commandText: 'bell x', options: {}, ...argument.value })
     : null;
 };
 

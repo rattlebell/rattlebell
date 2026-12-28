@@ -27,10 +27,25 @@ describe('formatAddCommand', () =>
   ])('writes $command', (example) =>
   {
     expect(formatAddCommand({
-      name: packageNameSchema.parse(example.name),
-      range: example.range === null ? null : rangeSchema.parse(example.range),
+      options: {},
+      packages: [{
+        name: packageNameSchema.parse(example.name),
+        range: example.range === null ? null : rangeSchema.parse(example.range),
+      }],
       list: example.list,
     })).toBe(example.command);
+  });
+
+  it('writes the options before the packages and the flag of the list behind them', () =>
+  {
+    expect(formatAddCommand({
+      options: { 'allow-young': true, 'registry': 'https://registry.example.com' },
+      packages: [
+        { name: packageNameSchema.parse('json'), range: rangeSchema.parse('^1.3.0') },
+        { name: packageNameSchema.parse('acme__http'), range: null },
+      ],
+      list: 'unsafeDependencies',
+    })).toBe('bell add --allow-young --registry https://registry.example.com json@^1.3.0 @acme/http --unsafe');
   });
 });
 

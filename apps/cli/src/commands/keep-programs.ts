@@ -102,7 +102,7 @@ const buildProgramCalls = (params: PackageToKeep): ProgramCalls =>
     return formatPackageCall({
       context: params.context,
       commandText: commandText,
-      optionWords: ['--bin', name],
+      options: { bin: name },
       name: params.loaded.resolved.name,
       version: params.suggestedVersion,
     });

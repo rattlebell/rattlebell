@@ -23,8 +23,8 @@ import { toOneLine } from '../resolve/foreign-text.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
 import { findProgramSupply, hasServedFileOfEach } from '../resolve/published-program.ts';
 import { buildMacToolchainNotListedError, findMacBuildToolchain } from '../resolve/toolchain-lock.ts';
-import { formatRefusedVersion } from '../resolve/version-refusals.ts';
-import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
+import { buildProjectlessContext, formatRefusedVersion } from '../resolve/version-refusals.ts';
+import { findNativeProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { confirmStep, isYesAnswer } from './unconfirmed-step.ts';
@@ -59,7 +59,7 @@ export const loadPublishedPackage = async (params: {
     version: params.version,
     otherVersionFix: params.otherVersionFix,
     loadDocument: params.loadDocument,
-    now: params.context.now(),
+    context: buildProjectlessContext({ now: params.context.now(), young: { kind: 'wait' }, ageMetVersions: {} }),
   });
 
   if (!resolved.success)
@@ -77,7 +77,7 @@ export const loadPublishedPackage = async (params: {
     success: true,
     value: {
       resolved: resolved.value,
-      machine: findProgramMachine(params.context.host, await params.context.host.loadCpuInfoText()),
+      machine: findNativeProgramMachine(params.context.host, await params.context.host.loadCpuInfoText()),
       sourceUrl: `${params.context.registryUrl}${sourcePath}`,
     },
   };
@@ -236,7 +236,7 @@ const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null
     version: resolved.version.version,
   };
 
-  if (await params.context.approvals.hasApproval(version))
+  if (await params.context.approvals.hasApproval(version, 'native'))
   {
     return { success: true, value: null };
   }
@@ -256,7 +256,7 @@ const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null
     return confirmed;
   }
 
-  const saved = await params.context.approvals.saveApproval(version);
+  const saved = await params.context.approvals.saveApproval(version, 'native');
 
   if (!saved.success)
   {

@@ -21,7 +21,10 @@ export type RunCallRest = {
 };
 
 // Follows the calls a fix suggests; empty for a call without arguments.
-export const formatKeptArgumentsClause = (call: RunCallRest, suggestedCallCount: number): string =>
+export const formatKeptArgumentsClause = (
+  call: Pick<RunCallRest, 'hasProgramArguments'>,
+  suggestedCallCount: number,
+): string =>
 {
   if (!call.hasProgramArguments)
   {

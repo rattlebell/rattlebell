@@ -28,7 +28,12 @@ const buildHold = (params: {
   });
   const [first, ...further] = Object.entries({ ...params.versions, ...params.below }).map(([name, version]) =>
   {
-    return { name: packageNameSchema.parse(name), version: versionSchema.parse(version), reason: provedTooYoung };
+    return {
+      name: packageNameSchema.parse(name),
+      version: versionSchema.parse(version),
+      publishedAt: '2026-05-31T19:00:00.000Z',
+      reason: provedTooYoung,
+    };
   });
 
   if (first === undefined)

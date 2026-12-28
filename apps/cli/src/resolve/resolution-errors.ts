@@ -46,8 +46,9 @@ import type {
   CandidateRefusal,
   CombinedVersionRefusal,
   RefusedVersion,
-  ReleaseAgeWait,
   VersionRefusalTooYoung,
+  YoungVersionRule,
+  YoungVersions,
 } from './version-refusals.ts';
 
 import { formatAddCommand } from '../lib/dependency-lists.ts';
@@ -64,10 +65,12 @@ import {
   formatRefusedVersions,
   formatReleaseAgeEnd,
   formatReleaseAgeExclusions,
+  formatReleaseAgeWaitFix,
   formatVersionList,
   formatVersionRefusal,
   formatYankedVersions,
   getHelpingList,
+  getLastReleaseAgeEnd,
   judgeHeldBackVersions,
   listCandidateVersions,
   listPublishedVersions,
@@ -153,13 +156,6 @@ export type RangeChangeRegistry = {
 export type ProjectRangeChange = RangeChangeOverride | RangeChangeDeclared;
 
 export type RangeChange = ProjectRangeChange | RangeChangeRegistry;
-
-// A version the minimum release age holds back, in a graph that stands without that rule.
-export type YoungVersion = RefusedVersion<VersionRefusalTooYoung> & {
-  name: PackageName;
-};
-
-export type YoungVersions = [YoungVersion, ...YoungVersion[]];
 
 type HeldBackPackage = {
   name: PackageName;
@@ -400,17 +396,6 @@ const isTooYoung = (
   return refused.reason.kind === 'too-young';
 };
 
-// When the last of the versions is old enough.
-const getLastReleaseAgeEnd = (youngVersions: YoungVersions): ReleaseAgeWait =>
-{
-  const [first, ...further] = youngVersions;
-
-  return further.reduce<ReleaseAgeWait>(
-    (last, young) => young.reason.remainingMs > last.remainingMs ? young.reason : last,
-    first.reason,
-  );
-};
-
 // From when an install takes the version of the name among them, which needs the others too.
 const formatTakenFrom = (name: PackageName, youngVersions: YoungVersions): string =>
 {
@@ -425,20 +410,27 @@ const formatTakenFrom = (name: PackageName, youngVersions: YoungVersions): strin
   return `An install takes it${togetherText} from ${formatReleaseAgeEnd(getLastReleaseAgeEnd(youngVersions))}.`;
 };
 
-const formatReleaseAgeFix = (youngVersions: YoungVersions): string =>
+const formatReleaseAgeFix = (youngVersions: YoungVersions, young: YoungVersionRule): string =>
 {
+  const waitFix = formatReleaseAgeWaitFix(getLastReleaseAgeEnd(youngVersions), young);
   const exclusionsText = formatReleaseAgeExclusions(
-    buildReleaseAgeExclusions(youngVersions.map((young) => young.name)),
+    buildReleaseAgeExclusions(youngVersions.map((version) => version.name)),
   );
 
-  return `Run the command again after ${
-    formatReleaseAgeEnd(getLastReleaseAgeEnd(youngVersions))
-  }, or do not wait: add ${exclusionsText} to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME} and run it again.`;
+  switch (young.kind)
+  {
+    case 'offer':
+      return `${waitFix} It adds ${exclusionsText} to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME}.`;
+    case 'wait':
+    case 'take':
+      return `${waitFix} Or do not wait: add ${exclusionsText} to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME} and run it again.`;
+  }
 };
 
 const buildReleaseAgeError = (params: {
   name: PackageName;
   minimumReleaseAgeHours: number;
+  young: YoungVersionRule;
   requirements: RangeRequirement[];
   // Every published version that satisfies the requirements, at least one of them too young.
   heldBack: RefusedVersion<CandidateRefusal>[];
@@ -479,7 +471,7 @@ const buildReleaseAgeError = (params: {
     message: messageTexts.join(' '),
     fix: params.youngVersions === null
       ? `bell found no versions that fit together without the minimum release age either, so to wait or to add an entry to minimumReleaseAgeExclude may not be enough. Change the ranges on ${packageText}, or depend on other versions of the packages that ask for it; bell info ${packageText} lists its versions.`
-      : formatReleaseAgeFix(params.youngVersions),
+      : formatReleaseAgeFix(params.youngVersions, params.young),
   };
 };
 
@@ -534,7 +526,7 @@ const formatWaiverCommand = (params: {
 }): string =>
 {
   return `To build with ${formatPackageDisplayName(params.name)} anyway, add it to ${params.list}: ${
-    formatAddCommand(params)
+    formatAddCommand({ options: {}, packages: [{ name: params.name, range: params.range }], list: params.list })
   }.${waiverTexts[params.list].commandNote}`;
 };
 
@@ -728,6 +720,7 @@ const buildUnresolvableError = (params: {
         return buildReleaseAgeError({
           name: params.name,
           minimumReleaseAgeHours: params.context.root.minimumReleaseAgeHours,
+          young: params.context.young,
           requirements: params.requirements,
           heldBack: heldBack.versions,
           youngVersions: params.youngVersions,
@@ -1240,7 +1233,7 @@ export const buildCombinationConflictError = (params: {
 
   if (params.youngVersions !== null)
   {
-    fixTexts.push(formatReleaseAgeFix(params.youngVersions));
+    fixTexts.push(formatReleaseAgeFix(params.youngVersions, params.context.young));
   }
 
   if (params.rangeChanges.length > 0)
