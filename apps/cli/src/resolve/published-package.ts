@@ -31,7 +31,7 @@ import {
   isVersionSatisfying,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
-import { findFirstOldEnough, formatHeldBackVersions, judgeRange } from '@rattlebell/resolver/range-judgment';
+import { findFirstToComeOfAge, formatHeldBackVersions, judgeRange } from '@rattlebell/resolver/range-judgment';
 import { VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
 import {
   findCombinedVersionRefusal,
@@ -223,7 +223,7 @@ const loadReleaseAgeEnd = async (params: {
   youngVersions: YoungVersions | null;
 }): Promise<ReleaseAgeWait> =>
 {
-  const firstOldEnough = findFirstOldEnough(params.versions);
+  const firstOldEnough = findFirstToComeOfAge(params.versions);
 
   if (firstOldEnough === null)
   {
@@ -476,7 +476,7 @@ const loadNotTakenError = async (
       return await loadHeldBackError({
         request: request,
         heldBack: judgment.heldBack,
-        hasPrereleases: published.some((version) => !isVersionSatisfying(version.version, range)),
+        hasPrereleases: published.some((version) => !isVersionSatisfying(version.version, anyVersionRange)),
         youngVersions: youngVersions,
       });
     case 'taken':

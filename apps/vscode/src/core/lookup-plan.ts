@@ -49,15 +49,15 @@ export type LookupFailure =
   | LookupFailureRegistry
   | LookupFailureCompiler;
 
-export type EntryLookupAnswered = {
-  kind: 'answered';
+export type LookupAnswerFound = {
+  kind: 'found';
   document: PackageDocument;
   // The one the pin names; null for a file without a pin.
   compiler: CompilerIdentity | null;
 };
 
 // What the registry said to a PackageLookup.
-export type EntryLookup = EntryLookupAnswered | LookupFailure;
+export type LookupAnswer = LookupAnswerFound | LookupFailure;
 
 // An entry of a dependency list whose range an override replaces.
 export type EntryJudgmentOverridden = {

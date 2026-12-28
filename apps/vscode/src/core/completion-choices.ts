@@ -23,7 +23,7 @@ import {
   listPublishedVersions,
 } from '@rattlebell/resolver/version-refusals';
 
-import type { EntryLookupAnswered, PackageLookup } from './lookup-plan.ts';
+import type { LookupAnswerFound, PackageLookup } from './lookup-plan.ts';
 import type { ManifestCursorName, ManifestCursorRange, ManifestEntry } from './manifest-text.ts';
 
 export type NameChoice = {
@@ -114,7 +114,7 @@ const putPrereleasesLast = (versions: PackageVersion[]): PackageVersion[] =>
 export const listRangeChoices = (params: {
   cursor: ManifestCursorRange;
   lookup: PackageLookup;
-  answer: EntryLookupAnswered;
+  answer: LookupAnswerFound;
   now: Date;
 }): RangeChoice[] =>
 {

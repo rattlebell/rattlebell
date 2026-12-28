@@ -3,15 +3,15 @@ import type { PackageName } from '@rattlebell/contract/names';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EntryJudgment, JudgedEntry } from '../core/entry-judgment.ts';
-import type { EntryLookup, LookupFailure } from '../core/lookup-plan.ts';
+import type { LookupAnswer, LookupFailure } from '../core/lookup-plan.ts';
 import type { RegistryLookups } from './package-lookup.ts';
 
 import { readManifestText } from '../core/manifest-text.ts';
 import { judgeEntries, LOOKUP_CONCURRENCY } from './judge-entries.ts';
 
-type HeldLookup = {
+type OpenLookup = {
   name: PackageName;
-  answer: PromiseWithResolvers<EntryLookup>;
+  answer: PromiseWithResolvers<LookupAnswer>;
 };
 
 type SpecJudging = {
@@ -43,12 +43,12 @@ const buildUnjudged = (name: string): EntryJudgment =>
 const startJudging = (dependencies: Record<string, unknown>): SpecJudging =>
 {
   const reading = readManifestText(JSON.stringify({ dependencies: dependencies }));
-  const openLookups: HeldLookup[] = [];
+  const openLookups: OpenLookup[] = [];
   const run = new AbortController();
   const lookups: RegistryLookups = {
     lookUpEntry: (lookup) =>
     {
-      const answer = Promise.withResolvers<EntryLookup>();
+      const answer = Promise.withResolvers<LookupAnswer>();
 
       openLookups.push({ name: lookup.name, answer: answer });
 

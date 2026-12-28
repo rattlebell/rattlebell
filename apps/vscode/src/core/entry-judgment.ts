@@ -31,9 +31,9 @@ import {
 import type {
   EntryJudgmentOverridden,
   EntryJudgmentUnjudged,
-  EntryLookup,
   EntryObstacle,
   EntryPlanLookup,
+  LookupAnswer,
   LookupFailure,
 } from './lookup-plan.ts';
 import type { ManifestEntry } from './manifest-text.ts';
@@ -170,18 +170,18 @@ const isDeprecated = (version: PackageVersion): boolean =>
 
 export const judgeEntry = (params: {
   plan: EntryPlanLookup;
-  lookup: EntryLookup;
+  answer: LookupAnswer;
   now: Date;
 }): EntryJudgment =>
 {
-  if (params.lookup.kind !== 'answered')
+  if (params.answer.kind !== 'found')
   {
-    return { kind: 'unjudged', reason: params.lookup };
+    return { kind: 'unjudged', reason: params.answer };
   }
 
   const context = buildCandidateContext({
     root: params.plan.lookup.rules.root,
-    compiler: params.lookup.compiler,
+    compiler: params.answer.compiler,
     now: params.now,
   });
   const judge = (document: PackageDocument, range: Range): RangeJudgment =>
@@ -189,26 +189,27 @@ export const judgeEntry = (params: {
     return judgeRange({ context: context, name: params.plan.lookup.name, document: document, range: range });
   };
   const maintainedDocument: PackageDocument = {
-    ...params.lookup.document,
-    versions: params.lookup.document.versions.filter((version) => !isDeprecated(version)),
+    ...params.answer.document,
+    versions: params.answer.document.versions.filter((version) => !isDeprecated(version)),
   };
-  const rangeJudgment = judge(params.lookup.document, params.plan.range);
+  const rangeJudgment = judge(params.answer.document, params.plan.range);
   const taken = getTakenVersion(rangeJudgment);
   const best = getTakenVersion(judge(maintainedDocument, anyVersionRange));
   const isBestNewer = best !== null && (taken === null || compareVersions(best.version, taken.version) > 0);
   const newVersion = isBestNewer ? best.version : null;
+  // The quick fix writes what `bell add` writes for the version in this list, whatever operator the old range has.
   const buildNewRange = params.plan.list === 'failedProofDependencies' ? buildExactRange : buildCaretRange;
   const newRange = newVersion === null ? null : buildNewRange(newVersion);
-  const takenByNewRange = newRange === null ? null : getTakenVersion(judge(params.lookup.document, newRange));
+  const takenByNewRange = newRange === null ? null : getTakenVersion(judge(params.answer.document, newRange));
   const isNewRangeBetter = takenByNewRange !== null && !isDeprecated(takenByNewRange);
-  const described = taken ?? findNewestVersion(listPublishedVersions(params.lookup.document));
-  const newest = findNewestResolvableVersion(params.lookup.document.versions);
+  const described = taken ?? findNewestVersion(listPublishedVersions(params.answer.document));
+  const newest = findNewestResolvableVersion(params.answer.document.versions);
   const marks = listEntryMarks(rangeJudgment, newVersion);
 
   return {
     kind: 'judged',
     rangeJudgment: rangeJudgment,
-    described: described === null ? null : describeVersion(described, params.lookup.compiler),
+    described: described === null ? null : describeVersion(described, params.answer.compiler),
     newest: newest === null ? null : {
       version: newest.version,
       isDeprecated: isDeprecated(newest),

@@ -96,7 +96,7 @@ const completeRange = async (params: {
 
   const answer = await params.lookups.lookUpEntry(lookup);
 
-  if (answer.kind !== 'answered')
+  if (answer.kind !== 'found')
   {
     return [];
   }

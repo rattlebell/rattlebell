@@ -40,7 +40,7 @@ export const bundleNodeApp = async (params: {
   noticesPath: string;
   // By the global name the sources read each under, which stands in the bundle alone.
   textConstants?: Record<string, string>;
-  // For a bundle that another program loads, such as the modules this program provides.
+  // For a bundle that another program loads, such as to leave out the modules that program provides.
   hostOptions?: Pick<BuildOptions, 'external' | 'mainFields' | 'minify'>;
 }): Promise<void> =>
 {
