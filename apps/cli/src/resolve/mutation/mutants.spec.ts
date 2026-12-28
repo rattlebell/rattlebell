@@ -69,6 +69,16 @@ describe('listMutants', () =>
     expect(new Set(sizedPaths)).toEqual(new Set(['geometry::outer::inner']));
   });
 
+  it('takes the body of a main without a written type for one that answers nothing', () =>
+  {
+    const main = buildSpecFunction('geometry::main', {
+      body: findBody('{ a }'),
+      resultType: { written: null, resolved: 'u8' },
+    });
+
+    expect(listSpecMutants([main]).mutants).toMatchObject([{ original: '{ a }', replacement: '{}' }]);
+  });
+
   it.each<{ reason: string; fields: Partial<FunctionContract>; }>([
     { reason: 'no-contract', fields: { clauses: [], body: inner.body } },
     { reason: 'no-body', fields: { clauses: [], isComplete: false } },

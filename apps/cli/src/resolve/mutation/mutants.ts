@@ -58,7 +58,8 @@ const findFunctionMutants = (
 
   const source = context.sources.find((file) => file.path === place.path);
   const bodyText = decodeText(source?.content.subarray(body.startByte, body.endByte) ?? new Uint8Array());
-  const changes = listBodyChanges(bodyText, resultType.resolved);
+  // The compiler gives a main without a written type that of its exit code, which its body does not answer.
+  const changes = listBodyChanges(bodyText, resultType.written === null ? '()' : resultType.resolved);
 
   if (source === undefined || changes === null)
   {
