@@ -5,6 +5,7 @@ import { CodeAction, CodeActionKind, WorkspaceEdit } from 'vscode';
 import type { RegistryLookups } from '../registry/package-lookup.ts';
 
 import { judgeEntries, listEntriesAt, readManifestDocument, toEditorRange } from './manifest-reading.ts';
+import { MARK_SOURCE } from './marks.ts';
 
 export const createQuickFixProvider = (lookups: RegistryLookups): CodeActionProvider =>
 {
@@ -34,7 +35,7 @@ export const createQuickFixProvider = (lookups: RegistryLookups): CodeActionProv
         action.edit.replace(document.uri, valueRange, JSON.stringify(judgment.newRange));
         action.diagnostics = context.diagnostics.filter((diagnostic) =>
         {
-          return diagnostic.source === 'rattlebell' && diagnostic.range.isEqual(valueRange);
+          return diagnostic.source === MARK_SOURCE && diagnostic.range.isEqual(valueRange);
         });
 
         return [action];
