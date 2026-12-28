@@ -137,7 +137,7 @@ export type ProofPaste = {
   // default-tactic: one line to add to the file. invariants: a file with its header, and `..` where the author has to
   // write. other: nothing more is known of it.
   purpose: 'answer' | 'default-tactic' | 'invariants' | 'other';
-  // Relative to the folder of the package, without a slash at its end. In a folder, any file will do.
+  // Relative to the folder of the package, without a slash at its end. In a folder, any module will do.
   destination: { kind: 'file' | 'folder'; path: string; };
   text: string;
 };
