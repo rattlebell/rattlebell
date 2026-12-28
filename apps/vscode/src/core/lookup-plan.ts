@@ -5,6 +5,9 @@ import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { PackageSearchText } from '@rattlebell/contract/package-search';
 import type { Range } from '@rattlebell/contract/versions';
 
+import { getEffectiveRange } from '@rattlebell/contract/manifest';
+import { packageSearchTextSchema } from '@rattlebell/contract/package-search';
+
 import type {
   ManifestCursorName,
   ManifestCursorRange,
@@ -93,19 +96,68 @@ export type EntryPlanLookup = {
 
 export type EntryPlan = EntryPlanSettled | EntryPlanLookup;
 
+const buildUnjudgedPlan = (obstacle: EntryObstacle): EntryPlanSettled =>
+{
+  return { kind: 'settled', judgment: { kind: 'unjudged', reason: obstacle } };
+};
+
 export const planEntry = (reading: ManifestReading, entry: ManifestEntry): EntryPlan =>
 {
-  throw new Error(`Not built yet: ${reading.entries.length} ${entry.name}`);
+  if (reading.rules.kind === 'unreadable')
+  {
+    return buildUnjudgedPlan({ kind: 'unreadable-rules', key: reading.rules.key });
+  }
+
+  switch (entry.value.kind)
+  {
+    case 'path':
+      return buildUnjudgedPlan({ kind: 'path' });
+    case 'unreadable':
+      return buildUnjudgedPlan({ kind: 'unreadable-value' });
+    case 'range':
+      break;
+  }
+
+  if (entry.list !== 'overrides')
+  {
+    const isOverrideUnreadable = reading.entries.some((other) =>
+    {
+      return other.list === 'overrides' && other.name === entry.name && other.value.kind === 'unreadable';
+    });
+
+    if (isOverrideUnreadable)
+    {
+      return buildUnjudgedPlan({ kind: 'unreadable-override' });
+    }
+
+    const effective = getEffectiveRange({
+      overrides: reading.rules.root.overrides,
+      name: entry.name,
+      declaredRange: entry.value.range,
+    });
+
+    if (effective.overriddenRange !== null)
+    {
+      return { kind: 'settled', judgment: { kind: 'overridden', range: effective.range } };
+    }
+  }
+
+  return {
+    kind: 'lookup',
+    lookup: { name: entry.name, rules: reading.rules },
+    list: entry.list,
+    range: entry.value.range,
+  };
 };
 
 // null while the rules do not read, since they decide which versions are offered.
 export const planRangeCompletion = (reading: ManifestReading, cursor: ManifestCursorRange): PackageLookup | null =>
 {
-  throw new Error(`Not built yet: ${reading.entries.length} ${cursor.name}`);
+  return reading.rules.kind === 'unreadable' ? null : { name: cursor.name, rules: reading.rules };
 };
 
 // null for a text the registry cannot search.
 export const planNameSearch = (cursor: ManifestCursorName): PackageSearchText | null =>
 {
-  throw new Error(`Not built yet: ${cursor.typedText}`);
+  return packageSearchTextSchema.safeParse(cursor.typedText).data ?? null;
 };
