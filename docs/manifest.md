@@ -49,7 +49,9 @@ A JSON Schema of `rattlebell.json` lets an editor complete the keys, show their 
 }
 ```
 
-It needs no extension. A `$schema` key in `rattlebell.json` is no way to do it: `bell` refuses it like any key it does not know.
+It needs no extension. The [extension for VS Code](/docs/vscode) brings the schema with it, and completes package names and version ranges too.
+
+A `$schema` key in `rattlebell.json` is no way to do it: `bell` refuses it like any key it does not know.
 
 The editor does not find every fault, such as a range that does not parse, a license that is no SPDX expression, a URL without a valid host, or a name in two lists of dependencies. The next `bell` command that reads the manifest names those.
 

@@ -66,6 +66,8 @@ bun add --global rattlebell
 
 Each gives the commands `bell`, `b`, and `rattlebell`, which are the same. From npm, the package needs Node.js 22.15 or newer, but does not run on Node.js 23. [Install the CLI](https://rattlebell.com/docs/install-the-cli) has the updates and the shell completion.
 
+An extension for VS Code helps to edit `rattlebell.json`. It is in no store yet; [VS Code](https://rattlebell.com/docs/vscode) says how to try it.
+
 ## Quickstart
 
 Run a program someone published, with no project. `bell` shows what it is about to run and asks once:
@@ -154,7 +156,7 @@ rattlebell is in beta. Feature releases can break things, bugs happen, and secur
 
 ## What this repository is
 
-The source of `bell`, the command line of rattlebell, and of what stands around it: the packages it is built from, the platform checker, the job that publishes the proof kits, the examples, and the docs. All of it is open source under the Apache License 2.0. This is also the one public spot for issues, questions, and ideas.
+The source of `bell`, the command line of rattlebell, and of what stands around it: the packages it is built from, the platform checker, the job that publishes the proof kits, the extension for VS Code, the examples, and the docs. All of it is open source under the Apache License 2.0. This is also the one public spot for issues, questions, and ideas.
 
 The registry behind [rattlebell.com](https://rattlebell.com), its API and its website, is not open source.
 
