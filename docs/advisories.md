@@ -18,7 +18,7 @@ In a package you own:
 2. [File the advisory](#bell-advisory-file), with the fixed version as the end of its range.
 3. [Yank](/docs/unpublishing#bell-yank) the affected versions, so new installs stay off them.
 
-An install takes the fixed version only once it is older than the [minimum release age](/docs/security#the-minimum-release-age), 72 hours by default. So say in `--details` how to avoid the weakness until then.
+An install takes the fixed version only once it is older than the [minimum release age](/docs/security#the-minimum-release-age), 72 hours by default. So say in `--details` how to avoid the weakness until then, or that [bell add --allow-young](/docs/dependencies#take-a-young-version-now) takes the fixed version into a project at once.
 
 In a package of someone else, report it to the owner in private, not in a public issue, so that the owner can publish a fix before the weakness is public. [bell info](/docs/finding-packages#bell-info) names the owner and the repository of a package.
 
