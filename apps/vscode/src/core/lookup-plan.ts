@@ -28,6 +28,11 @@ type LookupFailureOff = {
   kind: 'lookups-off';
 };
 
+// The setting names an address that is no registry.
+type LookupFailureNoRegistry = {
+  kind: 'no-registry';
+};
+
 type LookupFailureRegistry = {
   kind: 'registry-failed';
   error: BellError;
@@ -38,7 +43,11 @@ type LookupFailureCompiler = {
   pin: CompilerPin;
 };
 
-export type LookupFailure = LookupFailureOff | LookupFailureRegistry | LookupFailureCompiler;
+export type LookupFailure =
+  | LookupFailureOff
+  | LookupFailureNoRegistry
+  | LookupFailureRegistry
+  | LookupFailureCompiler;
 
 export type EntryLookupAnswered = {
   kind: 'answered';
@@ -101,6 +110,16 @@ const buildUnjudgedPlan = (obstacle: EntryObstacle): EntryPlanSettled =>
   return { kind: 'settled', judgment: { kind: 'unjudged', reason: obstacle } };
 };
 
+// Also while its path or its version is half typed, so its name is not sent in the meantime.
+const isPathDependency = (reading: ManifestReading, name: PackageName): boolean =>
+{
+  return reading.entries.some(({ list, name: entryName, value }) =>
+  {
+    return list === 'dependencies' && entryName === name
+      && (value.kind === 'path' || (value.kind === 'unreadable' && value.isObject));
+  });
+};
+
 export const planEntry = (reading: ManifestReading, entry: ManifestEntry): EntryPlan =>
 {
   if (reading.rules.kind === 'unreadable')
@@ -116,6 +135,12 @@ export const planEntry = (reading: ManifestReading, entry: ManifestEntry): Entry
       return buildUnjudgedPlan({ kind: 'unreadable-value' });
     case 'range':
       break;
+  }
+
+  // bell takes the package from its folder, whatever another list or an override says of it.
+  if (isPathDependency(reading, entry.name))
+  {
+    return buildUnjudgedPlan({ kind: 'path' });
   }
 
   if (entry.list !== 'overrides')
@@ -150,10 +175,15 @@ export const planEntry = (reading: ManifestReading, entry: ManifestEntry): Entry
   };
 };
 
-// null while the rules do not read, since they decide which versions are offered.
+// null for the name of a path dependency, and while the rules do not read, since they decide which versions are offered.
 export const planRangeCompletion = (reading: ManifestReading, cursor: ManifestCursorRange): PackageLookup | null =>
 {
-  return reading.rules.kind === 'unreadable' ? null : { name: cursor.name, rules: reading.rules };
+  if (reading.rules.kind === 'unreadable' || isPathDependency(reading, cursor.name))
+  {
+    return null;
+  }
+
+  return { name: cursor.name, rules: reading.rules };
 };
 
 // null for a text the registry cannot search.

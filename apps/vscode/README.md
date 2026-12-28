@@ -32,7 +32,7 @@ For the completion of names and ranges, the hover, and the marks, the extension 
 
 It sends names of packages, and nothing else of the file:
 
-- the name of each registry dependency of the open file;
+- the name of each registry dependency of the open file, and of each entry of its `overrides` that is no path dependency;
 - the name of the entry in whose range you ask for a completion, also while that range is empty or half-typed;
 - the start of a name you typed, when a completion is asked in it.
 
