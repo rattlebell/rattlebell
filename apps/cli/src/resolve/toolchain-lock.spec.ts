@@ -25,6 +25,7 @@ import {
   findLockedToolchain,
   findMacBuildToolchain,
   findNewestMacToolchainPin,
+  findNewestProvingToolchainPin,
   formatArchiveText,
   listPinnableToolchains,
   lockListedToolchain,
@@ -204,6 +205,20 @@ describe('listPinnableToolchains', () =>
       ['rattle-foundation@0.1.0-preview.3', testCase.first],
       ['rattle-foundation@0.1.0-preview.2', olderCompiler],
     ]);
+  });
+});
+
+describe('findNewestProvingToolchainPin', () =>
+{
+  it('passes over a version whose first commit has no proof kit, since the pin locks that commit', () =>
+  {
+    const toolchains = [
+      buildSpecListed(buildSpecFoundationCompiler('0.1.0-preview.3', 'b'.repeat(40)), null),
+      buildSpecListed(newerCompiler),
+      buildSpecListed(olderCompiler),
+    ];
+
+    expect(findNewestProvingToolchainPin(toolchains)).toBe(buildSpecPin('0.1.0-preview.2'));
   });
 });
 

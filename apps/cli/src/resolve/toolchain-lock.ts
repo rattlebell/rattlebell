@@ -58,14 +58,6 @@ export const findNewestToolchainPin = (toolchains: ListedToolchain[]): CompilerP
   return toolchain === null ? null : findCompilerPin(toolchain.compiler);
 };
 
-// The same among the releases with a proof kit, without which bell check proves nothing.
-export const findNewestProvingToolchainPin = (toolchains: ListedToolchain[]): CompilerPin | null =>
-{
-  return findNewestToolchainPin(
-    listImportedToolchains(toolchains).filter((toolchain) => toolchain.archives.proofKit !== null),
-  );
-};
-
 const toMacCompiler = (compiler: CompilerIdentity): CompilerIdentity =>
 {
   return { ...compiler, target: 'aarch64-darwin' };
@@ -247,6 +239,16 @@ export const listPinnableToolchains = (
       macToolchain: findListedMacToolchain(toolchains, toolchain.compiler),
     };
   });
+};
+
+// The newest among the pins whose toolchain has a proof kit, without which bell check proves nothing.
+export const findNewestProvingToolchainPin = (toolchains: ListedToolchain[]): CompilerPin | null =>
+{
+  const provingToolchains = listPinnableToolchains(toolchains, null)
+    .map((entry) => entry.toolchain)
+    .filter((toolchain) => toolchain.archives.proofKit !== null);
+
+  return findNewestToolchainPin(provingToolchains);
 };
 
 // For a person. It names the target of a toolchain for a Mac alone, since the other one goes without saying.

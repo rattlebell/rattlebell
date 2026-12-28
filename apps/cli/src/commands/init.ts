@@ -6,6 +6,7 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { parsePackageName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
+import type { ProjectScaffold } from '../scaffold/project-scaffold.ts';
 import type { CreatedProject } from './create-project.ts';
 
 import { findLinkedSourcePath } from '../lib/package-files.ts';
@@ -17,9 +18,9 @@ const buildSourcesLinkedError = (linkPath: string): BellError =>
 {
   return {
     code: 'project-folder-linked',
-    message: `A link stands at ${linkPath}, and bell writes the sources of a project through no link.`,
+    message: `A link stands at ${linkPath}, and bell reads and writes the sources of a project through no link.`,
     fix:
-      `Put the folder itself in the place of the link ${linkPath}, or delete the link, then run \`bell init\` again.`,
+      `Put the folder or the file itself in the place of the link ${linkPath}, or delete the link, then run \`bell init\` again.`,
   };
 };
 
@@ -50,24 +51,16 @@ export const initCommand: Command<'init', CreatedProject> = {
       };
     }
 
-    const rootFilePath = await loadSourceRootPath(context.cwd);
+    const sourceRootPath = await loadSourceRootPath(context.cwd);
 
-    if (!rootFilePath.success)
+    if (!sourceRootPath.success)
     {
-      return rootFilePath;
+      return sourceRootPath;
     }
 
-    if (rootFilePath.value !== null)
-    {
-      return createProject({
-        context: context,
-        folderPath: context.cwd,
-        name: name.value,
-        scaffold: { rootFilePath: rootFilePath.value, files: [] },
-      });
-    }
-
-    const scaffold = buildProjectScaffold({ name: name.value, kind: 'library' });
+    const scaffold: ProjectScaffold = sourceRootPath.value === null
+      ? buildProjectScaffold({ name: name.value, kind: 'library' })
+      : { rootFilePath: sourceRootPath.value, files: [] };
     const linkedPath = await findLinkedSourcePath(context.cwd, scaffold.rootFilePath);
 
     if (!linkedPath.success)
