@@ -16,19 +16,19 @@ type RegistryAccessParams = Pick<CommandContext, 'registryUrl' | 'token' | 'fetc
   storeFolderPath: string;
 };
 
-// The answer a run gives for each of the two things the store saves.
-type AnswerSavedThing = <T>(params: {
+// The answer a run gives for each of the two calls whose answers the store saves.
+type AnswerRecordedCall = <T>(params: {
   savedAnswers: SavedAnswers<T>;
-  // What an error calls the thing.
+  // What an error calls the answer.
   text: string;
   loadFromRegistry: () => Promise<BellResult<T>>;
 }) => Promise<BellResult<T>>;
 
-// The client with its two calls whose answers the store saves led through answerSavedThing.
+// The client with its two calls whose answers the store saves led through answerRecordedCall.
 const buildStoreRoutedClient = (params: {
   client: RegistryClient;
   records: RegistryRecords;
-  answerSavedThing: AnswerSavedThing;
+  answerRecordedCall: AnswerRecordedCall;
 }): RegistryClient =>
 {
   return {
@@ -39,7 +39,7 @@ const buildStoreRoutedClient = (params: {
       {
         const name = packageNameSchema.parse(request.name);
 
-        return params.answerSavedThing({
+        return params.answerRecordedCall({
           savedAnswers: params.records.getPackageDocumentAnswers(name),
           text: formatDocumentText(name),
           loadFromRegistry: () => params.client.packages.getPackageDocument(request),
@@ -50,7 +50,7 @@ const buildStoreRoutedClient = (params: {
       ...params.client.toolchains,
       getToolchainList: (request) =>
       {
-        return params.answerSavedThing({
+        return params.answerRecordedCall({
           savedAnswers: params.records.toolchainListAnswers,
           text: TOOLCHAIN_LIST_TEXT,
           loadFromRegistry: () => params.client.toolchains.getToolchainList(request),
@@ -84,15 +84,15 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
     registry: buildStoreRoutedClient({
       client: buildRegistryClient(params, params.token),
       records: records,
-      answerSavedThing: async (thing) =>
+      answerRecordedCall: async (call) =>
       {
         const loadedAt = params.now();
-        const result = await thing.loadFromRegistry();
+        const result = await call.loadFromRegistry();
         const answer = findRegistryAnswer(result);
 
         if (answer !== null)
         {
-          const fault = await thing.savedAnswers.save({ loadedAt: loadedAt, answer: answer }, params.now);
+          const fault = await call.savedAnswers.save({ loadedAt: loadedAt, answer: answer }, params.now);
 
           if (fault !== null)
           {
@@ -135,9 +135,9 @@ const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords
     registry: buildStoreRoutedClient({
       client: client,
       records: records,
-      answerSavedThing: async (thing) =>
+      answerRecordedCall: async (call) =>
       {
-        const saved = await thing.savedAnswers.load();
+        const saved = await call.savedAnswers.load();
 
         if (!saved.success)
         {
@@ -146,7 +146,7 @@ const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords
 
         if (saved.value === null)
         {
-          return { success: false, error: buildNotStoredError([thing.text]) };
+          return { success: false, error: buildNotStoredError([call.text]) };
         }
 
         loadTimes.push(saved.value.loadedAt.getTime());
