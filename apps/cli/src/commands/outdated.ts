@@ -15,7 +15,7 @@ import { findNewestResolvableVersion } from '@rattlebell/contract/package-docume
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { Command } from '../command.ts';
-import type { RichText } from '../output/blocks.ts';
+import type { Block, RichText } from '../output/blocks.ts';
 import type { AnsweredLockedVersion, DeprecatedVersion } from '../resolve/locked-versions.ts';
 import type { PassedOverPackage } from '../resolve/resolve.ts';
 import type {
@@ -25,10 +25,11 @@ import type {
   VersionRefusalNotAccepted,
 } from '../resolve/version-refusals.ts';
 
+import { formatCount } from '../lib/format-count.ts';
 import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadLocalPackages } from '../lib/project.ts';
-import { buildNext, buildStatus } from '../output/blocks.ts';
+import { buildNext, buildNote, buildStatus, parseAsideProse, shouldShowDetail } from '../output/blocks.ts';
 import { listDeprecatedBlocks } from '../output/install-report.ts';
 import { listDeprecatedVersions } from '../resolve/locked-versions.ts';
 import {
@@ -65,6 +66,8 @@ type OutdatedPackage = {
 };
 
 export type OutdatedResult = {
+  // Whether the call named packages, so the lists below hold those alone.
+  isNarrowedByNames: boolean;
   packages: OutdatedPackage[];
   // Of every asked package, also of one that is on its newest version.
   deprecated: DeprecatedVersion[];
@@ -202,6 +205,39 @@ const buildNewestCell = (outdated: OutdatedPackage): RichText =>
   ];
 };
 
+const listOutdatedTables = (packages: OutdatedPackage[]): Block[] =>
+{
+  const rows = packages.map((outdated): RichText[] =>
+  {
+    return [
+      formatPackageDisplayName(outdated.name),
+      outdated.isDirect ? 'direct' : 'indirect',
+      outdated.lockedVersion,
+      outdated.updateVersion ?? 'removed',
+      buildNewestCell(outdated),
+    ];
+  });
+
+  return rows.length === 0
+    ? []
+    : [{ kind: 'table', header: ['Package', 'Dependency', 'Locked', 'Update', 'Newest'], rows: rows }];
+};
+
+// One line for the outdated indirect packages the table leaves out.
+const listHiddenIndirectBlocks = (params: { hiddenCount: number; listedCount: number; }): Block[] =>
+{
+  if (params.hiddenCount === 0)
+  {
+    return [];
+  }
+
+  const packages = formatCount(params.hiddenCount, 'indirect package is', 'indirect packages are');
+  const outdatedText = params.listedCount === 0 ? 'outdated' : 'outdated too';
+  const pronoun = params.hiddenCount === 1 ? 'it' : 'them';
+
+  return [buildNote(parseAsideProse(`${packages} ${outdatedText}, \`--verbose\` lists ${pronoun}`))];
+};
+
 export const outdatedCommand: Command<'outdated', OutdatedResult> = {
   run: async (input, context) =>
   {
@@ -284,12 +320,13 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
     return {
       success: true,
       value: {
+        isNarrowedByNames: names.value !== null,
         packages: packages.toSorted(compareOutdatedPackages),
         deprecated: listDeprecatedVersions(answered),
       },
     };
   },
-  blocks: (result) =>
+  blocks: (result, reader) =>
   {
     const deprecatedBlocks = listDeprecatedBlocks(result.deprecated);
 
@@ -301,20 +338,14 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       ];
     }
 
-    const rows = result.packages.map((outdated): RichText[] =>
-    {
-      return [
-        formatPackageDisplayName(outdated.name),
-        outdated.isDirect ? 'direct' : 'indirect',
-        outdated.lockedVersion,
-        outdated.updateVersion ?? 'removed',
-        buildNewestCell(outdated),
-      ];
-    });
+    const listsIndirect = result.isNarrowedByNames || shouldShowDetail(reader);
+    const listed = result.packages.filter((outdated) => outdated.isDirect || listsIndirect);
+    // A hidden package moves with the update as well.
     const isUpdateUseful = result.packages.some((outdated) => outdated.updateVersion !== outdated.lockedVersion);
 
     return [
-      { kind: 'table', header: ['Package', 'Dependency', 'Locked', 'Update', 'Newest'], rows: rows },
+      ...listOutdatedTables(listed),
+      ...listHiddenIndirectBlocks({ hiddenCount: result.packages.length - listed.length, listedCount: listed.length }),
       ...deprecatedBlocks,
       ...(isUpdateUseful ? [buildNext({ command: 'update', text: null })] : []),
     ];

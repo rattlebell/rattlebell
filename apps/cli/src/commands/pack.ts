@@ -10,7 +10,7 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import type { Command } from '../command.ts';
 
 import { createFileWhole, replaceFileWhole } from '../lib/file-system.ts';
-import { buildNote, buildStatus } from '../output/blocks.ts';
+import { buildNote, buildStatus, shouldShowDetail } from '../output/blocks.ts';
 import { listArchiveLines } from '../output/packed-archive.ts';
 import { packPublishableProject } from './publish.ts';
 
@@ -101,14 +101,12 @@ export const packCommand: Command<'pack', PackResult> = {
   },
   blocks: (result, reader) =>
   {
-    const listsFiles = reader.isVerbose || reader.form === 'plain';
-
     return [
       buildStatus({
         state: 'done',
         title: `Packed ${formatPackageVersionDisplayName(result.name, result.version)}`,
         lines: listArchiveLines(result),
-        body: listsFiles ? [buildNote(...result.entryPaths)] : [],
+        body: shouldShowDetail(reader) ? [buildNote(...result.entryPaths)] : [],
       }),
     ];
   },

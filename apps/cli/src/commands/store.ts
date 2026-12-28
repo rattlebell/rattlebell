@@ -14,7 +14,7 @@ import { startCountedActivity } from '../lib/counted-activity.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { loadCrateLinkTargets } from '../lib/links.ts';
-import { buildAside, buildNext, buildStatus } from '../output/blocks.ts';
+import { buildAside, buildNext, buildStatus, shouldShowDetail } from '../output/blocks.ts';
 
 type StorePruneRemovalVersion = {
   kind: 'version';
@@ -403,7 +403,7 @@ export const storePruneCommand: Command<'store prune', StorePruneResult> = {
   blocks: (result, reader) =>
   {
     // A dry run is there to say which, a prune how much.
-    const listsRemovals = result.isDryRun || reader.isVerbose || reader.form === 'plain';
+    const listsRemovals = result.isDryRun || shouldShowDetail(reader);
 
     return [
       buildSummaryBlock(result),

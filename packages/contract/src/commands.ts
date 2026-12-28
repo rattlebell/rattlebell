@@ -261,7 +261,7 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: installingGuide,
     note:
-      'Without a name, every package locked from the registry is listed. It changes nothing: no rattlebell.lock, no package, no link.',
+      'Without a name, a terminal shows the outdated direct dependencies and counts the indirect ones, which --verbose lists too. Everywhere else, and with --json, every outdated package is listed. It changes nothing: no rattlebell.lock, no package, no link.',
   },
   audit: {
     group: 'packages',
