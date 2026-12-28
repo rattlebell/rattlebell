@@ -6,6 +6,7 @@ import type {
   PackageDocument,
   PackageVersion,
   VersionCheckJudgment,
+  VersionDeprecation,
   YankedVersion,
 } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
@@ -97,8 +98,15 @@ export type UnprovedLockedVersions = {
   unchecked: UncheckedPackage[];
 };
 
+export type DeprecatedVersion = {
+  name: PackageName;
+  version: Version;
+  deprecation: VersionDeprecation;
+};
+
 export type LockedVersionReport = {
   yanked: YankedVersion[];
+  deprecated: DeprecatedVersion[];
   unchecked: UncheckedPackage[];
   // The entries of every waiving list; the field keeps its name, because scripts read it from the --json result.
   unsafe: WaivedLockedVersion[];
@@ -309,7 +317,7 @@ const listBindingRefusals = (params: {
   });
 };
 
-const listYankedVersions = (judged: JudgedLockedVersion[]): YankedVersion[] =>
+const listYankedVersions =(judged: JudgedLockedVersion[]): YankedVersion[] =>
 {
   return judged.flatMap(({ name, version, listed }): YankedVersion[] =>
   {
@@ -354,6 +362,20 @@ const findWaivedLockedVersion = (params: {
   };
 };
 
+// A package whose document did not load is left out, since nothing says whether its version is deprecated.
+export const listDeprecatedVersions = (locked: AnsweredLockedVersion[]): DeprecatedVersion[] =>
+{
+  return locked.flatMap((answered): DeprecatedVersion[] =>
+  {
+    const listed = answered.document.success ? findListedVersion(answered.document.value, answered.version) : null;
+    const deprecation = listed?.deprecation ?? null;
+
+    return deprecation === null
+      ? []
+      : [{ name: answered.name, version: answered.version, deprecation: deprecation }];
+  });
+};
+
 // For a name the root does not waive, the first document that did not load fails the report before any refused version.
 export const buildLockedVersionReport = (params: {
   locked: AnsweredLockedVersion[];
@@ -382,6 +404,7 @@ export const buildLockedVersionReport = (params: {
     success: true,
     value: {
       yanked: listYankedVersions(versions.judged),
+      deprecated: listDeprecatedVersions(params.locked),
       unchecked: versions.unchecked,
       unsafe: versions.judged.flatMap((locked): WaivedLockedVersion[] =>
       {

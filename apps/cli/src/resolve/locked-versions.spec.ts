@@ -22,9 +22,15 @@ import {
   specAcceptedElsewhere,
   specAcceptedElsewhereRefusal,
   specCompiler,
+  specDeprecation,
   specOtherCompiler,
 } from '../testing/package-documents.ts';
-import { buildLockedVersionReport, listLockedVersionFindings, listUnprovedLockedVersions } from './locked-versions.ts';
+import {
+  buildLockedVersionReport,
+  listDeprecatedVersions,
+  listLockedVersionFindings,
+  listUnprovedLockedVersions,
+} from './locked-versions.ts';
 
 const yank: VersionYank = {
   message: 'Corrupts the cache on Windows; use 1.2.1.',
@@ -43,7 +49,11 @@ const registryFailed: BellError = {
   fix: 'Retry.',
 };
 
-const emptyReport: LockedVersionReport = { ...emptyLockfileYankReport, ...emptyLockedPlatformReport };
+const emptyReport: LockedVersionReport = {
+  ...emptyLockfileYankReport,
+  ...emptyLockedPlatformReport,
+  deprecated: [],
+};
 
 const buildAnsweredVersion = (
   name: string,
@@ -326,6 +336,23 @@ describe('listLockedVersionFindings', () =>
     });
 
     expect(listed).toEqual(example.expected);
+  });
+});
+
+describe('listDeprecatedVersions', () =>
+{
+  it('lists each package locked at a deprecated version, and none whose document did not load or list it', () =>
+  {
+    const deprecations = { '1.2.0': specDeprecation };
+    const jsonDocument = buildSpecPackageDocument('json', ['1.0.0', '1.2.0'], { deprecations: deprecations });
+    const yamlDocument = buildSpecPackageDocument('yaml', ['1.0.0', '1.2.0'], { deprecations: deprecations });
+
+    expect(listDeprecatedVersions([
+      buildAnsweredVersion('json', '1.2.0', jsonDocument),
+      buildAnsweredVersion('yaml', '1.0.0', yamlDocument),
+      buildAnsweredVersion('toml', '1.2.0', buildSpecPackageDocument('toml', ['1.0.0'])),
+      buildAnsweredVersion('csv', '1.2.0', notFound),
+    ])).toEqual([{ name: 'json', version: '1.2.0', deprecation: specDeprecation }]);
   });
 });
 

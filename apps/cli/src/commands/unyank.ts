@@ -6,7 +6,7 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
-import { formatPackageArgument } from '../lib/package-arguments.ts';
+import { formatPackageArgument, parsePackageVersionArgument } from '../lib/package-arguments.ts';
 import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
 import { buildStatus } from '../output/blocks.ts';
 
@@ -19,17 +19,10 @@ export const unyankCommand: Command<'unyank', UnyankResult> = {
   run: async (input, context) =>
   {
     const unyankAnswer = await runPublishedVersionCommand({
-      positionals: input.positionals,
-      usage: commandCatalogue.unyank.usage,
-      formatCommandLine: (argument) =>
-      {
-        return `bell unyank ${formatPackageArgument(argument.name, argument.version)}`;
-      },
+      request: parsePackageVersionArgument(input.positionals, commandCatalogue.unyank.usage),
+      formatCommandLine: (request) => `bell unyank ${formatPackageArgument(request.name, request.version)}`,
       context: context,
-      callRegistry: (argument) =>
-      {
-        return context.registry.publish.unyankVersion({ name: argument.name, version: argument.version });
-      },
+      callRegistry: context.registry.publish.unyankVersion,
     });
 
     if (!unyankAnswer.success)

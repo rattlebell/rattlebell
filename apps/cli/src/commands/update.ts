@@ -9,7 +9,7 @@ import { formatPackageDisplayName, formatPackageDisplayNames } from '@rattlebell
 import type { Command } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
 import type { Block } from '../output/blocks.ts';
-import type { InstallResult } from './install.ts';
+import type { InstallReport } from './install.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
@@ -19,11 +19,10 @@ import { buildStatusRow } from '../output/blocks.ts';
 import { buildLockfileRow, formatLockfileState, listInstallAttentionBlocks } from '../output/install-report.ts';
 import { installProject } from './install.ts';
 
-export type UpdateResult =
-  & Pick<InstallResult, 'lockfileChanged' | 'yanks' | 'platform' | 'passedOver' | 'releaseAgeExclusion'>
-  & {
-    changes: PackageChange[];
-  };
+export type UpdateResult = InstallReport & {
+  lockfileChanged: boolean;
+  changes: PackageChange[];
+};
 
 // null when no name is given, which releases every package.
 export const parseReleasedNames = (positionals: string[], usage: string): BellResult<PackageName[] | null> =>
@@ -145,17 +144,14 @@ export const updateCommand: Command<'update', UpdateResult> = {
       return installed;
     }
 
-    const { previous, result } = installed.value;
+    const { previous, report, result } = installed.value;
 
     return {
       success: true,
       value: {
         changes: listPackageChanges(previous.lockfile, result.packages),
         lockfileChanged: result.lockfileChanged,
-        yanks: result.yanks,
-        platform: result.platform,
-        passedOver: result.passedOver,
-        releaseAgeExclusion: result.releaseAgeExclusion,
+        ...report,
       },
     };
   },

@@ -14,6 +14,7 @@ import {
   parsePackageArgument,
   parsePackageNameArgument,
   parsePackageNameArguments,
+  parsePackageRangeArgument,
   parsePackageVersionArgument,
 } from './package-arguments.ts';
 
@@ -72,6 +73,7 @@ describe('parseDependencyArguments', () =>
 
     expect(parsed).toMatchObject({ success: false, error: { code: 'invalid-request' } });
     expect(parsed.success ? null : parsed.error.message).toContain(`"${argument}"`);
+    expect(parsed.success ? null : parsed.error.fix).toContain('or leave out the @ to take the newest version.');
   });
 
   it('refuses a name that is no package name as invalid-package-name', () =>
@@ -195,6 +197,62 @@ describe('parsePackageNameArgument', () =>
   it('refuses a name that is no package name as invalid-package-name', () =>
   {
     expect(parsePackageNameArgument(['std'], 'bell why <name>')).toMatchObject({
+      success: false,
+      error: { code: 'invalid-package-name' },
+    });
+  });
+});
+
+describe('parsePackageRangeArgument', () =>
+{
+  const RANGE_USAGE = 'bell undeprecate <name>[@<range>]';
+
+  it.each([
+    { argument: 'json', name: 'json', range: null },
+    { argument: '@Acme/HTTP@<2', name: 'acme__http', range: '<2' },
+    { argument: 'json@>=1.0.0 <2.0.0', name: 'json', range: '>=1.0.0 <2.0.0' },
+  ])('splits $argument into its name and its range', ({ argument, name, range }) =>
+  {
+    expect(parsePackageRangeArgument([argument], RANGE_USAGE)).toEqual({
+      success: true,
+      value: { name: name, range: range },
+    });
+  });
+
+  it.each([
+    [[], 'none'],
+    [['json', 'yaml@1'], '2: json yaml@1'],
+  ])('refuses %j as invalid-request naming what it got and the usage', (positionals, given) =>
+  {
+    expect(parsePackageRangeArgument(positionals, RANGE_USAGE)).toEqual({
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message:
+          `The command takes exactly one package as <name>[@<range>], and got ${given}; the usage is \`${RANGE_USAGE}\`.`,
+        fix:
+          `Run \`${RANGE_USAGE}\` with one package, written as @acme/file_path or, for a range of its versions, as @acme/file_path@^1.2.0.`,
+      },
+    });
+  });
+
+  it('refuses a text that is no range, and says that the name alone means every version', () =>
+  {
+    expect(parsePackageRangeArgument(['@acme/http@latest'], RANGE_USAGE)).toEqual({
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message:
+          'The argument "@acme/http@latest" names the range "latest", which is not a range of semantic versions.',
+        fix:
+          'Write the range after the last @ as a semantic version range, such as @acme/http@^1.2.0, or leave out the @ to name every version.',
+      },
+    });
+  });
+
+  it('refuses a name that is no package name as invalid-package-name', () =>
+  {
+    expect(parsePackageRangeArgument(['file-path'], RANGE_USAGE)).toMatchObject({
       success: false,
       error: { code: 'invalid-package-name' },
     });

@@ -16,7 +16,8 @@ import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versi
 
 import type { Command } from '../command.ts';
 import type { RichText } from '../output/blocks.ts';
-import type { LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
+import type { AnsweredLockedVersion, DeprecatedVersion } from '../resolve/locked-versions.ts';
+import type { PassedOverPackage } from '../resolve/resolve.ts';
 import type {
   CandidateRefusal,
   CombinationRefusal,
@@ -24,10 +25,12 @@ import type {
   VersionRefusalNotAccepted,
 } from '../resolve/version-refusals.ts';
 
-import { findRegistryVersion } from '../lib/locked-packages.ts';
+import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadLocalPackages } from '../lib/project.ts';
 import { buildNext, buildStatus } from '../output/blocks.ts';
+import { listDeprecatedBlocks } from '../output/install-report.ts';
+import { listDeprecatedVersions } from '../resolve/locked-versions.ts';
 import {
   findBindingAcceptanceRefusal,
   findPlatformRefusal,
@@ -35,7 +38,7 @@ import {
   formatVersionRefusal,
   isCombinationRefusal,
 } from '../resolve/version-refusals.ts';
-import { buildRunDocumentLoader, planResolvedInstall } from './install.ts';
+import { buildRunDocumentLoader, loadAnsweredLockedVersions, planResolvedInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
@@ -63,6 +66,8 @@ type OutdatedPackage = {
 
 export type OutdatedResult = {
   packages: OutdatedPackage[];
+  // Of every asked package, also of one that is on its newest version.
+  deprecated: DeprecatedVersion[];
 };
 
 // The document tells the unlisted combinations, also of a version outside the ranges, which the plan never lists. A
@@ -93,35 +98,16 @@ const findNewestCombinationRefusal = (params: {
   return refused !== undefined && isCombinationRefusal(refused.reason) ? refused.reason : null;
 };
 
-const findOutdatedPackage = async (params: {
-  name: PackageName;
+const findOutdatedPackage = (params: {
+  locked: AnsweredLockedVersion;
   manifest: ProjectManifest;
-  locked: LockfileFormat2;
   // As bell update would write it; its compiler judges the newest version.
   planned: LockfileFormat2;
   passedOver: PassedOverPackage[];
-  loadDocument: LoadDocument;
   now: Date;
-}): Promise<BellResult<OutdatedPackage | null>> =>
+}): BellResult<OutdatedPackage | null> =>
 {
-  const lockedVersion = findRegistryVersion(findOwnEntry(params.locked.packages, params.name));
-
-  if (lockedVersion === null)
-  {
-    throw new Error(
-      `findReleasedNames released ${params.name}, which rattlebell.lock does not lock from the registry.`,
-    );
-  }
-
-  const plannedEntry = findOwnEntry(params.planned.packages, params.name);
-
-  // The project now takes the package from a path, so no version of the registry is newer for it.
-  if (plannedEntry?.source === 'path')
-  {
-    return { success: true, value: null };
-  }
-
-  const document = await params.loadDocument(params.name);
+  const { document, name, version: lockedVersion } = params.locked;
 
   if (!document.success)
   {
@@ -139,10 +125,10 @@ const findOutdatedPackage = async (params: {
   const releaseAgeWait = findReleaseAgeWait({
     settings: params.manifest,
     now: params.now,
-    name: params.name,
+    name: name,
     publishedAt: newest.publishedAt,
   });
-  const override = findOwnEntry(params.manifest.overrides, params.name);
+  const override = findOwnEntry(params.manifest.overrides, name);
   const outsideOverride = override !== null && !isVersionSatisfying(newest.version, override) ? override : null;
   const compiler = params.planned.toolchain?.compiler ?? null;
   const platformRefusal = findPlatformRefusal(newest, compiler);
@@ -150,10 +136,10 @@ const findOutdatedPackage = async (params: {
   return {
     success: true,
     value: {
-      name: params.name,
-      isDirect: findOwnEntry(getDirectDependencies(params.manifest), params.name) !== null,
+      name: name,
+      isDirect: findOwnEntry(getDirectDependencies(params.manifest), name) !== null,
       lockedVersion: lockedVersion,
-      updateVersion: findRegistryVersion(plannedEntry),
+      updateVersion: findRegistryVersion(findOwnEntry(params.planned.packages, name)),
       newestVersion: newest.version,
       newestComesOfAgeAt: releaseAgeWait?.comesOfAgeAt ?? null,
       newestReleaseAgeWait: releaseAgeWait,
@@ -161,7 +147,7 @@ const findOutdatedPackage = async (params: {
       newestPlatformCheckState: platformRefusal?.state ?? 'accepted',
       newestPlatformRefusal: platformRefusal,
       newestCombinationRefusal: findNewestCombinationRefusal({
-        name: params.name,
+        name: name,
         manifest: params.manifest,
         compiler: compiler,
         newest: newest,
@@ -270,19 +256,23 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       return plan;
     }
 
-    const found = await Promise.all([...released.value].map((name) =>
+    const planned = plan.value.lockfile;
+    // A package the project now takes from a path has no newer version in the registry, so its document is not read.
+    const asked = listLockedRegistryVersions(lockfile).filter((locked) =>
+    {
+      return released.value.has(locked.name) && findOwnEntry(planned.packages, locked.name)?.source !== 'path';
+    });
+    const answered = await loadAnsweredLockedVersions({ loadDocument: loadDocument, versions: asked });
+    const collected = collectResults(answered.map((locked) =>
     {
       return findOutdatedPackage({
-        name: name,
+        locked: locked,
         manifest: project.manifest,
-        locked: lockfile,
-        planned: plan.value.lockfile,
+        planned: planned,
         passedOver: plan.value.passedOver,
-        loadDocument: loadDocument,
         now: now,
       });
     }));
-    const collected = collectResults(found);
 
     if (!collected.success)
     {
@@ -291,13 +281,24 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
 
     const packages = collected.value.filter((outdated): outdated is OutdatedPackage => outdated !== null);
 
-    return { success: true, value: { packages: packages.toSorted(compareOutdatedPackages) } };
+    return {
+      success: true,
+      value: {
+        packages: packages.toSorted(compareOutdatedPackages),
+        deprecated: listDeprecatedVersions(answered),
+      },
+    };
   },
   blocks: (result) =>
   {
+    const deprecatedBlocks = listDeprecatedBlocks(result.deprecated);
+
     if (result.packages.length === 0)
     {
-      return [buildStatus({ state: 'done', title: 'Every listed package is on its newest version' })];
+      return [
+        buildStatus({ state: 'done', title: 'Every listed package is on its newest version' }),
+        ...deprecatedBlocks,
+      ];
     }
 
     const rows = result.packages.map((outdated): RichText[] =>
@@ -314,6 +315,7 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
 
     return [
       { kind: 'table', header: ['Package', 'Dependency', 'Locked', 'Update', 'Newest'], rows: rows },
+      ...deprecatedBlocks,
       ...(isUpdateUseful ? [buildNext({ command: 'update', text: null })] : []),
     ];
   },

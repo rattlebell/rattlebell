@@ -32,6 +32,7 @@ import {
   buildSpecPackageVersion,
   specAcceptedElsewhere,
   specCompiler,
+  specDeprecation,
   specOtherCompiler,
 } from '../testing/package-documents.ts';
 import { addCommand } from './add.ts';
@@ -217,6 +218,25 @@ describe('addCommand', () =>
     expect(drawSpecResult(addCommand, getSpecValue(added)).person).toContain(`
   ▲ Yanked, but still locked: 1 package
     yaml 0.3.0: Loses keys with a dot.
+`);
+  });
+
+  it('adds a deprecated version like any other, and reports it in its result and to its reader', async () =>
+  {
+    publishSpecPackage('yaml', ['0.3.0'], { deprecations: { '0.3.0': specDeprecation } });
+
+    const added = await runAdd(['yaml']);
+
+    expect(added).toMatchObject({
+      success: true,
+      value: {
+        added: [{ name: 'yaml', range: '^0.3.0' }],
+        install: { deprecated: [{ name: 'yaml', version: '0.3.0', deprecation: specDeprecation }] },
+      },
+    });
+    expect(drawSpecResult(addCommand, getSpecValue(added)).person).toContain(`
+  ▲ Deprecated: 1 package
+    yaml 0.3.0, succeeded by @acme/fetch: No longer maintained.
 `);
   });
 

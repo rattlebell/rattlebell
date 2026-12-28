@@ -6,7 +6,7 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
-import { formatPackageArgument } from '../lib/package-arguments.ts';
+import { formatPackageArgument, parsePackageVersionArgument } from '../lib/package-arguments.ts';
 import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
 import { buildAside, buildStatus } from '../output/blocks.ts';
 
@@ -19,17 +19,10 @@ export const unpublishCommand: Command<'unpublish', UnpublishResult> = {
   run: async (input, context) =>
   {
     const unpublishAnswer = await runPublishedVersionCommand({
-      positionals: input.positionals,
-      usage: commandCatalogue.unpublish.usage,
-      formatCommandLine: (argument) =>
-      {
-        return `bell unpublish ${formatPackageArgument(argument.name, argument.version)}`;
-      },
+      request: parsePackageVersionArgument(input.positionals, commandCatalogue.unpublish.usage),
+      formatCommandLine: (request) => `bell unpublish ${formatPackageArgument(request.name, request.version)}`,
       context: context,
-      callRegistry: (argument) =>
-      {
-        return context.registry.publish.unpublishVersion({ name: argument.name, version: argument.version });
-      },
+      callRegistry: context.registry.publish.unpublishVersion,
     });
 
     if (!unpublishAnswer.success)

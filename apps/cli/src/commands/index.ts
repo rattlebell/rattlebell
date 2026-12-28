@@ -11,6 +11,7 @@ import { auditCommand } from './audit.ts';
 import { buildCommand } from './build.ts';
 import { checkCommand } from './check.ts';
 import { buildCompletionCommand } from './completion.ts';
+import { deprecateCommand } from './deprecate.ts';
 import { infoCommand } from './info.ts';
 import { initCommand } from './init.ts';
 import { installCommand } from './install.ts';
@@ -29,6 +30,7 @@ import { searchCommand } from './search.ts';
 import { storePruneCommand } from './store.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
 import { treeCommand } from './tree.ts';
+import { undeprecateCommand } from './undeprecate.ts';
 import { unpublishCommand } from './unpublish.ts';
 import { unyankCommand } from './unyank.ts';
 import { updateGlobalCommand } from './update-global.ts';
@@ -79,6 +81,8 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   unpublish: bindCatalogueCommand('unpublish', unpublishCommand),
   yank: bindCatalogueCommand('yank', yankCommand),
   unyank: bindCatalogueCommand('unyank', unyankCommand),
+  deprecate: bindCatalogueCommand('deprecate', deprecateCommand),
+  undeprecate: bindCatalogueCommand('undeprecate', undeprecateCommand),
   search: bindCatalogueCommand('search', searchCommand),
   info: bindCatalogueCommand('info', infoCommand),
   // bell completion reads the list when it runs, after the list is built.

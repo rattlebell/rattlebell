@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { quoteForeignText, toOneLine } from './foreign-text.ts';
+import { quoteForeignText, toOneLine, toVersionNoticeLine } from './foreign-text.ts';
 
 describe('toOneLine', () =>
 {
@@ -23,6 +23,25 @@ describe('toOneLine', () =>
   ])('answers $title', (example) =>
   {
     expect(toOneLine(example.text)).toBe(example.line);
+  });
+});
+
+describe('toVersionNoticeLine', () =>
+{
+  it.each([
+    { title: 'a joiner between letters', text: 'می\u200cخواهم', line: 'می\u200cخواهم' },
+    {
+      title: 'a joined emoji with its selector',
+      text: '\u2764\ufe0f\u200d\u{1f525}',
+      line: '\u2764\ufe0f\u200d\u{1f525}',
+    },
+    { title: 'no bidirectional override', text: '\u202eOld\u202c \u2066x\u2069', line: 'Old x' },
+    { title: 'an escape sequence without its escape', text: '\u001b[2JOld\u009b0m', line: '[2JOld0m' },
+    { title: 'line breaks and tabs as one blank', text: 'Old.\r\n\tUse\u0085a\u2028b\u2029c', line: 'Old. Use a b c' },
+    { title: 'no blank around the text', text: '\n Old. \u0000', line: 'Old.' },
+  ])('answers $title', (example) =>
+  {
+    expect(toVersionNoticeLine(example.text)).toBe(example.line);
   });
 });
 
