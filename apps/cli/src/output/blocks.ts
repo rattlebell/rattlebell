@@ -97,8 +97,8 @@ type BlockNext = {
   steps: NextStep[];
 };
 
-// A text another program reads, such as a completion script, written byte for byte, its last line break included. A
-// terminal gets it without its control characters.
+// A text another program reads, such as a completion script, written byte for byte, its last line break included. Only
+// the screen of a person gets it without its control characters.
 type BlockVerbatim = {
   kind: 'verbatim';
   text: string;
