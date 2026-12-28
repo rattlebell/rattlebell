@@ -14,7 +14,7 @@ export const findProgramName = (params: {
   scriptPath: string;
 }): string =>
 {
-  // Set by the launcher of install.sh, which runs the script by its own path.
+  // Set by the launchers of install.sh and install.ps1, which run the script by its own path.
   const calledAs = params.env['RATTLEBELL_CALLED_AS'] ?? basename(params.scriptPath);
 
   return calledAs === SHORT_PROGRAM_NAME ? SHORT_PROGRAM_NAME : PROGRAM_NAME;

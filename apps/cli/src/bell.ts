@@ -5,6 +5,7 @@ import { processTerminalOutput } from './terminal/process-terminal.ts';
 const unsupportedNodeText = findUnsupportedNodeText({
   nodeVersion: process.versions.node,
   supportedRange: manifest.engines.node,
+  platform: process.platform,
 });
 
 if (unsupportedNodeText === null)

@@ -8,6 +8,8 @@ rattlebell is the package manager and registry of the language Rattle. Its comma
 curl -fsSL https://rattlebell.com/install | sh
 ```
 
+On Windows, in PowerShell: `irm https://rattlebell.com/install.ps1 | iex`
+
 Or with Homebrew, or with npm and Node.js 22.15 or newer:
 
 ```sh

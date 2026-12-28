@@ -10,6 +10,8 @@ rattlebell is a security-first package manager and registry for the language Rat
 curl -fsSL https://rattlebell.com/install | sh
 ```
 
+On Windows, in PowerShell: `irm https://rattlebell.com/install.ps1 | iex`
+
 Or with Homebrew, or with npm and Node.js 22.15 or newer:
 
 ```sh
