@@ -124,6 +124,12 @@ export type OutputReader = {
   platform: string;
 };
 
+// Whether to show a detail that only a person without --verbose goes without.
+export const shouldShowDetail = (reader: OutputReader): boolean =>
+{
+  return reader.form === 'plain' || reader.isVerbose;
+};
+
 export const buildStatusRow = (
   row: Pick<StatusRow, 'state' | 'title'> & Partial<Pick<StatusRow, 'detail' | 'lines'>>,
 ): StatusRow =>

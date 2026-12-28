@@ -137,7 +137,31 @@ describe('outdatedCommand', () =>
         newestCombinationRefusal: null,
       },
     ]);
+  });
+
+  it('counts the indirect packages for a person, lists them with --verbose, and always lists them in the plain form', async () =>
+  {
+    setUpMixedProject();
+
+    const outdated = getSpecValue(await runOutdated([]));
+    const plain = `Package          Dependency  Locked  Update  Newest
+json             direct      1.0.0   1.2.0   2.0.0
+@acme/file_path  indirect    2.0.0   2.1.0   3.0.0
+`;
+
+    expect(outdated.isNarrowedByNames).toBe(false);
     expect(drawSpecResult(outdatedCommand, outdated)).toEqual({
+      person: `
+  Package   Dependency   Locked   Update   Newest
+  json      direct       1.0.0    1.2.0    2.0.0
+
+  1 indirect package is outdated too, --verbose lists it
+
+  Next   b update
+`,
+      plain: plain,
+    });
+    expect(drawSpecResult(outdatedCommand, outdated, { isVerbose: true })).toEqual({
       person: `
   Package           Dependency   Locked   Update   Newest
   json              direct       1.0.0    1.2.0    2.0.0
@@ -145,11 +169,33 @@ describe('outdatedCommand', () =>
 
   Next   b update
 `,
-      plain: `Package          Dependency  Locked  Update  Newest
-json             direct      1.0.0   1.2.0   2.0.0
-@acme/file_path  indirect    2.0.0   2.1.0   3.0.0
-`,
+      plain: plain,
     });
+  });
+
+  it('says for a person that only indirect packages are outdated, with the update that moves them', async () =>
+  {
+    publishSpecPackage('http', ['1.0.0'], { dependencies: { '1.0.0': { json: '^1.0.0', yaml: '^1.0.0' } } });
+    publishSpecPackage('json', ['1.0.0', '1.2.0'], { deprecations: { '1.0.0': specDeprecation } });
+    publishSpecPackage('yaml', ['1.0.0', '1.1.0']);
+    specWorld.manifest = buildSpecManifest({ http: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      http: buildLockedRegistryPackage('http', '1.0.0', ['json', 'yaml']),
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+      yaml: buildLockedRegistryPackage('yaml', '1.0.0'),
+    });
+
+    const outdated = getSpecValue(await runOutdated([]));
+
+    expect(drawSpecResult(outdatedCommand, outdated).person).toBe(`
+  2 indirect packages are outdated, --verbose lists them
+
+  ▲ Deprecated: 1 package
+    json 1.0.0, succeeded by @acme/fetch: No longer maintained.
+    A deprecated version still installs as before
+
+  Next   b update
+`);
   });
 
   it('writes nothing, also with CI set, and reads each document once', async () =>
@@ -197,13 +243,20 @@ json             direct      1.0.0   1.2.0   2.0.0
     }
   });
 
-  it('lists only the named packages and resolves with only those released', async () =>
+  it('lists only the named packages, an indirect one for a person too, and resolves with only those released', async () =>
   {
     setUpMixedProject();
 
     const outdated = getSpecValue(await runOutdated(['@acme/file_path']));
 
+    expect(outdated.isNarrowedByNames).toBe(true);
     expect(outdated.packages.map((outdatedPackage) => outdatedPackage.name)).toEqual(['acme__file_path']);
+    expect(drawSpecResult(outdatedCommand, outdated).person).toBe(`
+  Package           Dependency   Locked   Update   Newest
+  @acme/file_path   indirect     2.0.0    2.1.0    3.0.0
+
+  Next   b update
+`);
   });
 
   it('answers not-found with the usage of bell outdated for a name the lockfile does not lock from the registry', async () =>
@@ -329,7 +382,7 @@ warning  Deprecated: 1 package
     specWorld.locals = { [toSpecName('json')]: { manifest: buildSpecManifest({}), path: '../json' } };
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
 
-    expect(getSpecValue(await runOutdated([]))).toEqual({ packages: [], deprecated: [] });
+    expect(getSpecValue(await runOutdated([]))).toEqual({ isNarrowedByNames: false, packages: [], deprecated: [] });
     expect(specWorld.documentReads).toEqual([]);
   });
 
