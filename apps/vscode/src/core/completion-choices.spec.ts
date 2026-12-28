@@ -9,7 +9,7 @@ import type { SpecAnsweredVersion } from './judged-entries.fixtures.ts';
 import { listNameChoices, listRangeChoices } from './completion-choices.ts';
 import { buildSpecAnswer, SPEC_NOW } from './judged-entries.fixtures.ts';
 import { planRangeCompletion } from './lookup-plan.ts';
-import { findManifestCursor, readManifestText } from './manifest-text.ts';
+import { getCursorAtBar, readTextAtBar } from './manifest-cursors.fixtures.ts';
 
 const buildListing = (name: string, description = 'A package.'): PackageListing =>
 {
@@ -26,15 +26,11 @@ const buildListing = (name: string, description = 'A package.'): PackageListing 
 
 const completeNames = (textWithBar: string, listings: PackageListing[]): NameChoice[] =>
 {
-  const text = textWithBar.replace('|', '');
-  const cursor = findManifestCursor(text, textWithBar.indexOf('|'));
-
-  if (cursor?.kind !== 'name')
-  {
-    throw new Error(`No name stands at the cursor in ${textWithBar}.`);
-  }
-
-  return listNameChoices({ listings: listings, entries: readManifestText(text).entries, cursor: cursor });
+  return listNameChoices({
+    listings: listings,
+    entries: readTextAtBar(textWithBar).reading.entries,
+    cursor: getCursorAtBar(textWithBar, 'name'),
+  });
 };
 
 describe('listNameChoices', () =>
@@ -68,15 +64,8 @@ describe('listNameChoices', () =>
 
 const completeRanges = (textWithBar: string, versions: SpecAnsweredVersion[]): RangeChoice[] =>
 {
-  const text = textWithBar.replace('|', '');
-  const cursor = findManifestCursor(text, textWithBar.indexOf('|'));
-
-  if (cursor?.kind !== 'range')
-  {
-    throw new Error(`No range stands at the cursor in ${textWithBar}.`);
-  }
-
-  const lookup = planRangeCompletion(readManifestText(text), cursor);
+  const cursor = getCursorAtBar(textWithBar, 'range');
+  const lookup = planRangeCompletion(readTextAtBar(textWithBar).reading, cursor);
 
   if (lookup === null)
   {

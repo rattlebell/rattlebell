@@ -102,8 +102,10 @@ An HTTP parser.
 
   it('names the setting of the registry where it names none', () =>
   {
-    expect(formatHover({ kind: 'unjudged', reason: { kind: 'lookups-off' } }, null)).toContain(
-      'the setting `rattlebell.registry` names none',
+    expect(readReferences(formatHover({ kind: 'unjudged', reason: { kind: 'no-registry' } }, null))).toBe(
+      `**@acme/http**
+
+The registry is not asked, because the setting \`rattlebell.registry\` names none.`,
     );
   });
 

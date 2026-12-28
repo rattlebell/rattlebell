@@ -2,9 +2,10 @@ import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { defaultReleaseAgeSettings, projectlessRoot } from '@rattlebell/resolver/version-refusals';
 import { describe, expect, it } from 'vitest';
 
-import type { ManifestCursor, ManifestReading, TextSpan } from './manifest-text.ts';
+import type { ManifestReading, TextSpan } from './manifest-text.ts';
 
-import { findManifestCursor, readManifestText } from './manifest-text.ts';
+import { readTextAtBar } from './manifest-cursors.fixtures.ts';
+import { readManifestText } from './manifest-text.ts';
 
 const listEntryTexts = (reading: ManifestReading): string[] =>
 {
@@ -158,14 +159,6 @@ describe('readManifestText', () =>
   });
 });
 
-// The bar stands for the cursor.
-const findCursorAtBar = (textWithBar: string): { text: string; cursor: ManifestCursor | null; } =>
-{
-  const text = textWithBar.replace('|', '');
-
-  return { text: text, cursor: findManifestCursor(text, textWithBar.indexOf('|')) };
-};
-
 describe('findManifestCursor', () =>
 {
   it.each([
@@ -181,7 +174,7 @@ describe('findManifestCursor', () =>
     { text: '{ "dependencies": {\n |\n "a": "1.0.0" } }', typed: '', span: '', hasValue: false },
   ])('finds a name in $text', ({ text: textWithBar, typed, span, hasValue }) =>
   {
-    const { text, cursor } = findCursorAtBar(textWithBar);
+    const { text, cursor } = readTextAtBar(textWithBar);
 
     expect(cursor).toMatchObject({ kind: 'name', list: 'dependencies', typedText: typed, hasValue: hasValue });
     expect(cursor === null ? null : cutSpan(text, cursor.span)).toBe(span);
@@ -197,7 +190,7 @@ describe('findManifestCursor', () =>
     { text: '{ "overrides": { "a": |', typed: '', span: '' },
   ])('finds a range in $text', ({ text: textWithBar, typed, span }) =>
   {
-    const { text, cursor } = findCursorAtBar(textWithBar);
+    const { text, cursor } = readTextAtBar(textWithBar);
 
     expect(cursor).toMatchObject({ kind: 'range', list: 'overrides', name: 'a', typedText: typed });
     expect(cursor === null ? null : cutSpan(text, cursor.span)).toBe(span);
@@ -224,6 +217,6 @@ describe('findManifestCursor', () =>
     '{ "dependencies": { /* "a|" */ } }',
   ])('finds none in %s', (textWithBar) =>
   {
-    expect(findCursorAtBar(textWithBar).cursor).toBeNull();
+    expect(readTextAtBar(textWithBar).cursor).toBeNull();
   });
 });

@@ -197,16 +197,16 @@ describe('lookUpEntry', () =>
     expect(spec.logLines).toEqual(['not-found: No such package.']);
   });
 
-  it('asks nothing while the lookups are off or the address is no registry', async () =>
+  it.each([
+    { title: 'the lookups are off', settings: { isLookupEnabled: false }, kind: 'lookups-off' },
+    { title: 'the address is no registry', settings: { registryOrigin: null }, kind: 'no-registry' },
+  ])('asks nothing while $title', async ({ settings, kind }) =>
   {
-    for (const params of [{ isLookupEnabled: false }, { registryOrigin: null }])
-    {
-      const spec = setUpLookups(params);
+    const spec = setUpLookups(settings);
 
-      expect(await spec.lookups.lookUpEntry(buildLookup(SPEC_PIN))).toEqual({ kind: 'lookups-off' });
-      expect(await spec.lookups.searchNames(packageSearchTextSchema.parse('ht'))).toBeNull();
-      expect(spec.registry.requests).toEqual([]);
-    }
+    expect(await spec.lookups.lookUpEntry(buildLookup(SPEC_PIN))).toEqual({ kind: kind });
+    expect(await spec.lookups.searchNames(packageSearchTextSchema.parse('ht'))).toBeNull();
+    expect(spec.registry.requests).toEqual([]);
   });
 
   it('follows no redirect, so no name reaches another host', async () =>

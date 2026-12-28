@@ -1,5 +1,6 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ToolchainList } from '@rattlebell/contract/listed-toolchains';
+import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { PackageSearchText } from '@rattlebell/contract/package-search';
 import type { PackageListing } from '@rattlebell/contract/routes/packages';
@@ -10,6 +11,7 @@ import type { EntryLookup, PackageLookup } from '../core/lookup-plan.ts';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { findPinnedToolchain } from '@rattlebell/contract/listed-toolchains';
+import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
 
 const ANSWER_AGE_MS = 5 * 60 * 1000;
 export const FAILURE_AGE_MS = 30 * 1000;
@@ -31,12 +33,13 @@ type AnswerParams = {
   writeLogLine: (line: string) => void;
 };
 
-// Answers one question by its key: a held answer while it stands, else what loadAnswer brings.
-type AskOnce<TValue> = (key: string, loadAnswer: () => Promise<BellResult<TValue>>) => Promise<BellResult<TValue>>;
-
-const createHeldAnswers = <TValue>(params: AnswerParams): AskOnce<TValue> =>
+// Answers by the key: a held answer while it stands, else what load brings.
+const createHeldLoad = <TKey, TValue>(
+  params: AnswerParams,
+  load: (key: TKey) => Promise<BellResult<TValue>>,
+): (key: TKey) => Promise<BellResult<TValue>> =>
 {
-  const heldAnswers = new Map<string, HeldAnswer<TValue>>();
+  const heldAnswers = new Map<TKey, HeldAnswer<TValue>>();
 
   const removeOldAnswers = (now: number): void =>
   {
@@ -49,19 +52,10 @@ const createHeldAnswers = <TValue>(params: AnswerParams): AskOnce<TValue> =>
     }
   };
 
-  return (key, loadAnswer) =>
+  const startAnswer = (key: TKey): HeldAnswer<TValue> =>
   {
-    removeOldAnswers(params.readClock().getTime());
-
-    const standing = heldAnswers.get(key);
-
-    if (standing !== undefined)
-    {
-      return standing.answer;
-    }
-
     const held: HeldAnswer<TValue> = {
-      answer: loadAnswer().then((result) =>
+      answer: load(key).then((result) =>
       {
         held.standsUntil = params.readClock().getTime() + (result.success ? ANSWER_AGE_MS : FAILURE_AGE_MS);
 
@@ -75,9 +69,14 @@ const createHeldAnswers = <TValue>(params: AnswerParams): AskOnce<TValue> =>
       standsUntil: null,
     };
 
-    heldAnswers.set(key, held);
+    return held;
+  };
 
-    return held.answer;
+  return (key) =>
+  {
+    removeOldAnswers(params.readClock().getTime());
+
+    return getOrBuildValue(heldAnswers, key, () => startAnswer(key)).answer;
   };
 };
 
@@ -90,7 +89,15 @@ export const createRegistryLookups = (params: {
   writeLogLine: (line: string) => void;
 }): RegistryLookups =>
 {
-  if (params.registryOrigin === null || !params.isLookupEnabled)
+  if (params.registryOrigin === null)
+  {
+    return {
+      lookUpEntry: () => Promise.resolve({ kind: 'no-registry' }),
+      searchNames: () => Promise.resolve(null),
+    };
+  }
+
+  if (!params.isLookupEnabled)
   {
     return {
       lookUpEntry: () => Promise.resolve({ kind: 'lookups-off' }),
@@ -104,17 +111,24 @@ export const createRegistryLookups = (params: {
     fetch: (input, init) => params.fetch(input, { ...init, redirect: 'error' }),
     token: null,
   });
-  const askDocument = createHeldAnswers<PackageDocument>(params);
-  const askToolchainList = createHeldAnswers<ToolchainList>(params);
-  const askSearch = createHeldAnswers<PackageSearchResult>(params);
+  const loadDocument = createHeldLoad<PackageName, PackageDocument>(params, (name) =>
+  {
+    return client.packages.getPackageDocument({ name: name });
+  });
+  // The registry has one list, so null is its one key.
+  const loadToolchainList = createHeldLoad<null, ToolchainList>(params, () => client.toolchains.getToolchainList({}));
+  const loadSearchResult = createHeldLoad<PackageSearchText, PackageSearchResult>(params, (text) =>
+  {
+    return client.search.findPackages({ query: text });
+  });
 
   return {
     lookUpEntry: async (lookup) =>
     {
       const pin = lookup.rules.pin;
       const [document, toolchainList] = await Promise.all([
-        askDocument(lookup.name, () => client.packages.getPackageDocument({ name: lookup.name })),
-        pin === null ? null : askToolchainList('', () => client.toolchains.getToolchainList({})),
+        loadDocument(lookup.name),
+        pin === null ? null : loadToolchainList(null),
       ]);
 
       if (!document.success)
@@ -143,7 +157,7 @@ export const createRegistryLookups = (params: {
     },
     searchNames: async (text) =>
     {
-      const result = await askSearch(text, () => client.search.findPackages({ query: text }));
+      const result = await loadSearchResult(text);
 
       return result.success ? result.value.packages : null;
     },

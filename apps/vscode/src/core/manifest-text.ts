@@ -10,6 +10,8 @@ import { findOwnEntry, packageNameSchema } from '@rattlebell/contract/names';
 import { rangeSchema } from '@rattlebell/contract/versions';
 import { createScanner, getLocation, getNodeValue, parseTree } from 'jsonc-parser';
 
+const manifestRuleKeys = ['rattle', 'minimumReleaseAgeHours', 'minimumReleaseAgeExclude'] as const;
+
 // Offsets into the text of the file; the quotes of a JSON string belong to it, and end is the offset behind it.
 export type TextSpan = {
   start: number;
@@ -31,6 +33,8 @@ type ManifestEntryValuePath = {
 // Such as a range that is half typed.
 type ManifestEntryValueUnreadable = {
   kind: 'unreadable';
+  // Whether it is an object, the form of a path dependency alone.
+  isObject: boolean;
 };
 
 export type ManifestEntryValue = ManifestEntryValueRange | ManifestEntryValuePath | ManifestEntryValueUnreadable;
@@ -54,7 +58,8 @@ export type ManifestRulesReadable = {
 
 export type ManifestRulesUnreadable = {
   kind: 'unreadable';
-  key: 'rattle' | 'minimumReleaseAgeHours' | 'minimumReleaseAgeExclude';
+  // The first one that does not read.
+  key: (typeof manifestRuleKeys)[number];
 };
 
 export type ManifestReading = {
@@ -115,21 +120,30 @@ const mapPropertiesByKey = (node: Node | undefined): Map<unknown, Node> =>
   return new Map(properties.map((property) => [property.children?.[0]?.value, property]));
 };
 
-const readEntryValue = (list: ManifestListName, name: PackageName, json: unknown): ManifestEntryValue =>
+const readEntryValue = (params: {
+  list: ManifestListName;
+  name: PackageName;
+  valueNode: Node | undefined;
+  json: unknown;
+}): ManifestEntryValue =>
 {
-  const parsed = manifestKeySchemas[list].safeParse({ [name]: json });
+  const unreadable: ManifestEntryValueUnreadable = {
+    kind: 'unreadable',
+    isObject: params.valueNode?.type === 'object',
+  };
+  const parsed = manifestKeySchemas[params.list].safeParse({ [params.name]: params.json });
 
   if (!parsed.success)
   {
-    return { kind: 'unreadable' };
+    return unreadable;
   }
 
   const entries: Record<PackageName, Range | Version | PathDependency> = parsed.data;
-  const value = findOwnEntry(entries, name);
+  const value = findOwnEntry(entries, params.name);
 
   if (value === null)
   {
-    return { kind: 'unreadable' };
+    return unreadable;
   }
 
   return typeof value === 'string' ? { kind: 'range', range: rangeSchema.parse(value) } : { kind: 'path' };
@@ -158,7 +172,7 @@ const readListEntries = (list: ManifestListName, listNode: Node | undefined): Re
       valueSpan: valueNode === undefined
         ? { start: emptyValueOffset, end: emptyValueOffset }
         : getNodeSpan(valueNode),
-      value: readEntryValue(list, name.data, json),
+      value: readEntryValue({ list: list, name: name.data, valueNode: valueNode, json: json }),
     };
 
     return [{ entry: entry, json: json }];
@@ -189,25 +203,11 @@ const readManifestRules = (properties: Map<unknown, Node>, entries: ReadEntry[])
     // A key without its value yet must not take the default of a missing key; no schema of the three takes an empty text.
     return valueNode === undefined ? '' : getNodeValue(valueNode);
   };
-  const pin = manifestKeySchemas.rattle.safeParse(getKeyJson('rattle'));
+  const unreadableKey = manifestRuleKeys.find((key) => !manifestKeySchemas[key].safeParse(getKeyJson(key)).success);
 
-  if (!pin.success)
+  if (unreadableKey !== undefined)
   {
-    return { kind: 'unreadable', key: 'rattle' };
-  }
-
-  const hours = manifestKeySchemas.minimumReleaseAgeHours.safeParse(getKeyJson('minimumReleaseAgeHours'));
-
-  if (!hours.success)
-  {
-    return { kind: 'unreadable', key: 'minimumReleaseAgeHours' };
-  }
-
-  const exclusions = manifestKeySchemas.minimumReleaseAgeExclude.safeParse(getKeyJson('minimumReleaseAgeExclude'));
-
-  if (!exclusions.success)
-  {
-    return { kind: 'unreadable', key: 'minimumReleaseAgeExclude' };
+    return { kind: 'unreadable', key: unreadableKey };
   }
 
   return {
@@ -221,10 +221,12 @@ const readManifestRules = (properties: Map<unknown, Node>, entries: ReadEntry[])
         buildReadableListJson(entries, 'failedProofDependencies'),
       ),
       overrides: manifestKeySchemas.overrides.parse(buildReadableListJson(entries, 'overrides')),
-      minimumReleaseAgeHours: hours.data,
-      minimumReleaseAgeExclude: exclusions.data,
+      minimumReleaseAgeHours: manifestKeySchemas.minimumReleaseAgeHours.parse(getKeyJson('minimumReleaseAgeHours')),
+      minimumReleaseAgeExclude: manifestKeySchemas.minimumReleaseAgeExclude.parse(
+        getKeyJson('minimumReleaseAgeExclude'),
+      ),
     },
-    pin: pin.data,
+    pin: manifestKeySchemas.rattle.parse(getKeyJson('rattle')),
   };
 };
 
