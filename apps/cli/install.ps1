@@ -100,6 +100,8 @@ static class Launcher
 }
 '@
 
+  # Beside their parameters, the functions read the programs, folders, and names that the steps below them set first.
+
   function Write-Line([string] $Text) {
     Write-Information -MessageData $Text -InformationAction Continue
   }

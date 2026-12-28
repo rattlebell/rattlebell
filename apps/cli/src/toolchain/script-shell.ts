@@ -18,7 +18,8 @@ export type ScriptShell = {
 
 type WindowsShellCandidate = {
   shellPath: string;
-  // The file whose folder makes the shell one of Git for Windows; null for a shell that counts by itself.
+  // The git.exe that has to exist for the shell to count, as the one Git for Windows brings; null for a shell that counts
+  // by itself.
   gitPath: string | null;
 };
 
