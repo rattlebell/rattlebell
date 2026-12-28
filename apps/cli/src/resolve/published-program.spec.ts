@@ -17,7 +17,7 @@ import {
   buildSpecWithheldProgram,
 } from '@rattlebell/contract/package-document.fixtures';
 import { UPDATE_FIX } from '@rattlebell/contract/site';
-import { buildProjectlessContext } from '@rattlebell/resolver/version-refusals';
+import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { resolvePublishedPackage } from './published-package.ts';
@@ -65,11 +65,7 @@ const resolveWithPrograms = async (
       version: null,
       otherVersionFix: null,
       loadDocument: () => Promise.resolve({ success: true, value: document }),
-      context: buildProjectlessContext({
-        now: new Date('2026-06-01T00:00:00.000Z'),
-        young: { kind: 'take' },
-        ageMetVersions: {},
-      }),
+      context: buildCandidateContext({ now: new Date('2026-06-01T00:00:00.000Z'), young: { kind: 'take' } }),
     }),
   );
 };

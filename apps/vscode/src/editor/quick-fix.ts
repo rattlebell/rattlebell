@@ -17,7 +17,7 @@ export const createQuickFixProvider = (lookups: RegistryLookups): CodeActionProv
       const judged = await judgeEntries({
         lookups: lookups,
         reading: reading,
-        entries: listEntriesAt(document, reading, range),
+        entries: listEntriesAt({ document: document, reading: reading, range: range }),
         isCanceled: () => token.isCancellationRequested || document.version !== version,
       });
 

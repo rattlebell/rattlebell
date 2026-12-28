@@ -18,13 +18,17 @@ export const toEditorRange = (document: TextDocument, span: TextSpan): Range =>
 };
 
 // The entries whose key or value the range touches.
-export const listEntriesAt = (document: TextDocument, reading: ManifestReading, range: Range): ManifestEntry[] =>
+export const listEntriesAt = (params: {
+  document: TextDocument;
+  reading: ManifestReading;
+  range: Range;
+}): ManifestEntry[] =>
 {
-  return reading.entries.filter((entry) =>
+  return params.reading.entries.filter((entry) =>
   {
     return [entry.keySpan, entry.valueSpan].some((span) =>
     {
-      return toEditorRange(document, span).intersection(range) !== undefined;
+      return toEditorRange(params.document, span).intersection(params.range) !== undefined;
     });
   });
 };
@@ -54,7 +58,7 @@ const judgeOneEntry = async (params: {
 
   const answer = await params.lookups.lookUpEntry(plan.lookup);
 
-  return { entry: params.entry, judgment: judgeEntry(plan, answer, new Date()) };
+  return { entry: params.entry, judgment: judgeEntry({ plan: plan, lookup: answer, now: new Date() }) };
 };
 
 // The judgments in the order of the entries, LOOKUP_CONCURRENCY at a time. null once the caller no longer waits.
