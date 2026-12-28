@@ -20,6 +20,7 @@ import {
 const WINDOWS_COMPILER_FIX =
   'Run `bell check` on macOS or on Linux. Linux in WSL2 on this machine may run it too, which nobody has tested yet.';
 const OTHER_COMPILER_FIX = 'Run `bell check` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.';
+const PROGRAM_MACHINE_FIX = 'Run the command on x86-64 Linux with AVX2 or on a Mac with Apple silicon.';
 
 const USER = { userId: 1000, groupId: 1000 };
 const foundPython: PythonProbe = { kind: 'found', executablePath: '/opt/python/bin/python3.13' };
@@ -132,7 +133,7 @@ describe('findMacHostFault', () =>
   it('names no build on Windows itself, and WSL2 for the build without --target alone', () =>
   {
     expect(findMacHostFault({ platform: 'win32', arch: 'x64' }, commandText)?.fix).toBe(
-      'Run the command on a Mac with Apple silicon, which nothing else replaces. Without --target it builds for x86-64 Linux, which Linux in WSL2 on this machine may do, but nobody has tested that yet.',
+      'Run the command on a Mac with Apple silicon, which nothing else replaces. Without --target it builds for x86-64 Linux. Linux in WSL2 on this machine may run it too, which nobody has tested yet.',
     );
   });
 
@@ -228,12 +229,12 @@ describe('findNativeProgramMachine', () =>
   it.each([
     { title: 'x86-64 Linux without AVX2', cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT },
     { title: 'x86-64 Linux whose CPU cannot be read', cpuInfoText: null },
-  ])('runs none on $title', (testCase) =>
+  ])('neither runs nor builds one on $title, as the compiler refuses it', (testCase) =>
   {
     expect(findNativeProgramMachine({ platform: 'linux', arch: 'x64' }, testCase.cpuInfoText)).toEqual({
-      kind: 'runs-none',
+      kind: 'neither',
       reason: 'this machine is x86-64 Linux without AVX2, which published programs need',
-      fixInPlaceOfBuild: null,
+      runElsewhereFix: PROGRAM_MACHINE_FIX,
     });
   });
 
@@ -249,33 +250,36 @@ describe('findNativeProgramMachine', () =>
       reason:
         'this is a Mac with an Intel processor, or one with Apple silicon whose `bell` runs on a Node.js for Intel in place of one for arm64',
     },
-    {
-      platform: 'freebsd',
-      arch: 'x64',
-      reason: 'this machine is freebsd/x64, for which there are no published programs',
-    },
-  ])('runs none on $platform/$arch and says why', (testCase) =>
+  ])('only builds on $platform/$arch and says why it runs none', (testCase) =>
   {
-    expect(findNativeProgramMachine(testCase, null)).toEqual({
-      kind: 'runs-none',
-      reason: testCase.reason,
-      fixInPlaceOfBuild: null,
-    });
+    expect(findNativeProgramMachine(testCase, null)).toEqual({ kind: 'builds-only', reason: testCase.reason });
   });
 
   it.each([
     {
+      platform: 'win32',
       arch: 'x64',
-      fix:
-        'Run the command on x86-64 Linux with AVX2 or on a Mac with Apple silicon. Linux in WSL2 on this machine may run it too, which nobody has tested yet.',
-    },
-    { arch: 'arm64', fix: 'Run the command on x86-64 Linux with AVX2 or on a Mac with Apple silicon.' },
-  ])('runs none on Windows on $arch, which builds none either, and names the machines that do', ({ arch, fix }) =>
-  {
-    expect(findNativeProgramMachine({ platform: 'win32', arch: arch }, null)).toEqual({
-      kind: 'runs-none',
       reason: 'this machine is Windows, for which there are no published programs',
-      fixInPlaceOfBuild: fix,
+      fix: `${PROGRAM_MACHINE_FIX} Linux in WSL2 on this machine may run it too, which nobody has tested yet.`,
+    },
+    {
+      platform: 'win32',
+      arch: 'arm64',
+      reason: 'this machine is Windows, for which there are no published programs',
+      fix: PROGRAM_MACHINE_FIX,
+    },
+    {
+      platform: 'freebsd',
+      arch: 'x64',
+      reason: 'this machine is freebsd/x64, for which there are no published programs',
+      fix: PROGRAM_MACHINE_FIX,
+    },
+  ])('neither runs nor builds one on $platform/$arch, and names machines that run it', (testCase) =>
+  {
+    expect(findNativeProgramMachine(testCase, null)).toEqual({
+      kind: 'neither',
+      reason: testCase.reason,
+      runElsewhereFix: testCase.fix,
     });
   });
 });
@@ -323,12 +327,20 @@ describe('findProgramMachine and targetToProgramRoute', () =>
   });
 
   it.each([
-    { title: 'x86-64 Linux without AVX2, whose CPU a container shares', platform: 'linux', arch: 'x64', user: USER },
-    { title: 'Windows', platform: 'win32', arch: 'x64', user: USER },
-    { title: 'Linux of another processor without user ids', platform: 'linux', arch: 'arm64', user: null },
+    {
+      title: 'x86-64 Linux without AVX2, whose CPU a container shares',
+      host: { platform: 'linux', arch: 'x64', user: USER },
+      kind: 'neither',
+    },
+    { title: 'Windows', host: { platform: 'win32', arch: 'x64', user: USER }, kind: 'neither' },
+    {
+      title: 'Linux of another processor without user ids',
+      host: { platform: 'linux', arch: 'arm64', user: null },
+      kind: 'builds-only',
+    },
   ])('runs none on $title', (testCase) =>
   {
-    expect(findProgramMachine(testCase, SPEC_NO_AVX2_CPU_INFO_TEXT).kind).toBe('runs-none');
+    expect(findProgramMachine(testCase.host, SPEC_NO_AVX2_CPU_INFO_TEXT).kind).toBe(testCase.kind);
   });
 });
 
