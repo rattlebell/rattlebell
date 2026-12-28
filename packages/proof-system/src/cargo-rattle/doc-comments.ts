@@ -72,7 +72,7 @@ const rawTextPattern = /\b[bc]?r(?<hashes>#*)".*?(?:"\k<hashes>|$)/su;
 // Ends at a quote after an even count of backslashes. A greedy loop over the escapes overflows the stack in a long text.
 const textPattern = /".*?(?:(?<!\\)(?:\\\\)*?"|$)/su;
 const characterPattern = /'(?:\\[^\n][^'\n]*|[^\\'\n])'/u;
-const attributePartPatterns = [
+const codePartPatterns = [
   lineCommentPattern,
   /\/\*/u,
   rawTextPattern,
@@ -80,11 +80,12 @@ const attributePartPatterns = [
   characterPattern,
   /[[\]]/u,
 ];
+const codePartPattern = new RegExp(codePartPatterns.map((pattern) => pattern.source).join('|'), 'gsu');
 
 const attributeNest: Nest = {
   opening: '[',
   closing: ']',
-  partPattern: new RegExp(attributePartPatterns.map((pattern) => pattern.source).join('|'), 'gsu'),
+  partPattern: codePartPattern,
   innerNest: blockCommentNest,
 };
 
@@ -235,7 +236,7 @@ const findBlockCommentStart = (text: string, end: number): number | null =>
 const isBlockCommentOpening = (text: string, offset: number): boolean =>
 {
   const lineStart = text.lastIndexOf('\n', offset) + 1;
-  const parts = text.slice(lineStart, offset + '/*'.length).match(attributeNest.partPattern);
+  const parts = text.slice(lineStart, offset + '/*'.length).match(codePartPattern);
 
   return parts?.at(-1) === '/*';
 };
