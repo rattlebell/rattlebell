@@ -17,7 +17,7 @@ import type {
   SourceError,
   SourcesRejected,
 } from '../proof-system.ts';
-import type { ProgramIntegrities, RecordedTool, RecordedVersion } from './recorded-runs.fixtures.ts';
+import type { ProgramIntegrities, RecordedTool } from './recorded-runs.fixtures.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
 
 import { mkdir } from 'node:fs/promises';
@@ -29,7 +29,7 @@ import { SPEC_BUILD_ARCHIVE, SPEC_PROOF_KIT_ARCHIVE } from '@rattlebell/contract
 import { programNameSchema } from '@rattlebell/contract/names';
 
 import { createCargoRattle } from '../cargo-rattle.ts';
-import { recordedCompilerIntegrities } from './recorded-runs.fixtures.ts';
+import { recordedCompilerIntegrities, recordedVersions } from './recorded-runs.fixtures.ts';
 import {
   addPrograms,
   appName,
@@ -734,8 +734,26 @@ const positiveWidthClause: ContractClause = {
   place: { path: 'src/lib.rt', line: 5, column: 9 },
 };
 
+const buildFunctionContract = (
+  contract:
+    & Pick<FunctionContract, 'crateName' | 'path' | 'place' | 'signature' | 'resultType'>
+    & Partial<FunctionContract>,
+): FunctionContract =>
+{
+  return {
+    parameters: [],
+    clauses: [],
+    isComplete: true,
+    isTotal: false,
+    isPanicFree: false,
+    isAssumed: false,
+    isExported: true,
+    ...contract,
+  };
+};
+
 const shapesFunctions: FunctionContract[] = [
-  {
+  buildFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::Shape::width',
     place: { path: 'src/lib.rt', line: 4, column: 5 },
@@ -743,13 +761,8 @@ const shapesFunctions: FunctionContract[] = [
     parameters: [{ name: 'self', passing: 'shared', type: { written: null, resolved: '&Self' } }],
     resultType: sideType,
     clauses: [positiveWidthClause],
-    isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
-    isAssumed: false,
-    isExported: true,
-  },
-  {
+  }),
+  buildFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::impl-Shape-for-Square::width',
     place: { path: 'src/lib.rt', line: 13, column: 5 },
@@ -757,13 +770,8 @@ const shapesFunctions: FunctionContract[] = [
     parameters: [{ name: 'self', passing: 'shared', type: { written: null, resolved: '&acme__shapes::Square' } }],
     resultType: sideType,
     clauses: [positiveWidthClause],
-    isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
-    isAssumed: false,
-    isExported: true,
-  },
-  {
+  }),
+  buildFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::half',
     place: { path: 'src/lib.rt', line: 18, column: 1 },
@@ -789,72 +797,46 @@ const shapesFunctions: FunctionContract[] = [
         place: { path: 'src/lib.rt', line: 21, column: 5 },
       },
     ],
-    isComplete: true,
     isTotal: true,
     isPanicFree: true,
-    isAssumed: false,
-    isExported: true,
-  },
-  {
+  }),
+  buildFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::clear',
     place: { path: 'src/lib.rt', line: 26, column: 1 },
     signature: 'fn clear(sides: &mut [Side])',
     parameters: [{ name: 'sides', passing: 'mutable', type: { written: '&mut [Side]', resolved: '&mut [u32]' } }],
     resultType: { written: null, resolved: '()' },
-    clauses: [],
-    isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
-    isAssumed: false,
     isExported: false,
-  },
-  {
+  }),
+  buildFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::getpid',
     place: { path: 'src/lib.rt', line: 29, column: 5 },
     signature: 'safe fn getpid() -> i32',
-    parameters: [],
     resultType: { written: 'i32', resolved: 'i32' },
-    clauses: [],
-    isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
     isAssumed: true,
     isExported: false,
-  },
+  }),
 ];
 
 const greetingMainFunctions: FunctionContract[] = [
-  {
+  buildFunctionContract({
     crateName: greetingName,
     path: 'acme__greeting::greeting_volume',
     place: { path: 'src/lib.rt', line: 1, column: 1 },
     signature: 'pub fn greeting_volume() -> u8',
-    parameters: [],
     resultType: { written: 'u8', resolved: 'u8' },
-    clauses: [],
-    isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
-    isAssumed: false,
-    isExported: true,
-  },
-  {
+  }),
+  buildFunctionContract({
     crateName: greetingName,
     path: 'acme__greeting::main',
     place: { path: 'src/lib.rt', line: 5, column: 1 },
     signature: 'fn main()',
-    parameters: [],
     // The exit code, which the tool names for a main function that writes no type.
     resultType: { written: null, resolved: 'u8' },
-    clauses: [],
-    isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
-    isAssumed: false,
     isExported: false,
-  },
+  }),
 ];
 
 const contractsRuns: SampleRun[] = [
@@ -910,7 +892,10 @@ export const createReleaseFolder = async (): Promise<string> =>
   return releaseFolderPath;
 };
 
-export const buildSampleToolchain = (version: RecordedVersion, releaseFolderPath: string): InstalledProofToolchain =>
+export const buildSampleToolchain = (
+  releaseFolderPath: string,
+  version = recordedVersions[0],
+): InstalledProofToolchain =>
 {
   return {
     compiler: buildSpecFoundationCompiler(version),

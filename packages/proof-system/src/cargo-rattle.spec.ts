@@ -2,7 +2,6 @@ import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { ReplayedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
 import type { BuildMode, BuildRun, ProofOutcome, ProofRun, ProofSystem } from './proof-system.ts';
@@ -14,7 +13,7 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createCargoRattle } from './cargo-rattle.ts';
-import { NEWEST_RECORDED_VERSION, recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
+import { recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
 import {
   addPrograms,
   appPackage,
@@ -46,15 +45,10 @@ const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun 
 {
   return createSampleRun({
     packages: samplePackages,
-    toolchain: buildSampleToolchain(NEWEST_RECORDED_VERSION, await createReleaseFolder()),
+    toolchain: buildSampleToolchain(await createReleaseFolder()),
     buildMode: 'development',
     timeoutSeconds: 60,
   });
-};
-
-const replaySpecRun = (recordingName: string): Promise<ReplayedRun> =>
-{
-  return replayRecordedRun(NEWEST_RECORDED_VERSION, recordingName);
 };
 
 const getAnswers = (result: BellResult<ProofOutcome>): CheckAnswer[] =>
@@ -78,10 +72,10 @@ describe.each(recordedVersions)('createCargoRattle with the output of %s', (vers
   {
     it(sampleRun.title, async () =>
     {
-      const replayed = await replayRecordedRun(version, sampleRun.recordingName);
+      const replayed = await replayRecordedRun(sampleRun.recordingName, version);
       const { result, expected } = await runSample({
         sampleRun: sampleRun,
-        toolchain: buildSampleToolchain(version, await createReleaseFolder()),
+        toolchain: buildSampleToolchain(await createReleaseFolder(), version),
         pythonPath: PYTHON_PATH,
         tool: replayed,
       });
@@ -185,7 +179,7 @@ describe('proveProject', () =>
   it('accepts nothing where the record of the proof lacks a crate the verdict should cover', async () =>
   {
     const run = await createSpecRun([greetingPackage, shoutPackage]);
-    const replayed = await replaySpecRun('library-proved');
+    const replayed = await replayRecordedRun('library-proved');
     const startTool: StartTool = async (params) =>
     {
       const end = await replayed.startTool(params);
@@ -213,7 +207,7 @@ describe('proveProject', () =>
   {
     const run = await createSpecRun([greetingPackage, shoutPackage]);
 
-    await createSpecProofSystem((await replaySpecRun('library-proved')).startTool).proveProject(run);
+    await createSpecProofSystem((await replayRecordedRun('library-proved')).startTool).proveProject(run);
     await readFile(getProofRecordPath(run), 'utf8');
 
     const startTool: StartTool = (params) =>
@@ -246,7 +240,7 @@ describe('proveProject', () =>
       compilerIntegrity: run.toolchain.integrities.buildIntegrity,
     };
 
-    const result = await createSpecProofSystem((await replaySpecRun('library-proved')).startTool).proveProject({
+    const result = await createSpecProofSystem((await replayRecordedRun('library-proved')).startTool).proveProject({
       ...run,
       toolchain: { ...run.toolchain, integrities: integrities },
     });
@@ -259,7 +253,7 @@ describe('proveProject', () =>
     const run = await createSpecRun([greetingPackage, shoutPackage]);
     const lines: { text: string; isRoutine: boolean; }[] = [];
 
-    await createSpecProofSystem((await replaySpecRun('library-proved')).startTool).proveProject({
+    await createSpecProofSystem((await replayRecordedRun('library-proved')).startTool).proveProject({
       ...run,
       reportLine: (line, isRoutine) =>
       {
@@ -420,7 +414,7 @@ describe('buildProject with a toolchain for a Mac', () =>
   it('names the one program it builds, since the tool refuses to build a library, and answers its counts', async () =>
   {
     const run = await createMacRun([greetingPackage, shoutPackage, appPackage]);
-    const watched = watchCommands((await replaySpecRun('program-built')).startTool);
+    const watched = watchCommands((await replayRecordedRun('program-built')).startTool);
 
     const result = await createSpecProofSystem(watched.startTool).buildProject(run);
 
@@ -518,7 +512,7 @@ describe('buildProject with a toolchain for a Mac', () =>
   {
     const programs = { serve: 'fn main() -> u8 {\n    missing()\n}\n', ship: 'fn main() {}\n' };
     const run = await createMacRun([greetingPackage, addPrograms(shoutPackage, programs)]);
-    const watched = watchCommands((await replaySpecRun('build-library-program-rejected')).startTool);
+    const watched = watchCommands((await replayRecordedRun('build-library-program-rejected')).startTool);
 
     const result = await createSpecProofSystem(watched.startTool).buildProject(run);
 

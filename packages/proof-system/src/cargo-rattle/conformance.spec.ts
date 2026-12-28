@@ -63,7 +63,7 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
     const folderPath = releaseFolderPath ?? '';
 
     version = await loadReleaseVersion(folderPath);
-    toolchain = buildSampleToolchain(version, folderPath);
+    toolchain = buildSampleToolchain(folderPath, version);
   });
 
   for (const sampleRun of sampleRuns)
@@ -86,11 +86,11 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
 
       if (shouldRecord)
       {
-        await recorder.saveRun(version, sampleRun.recordingName);
+        await recorder.saveRun(sampleRun.recordingName, version);
       }
 
       // Every run of one release over the same sources makes the same programs.
-      const recorded = await replayRecordedRun(version, sampleRun.recordingName);
+      const recorded = await replayRecordedRun(sampleRun.recordingName, version);
 
       expect(recorder.getProgramIntegrities()).toEqual(recorded.getProgramIntegrities());
     });

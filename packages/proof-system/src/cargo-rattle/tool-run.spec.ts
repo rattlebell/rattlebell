@@ -6,7 +6,6 @@ import type { StartTool } from './tool-run.ts';
 import { describe, expect, it } from 'vitest';
 
 import { getToolFolders } from './project-folder.ts';
-import { NEWEST_RECORDED_VERSION } from './recorded-runs.fixtures.ts';
 import { buildSampleToolchain } from './sample-runs.fixtures.ts';
 import { runTool, startRunBound } from './tool-run.ts';
 
@@ -20,7 +19,7 @@ const buildSpecParams = (
       pathVariable: '/usr/bin:/bin',
       startTool: async (params) => ({ success: true, value: await runSpecTool(params) }),
     },
-    toolchain: buildSampleToolchain(NEWEST_RECORDED_VERSION, '/toolchain'),
+    toolchain: buildSampleToolchain('/toolchain'),
     folders: getToolFolders('/work'),
     toolArguments: ['check', '--warnings', 'allow'],
     bound: startRunBound(60),
