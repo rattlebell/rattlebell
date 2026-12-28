@@ -19,6 +19,7 @@ import {
   buildZstdPolyglotTarball,
   compilerBuildFixtureEntries,
   compilerProofKitFixtureEntries,
+  listFolderFilePaths,
   PACKAGE_FILES,
   sumFixtureFileBodyBytes,
   writeFolderFiles,
@@ -49,15 +50,6 @@ const packPackageBytes = async (): Promise<Buffer> =>
   }
 
   return Buffer.from(packed.value.bytes);
-};
-
-const listFolderFiles = async (folderPath: string): Promise<string[]> =>
-{
-  const entries = await fs.readdir(folderPath, { recursive: true, withFileTypes: true });
-
-  return entries
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(entry.parentPath, entry.name));
 };
 
 const isPathPresent = async (folderPath: string): Promise<boolean> =>
@@ -117,7 +109,7 @@ describe('spoolVerifiedArchive', () =>
     });
 
     expect(spooled).toEqual({ success: true, value: null });
-    expect(await listFolderFiles(folderPath)).toEqual([archiveFilePath]);
+    expect(await listFolderFilePaths(folderPath)).toEqual(['kit.tar.zst']);
     expect(await fs.readFile(archiveFilePath)).toEqual(kitBytes);
   });
 
@@ -150,16 +142,12 @@ describe('unpackArchive', () =>
     expect(run.result).toEqual({ success: true, value: null });
     expect(await fs.readFile(run.archiveFilePath)).toEqual(bytes);
 
-    const filePaths = await listFolderFiles(run.targetFolderPath);
-    expect(filePaths.map((filePath) => path.relative(run.targetFolderPath, filePath)).toSorted()).toEqual(
-      Object.keys(PACKAGE_FILES).toSorted(),
-    );
+    expect(await listFolderFilePaths(run.targetFolderPath)).toEqual(Object.keys(PACKAGE_FILES).toSorted());
 
-    for (const filePath of filePaths)
+    for (const [relativePath, content] of Object.entries(PACKAGE_FILES))
     {
-      const relativePath = path.relative(run.targetFolderPath, filePath);
-      expect(relativePath.startsWith('..') || path.isAbsolute(relativePath)).toBe(false);
-      expect(await fs.readFile(filePath, 'utf8')).toBe(PACKAGE_FILES[relativePath]);
+      const filePath = path.join(run.targetFolderPath, relativePath);
+      expect(await fs.readFile(filePath, 'utf8')).toBe(content);
       expect((await fs.stat(filePath)).mode & 0o777).toBe(0o644);
     }
   });
