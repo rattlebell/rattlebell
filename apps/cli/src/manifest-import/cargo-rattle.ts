@@ -1,7 +1,7 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { findOwnEntry, isLibraryCrateName } from '@rattlebell/contract/names';
-import { rootFilePaths } from '@rattlebell/contract/rattle-manifest';
+import { crateRootFilePaths } from '@rattlebell/proof-system/proof-project';
 import { z } from 'zod';
 
 import type { CrateFolder } from './foreign/folders.ts';
@@ -395,7 +395,7 @@ export const readCargoRattlePackage = (files: ForeignFiles): BellResult<ForeignP
       readme: null,
       keywords: [],
       // The tool goes by the files that stand, and takes a library before a program of the same folder.
-      root: { kind: 'sought', paths: rootFilePaths },
+      root: { kind: 'sought', paths: crateRootFilePaths },
       dependencies: dependencies,
       libraryCrateNames: crateNames.filter((name) => !resolvedNames.has(name)),
       otherCrates: found.value.otherCrates.map((crate) =>

@@ -1,6 +1,6 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
+import { listCrateRootFilePaths } from '@rattlebell/proof-system/proof-project';
 import { z } from 'zod';
 
 import type { KeyStatement } from '../foreign/keys.ts';
@@ -46,9 +46,9 @@ export const buildFileNames = ['BUILD.bazel', 'BUILD'] as const;
 // The file of the rules of Rattle, below the name a project gives their repository.
 const RULES_LABEL_END = '//bazel:rules.bzl';
 
-const rootKindByRule = { rattle_library: 'library', rattle_binary: 'program' } as const;
+const crateKindByRule = { rattle_library: 'library', rattle_binary: 'program' } as const;
 
-type RuleName = keyof typeof rootKindByRule;
+type RuleName = keyof typeof crateKindByRule;
 
 // They name rules and files of the build and state nothing of the package.
 const buildOnlyCallNames = ['load', 'exports_files'];
@@ -78,7 +78,7 @@ type BuildFacts = {
 
 const isRuleName = (text: unknown): text is RuleName =>
 {
-  return typeof text === 'string' && Object.hasOwn(rootKindByRule, text);
+  return typeof text === 'string' && Object.hasOwn(crateKindByRule, text);
 };
 
 // The rules by the name the file calls them with.
@@ -291,7 +291,7 @@ const readBuildFacts = (params: {
     success: true,
     value: {
       crateName: crateName,
-      root: root ?? { kind: 'sought', paths: rootFilePathsByKind[rootKindByRule[ruleName]] },
+      root: root ?? { kind: 'sought', paths: listCrateRootFilePaths(crateKindByRule[ruleName]) },
       resolvedLabels: resolvedLabels,
       otherCrateNames: furtherTargets.map((other) => other.crateName),
       foreignKeys: [
@@ -364,7 +364,7 @@ const readAddressFacts = (params: {
     success: true,
     value: {
       crateName: crateName,
-      root: { kind: 'sought', paths: rootFilePathsByKind.library },
+      root: { kind: 'sought', paths: listCrateRootFilePaths('library') },
       resolvedLabels: params.rattlery.dependencies.map((dependency) =>
       {
         const [moduleName = ''] = listAddressModuleNames(dependency.address);

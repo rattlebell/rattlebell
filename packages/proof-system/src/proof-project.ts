@@ -50,10 +50,14 @@ export const crateRootFileNames: Record<ProofCrate['kind'], [string, ...string[]
   program: ['main.rt', 'main.rs'],
 };
 
-// Every root file the tools of Rattle take, relative to the folder of the crate, those of a library first.
-export const crateRootFilePaths = Object.values(crateRootFileNames)
-  .flat()
-  .map((fileName) => `${CODE_FOLDER_NAME}/${fileName}`);
+// Relative to the folder of the crate.
+export const listCrateRootFilePaths = (kind: ProofCrate['kind']): string[] =>
+{
+  return crateRootFileNames[kind].map((fileName) => `${CODE_FOLDER_NAME}/${fileName}`);
+};
+
+// Every root file the tools of Rattle take, those of a library first.
+export const crateRootFilePaths = [...listCrateRootFilePaths('library'), ...listCrateRootFilePaths('program')];
 
 // By the name of the file alone, so a root in another folder, such as app/main.rt, is a program too.
 export const getCrateKind = (rootFilePath: string): ProofCrate['kind'] =>
