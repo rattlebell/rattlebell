@@ -16,9 +16,9 @@ import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from '
 export const versionNoticeRefusedCharacters =
   /(?!\p{Join_Control})[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u2800\u3164\uFFA0]/gu;
 
-// What an owner says of a published version. Each kind of notice extends it in a field of its own, which a released bell
-// drops. A bound here would refuse the whole document, so the route that sets the notice holds the message to its rule,
-// and a reader takes the refused characters out of what it shows.
+// What an owner says of a published version. Each kind of notice has a field of its own on the version, and a bell from
+// before that kind drops the field. A bound here would refuse the whole document, so the route that sets the notice holds
+// the message to its rule, and a reader takes the refused characters out of what it shows.
 export const versionNoticeSchema = z.object({ message: z.string() });
 
 export const versionYankSchema = versionNoticeSchema.extend({ yankedAt: z.iso.datetime() });
