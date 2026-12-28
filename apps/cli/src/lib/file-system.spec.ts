@@ -65,6 +65,7 @@ let testFolderPath = '';
 
 beforeEach(async () =>
 {
+  vi.mocked(link).mockReset();
   testFolderPath = await createTemporaryFolder();
 });
 
@@ -272,6 +273,37 @@ describe('createFileWhole', () =>
     expect(getSpecError(outcome).message).toContain('EIO');
     expect(await readdir(testFolderPath)).toEqual([]);
   });
+
+  it.each(['EPERM', 'ENOTSUP'])('copies the bytes and answers created where a link answers %s', async (code) =>
+  {
+    vi.mocked(link).mockRejectedValue(buildSystemError(code));
+
+    const filePath = join(testFolderPath, 'new.bin');
+
+    const outcome = await createFileWhole({ filePath: filePath, content: new Uint8Array([1, 2, 3]) });
+
+    expect(outcome).toEqual({ success: true, value: 'created' });
+    expect([...(await readFile(filePath))]).toEqual([1, 2, 3]);
+    expect(await readdir(testFolderPath)).toEqual(['new.bin']);
+  });
+
+  it.each(['EPERM', 'ENOTSUP'])(
+    'answers exists for a file that stands and keeps its bytes where a link answers %s',
+    async (code) =>
+    {
+      vi.mocked(link).mockRejectedValue(buildSystemError(code));
+
+      const filePath = join(testFolderPath, 'present.txt');
+
+      await writeFile(filePath, 'kept');
+
+      const outcome = await createFileWhole({ filePath: filePath, content: 'new' });
+
+      expect(outcome).toEqual({ success: true, value: 'exists' });
+      expect(await readFile(filePath, 'utf8')).toBe('kept');
+      expect(await readdir(testFolderPath)).toEqual(['present.txt']);
+    },
+  );
 });
 
 describe('replaceFileWhole', () =>
