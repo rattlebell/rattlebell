@@ -5,7 +5,7 @@ import type { Version } from '@rattlebell/contract/versions';
 import type { SearchRoot } from '@rattlebell/resolver/version-refusals';
 
 import { toOneLine } from '@rattlebell/contract/foreign-text';
-import { removeManifestDependencies } from '@rattlebell/contract/manifest';
+import { setManifestDependencies } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import {
   anyVersionRange,
@@ -16,6 +16,7 @@ import {
 } from '@rattlebell/contract/versions';
 import { orderCandidates } from '@rattlebell/resolver/range-judgment';
 import {
+  buildCandidateContext,
   findCandidateRefusal,
   formatVersionRefusal,
   listPublishedVersions,
@@ -23,8 +24,6 @@ import {
 
 import type { EntryLookupAnswered, PackageLookup } from './lookup-plan.ts';
 import type { ManifestCursorName, ManifestCursorRange, ManifestEntry } from './manifest-text.ts';
-
-import { buildManifestContext } from './entry-judgment.ts';
 
 export type NameChoice = {
   name: PackageName;
@@ -73,18 +72,21 @@ const buildOfferingRoot = (params: {
   version: Version;
 }): SearchRoot =>
 {
-  const { list, name } = params.cursor;
-  const cleared = removeManifestDependencies(params.root, [name]);
-
-  switch (list)
+  switch (params.cursor.list)
   {
     case 'overrides':
       return params.root;
     case 'dependencies':
     case 'unsafeDependencies':
-      return { ...cleared, [list]: { ...cleared[list], [name]: buildExactRange(params.version) } };
+      return setManifestDependencies(params.root, {
+        list: params.cursor.list,
+        entries: [[params.cursor.name, buildExactRange(params.version)]],
+      });
     case 'failedProofDependencies':
-      return { ...cleared, [list]: { ...cleared[list], [name]: params.version } };
+      return setManifestDependencies(params.root, {
+        list: params.cursor.list,
+        entries: [[params.cursor.name, params.version]],
+      });
   }
 };
 
@@ -117,11 +119,10 @@ export const listRangeChoices = (params: {
   now: Date;
 }): RangeChoice[] =>
 {
-  const { compiler, document } = params.answer;
   const refusalTexts = new Map<PackageVersion, string>();
   const candidates: PackageVersion[] = [];
 
-  for (const version of listPublishedVersions(document).filter((published) => published.yank === null))
+  for (const version of listPublishedVersions(params.answer.document).filter((published) => published.yank === null))
   {
     const root = buildOfferingRoot({
       root: params.lookup.rules.root,
@@ -129,7 +130,7 @@ export const listRangeChoices = (params: {
       version: version.version,
     });
     const refusal = findCandidateRefusal({
-      context: buildManifestContext({ root: root, compiler: compiler, now: params.now }),
+      context: buildCandidateContext({ root: root, compiler: params.answer.compiler, now: params.now }),
       name: params.lookup.name,
       version: version,
     });
@@ -146,7 +147,7 @@ export const listRangeChoices = (params: {
 
   const ordered = [
     ...putPrereleasesLast(
-      orderCandidates({ candidates: candidates, keptLockedVersion: null, compiler: compiler }),
+      orderCandidates({ candidates: candidates, keptLockedVersion: null, compiler: params.answer.compiler }),
     ),
     ...putPrereleasesLast(sortVersionsNewestFirst([...refusalTexts.keys()])),
   ];

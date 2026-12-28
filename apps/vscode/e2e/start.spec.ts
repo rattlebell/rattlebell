@@ -11,7 +11,7 @@ import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { answerJson, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
-import { buildSpecImportedToolchain, buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
+import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
@@ -59,8 +59,6 @@ const buildDocumentText = (params: {
     return buildSpecPackageVersion({
       name: params.name,
       version: version,
-      integrity: buildSpecIntegrity('a'),
-      publishedAt: '2026-01-01T00:00:00.000Z',
       platform: platform,
       deprecation: params.isDeprecated === true ? specDeprecation : null,
     });

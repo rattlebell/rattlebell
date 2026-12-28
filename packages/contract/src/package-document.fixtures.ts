@@ -54,10 +54,11 @@ export type SpecPlatform = VersionCheckState | SpecPackageCheck[];
 export type SpecPackageVersionParams = {
   name: string;
   version: string;
-  integrity: string;
-  publishedAt: string;
+  integrity?: string;
+  publishedAt?: string;
   state?: PackageVersion['state'];
   dependencies?: Record<string, string>;
+  description?: string;
   repository?: string | null;
   keywords?: string[];
   yank?: VersionYank | null;
@@ -153,23 +154,17 @@ const buildPackageChecks = (platform: SpecPlatform): SpecPackageCheck[] =>
   }
 };
 
-// One version of a package document of a spec: each field a case leaves out takes a fixed value, and the schema
-// brands the rest.
+// One version of a package document of a spec: each field a case leaves out takes a fixed value, most of them that of
+// buildSpecVersionEntry, and the schema brands the rest.
 export const buildSpecPackageVersion = (params: SpecPackageVersionParams): PackageVersion =>
 {
-  return packageVersionSchema.parse(buildSpecVersionEntry(params.version, {
-    state: params.state ?? 'published',
-    integrity: params.integrity,
-    publishedAt: params.publishedAt,
-    dependencies: params.dependencies ?? {},
-    description: `The package ${params.name}.`,
+  const { name, version, platform = 'accepted', ...fields } = params;
+
+  return packageVersionSchema.parse(buildSpecVersionEntry(version, {
+    description: `The package ${name}.`,
     license: 'MIT',
-    checks: buildPackageChecks(params.platform ?? 'accepted'),
-    repository: params.repository ?? null,
-    keywords: params.keywords ?? [],
-    yank: params.yank ?? null,
-    deprecation: params.deprecation ?? null,
-    publisher: params.publisher ?? null,
+    ...fields,
+    checks: buildPackageChecks(platform),
   }));
 };
 

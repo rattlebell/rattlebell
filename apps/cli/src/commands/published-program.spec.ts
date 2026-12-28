@@ -10,7 +10,7 @@ import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
 import { integrityToHexDigest, versionSchema } from '@rattlebell/contract/versions';
-import { buildProjectlessContext } from '@rattlebell/resolver/version-refusals';
+import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
@@ -76,10 +76,9 @@ const bring = async (context: CommandContext, options: BringOptions = {}): Promi
   const loaded = await loadPublishedPackage({
     context: context,
     machine: machine,
-    candidateContext: buildProjectlessContext({
+    candidateContext: buildCandidateContext({
       now: context.now(),
       young: { kind: options.isYoungTaken === true ? 'take' : 'wait' },
-      ageMetVersions: {},
     }),
     loadDocument: buildRunDocumentLoader(context),
     name: packageNameSchema.parse('acme__http'),

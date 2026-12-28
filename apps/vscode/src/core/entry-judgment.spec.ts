@@ -71,6 +71,64 @@ describe('judgeEntry', () =>
       newRange: null,
     },
     {
+      title: 'the newest version is deprecated above a newer one that is not',
+      range: '^1.0.0',
+      versions: [{ version: '1.0.0' }, { version: '2.0.0' }, { version: '3.0.0', deprecatedFor: 'Old.' }],
+      marks: ['newer'],
+      newRange: '^2.0.0',
+    },
+    {
+      title: 'the taken version and the newest one are deprecated around one that is not',
+      range: '^1.0.0',
+      versions: [
+        { version: '1.0.0', deprecatedFor: 'Old.' },
+        { version: '2.0.0' },
+        { version: '3.0.0', deprecatedFor: 'Old.' },
+      ],
+      marks: ['deprecated', 'newer'],
+      newRange: '^2.0.0',
+    },
+    {
+      title: 'no version satisfies the range and the newest one is deprecated above one that is not',
+      range: '^9.0.0',
+      versions: [{ version: '1.0.0' }, { version: '2.0.0' }, { version: '3.0.0', deprecatedFor: 'Old.' }],
+      marks: ['takes-nothing'],
+      newRange: '^2.0.0',
+    },
+    {
+      title: 'the caret range of the newer version would take a deprecated one',
+      range: '^1.0.0',
+      versions: [{ version: '1.0.0' }, { version: '2.0.0' }, { version: '2.1.0', deprecatedFor: 'Old.' }],
+      marks: ['newer'],
+      newRange: null,
+    },
+    {
+      title: 'the range takes the best version that is not deprecated',
+      range: '^2.0.0',
+      versions: [{ version: '1.0.0' }, { version: '2.0.0' }, { version: '3.0.0', deprecatedFor: 'Old.' }],
+      marks: [],
+      newRange: null,
+    },
+    {
+      title: 'the taken version is deprecated and only an older one is not',
+      range: '^2.0.0',
+      versions: [{ version: '2.0.0' }, { version: '2.1.0', deprecatedFor: 'Old.' }],
+      marks: ['deprecated'],
+      newRange: null,
+    },
+    {
+      title: 'an accepted version stands between a failed proof and a deprecated version',
+      range: '1.0.0',
+      list: 'failedProofDependencies',
+      versions: [
+        { version: '1.0.0', platform: 'refused' },
+        { version: '1.1.0' },
+        { version: '1.2.0', deprecatedFor: 'Old.' },
+      ],
+      marks: ['newer'],
+      newRange: '1.1.0',
+    },
+    {
       title: 'the taken version is deprecated beside a newer one',
       range: '^1.0.0',
       versions: [{ version: '1.0.0', deprecatedFor: 'Old.' }, { version: '2.0.0' }],
@@ -145,6 +203,19 @@ describe('judgeEntry', () =>
     expect(judgment.newRange).toBe(newRange);
   });
 
+  it.each(['2.1.0', '3.0.0'])('names 2.0.0 as the newer version below a deprecated %s', (deprecatedVersion) =>
+  {
+    const versions: SpecAnsweredVersion[] = [
+      { version: '1.0.0' },
+      { version: '2.0.0' },
+      { version: deprecatedVersion, deprecatedFor: 'Old.' },
+    ];
+
+    expect(expectJudged(judgeSpecEntry({ range: '^1.0.0', versions: versions })).marks).toEqual([
+      { kind: 'newer', version: '2.0.0' },
+    ]);
+  });
+
   it('describes the version the range takes with the compiler of its check', () =>
   {
     expect(judgeSpecEntry({ range: '^1.0.0', versions: [{ version: '1.0.0' }, { version: '2.0.0' }] })).toMatchObject({
@@ -164,7 +235,7 @@ describe('judgeEntry', () =>
 
     const answer = buildSpecAnswer([{ version: '1.0.0', platform: specAcceptedElsewhere }], null);
 
-    expect(judgeEntry(plan, answer, SPEC_NOW)).toMatchObject({
+    expect(judgeEntry({ plan: plan, lookup: answer, now: SPEC_NOW })).toMatchObject({
       described: { platformCheck: { kind: 'proved', compiler: specOtherCompiler } },
     });
   });
@@ -219,6 +290,6 @@ describe('judgeEntry', () =>
       throw new Error('The entry needs no lookup.');
     }
 
-    expect(judgeEntry(plan, failure, SPEC_NOW)).toEqual({ kind: 'unjudged', reason: failure });
+    expect(judgeEntry({ plan: plan, lookup: failure, now: SPEC_NOW })).toEqual({ kind: 'unjudged', reason: failure });
   });
 });

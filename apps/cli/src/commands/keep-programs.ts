@@ -10,7 +10,7 @@ import type { CandidateContext, YoungVersionRule } from '@rattlebell/resolver/ve
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
-import { buildProjectlessContext } from '@rattlebell/resolver/version-refusals';
+import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
 import type { KeptPackage, KeptPackageChanges, KeptPackageRecord, RequestedPrograms } from '../lib/kept-programs.ts';
@@ -56,7 +56,7 @@ export const buildKeptPackageContext = (params: {
   young: YoungVersionRule;
 }): CandidateContext =>
 {
-  return buildProjectlessContext({
+  return buildCandidateContext({
     now: params.context.now(),
     young: params.young,
     ageMetVersions: params.keptPackage === null

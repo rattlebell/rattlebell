@@ -17,7 +17,7 @@ import {
 } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { buildContradictingDependencies } from '@rattlebell/resolver/contradicting-packages.fixtures';
-import { buildProjectlessContext } from '@rattlebell/resolver/version-refusals';
+import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecAgedPackageDocument, buildSpecIntegrity } from '../testing/package-documents.ts';
@@ -57,7 +57,7 @@ const resolveWithFix = (params: {
           : { success: true, value: document },
       );
     },
-    context: buildProjectlessContext({ now: NOW, young: { kind: 'wait' }, ageMetVersions: {}, ...params.context }),
+    context: buildCandidateContext({ now: NOW, ...params.context }),
   });
 };
 

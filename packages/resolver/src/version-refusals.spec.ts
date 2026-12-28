@@ -36,13 +36,7 @@ const buildRefusedVersion = (state: NotAcceptedState): RefusedVersion<VersionRef
 
 const buildFilePathVersion = (version: string, platform: SpecPlatform): PackageVersion =>
 {
-  return buildSpecPackageVersion({
-    name: 'file_path',
-    version: version,
-    integrity: `sha256-${'A'.repeat(43)}=`,
-    publishedAt: '2026-01-01T00:00:00.000Z',
-    platform: platform,
-  });
+  return buildSpecPackageVersion({ name: 'file_path', version: version, platform: platform });
 };
 
 // What the registry says of version 1.5.0 of file_path for it to read as each state in a project of specCompiler.

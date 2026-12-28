@@ -76,7 +76,7 @@ type PublishedPackageRequest = {
   // The sentence that names the way to another version; null where a call without a version takes the newest one.
   otherVersionFix: string | null;
   loadDocument: LoadDocument;
-  // As buildProjectlessContext builds it.
+  // Of no project: its root is projectlessRoot, and it names no compiler and no lockfile.
   context: CandidateContext;
 };
 

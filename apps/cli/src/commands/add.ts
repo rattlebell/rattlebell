@@ -1,14 +1,14 @@
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
-import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
+import type { DependencyListName, ManifestAddition } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { Range, Version } from '@rattlebell/contract/versions';
+import type { Range } from '@rattlebell/contract/versions';
 import type { YoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
-import { MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
+import { MANIFEST_FILE_NAME, setManifestDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { anyVersionRange, buildCaretRange, buildExactRange } from '@rattlebell/contract/versions';
 import { buildYoungVersionRule, formatReleaseAgeExclusions } from '@rattlebell/resolver/version-refusals';
@@ -57,44 +57,6 @@ export type AddResult = {
 };
 
 type RangeEntry = [name: PackageName, range: Range];
-
-type ManifestAdditionRanges = {
-  list: 'dependencies' | 'unsafeDependencies';
-  entries: RangeEntry[];
-};
-
-type ManifestAdditionFailedProofs = {
-  list: 'failedProofDependencies';
-  entries: [name: PackageName, version: Version][];
-};
-
-// What the command writes into one list of the manifest, each name once.
-type ManifestAddition = ManifestAdditionRanges | ManifestAdditionFailedProofs;
-
-// A name stands in one of the lists only, so an added dependency leaves the list it stood in.
-const setManifestDependencies = (manifest: ProjectManifest, addition: ManifestAddition): ProjectManifest =>
-{
-  const cleared = removeManifestDependencies(manifest, addition.entries.map(([name]) => name));
-
-  switch (addition.list)
-  {
-    case 'dependencies':
-      return {
-        ...cleared,
-        dependencies: { ...cleared.dependencies, ...Object.fromEntries(addition.entries) },
-      };
-    case 'unsafeDependencies':
-      return {
-        ...cleared,
-        unsafeDependencies: { ...cleared.unsafeDependencies, ...Object.fromEntries(addition.entries) },
-      };
-    case 'failedProofDependencies':
-      return {
-        ...cleared,
-        failedProofDependencies: { ...cleared.failedProofDependencies, ...Object.fromEntries(addition.entries) },
-      };
-  }
-};
 
 // A dependency without a typed range resolves against any version, before its picked one settles the range.
 const buildDraftEntries = (dependencyArguments: PackageRangeArgument[]): RangeEntry[] =>
