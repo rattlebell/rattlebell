@@ -67,6 +67,12 @@ Where `CHANGELOG.md` already holds the section of the version, the script writes
 
 Push no tag for a `bell` that takes a key of a published `rattlebell.json` the registry in production does not know yet, such as `readme`. That registry refuses a manifest with a key it does not know, so every publish of a package that names the key would fail.
 
+While the repository variable `SKIP_MACOS_RUNS` is `true`, no pull request builds [the binaries](#5-the-binaries) of macOS, and the tag would be the first to do so. Start the workflow `Binaries` by hand on main, which always builds all five systems, and push the tag once it passed:
+
+```sh
+gh workflow run binaries.yml --ref main
+```
+
 On main, at the merged commit of the version, from the root of the repository:
 
 ```sh
@@ -84,7 +90,7 @@ The tag starts a run of `Publish CLI` under Actions of the repository. Its jobs:
 
 The binary of one system that fails holds the whole publish back: nothing reaches npm before all five pass.
 
-When a job after `pack` fails, run it again through "Re-run failed jobs". Once npm holds the version, "Re-run all jobs" ends at the check of the tag.
+When a job after `pack` fails, run it again through "Re-run failed jobs". Where a binary fails because of the code, that does not help: delete the tag, fix the code through a pull request, and tag its merged commit. Once npm holds the version, "Re-run all jobs" ends at the check of the tag.
 
 A version with a prerelease part, such as `0.2.0-beta.1`, takes the dist-tag `next`; every other version takes `latest`, which npm installs when no version is named. On GitHub, the first is marked as a prerelease, and the other as the latest release.
 
@@ -158,7 +164,7 @@ The script pins the Node.js it installs. When `.tool-versions` moves to another 
 
 `bun build --compile` was the other way. Both binaries ran `install`, `add`, and `check` like the npm package, but the one of Bun 1.4.5 runs `bell` on another runtime: `bell pack` gave a tarball of another integrity, and four specs failed. The one of Node.js runs on what the npm package runs on, starts about as fast, and its archive is smaller.
 
-When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel`. Node.js skips its own tests of the feature on Intel Macs. The program goes into a segment of its own, whose load command needs 152 bytes of free room in the header of the executable. A Node.js without that room gives a `bell` that crashes at its start, as the Intel build of 24.24.0 would, and the job fails: stay with a Node.js whose job passes.
+When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel`. A pull request leaves it out while `SKIP_MACOS_RUNS` is `true`: start the workflow by hand for its branch then. Node.js skips its own tests of the feature on Intel Macs. The program goes into a segment of its own, whose load command needs 152 bytes of free room in the header of the executable. A Node.js without that room gives a `bell` that crashes at its start, as the Intel build of 24.24.0 would, and the job fails: stay with a Node.js whose job passes.
 
 ## The changelog
 
