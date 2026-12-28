@@ -17,6 +17,8 @@ A security-first package manager and registry for the language Rattle, which pro
 [![CI](https://github.com/rattlebell/rattlebell/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rattlebell/rattlebell/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/rattlebell/rattlebell?color=4a5863)](LICENSE)
 
+<!-- Discussions joins this row once they are switched on for the repository. -->
+
 [Docs](https://rattlebell.com/docs) &nbsp;•&nbsp;
 [Packages](https://rattlebell.com/packages) &nbsp;•&nbsp;
 [Changelog](https://rattlebell.com/changelog) &nbsp;•&nbsp;
@@ -141,6 +143,10 @@ As of 28 December 2026, with the rows where rattlebell is behind. Something here
 | Packages listed                            | 94         | 191      | 3,461   | 144             | 34         |
 | Works in a Bazel project                   | No         | Yes      | Yes     | Yes             | Partial    |
 | Security advisories                        | No         | Yes      | No      | No              | Partial    |
+
+<!--
+The packages listed, as read on 28 December 2026: the package pages in https://rattlebell.com/sitemap.xml, the home pages of https://rattlery.dev and https://maraca.dev, and the entries of https://rattlerack.com/cans. The count of Rattle Registry has no source here yet.
+-->
 
 ## An honest note
 

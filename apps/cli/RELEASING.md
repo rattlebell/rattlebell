@@ -50,6 +50,8 @@ Draw the terminal picture of the README anew, from the root of the repository, l
 node apps/cli/terminal-picture/draw.ts
 ```
 
+Where the pictures show another version or another command than before, correct the `alt` text of the picture in `README.md` and `SESSION_TITLE` in `apps/cli/terminal-picture/session.ts` too, since both tell the session in words.
+
 Last in that pull request, write the section of the version into `CHANGELOG.md`, from the root of the repository:
 
 ```sh

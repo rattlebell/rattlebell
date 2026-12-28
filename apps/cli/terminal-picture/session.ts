@@ -73,6 +73,8 @@ const runBellInProject = async (params: {
     };
   });
 
+  // Two defaults of startSpecBell hold for the picture too: nobody answers a question, and no newer bell is announced,
+  // so neither changes what the picture shows from run to run.
   const exitStatus = await startSpecBell({
     argv: params.argv,
     env: params.env,
