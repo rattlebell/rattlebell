@@ -114,6 +114,8 @@ describe('buildProveReportReader', () =>
   it.each([
     ...compilerBugMessages,
     ...machineFaultMessages,
+    "cannot open a session's term arena (536870912 term nodes, 76.0 GiB of address space in all): cannot commit 512 MiB for an interner index: Cannot allocate memory (os error 12) — the system's commit limit under strict overcommit accounting, or a memory limit on the process, is the usual cause. Free memory on the machine or raise the process's memory limit, or ask for a smaller arena (the `antt` command's `--arena-nodes N`; the indexes are sized from it; the default is 536870912)",
+    "cannot open a session's term arena (65536 term nodes, 120 MiB of address space in all): cannot reserve 96 MiB of address space: Cannot allocate memory (os error 12) — an address-space limit such as ulimit -v is the usual cause. The check stopped before elaborating anything",
     'interpreting this needs a type that is made from more types than `--max-type-depth` allows',
     "proofs don't support a copy of a type that is too large for `--search-depth`",
   ])('holds a bug or a limit of the compiler, and a fault of the machine, against no source: %s', (message) =>
@@ -167,6 +169,7 @@ describe('buildProveReportReader', () =>
     'no parts were written: no checked file could be written for module Rattle-acme__base-crate-code: `volume` was not admitted: /work/x.cache: No space left on device (os error 28)',
     'no parts were written: module Rattle-acme__base-crate-code has no checked file',
     'a part of module Rattle-acme__base-crate-code could not be read',
+    "cannot open a session's term arena (4294967296 term nodes, 608.0 GiB of address space in all): a table size does not fit: the requested entry count or byte size exceeds the supported limit",
   ])('takes an error of the sources for a rejection: %s', (message) =>
   {
     const report = readSpecReport([{ ...errorLine, message: message }]);

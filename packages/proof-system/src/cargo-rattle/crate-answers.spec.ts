@@ -405,18 +405,7 @@ describe('readProofAnswers', () =>
     expect(answers[1]).toEqual(testCase.answer);
   });
 
-  it('leaves a crate undecided the compiler failed on for a bug of its own, and those above it', () =>
-  {
-    const answers = readSpecAnswers(buildSpecRun({
-      end: refusedEnd,
-      findings: { acme__middle: { undecidedCause: 'compiler bug: no such block' } },
-    }));
-
-    expect(answers.map((answer) => answer.state)).toEqual(['undecided', 'undecided', 'undecided']);
-    expect(answers[1]).toMatchObject({ cause: { message: 'compiler bug: no such block' } });
-  });
-
-  it('leaves a crate undecided whose proof ended at a fault of the machine, unless its sources are rejected too', () =>
+  it('leaves a crate undecided whose proof ended at a fault of the machine, and those above it, unless its sources are rejected too', () =>
   {
     const machineErrorLine = { ...crateErrorLine, crate: 'acme__base', message: fullDiskMessage };
     const sourceErrorLine = { ...specErrorLine, crate: 'acme__base' };
