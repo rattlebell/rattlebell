@@ -70,12 +70,12 @@ const formatBreakingValues = (brokenBy: BreakingValues): string =>
   return `fails at ${valueTexts.join(', ')}${caveatText}`;
 };
 
-// The names alone hold no formula, since one cut in the middle reads as another formula.
+// The short form shows the names alone, since a formula cut to fit reads as another formula.
 const listFactTexts = (facts: KnownFact[], isVerbose: boolean): string[] =>
 {
   if (isVerbose)
   {
-    // On one line, a comment within the fact would swallow what stands behind it.
+    // The text of a fact keeps its line breaks: joined onto one line, a comment in it would swallow the rest.
     return facts.map((fact) => `known: ${toOneLine(fact.name)} : ${formatSourceMessage(fact.text)}`);
   }
 
