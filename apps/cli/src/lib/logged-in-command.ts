@@ -2,8 +2,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CommandContext } from '../command.ts';
 
-// The routes of published versions (unpublishVersion, yankVersion, unyankVersion, deprecateVersions,
-// undeprecateVersions) accept a login of the browser or a token of kind cli, never one of kind ci.
+// Every route that runLoggedInCommand calls accepts a login of the browser or a token of kind cli, never one of kind ci.
 const buildNotLoggedInError = (params: { registryUrl: string; commandLine: string; }): BellError =>
 {
   return {
@@ -14,9 +13,9 @@ const buildNotLoggedInError = (params: { registryUrl: string; commandLine: strin
   };
 };
 
-// The form of a command that acts on published versions through a route that needs a login: a fault of the input ends it
-// before the login check, and a missing token before any request.
-export const runPublishedVersionCommand = async <TRequest, TAnswer>(params: {
+// The form of a command whose route needs the login of a person: a fault of the input ends it before the login check, and
+// a missing token before any request.
+export const runLoggedInCommand = async <TRequest, TAnswer>(params: {
   // Of the route, parsed from what the person typed.
   request: BellResult<TRequest>;
   formatCommandLine: (request: TRequest) => string;

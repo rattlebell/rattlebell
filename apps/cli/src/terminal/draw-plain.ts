@@ -110,6 +110,7 @@ const formatBlockLines = (block: Block): string[] =>
     case 'next':
       return [];
     case 'verbatim':
+    case 'quote':
       return stripTerminalControls(block.text).split('\n');
   }
 };

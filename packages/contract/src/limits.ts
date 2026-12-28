@@ -45,6 +45,13 @@ export const UNPUBLISH_WINDOW_HOURS = 72;
 export const VERSION_NOTICE_MESSAGE_MAX_LENGTH = 300;
 /** @deprecated Replaced by VERSION_NOTICE_MESSAGE_MAX_LENGTH. */
 export const YANK_MESSAGE_MAX_LENGTH = VERSION_NOTICE_MESSAGE_MAX_LENGTH;
+// Of one advisory, which its routes hold a filing and a change to. The lengths count UTF-16 code units.
+export const ADVISORY_DETAILS_MAX_LENGTH = 10_000;
+export const ADVISORY_AFFECTED_RANGE_MAX_COUNT = 20;
+export const ADVISORY_ALIAS_MAX_COUNT = 20;
+export const ADVISORY_ALIAS_MAX_LENGTH = 64;
+export const ADVISORY_REFERENCE_MAX_COUNT = 20;
+export const ADVISORY_REFERENCE_URL_MAX_LENGTH = 2048;
 export const MINIMUM_RELEASE_AGE_DEFAULT_HOURS = 72;
 // The latest publishedAt z.iso.datetime() accepts is 9999-12-31T23:59:59.999Z, and adding this many hours is the last
 // valid millisecond a Date holds; adding one more hour overflows new Date(...).toISOString().

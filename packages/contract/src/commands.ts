@@ -1,3 +1,5 @@
+import { advisorySeverityChoices } from './advisories.ts';
+import { formatChoices } from './format-choices.ts';
 import { PRODUCTION_ORIGIN } from './site.ts';
 import { sourceExtensionChoices } from './source-language.ts';
 
@@ -28,6 +30,9 @@ export type CommandOptionValue = {
   type: 'string';
   default: null;
   valueName: string;
+  // Set for an option whose one value holds a whole list. The command line refuses a second one, which would otherwise
+  // take the place of the first without a word.
+  holdsList?: true;
   description: string;
 };
 
@@ -93,6 +98,51 @@ const youngProgramOptions = {
   },
 } as const satisfies CommandOptions;
 
+// What the author of an advisory writes, which filing one and changing one take alike.
+export const advisoryFieldOptions = {
+  summary: {
+    type: 'string',
+    default: null,
+    valueName: 'text',
+    description: 'What the weakness is and what it does to a project that uses the package, in one line.',
+  },
+  affected: {
+    type: 'string',
+    default: null,
+    valueName: 'ranges',
+    holdsList: true,
+    description:
+      'The versions that hold the weakness, such as ">=1.0.0 <1.4.2": >= names the first affected version, and < the first fixed one. Leave out >= when the first version of the package is affected already, and < while no version is fixed. * stands for every version, and || joins several ranges in ascending order.',
+  },
+  severity: {
+    type: 'string',
+    default: null,
+    valueName: 'severity',
+    description: `How bad the weakness is: ${advisorySeverityChoices}.`,
+  },
+  details: {
+    type: 'string',
+    default: null,
+    valueName: 'text',
+    description:
+      'What else a reader should know, such as how to avoid the weakness without an update. It may have several lines.',
+  },
+  aliases: {
+    type: 'string',
+    default: null,
+    valueName: 'ids',
+    holdsList: true,
+    description: 'The ids of the same weakness elsewhere, such as CVE-2026-12345, separated by blanks.',
+  },
+  references: {
+    type: 'string',
+    default: null,
+    valueName: 'urls',
+    holdsList: true,
+    description: 'The https URLs of pages about the weakness, such as the fix, separated by blanks.',
+  },
+} as const satisfies CommandOptions;
+
 export const DEFAULT_REGISTRY_URL = PRODUCTION_ORIGIN;
 
 export const COMPLETION_SHELLS = ['bash', 'zsh', 'fish'] as const;
@@ -100,9 +150,7 @@ export const COMPLETION_SHELLS = ['bash', 'zsh', 'fish'] as const;
 export type CompletionShell = (typeof COMPLETION_SHELLS)[number];
 
 // Such as "bash, zsh, or fish".
-export const completionShellChoices = new Intl.ListFormat('en', { style: 'long', type: 'disjunction' }).format(
-  COMPLETION_SHELLS,
-);
+export const completionShellChoices = formatChoices(COMPLETION_SHELLS);
 
 // One form of an option as the help and the reference list it, such as `--registry <url>` with what it does.
 export type CommandOptionRow = {
@@ -191,6 +239,7 @@ const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const sati
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
 const deprecatingGuide = { title: 'Deprecating', slug: 'deprecating' } as const satisfies CommandGuide;
+const advisoriesGuide = { title: 'Security advisories', slug: 'advisories' } as const satisfies CommandGuide;
 const findingPackagesGuide = { title: 'Finding packages', slug: 'finding-packages' } as const satisfies CommandGuide;
 const installTheCliGuide = { title: 'Install the CLI', slug: 'install-the-cli' } as const satisfies CommandGuide;
 
@@ -665,6 +714,68 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: deprecatingGuide,
     note: 'Without a range, it takes back the deprecation of every version.',
+  },
+  'advisory file': {
+    group: 'publish',
+    alias: null,
+    summary: 'File a security advisory for a package, which names the versions that hold a weakness.',
+    usage:
+      'bell advisory file <name> --summary <text> --affected <ranges> --severity <severity> [--details <text>] [--aliases <ids>] [--references <urls>] [--yes]',
+    options: {
+      ...advisoryFieldOptions,
+      yes: {
+        type: 'boolean',
+        default: false,
+        description: 'File the advisory without the question, such as in a script.',
+      },
+    },
+    allowPositionals: true,
+    guide: advisoriesGuide,
+    note:
+      'The advisory is public at once. It can be changed and withdrawn, but not deleted. Report a weakness nobody knows yet to the owner of the package in private first.',
+  },
+  'advisory change': {
+    group: 'publish',
+    alias: null,
+    summary: 'Change what a security advisory says, and leave the rest of it as it is.',
+    usage:
+      'bell advisory change <id> [--summary <text>] [--affected <ranges>] [--severity <severity>] [--details <text>] [--aliases <ids>] [--references <urls>]',
+    options: advisoryFieldOptions,
+    allowPositionals: true,
+    guide: advisoriesGuide,
+    note:
+      'It takes at least one option, and each replaces the whole field. An empty value, such as --details "", clears the details, the aliases, or the references. A withdrawn advisory can be changed too, for instance to say why it was withdrawn.',
+  },
+  'advisory withdraw': {
+    group: 'publish',
+    alias: null,
+    summary: 'Withdraw a security advisory for good, such as one filed by mistake.',
+    usage: 'bell advisory withdraw <id>',
+    options: {},
+    allowPositionals: true,
+    guide: advisoriesGuide,
+    note:
+      'The advisory stays readable, marked as withdrawn, and reaches no version any more. Nothing takes a withdrawal back.',
+  },
+  'advisory ls': {
+    group: 'publish',
+    alias: null,
+    summary: 'List the security advisories of a package, the withdrawn ones too.',
+    usage: 'bell advisory ls <name>',
+    options: {},
+    allowPositionals: true,
+    guide: advisoriesGuide,
+    note: null,
+  },
+  'advisory info': {
+    group: 'publish',
+    alias: null,
+    summary: 'Show everything a security advisory says.',
+    usage: 'bell advisory info <id>',
+    options: {},
+    allowPositionals: true,
+    guide: advisoriesGuide,
+    note: null,
   },
   search: {
     group: 'registry',

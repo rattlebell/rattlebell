@@ -239,6 +239,32 @@ describe('parseCommandArguments', () =>
   });
 
   it.each([
+    { option: 'affected', values: ['>=1.0.0 <1.4.2', '>=2.0.0 <2.1.0'] },
+    { option: 'aliases', values: ['CVE-2026-1', 'CVE-2026-2'] },
+    { option: 'references', values: ['https://a.test/1', 'https://a.test/2'] },
+  ])('refuses a second --$option, whose one value holds the whole list', ({ option, values }) =>
+  {
+    const optionWords = values.flatMap((value) => [`--${option}`, value]);
+
+    expect(parseSpecLine(['advisory', 'change', 'RATTLEBELL-2026-0001', ...optionWords], entriesWithLaunch)).toEqual({
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: `The option --${option} stands more than once, although one holds the whole list.`,
+        fix:
+          `Write every value into one --${option}, and call the command as its usage shows: bell advisory change <id> [--summary <text>] [--affected <ranges>] [--severity <severity>] [--details <text>] [--aliases <ids>] [--references <urls>]. Run bell advisory change --help for how to separate the values.`,
+      },
+    });
+  });
+
+  it('takes the last value of an option that holds no list', () =>
+  {
+    const argv = ['advisory', 'change', 'RATTLEBELL-2026-0001', '--severity', 'low', '--severity', 'high'];
+
+    expect(getSpecValue(parseSpecLine(argv, entriesWithLaunch)).input.options).toMatchObject({ severity: 'high' });
+  });
+
+  it.each([
     { argv: ['add', '-g', 'x'], positionals: ['x'] },
     { argv: ['-g', 'add', 'x'], positionals: ['x'] },
     { argv: ['add', 'x', '--global'], positionals: ['x'] },

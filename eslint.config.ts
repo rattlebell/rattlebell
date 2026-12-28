@@ -331,6 +331,7 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/src/terminal/bar-legend.ts' },
   { file: 'apps/cli/src/terminal/colors.ts' },
   { file: 'apps/cli/src/terminal/draw-plain.ts' },
+  { file: 'apps/cli/src/terminal/text-columns.ts' },
   {
     file: 'apps/cli/src/terminal/draw-person.ts',
     // As for frame.ts below.

@@ -1,5 +1,6 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { formatInvalidFields } from '@rattlebell/contract/errors';
+import { formatChoices } from '@rattlebell/contract/format-choices';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import {
   ARCHIVE_COMPRESSED_MAX_BYTES,
@@ -107,7 +108,7 @@ export const isLegalFileName = (fileName: string): boolean =>
   return LEGAL_FILE_NAME_PATTERN.test(fileName);
 };
 
-const legalFileNamesText = new Intl.ListFormat('en', { style: 'long', type: 'disjunction' }).format(LEGAL_FILE_NAMES);
+const legalFileNamesText = formatChoices(LEGAL_FILE_NAMES);
 const packableNamesText = [...PACKABLE_FILE_EXTENSIONS, ...PACKABLE_FILE_NAMES].join(', ');
 const packableFileNamesText = `${packableNamesText}, or a ${legalFileNamesText} file`;
 
