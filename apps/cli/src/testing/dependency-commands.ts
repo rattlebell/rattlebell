@@ -3,7 +3,7 @@ import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
+import type { PackageDocument, VersionDeprecation, VersionYank } from '@rattlebell/contract/package-document';
 import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
@@ -19,6 +19,7 @@ import {
 import { vi } from 'vitest';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
+import type { InstallReport } from '../commands/install.ts';
 import type { JsonFileOutcome } from '../lib/json-file.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
 import type * as LinksModule from '../lib/links.ts';
@@ -107,6 +108,15 @@ export const emptyCrateLinkChanges = buildEmptyCrateLinkChanges();
 export const emptyLockfileYankReport: LockfileYankReport = { yanked: [], unchecked: [] };
 
 export const emptyLockedPlatformReport: LockedPlatformReport = { unsafe: [] };
+
+// Of an install that has nothing to say beside its packages.
+export const emptyInstallReport: InstallReport = {
+  yanks: emptyLockfileYankReport,
+  deprecated: [],
+  platform: emptyLockedPlatformReport,
+  passedOver: [],
+  releaseAgeExclusion: null,
+};
 
 export type SpecWaivingLists = {
   unsafeDependencies?: Record<string, string>;
@@ -231,12 +241,13 @@ export const buildLockedRegistryPackage = (
 type SpecPackageDocumentDetails = {
   dependencies?: Record<string, Record<string, string>>;
   yanks?: Record<string, VersionYank>;
+  deprecations?: Record<string, VersionDeprecation>;
   // A version left out reads as accepted.
   platforms?: Record<string, SpecPlatform>;
 };
 
-// The document of one package with its published versions, each with the ranges of its dependencies, its yank,
-// and its platform state or checks.
+// The document of one package with its published versions, each with the ranges of its dependencies, its yank, its
+// deprecation, and its platform state or checks.
 export const buildSpecPackageDocument = (
   name: string,
   versions: string[],
@@ -252,6 +263,7 @@ export const buildSpecPackageDocument = (
       publishedAt: '2025-01-01T00:00:00.000Z',
       dependencies: details.dependencies?.[version] ?? {},
       yank: details.yanks?.[version] ?? null,
+      deprecation: details.deprecations?.[version] ?? null,
     };
     const platform = details.platforms?.[version];
 

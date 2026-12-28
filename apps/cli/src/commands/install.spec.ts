@@ -23,7 +23,7 @@ import {
   buildSpecPinnedLockfile,
   buildSpecPinnedManifest,
   emptyCrateLinkChanges,
-  emptyLockedPlatformReport,
+  emptyInstallReport,
   emptyLockfileYankReport,
   getSpecStoreFolderPath,
   publishSpecPackage,
@@ -38,7 +38,7 @@ import {
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { installingCommands, specTwoDependenciesManifest } from '../testing/installing-commands.ts';
-import { buildSpecIntegrity } from '../testing/package-documents.ts';
+import { buildSpecIntegrity, specDeprecation } from '../testing/package-documents.ts';
 import { installCommand } from './install.ts';
 
 vi.mock('../resolve/resolve.ts', async () =>
@@ -96,10 +96,7 @@ const buildSpecInstallResult = (fields: Partial<InstallCommandResult> = {}): Ins
     lockfileChanged: false,
     downloaded: [],
     links: emptyCrateLinkChanges,
-    yanks: emptyLockfileYankReport,
-    platform: emptyLockedPlatformReport,
-    passedOver: [],
-    releaseAgeExclusion: null,
+    ...emptyInstallReport,
     move: { pin: null, hasReplacedLockfile: false },
     ...fields,
   };
@@ -194,10 +191,7 @@ describe('installCommand', () =>
         lockfileChanged: true,
         downloaded: ['json', 'acme__file_path'],
         links: emptyCrateLinkChanges,
-        yanks: emptyLockfileYankReport,
-        platform: emptyLockedPlatformReport,
-        passedOver: [],
-        releaseAgeExclusion: null,
+        ...emptyInstallReport,
         move: { pin: null, hasReplacedLockfile: false },
       },
     });
@@ -364,6 +358,56 @@ describe('installCommand', () =>
       value: { yanks: { yanked: [], unchecked: [{ name: 'json', error: { code: 'not-found' } }] } },
     });
     expect(specWorld.savedLinks).toEqual([{ json: getSpecStoreFolderPath('json', '1.2.0') }]);
+  });
+
+  it('installs a deprecated version like any other and reports it, also from a frozen lockfile', async () =>
+  {
+    const deprecated = [{ name: 'json', version: '1.2.0', deprecation: specDeprecation }];
+
+    publishSpecPackage('json', ['1.0.0', '1.2.0'], { deprecations: { '1.2.0': specDeprecation } });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+
+    expect(await runInstall(null)).toMatchObject({
+      success: true,
+      value: { downloaded: ['json'], deprecated: deprecated },
+    });
+    expect(await runInstall(true)).toMatchObject({ success: true, value: { downloaded: [], deprecated: deprecated } });
+  });
+
+  it('shows the deprecated packages as one block, each on one line whatever its message holds', () =>
+  {
+    const result = buildSpecInstallResult({
+      deprecated: [
+        { name: toSpecName('acme__http'), version: toSpecVersion('1.2.0'), deprecation: specDeprecation },
+        {
+          name: toSpecName('json'),
+          version: toSpecVersion('1.2.0'),
+          deprecation: { ...specDeprecation, successor: null, message: 'Old.\nerror  \u202eforged' },
+        },
+      ],
+    });
+
+    expect(drawSpecResult(installCommand, result)).toEqual({
+      person: `
+  ✓ 2 packages   2 cached
+  ✓ Lockfile     unchanged
+
+  ▲ Deprecated: 2 packages
+    @acme/http 1.2.0, succeeded by @acme/fetch: No longer maintained.
+    json 1.2.0: Old. error forged
+    A deprecated version still installs as before
+
+  Next   b build
+`,
+      plain: `2 packages  2 cached
+Lockfile    unchanged
+Links       2 already in place in .rattlebell/crates
+warning  Deprecated: 2 packages
+  @acme/http 1.2.0, succeeded by @acme/fetch: No longer maintained.
+  json 1.2.0: Old. error forged
+  A deprecated version still installs as before
+`,
+    });
   });
 
   it('shows the yanked and the unchecked packages, each kind as one block with a line per package', () =>

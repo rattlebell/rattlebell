@@ -175,6 +175,7 @@ const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies Co
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
+const deprecatingGuide = { title: 'Deprecating', slug: 'deprecating' } as const satisfies CommandGuide;
 const findingPackagesGuide = { title: 'Finding packages', slug: 'finding-packages' } as const satisfies CommandGuide;
 const installTheCliGuide = { title: 'Install the CLI', slug: 'install-the-cli' } as const satisfies CommandGuide;
 
@@ -554,6 +555,42 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: unpublishingGuide,
     note: null,
+  },
+  deprecate: {
+    group: 'publish',
+    alias: null,
+    summary: 'Deprecate a package or a range of its versions, so that every project that uses it reads your message.',
+    usage: 'bell deprecate <name>[@<range>] --message <text> [--successor <name>]',
+    options: {
+      message: {
+        type: 'string',
+        default: null,
+        valueName: 'text',
+        description:
+          'Why not to use it any more, such as what replaces it, in one line. Every install of a deprecated version shows it. Required.',
+      },
+      successor: {
+        type: 'string',
+        default: null,
+        valueName: 'name',
+        description:
+          'The package to use instead, such as @acme/fetch, which each such install names beside the message.',
+      },
+    },
+    allowPositionals: true,
+    guide: deprecatingGuide,
+    note:
+      'Without a range, it marks every published version. A deprecated version still installs, and a new resolution still takes it. A version published later is not deprecated. Deprecating a version that is deprecated already replaces its message and its successor.',
+  },
+  undeprecate: {
+    group: 'publish',
+    alias: null,
+    summary: 'Take back the deprecation of a package or of a range of its versions.',
+    usage: 'bell undeprecate <name>[@<range>]',
+    options: {},
+    allowPositionals: true,
+    guide: deprecatingGuide,
+    note: 'Without a range, it takes back the deprecation of every version.',
   },
   search: {
     group: 'registry',

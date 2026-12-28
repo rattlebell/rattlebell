@@ -1,12 +1,9 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CommandContext } from '../command.ts';
-import type { PackageVersionArgument } from './package-arguments.ts';
 
-import { parsePackageVersionArgument } from './package-arguments.ts';
-
-// The routes of a published version (unpublishVersion, yankVersion, unyankVersion) accept a login of the browser or a
-// token of kind cli, never one of kind ci.
+// The routes of published versions (unpublishVersion, yankVersion, unyankVersion, deprecateVersions,
+// undeprecateVersions) accept a login of the browser or a token of kind cli, never one of kind ci.
 const buildNotLoggedInError = (params: { registryUrl: string; commandLine: string; }): BellError =>
 {
   return {
@@ -17,32 +14,30 @@ const buildNotLoggedInError = (params: { registryUrl: string; commandLine: strin
   };
 };
 
-// The form of a command that acts on one published version through a route that needs a login: it parses the
-// argument, refuses a missing token, then calls the route.
-export const runPublishedVersionCommand = async <TAnswer>(params: {
-  positionals: string[];
-  usage: string;
-  formatCommandLine: (argument: PackageVersionArgument) => string;
+// The form of a command that acts on published versions through a route that needs a login: a fault of the input ends it
+// before the login check, and a missing token before any request.
+export const runPublishedVersionCommand = async <TRequest, TAnswer>(params: {
+  // Of the route, parsed from what the person typed.
+  request: BellResult<TRequest>;
+  formatCommandLine: (request: TRequest) => string;
   context: CommandContext;
-  callRegistry: (argument: PackageVersionArgument) => Promise<BellResult<TAnswer>>;
+  callRegistry: (request: TRequest) => Promise<BellResult<TAnswer>>;
 }): Promise<BellResult<TAnswer>> =>
 {
-  const argument = parsePackageVersionArgument(params.positionals, params.usage);
-
-  if (!argument.success)
+  if (!params.request.success)
   {
-    return argument;
+    return params.request;
   }
 
   if (params.context.token === null)
   {
     const notLoggedInError = buildNotLoggedInError({
       registryUrl: params.context.registryUrl,
-      commandLine: params.formatCommandLine(argument.value),
+      commandLine: params.formatCommandLine(params.request.value),
     });
 
     return { success: false, error: notLoggedInError };
   }
 
-  return params.callRegistry(argument.value);
+  return params.callRegistry(params.request.value);
 };

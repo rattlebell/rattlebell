@@ -32,6 +32,7 @@ import {
   buildSpecPackageVersion,
   specAcceptedElsewhere,
   specAcceptedElsewhereRefusal,
+  specDeprecation,
   specOtherCompiler,
 } from '../testing/package-documents.ts';
 import { outdatedCommand } from './outdated.ts';
@@ -274,6 +275,62 @@ json             direct      1.0.0   1.2.0   2.0.0
       person: '\n  ✓ Every listed package is on its newest version\n',
       plain: 'Every listed package is on its newest version\n',
     });
+  });
+
+  it('names each asked package locked at a deprecated version, outdated or on its newest version', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '1.2.0'], { deprecations: { '1.0.0': specDeprecation } });
+    publishSpecPackage('yaml', ['1.1.0'], { deprecations: { '1.1.0': { ...specDeprecation, successor: null } } });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', yaml: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+      yaml: buildLockedRegistryPackage('yaml', '1.1.0'),
+    });
+
+    const outdated = getSpecValue(await runOutdated([]));
+    const outdatedYaml = getSpecValue(await runOutdated(['yaml']));
+
+    expect(outdated.packages.map((outdatedPackage) => outdatedPackage.name)).toEqual(['json']);
+    expect(outdated.deprecated).toEqual([
+      { name: 'json', version: '1.0.0', deprecation: specDeprecation },
+      { name: 'yaml', version: '1.1.0', deprecation: { ...specDeprecation, successor: null } },
+    ]);
+    expect(drawSpecResult(outdatedCommand, outdated)).toEqual({
+      person: `
+  Package   Dependency   Locked   Update   Newest
+  json      direct       1.0.0    1.2.0    1.2.0
+
+  ▲ Deprecated: 2 packages
+    json 1.0.0, succeeded by @acme/fetch: No longer maintained.
+    yaml 1.1.0: No longer maintained.
+    A deprecated version still installs as before
+
+  Next   b update
+`,
+      plain: `Package  Dependency  Locked  Update  Newest
+json     direct      1.0.0   1.2.0   1.2.0
+warning  Deprecated: 2 packages
+  json 1.0.0, succeeded by @acme/fetch: No longer maintained.
+  yaml 1.1.0: No longer maintained.
+  A deprecated version still installs as before
+`,
+    });
+    expect(drawSpecResult(outdatedCommand, outdatedYaml).plain).toBe(`Every listed package is on its newest version
+warning  Deprecated: 1 package
+  yaml 1.1.0: No longer maintained.
+  A deprecated version still installs as before
+`);
+  });
+
+  it('leaves out a package the project now takes from a path, and does not read its document', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '1.2.0'], { deprecations: { '1.0.0': specDeprecation } });
+    specWorld.manifest = buildSpecManifest({ json: { path: '../json' } });
+    specWorld.locals = { [toSpecName('json')]: { manifest: buildSpecManifest({}), path: '../json' } };
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
+
+    expect(getSpecValue(await runOutdated([]))).toEqual({ packages: [], deprecated: [] });
+    expect(specWorld.documentReads).toEqual([]);
   });
 
   it('marks a newest version younger than the minimum release age with the time it comes of age', async () =>

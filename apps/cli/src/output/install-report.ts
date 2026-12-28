@@ -8,8 +8,8 @@ import {
   listPackageEntries,
 } from '@rattlebell/contract/names';
 
-import type { InstallResult } from '../commands/install.ts';
-import type { UncheckedPackage, WaivedLockedVersion } from '../resolve/locked-versions.ts';
+import type { InstallReport, InstallResult } from '../commands/install.ts';
+import type { DeprecatedVersion, UncheckedPackage, WaivedLockedVersion } from '../resolve/locked-versions.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import type { PassedOverPackage } from '../resolve/resolve.ts';
 import type { Block, OutputReader, RichText, StatusRow } from './blocks.ts';
@@ -18,9 +18,11 @@ import { formatWaivingListNote } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
+import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 import { formatReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { formatRefusedVersions, formatVersionRefusal } from '../resolve/version-refusals.ts';
 import { buildAside, buildStatus, buildStatusRow, parseProse } from './blocks.ts';
+import { DEPRECATED_VERSION_INSTALLS_TEXT, formatDeprecationLine } from './version-notice-text.ts';
 
 type CountedText = {
   count: number;
@@ -66,7 +68,25 @@ const listAttentionBlocks = <TItem>(params: {
 
 const formatYankedLine = (yanked: YankedVersion): string =>
 {
-  return `${formatPackageVersionDisplayName(yanked.name, yanked.version)}: ${yanked.yank.message}`;
+  return `${formatPackageVersionDisplayName(yanked.name, yanked.version)}: ${toVersionNoticeLine(yanked.yank.message)}`;
+};
+
+const formatDeprecatedLine = (deprecated: DeprecatedVersion): string =>
+{
+  return formatDeprecationLine(
+    formatPackageVersionDisplayName(deprecated.name, deprecated.version),
+    deprecated.deprecation,
+  );
+};
+
+export const listDeprecatedBlocks = (deprecated: DeprecatedVersion[]): Block[] =>
+{
+  return listAttentionBlocks({
+    items: deprecated,
+    formatTitle: (packages) => `Deprecated: ${packages}`,
+    buildLine: formatDeprecatedLine,
+    note: buildAside(DEPRECATED_VERSION_INSTALLS_TEXT),
+  });
 };
 
 const formatUncheckedLine = (unchecked: UncheckedPackage): string =>
@@ -115,21 +135,20 @@ const isWaiverNeeded = (waived: WaivedLockedVersion): boolean =>
 
 // The locked versions against their documents and the versions the resolution passed over, which every command that
 // installs ends with.
-export const listInstallAttentionBlocks = (
-  result: Pick<InstallResult, 'yanks' | 'platform' | 'passedOver' | 'releaseAgeExclusion'>,
-): Block[] =>
+export const listInstallAttentionBlocks = (report: InstallReport): Block[] =>
 {
-  const waived = result.platform.unsafe;
+  const waived = report.platform.unsafe;
 
   return [
     ...listAttentionBlocks({
-      items: result.yanks.yanked,
+      items: report.yanks.yanked,
       formatTitle: (packages) => `Yanked, but still locked: ${packages}`,
       buildLine: formatYankedLine,
       note: buildAside('A locked version stays installed, but a new resolution does not take it'),
     }),
+    ...listDeprecatedBlocks(report.deprecated),
     ...listAttentionBlocks({
-      items: result.yanks.unchecked,
+      items: report.yanks.unchecked,
       formatTitle: (packages) => `Could not check ${packages} for a yank or the platform checks`,
       buildLine: formatUncheckedLine,
       note: null,
@@ -147,12 +166,12 @@ export const listInstallAttentionBlocks = (
       note: null,
     }),
     ...listAttentionBlocks({
-      items: result.passedOver,
+      items: report.passedOver,
       formatTitle: (packages) => `Passed over versions of ${packages}`,
       buildLine: formatPassedOverLine,
       note: null,
     }),
-    ...listReleaseAgeBlocks(result.releaseAgeExclusion),
+    ...listReleaseAgeBlocks(report.releaseAgeExclusion),
   ];
 };
 
