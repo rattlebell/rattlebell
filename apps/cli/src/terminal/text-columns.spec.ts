@@ -11,6 +11,7 @@ describe('measureTextColumns', () =>
     { title: 'Chinese', text: '漏洞', columns: 4 },
     { title: 'Japanese and Korean', text: 'かな한글', columns: 8 },
     { title: 'Tangut', text: '\u{17000}', columns: 2 },
+    { title: 'the circled numbers of the East Asian scripts', text: '\u3248\u324f', columns: 4 },
     { title: 'an emoji of two code units', text: '🚀', columns: 2 },
     { title: 'a sign drawn as an emoji', text: '\u26a0\ufe0f', columns: 2 },
     { title: 'a keycap', text: '1\ufe0f\u20e3', columns: 2 },

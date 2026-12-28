@@ -210,6 +210,7 @@ describe('drawPersonBlocks', () =>
 
   it.each([
     { title: 'a character of an East Asian script', character: '漢' },
+    { title: 'a circled number of these scripts', character: '\u3248' },
     { title: 'a sign drawn as an emoji', character: '\u26a0\ufe0f' },
     { title: 'a keycap', character: '1\ufe0f\u20e3' },
   ])('cuts a quote by two columns for $title, and never within it', ({ character }) =>

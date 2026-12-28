@@ -3,12 +3,13 @@ import { eastAsianWidth } from 'get-east-asian-width';
 // A character with what joins it, such as an accent of its own, a joiner, or the selector that draws it as an emoji.
 const drawnCharacterExpression = /.[\p{Mn}\p{Me}\p{Join_Control}]*/gsu;
 
-// The selector U+FE0F draws a sign as an emoji that is a narrow one without it.
-const emojiExpression = /\p{Emoji_Presentation}|\ufe0f/u;
+// Wide beside what Unicode calls so: an emoji, a sign the selector U+FE0F draws as one, and the circled numbers U+3248 to
+// U+324F, whose width Unicode leaves open.
+const furtherWideExpression = /\p{Emoji_Presentation}|\ufe0f|[\u3248-\u324f]/u;
 
 const measureDrawnCharacter = (character: string): number =>
 {
-  return emojiExpression.test(character) ? 2 : eastAsianWidth(character.codePointAt(0) ?? 0);
+  return furtherWideExpression.test(character) ? 2 : eastAsianWidth(character.codePointAt(0) ?? 0);
 };
 
 // The most columns a terminal takes for the text: one that joins a sequence of emoji into one sign takes fewer.
