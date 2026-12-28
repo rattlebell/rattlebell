@@ -378,8 +378,9 @@ describe('replaceFileKeepingAttributes', () =>
     expect(await readdir(testFolderPath)).toEqual(['present.txt']);
   });
 
-  it('writes the file in place where the system refuses its mode', async () =>
+  it('writes the file in place where the system refuses its mode, and keeps nothing of a longer text', async () =>
   {
+    await writeFile(filePath, 'the old and longer text');
     const stats = await lstat(filePath);
     vi.mocked(chmod).mockRejectedValue(buildSystemError('EPERM'));
 

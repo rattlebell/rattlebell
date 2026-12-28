@@ -10,6 +10,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readlink,
   realpath,
@@ -260,7 +261,23 @@ const copyFileAttributes = async (filePath: string, attributes: FileAttributes):
 };
 
 // Neither creates a file nor follows a link, should the file have gone or become one meanwhile.
-const IN_PLACE_WRITE_FLAGS = constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW;
+const IN_PLACE_WRITE_FLAGS = constants.O_WRONLY | constants.O_NOFOLLOW;
+
+const writeFileInPlace = async (filePath: string, content: string | Uint8Array): Promise<void> =>
+{
+  const file = await open(filePath, IN_PLACE_WRITE_FLAGS);
+
+  try
+  {
+    // Not through O_TRUNC, which Windows refuses with EINVAL in an open that may not create the file.
+    await file.truncate();
+    await writeFile(file, content);
+  }
+  finally
+  {
+    await file.close();
+  }
+};
 
 // For a file of the user, which keeps its mode, owner, group, and hard links. It is replaced whole where a new file can
 // have all of them, else written in place. The temporary file then only proves that the disk has room for the content,
@@ -286,7 +303,7 @@ export const replaceFileKeepingAttributes = async (params: {
       {
         // First, because the content needs the room this one takes.
         await rm(temporaryFilePath);
-        await writeFile(params.filePath, params.content, { flag: IN_PLACE_WRITE_FLAGS });
+        await writeFileInPlace(params.filePath, params.content);
       }
 
       return null;
