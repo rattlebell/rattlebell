@@ -59,7 +59,7 @@ What the command does from now until its next activity or its outcome, such as t
 
 ### compiler-output
 
-One line the tool of the toolchain, its compiler, or its prover printed for a person during `bell build`, `bell run`, `bell check`, or `bell prove`, and during `bell x`, `bell add -g`, or `bell update -g` on a Mac with Apple silicon. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
+One line a program of the toolchain, such as its compiler or its prover, printed for a person during one of the [commands that run the toolchain](/docs/building#where-the-compiler-runs), and during `bell x --target aarch64-darwin`, `bell add -g`, or `bell update -g` on a Mac with Apple silicon. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
 
 ```json
 { "kind": "compiler-output", "stream": "stderr", "line": "a line the compiler printed" }
@@ -159,16 +159,20 @@ A `reason` of the kind `too-young` says that the [minimum release age](/docs/dep
 }
 ```
 
-Beside `passedOver` stands `releaseAgeExclusion`, `null` when the minimum release age kept out no newer proved version the command would else have taken. Else its `versions` lists each of them with its `name`, its `version`, and its `outgrownList`: the list of `rattlebell.json` whose range has to admit the version first, or `null` when `bell update` takes it as the ranges stand. Its `entries` are what `minimumReleaseAgeExclude` needs for them, each dependency that is too young as well included:
+Beside `passedOver` stands `releaseAgeExclusion`, `null` when the minimum release age kept out no newer proved version the command would else have taken. Else its `versions` lists each of them with its `name`, its `version`, and its `outgrownList`: the list of `rattlebell.json` whose range has to admit the version first, or `null` when `bell update` takes it as the ranges stand. Its `entries` are what `minimumReleaseAgeExclude` needs for them, each dependency that is too young as well included. Its `addCommands` are the calls of [bell add --allow-young](/docs/dependencies#take-a-young-version-now) that write these entries and take the versions, one for each list of `rattlebell.json` they stand in. It is empty where no such calls take all of the versions, as for a package the project does not list itself; the `entries` are then to be added by hand. Its `commandsAfterEntries` are the calls that take the versions once the `entries` stand in `rattlebell.json`:
 
 ```json
 {
   "releaseAgeExclusion": {
     "versions": [{ "name": "acme__http", "version": "1.3.0", "outgrownList": null }],
-    "entries": ["acme__*"]
+    "entries": ["acme__*"],
+    "addCommands": ["bell add --allow-young @acme/http@^1.2.0"],
+    "commandsAfterEntries": ["bell update @acme/http"]
   }
 }
 ```
+
+The result of `bell add` holds `addedReleaseAgeExclusions`: the entries `--allow-young` wrote into `minimumReleaseAgeExclude`, and an empty list where it wrote none.
 
 In the result of `bell outdated`, `newestReleaseAgeWait` holds the `comesOfAgeAt` and the `remainingMs` of a newest version that is too young, and is `null` for any other; `newestComesOfAgeAt` holds the time alone. In the result of `bell info`, `tooYoung` lists the published versions that are too young and not yanked, each with its `version`, `comesOfAgeAt`, and `remainingMs`.
 
@@ -206,6 +210,13 @@ Two more fields hold `null` or an object of one of these two kinds:
 - `newestCombinationRefusal`, in each entry of `packages` in the result of `bell outdated`: why this rule holds the newest version back.
 
 Beside them stand `platformRefusal` in `platform.unsafe` and `newestPlatformRefusal` in `bell outdated`, each `null` for a version accepted for the project, else a `reason` of the kind `not-accepted`. The state alone stands in `state` and in `newestPlatformCheckState`, `accepted-elsewhere` among its values.
+
+## The outdated packages
+
+The result of [bell outdated](/docs/installing#bell-outdated) holds every outdated package, also the indirect ones a terminal only counts:
+
+- `namedPackages`: the packages the call named, which `packages` and `deprecated` then hold alone, `null` when it named none.
+- `packages`: the direct dependencies first, then the indirect ones, each group sorted by name. `isDirect` says which of the two a package is. `updateVersion` is `null` for a package `bell update` would drop from the lockfile.
 
 ## Deprecated versions
 
@@ -410,6 +421,8 @@ The result of [bell x](/docs/published-programs) holds:
 - `name` and `version`: the package and the version it took.
 - `program`: the name of the program.
 - `target`: the target of its file, `x86_64-linux` or `aarch64-darwin`.
+- `route`: `native` where the machine started the program itself, and `container` where it ran [in Docker](/docs/published-programs#in-docker).
+- `youngVersions`: the version and the packages below it that are younger than 72 hours, each with its `name`, its `version`, and its `publishedAt`; empty without a young one. Only `--allow-young` lets one in.
 - `origin`: `proved` for the file the registry serves, and `built` for a program a Mac with Apple silicon built from its source, which is tested, not proved.
 - `integrity`: the SHA-256 of the file, written as in [rattlebell.lock](/docs/lockfile#integrity).
 - `path`: where the file stands on this machine.
@@ -430,6 +443,7 @@ The result of `bell add -g` holds:
 
 - `name` and `version`: the package and the version that is kept now.
 - `outcome`: `added` for a package that was not kept before, `updated` for one that was and changed, or `unchanged`.
+- `youngVersions`: as for `bell x` in [What a run leaves](#what-a-run-leaves), also for a version that was kept while it was young.
 - `commands`: every command of the package that is kept now, sorted by name.
 - `removedCommands`: the names of the commands it took away.
 - `commandFolder`: the folder new commands go to.
@@ -440,6 +454,7 @@ The result of `bell add -g` holds:
   "name": "ratwc",
   "version": "1.2.0",
   "outcome": "added",
+  "youngVersions": [],
   "commands": [
     {
       "name": "ratwc",
@@ -482,7 +497,7 @@ The result of `bell check` also names the `compiler` and, in `provenance`, what 
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-`bell check`, `bell prove`, and `bell audit` have statuses of their own; see [Checking](/docs/checking#exit-status), [Proving](/docs/proving#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell audit` that ends with 2 or 3, or with 1 for a package it could not check, prints `ok: true` and its findings. So read `ok` to tell a finding in the project from an error of the command.
+`bell check`, `bell prove`, `bell fmt`, and `bell audit` have statuses of their own; see [Checking](/docs/checking#exit-status), [Proving](/docs/proving#exit-status), [Formatting](/docs/formatting#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell audit` that ends with 2 or 3, or with 1 for a package it could not check, prints `ok: true` and its findings. So read `ok` to tell a finding in the project from an error of the command.
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 

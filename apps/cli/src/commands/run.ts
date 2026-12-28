@@ -27,7 +27,7 @@ import {
 import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { formatPackageCall, parsePackageArgument, parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { listRegistryOptionWords } from '../lib/registry.ts';
+import { findRegistryOption } from '../lib/registry.ts';
 import { buildNamedRunCommand, parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
 import {
   chooseDependencyProgram,
@@ -267,13 +267,19 @@ type NamedRun = {
 
 const loadNamedRun = async (params: {
   context: CommandContext;
-  // Of this call behind the options that say how it builds.
-  words: string[];
+  // Of --package; null without it.
+  packageName: PackageName | null;
+  name: string;
   call: RunCallRest;
   programArguments: string[];
 }): Promise<BellResult<NamedRun>> =>
 {
   const project = await loadProject(params.context.cwd);
+  const command = buildNamedRunCommand({
+    variant: params.call.variant,
+    options: { package: params.packageName === null ? null : formatPackageDisplayName(params.packageName) },
+    words: [params.name],
+  });
 
   return project.success
     ? {
@@ -281,7 +287,7 @@ const loadNamedRun = async (params: {
       value: {
         context: params.context,
         project: project.value,
-        command: buildNamedRunCommand(params.call.variant, params.words),
+        command: command,
         call: params.call,
         programArguments: params.programArguments,
       },
@@ -449,7 +455,8 @@ const runPackageProgram = async (params: {
 {
   const namedRun = await loadNamedRun({
     context: params.context,
-    words: ['--package', formatPackageDisplayName(params.packageName), params.name],
+    packageName: params.packageName,
+    name: params.name,
     call: params.call,
     programArguments: params.programArguments,
   });
@@ -504,7 +511,7 @@ const formatPublishedCall = (context: CommandContext, name: string): string | nu
   const argument = parsePackageArgument([name], commandCatalogue.x.usage);
 
   return argument.success
-    ? formatPackageCall({ context: context, commandText: 'bell x', optionWords: [], ...argument.value })
+    ? formatPackageCall({ context: context, commandText: 'bell x', options: {}, ...argument.value })
     : null;
 };
 
@@ -520,7 +527,8 @@ const runByName = async (params: {
 {
   const namedRun = await loadNamedRun({
     context: params.context,
-    words: [params.name],
+    packageName: null,
+    name: params.name,
     call: params.call,
     programArguments: params.programArguments,
   });
@@ -617,7 +625,7 @@ export const runCommand: Command<'run', RunResult> = {
 
     const call: RunCallRest = {
       variant: command.value,
-      registryOptionWords: listRegistryOptionWords(context),
+      registry: findRegistryOption(context),
       hasProgramArguments: input.programArguments.length > 0,
     };
     const [name] = input.positionals;

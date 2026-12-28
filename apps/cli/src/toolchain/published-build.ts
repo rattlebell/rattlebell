@@ -17,7 +17,7 @@ import { buildProofProject, listProgramNames } from '@rattlebell/proof-system/pr
 import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
-import type { ReadyProgram } from '../resolve/published-program.ts';
+import type { FindOtherWay, ReadyProgram } from '../resolve/published-program.ts';
 import type { CompilerCommandText, CompilerRouteNative } from './host.ts';
 
 import { loadFolderPrograms } from '../lib/crate-manifests.ts';
@@ -26,9 +26,8 @@ import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { loadInstalledManifest } from '../lib/project.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
-import { hasServedFileOfEach } from '../resolve/published-program.ts';
 import { buildPrograms } from './project-build.ts';
-import { openCompilerRun } from './project-run.ts';
+import { openToolchainRun } from './project-run.ts';
 import { installBuildToolchain } from './project-toolchain.ts';
 
 // What a build needs of the machine and of the registry, settled before anything is downloaded.
@@ -44,6 +43,8 @@ type PublishedBuildParams = {
   names: ProgramName[];
   prepared: PreparedBuild;
   commandText: CompilerCommandText;
+  // The one of the command, so its text names the call of the person.
+  findOtherWay: FindOtherWay;
 };
 
 // A dot name, which no package name can take, so it never meets a folder of the package store.
@@ -53,14 +54,19 @@ const WORK_FOLDER_PREFIX = '.program-build-';
 // left.
 const formatSourceFix = (params: PublishedBuildParams): string =>
 {
+  const otherWay = params.findOtherWay(params.names, params.prepared.toolchain.compiler.target);
+
+  if (otherWay !== null)
+  {
+    return otherWay.text;
+  }
+
   // bell update -g takes names alone.
   const versionCommandText = params.commandText === 'bell update -g' ? 'bell add -g' : params.commandText;
 
-  return hasServedFileOfEach(params.resolved, params.names)
-    ? `Run \`${params.commandText}\` on x86-64 Linux with AVX2, where the file runs that the platform proved.`
-    : `Run \`${versionCommandText}\` with another version of ${
-      formatPackageDisplayName(params.resolved.name)
-    }, written as <name>@<version>.`;
+  return `Run \`${versionCommandText}\` with another version of ${
+    formatPackageDisplayName(params.resolved.name)
+  }, written as <name>@<version>.`;
 };
 
 const buildSourceMismatchError = (params: PublishedBuildParams, fault: string): BellError =>
@@ -262,22 +268,20 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
     return { success: false, error: missingProgramError };
   }
 
-  const compilerRun = await openCompilerRun({
+  const toolchainRun = await openToolchainRun({
     context: params.context,
     commandText: params.commandText,
     route: params.prepared.route,
     toolchain: params.prepared.toolchain,
-    project: project.value,
     loadToolchain: installBuildToolchain,
   });
 
-  if (!compilerRun.success)
+  if (!toolchainRun.success)
   {
-    return compilerRun;
+    return toolchainRun;
   }
 
   return runInNewWorkFolder({
-    // Stands since the store holds the tarballs.
     parentFolderPath: params.context.store.rootFolderPath,
     prefix: WORK_FOLDER_PREFIX,
     run: async (workFolderPath) =>
@@ -289,7 +293,8 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
       });
 
       const built = await buildPrograms({
-        ...compilerRun.value,
+        proofSystem: toolchainRun.value.proofSystem,
+        run: { ...toolchainRun.value.run, project: project.value },
         mode: 'release',
         workFolderPath: workFolderPath,
         sourcesText: `the source of ${formatResolvedPackage(params.resolved)} with the toolchain for ${

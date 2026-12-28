@@ -9,18 +9,22 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { anyVersionRange, buildExactRange, rangeSchema } from '@rattlebell/contract/versions';
+import { anyVersionRange, buildCaretRange, buildExactRange } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
+import type { AddedPackage } from '../lib/dependency-lists.ts';
 import type { PackageRangeArgument, PackageVersionArgument } from '../lib/package-arguments.ts';
+import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { StatusRow } from '../output/blocks.ts';
-import type { InstallResult } from './install.ts';
+import type { YoungVersionRule } from '../resolve/version-refusals.ts';
+import type { InstallResult, ProjectInstall } from './install.ts';
 
-import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
+import { formatAddCommand, formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
 import { formatLockedPackage } from '../lib/locked-packages.ts';
 import { parseDependencyArguments, parsePackageVersionArgument } from '../lib/package-arguments.ts';
 import { loadNearestProjectFiles } from '../lib/project-files.ts';
 import { loadProject } from '../lib/project.ts';
+import { findRegistryOption } from '../lib/registry.ts';
 import { buildStatus, buildStatusRow } from '../output/blocks.ts';
 import { formatLockfileState, listInstallBlocks } from '../output/install-report.ts';
 import {
@@ -29,6 +33,7 @@ import {
   formatAllowFailedProofCommand,
   formatFailedProof,
 } from '../resolve/failed-proof.ts';
+import { buildYoungVersionRule, formatReleaseAgeExclusions } from '../resolve/version-refusals.ts';
 import { installProject } from './install.ts';
 import { buildRunToolchainLoader, loadProjectToolchainEntry } from './toolchain-entry.ts';
 import { buildChangedProjectError, confirmStep } from './unconfirmed-step.ts';
@@ -46,6 +51,8 @@ type AddedDependency = {
 
 export type AddResult = {
   added: AddedDependency[];
+  // The entries of minimumReleaseAgeExclude that --allow-young wrote, empty where nothing it took was too young.
+  addedReleaseAgeExclusions: string[];
   install: InstallResult;
 };
 
@@ -115,7 +122,7 @@ const buildSettledEntries = (
       throw new Error(`The resolution locks no registry version of the added dependency ${argument.name}.`);
     }
 
-    return [argument.name, rangeSchema.parse(`^${entry.version}`)];
+    return [argument.name, buildCaretRange(entry.version)];
   });
 };
 
@@ -131,14 +138,46 @@ const listRangeEntries = (addition: ManifestAddition): RangeEntry[] =>
   }
 };
 
-const buildAddResult = (addition: ManifestAddition, install: InstallResult): AddResult =>
+const buildAddResult = (addition: ManifestAddition, installed: ProjectInstall): AddResult =>
 {
+  const previousExclusions = installed.previous.project.manifest.minimumReleaseAgeExclude;
+
   return {
     added: listRangeEntries(addition).map(([name, range]): AddedDependency =>
     {
       return { name: name, range: range, list: addition.list, isUnsafe: isUnsafeList(addition.list) };
     }),
-    install: install,
+    addedReleaseAgeExclusions: installed.manifest.minimumReleaseAgeExclude.filter((exclusion) =>
+    {
+      return !previousExclusions.includes(exclusion);
+    }),
+    install: installed.result,
+  };
+};
+
+// Which young versions the call takes. Only --allow-young lets the packages it names off their locks.
+type YoungVersionChoice = {
+  released: Set<PackageName>;
+  young: YoungVersionRule;
+};
+
+const buildYoungVersionChoice = (params: {
+  context: CommandContext;
+  isYoungTaken: boolean;
+  packages: AddedPackage[];
+  list: DependencyListName;
+}): YoungVersionChoice =>
+{
+  const takingCommand = formatAddCommand({
+    options: { 'allow-young': true },
+    registry: findRegistryOption(params.context),
+    packages: params.packages,
+    list: params.list,
+  });
+
+  return {
+    released: new Set(params.isYoungTaken ? params.packages.map(({ name }) => name) : []),
+    young: buildYoungVersionRule({ isYoungTaken: params.isYoungTaken, takingCallText: `\`${takingCommand}\`` }),
   };
 };
 
@@ -156,10 +195,12 @@ const buildBothFlagsError = (): BellError =>
 const loadFailureText = async (params: {
   context: CommandContext;
   argument: PackageVersionArgument;
+  options: CallOptions;
   compiler: CompilerIdentity | null;
 }): Promise<BellResult<string>> =>
 {
   const packages = params.context.registry.packages;
+  const registry = findRegistryOption(params.context);
   const document = await packages.getPackageDocument({ name: params.argument.name });
 
   if (!document.success)
@@ -169,6 +210,8 @@ const loadFailureText = async (params: {
 
   const check = findRefusedCheck({
     argument: params.argument,
+    options: params.options,
+    registry: registry,
     document: document.value,
     compiler: params.compiler,
   });
@@ -198,7 +241,12 @@ const loadFailureText = async (params: {
     };
   }
 
-  const answer = findShownRefusal(params.argument, run.value);
+  const answer = findShownRefusal({
+    argument: params.argument,
+    options: params.options,
+    registry: registry,
+    run: run.value,
+  });
 
   if (!answer.success)
   {
@@ -221,11 +269,12 @@ const confirmFailedProof = async (params: {
   context: CommandContext;
   argument: PackageVersionArgument;
   failureText: string;
+  // The call as it was typed.
+  command: string;
 }): Promise<BellResult<null>> =>
 {
   const displayName = formatPackageDisplayName(params.argument.name);
   const versionText = formatPackageVersionDisplayName(params.argument.name, params.argument.version);
-  const command = formatAllowFailedProofCommand(params.argument);
   const [failureTitle = '', ...failureLines] = params.failureText.split('\n');
 
   const confirmed = await confirmStep({
@@ -237,7 +286,7 @@ const confirmFailedProof = async (params: {
     isConfirming: (answer) => answer.trim() === displayName,
     expectedAnswer: displayName,
     step: `the entry of ${versionText} in failedProofDependencies`,
-    confirmation: `Run \`${command}\` at a terminal and answer the question with ${displayName}.`,
+    confirmation: `Run \`${params.command}\` at a terminal and answer the question with ${displayName}.`,
   });
 
   // Nobody read the question, so the error says what failed.
@@ -252,19 +301,26 @@ const confirmFailedProof = async (params: {
   return confirmed;
 };
 
-const addFailedProofDependency = async (
-  positionals: string[],
-  context: CommandContext,
-): Promise<BellResult<AddResult>> =>
+const addFailedProofDependency = async (params: {
+  positionals: string[];
+  isYoungTaken: boolean;
+  context: CommandContext;
+}): Promise<BellResult<AddResult>> =>
 {
-  const argument = parsePackageVersionArgument(positionals, FAILED_PROOF_USAGE);
+  const argument = parsePackageVersionArgument(params.positionals, FAILED_PROOF_USAGE);
 
   if (!argument.success)
   {
     return argument;
   }
 
-  const files = await loadNearestProjectFiles(context.cwd);
+  const options: CallOptions = { 'allow-young': params.isYoungTaken };
+  const command = formatAllowFailedProofCommand({
+    argument: argument.value,
+    options: options,
+    registry: findRegistryOption(params.context),
+  });
+  const files = await loadNearestProjectFiles(params.context.cwd);
 
   if (!files.success)
   {
@@ -275,7 +331,7 @@ const addFailedProofDependency = async (
   const toolchain = await loadProjectToolchainEntry({
     manifest: project.manifest,
     lockfile: lockfile,
-    loadToolchains: buildRunToolchainLoader(context),
+    loadToolchains: buildRunToolchainLoader(params.context),
   });
 
   if (!toolchain.success)
@@ -284,8 +340,9 @@ const addFailedProofDependency = async (
   }
 
   const failureText = await loadFailureText({
-    context: context,
+    context: params.context,
     argument: argument.value,
+    options: options,
     compiler: toolchain.value?.compiler ?? null,
   });
 
@@ -295,9 +352,10 @@ const addFailedProofDependency = async (
   }
 
   const confirmed = await confirmFailedProof({
-    context: context,
+    context: params.context,
     argument: argument.value,
     failureText: failureText.value,
+    command: command,
   });
 
   if (!confirmed.success)
@@ -309,9 +367,15 @@ const addFailedProofDependency = async (
     list: 'failedProofDependencies',
     entries: [[argument.value.name, argument.value.version]],
   };
+  const { released, young } = buildYoungVersionChoice({
+    context: params.context,
+    isYoungTaken: params.isYoungTaken,
+    packages: [{ name: argument.value.name, range: argument.value.version }],
+    list: addition.list,
+  });
 
   const installed = await installProject({
-    context: context,
+    context: params.context,
     projectFolderPath: project.folderPath,
     buildDraft: (manifest) => setManifestDependencies(manifest, addition),
     planInstall: async (inputs, resolveInstall) =>
@@ -319,8 +383,6 @@ const addFailedProofDependency = async (
       // The yes covers the failure that was shown, and that one belongs to the pin of its time.
       if (inputs.draft.rattle !== project.manifest.rattle)
       {
-        const command = formatAllowFailedProofCommand(argument.value);
-
         return {
           success: false,
           error: buildChangedProjectError({
@@ -331,12 +393,12 @@ const addFailedProofDependency = async (
         };
       }
 
-      return resolveInstall(new Set());
+      return resolveInstall(released, young);
     },
   });
 
   return installed.success
-    ? { success: true, value: buildAddResult(addition, installed.value.result) }
+    ? { success: true, value: buildAddResult(addition, installed.value) }
     : installed;
 };
 
@@ -352,14 +414,27 @@ const buildAddedRow = (dependency: AddedDependency, packages: LockfileFormat2['p
   });
 };
 
+const listReleaseAgeRows = (addedExclusions: string[]): StatusRow[] =>
+{
+  return addedExclusions.length === 0
+    ? []
+    : [buildStatusRow({
+      state: 'done',
+      title: 'Release age',
+      detail: `added ${formatReleaseAgeExclusions(addedExclusions)}`,
+    })];
+};
+
 export const addCommand: Command<'add', AddResult> = {
   run: async (input, context) =>
   {
+    const isYoungTaken = input.options['allow-young'];
+
     if (input.options['allow-failed-proof'])
     {
       return input.options.unsafe
         ? { success: false, error: buildBothFlagsError() }
-        : addFailedProofDependency(input.positionals, context);
+        : addFailedProofDependency({ positionals: input.positionals, isYoungTaken: isYoungTaken, context: context });
     }
 
     const dependencyArguments = parseDependencyArguments(input.positionals, commandCatalogue.add.usage);
@@ -381,6 +456,12 @@ export const addCommand: Command<'add', AddResult> = {
     {
       return { list: list, entries: buildSettledEntries(dependencyArguments.value, packages) };
     };
+    const { released, young } = buildYoungVersionChoice({
+      context: context,
+      isYoungTaken: isYoungTaken,
+      packages: dependencyArguments.value,
+      list: list,
+    });
 
     const installed = await installProject({
       context: context,
@@ -394,7 +475,7 @@ export const addCommand: Command<'add', AddResult> = {
       },
       planInstall: async (_, resolveInstall) =>
       {
-        const plan = await resolveInstall(new Set());
+        const plan = await resolveInstall(released, young);
 
         if (!plan.success)
         {
@@ -415,16 +496,16 @@ export const addCommand: Command<'add', AddResult> = {
       return installed;
     }
 
-    const { result } = installed.value;
+    const addition = buildSettledAddition(installed.value.result.packages);
 
-    return { success: true, value: buildAddResult(buildSettledAddition(result.packages), result) };
+    return { success: true, value: buildAddResult(addition, installed.value) };
   },
   blocks: (result, reader) =>
   {
     const addedRows = result.added.map((dependency) => buildAddedRow(dependency, result.install.packages));
 
     return [
-      { kind: 'status', rows: addedRows, body: [] },
+      { kind: 'status', rows: [...addedRows, ...listReleaseAgeRows(result.addedReleaseAgeExclusions)], body: [] },
       ...listInstallBlocks({
         result: result.install,
         reader: reader,

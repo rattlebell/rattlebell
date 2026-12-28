@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { rangeTexts, versionTexts } from './manifest.fixtures.ts';
 import {
+  buildCaretRange,
   buildExactRange,
   compareVersions,
   findNewestSatisfyingVersion,
@@ -143,6 +144,21 @@ describe('buildExactRange', () =>
 
     expect(isVersionSatisfying(version, buildExactRange(version))).toBe(true);
     expect(findNewestSatisfyingVersion(otherVersions, buildExactRange(version))).toBeNull();
+  });
+});
+
+describe('buildCaretRange', () =>
+{
+  it.each([
+    { text: '1.2.3', admitted: ['1.2.3', '1.9.0'], left: ['1.2.2', '2.0.0'] },
+    { text: '0.2.3', admitted: ['0.2.3', '0.2.9'], left: ['0.2.2', '0.3.0'] },
+  ])('admits from $text on what keeps its first part that is not zero', ({ text, admitted, left }) =>
+  {
+    const range = buildCaretRange(versionSchema.parse(text));
+    const satisfying = [...left, ...admitted].filter((other) => isVersionSatisfying(versionSchema.parse(other), range));
+
+    expect(range).toBe(`^${text}`);
+    expect(satisfying).toEqual(admitted);
   });
 });
 

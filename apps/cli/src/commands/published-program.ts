@@ -6,39 +6,63 @@ import type { Version } from '@rattlebell/contract/versions';
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildWebVersionFolderPath } from '@rattlebell/contract/web-paths';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
 import type { RichText } from '../output/blocks.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
-import type { ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
+import type { FindOtherWay, ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { CompilerCommandText } from '../toolchain/host.ts';
+import type { CandidateContext, YoungVersion } from '../resolve/version-refusals.ts';
+import type { CompilerCommandText, ProgramRouteKind } from '../toolchain/host.ts';
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
+import { formatRelativeTime } from '../lib/format-relative-time.ts';
 import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
 import { toOneLine } from '../resolve/foreign-text.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
-import { findProgramSupply, hasServedFileOfEach } from '../resolve/published-program.ts';
+import { findProgramSupply, getSupplyTarget } from '../resolve/published-program.ts';
 import { buildMacToolchainNotListedError, findMacBuildToolchain } from '../resolve/toolchain-lock.ts';
-import { formatRefusedVersion } from '../resolve/version-refusals.ts';
+import { formatRefusedVersion, formatVersionList, projectlessRoot } from '../resolve/version-refusals.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
+import { prepareProgramRoute } from '../toolchain/program-run.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { confirmStep, isYesAnswer } from './unconfirmed-step.ts';
 
 export type LoadedPackage = {
   resolved: ResolvedPackage;
+  // Which programs the command takes on this machine.
   machine: ProgramMachine;
   // Where a person reads the source of the version.
   sourceUrl: string;
 };
 
+// What `bell x` runs on this machine, itself or in Docker.
+export const loadRunMachine = async (context: CommandContext): Promise<ProgramMachine> =>
+{
+  return findProgramMachine(context.host, await context.host.loadCpuInfoText());
+};
+
+// A young version of a result, as --json lists it.
+export type TakenYoungVersion = Pick<YoungVersion, 'name' | 'version' | 'publishedAt'>;
+
+export const listTakenYoungVersions = (resolved: ResolvedPackage): TakenYoungVersion[] =>
+{
+  return resolved.youngVersions.map((young) =>
+  {
+    return { name: young.name, version: young.version, publishedAt: young.publishedAt };
+  });
+};
+
 // Reads the documents of the registry alone: it asks nothing and downloads no file.
 export const loadPublishedPackage = async (params: {
   context: CommandContext;
+  machine: ProgramMachine;
+  // Which versions the command takes, with what it does about a young one.
+  candidateContext: CandidateContext;
   // One per run of a command.
   loadDocument: LoadDocument;
   name: PackageName;
@@ -59,7 +83,7 @@ export const loadPublishedPackage = async (params: {
     version: params.version,
     otherVersionFix: params.otherVersionFix,
     loadDocument: params.loadDocument,
-    now: params.context.now(),
+    context: params.candidateContext,
   });
 
   if (!resolved.success)
@@ -77,7 +101,7 @@ export const loadPublishedPackage = async (params: {
     success: true,
     value: {
       resolved: resolved.value,
-      machine: findProgramMachine(params.context.host, await params.context.host.loadCpuInfoText()),
+      machine: params.machine,
       sourceUrl: `${params.context.registryUrl}${sourcePath}`,
     },
   };
@@ -88,24 +112,24 @@ type BuildToPrepare = {
   loaded: LoadedPackage;
   names: ProgramName[];
   commandText: CompilerCommandText;
+  findOtherWay: FindOtherWay;
 };
 
-const formatMissingToolchainFix = (params: BuildToPrepare): string =>
+const formatMissingToolchainFix = (params: BuildToPrepare, otherWayText: string | null): string =>
 {
-  const { resolved, sourceUrl } = params.loaded;
-  const wayText = hasServedFileOfEach(resolved, params.names)
-    ? `Run \`${params.commandText}\` on x86-64 Linux with AVX2 until the registry lists a toolchain for a Mac.`
-    : 'Run the command again once the registry lists a toolchain for a Mac. It serves no file for x86-64 Linux either.';
+  const wayText = otherWayText
+    ?? 'Run the command again once the registry lists a toolchain for a Mac. It serves no file for x86-64 Linux either.';
 
-  return `${wayText} The source is at ${sourceUrl} to read.`;
+  return `${wayText} The source is at ${params.loaded.sourceUrl} to read.`;
 };
 
 const prepareBuild = async (params: BuildToPrepare): Promise<BellResult<PreparedBuild>> =>
 {
+  const otherWayText = params.findOtherWay(params.names, 'aarch64-darwin')?.text ?? null;
   const route = pythonToMacRoute({
     python: await params.context.host.loadPythonProbe(),
     commandText: params.commandText,
-    otherWayText: null,
+    otherWayText: otherWayText,
   });
 
   if (!route.success)
@@ -124,7 +148,7 @@ const prepareBuild = async (params: BuildToPrepare): Promise<BellResult<Prepared
   const toolchain = findMacBuildToolchain(toolchains.value, params.loaded.resolved.provedWith);
 
   return toolchain === null
-    ? { success: false, error: buildMacToolchainNotListedError(null, formatMissingToolchainFix(params)) }
+    ? { success: false, error: buildMacToolchainNotListedError(null, formatMissingToolchainFix(params, otherWayText)) }
     : { success: true, value: { route: route.value, toolchain: toolchain } };
 };
 
@@ -174,10 +198,41 @@ type VersionToConfirm = {
   context: CommandContext;
   loaded: LoadedPackage;
   supplies: ProgramSupply[];
+  // How the programs will run.
+  routeKind: ProgramRouteKind;
   confirmedCallText: string;
 };
 
+// Such as "3 hours ago". The clock of the registry may run ahead, and no version comes out at a time to come.
+const formatVersionAge = (publishedAt: string, now: Date): string =>
+{
+  return formatRelativeTime(Math.min(-1, Date.parse(publishedAt) - now.getTime()));
+};
+
 type VersionFact = [label: string, text: string];
+
+const listAgeFacts = (resolved: ResolvedPackage, now: Date): VersionFact[] =>
+{
+  const isYoung = resolved.youngVersions.some((young) => young.name === resolved.name);
+  const youngBelow = resolved.youngVersions.filter((young) => young.name !== resolved.name);
+  const ageText = formatVersionAge(resolved.version.publishedAt, now);
+  const youngTexts = youngBelow.map((young) =>
+  {
+    return `${formatPackageVersionDisplayName(young.name, young.version)} (published ${
+      formatVersionAge(young.publishedAt, now)
+    })`;
+  });
+
+  return [
+    [
+      'Published',
+      isYoung
+        ? `${ageText}, less than the ${projectlessRoot.minimumReleaseAgeHours} hours bell waits for by default`
+        : ageText,
+    ],
+    ...(youngTexts.length === 0 ? [] : [['Young below', formatVersionList(youngTexts)] satisfies VersionFact]),
+  ];
+};
 
 const listVersionFacts = (params: VersionToConfirm): VersionFact[] =>
 {
@@ -188,6 +243,7 @@ const listVersionFacts = (params: VersionToConfirm): VersionFact[] =>
 
   return [
     ...params.supplies.map((supply): VersionFact => ['Program', formatSupply(supply)]),
+    ...listAgeFacts(resolved, params.context.now()),
     ['Owner', resolved.owner],
     ['License', toOneLine(resolved.version.license)],
     ...[...licensesPaths].flatMap((path): VersionFact[] =>
@@ -202,15 +258,39 @@ const listVersionFacts = (params: VersionToConfirm): VersionFact[] =>
   ];
 };
 
+type RouteTexts = {
+  // Behind "Code of @acme/http 1.2.0 will run".
+  title: string;
+  // What the program reaches; null where that is all the user does.
+  reach: string | null;
+  approval: string;
+};
+
+const routeTexts: Record<ProgramRouteKind, RouteTexts> = {
+  native: {
+    title: 'with the rights of your user',
+    reach: null,
+    approval: 'A yes counts for every program of this version, and bell does not ask again.',
+  },
+  container: {
+    title: 'in Docker',
+    reach:
+      'In Docker the program reaches the current folder, which it can change, the variables of your shell without those of bell, and the network with the services of this machine. It reaches nothing else of this machine.',
+    approval:
+      'A yes counts for every program of this version in Docker, and bell does not ask again there. It asks before one runs with the rights of your user.',
+  },
+};
+
 const buildVersionQuestion = (params: VersionToConfirm): PersonQuestion =>
 {
   const supplyKinds = [...new Set(params.supplies.map((supply) => supply.kind))];
+  const texts = routeTexts[params.routeKind];
 
   return {
     blocks: [
       buildStatus({
         state: 'attention',
-        title: `Code of ${formatResolvedPackage(params.loaded.resolved)} will run with the rights of your user`,
+        title: `Code of ${formatResolvedPackage(params.loaded.resolved)} will run ${texts.title}`,
         body: [
           {
             kind: 'table',
@@ -218,7 +298,8 @@ const buildVersionQuestion = (params: VersionToConfirm): PersonQuestion =>
             rows: listVersionFacts(params).map(([label, text]): RichText[] => [buildAside(label), text]),
           },
           buildNote(...supplyKinds.map((kind) => proofTexts[kind].meaning)),
-          buildNote(buildAside('A yes counts for every program of this version, and bell does not ask again.')),
+          ...(texts.reach === null ? [] : [buildNote(texts.reach)]),
+          buildNote(buildAside(texts.approval)),
         ],
       }),
     ],
@@ -236,7 +317,7 @@ const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null
     version: resolved.version.version,
   };
 
-  if (await params.context.approvals.hasApproval(version))
+  if (await params.context.approvals.hasApproval(version, params.routeKind))
   {
     return { success: true, value: null };
   }
@@ -256,7 +337,7 @@ const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null
     return confirmed;
   }
 
-  const saved = await params.context.approvals.saveApproval(version);
+  const saved = await params.context.approvals.saveApproval(version, params.routeKind);
 
   if (!saved.success)
   {
@@ -334,8 +415,8 @@ const loadProvedProgram = async (params: {
   };
 };
 
-// Brings the programs into the store of this machine, in no order. What can refuse them without a download of a file
-// does so before the question, and no byte of a program or of its source comes before the answer.
+// Brings the programs into the store of this machine, in no order. What can refuse them without a download of a file,
+// Docker included, does so before the question, and no byte of a program or of its source comes before the answer.
 export const bringPublishedPrograms = async (params: {
   context: CommandContext;
   loaded: LoadedPackage;
@@ -346,8 +427,9 @@ export const bringPublishedPrograms = async (params: {
   // Whether the caller holds an answer to the question already.
   isConfirmed: boolean;
   commandText: CompilerCommandText;
-  // The whole call that passes without the question, such as `bell x --yes --bin migrate @acme/http@1.0.0`.
+  // The whole call that passes without the question, such as `bell x --bin migrate --yes @acme/http@1.0.0`.
   confirmedCallText: string;
+  findOtherWay: FindOtherWay;
 }): Promise<BellResult<ReadyProgram[]>> =>
 {
   const { resolved, machine, sourceUrl } = params.loaded;
@@ -360,12 +442,33 @@ export const bringPublishedPrograms = async (params: {
       machine: machine,
       sourceUrl: sourceUrl,
       commandText: params.commandText,
+      findOtherWay: params.findOtherWay,
     });
   }));
 
   if (!supplies.success)
   {
     return supplies;
+  }
+
+  const [firstSupply] = supplies.value;
+
+  if (firstSupply === undefined)
+  {
+    return { success: true, value: [] };
+  }
+
+  // The machine and the wanted target alone decide the target, so every program of the call has this one.
+  const route = await prepareProgramRoute({
+    context: params.context,
+    commandText: params.commandText,
+    target: getSupplyTarget(firstSupply),
+    folderPath: params.context.cwd,
+  });
+
+  if (!route.success)
+  {
+    return route;
   }
 
   const builtNames = supplies.value.flatMap((supply) => supply.kind === 'built' ? [supply.name] : []);
@@ -376,6 +479,7 @@ export const bringPublishedPrograms = async (params: {
       loaded: params.loaded,
       names: builtNames,
       commandText: params.commandText,
+      findOtherWay: params.findOtherWay,
     });
 
   if (prepared !== null && !prepared.success)
@@ -389,6 +493,7 @@ export const bringPublishedPrograms = async (params: {
       context: params.context,
       loaded: params.loaded,
       supplies: supplies.value,
+      routeKind: route.value.kind,
       confirmedCallText: params.confirmedCallText,
     });
 
@@ -403,21 +508,27 @@ export const bringPublishedPrograms = async (params: {
     return loadProvedProgram({ context: params.context, resolved: resolved, program: program });
   });
 
-  if (!provedPrograms.success || prepared === null)
+  if (!provedPrograms.success)
   {
     return provedPrograms;
   }
 
   // Each call builds anew: the store finds a program by the SHA-256 the registry lists, and it lists none for a build.
-  const builtPrograms = await buildPublishedPrograms({
-    context: params.context,
-    resolved: resolved,
-    names: builtNames,
-    prepared: prepared.value,
-    commandText: params.commandText,
-  });
+  const builtPrograms: BellResult<ReadyProgram[]> = prepared === null
+    ? { success: true, value: [] }
+    : await buildPublishedPrograms({
+      context: params.context,
+      resolved: resolved,
+      names: builtNames,
+      prepared: prepared.value,
+      commandText: params.commandText,
+      findOtherWay: params.findOtherWay,
+    });
 
-  return builtPrograms.success
-    ? { success: true, value: [...provedPrograms.value, ...builtPrograms.value] }
-    : builtPrograms;
+  if (!builtPrograms.success)
+  {
+    return builtPrograms;
+  }
+
+  return { success: true, value: [...provedPrograms.value, ...builtPrograms.value] };
 };

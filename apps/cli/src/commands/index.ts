@@ -12,6 +12,7 @@ import { buildCommand } from './build.ts';
 import { checkCommand } from './check.ts';
 import { buildCompletionCommand } from './completion.ts';
 import { deprecateCommand } from './deprecate.ts';
+import { fmtCommand } from './fmt.ts';
 import { infoCommand } from './info.ts';
 import { initCommand } from './init.ts';
 import { installCommand } from './install.ts';
@@ -65,6 +66,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   run: bindCatalogueCommand('run', runCommand),
   check: bindCatalogueCommand('check', checkCommand),
   prove: bindCatalogueCommand('prove', proveCommand),
+  fmt: bindCatalogueCommand('fmt', fmtCommand),
   'toolchain install': bindCatalogueCommand('toolchain install', toolchainInstallCommand),
   'toolchain ls': bindCatalogueCommand('toolchain ls', toolchainLsCommand),
   'add -g': bindCatalogueCommand('add -g', addGlobalCommand),

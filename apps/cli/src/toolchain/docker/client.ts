@@ -7,6 +7,7 @@ import type {
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CompilerCommandText } from '../host.ts';
+import type { DockerImageState } from './faults.ts';
 import type { DockerMount, DockerRun } from './run.ts';
 
 import { hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
@@ -16,7 +17,7 @@ import { loadRealPath } from '../../lib/file-system.ts';
 import {
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
-  imageProbeOutcomeToError,
+  imageProbeOutcomeToState,
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
@@ -64,10 +65,10 @@ export const findDockerFault = async (params: DockerProbe): Promise<BellError | 
   });
 };
 
-// Null when the image is on the machine. It asks an engine that answered findDockerFault before.
-export const findMissingImageFault = async (params: DockerProbe & { image: string; }): Promise<BellError | null> =>
+// It asks an engine that answered findDockerFault before.
+export const probeDockerImage = async (params: DockerProbe & { image: string; }): Promise<DockerImageState> =>
 {
-  return imageProbeOutcomeToError({
+  return imageProbeOutcomeToState({
     outcome: await probeDocker(params, ['image', 'inspect', '--format', '{{.Id}}', params.image]),
     commandText: params.commandText,
     platform: params.platform,
@@ -94,15 +95,15 @@ export const openDockerDesktop = async (params: {
   return hasSucceeded(outcome);
 };
 
-// Each folder stands in the container at its path on the host, which the command and the output name. Docker Desktop
-// shares folders by their real path, so each mount names that as its source.
+// Each folder or file stands in the container at its path on the host, which the command and the output name. Docker
+// Desktop shares both by their real path, so each mount names that as its source.
 export const loadBindMounts = (
-  folders: { path: string; isReadOnly: boolean; }[],
+  entries: { path: string; isReadOnly: boolean; }[],
 ): Promise<BellResult<DockerMount[]>> =>
 {
-  return collectEachResult(folders, async (folder): Promise<BellResult<DockerMount>> =>
+  return collectEachResult(entries, async (entry): Promise<BellResult<DockerMount>> =>
   {
-    const source = await loadRealPath(folder.path);
+    const source = await loadRealPath(entry.path);
 
     if (!source.success)
     {
@@ -111,7 +112,7 @@ export const loadBindMounts = (
 
     return {
       success: true,
-      value: { source: source.value, containerPath: folder.path, isReadOnly: folder.isReadOnly },
+      value: { source: source.value, containerPath: entry.path, isReadOnly: entry.isReadOnly },
     };
   });
 };
@@ -189,6 +190,7 @@ export const runDockerContainer = async (params: {
     return { success: true, value: { kind: 'killed', signal: 'SIGINT' } };
   }
 
+  const [containerProgramPath = ''] = params.run.command;
   let hasExecFormatError = false;
   let hasForcedClientExit = false;
   const outcome = await runChildProcess({
@@ -197,7 +199,7 @@ export const runDockerContainer = async (params: {
     env: params.env,
     onLine: (stream, line) =>
     {
-      if (stream === 'stderr' && isExecFormatErrorLine(line))
+      if (stream === 'stderr' && isExecFormatErrorLine(line, containerProgramPath))
       {
         hasExecFormatError = true;
       }

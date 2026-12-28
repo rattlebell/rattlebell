@@ -3,9 +3,10 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofPackage } from '../proof-project.ts';
 import type { ProofProject } from '../proof-system.ts';
 
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { loadPackagePrograms } from '../package-programs.ts';
@@ -239,14 +240,7 @@ export const writeSampleProject = async (folderPath: string, samplePackages: Sam
     const packageFolderPath = join(folderPath, samplePackage.manifest.name);
 
     await mkdir(packageFolderPath, { recursive: true });
-
-    for (const [relativePath, text] of Object.entries(samplePackage.files))
-    {
-      const filePath = join(packageFolderPath, relativePath);
-
-      await mkdir(dirname(filePath), { recursive: true });
-      await writeFile(filePath, text);
-    }
+    await writeFolderFiles(packageFolderPath, samplePackage.files);
 
     packages.push({ manifest: samplePackage.manifest, folderPath: packageFolderPath });
   }

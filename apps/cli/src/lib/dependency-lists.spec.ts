@@ -27,22 +27,46 @@ describe('formatAddCommand', () =>
   ])('writes $command', (example) =>
   {
     expect(formatAddCommand({
-      name: packageNameSchema.parse(example.name),
-      range: example.range === null ? null : rangeSchema.parse(example.range),
+      options: {},
+      registry: null,
+      packages: [{
+        name: packageNameSchema.parse(example.name),
+        range: example.range === null ? null : rangeSchema.parse(example.range),
+      }],
       list: example.list,
     })).toBe(example.command);
+  });
+
+  it('writes the options before the packages and the flag of the list behind them', () =>
+  {
+    expect(formatAddCommand({
+      options: { 'allow-young': true },
+      registry: 'https://registry.example.com',
+      packages: [
+        { name: packageNameSchema.parse('json'), range: rangeSchema.parse('^1.3.0') },
+        { name: packageNameSchema.parse('acme__http'), range: null },
+      ],
+      list: 'unsafeDependencies',
+    })).toBe('bell add --allow-young --registry https://registry.example.com json@^1.3.0 @acme/http --unsafe');
   });
 });
 
 describe('formatUpdateCommand', () =>
 {
   it.each([
-    { names: [], command: 'bell update' },
-    { names: ['json'], command: 'bell update json' },
-    { names: ['json', 'acme__file_path'], command: 'bell update json @acme/file_path' },
+    { names: [], registry: null, command: 'bell update' },
+    { names: ['json'], registry: null, command: 'bell update json' },
+    { names: ['json', 'acme__file_path'], registry: null, command: 'bell update json @acme/file_path' },
+    {
+      names: ['json'],
+      registry: 'https://registry.example.com',
+      command: 'bell update --registry https://registry.example.com json',
+    },
   ])('writes $command', (example) =>
   {
-    expect(formatUpdateCommand(example.names.map((name) => packageNameSchema.parse(name)))).toBe(example.command);
+    const names = example.names.map((name) => packageNameSchema.parse(name));
+
+    expect(formatUpdateCommand(names, example.registry)).toBe(example.command);
   });
 });
 

@@ -1,4 +1,5 @@
 import { PRODUCTION_ORIGIN } from './site.ts';
+import { sourceExtensionChoices } from './source-language.ts';
 
 // The one home of what describes a command of bell: the CLI binds an implementation to each entry and prints its
 // help and completion from it, and the docs generate the commands reference from it. Each text is a plain sentence,
@@ -79,6 +80,16 @@ export const machineFormOptions = {
     default: false,
     short: 'g',
     description: 'Work on the commands of your user, not on the project.',
+  },
+} as const satisfies CommandOptions;
+
+// Of each command that takes a published program without a project, where no file keeps what the option lifts.
+const youngProgramOptions = {
+  'allow-young': {
+    type: 'boolean',
+    default: false,
+    description:
+      'Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule.',
   },
 } as const satisfies CommandOptions;
 
@@ -172,6 +183,7 @@ const publishedProgramsGuide = {
 } as const satisfies CommandGuide;
 const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies CommandGuide;
 const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
+const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
@@ -195,8 +207,14 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Add dependencies to rattlebell.json and install them.',
-    usage: 'bell add [--unsafe | --allow-failed-proof] <name>[@<range>]...',
+    usage: 'bell add [--allow-young] [--unsafe | --allow-failed-proof] <name>[@<range>]...',
     options: {
+      'allow-young': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Take versions younger than the minimum release age, and add each package that needs it to minimumReleaseAgeExclude in rattlebell.json. It lifts the age alone.',
+      },
       'unsafe': {
         type: 'boolean',
         default: false,
@@ -261,7 +279,7 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: installingGuide,
     note:
-      'Without a name, every package locked from the registry is listed. It changes nothing: no rattlebell.lock, no package, no link.',
+      'Without a name, a terminal shows the outdated direct dependencies and counts the indirect ones, which --verbose lists too. Everywhere else, and with --json, every outdated package is listed. It changes nothing: no rattlebell.lock, no package, no link.',
   },
   audit: {
     group: 'packages',
@@ -317,8 +335,9 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Run a program of a published package, without a project and without a compiler.',
-    usage: 'bell x [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]',
+    usage: 'bell x [--allow-young] [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]',
     options: {
+      ...youngProgramOptions,
       bin: {
         type: 'string',
         default: null,
@@ -331,7 +350,7 @@ export const commandCatalogue = {
         default: null,
         valueName: 'target',
         description:
-          'Take the program for this target, which has to be the one of this machine: x86_64-linux, or aarch64-darwin on a Mac with Apple silicon, which builds the program from its source. Such a program is tested, not proved.',
+          'Take the program for this target. x86_64-linux is the proved file, which macOS and Linux on another processor run in Docker, also without this option. aarch64-darwin builds the program from its source on a Mac with Apple silicon and starts it without Docker. Such a program is tested, not proved.',
       },
       yes: {
         type: 'boolean',
@@ -446,6 +465,29 @@ export const commandCatalogue = {
     guide: provingGuide,
     note:
       'It exits with 0 when every package is proved, 2 when goals are open and nothing else is wrong, and 1 for anything else, such as a mistake in the sources. The verdict comes from bell check alone.',
+  },
+  fmt: {
+    group: 'project',
+    alias: null,
+    summary: 'Format the Rattle and AnTT sources of the project with the formatters of the pinned toolchain.',
+    usage: 'bell fmt [--check] [--stdin [<file>]]',
+    options: {
+      check: {
+        type: 'boolean',
+        default: false,
+        description: 'Change nothing, and fail with the list of the files that are not formatted.',
+      },
+      stdin: {
+        type: 'boolean',
+        default: false,
+        description:
+          `Format the text on stdin and print it on stdout, for an editor. The name of the file behind it says the language, ${sourceExtensionChoices}, and is not read; without one, the text is Rattle.`,
+      },
+    },
+    allowPositionals: true,
+    guide: formattingGuide,
+    note:
+      'It touches the files of the project alone, never a dependency. With --check it exits with 0 when every file is formatted, 2 when some are not and nothing else is wrong, and 1 for anything else, such as a file with a syntax error.',
   },
   'toolchain install': {
     group: 'toolchain',
@@ -666,9 +708,10 @@ export const commandCatalogue = {
     group: 'machine',
     alias: 'install -g',
     summary: 'Keep the programs of a published package as commands of your user.',
-    usage: 'bell add -g [--bin <program>] [--yes] <name>[@<version>]',
+    usage: 'bell add -g [--allow-young] [--bin <program>] [--yes] <name>[@<version>]',
     options: {
       ...machineFormOptions,
+      ...youngProgramOptions,
       bin: {
         type: 'string',
         default: null,

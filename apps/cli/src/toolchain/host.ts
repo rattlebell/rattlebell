@@ -1,3 +1,4 @@
+import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { BuildCommand } from '../resolve/build-command.ts';
@@ -63,6 +64,8 @@ type ProgramRouteContainer = {
 // Python, runs in a container.
 export type ProgramRoute = ProgramRouteNative | ProgramRouteContainer;
 
+export type ProgramRouteKind = ProgramRoute['kind'];
+
 // They run the Rattle compiler on a Mac alone.
 type PublishedProgramCommandText = 'bell x' | 'bell add -g' | 'bell update -g';
 
@@ -71,6 +74,7 @@ export type CompilerCommandText =
   | BuildCommand['text']
   | 'bell check'
   | 'bell prove'
+  | 'bell fmt'
   | PublishedProgramCommandText;
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
@@ -94,10 +98,20 @@ export const isNativeCompilerHost = (host: CompilerHost): boolean =>
   return host.platform === 'linux' && host.arch === 'x64';
 };
 
+type ContainerHost = CompilerHost & {
+  user: HostUser | null;
+};
+
+// Whom a container for x86-64 Linux runs as on this machine; null where bell starts none.
+const findContainerUser = (host: ContainerHost): HostUser | null =>
+{
+  return host.platform === 'darwin' || host.platform === 'linux' ? host.user : null;
+};
+
 // The route the compiler of x86-64 Linux takes on this machine: native on x86-64 Linux with Python, a container on macOS, on
 // Linux of any other architecture, and on x86-64 Linux without Python, and else the error that says why it cannot run.
 export const hostToCompilerRoute = (params: {
-  host: CompilerHost & { user: HostUser | null; };
+  host: ContainerHost;
   // Null where isNativeCompilerHost is false, since the container brings its own Python.
   python: PythonProbe | null;
   commandText: CompilerCommandText;
@@ -108,11 +122,13 @@ export const hostToCompilerRoute = (params: {
     return { success: true, value: { kind: 'native', pythonPath: params.python.executablePath } };
   }
 
-  if ((params.host.platform === 'darwin' || params.host.platform === 'linux') && params.host.user !== null)
+  const containerUser = findContainerUser(params.host);
+
+  if (containerUser !== null)
   {
     return {
       success: true,
-      value: { kind: 'container', user: params.host.user, imagePull: 'missing', pythonFault: params.python },
+      value: { kind: 'container', user: containerUser, imagePull: 'missing', pythonFault: params.python },
     };
   }
 
@@ -132,6 +148,24 @@ export const compilerRouteToProgramRoute = (route: CompilerRoute, host: Compiler
   return route.kind === 'native' || isNativeCompilerHost(host)
     ? { kind: 'native' }
     : { kind: 'container', user: route.user, imagePull: route.imagePull };
+};
+
+// How this machine runs a published program for the target, one of those findProgramMachine names.
+export const targetToProgramRoute = (target: CompilerTarget, host: ContainerHost): ProgramRoute =>
+{
+  if (target === 'aarch64-darwin' || isNativeCompilerHost(host))
+  {
+    return { kind: 'native' };
+  }
+
+  const containerUser = findContainerUser(host);
+
+  if (containerUser === null)
+  {
+    throw new Error(`This machine, ${host.platform}/${host.arch}, runs no program for ${target}.`);
+  }
+
+  return { kind: 'container', user: containerUser, imagePull: 'missing' };
 };
 
 const formatPythonFault = (python: PythonUnusable): string =>
@@ -228,14 +262,14 @@ export const findAvx2Fault = (cpuInfoText: string | null, commandText: CompilerC
   };
 };
 
-// Which published programs this machine runs. bell starts them without a container, so a machine that could run an x86-64
-// one in Docker alone runs none.
-export const findProgramMachine = (host: CompilerHost, cpuInfoText: string | null): ProgramMachine =>
+// Which published programs this machine starts itself, as a link to a program does. One it runs in Docker alone is none of
+// them.
+export const findNativeProgramMachine = (host: CompilerHost, cpuInfoText: string | null): ProgramMachine =>
 {
   if (isNativeCompilerHost(host))
   {
     return hasAvx2Flag(cpuInfoText)
-      ? { kind: 'runs', target: 'x86_64-linux' }
+      ? { kind: 'runs', targets: ['x86_64-linux'] }
       : { kind: 'runs-none', reason: 'this machine is x86-64 Linux without AVX2, which published programs need' };
   }
 
@@ -243,7 +277,7 @@ export const findProgramMachine = (host: CompilerHost, cpuInfoText: string | nul
   {
     case 'darwin':
       return host.arch === 'arm64'
-        ? { kind: 'runs', target: 'aarch64-darwin' }
+        ? { kind: 'runs', targets: ['aarch64-darwin'] }
         : {
           kind: 'runs-none',
           // A Node.js for Intel names its own processor, whatever the one of the Mac is.
@@ -263,4 +297,21 @@ export const findProgramMachine = (host: CompilerHost, cpuInfoText: string | nul
         reason: `this machine is ${host.platform}/${host.arch}, for which there are no published programs`,
       };
   }
+};
+
+// Which published programs this machine runs, itself or in Docker: the proved file for x86-64 Linux before a build for the
+// machine. Docker shares the processor, so it helps no x86-64 Linux without AVX2.
+export const findProgramMachine = (host: ContainerHost, cpuInfoText: string | null): ProgramMachine =>
+{
+  const nativeMachine = findNativeProgramMachine(host, cpuInfoText);
+
+  if (isNativeCompilerHost(host) || findContainerUser(host) === null)
+  {
+    return nativeMachine;
+  }
+
+  return {
+    kind: 'runs',
+    targets: ['x86_64-linux', ...(nativeMachine.kind === 'runs' ? nativeMachine.targets : [])],
+  };
 };

@@ -1,5 +1,6 @@
 import { dirname } from 'node:path';
 
+import type { CommandCatalogue } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
@@ -9,28 +10,36 @@ import { collectResults } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { compareVersions } from '@rattlebell/contract/versions';
 
-import type { Command, CommandContext } from '../command.ts';
+import type { Command, CommandContext, CommandOptionValues } from '../command.ts';
 import type { KeptCommand, KeptPackage, KeptPackageChanges, RequestedPrograms } from '../lib/kept-programs.ts';
 import type { PackageArgument } from '../lib/package-arguments.ts';
+import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
+import type { YoungVersionRule } from '../resolve/version-refusals.ts';
+import type { TakenYoungVersion } from './published-program.ts';
 
 import { isCommandFolderOnPath } from '../lib/command-links.ts';
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
+import { findRegistryOption } from '../lib/registry.ts';
 import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatKeptUpdateCall } from '../resolve/kept-programs.ts';
 import { resolvePublishedPackage } from '../resolve/published-package.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
+import { buildYoungVersionRule } from '../resolve/version-refusals.ts';
 import { buildRunDocumentLoader } from './install.ts';
-import { keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
+import { buildKeptPackageContext, keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import { buildCommandTable, listRemovedLines } from './kept-command-blocks.ts';
+import { listTakenYoungVersions } from './published-program.ts';
 
 const COMMAND_TEXT = 'bell add -g';
 
 export type AddGlobalResult = {
   name: PackageName;
   version: Version;
+  // By name, this one and those below it that are younger than 72 hours.
+  youngVersions: TakenYoungVersion[];
   // updated: the package was kept already and changed.
   outcome: 'added' | 'updated' | 'unchanged';
   // All the package holds now, sorted by name.
@@ -64,37 +73,65 @@ const formatKeptVersionFix = (keptPackage: KeptPackage): string =>
   }\` to move the package to the newest version bell takes, or name another version behind an @. The commands stay as they are until then.`;
 };
 
-const reportNewerVersion = async (params: {
+type NewerVersionLook = {
   context: CommandContext;
   loadDocument: LoadDocument;
   keptPackage: KeptPackage;
-}): Promise<void> =>
+};
+
+// null where the rule lets in none that is newer than the kept one.
+const findNewerVersion = async (
+  params: NewerVersionLook,
+  young: YoungVersionRule,
+): Promise<Version | null> =>
 {
   const newest = await resolvePublishedPackage({
     name: params.keptPackage.name,
     version: null,
     otherVersionFix: null,
     loadDocument: params.loadDocument,
-    now: params.context.now(),
+    context: buildKeptPackageContext({ context: params.context, keptPackage: params.keptPackage, young: young }),
   });
 
-  if (newest.success && compareVersions(newest.value.version.version, params.keptPackage.version) > 0)
+  return newest.success && compareVersions(newest.value.version.version, params.keptPackage.version) > 0
+    ? newest.value.version.version
+    : null;
+};
+
+const reportNewerVersion = async (
+  params: NewerVersionLook & {
+    isYoungTaken: boolean;
+    // The call that moves the package to a version an update leaves out for its age.
+    formatYoungCall: (version: Version) => string;
+  },
+): Promise<void> =>
+{
+  const updateVersion = await findNewerVersion(params, { kind: 'wait' });
+  const newestVersion = params.isYoungTaken ? await findNewerVersion(params, { kind: 'take' }) : updateVersion;
+
+  if (newestVersion === null)
   {
-    params.context.report({
-      kind: 'notice',
-      text: `${
-        formatPackageDisplayName(params.keptPackage.name)
-      } stays at the kept version ${params.keptPackage.version}; \`${
-        formatKeptUpdateCall(params.keptPackage)
-      }\` moves it to ${newest.value.version.version}`,
-    });
+    return;
   }
+
+  const callText = newestVersion === updateVersion
+    ? formatKeptUpdateCall(params.keptPackage)
+    : params.formatYoungCall(newestVersion);
+
+  params.context.report({
+    kind: 'notice',
+    text: `${
+      formatPackageDisplayName(params.keptPackage.name)
+    } stays at the kept version ${params.keptPackage.version}; \`${callText}\` moves it to ${newestVersion}`,
+  });
 };
 
 const settleRequestedPrograms = (params: {
   resolved: ResolvedPackage;
   keptPackage: KeptPackage | null;
   wantedName: string | null;
+  // The value of --registry a suggested call needs.
+  registry: string | null;
   formatCall: (name: ProgramName) => string;
 }): BellResult<RequestedPrograms> =>
 {
@@ -122,8 +159,7 @@ const addPackagePrograms = async (params: {
   context: CommandContext;
   changes: KeptPackageChanges;
   argument: PackageArgument;
-  wantedName: string | null;
-  isConfirmed: boolean;
+  options: CommandOptionValues<CommandCatalogue['add -g']['options']>;
 }): Promise<BellResult<AddGlobalResult>> =>
 {
   const records = await params.context.keptPrograms.loadKeptPackages();
@@ -151,10 +187,26 @@ const addPackagePrograms = async (params: {
   const keptPackage = keptPackages.value.find((candidate) => candidate.name === params.argument.name) ?? null;
   const wantedVersion = params.argument.version ?? keptPackage?.version ?? null;
   const loadDocument = buildRunDocumentLoader(params.context);
+  // COMMAND_TEXT says --global already.
+  const callOptions: CallOptions = { ...params.options, global: false };
+  const formatAddCall = (options: CallOptions, version: Version | null): string =>
+  {
+    return formatPackageCall({
+      context: params.context,
+      commandText: COMMAND_TEXT,
+      options: options,
+      name: params.argument.name,
+      version: version,
+    });
+  };
   const loaded = await loadPackageToKeep({
     context: params.context,
     loadDocument: loadDocument,
     keptPackage: keptPackage,
+    young: buildYoungVersionRule({
+      isYoungTaken: params.options['allow-young'],
+      takingCallText: `\`${formatAddCall({ ...callOptions, 'allow-young': true }, params.argument.version)}\``,
+    }),
     name: params.argument.name,
     version: wantedVersion,
     otherVersionFix: keptPackage === null ? null : formatKeptVersionFix(keptPackage),
@@ -168,24 +220,22 @@ const addPackagePrograms = async (params: {
 
   if (params.argument.version === null && keptPackage !== null)
   {
-    await reportNewerVersion({ context: params.context, loadDocument: loadDocument, keptPackage: keptPackage });
+    await reportNewerVersion({
+      context: params.context,
+      loadDocument: loadDocument,
+      keptPackage: keptPackage,
+      isYoungTaken: params.options['allow-young'],
+      // Without --yes, which was given for another version.
+      formatYoungCall: (version) => formatAddCall({ ...callOptions, yes: false }, version),
+    });
   }
 
-  const formatAddCall = (optionWords: string[]): string =>
-  {
-    return formatPackageCall({
-      context: params.context,
-      commandText: COMMAND_TEXT,
-      optionWords: optionWords,
-      name: params.argument.name,
-      version: params.argument.version,
-    });
-  };
   const requestedPrograms = settleRequestedPrograms({
     resolved: loaded.value.resolved,
     keptPackage: keptPackage,
-    wantedName: params.wantedName,
-    formatCall: (programName) => formatAddCall(['--bin', programName]),
+    wantedName: params.options.bin,
+    registry: findRegistryOption(params.context),
+    formatCall: (programName) => formatAddCall({ ...callOptions, bin: programName }, params.argument.version),
   });
 
   if (!requestedPrograms.success)
@@ -202,9 +252,9 @@ const addPackagePrograms = async (params: {
     requestedPrograms: requestedPrograms.value,
     // A suggested call may stand behind `bell remove -g`, after which nothing holds the kept version any more.
     suggestedVersion: wantedVersion,
-    isConfirmed: params.isConfirmed,
+    isConfirmed: params.options.yes,
     commandText: COMMAND_TEXT,
-    confirmedCallText: formatAddCall(['--yes', ...(params.wantedName === null ? [] : ['--bin', params.wantedName])]),
+    confirmedCallText: formatAddCall({ ...callOptions, yes: true }, params.argument.version),
   });
 
   if (!outcome.success)
@@ -219,6 +269,7 @@ const addPackagePrograms = async (params: {
     value: {
       name: params.argument.name,
       version: outcome.value.keptPackage.version,
+      youngVersions: listTakenYoungVersions(loaded.value.resolved),
       outcome: outcome.value.isChanged ? changedOutcome : 'unchanged',
       commands: outcome.value.keptPackage.commands,
       removedCommands: outcome.value.removedCommands,
@@ -253,8 +304,7 @@ export const addGlobalCommand: Command<'add -g', AddGlobalResult> = {
         context: context,
         changes: changes,
         argument: argument.value,
-        wantedName: input.options.bin,
-        isConfirmed: input.options.yes,
+        options: input.options,
       });
     });
   },

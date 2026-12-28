@@ -73,13 +73,13 @@ const tool = buildDependency({ name: 'tool', root: 'src/main.rt', programNames: 
 
 const plainCall: RunCallRest = {
   variant: { mode: 'development', target: 'x86_64-linux' },
-  registryOptionWords: [],
+  registry: null,
   hasProgramArguments: false,
 };
 
 const fullCall: RunCallRest = {
   variant: { mode: 'release', target: 'aarch64-darwin' },
-  registryOptionWords: ['--registry', 'https://registry.example.com'],
+  registry: 'https://registry.example.com',
   hasProgramArguments: true,
 };
 

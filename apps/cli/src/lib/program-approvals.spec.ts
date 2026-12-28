@@ -28,21 +28,38 @@ const createApprovalsFixture = async (): Promise<{ approvals: ProgramApprovals; 
 
 describe('createProgramApprovals', () =>
 {
-  it('holds a saved approval for a later bell, and for its registry, name, and version alone', async () =>
+  it.each(['native', 'container'] as const)(
+    'holds a saved approval of a $0 run for a later bell, and for its registry, name, and version alone',
+    async (routeKind) =>
+    {
+      const { approvals, filePath } = await createApprovalsFixture();
+
+      expect(await approvals.hasApproval(APPROVED_VERSION, routeKind)).toBe(false);
+      getSpecValue(await approvals.saveApproval(APPROVED_VERSION, routeKind));
+
+      const laterApprovals = createProgramApprovals(filePath);
+      const otherVersions = [
+        { ...APPROVED_VERSION, registryUrl: 'https://r.test' },
+        { ...APPROVED_VERSION, name: packageNameSchema.parse('acme__json') },
+        { ...APPROVED_VERSION, version: versionSchema.parse('1.2.1') },
+      ];
+
+      expect(await laterApprovals.hasApproval(APPROVED_VERSION, routeKind)).toBe(true);
+      expect(await Promise.all(otherVersions.map((version) => laterApprovals.hasApproval(version, routeKind))))
+        .toEqual([false, false, false]);
+    },
+  );
+
+  it('lets an approval with the rights of the user cover a container, and not the other way round', async () =>
   {
-    const { approvals, filePath } = await createApprovalsFixture();
+    const { approvals: nativeApprovals } = await createApprovalsFixture();
+    const { approvals: containerApprovals } = await createApprovalsFixture();
 
-    expect(await approvals.hasApproval(APPROVED_VERSION)).toBe(false);
-    getSpecValue(await approvals.saveApproval(APPROVED_VERSION));
+    getSpecValue(await nativeApprovals.saveApproval(APPROVED_VERSION, 'native'));
+    getSpecValue(await containerApprovals.saveApproval(APPROVED_VERSION, 'container'));
 
-    const laterApprovals = createProgramApprovals(filePath);
-
-    expect(await laterApprovals.hasApproval(APPROVED_VERSION)).toBe(true);
-    expect(await laterApprovals.hasApproval({ ...APPROVED_VERSION, registryUrl: 'https://r.test' })).toBe(false);
-    expect(await laterApprovals.hasApproval({ ...APPROVED_VERSION, name: packageNameSchema.parse('acme__json') }))
-      .toBe(false);
-    expect(await laterApprovals.hasApproval({ ...APPROVED_VERSION, version: versionSchema.parse('1.2.1') }))
-      .toBe(false);
+    expect(await nativeApprovals.hasApproval(APPROVED_VERSION, 'container')).toBe(true);
+    expect(await containerApprovals.hasApproval(APPROVED_VERSION, 'native')).toBe(false);
   });
 
   it('keeps the approvals before the one it saves', async () =>
@@ -50,11 +67,20 @@ describe('createProgramApprovals', () =>
     const { approvals } = await createApprovalsFixture();
     const laterVersion = { ...APPROVED_VERSION, version: versionSchema.parse('1.3.0') };
 
-    getSpecValue(await approvals.saveApproval(APPROVED_VERSION));
-    getSpecValue(await approvals.saveApproval(laterVersion));
+    getSpecValue(await approvals.saveApproval(APPROVED_VERSION, 'native'));
+    getSpecValue(await approvals.saveApproval(laterVersion, 'container'));
 
-    expect(await approvals.hasApproval(APPROVED_VERSION)).toBe(true);
-    expect(await approvals.hasApproval(laterVersion)).toBe(true);
+    expect(await approvals.hasApproval(APPROVED_VERSION, 'native')).toBe(true);
+    expect(await approvals.hasApproval(laterVersion, 'container')).toBe(true);
+  });
+
+  it('reads the file of an older bell, which knew no container', async () =>
+  {
+    const { approvals, filePath } = await createApprovalsFixture();
+    await mkdir(dirname(filePath));
+    await writeFile(filePath, JSON.stringify({ approvals: [APPROVED_VERSION] }));
+
+    expect(await approvals.hasApproval(APPROVED_VERSION, 'native')).toBe(true);
   });
 
   it.each([
@@ -66,8 +92,8 @@ describe('createProgramApprovals', () =>
     await mkdir(dirname(filePath));
     await writeFile(filePath, testCase.text);
 
-    expect(await approvals.hasApproval(APPROVED_VERSION)).toBe(false);
-    getSpecValue(await approvals.saveApproval(APPROVED_VERSION));
-    expect(await approvals.hasApproval(APPROVED_VERSION)).toBe(true);
+    expect(await approvals.hasApproval(APPROVED_VERSION, 'native')).toBe(false);
+    getSpecValue(await approvals.saveApproval(APPROVED_VERSION, 'native'));
+    expect(await approvals.hasApproval(APPROVED_VERSION, 'native')).toBe(true);
   });
 });

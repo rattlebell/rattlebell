@@ -11,6 +11,8 @@ import type {
   BuildRun,
   BuiltProgram,
   CrateAnswer,
+  FormatAnswer,
+  FormatRun,
   FunctionCounts,
   ProofRun,
   ProofSystem,
@@ -77,11 +79,13 @@ export type SpecProofSystem = {
   starts: SpecProofSystemStart[];
   proofRuns: ProofRun[];
   buildRuns: BuildRun[];
+  formatRuns: FormatRun[];
 };
 
 type SpecProofSystemAnswers = {
   proveProject?: (run: ProofRun) => Promise<BellResult<{ crates: CrateAnswer[]; }>>;
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
+  formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
 };
 
 const refuseSpecRun = (): Promise<never> =>
@@ -95,6 +99,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const starts: SpecProofSystemStart[] = [];
   const proofRuns: ProofRun[] = [];
   const buildRuns: BuildRun[] = [];
+  const formatRuns: FormatRun[] = [];
 
   const proofSystem: ProofSystem = {
     identity: specProofSystemIdentity,
@@ -114,6 +119,12 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
       return (answers.buildProject ?? refuseSpecRun)(run);
     },
     loadContracts: refuseSpecRun,
+    formatSources: (run) =>
+    {
+      formatRuns.push(run);
+
+      return (answers.formatSources ?? refuseSpecRun)(run);
+    },
   };
 
   return {
@@ -126,6 +137,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     starts: starts,
     proofRuns: proofRuns,
     buildRuns: buildRuns,
+    formatRuns: formatRuns,
   };
 };
 
@@ -214,6 +226,8 @@ export const setUpSpecCompilerProject = async (params: {
   crateManifests?: Record<string, ProjectManifest>;
   host?: CommandContext['host'];
   env?: Record<string, string>;
+  // Left out, a read of stdin fails.
+  loadStdin?: CommandContext['loadStdin'];
   // For a spec whose store lacks the toolchains; left out, the store holds specLockedRelease and specLockedMacBuild, and
   // no request may go out.
   fetch?: typeof fetch;
@@ -251,6 +265,7 @@ export const setUpSpecCompilerProject = async (params: {
     compilers: compilers,
     buildProofSystem: params.proofSystem.buildProofSystem,
     host: params.host,
+    loadStdin: params.loadStdin,
     report: (event) =>
     {
       reportedEvents.push(event);

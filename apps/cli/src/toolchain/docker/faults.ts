@@ -5,8 +5,8 @@ import type { CompilerCommandText } from '../host.ts';
 
 import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 
-// What the container runs, in the middle of a sentence of an error.
-const PROGRAM_TEXT = 'the proof system';
+// What the container runs, in the middle of a sentence of an error: the compiler with its tool, or a program of a person.
+type ContainerSubject = 'the proof system' | 'the program';
 
 const AMD64_EMULATION_COMMAND = 'docker run --privileged --rm tonistiigi/binfmt --install amd64';
 
@@ -23,7 +23,7 @@ export const buildDockerUnavailableError = (params: {
   {
     return {
       code: 'docker-not-found',
-      message: 'The Rattle compiler runs in Docker on this machine, and no `docker` is on the PATH.',
+      message: `\`${params.commandText}\` needs Docker on this machine, and no \`docker\` is on the PATH.`,
       fix: `Install ${
         isLinux ? 'Docker Engine' : 'Docker Desktop'
       }, so that \`docker\` is on the PATH, then run \`${params.commandText}\` again.`,
@@ -53,28 +53,50 @@ export const dockerProbeOutcomeToError = (params: {
   return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker version' });
 };
 
+type DockerImagePresent = {
+  kind: 'present';
+};
+
+type DockerImageMissing = {
+  kind: 'missing';
+};
+
+// Docker did not say whether it holds the image.
+type DockerImageUnavailable = {
+  kind: 'unavailable';
+  error: BellError;
+};
+
+export type DockerImageState = DockerImagePresent | DockerImageMissing | DockerImageUnavailable;
+
 // Of a look at the image right after the engine answered, so an exit code other than 0 says that the image is not there.
-export const imageProbeOutcomeToError = (params: {
+export const imageProbeOutcomeToState = (params: {
   outcome: ChildProcessOutcome;
   commandText: CompilerCommandText;
   platform: string;
-}): BellError | null =>
+}): DockerImageState =>
 {
   if (hasSucceeded(params.outcome))
   {
-    return null;
+    return { kind: 'present' };
   }
 
-  if (params.outcome.kind !== 'exited')
-  {
-    return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker image inspect' });
-  }
+  return params.outcome.kind === 'exited'
+    ? { kind: 'missing' }
+    : {
+      kind: 'unavailable',
+      error: buildDockerUnavailableError({ ...params, dockerCommandText: 'docker image inspect' }),
+    };
+};
 
+// For a command that downloads no image.
+export const buildImageMissingError = (commandText: CompilerCommandText): BellError =>
+{
   return {
     code: 'docker-run-failed',
     message:
-      `The Docker image the Rattle compiler runs in is not on this machine, and \`${params.commandText}\` downloads nothing.`,
-    fix: `Run \`bell build\`, which downloads the image, then run \`${params.commandText}\` again.`,
+      `The Docker image the Rattle compiler runs in is not on this machine, and \`${commandText}\` downloads nothing.`,
+    fix: `Run \`bell build\`, which downloads the image, then run \`${commandText}\` again.`,
   };
 };
 
@@ -84,9 +106,14 @@ const execFormatErrorExpressions = [
   /^exec .+: exec format error$/iu,
 ];
 
-export const isExecFormatErrorLine = (line: string): boolean =>
+// The init reports a program for another processor so too, where the image holds no shell the system could try it with.
+const MISSING_PROGRAM_EXPRESSION = /^\[FATAL tini \(\d+\)\] exec (.+) failed: No such file or directory$/u;
+
+// The program is the one the container starts, which its image holds, so Docker never misses its file.
+export const isExecFormatErrorLine = (line: string, containerProgramPath: string): boolean =>
 {
-  return execFormatErrorExpressions.some((expression) => expression.test(line));
+  return execFormatErrorExpressions.some((expression) => expression.test(line))
+    || MISSING_PROGRAM_EXPRESSION.exec(line)?.[1] === containerProgramPath;
 };
 
 // The docker client prints it when a third signal ends it, and leaves its container running.
@@ -97,26 +124,35 @@ export const isForcedClientExitLine = (line: string): boolean =>
   return line === FORCED_CLIENT_EXIT_LINE;
 };
 
-const buildExecFormatError = (commandText: CompilerCommandText, platform: string): BellError =>
+const buildExecFormatError = (params: {
+  subject: ContainerSubject;
+  commandText: CompilerCommandText;
+  platform: string;
+}): BellError =>
 {
   return {
     code: 'host-unsupported',
     message:
-      `Docker on this machine runs no x86-64 Linux program, so ${PROGRAM_TEXT} could not start in the container (exec format error).`,
-    fix: platform === 'darwin'
-      ? `Turn on Rosetta for x86-64/amd64 emulation in the settings of Docker Desktop, then run \`${commandText}\` again.`
-      : `Register amd64 emulation for Docker with \`${AMD64_EMULATION_COMMAND}\`, then run \`${commandText}\` again.`,
+      `Docker on this machine runs no x86-64 Linux program, so ${params.subject} could not start in the container (exec format error).`,
+    fix: params.platform === 'darwin'
+      ? `Turn on Rosetta for x86-64/amd64 emulation in the settings of Docker Desktop, then run \`${params.commandText}\` again.`
+      : `Register amd64 emulation for Docker with \`${AMD64_EMULATION_COMMAND}\`, then run \`${params.commandText}\` again.`,
   };
 };
 
-// Docker started no container, and from the next code up to the last one no program in it.
-export const DOCKER_RUN_FAILED_EXIT_CODE = 125;
-const DOCKER_RUN_FAILED_MAX_EXIT_CODE = 127;
+const PROGRAM_NOT_FOUND_EXIT_CODE = 127;
 
-export const buildRunRefusedError = (params: {
+// Docker ends with them itself where it starts no container, or no program in it: 126 stands for one it may not start.
+export const dockerRunFailedExitCodes = [125, 126, PROGRAM_NOT_FOUND_EXIT_CODE];
+
+const isRunFailedExitCode = (exitCode: number): boolean =>
+{
+  return dockerRunFailedExitCodes.includes(exitCode);
+};
+
+const buildRunRefusedError = (params: {
   commandText: CompilerCommandText;
-  // What the container was to run, in the middle of the sentence.
-  subject: string;
+  subject: ContainerSubject;
   exitCode: number;
 }): BellError =>
 {
@@ -130,7 +166,25 @@ export const buildRunRefusedError = (params: {
   };
 };
 
-// How the program of a run ended, or the error that says why Docker never ran it.
+// Why a container never ran the program of a person, whose launcher gave no answer; null for a status Docker never ends
+// with itself. The image holds the launcher, so 127 means that Docker could not run it.
+export const findUnansweredRunError = (params: {
+  exitCode: number;
+  commandText: CompilerCommandText;
+  platform: string;
+}): BellError | null =>
+{
+  if (!isRunFailedExitCode(params.exitCode))
+  {
+    return null;
+  }
+
+  return params.exitCode === PROGRAM_NOT_FOUND_EXIT_CODE
+    ? buildExecFormatError({ ...params, subject: 'the program' })
+    : buildRunRefusedError({ ...params, subject: 'the program' });
+};
+
+// How the proof system in a container ended, or the error that says why Docker never ran it.
 export const dockerRunOutcomeToEnd = (params: {
   outcome: ChildProcessOutcome;
   // True when the run reported a line of isExecFormatErrorLine.
@@ -167,19 +221,16 @@ export const dockerRunOutcomeToEnd = (params: {
 
   if (params.hasExecFormatError)
   {
-    return { success: false, error: buildExecFormatError(params.commandText, params.platform) };
+    return { success: false, error: buildExecFormatError({ ...params, subject: 'the proof system' }) };
   }
 
-  if (
-    params.outcome.exitCode >= DOCKER_RUN_FAILED_EXIT_CODE
-    && params.outcome.exitCode <= DOCKER_RUN_FAILED_MAX_EXIT_CODE
-  )
+  if (isRunFailedExitCode(params.outcome.exitCode))
   {
     return {
       success: false,
       error: buildRunRefusedError({
         commandText: params.commandText,
-        subject: PROGRAM_TEXT,
+        subject: 'the proof system',
         exitCode: params.outcome.exitCode,
       }),
     };
@@ -192,6 +243,7 @@ export const dockerRunOutcomeToEnd = (params: {
 const ILLEGAL_INSTRUCTION_EXIT_CODE = 132;
 
 export const findIllegalInstructionError = (params: {
+  subject: ContainerSubject;
   // Of the program of the container.
   end: ChildProcessEnd;
   // True when that program said so of one it started itself, whose end the container does not show.
@@ -214,7 +266,7 @@ export const findIllegalInstructionError = (params: {
   return {
     code: 'host-unsupported',
     message:
-      `In the container, ${PROGRAM_TEXT} stopped on an instruction the emulated x86-64 CPU lacks, most likely AVX2.`,
+      `In the container, ${params.subject} stopped on an instruction the emulated x86-64 CPU lacks, most likely AVX2.`,
     fix: `${emulationFix}; otherwise run \`${params.commandText}\` on an x86-64 Linux machine with AVX2.`,
   };
 };

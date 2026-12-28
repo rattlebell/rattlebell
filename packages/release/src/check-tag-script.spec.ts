@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { reportReleaseTagCheck } from './check-tag-script.ts';
@@ -13,11 +13,11 @@ let scratchDirectory: string;
 
 beforeEach(async () =>
 {
-  scratchDirectory = await mkdtemp(join(tmpdir(), 'check-tag-script-'));
+  scratchDirectory = await createTemporaryFolder();
   process.exitCode = undefined;
 });
 
-afterEach(async () =>
+afterEach(() =>
 {
   process.exitCode = previousExitCode;
 
@@ -31,7 +31,6 @@ afterEach(async () =>
   }
 
   vi.restoreAllMocks();
-  await rm(scratchDirectory, { recursive: true, force: true });
 });
 
 describe('reportReleaseTagCheck', () =>

@@ -14,7 +14,7 @@ import { startCountedActivity } from '../lib/counted-activity.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { loadCrateLinkTargets } from '../lib/links.ts';
-import { buildAside, buildNext, buildStatus } from '../output/blocks.ts';
+import { buildAside, buildNext, buildStatus, shouldShowDetail } from '../output/blocks.ts';
 
 type StorePruneRemovalVersion = {
   kind: 'version';
@@ -296,11 +296,11 @@ const buildSummaryBlock = (result: StorePruneResult): Block =>
   return buildStatus({ state: 'done', title: title, lines: lines });
 };
 
-const listRemovalTables = (removals: StorePruneRemoval[]): Block[] =>
+const buildRemovalTable = (removals: StorePruneRemoval[]): Block =>
 {
   const rows = removals.map((removal) => [formatRemovalSubject(removal), formatByteSize(removal.sizeBytes)]);
 
-  return rows.length === 0 ? [] : [{ kind: 'table', header: null, rows: rows }];
+  return { kind: 'table', header: null, rows: rows };
 };
 
 const listForgottenBlocks = (result: StorePruneResult): Block[] =>
@@ -403,11 +403,11 @@ export const storePruneCommand: Command<'store prune', StorePruneResult> = {
   blocks: (result, reader) =>
   {
     // A dry run is there to say which, a prune how much.
-    const listsRemovals = result.isDryRun || reader.isVerbose || reader.form === 'plain';
+    const listsRemovals = result.isDryRun || shouldShowDetail(reader);
 
     return [
       buildSummaryBlock(result),
-      ...(listsRemovals ? listRemovalTables(result.removals) : []),
+      ...(listsRemovals ? [buildRemovalTable(result.removals)] : []),
       ...listForgottenBlocks(result),
       ...(result.isDryRun && result.removals.length > 0 ? [buildNext({ command: 'store prune', text: null })] : []),
     ];

@@ -6,6 +6,7 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 
 import type { CommandContext } from '../command.ts';
 import type { CompilerCommandText } from '../toolchain/host.ts';
+import type { CallOptions } from './shell-arguments.ts';
 
 import {
   formatPackageDisplayName,
@@ -14,7 +15,8 @@ import {
 } from '@rattlebell/contract/names';
 import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 
-import { listRegistryOptionWords } from './registry.ts';
+import { findRegistryOption } from './registry.ts';
+import { listOptionWords } from './shell-arguments.ts';
 
 export type PackageRangeArgument = {
   name: PackageName;
@@ -40,7 +42,8 @@ export const formatPackageArgument = (name: PackageName, version: Range | Versio
 export const formatPackageCall = (params: {
   context: Pick<CommandContext, 'registryUrl' | 'env'>;
   commandText: CompilerCommandText;
-  optionWords: string[];
+  // Without --registry, which the context decides.
+  options: CallOptions;
   name: PackageName;
   // null names none.
   version: Version | null;
@@ -48,8 +51,7 @@ export const formatPackageCall = (params: {
 {
   return [
     params.commandText,
-    ...params.optionWords,
-    ...listRegistryOptionWords(params.context),
+    ...listOptionWords({ ...params.options, registry: findRegistryOption(params.context) }),
     formatPackageArgument(params.name, params.version),
   ].join(' ');
 };

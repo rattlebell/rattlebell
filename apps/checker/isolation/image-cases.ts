@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { setTimeout as waitFor } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
-import { removeTemporaryFolders } from '@rattlebell/archive/archive.fixtures';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import { endCheckerUserProcesses, runAsCheckerUser } from '../src/checker/user.ts';
@@ -189,26 +188,19 @@ const holdRootFilesUnchangeable = async (user: CheckerUser): Promise<void> =>
 
 const holdProverDrop = async (user: CheckerUser): Promise<void> =>
 {
-  try
-  {
-    const run = await runSpecCheck({
-      proverUser: { uid: user.uid, gid: user.gid },
-      outputFields: {
-        programs: [buildReportedProgram('migrate', 'a tool'), buildReportedProgram('serve', 'a server')],
-      },
-      programTexts: { migrate: 'a tool', serve: 'a server' },
-      // One program now belongs to another owner, so the runner must save the other one alone.
-      onProcessesEnd: (programsFolderPath) => chown(join(programsFolderPath, 'migrate'), 0, 0),
-    });
+  const run = await runSpecCheck({
+    proverUser: { uid: user.uid, gid: user.gid },
+    outputFields: {
+      programs: [buildReportedProgram('migrate', 'a tool'), buildReportedProgram('serve', 'a server')],
+    },
+    programTexts: { migrate: 'a tool', serve: 'a server' },
+    // One program now belongs to another owner, so the runner must save the other one alone.
+    onProcessesEnd: (programsFolderPath) => chown(join(programsFolderPath, 'migrate'), 0, 0),
+  });
 
-    assert.deepEqual({ uid: run.prover?.uid, gid: run.prover?.gid }, { uid: user.uid, gid: user.gid });
-    assert.deepEqual(run.savedPrograms.map((program) => program.name), ['serve']);
-    assert.deepEqual(run.savedDocuments.map((document) => document.unsavedPrograms), [['migrate']]);
-  }
-  finally
-  {
-    await removeTemporaryFolders();
-  }
+  assert.deepEqual({ uid: run.prover?.uid, gid: run.prover?.gid }, { uid: user.uid, gid: user.gid });
+  assert.deepEqual(run.savedPrograms.map((program) => program.name), ['serve']);
+  assert.deepEqual(run.savedDocuments.map((document) => document.unsavedPrograms), [['migrate']]);
 };
 
 // What the built image promises, each case run as root in it through the code of the checker. A name goes into the

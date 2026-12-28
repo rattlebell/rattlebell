@@ -2,14 +2,14 @@ import type { DependencyCombination } from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ManifestDependencyLists, ProjectManifest, WaivingListName } from '@rattlebell/contract/manifest';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageName, Scope } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 import type { MissingCombination } from '@rattlebell/resolver/search';
 
 import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
-import { findDependencyList } from '@rattlebell/contract/manifest';
+import { findDependencyList, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   findOwnEntry,
   formatPackageVersionDisplayName,
@@ -23,7 +23,7 @@ import {
 } from '@rattlebell/contract/package-document';
 import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
-import { formatRemainingTime } from '../lib/format-remaining-time.ts';
+import { formatRelativeTime } from '../lib/format-relative-time.ts';
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
 import { quoteForeignLine, toVersionNoticeLine } from './foreign-text.ts';
 
@@ -104,6 +104,15 @@ export type RefusedVersion<TRefusal extends VersionRefusal> = {
   reason: TRefusal;
 };
 
+// A version the minimum release age holds back, in a graph that stands without that rule.
+export type YoungVersion = RefusedVersion<VersionRefusalTooYoung> & {
+  name: PackageName;
+  // An ISO time.
+  publishedAt: string;
+};
+
+export type YoungVersions = [YoungVersion, ...YoungVersion[]];
+
 type HeldBackVersionsYanked = {
   kind: 'yanked';
   versions: PackageVersion[];
@@ -129,12 +138,43 @@ export type ReleaseAgeSettings = Pick<ProjectManifest, 'minimumReleaseAgeHours' 
 // What the root says of the versions below it.
 export type SearchRoot = ManifestDependencyLists & ReleaseAgeSettings & Pick<ProjectManifest, 'overrides'>;
 
+type YoungVersionRuleWait = {
+  kind: 'wait';
+};
+
+type YoungVersionRuleOffer = {
+  kind: 'offer';
+  // The whole call that takes the version, in its backticks, with what its caller adds to it.
+  callText: string;
+};
+
+type YoungVersionRuleTake = {
+  kind: 'take';
+};
+
+// What a command does about a version that is too young: it leaves it out, names the call that takes it in the error, or
+// takes it.
+export type YoungVersionRule = YoungVersionRuleWait | YoungVersionRuleOffer | YoungVersionRuleTake;
+
+// For a command with --allow-young.
+export const buildYoungVersionRule = (params: {
+  isYoungTaken: boolean;
+  // The call with the option, as an offer names it.
+  takingCallText: string;
+}): YoungVersionRule =>
+{
+  return params.isYoungTaken ? { kind: 'take' } : { kind: 'offer', callText: params.takingCallText };
+};
+
 // What decides whether a version is a candidate, beside its entry in the document of its package.
 export type CandidateContext = {
   root: SearchRoot;
   // The one the project locks, whose answer counts first; null for a project without a pin.
   compiler: CompilerIdentity | null;
   now: Date;
+  young: YoungVersionRule;
+  // Whose age counts as met, because this machine keeps them already; empty for a project.
+  ageMetVersions: DependencyCombination;
   locked: LockfileFormat2 | null;
 };
 
@@ -153,9 +193,18 @@ export const projectlessRoot: SearchRoot = {
   ...defaultReleaseAgeSettings,
 };
 
-export const buildProjectlessContext = (now: Date): CandidateContext =>
+export const buildProjectlessContext = (
+  params: Pick<CandidateContext, 'now' | 'young' | 'ageMetVersions'>,
+): CandidateContext =>
 {
-  return { root: projectlessRoot, compiler: null, now: now, locked: null };
+  return {
+    root: projectlessRoot,
+    compiler: null,
+    now: params.now,
+    young: params.young,
+    ageMetVersions: params.ageMetVersions,
+    locked: null,
+  };
 };
 
 const MILLISECONDS_PER_HOUR = 3_600_000;
@@ -186,7 +235,7 @@ const liftingListsByState: Record<HeldBackState, WaivingListName[]> = {
   'accepted-elsewhere': ['unsafeDependencies', 'failedProofDependencies'],
 };
 
-const buildScopeExclusion = (scope: string): string =>
+const buildScopeExclusion = (scope: Scope): `${Scope}__*` =>
 {
   return `${scope}__*`;
 };
@@ -201,9 +250,9 @@ const listReleaseAgeExclusions = (name: PackageName): string[] =>
 
 // The fewest entries of minimumReleaseAgeExclude that admit all of the packages: that of the scope for two or more of
 // one scope.
-export const buildReleaseAgeExclusions = (names: PackageName[]): string[] =>
+export const buildReleaseAgeExclusions = (names: PackageName[]): ReleaseAgeSettings['minimumReleaseAgeExclude'] =>
 {
-  const exclusions = names.map((name) =>
+  const exclusions = names.map((name): ReleaseAgeSettings['minimumReleaseAgeExclude'][number] =>
   {
     const scope = getPackageScope(name);
     const isScopeShared = scope !== null && names.filter((other) => getPackageScope(other) === scope).length > 1;
@@ -214,9 +263,12 @@ export const buildReleaseAgeExclusions = (names: PackageName[]): string[] =>
   return [...new Set(exclusions)];
 };
 
+// What a text adds, and where to, such as "json" to minimumReleaseAgeExclude in rattlebell.json.
 export const formatReleaseAgeExclusions = (exclusions: string[]): string =>
 {
-  return exclusions.map((exclusion) => `"${exclusion}"`).join(', ');
+  const exclusionsText = exclusions.map((exclusion) => `"${exclusion}"`).join(', ');
+
+  return `${exclusionsText} to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME}`;
 };
 
 // null when the settings admit a version of this time already.
@@ -423,7 +475,33 @@ const formatPlatformRefusal = (refusal: VersionRefusalNotAccepted): string =>
 // The end of a wait, for a program and for a person.
 export const formatReleaseAgeEnd = (wait: ReleaseAgeWait): string =>
 {
-  return `${wait.comesOfAgeAt}, ${formatRemainingTime(wait.remainingMs)}`;
+  return `${wait.comesOfAgeAt}, ${formatRelativeTime(wait.remainingMs)}`;
+};
+
+// When the last of the versions is old enough.
+export const getLastReleaseAgeEnd = (youngVersions: YoungVersions): ReleaseAgeWait =>
+{
+  const [first, ...further] = youngVersions;
+
+  return further.reduce<ReleaseAgeWait>(
+    (last, young) => young.reason.remainingMs > last.remainingMs ? young.reason : last,
+    first.reason,
+  );
+};
+
+// How a user goes on where a version is too young; what only the caller can say follows as sentences of its own.
+export const formatReleaseAgeWaitFix = (end: ReleaseAgeWait, young: YoungVersionRule): string =>
+{
+  const waitText = `Run the command again after ${formatReleaseAgeEnd(end)}.`;
+
+  switch (young.kind)
+  {
+    case 'offer':
+      return `${waitText} Or do not wait: run ${young.callText}.`;
+    case 'wait':
+    case 'take':
+      return waitText;
+  }
 };
 
 // Without whether the version is proved, for a place that says so itself.
@@ -531,6 +609,14 @@ export const findCandidateRefusal = (params: {
   if (acceptanceRefusal !== null)
   {
     return acceptanceRefusal;
+  }
+
+  if (
+    params.context.young.kind === 'take'
+    || findOwnEntry(params.context.ageMetVersions, params.name) === params.version.version
+  )
+  {
+    return null;
   }
 
   const wait = findReleaseAgeWait({

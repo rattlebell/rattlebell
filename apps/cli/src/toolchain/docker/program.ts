@@ -11,13 +11,13 @@ import { randomUUID } from 'node:crypto';
 import { hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
 
 import { loadBindMounts, removeDockerContainer } from './client.ts';
-import { buildDockerUnavailableError, buildRunRefusedError, DOCKER_RUN_FAILED_EXIT_CODE } from './faults.ts';
+import { buildDockerUnavailableError, findUnansweredRunError } from './faults.ts';
 import { startPortRelay } from './port-relay.ts';
 import { LAUNCHER_PORT, launcherScript } from './program-launcher.ts';
 import { planDockerRun } from './run.ts';
 
-// The one folder beside the project the program can write to.
-const MEMORY_FOLDER_PATH = '/tmp';
+// The home folder of the program, and the one folder beside its own it can write to.
+const HOME_FOLDER_PATH = '/tmp';
 
 // The name by which a program in the container reaches this machine; Docker Desktop knows it by itself.
 const HOST_ENTRY = 'host.docker.internal:host-gateway';
@@ -54,8 +54,9 @@ type DockerProgram = {
   // In the image.
   pythonPath: string;
   user: HostUser;
-  // Mounted writable at its own path; the program stands below it and runs in it.
+  // Mounted writable at its own path; the program runs in it.
   folderPath: string;
+  // Mounted read-only at its own path, anywhere on this machine.
   programPath: string;
   programArguments: string[];
   // Of the docker client, which hands the variables of listProgramVariableNames on.
@@ -73,14 +74,15 @@ export const planDockerProgram = (
     imagePull: program.imagePull,
     containerName: container.containerName,
     user: program.user,
-    env: { HOME: MEMORY_FOLDER_PATH },
+    env: { HOME: HOME_FOLDER_PATH },
     folderPath: program.folderPath,
     mounts: container.mounts,
     reach: {
       network: 'bridge',
       publishedPorts: [LAUNCHER_PORT],
       addedHosts: [HOST_ENTRY],
-      memoryFolderPaths: [MEMORY_FOLDER_PATH],
+      // A folder in memory would hide the folder of the run at the same path.
+      memoryFolderPaths: program.folderPath === HOME_FOLDER_PATH ? [] : [HOME_FOLDER_PATH],
       passedVariableNames: listProgramVariableNames(program.env),
       stdin: program.stdin,
     },
@@ -135,7 +137,10 @@ export const runDockerProgram = async (
   },
 ): Promise<BellResult<UnboundedProcessEnd>> =>
 {
-  const mounts = await loadBindMounts([{ path: params.folderPath, isReadOnly: false }]);
+  const mounts = await loadBindMounts([
+    { path: params.folderPath, isReadOnly: false },
+    { path: params.programPath, isReadOnly: true },
+  ]);
 
   if (!mounts.success)
   {
@@ -178,18 +183,14 @@ export const runDockerProgram = async (
     await removeDockerContainer({ run: run, env: params.env, onLine: () => undefined });
   }
 
-  // A program may end with this status itself, and then its launcher waits until it answered once.
-  if (outcome.kind === 'exited' && outcome.exitCode === DOCKER_RUN_FAILED_EXIT_CODE && !relay.hasAnswered())
-  {
-    return {
-      success: false,
-      error: buildRunRefusedError({
-        commandText: params.commandText,
-        subject: 'the program',
-        exitCode: outcome.exitCode,
-      }),
-    };
-  }
+  // A program may end with a status of Docker itself, and then its launcher waits until it answered once.
+  const refusedError = outcome.kind === 'exited' && !relay.hasAnswered()
+    ? findUnansweredRunError({
+      exitCode: outcome.exitCode,
+      commandText: params.commandText,
+      platform: params.platform,
+    })
+    : null;
 
-  return { success: true, value: outcome };
+  return refusedError === null ? { success: true, value: outcome } : { success: false, error: refusedError };
 };

@@ -1,4 +1,5 @@
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { InstalledProofToolchain, ProvedProgram } from '../proof-system.ts';
@@ -9,8 +10,10 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { createCargoRattle, startNativeTool } from '../cargo-rattle.ts';
 import {
   createRunRecorder,
   recordedCompilerIntegrities,
@@ -95,4 +98,57 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
       expect(recorder.getProgramIntegrities()).toEqual(recorded.getProgramIntegrities());
     });
   }
+
+  it('formats sources with both formatters and the operators of the proof kit', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const reportedLines: [string, boolean][] = [];
+    const cargoRattle = createCargoRattle({
+      pythonPath: pythonPath,
+      pathVariable: join(folderPath, 'no-programs'),
+      startTool: startNativeTool,
+    });
+    const sources: [SourceLanguage, string][] = [
+      ['antt', 'from RattleGenerated.Prelude use ◌++◌\n\nx   : A\nx = a  ++ b\n'],
+      ['rattle', '// a\r\nfn main( ){}\r\n'],
+      ['rattle', 'fn main() {\n'],
+      ['antt', 'x : A\r\n'],
+      ['antt', 'from Nowhere.Operators use ◌++◌\n\nx : A\nx = a ++ b\n'],
+      ['rattle', ''],
+    ];
+
+    const result = await cargoRattle.formatSources({
+      toolchain: toolchain,
+      workFolderPath: join(folderPath, 'work'),
+      reportLine: (line, isRoutine) =>
+      {
+        reportedLines.push([line, isRoutine]);
+      },
+      sources: sources.map(([language, text]) => ({ language: language, content: new TextEncoder().encode(text) })),
+    });
+    const answers = result.success
+      ? result.value.map((answer) =>
+      {
+        return answer.kind === 'formatted' ? new TextDecoder().decode(answer.content) : answer;
+      })
+      : result;
+
+    expect(answers).toEqual([
+      'from RattleGenerated.Prelude use ◌++◌\n\nx : A\nx = a ++ b\n',
+      '// a\r\nfn main() {}\r\n',
+      { kind: 'rejected', message: 'syntax error (UnclosedBrace)', place: { line: 1, column: 1 } },
+      {
+        kind: 'rejected',
+        message: 'Parse: carriage return (U+000D): use LF line endings',
+        place: { line: 1, column: 6 },
+      },
+      {
+        kind: 'unsupported',
+        message:
+          'the formatter breaks lines by the fixities of operators, and it cannot read Nowhere.Operators.◌++◌, which line 1 uses',
+      },
+      '',
+    ]);
+    expect(reportedLines.map(([, isRoutine]) => isRoutine)).toEqual([true, true, true]);
+  });
 });

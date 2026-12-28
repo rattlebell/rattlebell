@@ -16,12 +16,16 @@ import { buildNamedRunCommand } from './build-command.ts';
 // so no error shows one, and each fix says instead that the arguments stay.
 export type RunCallRest = {
   variant: BuildVariant;
-  registryOptionWords: string[];
+  // The value of --registry; null for a call that needs none.
+  registry: string | null;
   hasProgramArguments: boolean;
 };
 
 // Follows the calls a fix suggests; empty for a call without arguments.
-export const formatKeptArgumentsClause = (call: RunCallRest, suggestedCallCount: number): string =>
+export const formatKeptArgumentsClause = (
+  call: Pick<RunCallRest, 'hasProgramArguments'>,
+  suggestedCallCount: number,
+): string =>
 {
   if (!call.hasProgramArguments)
   {
@@ -45,12 +49,16 @@ const scriptVariant: BuildVariant = { mode: 'development', target: PROVING_COMPI
 
 const formatNamedCall = (call: RunCallRest, name: string): string =>
 {
-  return buildNamedRunCommand(call.variant, [...call.registryOptionWords, name]).text;
+  return buildNamedRunCommand({ variant: call.variant, options: { registry: call.registry }, words: [name] }).text;
 };
 
 const formatOwnProgramCall = (call: RunCallRest, programText: string, endWords: string[]): string =>
 {
-  return buildNamedRunCommand(call.variant, [...call.registryOptionWords, '--bin', programText, ...endWords]).text;
+  return buildNamedRunCommand({
+    variant: call.variant,
+    options: { registry: call.registry, bin: programText },
+    words: endWords,
+  }).text;
 };
 
 const formatPackageProgramCall = (params: {
@@ -59,12 +67,11 @@ const formatPackageProgramCall = (params: {
   programText: string;
 }): string =>
 {
-  return buildNamedRunCommand(params.call.variant, [
-    ...params.call.registryOptionWords,
-    '--package',
-    params.packageText,
-    params.programText,
-  ]).text;
+  return buildNamedRunCommand({
+    variant: params.call.variant,
+    options: { registry: params.call.registry, package: params.packageText },
+    words: [params.programText],
+  }).text;
 };
 
 export const formatDependencyCall = (params: {

@@ -98,33 +98,23 @@ const admitPackableFiles = async (params: {
   manifestSizeBytes: number;
 }): Promise<BellError | null> =>
 {
-  const names = await attemptPackageRead(params.folderPath, () =>
+  // With the kind of each entry, so none that no pack holds is read: another command may have deleted it since.
+  const entries = await attemptPackageRead(params.folderPath, () =>
   {
-    return readdir(path.join(params.folderPath, params.relativeFolderPath));
+    return readdir(path.join(params.folderPath, params.relativeFolderPath), { withFileTypes: true });
   });
 
-  if (!names.success)
+  if (!entries.success)
   {
-    return names.error;
+    return entries.error;
   }
 
-  for (const name of names.value.toSorted(compareCodeUnits))
+  for (const entry of entries.value.toSorted((left, right) => compareCodeUnits(left.name, right.name)))
   {
-    const entryPath = params.relativeFolderPath === '' ? name : `${params.relativeFolderPath}/${name}`;
-    const entryStats = await attemptPackageRead(
-      params.folderPath,
-      () => lstat(path.join(params.folderPath, entryPath)),
-    );
+    const entryPath = params.relativeFolderPath === '' ? entry.name : `${params.relativeFolderPath}/${entry.name}`;
 
-    if (!entryStats.success)
-    {
-      return entryStats.error;
-    }
-
-    const stats = entryStats.value;
-
-    // A symbolic link lands here too, since lstat reports the link and not its target.
-    if (!stats.isFile() && !stats.isDirectory())
+    // A symbolic link lands here too, since the listing reports the link and not its target.
+    if (!entry.isFile() && !entry.isDirectory())
     {
       return admitArchiveEntry(
         { path: entryPath, kind: 'other', sizeBytes: 0, isExecutable: false },
@@ -133,12 +123,12 @@ const admitPackableFiles = async (params: {
       );
     }
 
-    if (name.startsWith('.'))
+    if (entry.name.startsWith('.'))
     {
       continue;
     }
 
-    if (stats.isDirectory())
+    if (entry.isDirectory())
     {
       const refusal = await admitPackableFiles({ ...params, relativeFolderPath: entryPath });
 
@@ -150,12 +140,19 @@ const admitPackableFiles = async (params: {
       continue;
     }
 
-    if (!isPackableFileName(name))
+    if (!isPackableFileName(entry.name))
     {
       continue;
     }
 
-    const sizeBytes = entryPath === MANIFEST_FILE_NAME ? params.manifestSizeBytes : stats.size;
+    const stats = await attemptPackageRead(params.folderPath, () => lstat(path.join(params.folderPath, entryPath)));
+
+    if (!stats.success)
+    {
+      return stats.error;
+    }
+
+    const sizeBytes = entryPath === MANIFEST_FILE_NAME ? params.manifestSizeBytes : stats.value.size;
     // A pack writes every file with PACKED_FILE_MODE, which has no execute bit.
     const refusal = admitArchiveEntry(
       { path: entryPath, kind: 'file', sizeBytes: sizeBytes, isExecutable: false },

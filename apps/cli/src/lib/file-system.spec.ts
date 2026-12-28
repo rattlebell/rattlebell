@@ -1,7 +1,22 @@
-import { chmod, mkdir, readdir, readFile, readlink, realpath, rmdir, symlink, writeFile } from 'node:fs/promises';
+import type * as FileSystem from 'node:fs/promises';
+
+import {
+  chmod,
+  chown,
+  link,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  realpath,
+  rmdir,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
@@ -21,10 +36,30 @@ import {
   loadEntryStats,
   loadLinkTarget,
   loadRealPath,
+  replaceFileKeepingAttributes,
   replaceFileWhole,
   saveLinkAtomically,
   visitFolderEntries,
 } from './file-system.ts';
+
+// Every call stays real; a spec may make the system refuse one.
+vi.mock('node:fs/promises', async (importOriginal) =>
+{
+  const actual = await importOriginal<typeof FileSystem>();
+
+  return {
+    ...actual,
+    chmod: vi.fn(actual.chmod),
+    chown: vi.fn(actual.chown),
+    link: vi.fn(actual.link),
+    writeFile: vi.fn(actual.writeFile),
+  };
+});
+
+const buildSystemError = (code: string): Error =>
+{
+  return Object.assign(new Error('refused'), { code: code });
+};
 
 let testFolderPath = '';
 
@@ -227,6 +262,16 @@ describe('createFileWhole', () =>
 
     expect(getSpecError(outcome).code).toBe('file-system-failed');
   });
+
+  it('leaves nothing where the file system refuses the hard link', async () =>
+  {
+    vi.mocked(link).mockRejectedValueOnce(buildSystemError('EIO'));
+
+    const outcome = await createFileWhole({ filePath: join(testFolderPath, 'new.txt'), content: 'new' });
+
+    expect(getSpecError(outcome).message).toContain('EIO');
+    expect(await readdir(testFolderPath)).toEqual([]);
+  });
 });
 
 describe('replaceFileWhole', () =>
@@ -244,15 +289,172 @@ describe('replaceFileWhole', () =>
     expect(await readdir(testFolderPath)).toEqual(['present.txt']);
   });
 
-  it('answers file-system-failed for a path below a file', async () =>
+  it('names the file it could not write for a path below a file', async () =>
   {
     const parentFilePath = join(testFolderPath, 'file.txt');
+    const filePath = join(parentFilePath, 'new.txt');
 
     await writeFile(parentFilePath, 'content');
 
-    const outcome = await replaceFileWhole({ filePath: join(parentFilePath, 'new.txt'), content: 'new' });
+    const error = getSpecError(await replaceFileWhole({ filePath: filePath, content: 'new' }));
+
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toBe(`rattlebell could not write ${filePath}: the file system answered ENOTDIR.`);
+  });
+
+  it('keeps a folder in the place of the file, leaving no temporary file', async () =>
+  {
+    const folderPath = join(testFolderPath, 'folder');
+
+    await mkdir(folderPath);
+
+    const outcome = await replaceFileWhole({ filePath: folderPath, content: 'new' });
 
     expect(getSpecError(outcome).code).toBe('file-system-failed');
+    expect(await readdir(testFolderPath)).toEqual(['folder']);
+    expect(await readdir(folderPath)).toEqual([]);
+  });
+});
+
+describe('replaceFileKeepingAttributes', () =>
+{
+  let filePath = '';
+
+  beforeEach(async () =>
+  {
+    filePath = join(testFolderPath, 'present.txt');
+    await writeFile(filePath, 'old');
+  });
+
+  afterEach(() =>
+  {
+    vi.mocked(chmod).mockReset();
+  });
+
+  // As on a mount that gives every file one fixed owner and mode, where only that owner may call chmod.
+  it('replaces a file whose mode is right already where the system refuses every chmod', async () =>
+  {
+    const stats = await lstat(filePath);
+    vi.mocked(chmod).mockRejectedValue(buildSystemError('EPERM'));
+
+    const outcome = await replaceFileKeepingAttributes({ filePath: filePath, content: 'new', stats: stats });
+
+    expect(outcome).toEqual({ success: true, value: null });
+    expect(await readFile(filePath, 'utf8')).toBe('new');
+    expect(await readdir(testFolderPath)).toEqual(['present.txt']);
+  });
+
+  it('writes the file in place where the system refuses its mode', async () =>
+  {
+    await chmod(filePath, 0o755);
+    const stats = await lstat(filePath);
+    vi.mocked(chmod).mockRejectedValue(buildSystemError('EPERM'));
+
+    const outcome = await replaceFileKeepingAttributes({ filePath: filePath, content: 'new', stats: stats });
+
+    expect(outcome).toEqual({ success: true, value: null });
+    expect(await readFile(filePath, 'utf8')).toBe('new');
+    expect((await lstat(filePath)).ino).toBe(stats.ino);
+    expect(await readdir(testFolderPath)).toEqual(['present.txt']);
+  });
+
+  it('sets the mode again after a change of the owner, which takes the setuid and setgid bits', async () =>
+  {
+    const stats = await lstat(filePath);
+    vi.mocked(chown).mockResolvedValueOnce();
+    vi.mocked(chmod).mockClear();
+
+    const outcome = await replaceFileKeepingAttributes({
+      filePath: filePath,
+      content: 'new',
+      stats: { mode: stats.mode, uid: stats.uid + 1, gid: stats.gid, nlink: 1 },
+    });
+
+    expect(outcome).toEqual({ success: true, value: null });
+    expect(chmod).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('present.txt'), stats.mode);
+  });
+
+  it('gives the new file the mode, also a right the umask takes from a new file', async () =>
+  {
+    await chmod(filePath, 0o777);
+    const stats = await lstat(filePath);
+
+    const outcome = await replaceFileKeepingAttributes({ filePath: filePath, content: 'new', stats: stats });
+
+    expect(outcome).toEqual({ success: true, value: null });
+    expect(await readFile(filePath, 'utf8')).toBe('new');
+    expect(await loadPermissionBits(filePath)).toBe(0o777);
+    expect((await lstat(filePath)).ino).not.toBe(stats.ino);
+    expect(await readdir(testFolderPath)).toEqual(['present.txt']);
+  });
+
+  it.each(['EPERM', 'EINVAL'])('writes the file in place where the system refuses its owner with %s', async (code) =>
+  {
+    const stats = await lstat(filePath);
+    vi.mocked(chown).mockRejectedValueOnce(buildSystemError(code));
+
+    const outcome = await replaceFileKeepingAttributes({
+      filePath: filePath,
+      content: 'new',
+      stats: { mode: stats.mode, uid: stats.uid + 1, gid: stats.gid, nlink: 1 },
+    });
+
+    expect(outcome).toEqual({ success: true, value: null });
+    expect(await readFile(filePath, 'utf8')).toBe('new');
+    expect((await lstat(filePath)).ino).toBe(stats.ino);
+    expect(await readdir(testFolderPath)).toEqual(['present.txt']);
+  });
+
+  it('keeps the text after any other error of the owner', async () =>
+  {
+    const stats = await lstat(filePath);
+    vi.mocked(chown).mockRejectedValueOnce(buildSystemError('EIO'));
+
+    const outcome = await replaceFileKeepingAttributes({
+      filePath: filePath,
+      content: 'new',
+      stats: { mode: stats.mode, uid: stats.uid + 1, gid: stats.gid, nlink: 1 },
+    });
+
+    expect(getSpecError(outcome).message).toContain('EIO');
+    expect(await readFile(filePath, 'utf8')).toBe('old');
+    expect(await readdir(testFolderPath)).toEqual(['present.txt']);
+  });
+
+  it('keeps the text of a file with a second hard link on a full disk', async () =>
+  {
+    await link(filePath, join(testFolderPath, 'linked.txt'));
+    const stats = await lstat(filePath);
+    vi.mocked(writeFile).mockRejectedValueOnce(buildSystemError('ENOSPC'));
+
+    const outcome = await replaceFileKeepingAttributes({ filePath: filePath, content: 'new', stats: stats });
+
+    expect(getSpecError(outcome).message).toContain('ENOSPC');
+    expect(await readFile(filePath, 'utf8')).toBe('old');
+    expect(await readdir(testFolderPath)).toEqual(['linked.txt', 'present.txt']);
+  });
+
+  it('gives back the room of the temporary file before it writes in place', async () =>
+  {
+    const actual = await vi.importActual<typeof FileSystem>('node:fs/promises');
+    let pathsDuringWrite: string[] = [];
+
+    await link(filePath, join(testFolderPath, 'linked.txt'));
+    const stats = await lstat(filePath);
+    vi.mocked(writeFile)
+      .mockImplementationOnce(actual.writeFile)
+      .mockImplementationOnce(async (...writeArguments) =>
+      {
+        pathsDuringWrite = await readdir(testFolderPath, { recursive: true });
+
+        await actual.writeFile(...writeArguments);
+      });
+
+    const outcome = await replaceFileKeepingAttributes({ filePath: filePath, content: 'new', stats: stats });
+
+    expect(outcome).toEqual({ success: true, value: null });
+    expect(await readFile(filePath, 'utf8')).toBe('new');
+    expect(pathsDuringWrite.filter((path) => path.endsWith('present.txt'))).toEqual(['present.txt']);
   });
 });
 

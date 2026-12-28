@@ -2,9 +2,10 @@ import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { BuildMode } from '@rattlebell/proof-system/proof-system';
 
+import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { TargetOptionText } from './build-target.ts';
 
-import { quoteShellArgument } from '../lib/shell-arguments.ts';
+import { listOptionWords, quoteShellArgument } from '../lib/shell-arguments.ts';
 import { formatTargetOption, parseTargetOption } from './build-target.ts';
 
 type BuildCommandName = 'build' | 'run';
@@ -35,13 +36,20 @@ export type BuildCommand = BuildVariant & {
   text: `bell ${BuildCall<BuildCommandName>}` | `bell ${BuildCall<'run'>} ${string}`;
 };
 
-// The call of bell run with the words behind its options, such as the name of a program.
-export const buildNamedRunCommand = (variant: BuildVariant, words: string[]): BuildCommand =>
+export const buildNamedRunCommand = (params: {
+  variant: BuildVariant;
+  // Beside those of the variant.
+  options: CallOptions;
+  // Behind the options, such as the name of a program.
+  words: string[];
+}): BuildCommand =>
 {
+  const words = [...listOptionWords(params.options), ...params.words.map(quoteShellArgument)];
+
   return {
-    mode: variant.mode,
-    target: variant.target,
-    text: `bell ${toBuildCall('run', variant)} ${words.map(quoteShellArgument).join(' ')}`,
+    mode: params.variant.mode,
+    target: params.variant.target,
+    text: `bell ${toBuildCall('run', params.variant)} ${words.join(' ')}`,
   };
 };
 

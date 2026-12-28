@@ -15,5 +15,8 @@
     "@rattlebell/contract": "workspace:*",
     "esbuild": "0.28.2",
     "postject": "1.0.0-alpha.6"
+  },
+  "devDependencies": {
+    "@rattlebell/child-process": "workspace:*"
   }
 }

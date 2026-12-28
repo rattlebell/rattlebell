@@ -1,5 +1,6 @@
 import type { WriteStream } from 'node:tty';
 
+import { buffer } from 'node:stream/consumers';
 import { isatty } from 'node:tty';
 
 import type { ProgramStreams } from '../command.ts';
@@ -61,4 +62,9 @@ export const findProcessTerminalInput = (): TerminalInput | null =>
   }
 
   return { openStream: () => process.stdin };
+};
+
+export const loadProcessStdin = (): Promise<Uint8Array> =>
+{
+  return buffer(process.stdin);
 };

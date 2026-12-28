@@ -94,11 +94,11 @@ const formatPackageChange = (change: PackageChange): string =>
   }
 };
 
-const listChangeTables = (changes: PackageChange[]): Block[] =>
+const buildChangeTable = (changes: PackageChange[]): Block =>
 {
   const rows = changes.map((change) => [formatPackageDisplayName(change.name), formatPackageChange(change)]);
 
-  return rows.length === 0 ? [] : [{ kind: 'table', header: null, rows: rows }];
+  return { kind: 'table', header: null, rows: rows };
 };
 
 export const updateCommand: Command<'update', UpdateResult> = {
@@ -135,7 +135,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
           return released;
         }
 
-        return resolveInstall(released.value);
+        return resolveInstall(released.value, { kind: 'wait' });
       },
     });
 
@@ -168,7 +168,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
         ],
         body: [],
       },
-      ...listChangeTables(result.changes),
+      buildChangeTable(result.changes),
       ...listInstallAttentionBlocks(result),
     ];
   },

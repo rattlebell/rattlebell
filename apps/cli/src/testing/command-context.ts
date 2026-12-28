@@ -54,6 +54,8 @@ export const SPEC_CONTAINER_HOST: CommandContext['host'] = {
   user: { userId: 501, groupId: 20 },
 };
 
+export const SPEC_INTEL_MAC_HOST: CommandContext['host'] = { ...SPEC_CONTAINER_HOST, arch: 'x64' };
+
 // A Mac with Apple silicon that also runs the compiler of a Mac itself.
 export const SPEC_MAC_HOST: CommandContext['host'] = {
   ...SPEC_CONTAINER_HOST,
@@ -73,6 +75,12 @@ export const SPEC_UNSUPPORTED_HOST: CommandContext['host'] = {
 const refuseSpecProofSystem = (): never =>
 {
   throw new Error('The spec gave no proof system.');
+};
+
+// For a command that takes no text there.
+const refuseSpecStdin = (): Promise<never> =>
+{
+  return Promise.reject(new Error('The spec gave no stdin.'));
 };
 
 // The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
@@ -95,6 +103,7 @@ export const buildSpecCommandContextFromFetch = (params: {
   token?: string | null;
   credentials?: CredentialsStore;
   now?: (() => Date) | undefined;
+  loadStdin?: CommandContext['loadStdin'] | undefined;
   report: ReportCommandEvent;
   reportsRoutineLines?: boolean;
 }): CommandContext =>
@@ -122,6 +131,7 @@ export const buildSpecCommandContextFromFetch = (params: {
     now: params.now ?? readFixedSpecTime,
     report: params.report,
     reportsRoutineLines: params.reportsRoutineLines ?? false,
+    loadStdin: params.loadStdin ?? refuseSpecStdin,
     askPerson: null,
     programTerminal: null,
   };

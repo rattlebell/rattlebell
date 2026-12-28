@@ -382,9 +382,10 @@ end`);
   describe.each(COMPLETION_SHELLS)('in a real %s', (shell) =>
   {
     it.skipIf(!isShellInstalled(shell)).each([
-      { line: 'bell add -', offered: ['-g', '--global', '--unsafe', '--bin', '--yes'], left: [] },
-      { line: 'bell add -g --', offered: ['--unsafe', '--bin', '--yes'], left: [] },
-      { line: 'bell -g add --', offered: ['--unsafe', '--bin', '--yes'], left: [] },
+      { line: 'bell add -', offered: ['-g', '--global', '--allow-young', '--unsafe', '--bin', '--yes'], left: [] },
+      { line: 'bell add -g --', offered: ['--allow-young', '--unsafe', '--bin', '--yes'], left: [] },
+      { line: 'bell -g add --', offered: ['--allow-young', '--unsafe', '--bin', '--yes'], left: [] },
+      { line: 'bell x --', offered: ['--allow-young', '--bin', '--target', '--yes'], left: ['--unsafe'] },
       { line: 'bell install -', offered: ['-g', '--global', '--frozen-lockfile', '--bin'], left: ['--unsafe'] },
       { line: 'bell i --global --', offered: ['--frozen-lockfile', '--bin', '--yes'], left: ['--unsafe'] },
       { line: 'bell ls -', offered: ['-g', '--global', '--json'], left: ['--bin', '--yes'] },

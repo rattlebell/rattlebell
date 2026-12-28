@@ -20,12 +20,14 @@ import type {
   ReadyCommand,
 } from '../resolve/kept-programs.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
-import type { ProgramSupply } from '../resolve/published-program.ts';
+import type { FindOtherWay, ProgramSupply } from '../resolve/published-program.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
+import type { CandidateContext, YoungVersionRule } from '../resolve/version-refusals.ts';
 import type { LoadedPackage } from './published-program.ts';
 
 import { findCommandPath, loadCommandPlaceState, placeCommandLink } from '../lib/command-links.ts';
 import { formatPackageCall } from '../lib/package-arguments.ts';
+import { findRegistryOption } from '../lib/registry.ts';
 import {
   buildCommandTakenError,
   buildRefusedProgramError,
@@ -39,15 +41,36 @@ import {
   selectRequestedPrograms,
 } from '../resolve/kept-programs.ts';
 import { formatResolvedPackage, isSameCombination } from '../resolve/published-package.ts';
-import { findProgramSupply, listPublishedProgramNames } from '../resolve/published-program.ts';
+import { createOtherWaySearch, findProgramSupply, listPublishedProgramNames } from '../resolve/published-program.ts';
+import { buildProjectlessContext } from '../resolve/version-refusals.ts';
+import { findNativeProgramMachine } from '../toolchain/host.ts';
 import { deleteCommandLinks, getCommandPlace } from './kept-command-links.ts';
-import { bringPublishedPrograms, loadPublishedPackage } from './published-program.ts';
+import { bringPublishedPrograms, loadPublishedPackage, loadRunMachine } from './published-program.ts';
+
+// The kept versions count as old enough, so no age moves a package back that a person took young, and no other young
+// version comes in with it.
+export const buildKeptPackageContext = (params: {
+  context: CommandContext;
+  // null for a package that is not kept yet.
+  keptPackage: KeptPackage | null;
+  young: YoungVersionRule;
+}): CandidateContext =>
+{
+  return buildProjectlessContext({
+    now: params.context.now(),
+    young: params.young,
+    ageMetVersions: params.keptPackage === null
+      ? {}
+      : { ...params.keptPackage.dependencies, [params.keptPackage.name]: params.keptPackage.version },
+  });
+};
 
 // The version of the package to keep. A package stays with the registry it is kept from.
 export const loadPackageToKeep = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
   keptPackage: KeptPackage | null;
+  young: YoungVersionRule;
   name: PackageName;
   // null takes the newest one an install would take.
   version: Version | null;
@@ -75,7 +98,16 @@ export const loadPackageToKeep = async (params: {
     };
   }
 
-  return loadPublishedPackage(params);
+  return loadPublishedPackage({
+    context: params.context,
+    // A link starts its program without bell, so without Docker.
+    machine: findNativeProgramMachine(params.context.host, await params.context.host.loadCpuInfoText()),
+    candidateContext: buildKeptPackageContext(params),
+    loadDocument: params.loadDocument,
+    name: params.name,
+    version: params.version,
+    otherVersionFix: params.otherVersionFix,
+  });
 };
 
 type PackageToKeep = {
@@ -102,7 +134,8 @@ const buildProgramCalls = (params: PackageToKeep): ProgramCalls =>
     return formatPackageCall({
       context: params.context,
       commandText: commandText,
-      optionWords: ['--bin', name],
+      // A call of bell x knows nothing of what is kept, and one of bell add -g may stand behind a bell remove -g.
+      options: { 'allow-young': params.loaded.resolved.youngVersions.length > 0, 'bin': name },
       name: params.loaded.resolved.name,
       version: params.suggestedVersion,
     });
@@ -213,25 +246,23 @@ const isEveryProgramKept = (params: PackageToKeep, names: ProgramName[]): boolea
     && names.every((name) => isCommandHeld(params.keptPackage, name));
 };
 
-const bringMissingCommands = async (
-  params: PackageToKeep,
-  looks: CommandLook[],
-): Promise<BellResult<ReadyCommand[]>> =>
+const bringMissingCommands = async (params: {
+  toKeep: PackageToKeep;
+  // Of the commands that are missing.
+  looks: CommandLook[];
+  findOtherWay: FindOtherWay;
+}): Promise<BellResult<ReadyCommand[]>> =>
 {
-  if (looks.length === 0)
-  {
-    return { success: true, value: [] };
-  }
-
-  const names = looks.map((look) => look.name);
+  const names = params.looks.map((look) => look.name);
   const programs = await bringPublishedPrograms({
-    context: params.context,
-    loaded: params.loaded,
+    context: params.toKeep.context,
+    loaded: params.toKeep.loaded,
     names: names,
     wantedTarget: null,
-    isConfirmed: params.isConfirmed || isEveryProgramKept(params, names),
-    commandText: params.commandText,
-    confirmedCallText: params.confirmedCallText,
+    isConfirmed: params.toKeep.isConfirmed || isEveryProgramKept(params.toKeep, names),
+    commandText: params.toKeep.commandText,
+    confirmedCallText: params.toKeep.confirmedCallText,
+    findOtherWay: params.findOtherWay,
   });
 
   if (!programs.success)
@@ -241,7 +272,7 @@ const bringMissingCommands = async (
 
   return {
     success: true,
-    value: looks.map((look) =>
+    value: params.looks.map((look) =>
     {
       const program = programs.value.find((candidate) => candidate.name === look.name);
 
@@ -267,12 +298,22 @@ type SettledPrograms = {
   supplies: ProgramSupply[];
   looks: CommandLook[];
   packageInError: PackageInError;
+  findOtherWay: FindOtherWay;
 };
 
 // Finds the programs to keep and the places of their commands, and refuses what this machine or the names do not allow.
 const settlePrograms = async (params: PackageToKeep): Promise<BellResult<SettledPrograms>> =>
 {
-  const publishedNames = listPublishedProgramNames(params.loaded.resolved);
+  const calls = buildProgramCalls(params);
+  const findOtherWay = createOtherWaySearch({
+    resolved: params.loaded.resolved,
+    machine: await loadRunMachine(params.context),
+    formatRunCall: calls.formatRunCall,
+  });
+  const publishedNames = listPublishedProgramNames({
+    resolved: params.loaded.resolved,
+    registry: findRegistryOption(params.context),
+  });
 
   if (!publishedNames.success)
   {
@@ -288,6 +329,7 @@ const settlePrograms = async (params: PackageToKeep): Promise<BellResult<Settled
       machine: params.loaded.machine,
       sourceUrl: params.loaded.sourceUrl,
       commandText: params.commandText,
+      findOtherWay: findOtherWay,
     });
 
     return [name, supply];
@@ -298,7 +340,7 @@ const settlePrograms = async (params: PackageToKeep): Promise<BellResult<Settled
     keptPackage: params.keptPackage,
     requestedPrograms: params.requestedPrograms,
     availableNames: publishedNames.value.filter((name) => suppliesByName.get(name)?.success === true),
-    calls: buildProgramCalls(params),
+    calls: calls,
   };
   const names = selectRequestedPrograms(params.requestedPrograms, publishedNames.value);
 
@@ -359,7 +401,12 @@ const settlePrograms = async (params: PackageToKeep): Promise<BellResult<Settled
 
   return {
     success: true,
-    value: { supplies: supplies.value, looks: looks.value, packageInError: packageInError },
+    value: {
+      supplies: supplies.value,
+      looks: looks.value,
+      packageInError: packageInError,
+      findOtherWay: findOtherWay,
+    },
   };
 };
 
@@ -448,10 +495,11 @@ export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellRe
   }
 
   const currentNames = currentCommands.value.map((ready) => ready.command.name);
-  const broughtCommands = await bringMissingCommands(
-    params,
-    settled.value.looks.filter((look) => !currentNames.includes(look.name)),
-  );
+  const broughtCommands = await bringMissingCommands({
+    toKeep: params,
+    looks: settled.value.looks.filter((look) => !currentNames.includes(look.name)),
+    findOtherWay: settled.value.findOtherWay,
+  });
 
   if (!broughtCommands.success)
   {

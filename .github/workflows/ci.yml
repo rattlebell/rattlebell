@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# A push to a pull request cancels the run of its commit before. A run of main has a group of its own, the id of the
+# run, so nothing cancels it.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest

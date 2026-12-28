@@ -5,10 +5,10 @@ This page explains how `bell x` runs a program of a published package without a 
 ## bell x
 
 ```sh
-bell x [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]
+bell x [--allow-young] [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]
 ```
 
-`bell x` downloads the finished file of a program from the registry, checks it, and starts it in the current folder. It needs no project, no compiler, and no Docker:
+`bell x` downloads the finished file of a program from the registry, checks it, and starts it in the current folder. It needs no project and no compiler. On x86-64 Linux it needs no Docker either; on a Mac, and on Linux on another processor, it runs the same file [in Docker](#in-docker):
 
 ```sh
 bell x ratwc notes.txt
@@ -27,24 +27,41 @@ Without a version, `bell x` takes the one `bell install` would take in an empty 
 
 `<name>@<version>` names one exact version, never a range. The same rules hold for it: a version that is yanked, too young, or not accepted ends the command with the code an install uses, such as `version-yanked`, `release-age-unmet`, or `version-not-accepted`. A prerelease is taken only this way, as in `bell x @acme/http@2.0.0-rc.1`. Where the platform accepted a version only together with versions of its dependencies that `bell` does not take now, such as a yanked one, the command ends with `resolution-conflict` and names them. No file of a project is read, so no `rattlebell.json` and no `minimumReleaseAgeHours` changes the choice.
 
+### A version younger than 72 hours
+
+`--allow-young` lifts the age for one call, for the version and for the packages below it:
+
+```sh
+bell x --allow-young ratwc notes.txt
+```
+
+Without a version, `bell x` then takes the newest accepted one, whatever its age. [The question](#the-question) says how old it is and names each package below it that is young too.
+
+- **It lifts the age alone.** A version that is yanked, refused, or not accepted stays out.
+- **It is not remembered.** The next call without the option ends with `release-age-unmet` again while the version is young, also where you said yes to it before: a yes says that the code may run, not which version is taken. The error names the time to wait for and the whole call with `--allow-young`.
+- **`--yes` does not imply it.** A script takes a young version only where the call names the option.
+- **It writes no file**, so it changes nothing for a project. There, [bell add --allow-young](/docs/dependencies#take-a-young-version-now) is the way.
+
 ### Which program it takes
 
 A package can bring [several programs](/docs/manifest#programs). `--bin` names the one to run. Without it, `bell x` takes the only program, or among several the one named like the package without its scope, such as `http` of `@acme/http`. Where neither exists, it ends with `invalid-request` and lists the names. A program the registry [serves no file of](#when-there-is-no-file) counts here like every other.
 
-`--target` names the machine the program is for. Left out, it is the one `bell` runs on.
+`--target` names the target of the file to run. Left out, it is `x86_64-linux`, the one the registry serves proved files for. `aarch64-darwin` [builds the program](#build-it-for-a-mac) on a Mac with Apple silicon.
 
 ### The question
 
-`bell x` runs code of others with the rights of your user. So before it downloads the program of a version for the first time, it asks. It shows:
+`bell x` runs code of others: with the rights of your user on x86-64 Linux, and [in Docker](#in-docker) elsewhere. So before it downloads the program of a version for the first time, it asks. It shows:
 
 - the name, the version, and the owner of the package;
-- whether the program is proved;
+- whether the program is proved, and whether it runs in Docker;
+- when the version was published, and which packages below it are younger than 72 hours;
 - its license, with a link to the license texts of everything the program is built from;
 - a link to its source;
 - the registry, where it is not `https://rattlebell.com`;
-- the newest version it did not take, with the reason.
+- the newest version it did not take, with the reason;
+- what the program reaches, where it runs in Docker.
 
-Only `y` or `yes` goes on; any other answer ends the command with `confirmation-required`, and nothing is downloaded. `bell` remembers a yes for that version of the package at that registry, so it asks once per version, for each of its programs.
+Only `y` or `yes` goes on; any other answer ends the command with `confirmation-required`, and nothing is downloaded. `bell` remembers a yes for that version of the package at that registry, so it asks once per version, for each of its programs. A yes to a run in Docker counts for runs in Docker alone, since a program that runs outside of it reaches more; a yes to a run outside of it counts for both.
 
 Without a person at a terminal, as in a script, in CI, or with `--json`, nobody can answer: `bell x` then ends with `confirmation-required`, unless somebody said yes to the version before on this machine or the call holds `--yes`. `--yes` answers the question of its own run and is not remembered.
 
@@ -64,7 +81,7 @@ ratwc notes.txt
 Four commands work on what is kept. They read and change no project:
 
 ```sh
-bell add -g [--bin <program>] [--yes] <name>[@<version>]
+bell add -g [--allow-young] [--bin <program>] [--yes] <name>[@<version>]
 bell update -g [--yes] [<name>...]
 bell remove -g <name>...
 bell ls -g
@@ -82,7 +99,7 @@ bell add -g --bin serve @acme/http
 
 Without `--bin`, one program [without a file](#when-there-is-no-file) stops the whole call, and the error names the programs `--bin` can keep.
 
-The [version](#which-version-it-takes) follows the rules of `bell x`, and so does [the question](#the-question): a yes to a version counts for both commands. A program that is kept already at the version is not asked about again, but one you add to it later is, where nobody said yes to the version before.
+The [version](#which-version-it-takes) follows the rules of `bell x`, with [--allow-young](#a-version-younger-than-72-hours) too, and so does [the question](#the-question): a yes to a version counts for both commands, but for one to a run in Docker. A program that is kept already at the version is not asked about again, but one you add to it later is, where nobody said yes to the version before.
 
 The version stays until you move it, also when a newer one is out or its owner yanks it. So for a package that is kept already, `bell add -g` changes only what you name:
 
@@ -92,6 +109,8 @@ The version stays until you move it, also when a newer one is out or its owner y
 - **Without `--bin`** it keeps every program of the package from then on.
 
 Where nothing is left to do, it says so, asks nothing, and downloads nothing.
+
+A version you kept with `--allow-young` stays while it is young: a later `bell add -g` or `bell update -g` without the option neither fails for its age nor moves it back. That holds for the kept version and the versions below it alone, so a newer young version still needs the option. `bell add -g --allow-young <name>` moves no kept package either; the notice about a newer young version names the call that does, with the version.
 
 ### Where the commands stand
 
@@ -162,12 +181,36 @@ The files stand in `<RATTLEBELL_HOME>/programs/`, by default `~/.rattlebell/prog
 
 ## Where a program runs
 
-The registry serves programs for `x86_64-linux`, which run on x86-64 Linux on a processor with AVX2. `bell x` never uses Docker.
+The registry serves programs for `x86_64-linux`, which need a processor with AVX2. Where `bell x` runs such a file depends on the machine:
 
-- **On x86-64 Linux without AVX2, on Linux on any other processor, on a Mac with an Intel processor, and on Windows**, it ends with `host-unsupported` before the question and before any download of a file, and its fix links the source. A program [without a file for any target](#when-there-is-no-file) ends with that reason instead. To run the program there, [build it](/docs/building) from that source. Such a program is not the proved file.
-- **On a Mac with Apple silicon**, `bell x` builds the program from its source with a [toolchain for a Mac](/docs/toolchains#toolchains-for-a-mac), and `--target aarch64-darwin` names the same. **Such a program is tested, not proved**, and `bell` says so in the question and on each run. It needs what [a native build](/docs/building#build-natively-on-a-mac) needs. Where no release has a toolchain for a Mac, it ends with `toolchain-not-found` before the question. It builds anew on each run.
+- **On x86-64 Linux with AVX2**, it starts the file itself.
+- **On macOS, and on Linux on another processor**, it runs the same file [in Docker](#in-docker).
+- **On x86-64 Linux without AVX2, and on Windows**, it ends with `host-unsupported` before the question and before any download of a file, and its fix links the source. A program [without a file for any target](#when-there-is-no-file) ends with that reason instead. To run the program there, [build it](/docs/building) from that source. Such a program is not the proved file.
 
-The same holds for `bell add -g` and `bell update -g`, which take no `--target`. On a Mac with Apple silicon they build a program when they bring it, not when you start it. They and `bell ls -g` name such a program "tested, not proved" each time.
+### In Docker
+
+On a Mac, `bell x` runs the proved file for x86-64 Linux in a container, by the rules of [bell run](/docs/running#where-the-program-runs). It needs Docker, such as Docker Desktop, and neither a project nor a compiler:
+
+- **It stays the proved file.** `bell` compares its SHA-256 before each start, and the container cannot write it.
+- **The program reaches the current folder alone**, at the path it has on your machine, and can write to it. So start it in the folder it is to work in: a path that leads out of there does not exist for it.
+- **It reaches the network.** Each port it listens on [opens on your machine too](/docs/running#ports-of-the-program), and `bell` writes a line with the address. A service on your machine is [`host.docker.internal`](/docs/running#services-on-your-machine) for it.
+- **The first run downloads an image**, the one that also runs the compiler, and `bell` says so in a line.
+
+Without Docker, the command ends with `docker-not-found`, and where Docker does not run, with `docker-not-running`, both before the question. On a Mac, `bell` offers to start Docker first.
+
+### Build it for a Mac
+
+On a Mac with Apple silicon, `bell x --target aarch64-darwin` builds the program from its source with a [toolchain for a Mac](/docs/toolchains#toolchains-for-a-mac) and runs it without Docker. **Such a program is tested, not proved**, and `bell` says so in the question and on each run. It needs what [a native build](/docs/building#build-natively-on-a-mac) needs. Where no release has a toolchain for a Mac, it ends with `toolchain-not-found` before the question. It builds anew on each run.
+
+### Kept commands need no Docker
+
+A command `bell add -g` keeps is a link to the file of the program, which starts without `bell`, and so without Docker. So `bell add -g` and `bell update -g`, which take no `--target`, bring what the machine starts itself:
+
+- **On x86-64 Linux with AVX2**, the proved file.
+- **On a Mac with Apple silicon**, a program they build from its source when they bring it, not when you start it. They and `bell ls -g` name such a program "tested, not proved" each time.
+- **Everywhere else**, nothing: they end with `host-unsupported`.
+
+Where they bring nothing on a machine that runs the proved file in Docker, the error names the call of `bell x` that does.
 
 ## When there is no file
 
@@ -183,5 +226,7 @@ Only a program with a file can run. Otherwise `bell x`, `bell add -g`, and `bell
 - **There is no program for this machine.** The machine could run a program for its target, and the version has none for it. The message lists the targets that have one, and the fix links the source.
 
 Where no target has a program, `bell` names the reason the registry gives, whatever `--target` says and whatever machine it runs on.
+
+On a Mac with Apple silicon, `bell x` never builds a program in place of a missing file by itself, since the built one is not proved. Where a build can bring the program, the fix names `--target aarch64-darwin`.
 
 A file the registry lists and cannot send at the moment is `program-unavailable`: try again later.

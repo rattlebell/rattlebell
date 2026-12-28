@@ -11,6 +11,7 @@ import type { LockedVersionFinding, UncheckedPackage } from '../resolve/locked-v
 import { collectShortestChains } from '../lib/dependency-chains.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
+import { findRegistryOption } from '../lib/registry.ts';
 import { buildAside, buildStatus, parseAsideProse } from '../output/blocks.ts';
 import {
   formatWaivedLine,
@@ -137,6 +138,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
       locked: locked,
       root: project.manifest,
       compiler: lockfile.toolchain?.compiler ?? null,
+      registry: findRegistryOption(context),
     });
     const [firstUnchecked] = unchecked;
 

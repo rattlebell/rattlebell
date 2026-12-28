@@ -86,6 +86,7 @@ const buildContainerToolStart = (params: {
     }
 
     const illegalInstructionError = findIllegalInstructionError({
+      subject: 'the proof system',
       end: end.value,
       hasIllegalInstructionBelow: hasIllegalInstructionBelow,
       commandText: params.commandText,
@@ -138,5 +139,6 @@ export const createRouteProofSystem = (params: RouteProofSystemParams): ProofSys
     proveProject: (run) => createRunProofSystem(run).proveProject(run),
     buildProject: (run) => createRunProofSystem(run).buildProject(run),
     loadContracts: (run) => createRunProofSystem(run).loadContracts(run),
+    formatSources: (run) => createRunProofSystem(run).formatSources(run),
   };
 };

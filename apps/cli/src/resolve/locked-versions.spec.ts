@@ -326,9 +326,28 @@ describe('listLockedVersionFindings', () =>
       locked: example.locked,
       root: buildSpecManifest({}, example.waivingLists),
       compiler: null,
+      registry: null,
     });
 
     expect(listed).toEqual(example.expected);
+  });
+
+  it('names the registry of the call in each command of a fix', () =>
+  {
+    const listed = listLockedVersionFindings({
+      locked: [buildLockedJson({ yanks: { '1.2.0': yank } })],
+      root: buildSpecManifest({}, { failedProofDependencies: { json: '1.2.0' } }),
+      compiler: null,
+      registry: 'https://registry.example.com',
+    });
+
+    expect(listed.findings.map((finding) => finding.fixCommands)).toEqual([
+      [
+        'bell add --registry https://registry.example.com json',
+        'bell update --registry https://registry.example.com json',
+      ],
+      ['bell add --registry https://registry.example.com json'],
+    ]);
   });
 });
 

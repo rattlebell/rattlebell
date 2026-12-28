@@ -97,7 +97,8 @@ type BlockNext = {
   steps: NextStep[];
 };
 
-// A text another program reads, such as a completion script, written byte for byte.
+// A text another program reads, such as a completion script, written byte for byte, its last line break included. Only
+// the screen of a person gets it without its control characters.
 type BlockVerbatim = {
   kind: 'verbatim';
   text: string;
@@ -122,6 +123,12 @@ export type OutputReader = {
   isVerbose: boolean;
   // The platform bell runs on, as process.platform names it.
   platform: string;
+};
+
+// Whether to show a detail that only a person without --verbose goes without.
+export const shouldShowDetail = (reader: OutputReader): boolean =>
+{
+  return reader.form === 'plain' || reader.isVerbose;
 };
 
 export const buildStatusRow = (

@@ -26,7 +26,7 @@ It protects against a run in CI that installs something other than what the lock
 
 It protects against a version published a moment ago, such as one an attacker pushed with a stolen account, before anyone had time to notice it.
 
-`bell` installs no version younger than `minimumReleaseAgeHours`, 72 hours by default; when no version of a range is old enough, the install fails with `release-age-unmet`. `minimumReleaseAgeExclude` lifts the rule for a package by its name, or for every package of a scope as `scope__*`, and `0` turns it off. The settings of your project decide for the whole graph.
+`bell` installs no version younger than `minimumReleaseAgeHours`, 72 hours by default; when no version of a range is old enough, the install fails with `release-age-unmet`. `minimumReleaseAgeExclude` lifts the rule for a package by its name, or for every package of a scope as `scope__*`, and `0` turns it off. The settings of your project decide for the whole graph. [--allow-young](/docs/dependencies#take-a-young-version-now) takes a young version on your word: `bell add` writes the entry for it, and `bell x` and `bell add -g` lift the rule for the one call. No other option implies it, `--yes` included.
 
 `bell` applies the rule when it chooses a version, not the registry. A frozen install takes the versions of the lockfile as they stand, so the rule held when the lockfile was written. See [Dependencies](/docs/dependencies#minimum-release-age).
 
@@ -71,13 +71,13 @@ So for a package you do not trust:
 
 It protects against a program that is not the one the platform proved, and against running code of others without knowing it.
 
-[bell x](/docs/published-programs) starts a program of a published package with the rights of your user. The registry makes the file itself, in the proof of the version, so nobody can upload one. `bell` stops a download that grows past the listed size, compares its SHA-256 with the one the registry lists before the file can be executed, and compares it again before each start; a file that differs fails with `integrity-mismatch`.
+[bell x](/docs/published-programs) starts a program of a published package: on x86-64 Linux with the rights of your user, and on a Mac and on Linux on another processor [in Docker](/docs/published-programs#in-docker), where it can change the folder you call it in and use the network, and reaches nothing else of your files. The registry makes the file itself, in the proof of the version, so nobody can upload one. `bell` stops a download that grows past the listed size, compares its SHA-256 with the one the registry lists before the file can be executed, and compares it again before each start; a file that differs fails with `integrity-mismatch`.
 
-`bell x` takes only versions `bell install` would take, with the minimum release age of 72 hours, and asks before it downloads the program of a version for the first time. Without a person at a terminal it stops, unless the call holds `--yes`.
+`bell x` takes only versions `bell install` would take, with the minimum release age of 72 hours unless the call holds `--allow-young`, and asks before it downloads the program of a version for the first time. A yes to a run in Docker is none to a run outside of it. Without a person at a terminal it stops, unless the call holds `--yes`.
 
 [bell add -g](/docs/published-programs#keep-a-program-as-a-command) takes the same versions, asks the same question, and compares the SHA-256 before it links a program as a command. After that the command runs without `bell`: no start asks a question or compares the file again, so whatever can write to your files can change what it runs. The program also gets every variable of your shell, `RATTLEBELL_TOKEN` included. A kept version stays when its owner yanks it, until `bell update -g` moves it. No command of others is replaced: a name that is taken fails with `command-taken`.
 
-The proof says that the program has no undefined behaviour. It does not say that the program does what you want: a proved program can still crash, delete your files, or send them away. On a Mac with Apple silicon, `bell` builds the program from its source with the rights of your user, and such a program is tested, not proved. See [What "proved" says](/docs/published-programs#what-proved-says).
+The proof says that the program has no undefined behaviour. It does not say that the program does what you want: a proved program can still crash, delete your files, or send them away. On a Mac with Apple silicon, `bell add -g` and `bell x --target aarch64-darwin` build the program from its source with the rights of your user, and such a program is tested, not proved. See [What "proved" says](/docs/published-programs#what-proved-says).
 
 ## The files of a package
 

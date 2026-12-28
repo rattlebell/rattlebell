@@ -71,7 +71,7 @@ const loadUpdatedPackage = async (run: UpdateRun, keptPackage: KeptPackage): Pro
   const addCall = formatPackageCall({
     context: run.context,
     commandText: 'bell add -g',
-    optionWords: [],
+    options: {},
     name: keptPackage.name,
     version: null,
   });
@@ -81,6 +81,7 @@ const loadUpdatedPackage = async (run: UpdateRun, keptPackage: KeptPackage): Pro
       context: run.context,
       loadDocument: run.loadDocument,
       keptPackage: keptPackage,
+      young: { kind: 'wait' },
       name: keptPackage.name,
       version: version,
       // This command takes names alone.
@@ -139,7 +140,7 @@ const updateKeptPackage = async (
     confirmedCallText: formatPackageCall({
       context: run.context,
       commandText: COMMAND_TEXT,
-      optionWords: ['--yes'],
+      options: { yes: true },
       name: keptPackage.name,
       version: null,
     }),
