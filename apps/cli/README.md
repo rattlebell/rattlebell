@@ -15,6 +15,8 @@ brew install rattlebell/rattlebell/rattlebell
 npm install --global rattlebell
 ```
 
+Or as [one file](https://rattlebell.com/docs/install-the-cli#standalone-binary) for Linux, macOS, and Windows, which needs no Node.js.
+
 Each gives the commands `bell`, `b`, and `rattlebell`, which are the same.
 
 ## Commands

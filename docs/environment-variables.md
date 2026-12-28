@@ -35,7 +35,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 
 ## RATTLEBELL_UPDATE_NOTICE
 
-`bell` asks npm for the newest version of the CLI with `GET https://registry.npmjs.org/-/package/rattlebell/dist-tags`, beside the command it runs and never waiting for the answer. When npm holds a newer version than the one that runs, `bell` writes one line on stderr that names the command that [updates your install](/docs/install-the-cli#update). The request goes out at most once an hour, and the line comes at most once in 12 hours. A request that the end of a quick command cuts off does not count, so the next command asks again; one that failed by itself counts.
+`bell` asks npm for the newest version of the CLI with `GET https://registry.npmjs.org/-/package/rattlebell/dist-tags`, beside the command it runs and never waiting for the answer. When npm holds a newer version than the one that runs, `bell` writes one line on stderr that says how to [update your install](/docs/install-the-cli#update): the command, or for the standalone binary the page to download it from. The request goes out at most once an hour, and the line comes at most once in 12 hours. A request that the end of a quick command cuts off does not count, so the next command asks again; one that failed by itself counts.
 
 `bell --version` keeps to no such limit: it asks on every call, waits up to 2 seconds for the answer once the version is printed, and names a newer version each time.
 

@@ -29,7 +29,7 @@ const findPackageRoot = (filePath: string): PackageRoot | null =>
     return null;
   }
 
-  const marker = `node_modules/${name}`;
+  const marker = join('node_modules', name);
   const rootPath = filePath.slice(0, filePath.lastIndexOf(marker) + marker.length);
 
   return { name: name, rootPath: rootPath };

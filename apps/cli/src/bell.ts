@@ -1,5 +1,7 @@
 import manifest from '../package.json' with { type: 'json' };
+import { findBellInstall, unknownPackageInstall } from './lib/bell-install.ts';
 import { findUnsupportedNodeText } from './lib/node-support.ts';
+import { startBell } from './start-bell.ts';
 import { processTerminalOutput } from './terminal/process-terminal.ts';
 
 const unsupportedNodeText = findUnsupportedNodeText({
@@ -7,15 +9,15 @@ const unsupportedNodeText = findUnsupportedNodeText({
   supportedRange: manifest.engines.node,
 });
 
-if (unsupportedNodeText === null)
-{
-  // Loaded only here, since a module of the program may fail to load on a Node.js outside the range.
-  const { runBellProcess } = await import('./main.ts');
-
-  await runBellProcess();
-}
-else
+if (unsupportedNodeText !== null)
 {
   processTerminalOutput.writeStderr(unsupportedNodeText);
   process.exitCode = 1;
+}
+else
+{
+  await startBell({
+    install: findBellInstall({ fileUrl: import.meta.url, otherwise: unknownPackageInstall }),
+    programCommand: [process.execPath, import.meta.filename],
+  });
 }

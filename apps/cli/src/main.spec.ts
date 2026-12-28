@@ -319,23 +319,19 @@ const startSpecBellAfterNotice = (params: {
 };
 
 // A run whose stdout and stderr show on one terminal; answers the rows of its screen, also when the command throws.
-const runSpecBellOnScreen = async (params: {
-  argv: string[];
-  env?: Record<string, string>;
-  keptCheck?: UpdateCheck;
-  commandEntries?: CommandEntry[];
-}): Promise<string[]> =>
+const runSpecBellOnScreen = async (
+  params: Partial<RunBellParams> & { argv: string[]; keptCheck?: UpdateCheck; },
+): Promise<string[]> =>
 {
+  const { keptCheck, ...runParams } = params;
   const terminal = buildHeadlessTerminalOutput({ columns: 80, hasColors: true });
 
   await startSpecBell({
     ...specBell,
-    argv: params.argv,
-    env: params.env ?? {},
-    commandEntries: params.commandEntries ?? specCommandEntries,
+    updateNotice: buildSpecUpdateNoticeSources(keptCheck ?? null),
+    ...runParams,
     output: terminal.output,
     screens: buildScreens(terminal.screen),
-    updateNotice: buildSpecUpdateNoticeSources(params.keptCheck ?? null),
   }).catch(() => null);
 
   return terminal.readScreenRows();
@@ -360,6 +356,29 @@ describe('runBell', () =>
     const rows = await runSpecBellOnScreen({ argv: ['greet', 'ada'], keptCheck: newerVersionCheck });
 
     expect(rows.at(-1)).toContain('bell 999.0.0 is out');
+  });
+
+  it.each([
+    { description: 'standalone binary', pattern: /^ {2}bell \d+\.\d+\.\d+\S*, standalone binary$/u },
+    { description: null, pattern: /^ {2}bell \d+\.\d+\.\d+[^\s,]*$/u },
+  ])('names the install $description behind the version for a person', async (testCase) =>
+  {
+    const rows = await runSpecBellOnScreen({
+      argv: ['--version'],
+      install: { description: testCase.description, updateText: '' },
+    });
+
+    expect(rows).toEqual(['', expect.stringMatching(testCase.pattern)]);
+  });
+
+  it('writes the bare version in the plain form and as JSON, whatever the install', async () =>
+  {
+    const install = { description: 'standalone binary', updateText: '' };
+    const plain = await runSpecBell({ ...specBell, argv: ['--version'], install: install });
+    const json = await runSpecBell({ ...specBell, argv: ['--version', '--json'], install: install });
+
+    expect(plain.stdout).toMatch(/^\d+\.\d+\.\d+[^\s,]*\n$/u);
+    expect(parseJsonOutcome(json)).toEqual({ ok: true, result: plain.stdout.trimEnd() });
   });
 
   it('writes the version for --version before npm answers, then names the newer version', async () =>

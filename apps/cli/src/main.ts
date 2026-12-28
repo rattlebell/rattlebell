@@ -3,11 +3,9 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { Version } from '@rattlebell/contract/versions';
 
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { versionSchema } from '@rattlebell/contract/versions';
-import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
 import type { CommandLine } from './command-line.ts';
 import type {
@@ -20,12 +18,14 @@ import type {
   ProgramTerminal,
   ReportCommandEvent,
 } from './command.ts';
+import type { BellInstall } from './lib/bell-install.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { Block, OutputReader } from './output/blocks.ts';
 import type { TerminalInput, TerminalOutput, TerminalScreens } from './terminal/index.ts';
 import type { HostUser } from './toolchain/host.ts';
-import type { UpdateNoticeSources } from './update-notice/notice.ts';
+import type { ProgramCommand, UpdateNoticeSources } from './update-notice/notice.ts';
 
+import manifest from '../package.json' with { type: 'json' };
 import { parseCommandArguments, readCommandLine } from './command-line.ts';
 import { commands } from './commands/index.ts';
 import { COMPILERS_FOLDER_NAME, createCompilerStore } from './lib/compiler-store.ts';
@@ -64,7 +64,8 @@ import {
   isUpdateNoticeWanted,
   UPDATE_CHECK_FILE_NAME,
 } from './update-notice/rules.ts';
-import { findUpdateCommand } from './update-notice/update-command.ts';
+
+const runningVersion = versionSchema.parse(manifest.version);
 
 type BuildCommandContext = (params: {
   env: Record<string, string>;
@@ -91,22 +92,23 @@ const toCommandOutcome = (result: BellResult<CommandOutput>): CommandOutcome =>
   return result.success ? result : { ...result, view: null };
 };
 
-const loadCliVersion = async (): Promise<Version> =>
+const buildVersionText = (form: OutputReader['form'], install: BellInstall): string =>
 {
-  // The bundle in dist/ and the source in src/ both sit one folder below package.json.
-  return versionSchema.parse(await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')));
-};
+  if (form !== 'person')
+  {
+    return runningVersion;
+  }
 
-// The notice of a newer bell is no part of the command, so a version that cannot be read or parsed means no notice.
-const loadRunningVersion = (): Promise<Version | null> =>
-{
-  return loadCliVersion().catch(() => null);
+  const personText = `${PROGRAM_NAME} ${runningVersion}`;
+
+  return install.description === null ? personText : `${personText}, ${install.description}`;
 };
 
 const dispatchCommand = async (params: {
   commandLine: CommandLine;
   env: Record<string, string>;
   commandEntries: CommandEntry[];
+  install: BellInstall;
   buildContext: BuildCommandContext;
   report: ReportCommandEvent;
   askPerson: AskPerson | null;
@@ -117,20 +119,16 @@ const dispatchCommand = async (params: {
 
   if (globals.version)
   {
-    const version = await loadCliVersion();
-
-    return buildTextOutcome((reader) => [buildNote(reader.form === 'person' ? `${PROGRAM_NAME} ${version}` : version)]);
+    return buildTextOutcome((reader) => [buildNote(buildVersionText(reader.form, params.install))]);
   }
 
   if (commandWords.length === 0)
   {
-    const version = await loadCliVersion();
-
     return buildTextOutcome((reader) =>
     {
       return buildGeneralHelpBlocks({
         commandEntries: params.commandEntries,
-        bellVersion: version,
+        bellVersion: runningVersion,
         isWhole: globals.help,
         reader: reader,
       });
@@ -200,6 +198,7 @@ export const runBell = async (params: {
   programName: string;
   // A value from 0 up to 1 that picks the animation of the run.
   animationSeed: number;
+  install: BellInstall;
   buildContext: BuildCommandContext;
   updateNotice: UpdateNoticeSources;
 }): Promise<number> =>
@@ -209,14 +208,14 @@ export const runBell = async (params: {
   const personScreens = findPersonScreens({ isJson: globals.json, screens: params.screens, env: params.env });
   const noticeWanted = personScreens.stderr !== null
     && isUpdateNoticeWanted({ env: params.env, commandWords: commandWords });
-  const runningVersion = noticeWanted ? await loadRunningVersion() : null;
-  const startedNotice = runningVersion === null
-    ? null
-    : await startUpdateNotice({
+  const startedNotice = noticeWanted
+    ? await startUpdateNotice({
       sources: params.updateNotice,
       pace: globals.version ? askedVersionPace : besideCommandPace,
       runningVersion: runningVersion,
-    });
+      updateText: params.install.updateText,
+    })
+    : null;
   const renderer = createTerminalRenderer({
     isJson: globals.json,
     screens: personScreens,
@@ -244,6 +243,7 @@ export const runBell = async (params: {
     commandLine: commandLine,
     env: params.env,
     commandEntries: params.commandEntries,
+    install: params.install,
     buildContext: params.buildContext,
     report: renderer.renderEvent,
     askPerson: askPerson,
@@ -336,7 +336,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
     value: {
       cwd: process.cwd(),
       env: params.env,
-      bellVersion: await loadCliVersion(),
+      bellVersion: runningVersion,
       registryUrl: params.registryUrl,
       registry: buildRegistryClient({ registryUrl: params.registryUrl, fetch: fetch }, token.value),
       token: token.value,
@@ -385,14 +385,20 @@ const findProcessUser = (): HostUser | null =>
   return { userId: process.getuid(), groupId: process.getgid() };
 };
 
-export const runBellProcess = async (): Promise<void> =>
+// The copy of bell that runs, as its entry knows it.
+export type BellCopy = {
+  install: BellInstall;
+  programCommand: ProgramCommand;
+};
+
+export const runBellProcess = async (copy: BellCopy): Promise<void> =>
 {
   const env = readProcessEnvironment();
   const updateNotice = createUpdateNoticeSources({
     checkFilePath: join(findRattlebellHomePath(env), UPDATE_CHECK_FILE_NAME),
     distTagsUrl: NPM_DIST_TAGS_URL,
     env: env,
-    updateCommand: findUpdateCommand(import.meta.url),
+    programCommand: copy.programCommand,
   });
 
   process.exitCode = await runBell({
@@ -403,8 +409,9 @@ export const runBellProcess = async (): Promise<void> =>
     screens: findProcessScreens(),
     terminalInput: findProcessTerminalInput(),
     programStreams: getProcessProgramStreams(),
-    programName: findProgramName({ env: env, scriptPath: process.argv[1] ?? '' }),
+    programName: findProgramName({ env: env, calledPath: process.argv[1] ?? '' }),
     animationSeed: Math.random(),
+    install: copy.install,
     buildContext: buildProcessContext,
     updateNotice: updateNotice,
   });

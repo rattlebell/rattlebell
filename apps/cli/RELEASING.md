@@ -1,6 +1,6 @@
 # Releasing the CLI
 
-A tag is the whole release: it starts the workflow `Publish CLI`, `.github/workflows/publish-cli.yml`, which publishes `rattlebell` to npm, makes the release on GitHub, and updates the Homebrew tap. The install script follows npm by itself. The publish by hand stays as the fallback.
+A tag is the whole release: it starts the workflow `Publish CLI`, `.github/workflows/publish-cli.yml`, which publishes `rattlebell` to npm, makes the release on GitHub with `bell` as one file for each system, and updates the Homebrew tap. The install script follows npm by itself. The publish by hand stays as the fallback.
 
 ## Once: the trusted publisher
 
@@ -77,9 +77,12 @@ git push origin cli-v<version>
 The tag starts a run of `Publish CLI` under Actions of the repository. Its jobs:
 
 - `pack` runs `pnpm run check`, checks the tag, and packs the version.
-- `npm` publishes that package.
-- `github-release` makes the release `bell <version>` on GitHub, with the section of the version in `CHANGELOG.md` as its text.
+- `binaries` calls the workflow `Binaries`, `.github/workflows/binaries.yml`, which builds and checks [the binaries](#5-the-binaries), writes `SHA256SUMS`, and attests the archives.
+- `npm` publishes the package of `pack`.
+- `github-release` makes the release `bell <version>` on GitHub, with the section of the version in `CHANGELOG.md` as its text, and attaches the archives and `SHA256SUMS`.
 - `homebrew-tap` waits until npm serves the version, and starts the update of [the tap](#3-the-tap).
+
+The binary of one system that fails holds the whole publish back: nothing reaches npm before all five pass.
 
 When a job after `pack` fails, run it again through "Re-run failed jobs". Once npm holds the version, "Re-run all jobs" ends at the check of the tag.
 
@@ -109,15 +112,24 @@ pnpm --filter rattlebell publish
 
 `pnpm login` runs once per machine. The dry run lists the files of the package: `package.json`, `README.md`, and what `files` of `apps/cli/package.json` names; nothing else.
 
-Then push the tag of the version, whose run ends at its check, since npm holds the version. Make the release on GitHub, and once npm serves the version, start the update of the tap; `gh auth login` runs once per machine too:
+Then push the tag of the version, whose run ends at its check, since npm holds the version. Build the binaries for the pushed tag, which attests them too; `gh auth login` runs once per machine:
 
 ```sh
+gh workflow run binaries.yml --ref cli-v<version>
+gh run list --workflow binaries.yml --branch cli-v<version>
+```
+
+The list names the id of the run. Once it passed, download its files, make the release on GitHub with them, and once npm serves the version, start the update of the tap:
+
+```sh
+gh run watch <run id> --exit-status &&
+  gh run download <run id> --name binaries --dir /tmp/bell-<version>
 node apps/cli/release/print-changelog-section.ts <version> > /tmp/release-notes.md &&
-  gh release create cli-v<version> --verify-tag --latest --title 'bell <version>' --notes-file /tmp/release-notes.md
+  gh release create cli-v<version> /tmp/bell-<version>/* --verify-tag --latest --title 'bell <version>' --notes-file /tmp/release-notes.md
 gh workflow run update-formula.yml --repo rattlebell/homebrew-rattlebell --field version=<version>
 ```
 
-A prerelease takes `--tag next` at its publish and `--prerelease` in place of `--latest`, and never the update of the tap.
+A prerelease takes `--tag next` at its publish and `--prerelease` in place of `--latest`, and never the update of the tap. Make no release without the binaries: `releases/latest/download/<file>` is the address the docs give for each, and it reads the latest release alone.
 
 ### With pnpm
 
@@ -140,6 +152,14 @@ The job `homebrew-tap` starts that workflow. Its hourly schedule is the fallback
 
 The script pins the Node.js it installs. When `.tool-versions` moves to another Node.js, set `NODE_VERSION` in the same pull request, and replace `NODE_CHECKSUMS` with the lines of the same archives in `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. The workflow `Install script`, `.github/workflows/install-script.yml`, fails while they differ, and runs the script on macOS and Linux.
 
+## 5. The binaries
+
+`build:binary` makes `bell` one file as a [single executable application](https://nodejs.org/docs/latest-v24.x/api/single-executable-applications.html) of Node.js: it holds the bundle and the Node.js that `.tool-versions` pins. `check:binary` unpacks the archive and holds its output to that of the npm bundle. The workflow `Binaries` runs both on each system, for a pull request that touches the CLI too.
+
+`bun build --compile` was the other way. Both binaries ran `install`, `add`, and `check` like the npm package, but the one of Bun 1.4.5 runs `bell` on another runtime: `bell pack` gave a tarball of another integrity, and four specs failed. The one of Node.js runs on what the npm package runs on, starts about as fast, and its archive is smaller.
+
+When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel`. Node.js skips its own tests of the feature on Intel Macs. The program goes into a segment of its own, whose load command needs 152 bytes of free room in the header of the executable. A Node.js without that room gives a `bell` that crashes at its start, as the Intel build of 24.24.0 would, and the job fails: stay with a Node.js whose job passes.
+
 ## The changelog
 
 `CHANGELOG.md` lists what a user of `bell` notices, release by release, and ships in the package. Its lines are the titles of the merged pull requests, which every merge commit on main carries, so nobody writes a line per pull request.
@@ -153,3 +173,5 @@ GitHub proposes `Revert "..."` as the title of a revert, which the workflow refu
 The repository is licensed under Apache-2.0. `LICENSE` and `NOTICE` stand at its root, and `license` in `apps/cli/package.json` and the `license` line of the formula in the tap name the SPDX id. The build copies both files into `apps/cli`, where git ignores them, so npm ships them beside the bundle.
 
 The bundle holds the code of other packages, so the build also writes `THIRD-PARTY-NOTICES` into `apps/cli`, ignored by git too: the name, the version, the licence id, and the licence text of each package the bundle holds. It reads them from the metafile of esbuild and from the source map of a prebundle such as the one of `tar`. A package that ships no licence file takes its notice from `packages/release/src/pinned-notices.ts`. The build fails without writing the file when a bundled package has no notice, or declares a dependency the bundle does not show.
+
+The archive of a binary holds the same three files, and the licence of the Node.js in it as `LICENSE-node`.

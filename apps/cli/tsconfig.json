@@ -5,6 +5,7 @@
     "release",
     "terminal-picture",
     "build.ts",
+    "build-binary.ts",
     "vitest.config.ts"
   ]
 }

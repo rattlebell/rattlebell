@@ -22,6 +22,7 @@ export const startSpecBell = (params: SpecBellParams & Pick<RunBellParams, 'outp
     programStreams: { isInteractive: false, isInterruptShared: false },
     programName: 'b',
     animationSeed: 0,
+    install: { description: null, updateText: 'Update with: brew upgrade rattlebell' },
     updateNotice: buildFakeUpdateNoticeSources({
       kept: null,
       answer: Promise.resolve(null),
