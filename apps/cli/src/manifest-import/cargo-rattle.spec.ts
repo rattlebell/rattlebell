@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ForeignPackage } from './foreign-package.ts';
+import type { ForeignPackage } from './foreign/package.ts';
 
 import { readCargoRattlePackage } from './cargo-rattle.ts';
-import { buildForeignFile, readRefusal, readValidPackage } from './foreign-package.fixtures.ts';
+import { buildForeignFile, readRefusal, readValidPackage } from './foreign/package.fixtures.ts';
 
 const readRattleJson = (manifest: unknown, currentFolderPath = ''): ForeignPackage =>
 {

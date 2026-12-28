@@ -1,11 +1,11 @@
-import type { BazelModule, ModuleDependency, ModuleOverride } from './bazel-module.ts';
-import type { ForeignDependency, ForeignDependencySource } from './foreign-package.ts';
-import type { RattleryDependency } from './rattlery.ts';
+import type { ForeignDependency, ForeignDependencySource } from '../foreign/package.ts';
+import type { RattleryDependency } from '../rattlery.ts';
+import type { BazelModule, ModuleDependency, ModuleOverride } from './module.ts';
 
-import { RATTLE_MODULE_NAME } from './bazel-calls.ts';
-import { joinFolderPaths } from './foreign-folders.ts';
-import { minimumVersionToRange } from './foreign-ranges.ts';
-import { toOriginSource, toPathSource } from './foreign-sources.ts';
+import { joinFolderPaths } from '../foreign/folders.ts';
+import { minimumVersionToRange } from '../foreign/ranges.ts';
+import { toOriginSource, toPathSource } from '../foreign/sources.ts';
+import { RATTLE_MODULE_NAME } from './calls.ts';
 
 const LIBRARY_FOLDER_PREFIX = 'library/';
 

@@ -5,14 +5,14 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
 
-import type { ForeignDependency, ForeignFile, ForeignFiles, ForeignFolder, ForeignPackage } from './foreign-package.ts';
+import type { ForeignDependency, ForeignFile, ForeignFiles, ForeignFolder, ForeignPackage } from './foreign/package.ts';
 import type { ForeignFormat } from './formats.ts';
 import type { DiskFacts, PathPackage, ProbedFolder } from './import-draft.ts';
 
 import { attemptFileSystemCall, findInNearestFolder, loadEntryStats } from '../lib/file-system.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { loadPathManifest, toProjectRelativePath } from '../lib/project.ts';
-import { buildInvalidForeignManifestError } from './foreign-package.ts';
+import { buildInvalidForeignManifestError } from './foreign/package.ts';
 import { findForeignFormat, foreignFormats } from './formats.ts';
 
 const FOREIGN_FILE_MAX_BYTES = 1_048_576;

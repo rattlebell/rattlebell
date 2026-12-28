@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ForeignPackage } from './foreign-package.ts';
+import type { ForeignPackage } from './foreign/package.ts';
 
-import { buildForeignFile, readRefusal, readValidPackage } from './foreign-package.fixtures.ts';
+import { buildForeignFile, readRefusal, readValidPackage } from './foreign/package.fixtures.ts';
 import { readMaracaPackage } from './maraca.ts';
 
 const readMaraca = (text: string): ForeignPackage =>

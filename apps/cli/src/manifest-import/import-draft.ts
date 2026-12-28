@@ -18,11 +18,11 @@ import type {
   ForeignTool,
   ForeignUnreadPart,
   ImportDecision,
-} from './foreign-package.ts';
+} from './foreign/package.ts';
 
 import { quoteShortLine, toShortLine } from '../resolve/foreign-text.ts';
 import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
-import { buildInvalidForeignManifestError } from './foreign-package.ts';
+import { buildInvalidForeignManifestError } from './foreign/package.ts';
 
 type PathPackageFound = {
   kind: 'found';

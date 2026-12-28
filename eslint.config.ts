@@ -226,7 +226,7 @@ const belowCommandsPattern: ImportPattern = {
     'The commands build on the folders lib, manifest-import, resolve, scaffold, and toolchain, so these import nothing of commands.',
 };
 
-// The files of the folder import each other as ./<file>, which the expression does not match.
+// The files of the folder import each other by paths that never name manifest-import, so the expression matches none.
 const manifestImportSurfacePattern = forbidPastSurface({
   folderExpression: '(\\.\\./)+manifest-import',
   surfaceFiles: ['import-manifest.ts', 'import-draft.ts'],
@@ -346,6 +346,8 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/src/lib/package-manager-ids.ts' },
   // Every file of the folder but the two that touch the file system or ask the registry, and the specs.
   { file: 'apps/cli/src/manifest-import/!(foreign-files|import-manifest|*.spec).ts' },
+  // Every file of the two folders but the specs.
+  { file: 'apps/cli/src/manifest-import/{bazel,foreign}/!(*.spec).ts' },
   { file: 'apps/cli/src/resolve/**' },
   // A spec holds the workflow against the docs, which it reads from the disk.
   { file: 'apps/cli/src/scaffold/!(*.spec).ts' },

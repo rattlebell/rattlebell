@@ -2,11 +2,11 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { z } from 'zod';
 
-import type { KeyStatement, NearKeys } from './foreign-keys.ts';
-import type { ForeignFiles, ForeignKey } from './foreign-package.ts';
+import type { KeyStatement, NearKeys } from './foreign/keys.ts';
+import type { ForeignFiles, ForeignKey } from './foreign/package.ts';
 
-import { parseCompanionDocument } from './foreign-documents.ts';
-import { listForeignKeys } from './foreign-keys.ts';
+import { parseCompanionDocument } from './foreign/documents.ts';
+import { listForeignKeys } from './foreign/keys.ts';
 
 // rattle.toml, which holds the metadata of a package beside the Rattle.json or the BUILD.bazel that names its crates.
 export const RATTLE_TOML_FILE_NAME = 'rattle.toml';

@@ -4,8 +4,8 @@ import { findOwnEntry, isLibraryCrateName } from '@rattlebell/contract/names';
 import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
 import { z } from 'zod';
 
-import type { CrateFolder } from './foreign-folders.ts';
-import type { NearKeys } from './foreign-keys.ts';
+import type { CrateFolder } from './foreign/folders.ts';
+import type { NearKeys } from './foreign/keys.ts';
 import type {
   ForeignDependency,
   ForeignDependencySource,
@@ -13,16 +13,16 @@ import type {
   ForeignFiles,
   ForeignKey,
   ForeignPackage,
-} from './foreign-package.ts';
+} from './foreign/package.ts';
 
 import { quoteShortLine } from '../resolve/foreign-text.ts';
-import { parseForeignDocument } from './foreign-documents.ts';
-import { buildNoCrateHereError, toForeignFolderPath } from './foreign-folders.ts';
-import { listForeignKeys, takeFirstStatement } from './foreign-keys.ts';
-import { formatCrateList, listOtherNames, toCrateName } from './foreign-names.ts';
-import { buildInvalidForeignManifestError } from './foreign-package.ts';
-import { cargoRattleVersionToRange } from './foreign-ranges.ts';
-import { toOriginSource, toPathSource } from './foreign-sources.ts';
+import { parseForeignDocument } from './foreign/documents.ts';
+import { buildNoCrateHereError, toForeignFolderPath } from './foreign/folders.ts';
+import { listForeignKeys, takeFirstStatement } from './foreign/keys.ts';
+import { formatCrateList, listOtherNames, toCrateName } from './foreign/names.ts';
+import { buildInvalidForeignManifestError } from './foreign/package.ts';
+import { cargoRattleVersionToRange } from './foreign/ranges.ts';
+import { toOriginSource, toPathSource } from './foreign/sources.ts';
 import { optionalTextSchema, readRattleToml } from './rattle-toml.ts';
 
 const isFolderInPackage = (text: string): boolean =>

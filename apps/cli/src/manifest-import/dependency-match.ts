@@ -6,7 +6,7 @@ import { githubLoginToScope, parsePackageName } from '@rattlebell/contract/names
 import { isVersionResolvable } from '@rattlebell/contract/package-document';
 import { anyVersionRange, buildCaretRange, findNewestSatisfyingVersion } from '@rattlebell/contract/versions';
 
-import type { ForeignDependency } from './foreign-package.ts';
+import type { ForeignDependency } from './foreign/package.ts';
 
 export type UndecidedReason =
   | 'no-owner-named'

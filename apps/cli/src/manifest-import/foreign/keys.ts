@@ -1,7 +1,7 @@
 import { listDroppedFields } from '@rattlebell/contract/known-values';
 import { findOwnEntry } from '@rattlebell/contract/names';
 
-import type { ForeignKey, ManifestKey } from './foreign-package.ts';
+import type { ForeignKey, ManifestKey } from './package.ts';
 
 // The keys of one file that come near one of rattlebell.json, each with the keys above it, such as toolchain.rattle.
 export type NearKeys = Record<string, ManifestKey>;

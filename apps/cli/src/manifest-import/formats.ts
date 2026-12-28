@@ -2,10 +2,10 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { RATTLE_MANIFEST_FILE_NAME } from '@rattlebell/contract/rattle-manifest';
 
-import type { ForeignFiles, ForeignPackage } from './foreign-package.ts';
+import type { ForeignFiles, ForeignPackage } from './foreign/package.ts';
 
-import { MODULE_FILE_NAME } from './bazel-module.ts';
-import { buildFileNames, readBazelPackage } from './bazel.ts';
+import { MODULE_FILE_NAME } from './bazel/module.ts';
+import { buildFileNames, readBazelPackage } from './bazel/package.ts';
 import { readCargoRattlePackage } from './cargo-rattle.ts';
 import { readMaracaPackage } from './maraca.ts';
 import { RATTLE_TOML_FILE_NAME } from './rattle-toml.ts';

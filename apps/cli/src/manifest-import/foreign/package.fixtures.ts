@@ -1,6 +1,6 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import type { ForeignFile, ForeignFiles, ForeignPackage } from './foreign-package.ts';
+import type { ForeignFile, ForeignFiles, ForeignPackage } from './package.ts';
 
 export const buildForeignFile = (path: string, text: string, currentFolderPath = ''): ForeignFile =>
 {

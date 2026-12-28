@@ -2,11 +2,11 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { z } from 'zod';
 
-import type { ForeignFile, ForeignFiles, ForeignKey, ForeignUnreadPart } from './foreign-package.ts';
+import type { ForeignFile, ForeignFiles, ForeignKey, ForeignUnreadPart } from '../foreign/package.ts';
 import type { StarlarkCall } from './starlark-calls.ts';
 
-import { callToForeignKey, linesToUnreadParts, listArgumentKeys, listUnreadArguments } from './bazel-calls.ts';
-import { findForeignFile, parseForeignValue } from './foreign-documents.ts';
+import { findForeignFile, parseForeignValue } from '../foreign/documents.ts';
+import { callToForeignKey, linesToUnreadParts, listArgumentKeys, listUnreadArguments } from './calls.ts';
 import { readStarlarkCalls } from './starlark-calls.ts';
 
 export const MODULE_FILE_NAME = 'MODULE.bazel';

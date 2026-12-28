@@ -8,7 +8,7 @@ import {
   cargoRequirementToRange,
   minimumVersionToRange,
   rattleryRequirementToRange,
-} from './foreign-ranges.ts';
+} from './ranges.ts';
 
 type RangeReader = (requirement: string) => Range | null;
 

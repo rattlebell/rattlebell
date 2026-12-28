@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { specManifestFields } from '@rattlebell/contract/manifest.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import type { ForeignDependency, ForeignPackage } from './foreign-package.ts';
+import type { ForeignDependency, ForeignPackage } from './foreign/package.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolderOfFiles } from '../testing/temporary-folder.ts';
