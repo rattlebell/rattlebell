@@ -56,13 +56,26 @@ The dependencies a newer version needs move with it. Where the locked range of a
 bell outdated [<name>...]
 ```
 
-`bell outdated` lists each package [rattlebell.lock](/docs/lockfile) locks from the registry whose locked version is not the newest, with three versions: Locked, the version the lockfile holds; Update, the version `bell update` with the same names would lock, or `removed` when the update would drop the package; and Newest, the newest version the registry holds that is published and not yanked. A Locked version above Newest is yanked or unpublished, and Update shows where `bell update` moves it. Direct dependencies come first, then indirect ones.
+`bell outdated` lists each package [rattlebell.lock](/docs/lockfile) locks from the registry whose locked version is not the newest, with three versions: Locked, the version the lockfile holds; Update, the version `bell update` with the same names would lock, or `removed` when the update would drop the package; and Newest, the newest version the registry holds that is published and not yanked. A Locked version above Newest is yanked or unpublished, and Update shows where `bell update` moves it.
+
+On a terminal it lists the direct dependencies, the ones `rattlebell.json` declares, and counts the indirect ones in a line below:
+
+```text
+  Package   Dependency   Locked   Update   Newest
+  json      direct       1.0.0    1.2.0    2.0.0
+
+  5 indirect packages are outdated too, --verbose lists them
+
+  Next   bell update
+```
+
+`--verbose` lists the indirect ones as well, below the direct ones. The [plain form](/docs/commands#output) lists them always, and so does the [`--json` result](/docs/json-output#the-outdated-packages), so a script misses none.
 
 When the newest version is one an install would not take yet, the Newest column says why: it is younger than the minimum release age, as `(proved, but younger than the minimum release age until 2026-12-28T09:57:00.922Z, in 42 hours)`, or it falls outside an [override](/docs/dependencies) of `rattlebell.json`, with that range, or the platform has not accepted it, with its state, such as `(its check at the platform still runs)`, or accepted it only with [another compiler](#the-rattle-that-counts), with both. It is marked too when the platform did not accept it [together with the rest of the graph](/docs/platform-checks#versions-accepted-together), such as `(the platform accepted http 1.0.0 only with json 1.0.0)`, or when its registry does not list with which dependencies it was accepted. A newest version outside the plain range of a dependency gets no mark; the gap between Update and Newest already shows it.
 
-Below the list it names each package whose locked version is [deprecated](/docs/deprecating), also one that is on its newest version.
+Below the list it names each package whose locked version is [deprecated](/docs/deprecating), also an indirect one and one that is on its newest version.
 
-Names narrow the list as they narrow `bell update`: without a name every package locked from the registry is listed, and a name the lockfile does not lock from the registry fails. The command changes nothing, neither `rattlebell.lock` nor a package nor a link, so it runs the same in CI. It exits with 0 whatever it lists; a CI step that should fail on an outdated package reads its `--json` result instead.
+Names narrow the list as they narrow `bell update`: without a name every package locked from the registry is asked about, and a name the lockfile does not lock from the registry fails. An outdated package you name is always listed, also an indirect one on a terminal. The command changes nothing, neither `rattlebell.lock` nor a package nor a link, so it runs the same in CI. It exits with 0 whatever it lists; a CI step that should fail on an outdated package reads its `--json` result instead.
 
 ## bell audit
 

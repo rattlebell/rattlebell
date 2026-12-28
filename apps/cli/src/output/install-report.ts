@@ -21,7 +21,7 @@ import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 import { formatReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { formatRefusedVersions, formatVersionRefusal } from '../resolve/version-refusals.ts';
-import { buildAside, buildStatus, buildStatusRow, parseProse } from './blocks.ts';
+import { buildAside, buildStatus, buildStatusRow, parseProse, shouldShowDetail } from './blocks.ts';
 import { DEPRECATED_VERSION_INSTALLS_TEXT, formatDeprecationLine } from './version-notice-text.ts';
 
 type CountedText = {
@@ -252,7 +252,6 @@ export const listInstallBlocks = (params: {
 }): Block[] =>
 {
   const { reader, result } = params;
-  const showsLinks = reader.form === 'plain' || reader.isVerbose;
 
   return [
     {
@@ -261,7 +260,7 @@ export const listInstallBlocks = (params: {
         ...params.firstRows,
         buildPackagesRow(result),
         buildLockfileRow(params.lockfileState),
-        ...(showsLinks ? listLinksRows(result) : []),
+        ...(shouldShowDetail(reader) ? listLinksRows(result) : []),
       ],
       body: [],
     },

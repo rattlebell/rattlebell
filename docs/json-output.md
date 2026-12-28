@@ -207,6 +207,13 @@ Two more fields hold `null` or an object of one of these two kinds:
 
 Beside them stand `platformRefusal` in `platform.unsafe` and `newestPlatformRefusal` in `bell outdated`, each `null` for a version accepted for the project, else a `reason` of the kind `not-accepted`. The state alone stands in `state` and in `newestPlatformCheckState`, `accepted-elsewhere` among its values.
 
+## The outdated packages
+
+The result of [bell outdated](/docs/installing#bell-outdated) holds every outdated package, also the indirect ones a terminal only counts:
+
+- `namedPackages`: the packages the call named, which `packages` and `deprecated` then hold alone, `null` when it named none.
+- `packages`: the direct dependencies first, then the indirect ones, each group sorted by name. `isDirect` says which of the two a package is. `updateVersion` is `null` for a package `bell update` would drop from the lockfile.
+
 ## Deprecated versions
 
 The result of `bell install`, of `bell update`, and of `bell outdated` lists in `deprecated` each package whose locked version its owner [deprecated](/docs/deprecating), with its `name`, its `version`, and the `deprecation`: the `message`, the `successor`, which is `null` when the owner named none, and `deprecatedAt`. The result of `bell add` and of `bell remove` holds the same under `install`.

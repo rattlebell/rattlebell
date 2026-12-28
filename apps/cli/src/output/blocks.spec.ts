@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseAsideProse, parseProse } from './blocks.ts';
+import { parseAsideProse, parseProse, shouldShowDetail } from './blocks.ts';
+
+describe('shouldShowDetail', () =>
+{
+  it.each(
+    [
+      { form: 'person', isVerbose: false, isShown: false },
+      { form: 'person', isVerbose: true, isShown: true },
+      { form: 'plain', isVerbose: false, isShown: true },
+      { form: 'plain', isVerbose: true, isShown: true },
+    ] as const,
+  )('answers $isShown for the form $form with isVerbose $isVerbose', ({ form, isVerbose, isShown }) =>
+  {
+    expect(shouldShowDetail({ form: form, isVerbose: isVerbose, platform: 'linux' })).toBe(isShown);
+  });
+});
 
 describe('parseProse', () =>
 {
