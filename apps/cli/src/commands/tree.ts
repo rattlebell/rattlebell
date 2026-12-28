@@ -10,7 +10,7 @@ import type { Command } from '../command.ts';
 import type { TreeNode } from '../output/blocks.ts';
 
 import { formatCount } from '../lib/format-count.ts';
-import { collectReachedPackages } from '../lib/locked-packages.ts';
+import { collectNamesReachableFromManifest } from '../lib/locked-packages.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { buildAside, buildNote } from '../output/blocks.ts';
@@ -110,7 +110,7 @@ export const treeCommand: Command<'tree', TreeResult> = {
     }
 
     const { project, lockfile } = files.value;
-    const reachedFrom = collectReachedPackages(project.manifest, lockfile.packages);
+    const reachedFrom = collectNamesReachableFromManifest(project.manifest, lockfile.packages);
 
     const packages = [...reachedFrom.keys()].toSorted(compareCodeUnits).map((name): TreePackage =>
     {
