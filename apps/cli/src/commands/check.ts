@@ -18,8 +18,8 @@ import {
   buildProvedBlock,
   buildUnprovedBlock,
   isEveryPackageAccepted,
-  listAnswerStates,
   listPackageLines,
+  listPackageRowStates,
   listPersonPackageBlocks,
 } from '../output/proof-report.ts';
 import { countUnprovedGoals, describeCheckAnswer } from '../resolve/answer-text.ts';
@@ -140,6 +140,6 @@ export const checkCommand: Command<'check', CheckResult> = {
   },
   exitStatus: (result) =>
   {
-    return getFindingsExitStatus(listAnswerStates(result.packages));
+    return getFindingsExitStatus(listPackageRowStates(result.packages));
   },
 };
