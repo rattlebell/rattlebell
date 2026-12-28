@@ -26,7 +26,7 @@ import type * as LinksModule from '../lib/links.ts';
 import type * as LockfileModule from '../lib/lockfile.ts';
 import type * as ProjectModule from '../lib/project.ts';
 import type { PackageStore } from '../lib/store.ts';
-import type { LockedPlatformReport, LockfileYankReport } from '../resolve/locked-versions.ts';
+import type { LockedVersionReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
 import type { LocalPackage, PassedOverPackage, ReleaseAgeHold } from '../resolve/resolve.ts';
 import type { SpecPackageVersionParams, SpecPlatform } from './package-documents.ts';
@@ -105,15 +105,15 @@ const buildEmptyCrateLinkChanges = (): CrateLinkChanges =>
 
 export const emptyCrateLinkChanges = buildEmptyCrateLinkChanges();
 
-export const emptyLockfileYankReport: LockfileYankReport = { yanked: [], unchecked: [] };
-
-export const emptyLockedPlatformReport: LockedPlatformReport = { unsafe: [] };
+export const emptyLockedVersionReport: LockedVersionReport = {
+  yanks: { yanked: [], unchecked: [] },
+  deprecated: [],
+  platform: { unsafe: [] },
+};
 
 // Of an install that has nothing to say beside its packages.
 export const emptyInstallReport: InstallReport = {
-  yanks: emptyLockfileYankReport,
-  deprecated: [],
-  platform: emptyLockedPlatformReport,
+  ...emptyLockedVersionReport,
   passedOver: [],
   releaseAgeExclusion: null,
 };

@@ -14,7 +14,7 @@ import type { MissingCombination, VersionGraph } from '@rattlebell/resolver/sear
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { formatPackageDisplayName, formatPackageDisplayNames, listPackageNames } from '@rattlebell/contract/names';
-import { listCountingCombinations } from '@rattlebell/contract/package-document';
+import { findPublishedDeprecation, listCountingCombinations } from '@rattlebell/contract/package-document';
 import { findContradictedCombinations } from '@rattlebell/resolver/search';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
@@ -99,16 +99,16 @@ export type DeprecatedVersion = {
 };
 
 export type LockedVersionReport = {
-  yanked: YankedVersion[];
+  yanks: {
+    yanked: YankedVersion[];
+    unchecked: UncheckedPackage[];
+  };
   deprecated: DeprecatedVersion[];
-  unchecked: UncheckedPackage[];
-  // The entries of every waiving list; the field keeps its name, because scripts read it from the --json result.
-  unsafe: WaivedLockedVersion[];
+  platform: {
+    // The entries of every waiving list; the field keeps its name, because scripts read it from the --json result.
+    unsafe: WaivedLockedVersion[];
+  };
 };
-
-export type LockfileYankReport = Pick<LockedVersionReport, 'yanked' | 'unchecked'>;
-
-export type LockedPlatformReport = Pick<LockedVersionReport, 'unsafe'>;
 
 const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
 {
@@ -282,7 +282,7 @@ export const listDeprecatedVersions = (locked: AnsweredLockedVersion[]): Depreca
   return locked.flatMap((answered): DeprecatedVersion[] =>
   {
     const listed = answered.document.success ? findListedVersion(answered.document.value, answered.version) : null;
-    const deprecation = listed?.deprecation ?? null;
+    const deprecation = listed === null ? null : findPublishedDeprecation(listed);
 
     return deprecation === null
       ? []
@@ -315,10 +315,9 @@ export const buildLockedVersionReport = (params: {
   }
 
   const report: LockedVersionReport = {
-    yanked: [],
+    yanks: { yanked: [], unchecked: versions.unchecked },
     deprecated: listDeprecatedVersions(params.locked),
-    unchecked: versions.unchecked,
-    unsafe: [],
+    platform: { unsafe: [] },
   };
 
   for (const locked of versions.judged)
@@ -330,7 +329,7 @@ export const buildLockedVersionReport = (params: {
 
     if (locked.listed.yank !== null)
     {
-      report.yanked.push({ name: locked.name, version: locked.version, yank: locked.listed.yank });
+      report.yanks.yanked.push({ name: locked.name, version: locked.version, yank: locked.listed.yank });
     }
 
     const waivingList = findWaivingList(params.root, locked.name);
@@ -344,7 +343,7 @@ export const buildLockedVersionReport = (params: {
     const refusal = locked.graphRefusal;
     const platformRefusal = getStateRefusal(locked);
 
-    report.unsafe.push({
+    report.platform.unsafe.push({
       name: locked.name,
       version: locked.version,
       list: waivingList,

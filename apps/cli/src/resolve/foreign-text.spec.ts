@@ -37,6 +37,7 @@ describe('toVersionNoticeLine', () =>
     },
     { title: 'no bidirectional override', text: '\u202eOld\u202c \u2066x\u2069', line: 'Old x' },
     { title: 'an escape sequence without its escape', text: '\u001b[2JOld\u009b0m', line: '[2JOld0m' },
+    { title: 'no filler', text: 'O\u115f\u1160l\u2800d\u3164\u3164.\uffa0', line: 'Old.' },
     { title: 'line breaks and tabs as one blank', text: 'Old.\r\n\tUse\u0085a\u2028b\u2029c', line: 'Old. Use a b c' },
     { title: 'no blank around the text', text: '\n Old. \u0000', line: 'Old.' },
   ])('answers $title', (example) =>

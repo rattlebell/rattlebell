@@ -11,9 +11,10 @@ import { listPackageNames, packageNameSchema, scopeSchema } from './names.ts';
 import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from './versions.ts';
 
 // The characters no message of a notice holds: each could forge a line, an escape sequence, or a reordered text where the
-// message is shown. The joiners of Join_Control are format characters that do neither, and Persian, Indic scripts, and
-// emoji need them.
-export const versionNoticeRefusedCharacters = /(?!\p{Join_Control})[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+// message is shown, a run of the blank braille pattern U+2800 or of a Hangul filler by the empty cells it draws. The
+// joiners of Join_Control do none of it, and Persian, Indic scripts, and emoji need them.
+export const versionNoticeRefusedCharacters =
+  /(?!\p{Join_Control})[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u2800\u3164\uFFA0]/gu;
 
 // What an owner says of a published version. Each kind of notice extends it in a field of its own, which a released bell
 // drops. A bound here would refuse the whole document, so the route that sets the notice holds the message to its rule,
@@ -272,6 +273,15 @@ export type ResolvableVersionCandidate = {
 export const isVersionResolvable = (version: ResolvableVersionCandidate): boolean =>
 {
   return version.state === 'published' && version.yank === null;
+};
+
+// null for an unpublished version too: it keeps its deprecation in the document, but nobody installs it any more, so
+// there is nothing left to advise against.
+export const findPublishedDeprecation = (
+  version: Pick<PackageVersion, 'state' | 'deprecation'>,
+): VersionDeprecation | null =>
+{
+  return version.state === 'published' ? version.deprecation : null;
 };
 
 // The version a reader sees as the current one of a package, null when no version is published and not yanked. It is

@@ -8,7 +8,7 @@ import type { PackageDocument, PackageVersion } from '@rattlebell/contract/packa
 
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import type { SpecPlatform } from '../testing/package-documents.ts';
+import type { SpecPackageVersionParams } from '../testing/package-documents.ts';
 import type { InfoResult } from './info.ts';
 
 import { buildRecordingSpecContext, countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
@@ -23,16 +23,9 @@ import { infoCommand } from './info.ts';
 
 const INTEGRITY = `sha256-${'A'.repeat(43)}=`;
 
-const buildInfoVersion = (params: {
-  version: string;
-  state?: PackageVersion['state'];
-  repository?: string | null;
-  keywords?: string[];
-  yank?: PackageVersion['yank'];
-  deprecation?: PackageVersion['deprecation'];
-  publisher?: PackageVersion['publisher'];
-  platform?: SpecPlatform;
-}): PackageVersion =>
+const buildInfoVersion = (
+  params: Omit<SpecPackageVersionParams, 'name' | 'integrity' | 'publishedAt'>,
+): PackageVersion =>
 {
   return buildSpecPackageVersion({
     name: 'acme__file_path',

@@ -3,16 +3,16 @@ import { versionNoticeRefusedCharacters } from '@rattlebell/contract/package-doc
 // The format characters, such as a bidirectional override, those a font may leave out, such as a Hangul filler, and the
 // control characters that are no white space. The blank braille pattern U+2800 is a symbol by its category, though nobody
 // sees it.
-const UNSEEN_CHARACTER_EXPRESSION = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]|(?![\s\u0085])\p{Cc}/gu;
+const unseenCharacterExpression = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]|(?![\s\u0085])\p{Cc}/gu;
 
 // The tabs and the line breaks, the next line U+0085 and the separators of a line and a paragraph among them.
-const LINE_BREAK_OR_TAB_EXPRESSION = /[\t-\r\u0085\u2028\u2029]/gu;
+const lineBreakOrTabExpression = /[\t-\r\u0085\u2028\u2029]/gu;
 
 // The line breaks and tabs go first, since the expression may hold them too and would join the words around one.
 const toOneLineWithout = (text: string, refusedCharacters: RegExp): string =>
 {
   return text
-    .replaceAll(LINE_BREAK_OR_TAB_EXPRESSION, ' ')
+    .replaceAll(lineBreakOrTabExpression, ' ')
     .replaceAll(refusedCharacters, '')
     .replaceAll(/\s+/gu, ' ')
     .trim();
@@ -22,14 +22,14 @@ const toOneLineWithout = (text: string, refusedCharacters: RegExp): string =>
 // breaks and tabs stay.
 export const removeUnseenCharacters = (text: string): string =>
 {
-  return text.replaceAll(UNSEEN_CHARACTER_EXPRESSION, '');
+  return text.replaceAll(unseenCharacterExpression, '');
 };
 
 // A text somebody else wrote, such as a license, as one line without a character nobody sees, so it can neither forge a
 // line of its own nor reorder or hide what stands around it.
 export const toOneLine = (text: string): string =>
 {
-  return toOneLineWithout(text, UNSEEN_CHARACTER_EXPRESSION);
+  return toOneLineWithout(text, unseenCharacterExpression);
 };
 
 // The message of a yank or a deprecation as one line. It keeps the joiners and the variation selectors, which the

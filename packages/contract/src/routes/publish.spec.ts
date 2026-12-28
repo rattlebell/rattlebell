@@ -5,6 +5,8 @@ import { publishRoutes } from './publish.ts';
 
 const { deprecateVersions, undeprecateVersions, yankVersion } = publishRoutes;
 
+const REFUSED_CHARACTER_TEXT = 'holds a line break, a control character, or a character that shows nothing';
+
 const deprecationRequest = {
   name: 'acme__file_path',
   range: '<2',
@@ -43,33 +45,21 @@ describe.each([
     },
     { kind: 'empty', message: '', refusal: 'holds no visible character' },
     { kind: 'of blanks', message: '   ', refusal: 'holds no visible character' },
-    { kind: 'of the blank braille pattern', message: '\u2800', refusal: 'holds no visible character' },
-    { kind: 'of the Hangul filler', message: '\u3164', refusal: 'holds no visible character' },
+    { kind: 'of joiners and selectors', message: '\u200D\uFE0F', refusal: 'holds no visible character' },
+    { kind: 'of the Hangul filler', message: '\u3164', refusal: REFUSED_CHARACTER_TEXT },
+    { kind: 'of two lines', message: 'Broken.\nInstalled 1 package.', refusal: REFUSED_CHARACTER_TEXT },
+    { kind: 'with a line separator', message: 'Broken.\u2028Installed.', refusal: REFUSED_CHARACTER_TEXT },
+    { kind: 'with an escape sequence', message: '\u001B[2JBroken.', refusal: REFUSED_CHARACTER_TEXT },
+    { kind: 'with a bidirectional override', message: 'Take \u202E1.0.1.', refusal: REFUSED_CHARACTER_TEXT },
+    { kind: 'with a zero-width space', message: 'Take\u200B1.0.1.', refusal: REFUSED_CHARACTER_TEXT },
+    ...['\u115F', '\u1160', '\u2800', '\u3164', '\uFFA0'].map((filler) =>
     {
-      kind: 'of two lines',
-      message: 'Broken.\nInstalled 1 package.',
-      refusal: 'holds a line break, a control character, or a formatting character',
-    },
-    {
-      kind: 'with a line separator',
-      message: 'Broken.\u2028Installed.',
-      refusal: 'holds a line break, a control character, or a formatting character',
-    },
-    {
-      kind: 'with an escape sequence',
-      message: '\u001B[2JBroken.',
-      refusal: 'holds a line break, a control character, or a formatting character',
-    },
-    {
-      kind: 'with a bidirectional override',
-      message: 'Take \u202E1.0.1.',
-      refusal: 'holds a line break, a control character, or a formatting character',
-    },
-    {
-      kind: 'with a zero-width space',
-      message: 'Take\u200B1.0.1.',
-      refusal: 'holds a line break, a control character, or a formatting character',
-    },
+      return {
+        kind: `with a run of the filler U+${filler.charCodeAt(0).toString(16).toUpperCase()}`,
+        message: `Broken.${filler.repeat(80)}Installed.`,
+        refusal: REFUSED_CHARACTER_TEXT,
+      };
+    }),
   ])('is refused $kind', (refused) =>
   {
     const parsed = testCase.request.safeParse({ ...testCase.fields, message: refused.message });

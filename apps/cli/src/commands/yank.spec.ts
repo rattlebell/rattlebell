@@ -83,7 +83,7 @@ describe('bell yank', () =>
       success: false,
       error: {
         code: 'invalid-request',
-        message: 'The option --message holds a line break, a control character, or a formatting character.',
+        message: 'The option --message holds a line break, a control character, or a character that shows nothing.',
       },
     });
     expect(fakeRegistry.requests).toEqual([]);
