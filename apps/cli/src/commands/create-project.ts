@@ -172,7 +172,9 @@ export const createProject = async (params: {
     // a lockfile.
     planInstall: async (inputs, resolveInstall) =>
     {
-      return isLockfileKept || inputs.lockfile !== null ? planFrozenInstall(inputs) : resolveInstall(new Set());
+      return isLockfileKept || inputs.lockfile !== null
+        ? planFrozenInstall(inputs)
+        : resolveInstall(new Set(), { kind: 'wait' });
     },
   });
   const isLockfileWritten = !isLockfileKept && await hasLockfile(params.folderPath);
