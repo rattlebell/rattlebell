@@ -236,7 +236,8 @@ For every other project `pin` is `null` and `hasReplacedLockfile` is `false`. Th
 - each entry of `dependencies` in the result of `bell ls`;
 - each entry of `packages` in the result of `bell tree`, `null` for an indirect dependency;
 - the result of `bell why`, `null` when the project does not list the package itself;
-- each entry of `platform.unsafe` in the result of `bell install` and `bell update`, and under `install` in that of `bell add` and `bell remove`. `platform.unsafe` holds the packages of `unsafeDependencies` and of `failedProofDependencies`.
+- each entry of `platform.unsafe` in the result of `bell install` and `bell update`, and under `install` in that of `bell add` and `bell remove`. `platform.unsafe` holds the packages of `unsafeDependencies` and of `failedProofDependencies`;
+- each finding of the kind `waived` in the result of `bell audit`.
 
 Where `isUnsafe` stands beside it, that is `true` for `unsafeDependencies` alone.
 
@@ -289,6 +290,53 @@ The result of `bell toolchain install` lists what a [change of the pin](/docs/to
 Beside them it names the `toolchain` it installed as the lockfile holds it, with its `compiler` and its integrities: with `--target aarch64-darwin` the one [for a Mac](/docs/lockfile#mactoolchain). `installed` is `false` when the store held it already, and `proofKit` is `null` without `--proof-kit`, else an object with an `installed` of its own. `writtenFileNames` lists the files of the project the command wrote, `rattlebell.json` and `rattlebell.lock` or none.
 
 Each entry of `toolchains` in the result of `bell toolchain ls` holds the `pin`, the `compiler`, `installed`, the state of the `proofKit` as `none`, `not-installed`, or `installed`, the state of the `macToolchain`, the one of the same release [for a Mac](/docs/toolchains#toolchains-for-a-mac), in the same words, and `pinned`, which is `null` outside a project.
+
+## What an audit finds
+
+The result of [bell audit](/docs/installing#bell-audit) holds the `projectName`, the `findings`, and in `unchecked` each locked package whose document did not load, with its `name` and the `error` of that load.
+
+A finding is one fact about one locked version, so a version that is yanked and waived gives two. Its `kind` says which fact, and some kinds have fields of their own:
+
+- `yanked`: the owner yanked the version. `yank` holds the `message` and the time as `yankedAt`.
+- `unpublished`: the owner unpublished the version.
+- `not-listed`: the registry does not list the version for its package.
+- `not-accepted`: the platform holds the version back, and no entry of `rattlebell.json` lifts that. `reason` is of the kind `not-accepted`, `combinations-unlisted`, or `combination-missing`, as in [Versions held back](#versions-held-back); a refused proof is the kind `not-accepted` with the `state` `refused`.
+- `waived`: an entry of `unsafeDependencies` or `failedProofDependencies` stands for the package. It holds the `list`, the `state`, the `platformRefusal`, and the `combinationRefusal`, as an entry of `platform.unsafe` does. Where both refusals are `null`, the entry is no longer needed.
+
+More kinds can join, so let a script pass over a `kind` it does not know. Every finding holds these fields:
+
+- `name` and `version`: the package and its locked version.
+- `chain`: the shortest chain of dependencies from the project to the package, the first one `bell why` lists. Each link holds the `name` and, in `locked`, its entry of `rattlebell.lock`. It is empty when no dependency leads to the package any more.
+- `fixCommands`: the commands that fix the finding, one or two, in the order to run them. An update can keep a yanked version; [bell audit](/docs/installing#bell-audit) says what to change then. The first package of the path it speaks of is `chain[0].name`.
+
+```json
+{
+  "projectName": "app",
+  "findings": [
+    {
+      "kind": "yanked",
+      "name": "json",
+      "version": "1.2.0",
+      "yank": { "message": "Loses data on a full disk", "yankedAt": "2026-11-02T09:14:00.000Z" },
+      "fixCommands": ["bell update json"],
+      "chain": [
+        {
+          "name": "json",
+          "locked": {
+            "source": "registry",
+            "version": "1.2.0",
+            "integrity": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+            "dependencies": []
+          }
+        }
+      ]
+    }
+  ],
+  "unchecked": []
+}
+```
+
+The command has [exit statuses of its own](/docs/installing#bell-audit).
 
 ## What a build leaves
 
@@ -410,7 +458,7 @@ The result of `bell check` also names the `compiler` and, in `provenance`, what 
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-`bell check` and `bell prove` have statuses of their own; see [Checking](/docs/checking#exit-status) and [Proving](/docs/proving#exit-status). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. So read `ok` to tell a finding in the project from an error of the command.
+`bell check`, `bell prove`, and `bell audit` have statuses of their own; see [Checking](/docs/checking#exit-status), [Proving](/docs/proving#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell audit` that ends with 2 or 3, or with 1 for a package it could not check, prints `ok: true` and its findings. So read `ok` to tell a finding in the project from an error of the command.
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 

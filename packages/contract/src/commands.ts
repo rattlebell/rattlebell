@@ -262,6 +262,17 @@ export const commandCatalogue = {
     note:
       'Without a name, every package locked from the registry is listed. It changes nothing: no rattlebell.lock, no package, no link.',
   },
+  audit: {
+    group: 'packages',
+    alias: null,
+    summary: 'List the locked packages known to be bad, with the path that brings each in and how to fix it.',
+    usage: 'bell audit',
+    options: {},
+    allowPositionals: false,
+    guide: installingGuide,
+    note:
+      'It changes nothing. It exits with 0 when nothing is found, 2 when a locked version is yanked, unpublished, not listed by its registry, or not accepted by the platform, 3 when the project only waives the platform check of a package, and 1 when nothing of status 2 is found and a package could not be checked, or when the command failed.',
+  },
   ls: {
     group: 'packages',
     alias: null,

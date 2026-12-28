@@ -15,6 +15,7 @@ import {
 } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
+import type { DependencyChainLink } from '../lib/dependency-chains.ts';
 import type { TreeNode } from '../output/blocks.ts';
 
 import { isUnsafeList } from '../lib/dependency-lists.ts';
@@ -25,11 +26,6 @@ import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { buildNote, parseAsideProse } from '../output/blocks.ts';
 import { buildPackageText, buildWaivingListSpan } from '../output/locked-package.ts';
 
-type WhyChainLink = {
-  name: PackageName;
-  locked: LockedPackage;
-};
-
 export type WhyResult = {
   projectName: PackageName;
   name: PackageName;
@@ -39,7 +35,7 @@ export type WhyResult = {
   // Whether that list is unsafeDependencies.
   isUnsafe: boolean;
   // Each chain runs from a direct dependency of the project to the package; empty when no chain reaches it.
-  chains: WhyChainLink[][];
+  chains: DependencyChainLink[][];
 };
 
 const buildNotInGraphError = (params: {
@@ -73,14 +69,14 @@ const collectDependentNamesByName = (packages: LockfileFormat2['packages']): Map
   return dependentNamesByName;
 };
 
-const formatChainKey = (chain: WhyChainLink[]): string =>
+const formatChainKey = (chain: DependencyChainLink[]): string =>
 {
   // A space sorts below every character of a package name, so the keys order like the lists of names.
   return chain.map((link) => link.name).join(' ');
 };
 
 // Shortest first, then by the names in code-unit order, so every machine prints the chains alike.
-const compareChains = (left: WhyChainLink[], right: WhyChainLink[]): number =>
+const compareChains = (left: DependencyChainLink[], right: DependencyChainLink[]): number =>
 {
   if (left.length !== right.length)
   {
@@ -95,7 +91,7 @@ const findDependencyChains = (params: {
   rootDependencyNames: PackageName[];
   packages: LockfileFormat2['packages'];
   targetName: PackageName;
-}): WhyChainLink[][] =>
+}): DependencyChainLink[][] =>
 {
   const dependentNamesByName = collectDependentNamesByName(params.packages);
   // Only a package that leads to the target can carry a chain, so the walk enters no other.
@@ -107,7 +103,7 @@ const findDependencyChains = (params: {
     },
   });
 
-  const findChainsFrom = (name: PackageName, chainBefore: WhyChainLink[]): WhyChainLink[][] =>
+  const findChainsFrom = (name: PackageName, chainBefore: DependencyChainLink[]): DependencyChainLink[][] =>
   {
     const locked = findOwnEntry(params.packages, name);
 
@@ -139,7 +135,7 @@ const findDependencyChains = (params: {
 
 // One branch for each package the chains start with, in the order of the chains. Every chain ends at the same package and
 // holds it once, so none is the start of another.
-const buildChainNodes = (chains: WhyChainLink[][]): TreeNode[] =>
+const buildChainNodes = (chains: DependencyChainLink[][]): TreeNode[] =>
 {
   const chainsByStart = Map.groupBy(chains.filter((chain) => chain.length > 0), (chain) => chain[0]?.name);
 

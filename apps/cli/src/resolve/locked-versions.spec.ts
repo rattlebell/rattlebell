@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
 
-import type { AnsweredLockedVersion, LockedVersionReport } from './locked-versions.ts';
+import type { SpecPackageDocumentDetails, SpecWaivingLists } from '../testing/dependency-commands.ts';
+import type { AnsweredLockedVersion, LockedVersionFindings, LockedVersionReport } from './locked-versions.ts';
 
 import {
   buildSpecHttpDocument,
@@ -18,14 +19,12 @@ import {
 import {
   buildSpecAcceptedCheck,
   buildSpecIntegrity,
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
   specAcceptedElsewhere,
   specAcceptedElsewhereRefusal,
   specCompiler,
   specOtherCompiler,
 } from '../testing/package-documents.ts';
-import { buildLockedVersionReport, listUnprovedLockedVersions } from './locked-versions.ts';
+import { buildLockedVersionReport, listLockedVersionFindings, listUnprovedLockedVersions } from './locked-versions.ts';
 
 const yank: VersionYank = {
   message: 'Corrupts the cache on Windows; use 1.2.1.',
@@ -108,6 +107,225 @@ describe('listUnprovedLockedVersions', () =>
       ],
       unchecked: [{ name: toSpecName('csv'), error: notFound }],
     });
+  });
+});
+
+describe('listLockedVersionFindings', () =>
+{
+  const json = { name: toSpecName('json'), version: toSpecVersion('1.2.0') };
+  const refused = { kind: 'not-accepted', state: 'refused' } as const;
+  const acceptedWaiver = { state: 'accepted', platformRefusal: null, combinationRefusal: null } as const;
+
+  // json 1.2.0 with what its document says of it.
+  const buildLockedJson = (details: SpecPackageDocumentDetails): AnsweredLockedVersion =>
+  {
+    return buildAnsweredVersion('json', '1.2.0', buildSpecPackageDocument('json', ['1.2.0'], details));
+  };
+
+  const unlistedJson = buildAnsweredVersion('json', '1.2.0', buildSpecPackageDocument('json', ['1.3.0']));
+
+  it.each<{
+    title: string;
+    locked: AnsweredLockedVersion[];
+    waivingLists: SpecWaivingLists;
+    expected: LockedVersionFindings;
+  }>([
+    {
+      title: 'finds nothing of a version the platform accepted',
+      locked: [buildLockedJson({})],
+      waivingLists: {},
+      expected: { findings: [], unchecked: [] },
+    },
+    {
+      title: 'finds a yanked version with its yank',
+      locked: [buildLockedJson({ yanks: { '1.2.0': yank } })],
+      waivingLists: {},
+      expected: {
+        findings: [{ kind: 'yanked', ...json, yank: yank, fixCommands: ['bell update json'] }],
+        unchecked: [],
+      },
+    },
+    {
+      title: 'finds an unpublished version',
+      locked: [buildLockedJson({ states: { '1.2.0': 'unpublished' } })],
+      waivingLists: {},
+      expected: { findings: [{ kind: 'unpublished', ...json, fixCommands: ['bell update json'] }], unchecked: [] },
+    },
+    {
+      title: 'finds a version its document does not list',
+      locked: [unlistedJson],
+      waivingLists: {},
+      expected: { findings: [{ kind: 'not-listed', ...json, fixCommands: ['bell update json'] }], unchecked: [] },
+    },
+    {
+      title: 'finds a version its document does not list as that alone, also for a waived name',
+      locked: [unlistedJson],
+      waivingLists: { unsafeDependencies: { json: '^1.0.0' } },
+      expected: { findings: [{ kind: 'not-listed', ...json, fixCommands: ['bell update json'] }], unchecked: [] },
+    },
+    {
+      title: 'finds a refused version with the reason',
+      locked: [buildLockedJson({ platforms: { '1.2.0': 'refused' } })],
+      waivingLists: {},
+      expected: {
+        findings: [{ kind: 'not-accepted', ...json, reason: refused, fixCommands: ['bell update json'] }],
+        unchecked: [],
+      },
+    },
+    {
+      title: 'finds a version the platform accepted only with another graph',
+      locked: [
+        buildAnsweredVersion('http', '1.0.0', buildSpecHttpDocument([{ json: '1.0.0' }])),
+        buildAnsweredVersion('json', '1.1.0', specJsonDocument),
+      ],
+      waivingLists: {},
+      expected: {
+        findings: [{
+          kind: 'not-accepted',
+          name: toSpecName('http'),
+          version: toSpecVersion('1.0.0'),
+          reason: {
+            kind: 'combination-missing',
+            holder: { name: toSpecName('http'), version: toSpecVersion('1.0.0') },
+            acceptedWith: [{ [toSpecName('json')]: toSpecVersion('1.0.0') }],
+          },
+          fixCommands: ['bell update http'],
+        }],
+        unchecked: [],
+      },
+    },
+    {
+      title:
+        'finds a version its entry of unsafeDependencies lifts as waived, and goes back under the range of the entry',
+      locked: [buildLockedJson({ platforms: { '1.2.0': 'undecided' } })],
+      waivingLists: { unsafeDependencies: { json: '>=1.0.0' } },
+      expected: {
+        findings: [{
+          kind: 'waived',
+          ...json,
+          list: 'unsafeDependencies',
+          state: 'undecided',
+          platformRefusal: { kind: 'not-accepted', state: 'undecided' },
+          combinationRefusal: null,
+          fixCommands: [`bell add 'json@>=1.0.0'`],
+        }],
+        unchecked: [],
+      },
+    },
+    {
+      title: 'finds a refused version of unsafeDependencies as not accepted, since the entry does not lift that',
+      locked: [buildLockedJson({ platforms: { '1.2.0': 'refused' } })],
+      waivingLists: { unsafeDependencies: { json: '^1.0.0' } },
+      expected: {
+        findings: [{ kind: 'not-accepted', ...json, reason: refused, fixCommands: ['bell update json'] }],
+        unchecked: [],
+      },
+    },
+    {
+      title: 'finds an accepted version whose entry is no longer needed as waived without a refusal',
+      locked: [buildLockedJson({})],
+      waivingLists: { unsafeDependencies: { json: '^1.0.0' } },
+      expected: {
+        findings: [{
+          kind: 'waived',
+          ...json,
+          list: 'unsafeDependencies',
+          ...acceptedWaiver,
+          fixCommands: ['bell add json@^1.0.0'],
+        }],
+        unchecked: [],
+      },
+    },
+    {
+      title: 'finds the refused version an entry of failedProofDependencies names as waived',
+      locked: [buildLockedJson({ platforms: { '1.2.0': 'refused' } })],
+      waivingLists: { failedProofDependencies: { json: '1.2.0' } },
+      expected: {
+        findings: [{
+          kind: 'waived',
+          ...json,
+          list: 'failedProofDependencies',
+          state: 'refused',
+          platformRefusal: refused,
+          combinationRefusal: null,
+          fixCommands: ['bell add json'],
+        }],
+        unchecked: [],
+      },
+    },
+    {
+      title:
+        'finds a refused version as not accepted when failedProofDependencies names another one, and still adds it',
+      locked: [buildLockedJson({ platforms: { '1.2.0': 'refused' } })],
+      waivingLists: { failedProofDependencies: { json: '1.1.0' } },
+      expected: {
+        findings: [{ kind: 'not-accepted', ...json, reason: refused, fixCommands: ['bell add json'] }],
+        unchecked: [],
+      },
+    },
+    {
+      title: 'finds an accepted version as waived when failedProofDependencies names another one',
+      locked: [buildLockedJson({})],
+      waivingLists: { failedProofDependencies: { json: '1.1.0' } },
+      expected: {
+        findings: [{
+          kind: 'waived',
+          ...json,
+          list: 'failedProofDependencies',
+          ...acceptedWaiver,
+          fixCommands: ['bell add json'],
+        }],
+        unchecked: [],
+      },
+    },
+    {
+      title: 'finds two facts of a yanked version of failedProofDependencies the platform accepts by now',
+      locked: [buildLockedJson({ yanks: { '1.2.0': yank } })],
+      waivingLists: { failedProofDependencies: { json: '1.2.0' } },
+      expected: {
+        findings: [
+          { kind: 'yanked', ...json, yank: yank, fixCommands: ['bell add json', 'bell update json'] },
+          {
+            kind: 'waived',
+            ...json,
+            list: 'failedProofDependencies',
+            ...acceptedWaiver,
+            fixCommands: ['bell add json'],
+          },
+        ],
+        unchecked: [],
+      },
+    },
+    {
+      title: 'finds an unpublished version the platform refused as both',
+      locked: [buildLockedJson({ states: { '1.2.0': 'unpublished' }, platforms: { '1.2.0': 'refused' } })],
+      waivingLists: {},
+      expected: {
+        findings: [
+          { kind: 'unpublished', ...json, fixCommands: ['bell update json'] },
+          { kind: 'not-accepted', ...json, reason: refused, fixCommands: ['bell update json'] },
+        ],
+        unchecked: [],
+      },
+    },
+    {
+      title: 'names a package whose document did not load as unchecked, and goes on with the others',
+      locked: [buildAnsweredVersion('csv', '3.0.0', notFound), buildLockedJson({ yanks: { '1.2.0': yank } })],
+      waivingLists: {},
+      expected: {
+        findings: [{ kind: 'yanked', ...json, yank: yank, fixCommands: ['bell update json'] }],
+        unchecked: [{ name: toSpecName('csv'), error: notFound }],
+      },
+    },
+  ])('$title', (example) =>
+  {
+    const listed = listLockedVersionFindings({
+      locked: example.locked,
+      root: buildSpecManifest({}, example.waivingLists),
+      compiler: null,
+    });
+
+    expect(listed).toEqual(example.expected);
   });
 });
 
@@ -209,18 +427,7 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecPackageDocumentFromVersions({
-            name: 'json',
-            versions: [
-              buildSpecPackageVersion({
-                name: 'json',
-                version: '1.2.0',
-                integrity: buildSpecIntegrity('json', '1.2.0'),
-                publishedAt: '2025-01-01T00:00:00.000Z',
-                state: 'unpublished',
-              }),
-            ],
-          }),
+          buildSpecPackageDocument('json', ['1.2.0'], { states: { '1.2.0': 'unpublished' } }),
         ),
       ],
       unsafeDependencies: {},
@@ -288,18 +495,9 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecPackageDocumentFromVersions({
-            name: 'json',
-            versions: [
-              buildSpecPackageVersion({
-                name: 'json',
-                version: '1.2.0',
-                integrity: buildSpecIntegrity('json', '1.2.0'),
-                publishedAt: '2025-01-01T00:00:00.000Z',
-                state: 'unpublished',
-                platform: 'refused',
-              }),
-            ],
+          buildSpecPackageDocument('json', ['1.2.0'], {
+            states: { '1.2.0': 'unpublished' },
+            platforms: { '1.2.0': 'refused' },
           }),
         ),
       ],

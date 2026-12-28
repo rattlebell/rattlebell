@@ -94,6 +94,24 @@ bell install --no-frozen-lockfile
 
 See [Lockfile](/docs/lockfile#frozen-lockfile).
 
+## Auditing the locked packages
+
+A frozen install still installs a version its owner [yanked](/docs/unpublishing#yanking). To fail the job on one, add a step with [bell audit](/docs/installing#bell-audit). It needs only `rattlebell.json` and `rattlebell.lock`, so it can stand before `bell install`:
+
+```yaml
+- name: Audit the locked packages
+  run: bell audit
+```
+
+It exits with 2 when a locked version is yanked, unpublished, not listed by its registry, or not accepted by the platform, and with 3 when it found only packages the project waives itself in `unsafeDependencies` or `failedProofDependencies`. To let these pass, accept the status 3:
+
+```yaml
+- name: Audit the locked packages
+  run: bell audit || test $? -eq 3
+```
+
+An owner can yank a version at any time, so run the step on a schedule too, not only on a push.
+
 ## Caching the store
 
 The store is the folder `store` in `RATTLEBELL_HOME`, by default `~/.rattlebell/store`. A run that restores it from a cache downloads only the packages the cache lacks. The folder also holds what `bell build` [keeps for its next run](/docs/building#where-it-keeps-its-files), so the cache carries that too; `bell check` reads none of it.
@@ -127,7 +145,7 @@ Building and proving hand the source of every package to the compiler, with the 
 
 ## Exit status
 
-Every status other than 0 fails the job. `bell` exits with 0 when a command succeeds and 1 when it fails; `bell check` and `bell prove` have statuses of their own, see [Checking](/docs/checking#exit-status) and [Proving](/docs/proving#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
+Every status other than 0 fails the job. `bell` exits with 0 when a command succeeds and 1 when it fails; `bell check`, `bell prove`, and `bell audit` have statuses of their own, see [Checking](/docs/checking#exit-status), [Proving](/docs/proving#exit-status), and [bell audit](/docs/installing#bell-audit). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
 
 ## A workflow of GitHub Actions
 

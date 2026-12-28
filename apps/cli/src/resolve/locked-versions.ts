@@ -12,7 +12,12 @@ import type { Version } from '@rattlebell/contract/versions';
 import type { MissingCombination, VersionGraph } from '@rattlebell/resolver/search';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { formatPackageDisplayName, formatPackageDisplayNames, listPackageNames } from '@rattlebell/contract/names';
+import {
+  findOwnEntry,
+  formatPackageDisplayName,
+  formatPackageDisplayNames,
+  listPackageNames,
+} from '@rattlebell/contract/names';
 import { listCountingCombinations } from '@rattlebell/contract/package-document';
 import { findContradictedCombinations } from '@rattlebell/resolver/search';
 
@@ -25,6 +30,7 @@ import type {
   VersionRefusalNotAccepted,
 } from './version-refusals.ts';
 
+import { formatAddCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
 import {
   findAcceptanceRefusal,
   findListedVersion,
@@ -101,6 +107,41 @@ export type LockedVersionReport = {
 export type LockfileYankReport = Pick<LockedVersionReport, 'yanked' | 'unchecked'>;
 
 export type LockedPlatformReport = Pick<LockedVersionReport, 'unsafe'>;
+
+type LockedVersionFactYanked = YankedVersion & {
+  kind: 'yanked';
+};
+
+type LockedVersionFactUnavailable = UnavailableVersionRefusal & {
+  name: PackageName;
+  version: Version;
+};
+
+type LockedVersionFactNotAccepted = RefusedVersion<AcceptanceRefusal | MissingCombination> & {
+  kind: 'not-accepted';
+  name: PackageName;
+};
+
+type LockedVersionFactWaived = WaivedLockedVersion & {
+  kind: 'waived';
+};
+
+type LockedVersionFact =
+  | LockedVersionFactYanked
+  | LockedVersionFactUnavailable
+  | LockedVersionFactNotAccepted
+  | LockedVersionFactWaived;
+
+// One fact about one locked version, so a version that is yanked and waived gives two.
+export type LockedVersionFinding = LockedVersionFact & {
+  // In the order to run them.
+  fixCommands: string[];
+};
+
+export type LockedVersionFindings = {
+  findings: LockedVersionFinding[];
+  unchecked: UncheckedPackage[];
+};
 
 const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
 {
@@ -268,6 +309,51 @@ const listBindingRefusals = (params: {
   });
 };
 
+const listYankedVersions = (judged: JudgedLockedVersion[]): YankedVersion[] =>
+{
+  return judged.flatMap(({ name, version, listed }): YankedVersion[] =>
+  {
+    return listed === null || listed.yank === null ? [] : [{ name: name, version: version, yank: listed.yank }];
+  });
+};
+
+// null for a name in no waiving list, for a version its document does not list, which has no state to waive, and for a
+// version held back that its entry does not lift.
+const findWaivedLockedVersion = (params: {
+  root: ManifestDependencyLists;
+  compiler: CompilerIdentity | null;
+  judged: JudgedLockedVersion;
+}): WaivedLockedVersion | null =>
+{
+  // The refusal of the graph alone, since an unpublished version keeps its checks and still has a platform state.
+  const { name, version, listed, graphRefusal } = params.judged;
+  const waivingList = findWaivingList(params.root, name);
+
+  if (listed === null || waivingList === null)
+  {
+    return null;
+  }
+
+  if (
+    graphRefusal !== null
+    && !isVersionWaived({ root: params.root, compiler: params.compiler, name: name, version: listed })
+  )
+  {
+    return null;
+  }
+
+  const platformRefusal = getStateRefusal(params.judged);
+
+  return {
+    name: name,
+    version: version,
+    list: waivingList,
+    state: platformRefusal?.state ?? 'accepted',
+    platformRefusal: platformRefusal,
+    combinationRefusal: graphRefusal !== null && isCombinationRefusal(graphRefusal) ? graphRefusal : null,
+  };
+};
+
 // For a name the root does not waive, the first document that did not load fails the report before any refused version.
 export const buildLockedVersionReport = (params: {
   locked: AnsweredLockedVersion[];
@@ -292,40 +378,102 @@ export const buildLockedVersionReport = (params: {
     return { success: false, error: buildUnacceptedLockError(refused) };
   }
 
-  const report: LockedVersionReport = { yanked: [], unchecked: versions.unchecked, unsafe: [] };
+  return {
+    success: true,
+    value: {
+      yanked: listYankedVersions(versions.judged),
+      unchecked: versions.unchecked,
+      unsafe: versions.judged.flatMap((locked): WaivedLockedVersion[] =>
+      {
+        const waived = findWaivedLockedVersion({ root: params.root, compiler: params.compiler, judged: locked });
 
-  for (const locked of versions.judged)
+        return waived === null ? [] : [waived];
+      }),
+    },
+  };
+};
+
+const buildFixCommands = (root: ManifestDependencyLists, fact: LockedVersionFact): string[] =>
+{
+  const updateCommand = formatUpdateCommand([fact.name]);
+
+  // An entry of failedProofDependencies holds one exact version, which no update moves, so the add first takes the
+  // package to dependencies, under a range.
+  if (findWaivingList(root, fact.name) === 'failedProofDependencies')
   {
-    if (locked.listed === null)
-    {
-      continue;
-    }
+    const addCommand = formatAddCommand({ name: fact.name, range: null, list: 'dependencies' });
 
-    if (locked.listed.yank !== null)
-    {
-      report.yanked.push({ name: locked.name, version: locked.version, yank: locked.listed.yank });
-    }
-
-    const waivingList = findWaivingList(params.root, locked.name);
-
-    if (waivingList === null)
-    {
-      continue;
-    }
-
-    // The refusal of the graph alone, since an unpublished version keeps its checks and still has a platform state.
-    const refusal = locked.graphRefusal;
-    const platformRefusal = getStateRefusal(locked);
-
-    report.unsafe.push({
-      name: locked.name,
-      version: locked.version,
-      list: waivingList,
-      state: platformRefusal?.state ?? 'accepted',
-      platformRefusal: platformRefusal,
-      combinationRefusal: refusal !== null && isCombinationRefusal(refusal) ? refusal : null,
-    });
+    // The add resolves with the locked version in place. It takes another one for a version that is refused, unpublished,
+    // or not listed, but keeps a yanked one, which stays allowed while it is locked. Only an update moves off that.
+    return fact.kind === 'yanked' ? [addCommand, updateCommand] : [addCommand];
   }
 
-  return { success: true, value: report };
+  if (fact.kind === 'waived')
+  {
+    // With the range of the entry, so the package takes no new major version on its way to dependencies.
+    return [
+      formatAddCommand({
+        name: fact.name,
+        range: findOwnEntry(root.unsafeDependencies, fact.name),
+        list: 'dependencies',
+      }),
+    ];
+  }
+
+  return [updateCommand];
+};
+
+const listLockedVersionFacts = (params: {
+  root: ManifestDependencyLists;
+  compiler: CompilerIdentity | null;
+  judged: JudgedLockedVersion;
+}): LockedVersionFact[] =>
+{
+  const { name, version, unavailableRefusal, graphRefusal } = params.judged;
+  const facts: LockedVersionFact[] = listYankedVersions([params.judged]).map((yanked): LockedVersionFactYanked =>
+  {
+    return { kind: 'yanked', ...yanked };
+  });
+
+  if (unavailableRefusal !== null)
+  {
+    facts.push({ ...unavailableRefusal, name: name, version: version });
+  }
+
+  const waived = findWaivedLockedVersion(params);
+
+  if (waived !== null)
+  {
+    facts.push({ kind: 'waived', ...waived });
+  }
+  else if (graphRefusal !== null)
+  {
+    facts.push({ kind: 'not-accepted', name: name, version: version, reason: graphRefusal });
+  }
+
+  return facts;
+};
+
+// Everything known to be bad of the locked versions, in the order of the lockfile. Unlike the report of an install, it
+// stops at nothing, so it also answers for a lockfile an install refuses.
+export const listLockedVersionFindings = (params: {
+  locked: AnsweredLockedVersion[];
+  root: ManifestDependencyLists;
+  // The one the lockfile holds, whose answer counts first; null for a project without a pin.
+  compiler: CompilerIdentity | null;
+}): LockedVersionFindings =>
+{
+  const versions = judgeLockedVersions({ locked: params.locked, compiler: params.compiler });
+  const facts = versions.judged.flatMap((judged) =>
+  {
+    return listLockedVersionFacts({ root: params.root, compiler: params.compiler, judged: judged });
+  });
+
+  return {
+    findings: facts.map((fact): LockedVersionFinding =>
+    {
+      return { ...fact, fixCommands: buildFixCommands(params.root, fact) };
+    }),
+    unchecked: versions.unchecked,
+  };
 };

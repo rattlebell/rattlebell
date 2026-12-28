@@ -3,8 +3,9 @@ import type { ManifestDependencyLists } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
-import { findOwnEntry, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
+import { findOwnEntry, listPackageEntries, listSortedPackageNames } from '@rattlebell/contract/names';
 
 // A package of the registry as the lockfile pins it.
 export type LockedRegistryVersion = {
@@ -137,48 +138,42 @@ export const listPackageChanges = (
   return changes.filter((change): change is PackageChange => change !== null);
 };
 
-// The start names and every name the edges of getNextNames lead to from them, each once, so a cycle ends.
+// The start names and every name the edges of getNextNames lead to from them, each with the name that reached it first,
+// null for a start name. The walk goes breadth-first, so following a name back gives a shortest way to it.
 export const collectReachableNames = <TName extends string>(params: {
   startNames: TName[];
   getNextNames: (name: TName) => TName[];
-}): Set<TName> =>
+}): Map<TName, TName | null> =>
 {
-  const reachedNames = new Set<TName>();
+  const reachedFrom = new Map<TName, TName | null>(params.startNames.map((name) => [name, null]));
 
-  const reachName = (name: TName): void =>
+  // The iteration of a Map also visits the keys set during it, in the order they were set.
+  for (const name of reachedFrom.keys())
   {
-    if (reachedNames.has(name))
-    {
-      return;
-    }
-
-    reachedNames.add(name);
-
     for (const nextName of params.getNextNames(name))
     {
-      reachName(nextName);
+      if (!reachedFrom.has(nextName))
+      {
+        reachedFrom.set(nextName, name);
+      }
     }
-  };
-
-  for (const name of params.startNames)
-  {
-    reachName(name);
   }
 
-  return reachedNames;
+  return reachedFrom;
 };
 
-// Every package a dependency of the manifest leads to, also one the lockfile holds no entry for.
-export const collectProjectPackageNames = (
+// The answer of collectReachableNames from the direct dependencies of the manifest, which also holds one the lockfile
+// lacks. In code-unit order, so the name that reached a package first stands on the first of its shortest chains by name.
+export const collectNamesReachableFromManifest = (
   manifest: ManifestDependencyLists,
   packages: LockfileFormat2['packages'],
-): Set<PackageName> =>
+): Map<PackageName, PackageName | null> =>
 {
   return collectReachableNames({
-    startNames: listPackageNames(getDirectDependencies(manifest)),
+    startNames: listSortedPackageNames(getDirectDependencies(manifest)),
     getNextNames: (name) =>
     {
-      return findOwnEntry(packages, name)?.dependencies ?? [];
+      return (findOwnEntry(packages, name)?.dependencies ?? []).toSorted(compareCodeUnits);
     },
   });
 };

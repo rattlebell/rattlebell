@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildLockedRegistryPackage, buildSpecLockfile, buildSpecManifest } from '../testing/dependency-commands.ts';
 import {
-  collectProjectPackageNames,
+  collectNamesReachableFromManifest,
   collectReachableNames,
   findRegistryVersion,
   formatLockedPackage,
@@ -32,23 +32,41 @@ describe('findRegistryVersion', () =>
 
 describe('collectReachableNames', () =>
 {
-  it('answers the start names and every name their edges lead to, and ends at a cycle', () =>
+  const collectNames = (startNames: string[], nextNames: Record<string, string[]>): [string, string | null][] =>
   {
-    const nextNamesByName = new Map([['a', ['b']], ['b', ['a', 'c']], ['c', []], ['d', ['a']]]);
-
-    const reachedNames = collectReachableNames<string>({
-      startNames: ['a'],
+    const reachedFrom = collectReachableNames<string>({
+      startNames: startNames,
       getNextNames: (name) =>
       {
-        return nextNamesByName.get(name) ?? [];
+        return nextNames[name] ?? [];
       },
     });
 
-    expect([...reachedNames].toSorted()).toEqual(['a', 'b', 'c']);
+    return [...reachedFrom];
+  };
+
+  it('answers the start names and every name their edges lead to, no unreachable one, and ends at a cycle', () =>
+  {
+    expect(collectNames(['a'], { a: ['b'], b: ['a', 'c'], c: [], d: ['a'] })).toEqual([
+      ['a', null],
+      ['b', 'a'],
+      ['c', 'b'],
+    ]);
+  });
+
+  it('goes breadth-first, so each name stands with the first of the names nearest to a start', () =>
+  {
+    expect(collectNames(['a', 'b'], { a: ['c'], b: ['e', 'd'], c: ['d', 'e'], d: ['e'] })).toEqual([
+      ['a', null],
+      ['b', null],
+      ['c', 'a'],
+      ['e', 'b'],
+      ['d', 'b'],
+    ]);
   });
 });
 
-describe('collectProjectPackageNames', () =>
+describe('collectNamesReachableFromManifest', () =>
 {
   it('answers what the dependencies of every list lead to, also without an entry, and no other entry', () =>
   {
@@ -65,7 +83,7 @@ describe('collectProjectPackageNames', () =>
       stale: buildLockedRegistryPackage('stale', '1.0.0', ['json']),
     });
 
-    expect([...collectProjectPackageNames(manifest, packages)].toSorted()).toEqual([
+    expect([...collectNamesReachableFromManifest(manifest, packages).keys()].toSorted()).toEqual([
       'constructor',
       'http',
       'json',

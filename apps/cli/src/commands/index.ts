@@ -7,6 +7,7 @@ import type { Command, CommandEntry } from '../command.ts';
 import { toCommandEntry } from '../command.ts';
 import { addGlobalCommand } from './add-global.ts';
 import { addCommand } from './add.ts';
+import { auditCommand } from './audit.ts';
 import { buildCommand } from './build.ts';
 import { checkCommand } from './check.ts';
 import { buildCompletionCommand } from './completion.ts';
@@ -53,6 +54,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   install: bindCatalogueCommand('install', installCommand),
   update: bindCatalogueCommand('update', updateCommand),
   outdated: bindCatalogueCommand('outdated', outdatedCommand),
+  audit: bindCatalogueCommand('audit', auditCommand),
   ls: bindCatalogueCommand('ls', lsCommand),
   tree: bindCatalogueCommand('tree', treeCommand),
   why: bindCatalogueCommand('why', whyCommand),

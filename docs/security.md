@@ -103,7 +103,7 @@ It protects against new installs taking a version that turned out broken or vuln
 
 The owner of a package yanks such a version with `bell yank` and a message, such as which version to take instead. A new resolution then takes no yanked version, and an exact version that names one fails with `version-yanked` unless the lockfile holds it.
 
-A yank removes no tarball and changes no lockfile. A project that already locked the version keeps installing it, and `bell install`, `bell add`, and `bell remove` report it there with the message of its yank; moving off it is up to the project. See [Unpublishing](/docs/unpublishing#yanking).
+A yank removes no tarball and changes no lockfile. A project that already locked the version keeps installing it, and `bell install`, `bell add`, and `bell remove` report it there with the message of its yank; moving off it is up to the project. [bell audit](/docs/installing#bell-audit) lists every such version of the lockfile and fails a job of CI on one. See [Unpublishing](/docs/unpublishing#yanking).
 
 ## Who owns a name
 
