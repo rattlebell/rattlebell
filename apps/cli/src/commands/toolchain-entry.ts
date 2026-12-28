@@ -12,6 +12,7 @@ import {
   findLockedMacToolchain,
   findLockedToolchain,
   findNewestMacToolchainPin,
+  findNewestProvingToolchainPin,
   findNewestToolchainPin,
   formatToolchainChoiceFix,
   lockListedToolchain,
@@ -175,7 +176,35 @@ export const loadNewestPin = async (loadToolchains: LoadToolchains): Promise<Bel
   return { success: true, value: pin };
 };
 
-// The same for a project that asks for the toolchain of a Mac.
+export type NewProjectPin = {
+  pin: CompilerPin;
+  // Whether the registry lists the release with a proof kit, so that bell check can prove with it.
+  hasProofKit: boolean;
+};
+
+// The pin of a project bell creates: the newest release that proves, and while none does, the newest one.
+export const loadNewProjectPin = async (loadToolchains: LoadToolchains): Promise<BellResult<NewProjectPin>> =>
+{
+  const toolchains = await loadToolchains();
+
+  if (!toolchains.success)
+  {
+    return toolchains;
+  }
+
+  const provingPin = findNewestProvingToolchainPin(toolchains.value);
+
+  if (provingPin !== null)
+  {
+    return { success: true, value: { pin: provingPin, hasProofKit: true } };
+  }
+
+  const newestPin = await loadNewestPin(loadToolchains);
+
+  return newestPin.success ? { success: true, value: { pin: newestPin.value, hasProofKit: false } } : newestPin;
+};
+
+// As loadNewestPin, for a project that asks for the toolchain of a Mac.
 export const loadNewestMacPin = async (loadToolchains: LoadToolchains): Promise<BellResult<CompilerPin>> =>
 {
   const toolchains = await loadToolchains();

@@ -7,33 +7,37 @@ import type { ProjectScaffold } from './project-scaffold.ts';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { crateRootFileNames } from '@rattlebell/proof-system/proof-project';
 
 import { buildProjectScaffold } from './project-scaffold.ts';
 
 const CI_DOC_PATH = join(import.meta.dirname, '../../../../docs/ci.md');
 
 const name = packageNameSchema.parse('acme__thing');
-const crateKinds = ['library', 'program'] as const;
 
 const getContent = (scaffold: ProjectScaffold, path: string): string | undefined =>
 {
-  return scaffold.otherFiles.find((file) => file.path === path)?.content;
+  return scaffold.files.find((file) => file.path === path)?.content;
 };
 
 describe('buildProjectScaffold', () =>
 {
-  it.each(crateKinds)('names the first root file of a %s and the same other files for each kind', (kind) =>
+  it.each(
+    [
+      { kind: 'library', rootFilePath: 'src/lib.rt' },
+      { kind: 'program', rootFilePath: 'src/main.rt' },
+    ] as const,
+  )('holds the root file $rootFilePath of a $kind last', ({ kind, rootFilePath }) =>
   {
     const scaffold = buildProjectScaffold({ name: name, kind: kind });
 
-    expect(scaffold.rootFile.path).toBe(`src/${crateRootFileNames[kind][0]}`);
-    expect(scaffold.otherFiles.map((file) => file.path)).toEqual([
+    expect(scaffold.rootFilePath).toBe(rootFilePath);
+    expect(scaffold.files.map((file) => file.path)).toEqual([
       '.gitignore',
       'README.md',
       'AGENTS.md',
       '.github/workflows/package.yml',
       'proofs/Lib.antt',
+      rootFilePath,
     ]);
   });
 

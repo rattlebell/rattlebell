@@ -2,9 +2,7 @@ import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
-import type { ProofCrate } from '@rattlebell/proof-system/proof-system';
 
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
@@ -13,36 +11,26 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../command.ts';
 import type { Block, NextStep, RichText } from '../output/blocks.ts';
-import type { ScaffoldFile } from '../scaffold/project-scaffold.ts';
+import type { ProjectScaffold, ScaffoldFile } from '../scaffold/project-scaffold.ts';
 
-import { ABSENT_SYSTEM_CODES, attemptFileSystemCallTolerating } from '../lib/file-system.ts';
+import { loadEntryStats } from '../lib/file-system.ts';
 import { createPackageFile } from '../lib/package-files.ts';
 import { createManifest, loadManifest } from '../lib/project.ts';
 import { buildNext, buildStatus, parseProse } from '../output/blocks.ts';
-import { buildProjectScaffold, GITIGNORE_PATH } from '../scaffold/project-scaffold.ts';
-import { installProject } from './install.ts';
-import { buildRunToolchainLoader, loadNewestPin } from './toolchain-entry.ts';
-
-type ProjectSourcesPresent = {
-  kind: 'present';
-  rootFilePath: string;
-};
-
-// The scaffold brings them.
-type ProjectSourcesMissing = {
-  kind: 'missing';
-  crateKind: ProofCrate['kind'];
-};
-
-export type ProjectSources = ProjectSourcesPresent | ProjectSourcesMissing;
+import { GITIGNORE_PATH } from '../scaffold/project-scaffold.ts';
+import { installProject, planFrozenInstall } from './install.ts';
+import { buildRunToolchainLoader, loadNewProjectPin } from './toolchain-entry.ts';
 
 type CreatedProjectPinned = {
   rattle: CompilerPin;
+  // Whether the registry lists the pinned release with a proof kit.
+  hasProofKit: boolean;
   pinError: null;
 };
 
 type CreatedProjectUnpinned = {
   rattle: null;
+  hasProofKit: false;
   // Why the registry named no release.
   pinError: BellError;
 };
@@ -109,8 +97,10 @@ const createScaffoldFiles = async (
         files.written.push(scaffoldFile.path);
         break;
       case 'exists':
-      case 'linked':
         files.kept.push(scaffoldFile.path);
+        break;
+      case 'linked':
+        files.kept.push(created.value.linkedPath);
         break;
     }
   }
@@ -118,64 +108,26 @@ const createScaffoldFiles = async (
   return { success: true, value: files };
 };
 
-type PlannedSources = {
-  rootFilePath: string;
-  // The root file last: a run that ended before it finds no sources in the folder, so the next one writes the rest.
-  scaffoldFiles: ScaffoldFile[];
-};
-
-const planSources = (name: PackageName, sources: ProjectSources): PlannedSources =>
+// A link at the path counts too. False where the file system does not say, whose fault the install names.
+const hasLockfile = async (folderPath: string): Promise<boolean> =>
 {
-  switch (sources.kind)
-  {
-    case 'present':
-      return { rootFilePath: sources.rootFilePath, scaffoldFiles: [] };
-    case 'missing':
-    {
-      const { rootFile, otherFiles } = buildProjectScaffold({ name: name, kind: sources.crateKind });
+  const stats = await loadEntryStats(join(folderPath, LOCKFILE_FILE_NAME));
 
-      return { rootFilePath: rootFile.path, scaffoldFiles: [...otherFiles, rootFile] };
-    }
-  }
+  return stats.success && stats.value !== null;
 };
 
-// Null for a missing lockfile and for one that cannot be read, whose fault the install names.
-const loadLockfileText = async (folderPath: string): Promise<string | null> =>
-{
-  const lockfilePath = join(folderPath, LOCKFILE_FILE_NAME);
-  const text = await attemptFileSystemCallTolerating({
-    action: 'read',
-    path: lockfilePath,
-    toleratedSystemCodes: ABSENT_SYSTEM_CODES,
-    call: () => readFile(lockfilePath, 'utf8'),
-  });
-
-  return text.success ? text.value : null;
-};
-
-const listLockfileChange = (previousText: string | null, text: string | null): CreatedProjectFiles =>
-{
-  if (text === null)
-  {
-    return { written: [], kept: [] };
-  }
-
-  return text === previousText
-    ? { written: [], kept: [LOCKFILE_FILE_NAME] }
-    : { written: [LOCKFILE_FILE_NAME], kept: [] };
-};
-
-// Makes the folder a project: the files of the scaffold where it has no sources, the manifest, and the lockfile. The
-// manifest comes after the files, so that a run whose write failed can run again.
+// Makes the folder a project: the files of the scaffold, the manifest, and the lockfile. The manifest comes after the
+// files, so that a run whose write failed can run again.
 export const createProject = async (params: {
   context: CommandContext;
   folderPath: string;
   name: PackageName;
-  sources: ProjectSources;
+  // Without files for a folder that has sources.
+  scaffold: ProjectScaffold;
 }): Promise<BellResult<CreatedProject>> =>
 {
   const loadToolchains = buildRunToolchainLoader(params.context);
-  const pin = await loadNewestPin(loadToolchains);
+  const newPin = await loadNewProjectPin(loadToolchains);
   // A person may have written the file while the registry answered.
   const existsError = await findManifestExistsError(params.folderPath);
 
@@ -184,8 +136,7 @@ export const createProject = async (params: {
     return { success: false, error: existsError };
   }
 
-  const { rootFilePath, scaffoldFiles } = planSources(params.name, params.sources);
-  const files = await createScaffoldFiles(params.folderPath, scaffoldFiles);
+  const files = await createScaffoldFiles(params.folderPath, params.scaffold.files);
 
   if (!files.success)
   {
@@ -197,8 +148,8 @@ export const createProject = async (params: {
     version: '0.1.0',
     description: `The package ${formatPackageDisplayName(params.name)}.`,
     license: 'MIT',
-    root: rootFilePath,
-    rattle: pin.success ? pin.value : null,
+    root: params.scaffold.rootFilePath,
+    rattle: newPin.success ? newPin.value.pin : null,
   });
   const createdManifest = await createManifest({ folderPath: params.folderPath, manifest: manifest });
 
@@ -212,16 +163,20 @@ export const createProject = async (params: {
     return { success: false, error: buildManifestExistsError(params.folderPath) };
   }
 
-  const previousLockfileText = await loadLockfileText(params.folderPath);
+  const isLockfileKept = await hasLockfile(params.folderPath);
   const installed = await installProject({
     context: params.context,
     projectFolderPath: params.folderPath,
     loadToolchains: loadToolchains,
     buildDraft: (draft) => draft,
-    // Also in CI, whose freeze guards a lockfile, and a new project has none.
-    planInstall: (_, resolveInstall) => resolveInstall(new Set()),
+    // A lockfile that stands there is never rewritten. Without one the install resolves also in CI, whose freeze guards
+    // a lockfile.
+    planInstall: async (inputs, resolveInstall) =>
+    {
+      return isLockfileKept || inputs.lockfile !== null ? planFrozenInstall(inputs) : resolveInstall(new Set());
+    },
   });
-  const lockfileChange = listLockfileChange(previousLockfileText, await loadLockfileText(params.folderPath));
+  const isLockfileWritten = !isLockfileKept && await hasLockfile(params.folderPath);
   const project = {
     folderPath: params.folderPath,
     manifestPath: join(params.folderPath, MANIFEST_FILE_NAME),
@@ -229,17 +184,17 @@ export const createProject = async (params: {
     version: manifest.version,
     root: manifest.root,
     files: {
-      written: [...files.value.written, MANIFEST_FILE_NAME, ...lockfileChange.written],
-      kept: [...files.value.kept, ...lockfileChange.kept],
+      written: [...files.value.written, MANIFEST_FILE_NAME, ...(isLockfileWritten ? [LOCKFILE_FILE_NAME] : [])],
+      kept: [...files.value.kept, ...(isLockfileKept ? [LOCKFILE_FILE_NAME] : [])],
     },
     installError: installed.success ? null : installed.error,
   };
 
   return {
     success: true,
-    value: pin.success
-      ? { ...project, rattle: pin.value, pinError: null }
-      : { ...project, rattle: null, pinError: pin.error },
+    value: newPin.success
+      ? { ...project, rattle: newPin.value.pin, hasProofKit: newPin.value.hasProofKit, pinError: null }
+      : { ...project, rattle: null, hasProofKit: false, pinError: newPin.error },
   };
 };
 
@@ -250,18 +205,23 @@ const listFileLines = (files: CreatedProjectFiles): string[] =>
   return files.kept.length === 0 ? [writtenLine] : [writtenLine, `Left unchanged ${files.kept.join(', ')}`];
 };
 
+const isPinWithoutProofKit = (project: CreatedProject): boolean =>
+{
+  return project.rattle !== null && !project.hasProofKit;
+};
+
 const listNextSteps = (project: CreatedProject): NextStep[] =>
 {
   const installSteps = project.installError === null ? [] : [{ command: 'install', text: 'write the lockfile' }];
   const pinSteps = project.pinError === null ? [] : [{ command: 'toolchain install', text: 'pin the compiler' }];
+  const workSteps = isPinWithoutProofKit(project)
+    ? [{ command: 'build', text: 'build the project' }]
+    : [
+      { command: 'check', text: 'prove the project and get the verdict' },
+      { command: 'prove', text: 'show the open goals while you work' },
+    ];
 
-  return [
-    ...installSteps,
-    ...pinSteps,
-    { command: 'check', text: 'prove the project and get the verdict' },
-    { command: 'prove', text: 'show the open goals while you work' },
-    { command: 'add <name>', text: 'add a dependency' },
-  ];
+  return [...installSteps, ...pinSteps, ...workSteps, { command: 'add <name>', text: 'add a dependency' }];
 };
 
 // The further lines stand below the files.
@@ -294,16 +254,31 @@ export const listCreatedProjectBlocks = (project: CreatedProject, furtherLines: 
     }));
   }
 
-  if (project.installError !== null)
+  if (isPinWithoutProofKit(project))
   {
     blocks.push(buildStatus({
       state: 'attention',
-      title: 'The install did not finish',
+      title: 'The compiler it pins cannot prove yet',
       lines: [
-        parseProse(project.installError.message),
-        parseProse(project.installError.fix),
-        parseProse('Run `bell install` then to finish it'),
+        'The registry lists no proof kit for it, so it builds the project and proves nothing',
+        parseProse(
+          'Once `bell toolchain ls` shows one, run `bell toolchain install`, which locks it, then `bell check`',
+        ),
       ],
+    }));
+  }
+
+  if (project.installError !== null)
+  {
+    // The fix of a frozen lockfile is an install itself.
+    const finishLines = project.installError.code === 'lockfile-frozen'
+      ? []
+      : [parseProse('Run `bell install` then to finish it')];
+
+    blocks.push(buildStatus({
+      state: 'attention',
+      title: 'The install did not finish',
+      lines: [parseProse(project.installError.message), parseProse(project.installError.fix), ...finishLines],
     }));
   }
 

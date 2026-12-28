@@ -1,31 +1,34 @@
-import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 
-import { describe, expect, it, vi } from 'vitest';
-
-import type { RecordingSpecContext } from '../testing/command-context.ts';
+import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
 import type { CreatedProject } from './create-project.ts';
 
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { listFolderFilePaths, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+import { compilerPinSchema } from '@rattlebell/contract/compilers';
+import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { createManifest, loadManifest } from '../lib/project.ts';
-import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { countTerminalWrites } from '../testing/command-context.ts';
+import { createPackageStore } from '../lib/store.ts';
+import { getSpecError, getSpecValue, specWriteError } from '../testing/bell-result.ts';
 import {
-  answerSpecToolchains,
-  buildCreatingSpecContext,
-  listSpecProjectFiles,
-  SPEC_NEWEST_PIN,
-  specWriteError,
-} from '../testing/created-projects.ts';
+  buildFakeRegistrySpecContext,
+  buildSpecCommandContextFromFetch,
+  countTerminalWrites,
+} from '../testing/command-context.ts';
+import { SPEC_PIN, specListedRelease } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { initCommand } from './init.ts';
 
-vi.mock('../lib/project.ts', async (importOriginal) =>
-{
-  const original = await importOriginal<typeof import('../lib/project.ts')>();
+vi.mock('../lib/project.ts', { spy: true });
 
-  return { ...original, createManifest: vi.fn(original.createManifest) };
-});
+const TOOLCHAIN_LIST_ROUTE = 'GET /api/v1/toolchain-list';
 
 const SCAFFOLD_PATHS = [
   '.gitignore',
@@ -37,12 +40,28 @@ const SCAFFOLD_PATHS = [
 ];
 const PROJECT_FILE_PATHS = ['rattlebell.json', 'rattlebell.lock'];
 
-const buildSpecContext = (cwd: string): Promise<RecordingSpecContext> =>
-{
-  return buildCreatingSpecContext({ cwd: cwd, answerRequest: answerSpecToolchains });
+const newestPin = compilerPinSchema.parse('rattle-foundation@0.1.0-preview.4');
+const newestWithoutProofKit: ListedToolchain = {
+  ...specListedRelease,
+  compiler: buildSpecFoundationCompiler('0.1.0-preview.4', 'd'.repeat(40)),
+  archives: { ...specListedRelease.archives, proofKit: null },
 };
 
-const runSpecInit = (spec: Pick<RecordingSpecContext, 'context'>): ReturnType<typeof initCommand.run> =>
+const answerSpecToolchains = (toolchains: ListedToolchain[]): void =>
+{
+  fakeRegistry.answerRoute(TOOLCHAIN_LIST_ROUTE, [buildJsonAnswer(200, { toolchains: toolchains })]);
+};
+
+const buildSpecContext = async (cwd: string, env: Record<string, string> = {}): Promise<FakeRegistrySpecContext> =>
+{
+  return buildFakeRegistrySpecContext({
+    cwd: cwd,
+    env: env,
+    store: createPackageStore(await createTemporaryFolder()),
+  });
+};
+
+const runSpecInit = (spec: Pick<FakeRegistrySpecContext, 'context'>): ReturnType<typeof initCommand.run> =>
 {
   return initCommand.run({ options: {}, positionals: [] }, spec.context);
 };
@@ -56,10 +75,10 @@ const createSpecProjectFolder = async (name: string): Promise<string> =>
   return folderPath;
 };
 
-const writeSpecFile = async (folderPath: string, path: string, content: string): Promise<void> =>
+// Without what bell keeps for itself below .rattlebell/.
+const listSpecProjectFiles = async (folderPath: string): Promise<string[]> =>
 {
-  await mkdir(dirname(join(folderPath, path)), { recursive: true });
-  await writeFile(join(folderPath, path), content);
+  return (await listFolderFilePaths(folderPath)).filter((path) => !path.startsWith('.rattlebell/'));
 };
 
 const expectUnpinnedProject = async (folderPath: string, result: CreatedProject, reason: string): Promise<void> =>
@@ -79,6 +98,12 @@ const expectUnpinnedProject = async (folderPath: string, result: CreatedProject,
   expect(await listSpecProjectFiles(folderPath)).toEqual([...SCAFFOLD_PATHS, ...PROJECT_FILE_PATHS].toSorted());
 };
 
+beforeEach(() =>
+{
+  fakeRegistry.reset();
+  answerSpecToolchains([specListedRelease]);
+});
+
 describe('bell init in a folder without sources', () =>
 {
   it('writes a library with its manifest, pinned to the newest release, and its lockfile', async () =>
@@ -95,11 +120,12 @@ describe('bell init in a folder without sources', () =>
       root: 'src/lib.rt',
       files: { written: [...SCAFFOLD_PATHS, ...PROJECT_FILE_PATHS], kept: [] },
       installError: null,
-      rattle: SPEC_NEWEST_PIN,
+      rattle: SPEC_PIN,
+      hasProofKit: true,
       pinError: null,
     });
     expect(drawSpecResult(initCommand, result).plain).toBe(`Created the project my_thing 0.1.0
-  Compiler ${SPEC_NEWEST_PIN}
+  Compiler ${SPEC_PIN}
   Wrote ${[...SCAFFOLD_PATHS, ...PROJECT_FILE_PATHS].join(', ')}
 `);
     expect(drawSpecResult(initCommand, result).person).toContain('Next   b check');
@@ -107,21 +133,47 @@ describe('bell init in a folder without sources', () =>
       name: 'my_thing',
       description: 'The package my_thing.',
       license: 'MIT',
-      rattle: SPEC_NEWEST_PIN,
+      rattle: SPEC_PIN,
     });
     expect(await listSpecProjectFiles(folderPath)).toEqual([...SCAFFOLD_PATHS, ...PROJECT_FILE_PATHS].toSorted());
     // The install takes the list the pin came from.
-    expect(spec.requestedUrls).toHaveLength(1);
+    expect(fakeRegistry.requests).toHaveLength(1);
+  });
+
+  it('pins an older release with a proof kit before the newest one without', async () =>
+  {
+    answerSpecToolchains([newestWithoutProofKit, specListedRelease]);
+
+    const result = getSpecValue(await runSpecInit(await buildSpecContext(await createSpecProjectFolder('my_thing'))));
+
+    expect(result).toMatchObject({ rattle: SPEC_PIN, hasProofKit: true, installError: null });
+  });
+
+  it('pins the newest release and says that it cannot prove yet where none has a proof kit', async () =>
+  {
+    answerSpecToolchains([newestWithoutProofKit, {
+      ...specListedRelease,
+      archives: { ...specListedRelease.archives, proofKit: null },
+    }]);
+
+    const result = getSpecValue(await runSpecInit(await buildSpecContext(await createSpecProjectFolder('my_thing'))));
+
+    expect(result).toMatchObject({ rattle: newestPin, hasProofKit: false, installError: null });
+
+    const drawn = drawSpecResult(initCommand, result);
+
+    expect(drawn.plain).toContain(`warning  The compiler it pins cannot prove yet
+  The registry lists no proof kit for it, so it builds the project and proves nothing
+  Once \`bell toolchain ls\` shows one, run \`bell toolchain install\`, which locks it, then \`bell check\`
+`);
+    expect(drawn.person).toContain('Next   b build');
+    expect(drawn.person).not.toContain('b prove');
   });
 
   it('writes the lockfile also where CI is set', async () =>
   {
     const folderPath = await createSpecProjectFolder('my_thing');
-    const spec = await buildCreatingSpecContext({
-      cwd: folderPath,
-      answerRequest: answerSpecToolchains,
-      env: { CI: 'true' },
-    });
+    const spec = await buildSpecContext(folderPath, { CI: 'true' });
     const result = getSpecValue(await runSpecInit(spec));
 
     expect(result.installError).toBeNull();
@@ -132,8 +184,7 @@ describe('bell init in a folder without sources', () =>
   {
     const folderPath = await createSpecProjectFolder('my_thing');
 
-    await writeSpecFile(folderPath, 'README.md', 'my own text');
-    await writeSpecFile(folderPath, '.gitignore', 'node_modules\n');
+    await writeFolderFiles(folderPath, { 'README.md': 'my own text', '.gitignore': 'node_modules\n' });
 
     const result = getSpecValue(await runSpecInit(await buildSpecContext(folderPath)));
 
@@ -156,29 +207,50 @@ describe('bell init in a folder without sources', () =>
 
     const result = getSpecValue(await runSpecInit(await buildSpecContext(folderPath)));
 
-    expect(result.files.kept).toEqual(['.github/workflows/package.yml']);
+    expect(result.files.kept).toEqual(['.github']);
     expect(await readdir(elsewherePath)).toEqual([]);
+  });
+
+  it.each([
+    { title: 'to an empty folder', hasTarget: true },
+    { title: 'whose target is gone', hasTarget: false },
+  ])('writes nothing and asks no registry where src is a link $title', async ({ hasTarget }) =>
+  {
+    const folderPath = await createSpecProjectFolder('my_thing');
+    const targetPath = join(await createTemporaryFolder(), 'sources');
+    const spec = await buildSpecContext(folderPath);
+
+    if (hasTarget)
+    {
+      await mkdir(targetPath);
+    }
+
+    await symlink(targetPath, join(folderPath, 'src'));
+
+    const error = getSpecError(await runSpecInit(spec));
+
+    expect(error.code).toBe('project-folder-linked');
+    expect(error.message).toContain(join(folderPath, 'src'));
+    expect(await readdir(folderPath)).toEqual(['src']);
+    expect(fakeRegistry.requests).toEqual([]);
   });
 
   it('writes a project without a pin when the registry lists no toolchain', async () =>
   {
-    const folderPath = await createSpecProjectFolder('my_thing');
-    const spec = await buildCreatingSpecContext({
-      cwd: folderPath,
-      answerRequest: () => Promise.resolve(Response.json({ toolchains: [] })),
-    });
+    answerSpecToolchains([]);
 
-    await expectUnpinnedProject(folderPath, getSpecValue(await runSpecInit(spec)), 'The registry lists no toolchain');
+    const folderPath = await createSpecProjectFolder('my_thing');
+    const result = getSpecValue(await runSpecInit(await buildSpecContext(folderPath)));
+
+    await expectUnpinnedProject(folderPath, result, 'The registry lists no toolchain');
   });
 
   it('writes a project without a pin when the registry does not answer', async () =>
   {
+    fakeRegistry.answerRoute(TOOLCHAIN_LIST_ROUTE, [UNREACHABLE_ANSWER]);
+
     const folderPath = await createSpecProjectFolder('my_thing');
-    const spec = await buildCreatingSpecContext({
-      cwd: folderPath,
-      answerRequest: () => Promise.reject(new TypeError('fetch failed')),
-    });
-    const result = getSpecValue(await runSpecInit(spec));
+    const result = getSpecValue(await runSpecInit(await buildSpecContext(folderPath)));
 
     expect(result.pinError?.code).toBe('registry-unreachable');
     await expectUnpinnedProject(folderPath, result, result.pinError?.message ?? 'no reason');
@@ -191,10 +263,9 @@ describe('bell init in a folder without sources', () =>
 
     await writeFile(filePath, '');
 
-    const spec = await buildCreatingSpecContext({
+    const spec = buildFakeRegistrySpecContext({
       cwd: folderPath,
-      answerRequest: answerSpecToolchains,
-      storePath: join(filePath, 'store'),
+      store: createPackageStore(join(filePath, 'store')),
     });
     const result = getSpecValue(await runSpecInit(spec));
 
@@ -217,6 +288,26 @@ describe('bell init in a folder without sources', () =>
 
     expect(result.installError?.code).toBe('project-folder-linked');
     expect(result.files.written).toEqual([...SCAFFOLD_PATHS, ...PROJECT_FILE_PATHS]);
+  });
+
+  it('installs from a rattlebell.lock that stands there and never rewrites it', async () =>
+  {
+    const folderPath = await createSpecProjectFolder('my_thing');
+    const lockfileText = JSON.stringify({ formatVersion: 2, packages: { json: buildSpecRegistryEntry([]) } });
+
+    await writeFolderFiles(folderPath, { 'rattlebell.lock': lockfileText });
+
+    const result = getSpecValue(await runSpecInit(await buildSpecContext(folderPath)));
+
+    expect(await readFile(join(folderPath, 'rattlebell.lock'), 'utf8')).toBe(lockfileText);
+    expect(result.files).toEqual({ written: [...SCAFFOLD_PATHS, 'rattlebell.json'], kept: ['rattlebell.lock'] });
+    expect(result.installError?.code).toBe('lockfile-frozen');
+    expect(result.installError?.message).toContain('json is locked but no manifest reaches it');
+
+    const { plain } = drawSpecResult(initCommand, result);
+
+    expect(plain).toContain('Run `bell install --no-frozen-lockfile` outside CI');
+    expect(plain).not.toContain('Run `bell install` then');
   });
 
   it('ends whole when it runs again after the manifest could not be written', async () =>
@@ -246,7 +337,7 @@ describe('bell init in a folder with sources', () =>
   {
     const folderPath = await createSpecProjectFolder('my_thing');
 
-    await writeSpecFile(folderPath, sources.sourcePath, 'fn main() {}\n');
+    await writeFolderFiles(folderPath, { [sources.sourcePath]: 'fn main() {}\n' });
 
     const result = getSpecValue(await runSpecInit(await buildSpecContext(folderPath)));
 
@@ -273,7 +364,7 @@ describe('bell init', () =>
     expect(error.code).toBe('manifest-exists');
     expect(error.message).toContain(manifestPath);
     expect(await readFile(manifestPath, 'utf8')).toBe(text);
-    expect(spec.requestedUrls).toEqual([]);
+    expect(fakeRegistry.requests).toEqual([]);
     expect(await readdir(folderPath)).toEqual(['rattlebell.json']);
   });
 
@@ -281,17 +372,19 @@ describe('bell init', () =>
   {
     const folderPath = await createSpecProjectFolder('my_thing');
     const manifestPath = join(folderPath, 'rattlebell.json');
-    const spec = await buildCreatingSpecContext({
+    const context = buildSpecCommandContextFromFetch({
       cwd: folderPath,
-      answerRequest: async () =>
+      env: {},
+      fetch: async (...request) =>
       {
         await writeFile(manifestPath, 'by hand');
 
-        return answerSpecToolchains();
+        return fakeRegistry.fetch(...request);
       },
+      report: () => undefined,
     });
 
-    expect(getSpecError(await runSpecInit(spec)).code).toBe('manifest-exists');
+    expect(getSpecError(await runSpecInit({ context: context })).code).toBe('manifest-exists');
     expect(await readFile(manifestPath, 'utf8')).toBe('by hand');
     expect(await readdir(folderPath)).toEqual(['rattlebell.json']);
   });

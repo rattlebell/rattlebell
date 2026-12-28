@@ -8,9 +8,10 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import type { Command } from '../command.ts';
 import type { CreatedProject } from './create-project.ts';
 
-import { attemptFileSystemCallTolerating, deleteFolder } from '../lib/file-system.ts';
+import { attemptFileSystemCallTolerating } from '../lib/file-system.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { parseProse } from '../output/blocks.ts';
+import { buildProjectScaffold } from '../scaffold/project-scaffold.ts';
 import { createProject, listCreatedProjectBlocks } from './create-project.ts';
 
 const buildFolderExistsError = (folderPath: string): BellError =>
@@ -70,7 +71,7 @@ export const newCommand: Command<'new', CreatedProject> = {
       context: context,
       folderPath: folderPath,
       name: name.value,
-      sources: { kind: 'missing', crateKind: input.options.bin ? 'program' : 'library' },
+      scaffold: buildProjectScaffold({ name: name.value, kind: input.options.bin ? 'program' : 'library' }),
     });
 
     if (project.success)
@@ -78,17 +79,15 @@ export const newCommand: Command<'new', CreatedProject> = {
       return project;
     }
 
-    const deleted = await deleteFolder(folderPath);
-
-    return deleted.success
-      ? project
-      : {
-        success: false,
-        error: {
-          ...project.error,
-          fix: `${project.error.fix} Delete the folder ${folderPath} first, which bell new made and could not delete.`,
-        },
-      };
+    // Another process may have written into the folder meanwhile, so bell deletes nothing of it.
+    return {
+      success: false,
+      error: {
+        ...project.error,
+        fix:
+          `${project.error.fix} \`bell new\` made the folder ${folderPath}, which stays: look at what it holds and delete it before you run \`bell new\` again.`,
+      },
+    };
   },
   blocks: (result) =>
   {
