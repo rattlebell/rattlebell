@@ -5,10 +5,11 @@ import type { CommandDescription } from '@rattlebell/contract/commands';
 import type { CommandLine } from './command-line.ts';
 import type { CommandEntry } from './command.ts';
 
-import { parseCommandArguments, readCommandLine } from './command-line.ts';
+import { readCommandLine } from './command-line.ts';
 import { toCommandEntry } from './command.ts';
 import { commands } from './commands/index.ts';
 import { getSpecValue } from './testing/bell-result.ts';
+import { parseSpecLine } from './testing/command-line.ts';
 
 const launchDescription = {
   group: 'packages',
@@ -44,21 +45,6 @@ const specEntries = [
 const entriesWithLaunch = [...commands, buildSpecEntry('launch', launchDescription)];
 
 const noGlobals: CommandLine['globals'] = { json: false, verbose: false, help: false, version: false };
-
-const parseSpecLine = (
-  argv: string[],
-  commandEntries: CommandEntry[] = specEntries,
-): ReturnType<typeof parseCommandArguments> =>
-{
-  const line = readCommandLine(argv, commandEntries);
-
-  if (line.entry === null)
-  {
-    throw new Error(`No command of the spec stands in ${argv.join(' ')}.`);
-  }
-
-  return parseCommandArguments(line.entry, line);
-};
 
 describe('readCommandLine', () =>
 {
@@ -180,7 +166,8 @@ describe('parseCommandArguments', () =>
 {
   it('gives the command its options, and the package before the arguments of the program', () =>
   {
-    const parsed = getSpecValue(parseSpecLine(['launch', '--bin', 'serve', 'ratwc', '--yes', '--', '--bin', 'a']));
+    const argv = ['launch', '--bin', 'serve', 'ratwc', '--yes', '--', '--bin', 'a'];
+    const parsed = getSpecValue(parseSpecLine(argv, specEntries));
 
     expect(parsed).toEqual({
       input: {
@@ -197,7 +184,7 @@ describe('parseCommandArguments', () =>
     { argv: ['play', '--', 'serve', 'a'], positionals: [], programArguments: ['serve', 'a'] },
   ])('tells a name from an argument behind -- for $argv', (testCase) =>
   {
-    expect(getSpecValue(parseSpecLine(testCase.argv)).input).toEqual({
+    expect(getSpecValue(parseSpecLine(testCase.argv, specEntries)).input).toEqual({
       options: { bin: null, yes: false },
       positionals: testCase.positionals,
       programArguments: testCase.programArguments,
@@ -214,7 +201,7 @@ describe('parseCommandArguments', () =>
 
   it('takes the package behind -- too', () =>
   {
-    expect(getSpecValue(parseSpecLine(['launch', '--', 'ratwc', '--yes'])).input).toEqual({
+    expect(getSpecValue(parseSpecLine(['launch', '--', 'ratwc', '--yes'], specEntries)).input).toEqual({
       options: { bin: null, yes: false },
       positionals: ['ratwc'],
       programArguments: ['--yes'],
@@ -223,7 +210,7 @@ describe('parseCommandArguments', () =>
 
   it('gives no positional without an argument, and reads the registry', () =>
   {
-    expect(getSpecValue(parseSpecLine(['l', '--registry', 'https://r.test']))).toEqual({
+    expect(getSpecValue(parseSpecLine(['l', '--registry', 'https://r.test'], specEntries))).toEqual({
       input: { options: { bin: null, yes: false }, positionals: [], programArguments: [] },
       registry: 'https://r.test',
     });
@@ -231,11 +218,11 @@ describe('parseCommandArguments', () =>
 
   it('refuses an unknown option in front of the package, and none behind it', () =>
   {
-    expect(parseSpecLine(['launch', '--shout', 'ratwc'])).toMatchObject({
+    expect(parseSpecLine(['launch', '--shout', 'ratwc'], specEntries)).toMatchObject({
       success: false,
       error: { code: 'invalid-request', message: expect.stringContaining(`'--shout'`) as string },
     });
-    expect(parseSpecLine(['launch', 'ratwc', '--shout'])).toMatchObject({ success: true });
+    expect(parseSpecLine(['launch', 'ratwc', '--shout'], specEntries)).toMatchObject({ success: true });
   });
 
   it.each([

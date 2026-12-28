@@ -55,6 +55,8 @@ The repository is a pnpm workspace.
 | `packages/release`       | the release of an app: bundle, executable, notices, release tag   |
 | `examples`               | three small packages of Rattle source                             |
 | `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
+| `plugins/rattlebell`     | the plugin for Claude Code: a skill and the MCP server            |
+| `.claude-plugin`         | the marketplace that offers this plugin                           |
 | `scripts`                | the check of the spelling of the name, a part of `lint`           |
 | `.github`                | the workflows, the forms of issues, and the labels                |
 
@@ -170,6 +172,27 @@ A case that promises something else than before takes a new name. The cases of t
 ```sh
 docker build --platform linux/amd64 --file apps/checker/Dockerfile --tag rattlebell-checker:ci .
 docker run --rm --network none --volume "$PWD:/workspace:ro" --entrypoint /usr/bin/tini rattlebell-checker:ci -- node /workspace/apps/checker/isolation/run-image-cases.ts
+```
+
+## Changing the plugin for Claude Code
+
+`plugins/rattlebell` is what a user of [the plugin](docs/getting-started.md#the-plugin-for-claude-code) installs, the whole folder and nothing else. `.claude-plugin/marketplace.json` offers it.
+
+**A merge to `main` is the release.** The manifest holds no `version`, so Claude Code takes the commit for it, and each user gets the change with the next update of the marketplace. There is no number to raise.
+
+`bell` and the website reach their users later than that, with a release of their own. So the skill keeps to what is out:
+
+- It names only commands and options that the newest release of `bell` has. `claude-plugin.spec.ts` in `apps/cli/src` holds it to the commands on `main`, which can be ahead.
+- It links only to pages that [rattlebell.com](https://rattlebell.com) serves already.
+- When you rename a command or an option, the old name keeps working beside the new one, as the scripts of others need it too: a command keeps it as its alias, or as an entry of its own where it has an alias already, and an option as an entry of its own. The skill takes the new name once the release is out.
+
+The skill copies nothing of the docs and links to them. The job `claude-plugin` of the CI validates both files with Claude Code itself and refuses anything that would run on its own, such as a hook.
+
+To try a change, add your checkout as a marketplace in Claude Code and install the plugin from it. Its name is the one of the marketplace on GitHub, which it takes the place of until you add that one again:
+
+```text
+/plugin marketplace add ./
+/plugin install rattlebell@rattlebell
 ```
 
 ## Pull requests
