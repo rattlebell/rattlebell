@@ -300,6 +300,7 @@ static class Launcher
     $outdatedPaths = @(
       foreach ($name in $commandNames) {
         $path = Get-CommandPath $name
+        # Windows shows the AssemblyDescription of a program, which holds the hash, as its Comments.
         $isCurrent = [IO.File]::Exists($path) -and
           [Diagnostics.FileVersionInfo]::GetVersionInfo($path).Comments -ceq $sourceHash
 

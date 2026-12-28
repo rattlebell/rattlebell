@@ -176,10 +176,10 @@ export const buildChildProcessEnv = (env: Record<string, string>): Record<string
 const SETTLE_AFTER_EXIT_MS = 1000;
 
 // Settles once the process exited and either both line readers closed or SETTLE_AFTER_EXIT_MS passed, so no line is
-// reported after the outcome and a process that left the group cannot hold the run open. The child leads a process
-// group of its own, so each signal but those for the child alone reaches the processes it started and kept in the group:
-// every forwarded signal bell receives while the child runs, and on the timeout SIGINT, then SIGKILL once the grace
-// passed or the run settles with its output still open.
+// reported after the outcome and a process that left the group cannot hold the run open. Except on Windows, the child
+// leads a process group of its own, so each signal but those for the child alone reaches the processes it started and
+// kept in the group: every forwarded signal bell receives while the child runs, and on the timeout SIGINT, then SIGKILL
+// once the grace passed or the run settles with its output still open.
 export const runChildProcess = (params: {
   command: string[];
   folderPath: string;
