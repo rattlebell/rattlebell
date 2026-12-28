@@ -653,6 +653,23 @@ describe('saveLink', () =>
     expect(await readdir(testFolderPath)).toEqual(['folder']);
     expect(await readdir(folderPath)).toEqual([]);
   });
+
+  it.each([
+    { title: 'one target', targetNames: Array.from({ length: 8 }, () => 'target') },
+    { title: 'different targets', targetNames: Array.from({ length: 8 }, (_, i) => `target-${i}`) },
+  ])('succeeds in each of several calls at once with $title and leaves one link', async ({ targetNames }) =>
+  {
+    const linkPath = join(testFolderPath, 'link');
+    const targetPaths = targetNames.map((targetName) => join(testFolderPath, targetName));
+
+    const outcomes = await Promise.all(
+      targetPaths.map((targetPath) => saveLink({ linkPath: linkPath, targetPath: targetPath })),
+    );
+
+    expect(outcomes.filter((outcome) => !outcome.success)).toEqual([]);
+    expect(targetPaths).toContain(getSpecValue(await loadLinkTarget(linkPath)));
+    expect(await readdir(testFolderPath)).toEqual(['link']);
+  });
 });
 
 describe('trimWindowsLinkTarget', () =>
@@ -701,19 +718,6 @@ describe('loadLinkTarget', () =>
     expect(await loadLinkTarget(filePath)).toEqual({ success: true, value: null });
     expect(await loadLinkTarget(testFolderPath)).toEqual({ success: true, value: null });
   });
-
-  // Windows answers ENOENT for such a path, so there it counts as a missing entry.
-  it.skipIf(process.platform === 'win32')('answers file-system-failed for a path below a file', async () =>
-  {
-    const filePath = join(testFolderPath, 'file.txt');
-
-    await writeFile(filePath, 'content');
-
-    const error = getSpecError(await loadLinkTarget(join(filePath, 'link')));
-
-    expect(error.code).toBe('file-system-failed');
-    expect(error.message).toContain(`could not read the link ${join(filePath, 'link')}`);
-  });
 });
 
 describe('listFolderEntries', () =>
@@ -755,18 +759,6 @@ describe('loadEntryStats', () =>
     expect(getSpecValue(await loadEntryStats(linkPath))?.isSymbolicLink()).toBe(true);
     expect(await loadEntryStats(join(testFolderPath, 'missing'))).toEqual({ success: true, value: null });
   });
-
-  // Windows answers ENOENT for such a path, so there it counts as a missing entry.
-  it.skipIf(process.platform === 'win32')('answers file-system-failed for a path below a file', async () =>
-  {
-    const filePath = join(testFolderPath, 'file.txt');
-
-    await writeFile(filePath, 'content');
-
-    expect(getSpecError(await loadEntryStats(join(filePath, 'entry'))).message).toBe(
-      `rattlebell could not read the type of ${join(filePath, 'entry')}: the file system answered ENOTDIR.`,
-    );
-  });
 });
 
 describe('deleteEntry', () =>
@@ -782,20 +774,6 @@ describe('deleteEntry', () =>
     expect(await deleteEntry({ action: 'delete the link', path: linkPath })).toEqual({ success: true, value: null });
     expect(await readdir(testFolderPath)).toEqual(['file.txt']);
     expect(await deleteEntry({ action: 'delete the link', path: linkPath })).toEqual({ success: true, value: null });
-  });
-
-  // Windows answers ENOENT for such a path, so there it counts as a missing entry.
-  it.skipIf(process.platform === 'win32')('names the action in its error for a path below a file', async () =>
-  {
-    const filePath = join(testFolderPath, 'file.txt');
-
-    await writeFile(filePath, 'content');
-
-    const deleted = await deleteEntry({ action: 'delete the record', path: join(filePath, 'entry') });
-
-    expect(getSpecError(deleted).message).toBe(
-      `rattlebell could not delete the record ${join(filePath, 'entry')}: the file system answered ENOTDIR.`,
-    );
   });
 });
 
@@ -851,18 +829,31 @@ describe('deleteFolder', () =>
     expect(await isPathPresent(folderPath)).toBe(false);
     expect(await deleteFolder(folderPath)).toEqual({ success: true, value: null });
   });
+});
 
-  // Windows answers ENOENT for such a path, so there it counts as a missing folder.
-  it.skipIf(process.platform === 'win32')('answers file-system-failed naming a path below a file', async () =>
+describe('a path below a file', () =>
+{
+  // Windows answers ENOENT for such a path, so there it counts as a missing entry.
+  it.skipIf(process.platform === 'win32').each([
+    { title: 'loadLinkTarget', action: 'read the link', call: loadLinkTarget },
+    { title: 'loadEntryStats', action: 'read the type of', call: loadEntryStats },
+    {
+      title: 'deleteEntry',
+      action: 'delete the record',
+      call: (path: string) => deleteEntry({ action: 'delete the record', path: path }),
+    },
+    { title: 'deleteFolder', action: 'delete the folder', call: deleteFolder },
+  ])('makes $title answer file-system-failed', async ({ action, call }) =>
   {
     const filePath = join(testFolderPath, 'file.txt');
+    const path = join(filePath, 'entry');
 
     await writeFile(filePath, 'content');
 
-    const error = getSpecError(await deleteFolder(join(filePath, 'folder')));
+    const error = getSpecError<unknown>(await call(path));
 
     expect(error.code).toBe('file-system-failed');
-    expect(error.message).toContain(`could not delete the folder ${join(filePath, 'folder')}`);
+    expect(error.message).toBe(`rattlebell could not ${action} ${path}: the file system answered ENOTDIR.`);
   });
 });
 

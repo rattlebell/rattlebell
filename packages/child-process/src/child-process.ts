@@ -179,8 +179,7 @@ const SETTLE_AFTER_EXIT_MS = 1000;
 // reported after the outcome and a process that left the group cannot hold the run open. The child leads a process
 // group of its own, so each signal but those for the child alone reaches the processes it started and kept in the group:
 // every forwarded signal bell receives while the child runs, and on the timeout SIGINT, then SIGKILL once the grace
-// passed or the run settles with its output still open. On Windows the child stays on the console of this process, and a
-// timeout ends the child alone, at once.
+// passed or the run settles with its output still open.
 export const runChildProcess = (params: {
   command: string[];
   folderPath: string;
@@ -244,6 +243,7 @@ export const runChildProcess = (params: {
     {
       if (isWindows)
       {
+        // Whatever the signal, it ends the child at once, and nothing the child started.
         child.kill(signal);
       }
       else if (child.pid !== undefined)

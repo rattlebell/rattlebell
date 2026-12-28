@@ -10,18 +10,11 @@ import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { listAbsolutePathFolders } from '../lib/process-environment.ts';
 import { quotePosixShellText } from '../lib/shell-arguments.ts';
 
-type ScriptShellPosix = {
-  kind: 'posix';
-  path: string;
-};
-
-type ScriptShellWindows = {
-  kind: 'windows';
-  path: string;
-};
-
 // The shell that runs a script. Both read the language of a POSIX shell; the kind says how the command reaches it.
-export type ScriptShell = ScriptShellPosix | ScriptShellWindows;
+export type ScriptShell = {
+  kind: 'posix' | 'windows';
+  path: string;
+};
 
 type WindowsShellCandidate = {
   shellPath: string;

@@ -1,6 +1,6 @@
-import { mkdir, writeFile } from 'node:fs/promises';
 import { delimiter, join, win32 } from 'node:path';
 
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import type { ScriptShell } from './script-shell.ts';
@@ -18,13 +18,7 @@ const createFolderWithFiles = async (relativeFilePaths: string[]): Promise<strin
 {
   const folderPath = await createTemporaryFolder();
 
-  for (const relativeFilePath of relativeFilePaths)
-  {
-    const filePath = join(folderPath, relativeFilePath);
-
-    await mkdir(join(filePath, '..'), { recursive: true });
-    await writeFile(filePath, '');
-  }
+  await writeFolderFiles(folderPath, Object.fromEntries(relativeFilePaths.map((path) => [path, ''])));
 
   return folderPath;
 };

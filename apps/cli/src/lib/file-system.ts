@@ -608,20 +608,8 @@ export const deleteEntry = async (params: {
   });
 };
 
-// Puts the link in the place of a link or a file. A rename does so in one step, but Windows refuses one onto a junction,
-// so there the entry goes first, and a crash before the rename leaves no link until the same command runs again.
-const moveLinkIntoPlace = async (temporaryLinkPath: string, linkPath: string): Promise<BellResult<null>> =>
+const renameLink = async (temporaryLinkPath: string, linkPath: string): Promise<BellResult<null>> =>
 {
-  if (process.platform === 'win32')
-  {
-    const deleted = await deleteEntry({ action: 'delete the link', path: linkPath });
-
-    if (!deleted.success)
-    {
-      return deleted;
-    }
-  }
-
   return attemptFileSystemCall({
     action: `move the link ${temporaryLinkPath} to`,
     path: linkPath,
@@ -632,6 +620,58 @@ const moveLinkIntoPlace = async (temporaryLinkPath: string, linkPath: string): P
       return null;
     },
   });
+};
+
+// Windows refuses a rename onto a junction, so the entry goes first, and a crash before the rename leaves no link until
+// the same command runs again. Another process may save its link in between; one to the same target counts as moved.
+const replaceWindowsLink = async (params: {
+  temporaryLinkPath: string;
+  linkPath: string;
+  targetPath: string;
+}): Promise<BellResult<null>> =>
+{
+  const deleted = await deleteEntry({ action: 'delete the link', path: params.linkPath });
+  const moved = deleted.success ? await renameLink(params.temporaryLinkPath, params.linkPath) : deleted;
+
+  if (moved.success)
+  {
+    return moved;
+  }
+
+  const currentTarget = await loadLinkTarget(params.linkPath);
+
+  if (!currentTarget.success || currentTarget.value !== params.targetPath)
+  {
+    return moved;
+  }
+
+  await deleteLeftoverFile(params.temporaryLinkPath);
+
+  return { success: true, value: null };
+};
+
+const WINDOWS_LINK_MAX_ATTEMPTS = 10;
+
+// Puts the link in the place of a link or a file, which a rename does in one step everywhere but on Windows.
+const moveLinkIntoPlace = async (params: {
+  temporaryLinkPath: string;
+  linkPath: string;
+  targetPath: string;
+}): Promise<BellResult<null>> =>
+{
+  if (process.platform !== 'win32')
+  {
+    return renameLink(params.temporaryLinkPath, params.linkPath);
+  }
+
+  let moved = await replaceWindowsLink(params);
+
+  for (let attempt = 2; !moved.success && attempt <= WINDOWS_LINK_MAX_ATTEMPTS; attempt++)
+  {
+    moved = await replaceWindowsLink(params);
+  }
+
+  return moved;
 };
 
 // Makes the place hold a link to the target, and leaves a link that does so already untouched. An interrupted call may
@@ -668,7 +708,11 @@ export const saveLink = async (params: {
     return linked;
   }
 
-  const moved = await moveLinkIntoPlace(temporaryLinkPath, params.linkPath);
+  const moved = await moveLinkIntoPlace({
+    temporaryLinkPath: temporaryLinkPath,
+    linkPath: params.linkPath,
+    targetPath: params.targetPath,
+  });
 
   if (!moved.success)
   {

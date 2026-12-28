@@ -51,4 +51,20 @@ describe('listAbsolutePathFolders', () =>
     ]);
     expect(listAbsolutePathFolders('', posix)).toEqual([]);
   });
+
+  it.each([
+    { title: 'a quoted entry', pathVariable: '"C:\\Program Files\\Git"', folders: ['C:\\Program Files\\Git'] },
+    { title: 'a quoted semicolon', pathVariable: 'C:\\a;"C:\\b;c";D:\\d', folders: ['C:\\a', 'C:\\b;c', 'D:\\d'] },
+    { title: 'quotes around a part', pathVariable: 'C:\\"b;c"\\bin;D:\\d', folders: ['C:\\b;c\\bin', 'D:\\d'] },
+    { title: 'a quote without its end', pathVariable: 'C:\\a;"C:\\b;D:\\d', folders: ['C:\\a', 'C:\\b;D:\\d'] },
+    { title: 'a quoted relative or empty entry', pathVariable: '"tools";"";"C:tools";D:\\d', folders: ['D:\\d'] },
+  ])('reads $title as Windows does', ({ pathVariable, folders }) =>
+  {
+    expect(listAbsolutePathFolders(pathVariable, win32)).toEqual(folders);
+  });
+
+  it('keeps a quote as a character of the name on other systems', () =>
+  {
+    expect(listAbsolutePathFolders('/a"b:c":"/d"', posix)).toEqual(['/a"b']);
+  });
 });

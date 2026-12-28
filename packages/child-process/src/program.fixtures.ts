@@ -5,8 +5,8 @@ import { TestRunner } from 'vitest';
 
 import { createTemporaryFolder } from './temporary-folder.fixtures.ts';
 
-// Ends the running case as skipped on Windows, which has no /bin/sh and starts no shell script as a program. A fixture
-// that writes such a program calls it, so no case that starts the program needs a mark of its own.
+// Ends the running case as skipped on Windows. A fixture that writes a shell program or starts a shell calls it, so its
+// cases need no mark; a case that does so without such a fixture calls it itself.
 export const skipWithoutPosixShell = (): void =>
 {
   if (process.platform === 'win32')
