@@ -1087,7 +1087,8 @@ const buildProjectContext = (params: ResolutionInputs, fixed: FixedGraph): Proje
   });
 };
 
-// Its error speaks of no wait, since no graph stands without the minimum release age either.
+// Its error speaks of no wait, since no graph stands without the minimum release age either, and the calls it suggests
+// keep --allow-young.
 export const loadNeededReleaseAgeExclusions = async (
   params: Omit<ResolutionInputs, 'young'>,
 ): Promise<BellResult<NeededReleaseAgeExclusions>> =>
