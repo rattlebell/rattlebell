@@ -10,6 +10,7 @@ import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/chi
 
 import { createProjectFolder } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { rememberProof } from '../lib/known-proof.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
 import { buildNext } from '../output/blocks.ts';
@@ -99,6 +100,14 @@ export const checkCommand: Command<'check', CheckResult> = {
     {
       return outcome;
     }
+
+    await rememberProof({
+      store: context.store,
+      projectFolderPath: project.folderPath,
+      provedBy: COMMAND_TEXT,
+      outcome: outcome.value,
+      report: context.report,
+    });
 
     return {
       success: true,

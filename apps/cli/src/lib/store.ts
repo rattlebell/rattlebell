@@ -17,6 +17,7 @@ import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integrityToHexDigest, sha256HexDigestExpression, versionSchema } from '@rattlebell/contract/versions';
 
+import { knownProofSchema } from '../resolve/known-proof.ts';
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
@@ -26,9 +27,11 @@ import {
   listFolderEntries,
   loadFreeDiskBytes,
   loadLinkTarget,
+  loadRealPath,
   saveLinkAtomically,
 } from './file-system.ts';
 import { runInClaimedFolder } from './folder-claim.ts';
+import { loadJsonFile, saveJsonFileInPrivateFolder } from './json-file.ts';
 import { createUnpackedArchiveStore, moveStoreFolderAside } from './unpacked-archive-store.ts';
 
 declare const recordNameBrand: unique symbol;
@@ -147,6 +150,8 @@ const PRUNE_FOLDER_PREFIX = '.prune-';
 // Dot names, which no package name can take, so they never meet a name folder.
 const LINKED_PROJECTS_FOLDER_NAME = '.projects';
 const WORK_FOLDERS_FOLDER_NAME = '.work';
+
+const KNOWN_PROOF_FILE_NAME = 'known-proof.json';
 
 const pruneFolderNameExpression = /^\.prune-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
@@ -467,6 +472,40 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     });
   };
 
+  const getKnownProofFilePath = (recordName: RecordName): string =>
+  {
+    return join(getWorkFoldersPath(recordName), KNOWN_PROOF_FILE_NAME);
+  };
+
+  const loadKnownProof = async (projectFolderPath: string): Promise<KnownProof | null> =>
+  {
+    const realProjectFolderPath = await loadRealPath(projectFolderPath);
+
+    if (!realProjectFolderPath.success)
+    {
+      return null;
+    }
+
+    const file = await loadJsonFile({
+      filePath: getKnownProofFilePath(toRecordName(realProjectFolderPath.value)),
+      schema: knownProofSchema,
+    });
+
+    return file.kind === 'parsed' ? file.value : null;
+  };
+
+  const saveKnownProof = async (projectFolderPath: string, knownProof: KnownProof): Promise<BellResult<null>> =>
+  {
+    const recordName = await saveProjectRecord(projectFolderPath);
+
+    if (!recordName.success)
+    {
+      return recordName;
+    }
+
+    return saveJsonFileInPrivateFolder({ filePath: getKnownProofFilePath(recordName.value), value: knownProof });
+  };
+
   const loadLinkedProjects = async (): Promise<BellResult<LinkedProject[]>> =>
   {
     const entries = await listFolderEntries(linkedProjectsFolderPath);
@@ -741,8 +780,8 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     loadLinkedProjects: loadLinkedProjects,
     deleteLinkedProject: deleteLinkedProject,
     runInProjectWorkFolder: runInProjectWorkFolder,
-    loadKnownProof: () => Promise.reject(new Error('The store keeps no proof yet.')),
-    saveKnownProof: () => Promise.reject(new Error('The store keeps no proof yet.')),
+    loadKnownProof: loadKnownProof,
+    saveKnownProof: saveKnownProof,
     loadStoredEntries: loadStoredEntries,
     measureStoredEntry: measureStoredEntry,
     deleteStoredEntry: deleteStoredEntry,

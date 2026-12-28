@@ -10,6 +10,7 @@ import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { ProveResult } from './prove.ts';
 
+import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { getSpecValue } from '../testing/bell-result.ts';
@@ -35,6 +36,8 @@ const PROVE_WITH_DEFAULT_TACTIC = { options: { 'default-tactic': true }, positio
 const PROOFS_ROOT_PATH = 'proofs/Lib.antt';
 const NO_PROOFS_NOTICE =
   'The project has no proofs/Lib.antt. Run `bell prove --default-tactic` to write it, so that a tactic tries every goal.';
+
+const proofInputDigest = computeIntegrity(new TextEncoder().encode('the sources'));
 
 const goalsOpenAnswer: CheckAnswer = {
   state: 'refused',
@@ -96,6 +99,58 @@ describe('proveCommand', () =>
     expect(project.reportedEvents).toEqual([
       { kind: 'activity', label: 'Trying the goals of the project', progress: null },
     ]);
+  });
+
+  it('remembers the proof of the sources as one of bell prove', async () =>
+  {
+    const crates = buildCrateAnswers(specAcceptedAnswer, goalsOpenAnswer);
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        proveProject: () =>
+        {
+          return Promise.resolve({ success: true, value: { crates: crates, proofInputDigest: proofInputDigest } });
+        },
+      }),
+    });
+
+    getSpecValue(await proveCommand.run(PROVE, project.context));
+
+    expect(await project.context.store.loadKnownProof(project.projectFolderPath)).toEqual({
+      proofInputDigest: proofInputDigest,
+      provedBy: 'bell prove',
+      packages: crates,
+    });
+  });
+
+  it('remembers no proof without a digest of its input', async () =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer)),
+    });
+
+    getSpecValue(await proveCommand.run(PROVE, project.context));
+
+    expect(await project.context.store.loadKnownProof(project.projectFolderPath)).toBeNull();
+  });
+
+  it('answers as ever where the proof cannot be remembered, and says so in a notice', async () =>
+  {
+    const crates = buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer);
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        proveProject: () =>
+        {
+          return Promise.resolve({ success: true, value: { crates: crates, proofInputDigest: proofInputDigest } });
+        },
+      }),
+    });
+    vi.spyOn(project.context.store, 'saveKnownProof').mockResolvedValue({
+      success: false,
+      error: { code: 'file-system-failed', message: 'The disk is full.', fix: 'Free some space.' },
+    });
+
+    expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual(['The disk is full.']);
   });
 
   it('refuses a second run of the project while the first one proves, and leaves its folder and the project alone', async () =>
@@ -269,7 +324,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
         where a = args.a
   ✗ app 1.0.0        refused, since its dependency geometry 1.0.0 is refused
 
-  Only b check gives the verdict
+  Only b check gives the verdict, and b test runs the tests
 `,
       plain: `2 of 2 packages are not proved
   2 open goals
@@ -279,7 +334,7 @@ geometry 1.0.0: 2 open goals:
   src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
     where a = args.a
 app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
-Only \`bell check\` gives the verdict
+Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 `,
     });
   });
@@ -295,13 +350,13 @@ Only \`bell check\` gives the verdict
     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     2 of 2 packages proved
 
-  Only b check gives the verdict
+  Only b check gives the verdict, and b test runs the tests
 
   Next   b check   get the verdict
 `,
       plain: `No goal open
   2 of 2 packages proved
-Only \`bell check\` gives the verdict
+Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 `,
     });
     expect(drawSpecResult(proveCommand, result, { isVerbose: true }).plain).toContain('geometry 1.0.0: accepted\n');
@@ -353,7 +408,7 @@ Only \`bell check\` gives the verdict
 
   The proof ended there, before it decided 1 package
 
-  Only b check gives the verdict
+  Only b check gives the verdict, and b test runs the tests
 `,
       plain: `2 of 2 packages are not proved
   2 open goals
@@ -364,7 +419,7 @@ app 1.0.0: 2 open goals:
   src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
     where a = args.a
 The proof ended there, before it decided 1 package: geometry 1.0.0
-Only \`bell check\` gives the verdict
+Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 `,
     });
     expect(drawSpecResult(proveCommand, result, { isVerbose: true }).person).toContain(
