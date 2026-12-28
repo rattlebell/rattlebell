@@ -10,7 +10,7 @@ import {
   libraryCrateNameSchema,
   packageNameSchema,
 } from '@rattlebell/contract/names';
-import { RATTLE_MANIFEST_FILE_NAME } from '@rattlebell/contract/rattle-manifest';
+import { RATTLE_MANIFEST_FILE_NAME, rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
 
 import { getRootCrate, listProgramErrors } from '../proof-project.ts';
 
@@ -179,8 +179,7 @@ const logicFolderNames = ['specs', 'lemmas', 'proofs'];
 // The folders of a crate the tool reads.
 export const sourceFolderNames = [CODE_FOLDER_NAME, ...logicFolderNames];
 
-// The root files the tool knows. It takes no other, and makes a crate of each one it finds.
-const toolRootFilePaths = ['src/lib.rt', 'src/lib.rs', 'src/main.rt', 'src/main.rs'];
+const toolRootFilePaths = [...rootFilePathsByKind.library, ...rootFilePathsByKind.program];
 
 const bazelFileNames = ['build', 'build.bazel', 'module.bazel', 'repo.bazel', 'workspace', 'workspace.bazel'];
 

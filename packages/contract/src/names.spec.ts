@@ -11,6 +11,7 @@ import {
   getRootProgramName,
   getUnpublishedPackageScope,
   githubLoginToScope,
+  isLibraryCrateName,
   libraryCrateNameSchema,
   listPackageEntries,
   listPackageNames,
@@ -52,6 +53,19 @@ describe('parsePackageName', () =>
     expect(parsed.success).toBe(false);
     expect(parsed.success ? '' : parsed.error.message).toContain(testCase.reason);
     expect(parsed.success ? '' : parsed.error.code).toBe('invalid-package-name');
+  });
+});
+
+describe('isLibraryCrateName', () =>
+{
+  it.each([
+    ['std', true],
+    ['alloc', true],
+    ['crate', false],
+    ['file_path', false],
+  ])('answers for %s %s', (text, isLibraryCrate) =>
+  {
+    expect(isLibraryCrateName(text)).toBe(isLibraryCrate);
   });
 });
 

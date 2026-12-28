@@ -18,7 +18,7 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { attemptSystemCall, isSystemError } from '@rattlebell/contract/system-call';
@@ -69,6 +69,41 @@ export const loadRealPath = async (path: string): Promise<BellResult<string>> =>
     path: path,
     call: () => realpath(path),
   });
+};
+
+type FoundInFolder<T> = {
+  // Absolute.
+  folderPath: string;
+  value: T;
+};
+
+// Asks the start folder, then each folder above it up to the root of the disk, and answers the first value one gives;
+// null where none does.
+export const findInNearestFolder = async <T>(
+  startFolderPath: string,
+  loadInFolder: (folderPath: string) => Promise<T | null>,
+): Promise<FoundInFolder<T> | null> =>
+{
+  let folderPath = resolve(startFolderPath);
+
+  for (;;)
+  {
+    const value = await loadInFolder(folderPath);
+
+    if (value !== null)
+    {
+      return { folderPath: folderPath, value: value };
+    }
+
+    const parentFolderPath = dirname(folderPath);
+
+    if (parentFolderPath === folderPath)
+    {
+      return null;
+    }
+
+    folderPath = parentFolderPath;
+  }
 };
 
 // Creates the missing parents too, each with the mode; a folder that stands counts as created and keeps its mode.

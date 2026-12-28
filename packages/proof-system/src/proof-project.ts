@@ -6,6 +6,7 @@ import type { PackagePrograms, ProofCrate, ProofProject, SourceError } from './p
 import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { getRootProgramName, listSortedPackageNames } from '@rattlebell/contract/names';
+import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
 
 export type ProofPackage = {
   // As the package or the project states it in rattlebell.json.
@@ -41,13 +42,17 @@ type ProofProjectFault = ProofProjectPackageMissing | ProofProjectCycle | ProofP
 // A fault is a value, so each caller words its own error.
 export type ProofProjectResult = ProofProjectBuilt | ProofProjectFault;
 
-const programRootFileNames = ['main.rt', 'main.rs'];
+const getFileName = (path: string): string =>
+{
+  return path.slice(path.lastIndexOf('/') + 1);
+};
+
+// By the name of the file alone, so a root in another folder, such as app/main.rt, is a program too.
+const programRootFileNames = rootFilePathsByKind.program.map(getFileName);
 
 const getCrateKind = (rootFilePath: string): ProofCrate['kind'] =>
 {
-  const rootFileName = rootFilePath.slice(rootFilePath.lastIndexOf('/') + 1);
-
-  return programRootFileNames.includes(rootFileName) ? 'program' : 'library';
+  return programRootFileNames.includes(getFileName(rootFilePath)) ? 'program' : 'library';
 };
 
 const buildProofCrate = (proofPackage: ProofPackage): ProofCrate =>

@@ -9,6 +9,7 @@ import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { PACKAGE_LOCAL_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { programNameSchema } from '@rattlebell/contract/names';
+import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
 
 // The programs of a package beside its root crate: each folder below bins/ is one, of the name of that folder.
 export const PROGRAMS_FOLDER_NAME = 'bins';
@@ -16,7 +17,6 @@ export const PROGRAMS_FOLDER_NAME = 'bins';
 export const noPackagePrograms: PackagePrograms = { found: [], faults: [] };
 
 const CODE_FOLDER_NAME = 'src';
-const rootFileNames = ['main.rt', 'main.rs'];
 const codeFileExtensions = ['.rt', '.rs'];
 
 type FoundEntryProgram = {
@@ -41,7 +41,7 @@ const listEntries = (folderPath: string): Promise<Dirent[]> =>
   return readdir(folderPath, { withFileTypes: true });
 };
 
-const findRootFileNames = async (programFolderPath: string): Promise<string[]> =>
+const findRootFilePaths = async (programFolderPath: string): Promise<string[]> =>
 {
   const programEntries = await listEntries(programFolderPath);
 
@@ -52,7 +52,10 @@ const findRootFileNames = async (programFolderPath: string): Promise<string[]> =
 
   const codeEntries = await listEntries(join(programFolderPath, CODE_FOLDER_NAME));
 
-  return rootFileNames.filter((name) => codeEntries.some((entry) => entry.name === name && entry.isFile()));
+  return rootFilePathsByKind.program.filter((path) =>
+  {
+    return codeEntries.some((entry) => `${CODE_FOLDER_NAME}/${entry.name}` === path && entry.isFile());
+  });
 };
 
 const readProgramFolder = async (packageFolderPath: string, folderName: string): Promise<FoundEntry> =>
@@ -68,23 +71,23 @@ const readProgramFolder = async (packageFolderPath: string, folderName: string):
     );
   }
 
-  const [rootFileName, otherRootFileName] = await findRootFileNames(join(packageFolderPath, folderPath));
+  const [rootFilePath, otherRootFilePath] = await findRootFilePaths(join(packageFolderPath, folderPath));
 
-  if (rootFileName === undefined)
+  if (rootFilePath === undefined)
   {
     return buildFault(
       `the folder ${folderText} holds no regular file at src/main.rt or src/main.rs, so it is no program`,
     );
   }
 
-  if (otherRootFileName !== undefined)
+  if (otherRootFilePath !== undefined)
   {
     return buildFault(`the folder ${folderText} holds src/main.rt and src/main.rs, and a program has one root file`);
   }
 
   return {
     kind: 'program',
-    program: { name: name.data, folderPath: folderPath, rootFilePath: `${CODE_FOLDER_NAME}/${rootFileName}` },
+    program: { name: name.data, folderPath: folderPath, rootFilePath: rootFilePath },
   };
 };
 

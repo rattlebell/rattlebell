@@ -129,6 +129,12 @@ export const libraryCrateNameSchema = z.string().regex(flatCrateNameExpression).
 
 export type LibraryCrateName = z.infer<typeof libraryCrateNameSchema>;
 
+// Whether every Rattle build brings the crate itself, so no package has its name.
+export const isLibraryCrateName = (text: string): boolean =>
+{
+  return rattleLibraryCrateNames.includes(text);
+};
+
 // The name of the crate: a flat name, or scope__name for the package shown as @scope/name.
 export const packageNameSchema = z.string()
   .regex(packageNameExpression, 'not a package name')

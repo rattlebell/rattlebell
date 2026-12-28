@@ -12,6 +12,7 @@ import type { Command } from '../command.ts';
 
 import { loadManifest, saveManifest } from '../lib/project.ts';
 import { buildNext, buildStatus, parseProse } from '../output/blocks.ts';
+import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
 import { buildRunToolchainLoader, loadNewestPin } from './toolchain-entry.ts';
 
 type CreatedPackage = {
@@ -91,8 +92,7 @@ export const initCommand: Command<'init', InitResult> = {
 
     const manifest = projectManifestSchema.parse({
       name: name.value,
-      version: '0.1.0',
-      description: `The package ${formatPackageDisplayName(name.value)}.`,
+      ...buildDefaultManifestFields(name.value),
       license: 'MIT',
       rattle: pin.success ? pin.value : null,
     });

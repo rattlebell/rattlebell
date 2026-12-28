@@ -8,6 +8,13 @@ import { versionSchema } from './versions.ts';
 // changes one place.
 export const RATTLE_MANIFEST_FILE_NAME = 'Rattle.json';
 
+// The root files these tools find in the folder of a crate, from that folder on. They take no other, and make a crate
+// of each one they find.
+export const rootFilePathsByKind: Record<'library' | 'program', string[]> = {
+  library: ['src/lib.rt', 'src/lib.rs'],
+  program: ['src/main.rt', 'src/main.rs'],
+};
+
 const rattleManifestCrateSchema = z.strictObject({
   // The folder of the crate, relative to the folder of this file; `.` for that folder itself.
   path: z.string().min(1),

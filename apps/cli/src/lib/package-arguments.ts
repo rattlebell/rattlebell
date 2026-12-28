@@ -39,7 +39,7 @@ export const formatPackageArgument = (name: PackageName, version: Range | Versio
 // A call bell suggests: copied as it stands, it takes the same package of the same registry.
 export const formatPackageCall = (params: {
   context: Pick<CommandContext, 'registryUrl' | 'env'>;
-  commandText: CompilerCommandText;
+  commandText: CompilerCommandText | 'bell add';
   optionWords: string[];
   name: PackageName;
   // null names none.
