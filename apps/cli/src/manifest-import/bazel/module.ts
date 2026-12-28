@@ -11,20 +11,31 @@ import { readStarlarkCalls } from './starlark-calls.ts';
 
 export const MODULE_FILE_NAME = 'MODULE.bazel';
 
-const moduleArgumentsSchema = z.object({ name: optionalTextSchema, version: optionalTextSchema });
+const moduleArgumentsSchema = z.object({
+  name: optionalTextSchema,
+  version: optionalTextSchema,
+  repo_name: optionalTextSchema,
+});
 const dependencyArgumentsSchema = z.object({
   name: z.string().optional(),
   version: optionalTextSchema,
   repo_name: optionalTextSchema,
 });
 
-// Each call that puts a module in a place of its own, with its argument that names the place.
-const overridePlaceKeys = { local_path_override: 'path', git_override: 'remote', archive_override: 'urls' } as const;
+// Each call that puts a module in a place of its own, with its arguments that name the place, the first one first.
+const overridePlaceKeys = {
+  local_path_override: ['path'],
+  git_override: ['remote'],
+  archive_override: ['url', 'urls'],
+} as const;
+
+type OverridePlaceKey = typeof overridePlaceKeys[keyof typeof overridePlaceKeys][number];
 
 const overrideArgumentsSchema = z.object({
   module_name: z.string().optional(),
   path: z.string().optional(),
   remote: z.string().optional(),
+  url: z.string().nullish(),
   urls: z.union([z.string(), z.array(z.string())]).optional(),
 });
 
@@ -54,6 +65,8 @@ export type BazelModule = {
   file: ForeignFile;
   name: string | null;
   version: string | null;
+  // The name its own labels call the repository by.
+  repositoryName: string | null;
   dependencyByRepository: ReadonlyMap<string, ModuleDependency>;
   overrideByModule: ReadonlyMap<string, ModuleOverride>;
   calls: StarlarkCall[];
@@ -75,6 +88,7 @@ export const readBazelModule = (files: ForeignFiles): BellResult<BazelModule | n
   const overrideByModule = new Map<string, ModuleOverride>();
   let name: string | null = null;
   let version: string | null = null;
+  let repositoryName: string | null = null;
 
   for (const call of calls)
   {
@@ -89,6 +103,7 @@ export const readBazelModule = (files: ForeignFiles): BellResult<BazelModule | n
 
       name = values.value.name;
       version = values.value.version;
+      repositoryName = values.value.repo_name ?? values.value.name;
     }
 
     if (call.name === 'bazel_dep')
@@ -123,13 +138,15 @@ export const readBazelModule = (files: ForeignFiles): BellResult<BazelModule | n
         return values;
       }
 
-      const placeKey = overridePlaceKeys[call.name];
-      const placeValue = values.value[placeKey];
+      const overrideValues = values.value;
+      const placeKeys: readonly OverridePlaceKey[] = overridePlaceKeys[call.name];
+      const placeKey = placeKeys.find((key) => (overrideValues[key] ?? null) !== null);
+      const placeValue = placeKey === undefined ? null : overrideValues[placeKey] ?? null;
       // The further addresses of an archive are mirrors of the first one.
-      const place = Array.isArray(placeValue) ? placeValue[0] : placeValue;
-      const moduleName = values.value.module_name;
+      const place = (Array.isArray(placeValue) ? placeValue[0] : placeValue) ?? null;
+      const moduleName = overrideValues.module_name;
 
-      if (moduleName !== undefined && place !== undefined)
+      if (moduleName !== undefined && placeKey !== undefined && place !== null)
       {
         overrideByModule.set(moduleName, {
           call: call,
@@ -147,6 +164,7 @@ export const readBazelModule = (files: ForeignFiles): BellResult<BazelModule | n
       file: file,
       name: name,
       version: version,
+      repositoryName: repositoryName,
       dependencyByRepository: dependencyByRepository,
       overrideByModule: overrideByModule,
       calls: calls,
@@ -158,7 +176,7 @@ export const readBazelModule = (files: ForeignFiles): BellResult<BazelModule | n
   };
 };
 
-// What the file holds beyond the name and the version of the module and the calls the dependencies rest on.
+// What the file holds beyond the names and the version of the module and the calls the dependencies rest on.
 export const listModuleKeys = (params: {
   module: BazelModule;
   crateName: string;
@@ -171,8 +189,8 @@ export const listModuleKeys = (params: {
   {
     // The name of a module is no name of a crate, so it stays out of what the user settles.
     const moduleValues = params.module.name === params.crateName
-      ? { name: params.module.name, version: null }
-      : { version: null };
+      ? { name: params.module.name, version: null, repo_name: null }
+      : { version: null, repo_name: null };
     const takenValues = call.name === 'module' ? moduleValues : takenValuesByCall.get(call);
 
     return takenValues === undefined

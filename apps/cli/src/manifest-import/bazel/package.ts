@@ -3,7 +3,9 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
 import { z } from 'zod';
 
+import type { KeyStatement } from '../foreign/keys.ts';
 import type {
+  ForeignDependency,
   ForeignFile,
   ForeignFiles,
   ForeignKey,
@@ -21,6 +23,7 @@ import { formatShortList } from '../../lib/format-limited-list.ts';
 import { quoteShortLine } from '../../resolve/foreign-text.ts';
 import { findForeignFile, parseForeignValue } from '../foreign/documents.ts';
 import { refuseNoCrateHere } from '../foreign/folders.ts';
+import { listLackedDependencyDecisions } from '../foreign/further-crates.ts';
 import { takeFirstStatement } from '../foreign/keys.ts';
 import { listOtherNames } from '../foreign/names.ts';
 import { refuseForeignManifest } from '../foreign/package.ts';
@@ -166,9 +169,9 @@ type DependencyPlaces = {
   rattleryDependencyByModule: ReadonlyMap<string, RattleryDependency>;
 };
 
-const findNamedRoot = (rootText: string | undefined, packagePath: string | null): ForeignRoot | null =>
+const findNamedRoot = (rootText: string | null, packagePath: string | null): ForeignRoot | null =>
 {
-  if (rootText === undefined)
+  if (rootText === null)
   {
     return null;
   }
@@ -178,6 +181,60 @@ const findNamedRoot = (rootText: string | undefined, packagePath: string | null)
     && (label.packagePath === null || label.packagePath === packagePath);
 
   return isInPackage ? { kind: 'named', path: label.targetName } : null;
+};
+
+type ReadTarget = BuildTarget & {
+  // The arguments bell reads of every target, which leaves out its root.
+  takenValues: Record<string, unknown>;
+  rootText: string | null;
+  resolvedLabels: ResolvedLabel[];
+};
+
+const readTarget = (params: {
+  file: ForeignFile;
+  target: BuildTarget;
+  places: DependencyPlaces;
+}): BellResult<ReadTarget> =>
+{
+  const values = parseForeignValue({
+    file: params.file,
+    input: params.target.call.namedValues,
+    schema: targetArgumentsSchema,
+  });
+
+  if (!values.success)
+  {
+    return values;
+  }
+
+  const { root: rootText, ...takenValues } = values.value;
+
+  return {
+    success: true,
+    value: {
+      ...params.target,
+      takenValues: takenValues,
+      rootText: rootText ?? null,
+      resolvedLabels: takenValues.deps.map((text) => resolveBazelLabel({ text: text, ...params.places })),
+    },
+  };
+};
+
+const listCrateDependencies = (resolvedLabels: ResolvedLabel[]): ForeignDependency[] =>
+{
+  return resolvedLabels.filter((label) => label.kind === 'crate').map((crate) => crate.dependency);
+};
+
+const listUnreadDepsDecisions = (file: ForeignFile, target: BuildTarget): ImportDecision[] =>
+{
+  const unreadDeps = target.call.unreadArguments.find((argument) => argument.key === 'deps');
+
+  return unreadDeps === undefined ? [] : [{
+    key: 'dependencies',
+    text: `Bazel alone evaluates the deps of ${
+      quoteShortLine(target.crateName)
+    } on line ${unreadDeps.line} of ${file.path}, so add each of its crates yourself`,
+  }];
 };
 
 const readBuildFacts = (params: {
@@ -193,47 +250,72 @@ const readBuildFacts = (params: {
     return targets;
   }
 
-  const target = pickTarget(params.file, targets.value);
+  const pickedTarget = pickTarget(params.file, targets.value);
+
+  if (!pickedTarget.success)
+  {
+    return pickedTarget;
+  }
+
+  const target = readTarget({ file: params.file, target: pickedTarget.value, places: params.places });
 
   if (!target.success)
   {
     return target;
   }
 
-  const { call, crateName, ruleName } = target.value;
-  const values = parseForeignValue({ file: params.file, input: call.namedValues, schema: targetArgumentsSchema });
+  const furtherTargetByCall = new Map<StarlarkCall, ReadTarget>();
 
-  if (!values.success)
+  for (const other of targets.value.filter((candidate) => candidate !== pickedTarget.value))
   {
-    return values;
+    const furtherTarget = readTarget({ file: params.file, target: other, places: params.places });
+
+    if (!furtherTarget.success)
+    {
+      return furtherTarget;
+    }
+
+    furtherTargetByCall.set(other.call, furtherTarget.value);
   }
 
-  const { root: rootText, ...takenValues } = values.value;
+  const { call, crateName, resolvedLabels, rootText, ruleName, takenValues } = target.value;
   const root = findNamedRoot(rootText, params.places.packagePath);
-  const targetCalls = new Set(targets.value.map((other) => other.call));
   const otherCalls = params.build.calls.filter((other) =>
   {
-    return !targetCalls.has(other) && !buildOnlyCallNames.includes(other.name);
+    return other !== call && !buildOnlyCallNames.includes(other.name);
   });
-  const unreadDeps = call.unreadArguments.find((argument) => argument.key === 'deps');
+  const furtherTargets = [...furtherTargetByCall.values()];
+  const packageCrateNames = new Set(listCrateDependencies(resolvedLabels).map((dependency) => dependency.crateName));
 
   return {
     success: true,
     value: {
       crateName: crateName,
       root: root ?? { kind: 'sought', paths: rootFilePathsByKind[rootKindByRule[ruleName]] },
-      resolvedLabels: values.value.deps.map((text) => resolveBazelLabel({ text: text, ...params.places })),
-      otherCrateNames: targets.value.filter((other) => other !== target.value).map((other) => other.crateName),
+      resolvedLabels: resolvedLabels,
+      otherCrateNames: furtherTargets.map((other) => other.crateName),
       foreignKeys: [
         ...listArgumentKeys({
           file: params.file,
           call: call,
           ruleName: ruleName,
           // A root outside of the package is left to the user.
-          takenValues: root === null ? takenValues : values.value,
+          takenValues: root === null ? takenValues : { ...takenValues, root: rootText },
         }),
         ...otherCalls.flatMap((other) =>
         {
+          const furtherTarget = furtherTargetByCall.get(other);
+
+          if (furtherTarget !== undefined)
+          {
+            return listArgumentKeys({
+              file: params.file,
+              call: other,
+              ruleName: furtherTarget.ruleName,
+              takenValues: furtherTarget.takenValues,
+            });
+          }
+
           return other.name === 'package'
             ? listArgumentKeys({ file: params.file, call: other, ruleName: other.name, takenValues: {} })
             : [callToForeignKey(params.file, other)];
@@ -243,12 +325,20 @@ const readBuildFacts = (params: {
         ...linesToUnreadParts(params.file, params.build.unreadLines),
         ...[call, ...otherCalls].flatMap((readCall) => listUnreadArguments(params.file, readCall)),
       ],
-      decisions: unreadDeps === undefined ? [] : [{
-        key: 'dependencies',
-        text: `Bazel alone evaluates the deps of ${
-          quoteShortLine(crateName)
-        } on line ${unreadDeps.line} of ${params.file.path}, so add each of its crates yourself`,
-      }],
+      decisions: [
+        ...listUnreadDepsDecisions(params.file, target.value),
+        ...furtherTargets.flatMap((other) =>
+        {
+          return [
+            ...listUnreadDepsDecisions(params.file, other),
+            ...listLackedDependencyDecisions({
+              crateName: other.crateName,
+              dependencies: listCrateDependencies(other.resolvedLabels),
+              packageCrateNames: packageCrateNames,
+            }),
+          ];
+        }),
+      ],
     },
   };
 };
@@ -308,6 +398,22 @@ const listRepositoryDecisions = (address: string | null, repositoryUrl: string |
     key: 'repository',
     text: `${quoteShortLine(repositoryUrl)} comes from the address ${quoteShortLine(address)} of Rattlery`,
   }];
+};
+
+// The name of rattlery.json, unless the repository or the name of the crate says the same.
+const listUntakenRattleryNames = (params: {
+  name: KeyStatement;
+  addressUrl: string | null;
+  repository: string | null;
+  crateName: string;
+}): ForeignKey[] =>
+{
+  if (params.addressUrl === null)
+  {
+    return listOtherNames(params.crateName, [params.name]);
+  }
+
+  return params.addressUrl === params.repository ? [] : [{ ...params.name, nearKey: 'repository' }];
 };
 
 export const readBazelPackage = (files: ForeignFiles): BellResult<ForeignPackage> =>
@@ -376,6 +482,7 @@ export const readBazelPackage = (files: ForeignFiles): BellResult<ForeignPackage
   const license = takeFirstStatement('license', [rattlery.value.license, statements.license]);
   const { address } = rattlery.value;
   const addressUrl = address === null ? null : buildAddressRepositoryUrl(address);
+  const repository = statements.repository.value ?? addressUrl;
   const crates = resolvedLabels.filter((label) => label.kind === 'crate');
   const libraries = resolvedLabels.filter((label) => label.kind === 'library');
   const usedRattleryDependencies = new Set(crates.map((crate) => crate.rattleryDependency));
@@ -388,7 +495,7 @@ export const readBazelPackage = (files: ForeignFiles): BellResult<ForeignPackage
       version: version.value,
       description: description.value,
       license: license.value,
-      repository: statements.repository.value ?? addressUrl,
+      repository: repository,
       readme: null,
       keywords: rattlery.value.keywords,
       root: facts.value.root,
@@ -404,6 +511,12 @@ export const readBazelPackage = (files: ForeignFiles): BellResult<ForeignPackage
         ...rattlery.value.dependencies
           .filter((dependency) => !usedRattleryDependencies.has(dependency))
           .flatMap((dependency) => dependency.entryKeys),
+        ...listUntakenRattleryNames({
+          name: rattlery.value.name,
+          addressUrl: addressUrl,
+          repository: repository,
+          crateName: crateName,
+        }),
         ...listOtherNames(crateName, [statements.name]),
         ...version.overruledKeys,
         ...description.overruledKeys,

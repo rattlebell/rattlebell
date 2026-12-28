@@ -41,7 +41,9 @@ export type RattleryDependency = {
 };
 
 export type RattleryPackage = {
-  // In full; null where no rattlery.json gives one.
+  // As rattlery.json writes it.
+  name: KeyStatement;
+  // The name in full; null where no rattlery.json gives one.
   address: string | null;
   version: KeyStatement;
   description: KeyStatement;
@@ -76,14 +78,15 @@ export const getAddressCrateName = (address: string): string =>
 // null for a name that is no address.
 export const buildAddressRepositoryUrl = (address: string): string | null =>
 {
-  const [host, owner, name, ...rest] = address.split('/');
+  const [host, owner, name] = address.split('/');
 
   if (host === undefined || owner === undefined || name === undefined)
   {
     return null;
   }
 
-  return host === GITHUB_HOST && rest.length === 0
+  // What follows a repository of GitHub is a folder in it, while the groups of other hosts nest.
+  return host === GITHUB_HOST
     ? buildGithubRepositoryUrl({ owner: owner, name: name })
     : `https://${address}`;
 };
@@ -158,7 +161,7 @@ export const readRattlery = (files: ForeignFiles): BellResult<RattleryPackage> =
       entryKeys: [{ file: manifestPath, key: `deps.${index}`, value: entry, nearKey: null }],
     };
   });
-  const buildStatement = (field: 'version' | 'description' | 'license'): KeyStatement =>
+  const buildStatement = (field: 'name' | 'version' | 'description' | 'license'): KeyStatement =>
   {
     return { file: manifestPath, key: field, value: manifest.value.value[field] };
   };
@@ -167,6 +170,7 @@ export const readRattlery = (files: ForeignFiles): BellResult<RattleryPackage> =
   return {
     success: true,
     value: {
+      name: buildStatement('name'),
       address: name === null ? null : toFullAddress(name),
       version: buildStatement('version'),
       description: buildStatement('description'),

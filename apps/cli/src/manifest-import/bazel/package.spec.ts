@@ -238,6 +238,59 @@ archive_override(
     ]);
   });
 
+  it('reads the one address of an archive_override before its mirrors', () =>
+  {
+    const module = `bazel_dep(name = "words", version = "1.0.0")
+archive_override(
+    module_name = "words",
+    url = "https://github.com/acme/words/archive/v1.zip",
+    urls = ["https://mirror.test/words.zip"],
+)
+`;
+    const { dependencies, foreignKeys } = getSpecValue(readBazelPackage([
+      buildForeignFile('BUILD.bazel', `${loadLine}rattle_library(name = "circles", deps = ["@words"])`),
+      buildForeignFile('MODULE.bazel', module),
+    ]));
+
+    expect(dependencies.map((dependency) => dependency.source)).toEqual([
+      { kind: 'github', owner: 'acme', origin: 'https://github.com/acme/words/archive/v1.zip' },
+    ]);
+    expect(foreignKeys.map((foreignKey) => foreignKey.key)).toEqual(['archive_override.urls']);
+  });
+
+  it.each([
+    ['', { kind: 'path', folder: { file: 'MODULE.bazel', path: 'codec' } }],
+    ['../hex', { kind: 'path', folder: { file: 'MODULE.bazel', path: '../hex/codec' } }],
+    ['/opt/hex', { kind: 'other', origin: '/opt/hex' }],
+  ])('finds a crate below the path %j of a local_path_override', (path, source) =>
+  {
+    const { dependencies } = getSpecValue(readBazelPackage([
+      buildForeignFile('BUILD.bazel', `${loadLine}rattle_library(name = "circles", deps = ["@hex//codec"])`),
+      buildForeignFile(
+        'MODULE.bazel',
+        `bazel_dep(name = "hex")\nlocal_path_override(module_name = "hex", path = "${path}")\n`,
+      ),
+    ]));
+
+    expect(dependencies.map((dependency) => dependency.source)).toEqual([source]);
+  });
+
+  it('knows the own repository by the repo_name of its module', () =>
+  {
+    const { dependencies, foreignKeys } = getSpecValue(readBazelPackage([
+      buildForeignFile('BUILD.bazel', `${loadLine}rattle_library(name = "shapes", deps = ["@sh//lines"])`),
+      buildForeignFile('MODULE.bazel', 'module(name = "shapes", repo_name = "sh")'),
+    ]));
+
+    expect(dependencies).toEqual([{
+      crateName: 'lines',
+      requirement: null,
+      range: null,
+      source: { kind: 'path', folder: { file: 'MODULE.bazel', path: 'lines' } },
+    }]);
+    expect(foreignKeys).toEqual([]);
+  });
+
   it('takes the owner of a package of Rattlery from its address, wherever its archive lies', () =>
   {
     const { dependencies, foreignKeys } = getSpecValue(readBazelPackage([
@@ -329,8 +382,75 @@ rattle_library(
       license: 'MIT',
       repository: 'https://example.org/a',
       decisions: [],
-      foreignKeys: [{ file: 'rattle.toml', key: 'package.license', value: 'Apache-2.0', nearKey: 'license' }],
+      foreignKeys: [
+        { file: 'rattlery.json', key: 'name', value: 'acme/a', nearKey: 'repository' },
+        { file: 'rattle.toml', key: 'package.license', value: 'Apache-2.0', nearKey: 'license' },
+      ],
     });
+  });
+
+  it.each([
+    ['github.com/acme/a', 'https://example.org/a', 'repository'],
+    ['github.com/acme/a', 'https://github.com/acme/a', null],
+    ['geometry', 'https://example.org/a', 'name'],
+    ['new', 'https://example.org/a', null],
+  ])('lists the name %j of rattlery.json beside the repository %j near %j', (name, repository, nearKey) =>
+  {
+    const { foreignKeys } = getSpecValue(readBazelPackage([
+      buildForeignFile('rattlery.json', JSON.stringify({ name: name })),
+      buildForeignFile('BUILD.bazel', `${loadLine}rattle_library(name = "new")`),
+      buildForeignFile('rattle.toml', `[package]\nrepository = "${repository}"\n`),
+    ]));
+
+    expect(foreignKeys).toEqual(
+      nearKey === null ? [] : [{ file: 'rattlery.json', key: 'name', value: name, nearKey: nearKey }],
+    );
+  });
+
+  it.each([
+    ['github.com/acme/mono/geometry', 'https://github.com/acme/mono'],
+    ['gitlab.com/acme/tools/geometry', 'https://gitlab.com/acme/tools/geometry'],
+  ])('takes the repository of the address %j', (name, repository) =>
+  {
+    const file = buildForeignFile('rattlery.json', JSON.stringify({ name: name }));
+
+    expect(getSpecValue(readBazelPackage([file]))).toMatchObject({ crateName: 'geometry', repository: repository });
+  });
+
+  it('lists what a further crate of the file states and the package lacks', () =>
+  {
+    const text = `rattle_binary(
+    name = "cli",
+    deps = ["//args", "//shared", ":core_lib"],
+    proved = False,
+    root = "app/main.rt",
+    srcs = glob(["app/**"]),
+)
+rattle_library(name = "core_lib", deps = ["//shared"], proved = True)
+rattle_binary(name = "tool", deps = DEPS)
+`;
+    const { decisions, foreignKeys, unreadParts } = readBuild(text);
+
+    expect(foreignKeys).toEqual([
+      { file: 'BUILD.bazel', key: 'rattle_library.proved', value: true, nearKey: 'proof' },
+      { file: 'BUILD.bazel', key: 'rattle_binary.proved', value: false, nearKey: 'proof' },
+      { file: 'BUILD.bazel', key: 'rattle_binary.root', value: 'app/main.rt', nearKey: 'root' },
+    ]);
+    expect(unreadParts).toEqual([
+      { file: 'BUILD.bazel', line: 7, key: 'rattle_binary.srcs' },
+      { file: 'BUILD.bazel', line: 10, key: 'rattle_binary.deps' },
+    ]);
+    expect(decisions).toEqual([
+      {
+        key: 'dependencies',
+        text:
+          'The crate "cli" in the same folder also depends on "args", so add what it needs if you keep it in this package',
+      },
+      {
+        key: 'dependencies',
+        text: 'Bazel alone evaluates the deps of "tool" on line 10 of BUILD.bazel, so add each of its crates yourself',
+      },
+    ]);
   });
 
   it.each([
