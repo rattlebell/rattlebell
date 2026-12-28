@@ -45,7 +45,7 @@ Each time a command loads the document of a package or the list of the toolchain
 
 The store keeps the answers of each registry apart. Offline, a call with another `--registry` finds only what was loaded from that one.
 
-A saved answer counts as it does online. A version that was yanked or refused when its document was loaded stays so offline: a new resolution does not take it, a yank of a locked version is reported, and a frozen install ends on a refused one.
+A saved answer counts as it does online. A version that was yanked or refused when its document was loaded stays so offline: a new resolution does not take it, a yank or a [deprecation](/docs/deprecating) of a locked version is reported, and a frozen install ends on a refused one.
 
 What came after that time, `bell` cannot see offline: a new version, a later yank, or a later refusal. The [minimum release age](/docs/dependencies#minimum-release-age) goes by the clock of your machine, so a version that was too young when its document was loaded can be old enough now, without a look at what became of it since. Read the age, and run `bell fetch` again once you have a network.
 
