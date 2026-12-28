@@ -155,7 +155,7 @@ export const listPersonPackageBlocks = (params: {
     });
 
   return [
-    ...(rows.length === 0 ? [] : [{ kind: 'status' as const, rows: rows, body: [] }]),
+    { kind: 'status', rows: rows, body: [] },
     ...listUnreachedBlocks(params.packages, params.isVerbose),
     // With --verbose it stands beside the name of the package.
     ...(params.isVerbose ? [] : listTrustBlocks(params.packages)),

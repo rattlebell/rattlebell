@@ -211,7 +211,7 @@ Beside them stand `platformRefusal` in `platform.unsafe` and `newestPlatformRefu
 
 The result of [bell outdated](/docs/installing#bell-outdated) holds every outdated package, also the indirect ones a terminal only counts:
 
-- `isNarrowedByNames`: whether the call named packages, so `packages` and `deprecated` hold those alone.
+- `namedPackages`: the packages the call named, which `packages` and `deprecated` then hold alone, `null` when it named none.
 - `packages`: the direct dependencies first, then the indirect ones, each group sorted by name. `isDirect` says which of the two a package is. `updateVersion` is `null` for a package `bell update` would drop from the lockfile.
 
 ## Deprecated versions

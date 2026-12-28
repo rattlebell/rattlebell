@@ -149,7 +149,7 @@ json             direct      1.0.0   1.2.0   2.0.0
 @acme/file_path  indirect    2.0.0   2.1.0   3.0.0
 `;
 
-    expect(outdated.isNarrowedByNames).toBe(false);
+    expect(outdated.namedPackages).toBeNull();
     expect(drawSpecResult(outdatedCommand, outdated)).toEqual({
       person: `
   Package   Dependency   Locked   Update   Newest
@@ -243,19 +243,19 @@ json             direct      1.0.0   1.2.0   2.0.0
     }
   });
 
-  it('lists only the named packages, an indirect one for a person too, and resolves with only those released', async () =>
+  it('lists only the named packages, an indirect one for a person too, and names the update with the same names', async () =>
   {
     setUpMixedProject();
 
-    const outdated = getSpecValue(await runOutdated(['@acme/file_path']));
+    const outdated = getSpecValue(await runOutdated(['@acme/file_path', 'yaml']));
 
-    expect(outdated.isNarrowedByNames).toBe(true);
+    expect(outdated.namedPackages).toEqual(['acme__file_path', 'yaml']);
     expect(outdated.packages.map((outdatedPackage) => outdatedPackage.name)).toEqual(['acme__file_path']);
     expect(drawSpecResult(outdatedCommand, outdated).person).toBe(`
   Package           Dependency   Locked   Update   Newest
   @acme/file_path   indirect     2.0.0    2.1.0    3.0.0
 
-  Next   b update
+  Next   b update @acme/file_path yaml
 `);
   });
 
@@ -382,7 +382,7 @@ warning  Deprecated: 1 package
     specWorld.locals = { [toSpecName('json')]: { manifest: buildSpecManifest({}), path: '../json' } };
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
 
-    expect(getSpecValue(await runOutdated([]))).toEqual({ isNarrowedByNames: false, packages: [], deprecated: [] });
+    expect(getSpecValue(await runOutdated([]))).toEqual({ namedPackages: null, packages: [], deprecated: [] });
     expect(specWorld.documentReads).toEqual([]);
   });
 

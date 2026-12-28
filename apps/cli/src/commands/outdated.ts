@@ -66,8 +66,8 @@ type OutdatedPackage = {
 };
 
 export type OutdatedResult = {
-  // Whether the call named packages, so the lists below hold those alone.
-  isNarrowedByNames: boolean;
+  // The packages the call named, which the lists below hold alone; null when it named none.
+  namedPackages: PackageName[] | null;
   packages: OutdatedPackage[];
   // Of every asked package, also of one that is on its newest version.
   deprecated: DeprecatedVersion[];
@@ -218,24 +218,27 @@ const listOutdatedTables = (packages: OutdatedPackage[]): Block[] =>
     ];
   });
 
+  // A table without rows would draw its header alone.
   return rows.length === 0
     ? []
     : [{ kind: 'table', header: ['Package', 'Dependency', 'Locked', 'Update', 'Newest'], rows: rows }];
 };
 
-// One line for the outdated indirect packages the table leaves out.
-const listHiddenIndirectBlocks = (params: { hiddenCount: number; listedCount: number; }): Block[] =>
+const listHiddenIndirectBlocks = (params: {
+  hiddenCount: number;
+  listedCount: number;
+}): Block[] =>
 {
   if (params.hiddenCount === 0)
   {
     return [];
   }
 
-  const packages = formatCount(params.hiddenCount, 'indirect package is', 'indirect packages are');
+  const countText = formatCount(params.hiddenCount, 'indirect package is', 'indirect packages are');
   const outdatedText = params.listedCount === 0 ? 'outdated' : 'outdated too';
   const pronoun = params.hiddenCount === 1 ? 'it' : 'them';
 
-  return [buildNote(parseAsideProse(`${packages} ${outdatedText}, \`--verbose\` lists ${pronoun}`))];
+  return [buildNote(parseAsideProse(`${countText} ${outdatedText}, \`--verbose\` lists ${pronoun}`))];
 };
 
 export const outdatedCommand: Command<'outdated', OutdatedResult> = {
@@ -320,7 +323,7 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
     return {
       success: true,
       value: {
-        isNarrowedByNames: names.value !== null,
+        namedPackages: names.value,
         packages: packages.toSorted(compareOutdatedPackages),
         deprecated: listDeprecatedVersions(answered),
       },
@@ -338,16 +341,18 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       ];
     }
 
-    const listsIndirect = result.isNarrowedByNames || shouldShowDetail(reader);
+    const listsIndirect = result.namedPackages !== null || shouldShowDetail(reader);
     const listed = result.packages.filter((outdated) => outdated.isDirect || listsIndirect);
     // A hidden package moves with the update as well.
     const isUpdateUseful = result.packages.some((outdated) => outdated.updateVersion !== outdated.lockedVersion);
+    // With the same names, since the Update column holds what that call would lock.
+    const updateCommand = ['update', ...(result.namedPackages ?? []).map(formatPackageDisplayName)].join(' ');
 
     return [
       ...listOutdatedTables(listed),
       ...listHiddenIndirectBlocks({ hiddenCount: result.packages.length - listed.length, listedCount: listed.length }),
       ...deprecatedBlocks,
-      ...(isUpdateUseful ? [buildNext({ command: 'update', text: null })] : []),
+      ...(isUpdateUseful ? [buildNext({ command: updateCommand, text: null })] : []),
     ];
   },
 };
