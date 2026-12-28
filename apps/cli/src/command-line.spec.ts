@@ -1,48 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CommandDescription } from '@rattlebell/contract/commands';
-
 import type { CommandLine } from './command-line.ts';
-import type { CommandEntry } from './command.ts';
 
 import { readCommandLine } from './command-line.ts';
-import { toCommandEntry } from './command.ts';
 import { commands } from './commands/index.ts';
 import { getSpecValue } from './testing/bell-result.ts';
 import { parseSpecLine } from './testing/command-line.ts';
+import { buildIdleCommandEntry, launchDescription } from './testing/idle-command.ts';
 
-const launchDescription = {
-  group: 'packages',
-  alias: 'l',
-  summary: 'Launch a program of a package.',
-  usage: 'bell launch [--bin <program>] [--yes] <name> [<argument>...]',
-  options: {
-    bin: { type: 'string', default: null, valueName: 'program', description: 'The program.' },
-    yes: { type: 'boolean', default: false, description: 'Ask nothing.' },
-  },
-  allowPositionals: true,
-  programArgumentsStart: 'first-argument',
-  guide: { title: 'Launching', slug: 'launching' },
-  note: null,
-} as const satisfies CommandDescription;
-
-const buildSpecEntry = (name: string, description: CommandDescription): CommandEntry =>
-{
-  return toCommandEntry({
-    name: name,
-    description: description,
-    implementation: { run: () => Promise.resolve({ success: true, value: null }), blocks: () => [] },
-  });
-};
+const launchEntry = buildIdleCommandEntry('launch', launchDescription);
 
 const specEntries = [
-  buildSpecEntry('launch', launchDescription),
-  buildSpecEntry('team launch', { ...launchDescription, alias: null }),
-  buildSpecEntry('play', { ...launchDescription, alias: null, programArgumentsStart: 'first-argument-or-separator' }),
+  launchEntry,
+  buildIdleCommandEntry('team launch', { ...launchDescription, alias: null }),
+  buildIdleCommandEntry('play', {
+    ...launchDescription,
+    alias: null,
+    programArgumentsStart: 'first-argument-or-separator',
+  }),
 ];
 
 // The commands of bell with one that hands a program everything behind its first argument.
-const entriesWithLaunch = [...commands, buildSpecEntry('launch', launchDescription)];
+const entriesWithLaunch = [...commands, launchEntry];
 
 const noGlobals: CommandLine['globals'] = { json: false, verbose: false, help: false, version: false };
 
