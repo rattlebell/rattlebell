@@ -190,7 +190,7 @@ export const runDockerContainer = async (params: {
     return { success: true, value: { kind: 'killed', signal: 'SIGINT' } };
   }
 
-  const [programPath = ''] = params.run.command;
+  const [containerProgramPath = ''] = params.run.command;
   let hasExecFormatError = false;
   let hasForcedClientExit = false;
   const outcome = await runChildProcess({
@@ -199,7 +199,7 @@ export const runDockerContainer = async (params: {
     env: params.env,
     onLine: (stream, line) =>
     {
-      if (stream === 'stderr' && isExecFormatErrorLine(line, programPath))
+      if (stream === 'stderr' && isExecFormatErrorLine(line, containerProgramPath))
       {
         hasExecFormatError = true;
       }
