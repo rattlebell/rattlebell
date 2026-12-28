@@ -23,6 +23,7 @@ This package is written in Rattle, whose functions carry contracts the compiler 
 - \`bell prove\` shows every open goal. Run it while you work; it gives no verdict.
 - \`bell check\` proves the package and its dependencies and gives the verdict. Run it last: the work is done when it accepts every package.
 - \`bell build\` compiles and proves nothing.
+- \`bell test\` runs the tests. One that passes shows the code right for the inputs it tries, and proves nothing.
 - \`bell fmt\` formats the sources. Run it before you commit.
 ${ownCommandLines}- \`bell add <name>\` and \`bell remove <name>\` change the dependencies and install them. \`bell install\` installs what \`rattlebell.json\` names, such as after a pull.
 - \`bell <command> --help\` shows the usage and the options of a command.
