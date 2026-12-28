@@ -52,6 +52,13 @@ type ForeignDependencySourceOther = {
   origin: string;
 };
 
+// The file names the folder of a package of several crates, and this crate stands in another one below it.
+type ForeignDependencySourcePackageFolder = {
+  kind: 'package-folder';
+  // The folder of the package, as the file writes it.
+  origin: string;
+};
+
 // The file names the dependency alone, as for a registry of the tool.
 type ForeignDependencySourceUnnamed = {
   kind: 'unnamed';
@@ -62,6 +69,7 @@ export type ForeignDependencySource =
   | ForeignDependencySourceSameFolder
   | ForeignDependencySourceGithub
   | ForeignDependencySourceOther
+  | ForeignDependencySourcePackageFolder
   | ForeignDependencySourceUnnamed;
 
 export type ForeignDependency = {

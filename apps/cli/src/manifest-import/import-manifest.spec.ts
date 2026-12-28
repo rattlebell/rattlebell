@@ -5,6 +5,7 @@ import { specManifestFields } from '@rattlebell/contract/manifest.fixtures';
 import { packageListingSchema } from '@rattlebell/contract/routes/packages';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type { ImportedManifest } from './import-draft.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -20,14 +21,12 @@ const buildDocumentRoute = (name: string): string =>
   return `GET /api/v1/packages/${name}/document`;
 };
 
+const NOW = new Date('2026-01-01T00:00:00.000Z');
+
 // Of the owner acme.
-const publishSpecPackage = (name: string, versions: string[]): void =>
+const publishSpecPackage = (name: string, versions: SpecAgedVersion[]): void =>
 {
-  const document = buildSpecAgedPackageDocument({
-    name: name,
-    now: new Date('2026-01-01T00:00:00.000Z'),
-    versions: versions.map((version) => ({ version: version })),
-  });
+  const document = buildSpecAgedPackageDocument({ name: name, now: NOW, versions: versions });
 
   fakeRegistry.answerRoute(buildDocumentRoute(name), [buildJsonAnswer(200, document)]);
 };
@@ -61,7 +60,7 @@ const answerSearch = (names: string[]): void =>
 
 const importSpecFolder = async (cwd: string, from: string | null = null): Promise<ImportedManifest> =>
 {
-  const { context } = buildFakeRegistrySpecContext({ cwd: cwd });
+  const { context } = buildFakeRegistrySpecContext({ cwd: cwd, now: () => NOW });
 
   return getSpecValue(await importManifest({ context: context, from: from }));
 };
@@ -96,8 +95,8 @@ describe('importManifest', () =>
       'text/rattlebell.json': JSON.stringify({ ...specManifestFields, name: 'text' }),
     });
 
-    publishSpecPackage('acme__bits', ['1.0.0', '1.2.0', '2.0.0']);
-    publishSpecPackage('words', ['1.0.0']);
+    publishSpecPackage('acme__bits', [{ version: '1.0.0' }, { version: '1.2.0' }, { version: '2.0.0' }]);
+    publishSpecPackage('words', [{ version: '1.0.0' }]);
     answerAbsentPackage('bits');
     answerAbsentPackage('other__words');
     answerSearch(['acme__paths']);
@@ -156,7 +155,7 @@ rattle_library(name = "geometry", deps = ["@rtly_github.com_acme_bits//:bits"])
       'src/lib.rt': '',
     });
 
-    publishSpecPackage('bits', ['1.1.0']);
+    publishSpecPackage('bits', [{ version: '1.1.0' }]);
     answerAbsentPackage('acme__bits');
 
     const { fields, report } = await importSpecFolder(cwd);
@@ -170,6 +169,30 @@ rattle_library(name = "geometry", deps = ["@rtly_github.com_acme_bits//:bits"])
     });
     expect(report.readFiles).toEqual(['rattlery.json', 'BUILD.bazel']);
     expect(report.undecidedDependencies).toEqual([]);
+  });
+
+  it('takes the newest version an install takes now for a dependency without versions', async () =>
+  {
+    const cwd = await createTemporaryFolderOfFiles({
+      'maraca.toml': `[package]
+name = "app"
+version = "0.1.0"
+
+[dependencies]
+bits = { git = "https://github.com/acme/bits" }
+`,
+    });
+
+    publishSpecPackage('bits', [
+      { version: '1.4.0' },
+      { version: '1.5.0', platform: 'refused' },
+      { version: '2.0.0', hoursAgo: 0 },
+    ]);
+    answerAbsentPackage('acme__bits');
+
+    const { fields } = await importSpecFolder(cwd);
+
+    expect(fields.dependencies).toEqual({ bits: '^1.4.0' });
   });
 
   it('names the file of the call in the error for a crate name another file states', async () =>
