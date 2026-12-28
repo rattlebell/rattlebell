@@ -35,6 +35,7 @@ describe('indexDocumentSchema', () =>
     keywords: [],
     yank: yank,
     deprecation: null,
+    advisories: [],
     publisher: null,
     trustedPublisher: null,
   };

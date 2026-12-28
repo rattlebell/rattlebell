@@ -9,10 +9,10 @@ import type { RouteGroup } from './entry.ts';
 
 const uploadIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/u);
 
-// The message of a yank or a deprecation, one line of visible text. Each refusal ends a sentence that starts with what
-// was refused, such as `The option --message`. The joiners and the variation selectors a message may hold show nothing on
-// their own.
-const versionNoticeMessageSchema = z.string()
+// The message of a yank, a deprecation, or an advisory, which is its summary: one line of visible text. Each refusal ends
+// a sentence that starts with what was refused, such as `The option --message`. The joiners and the variation selectors a
+// message may hold show nothing on their own.
+export const versionNoticeMessageSchema = z.string()
   .trim()
   .max(VERSION_NOTICE_MESSAGE_MAX_LENGTH, `is longer than ${VERSION_NOTICE_MESSAGE_MAX_LENGTH} characters`)
   .refine(

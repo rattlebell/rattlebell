@@ -4,6 +4,7 @@ import type { CheckState, VersionCheckState } from './checks.ts';
 import type { CompilerIdentity } from './compilers.ts';
 import type { PackageVersion, ResolvableVersionCandidate, VersionCheckJudgment } from './package-document.ts';
 
+import { buildSpecAdvisory } from './advisories.fixtures.ts';
 import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from './compilers.fixtures.ts';
 import { buildSpecVersionEntry } from './package-document.fixtures.ts';
 import {
@@ -14,6 +15,7 @@ import {
   getVersionCheckState,
   isVersionResolvable,
   listCountingCombinations,
+  listVersionAdvisories,
   packageDocumentSchema,
   packageVersionSchema,
 } from './package-document.ts';
@@ -119,6 +121,18 @@ describe('packageDocumentSchema', () =>
     );
 
     expect(version.deprecation?.message).toBe(message);
+  });
+
+  it('keeps the advisories of a version, and reads one of a registry that sends none as one without any', () =>
+  {
+    const advisories = listVersionAdvisories(versionSchema.parse('1.0.0'), [buildSpecAdvisory()]);
+    const version = packageVersionSchema.parse(buildSpecVersionEntry('1.0.0', { advisories: advisories }));
+    const versionOfOlderRegistry = packageVersionSchema.parse(
+      buildSpecVersionEntry('1.0.0', { advisories: undefined }),
+    );
+
+    expect(version.advisories).toEqual(advisories);
+    expect(versionOfOlderRegistry.advisories).toEqual([]);
   });
 
   it('drops a check whose distribution, target, or state it does not know', () =>
@@ -359,6 +373,34 @@ describe('findPublishedDeprecation', () =>
 
     expect(findPublishedDeprecation(version)).toEqual(deprecation);
     expect(findPublishedDeprecation({ ...version, state: 'unpublished' })).toBeNull();
+  });
+});
+
+describe('listVersionAdvisories', () =>
+{
+  const fixedAdvisory = buildSpecAdvisory();
+  const openAdvisory = buildSpecAdvisory({
+    id: 'RATTLEBELL-2026-0002',
+    severity: 'low',
+    affected: [{ introduced: '2.0.0', fixed: null }],
+  });
+  const withdrawnAdvisory = buildSpecAdvisory({ withdrawnAt: '2026-12-02T10:00:00.000Z' });
+  const advisories = [openAdvisory, withdrawnAdvisory, fixedAdvisory];
+
+  it('answers each standing advisory that reaches the version, with the fix of the range that holds it', () =>
+  {
+    const shared = { message: fixedAdvisory.summary, publishedAt: fixedAdvisory.publishedAt };
+    const open = { ...shared, id: openAdvisory.id, severity: 'low', fixed: null };
+
+    expect(listVersionAdvisories(versionSchema.parse('1.4.1'), advisories)).toEqual([
+      { ...shared, id: fixedAdvisory.id, severity: 'high', fixed: '1.4.2' },
+    ]);
+    expect(listVersionAdvisories(versionSchema.parse('2.0.0'), advisories)).toEqual([
+      open,
+      { ...shared, id: fixedAdvisory.id, severity: 'high', fixed: '2.1.0' },
+    ]);
+    expect(listVersionAdvisories(versionSchema.parse('2.1.0'), advisories)).toEqual([open]);
+    expect(listVersionAdvisories(versionSchema.parse('1.4.2'), advisories)).toEqual([]);
   });
 });
 
