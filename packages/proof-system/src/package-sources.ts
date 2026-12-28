@@ -7,7 +7,7 @@ import { join, posix } from 'node:path';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { PROGRAMS_FOLDER_NAME } from './package-programs.ts';
+import { loadProgramEntries, PROGRAMS_FOLDER_NAME } from './package-programs.ts';
 import { sourceFolderNames } from './source-folders.ts';
 
 // Every function here reads an entry as it stands, so a link is neither a file nor a folder and never followed, and
@@ -61,23 +61,6 @@ export const findSourceFolderFilePaths = async (folderPath: string): Promise<str
   return filePaths;
 };
 
-// Each folder directly below bins/ counts, also one no build takes as a program.
-const listProgramFolderPaths = async (packageFolderPath: string): Promise<string[]> =>
-{
-  const packageFolderNames = await listFolderNames(packageFolderPath);
-
-  if (!packageFolderNames.includes(PROGRAMS_FOLDER_NAME))
-  {
-    return [];
-  }
-
-  const programFolderNames = await listFolderNames(join(packageFolderPath, PROGRAMS_FOLDER_NAME));
-
-  return programFolderNames
-    .filter((name) => !name.startsWith('.'))
-    .map((name) => `${PROGRAMS_FOLDER_NAME}/${name}`);
-};
-
 export type PackageSource = {
   // Relative to the package, with forward slashes.
   path: string;
@@ -96,9 +79,13 @@ const findPackageSource = (filePath: string): PackageSource | null =>
 export const loadPackageSources = async (packageFolderPath: string): Promise<PackageSource[]> =>
 {
   const filePaths = await findSourceFolderFilePaths(packageFolderPath);
+  const programEntries = await loadProgramEntries(packageFolderPath);
+  // Each folder counts, also one no build takes as a program.
+  const programFolders = programEntries === 'linked' ? [] : programEntries.filter((entry) => entry.isDirectory());
 
-  for (const programFolderPath of await listProgramFolderPaths(packageFolderPath))
+  for (const programFolder of programFolders)
   {
+    const programFolderPath = `${PROGRAMS_FOLDER_NAME}/${programFolder.name}`;
     const programFilePaths = await findSourceFolderFilePaths(join(packageFolderPath, programFolderPath));
 
     filePaths.push(...programFilePaths.map((filePath) => `${programFolderPath}/${filePath}`));

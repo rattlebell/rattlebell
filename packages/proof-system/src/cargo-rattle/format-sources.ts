@@ -2,7 +2,7 @@ import type { ChildProcessOutcome } from '@rattlebell/child-process/child-proces
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
-import type { FormatAnswer, FormatRun } from '../proof-system.ts';
+import type { FormatAnswer, FormatAnswerUnformatted, FormatRun } from '../proof-system.ts';
 import type { FormatterLine, PreparedTextReady } from './format-answer.ts';
 import type { ToolFolders } from './project-folder.ts';
 import type { ToolHost } from './tool-run.ts';
@@ -11,11 +11,9 @@ import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
-import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import {
   buildAnttProject,
-  buildKitModuleProject,
   formatters,
   getCopyName,
   prepareText,
@@ -24,13 +22,21 @@ import {
   readKitModuleFolders,
   restoreText,
 } from './format-answer.ts';
-import { buildReadError, getToolFolders, PROOF_KIT_FOLDER_NAME, writeProjectAnew } from './project-folder.ts';
+import { buildOutsideCauseError } from './outside-cause-error.ts';
+import {
+  attemptRead,
+  attemptReadTolerating,
+  getToolFolders,
+  PROOF_KIT_FOLDER_NAME,
+  writeProjectAnew,
+} from './project-folder.ts';
 import { buildToolEnv } from './tool-run.ts';
 
 const ANTT_PROJECT_FILE_NAME = 'antt-project.json';
 
-// One container at a time works on a work folder, so the formatters run one after the other.
-const formatterOrder: SourceLanguage[] = ['rattle', 'antt'];
+// One container at a time works on a work folder, so the formatters run one after the other. Object.keys widens the keys
+// of the table to string; the table itself declares them.
+const formatterOrder = Object.keys(formatters) as SourceLanguage[];
 
 type SourceCopy = {
   language: SourceLanguage;
@@ -41,11 +47,11 @@ type SourceCopy = {
 
 const buildFormatterError = (language: SourceLanguage, cause: string): BellError =>
 {
-  return {
+  return buildOutsideCauseError({
     code: 'format-failed',
-    message: `${formatters[language].fileName} failed for a cause outside the sources of the project: ${cause}`,
-    fix: 'Fix the cause it names on this machine or in the toolchain, then run the same command again.',
-  };
+    programText: formatters[language].fileName,
+    cause: cause,
+  });
 };
 
 // A container would name a missing program in words of its own, so this looks before the run.
@@ -53,16 +59,21 @@ const findFormatterError = async (run: FormatRun, language: SourceLanguage): Pro
 {
   const fileName = formatters[language].fileName;
   const formatterPath = join(run.toolchain.folderPath, fileName);
-  const entry = await attemptSystemCall(() => stat(formatterPath));
+  const stats = await attemptReadTolerating({
+    subject: 'the formatter',
+    path: formatterPath,
+    toleratedSystemCodes: ['ENOENT'],
+    read: () => stat(formatterPath),
+  });
 
-  if (entry.success)
+  if (!stats.success)
   {
-    return null;
+    return stats.error;
   }
 
-  if (entry.error.code !== 'ENOENT')
+  if (stats.value !== null)
   {
-    return buildReadError({ subject: 'the formatter', path: formatterPath, systemCode: entry.error.code });
+    return null;
   }
 
   return {
@@ -77,21 +88,13 @@ const findFormatterError = async (run: FormatRun, language: SourceLanguage): Pro
 const loadRecipeText = async (toolchainFolderPath: string): Promise<BellResult<string | null>> =>
 {
   const recipePath = join(toolchainFolderPath, PROOF_KIT_FOLDER_NAME, 'recipe.json');
-  const recipeText = await attemptSystemCall(() => readFile(recipePath, 'utf8'));
 
-  if (recipeText.success)
-  {
-    return recipeText;
-  }
-
-  const systemCode = recipeText.error.code;
-
-  return systemCode === 'ENOENT'
-    ? { success: true, value: null }
-    : {
-      success: false,
-      error: buildReadError({ subject: 'the recipe of the proof kit', path: recipePath, systemCode: systemCode }),
-    };
+  return attemptReadTolerating({
+    subject: 'the recipe of the proof kit',
+    path: recipePath,
+    toleratedSystemCodes: ['ENOENT'],
+    read: () => readFile(recipePath, 'utf8'),
+  });
 };
 
 // An error of the file system is thrown as it is.
@@ -108,10 +111,12 @@ const writeAnttProjects = async (params: {
   for (const [name, relativePath] of Object.entries(moduleFolders))
   {
     const projectPath = join(params.kitModulesFolderPath, name);
-    const projectText = buildKitModuleProject({
+    const projectText = buildAnttProject({
       toolchainFolderPath: params.toolchainFolderPath,
       name: name,
       sourceFolderPath: join(params.toolchainFolderPath, PROOF_KIT_FOLDER_NAME, 'source', relativePath),
+      // No other module of the kit, since antt refuses the cycle of mounts that makes.
+      moduleProjectPaths: {},
     });
 
     await mkdir(projectPath, { recursive: true });
@@ -124,7 +129,9 @@ const writeAnttProjects = async (params: {
     join(params.copiesFolderPath, ANTT_PROJECT_FILE_NAME),
     buildAnttProject({
       toolchainFolderPath: params.toolchainFolderPath,
-      kitModuleProjectPaths: kitModuleProjectPaths,
+      name: 'sources',
+      sourceFolderPath: '.',
+      moduleProjectPaths: kitModuleProjectPaths,
     }),
   );
 };
@@ -182,7 +189,7 @@ const runFormatter = async (params: {
   language: SourceLanguage;
   copies: SourceCopy[];
   folders: ToolFolders;
-}): Promise<BellResult<ReadonlyMap<string, FormatAnswer>>> =>
+}): Promise<BellResult<ReadonlyMap<string, FormatAnswerUnformatted>>> =>
 {
   const formatter = formatters[params.language];
   const copyNames = params.copies.map((copy) => copy.name);
@@ -240,14 +247,15 @@ const runFormatter = async (params: {
 const loadFormattedCopy = async (copy: SourceCopy, folders: ToolFolders): Promise<BellResult<FormatAnswer>> =>
 {
   const copyPath = join(folders.projectFolderPath, copy.name);
-  const content = await attemptSystemCall(() => readFile(copyPath));
+  const content = await attemptRead({
+    subject: 'the formatted copy',
+    path: copyPath,
+    read: () => readFile(copyPath),
+  });
 
   if (!content.success)
   {
-    return {
-      success: false,
-      error: buildReadError({ subject: 'the formatted copy', path: copyPath, systemCode: content.error.code }),
-    };
+    return content;
   }
 
   const restored = restoreText(copy.prepared, content.value);

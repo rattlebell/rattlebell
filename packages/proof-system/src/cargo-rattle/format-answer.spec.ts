@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildAnttProject,
-  buildKitModuleProject,
   prepareText,
   readFormatterLine,
   readFormatterRun,
@@ -105,13 +104,15 @@ describe('restoreText', () =>
   });
 });
 
-describe('the projects of antt', () =>
+describe('buildAnttProject', () =>
 {
   it('mounts the library and the modules of the kit for the copies', () =>
   {
     const text = buildAnttProject({
       toolchainFolderPath: '/toolchain',
-      kitModuleProjectPaths: { RattleSep: '/work/kit-modules/RattleSep' },
+      name: 'sources',
+      sourceFolderPath: '.',
+      moduleProjectPaths: { RattleSep: '/work/kit-modules/RattleSep' },
     });
 
     expect(JSON.parse(text)).toEqual({
@@ -123,10 +124,11 @@ describe('the projects of antt', () =>
 
   it('mounts the library alone for a module of the kit', () =>
   {
-    const text = buildKitModuleProject({
+    const text = buildAnttProject({
       toolchainFolderPath: '/toolchain',
       name: 'RattleSep',
       sourceFolderPath: '/toolchain/prove/source/logic/sep/src',
+      moduleProjectPaths: {},
     });
 
     expect(JSON.parse(text)).toEqual({
@@ -278,6 +280,24 @@ describe('readFormatterRun', () =>
     ]);
   });
 
+  it('answers a text refused at a limit of the formatter, and leaves the others as laid out', () =>
+  {
+    expect(readFormatterRun({
+      outcome: { kind: 'exited', exitCode: 3 },
+      lines: [readSpecLine('0.antt:502:502: ResourceLimit: deep nesting')],
+      lastLine: null,
+    })).toEqual({
+      success: true,
+      value: new Map([
+        ['0.antt', {
+          kind: 'rejected',
+          message: 'ResourceLimit: deep nesting',
+          place: { line: 502, column: 502 },
+        }],
+      ]),
+    });
+  });
+
   it('holds no answer where the formatter refused nothing', () =>
   {
     expect(readFormatterRun({ outcome: { kind: 'exited', exitCode: 0 }, lines: [], lastLine: 'Pulling' })).toEqual({
@@ -289,7 +309,8 @@ describe('readFormatterRun', () =>
   it.each(
     [
       { title: 'an exit 1 that names no text', outcome: { kind: 'exited', exitCode: 1 }, lines: [] },
-      { title: 'an exit at a limit', outcome: { kind: 'exited', exitCode: 3 }, lines: [refusedLine] },
+      { title: 'an exit 3 that names no text', outcome: { kind: 'exited', exitCode: 3 }, lines: [] },
+      { title: 'an exit of another code', outcome: { kind: 'exited', exitCode: 2 }, lines: [refusedLine] },
       { title: 'a signal', outcome: { kind: 'killed', signal: 'SIGKILL' }, lines: [refusedLine] },
       { title: 'a program that did not start', outcome: { kind: 'not-started', errorCode: 'EACCES' }, lines: [] },
     ] as const,
@@ -309,12 +330,12 @@ describe('readFormatterRun', () =>
     });
   });
 
-  it('fails at any status with the line that speaks of a fault, not with a later one', () =>
+  it.each([0, 1, 3])('fails at the exit code %i with the line of a fault, not with a later one', (exitCode) =>
   {
     const faultText = 'antt: cannot read 0.antt: stream did not contain valid UTF-8';
 
     expect(readFormatterRun({
-      outcome: { kind: 'exited', exitCode: 0 },
+      outcome: { kind: 'exited', exitCode: exitCode },
       lines: [refusedLine, readSpecLine(faultText)],
       lastLine: 'a later line',
     })).toEqual({ success: false, error: faultText });

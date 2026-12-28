@@ -3,8 +3,39 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { loadPackagePrograms, noPackagePrograms } from './package-programs.ts';
+import { loadPackagePrograms, loadProgramEntries, noPackagePrograms } from './package-programs.ts';
 import { createSpecPackage } from './spec-package.fixtures.ts';
+
+describe('loadProgramEntries', () =>
+{
+  it('answers each entry below bins, but none with a dot name', async () =>
+  {
+    const folderPath = await createSpecPackage(['bins/README.md', 'bins/.draft/notes.md', 'bins/Not a program/a.rt']);
+    const entries = await loadProgramEntries(folderPath);
+
+    expect(entries === 'linked' ? entries : entries.map((entry) => entry.name).toSorted()).toEqual([
+      'Not a program',
+      'README.md',
+    ]);
+  });
+
+  it.each([
+    { title: 'is missing', paths: ['src/lib.rt'] },
+    { title: 'is a file', paths: ['bins'] },
+  ])('answers none where bins $title', async ({ paths }) =>
+  {
+    expect(await loadProgramEntries(await createSpecPackage(paths))).toEqual([]);
+  });
+
+  it('follows no link in place of bins', async () =>
+  {
+    const folderPath = await createSpecPackage([]);
+
+    await symlink(await createSpecPackage(['serve/src/main.rt']), join(folderPath, 'bins'));
+
+    expect(await loadProgramEntries(folderPath)).toBe('linked');
+  });
+});
 
 describe('loadPackagePrograms', () =>
 {
