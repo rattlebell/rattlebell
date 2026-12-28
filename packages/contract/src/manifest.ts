@@ -36,8 +36,8 @@ const isSpdxExpression = (text: string): boolean =>
   }
 };
 
-// Each description below is a passage, word for word, of the section of docs/manifest.md of its top-level key, which the
-// spec of the docs holds.
+// The description of each key below is a passage, word for word, of the section of docs/manifest.md of its top-level
+// key, which docs/src/manifest.spec.ts holds.
 
 // A path inside the package, with forward slashes: it never starts at the root of the disk and never climbs.
 const packagePathSchema = z.string().min(1).regex(
@@ -107,6 +107,7 @@ const manifestFields = {
     description: 'The URL of the source repository of the package.',
     examples: ['https://github.com/acme/file_path'],
   }),
+  // null stands for README.md at the root, if the archive holds one.
   readme: packagePathSchema.nullable().default(null).meta({
     description:
       'The Markdown file the package page shows as the README, as a path from the root of the package, such as `docs/OVERVIEW.md`.',
@@ -141,6 +142,8 @@ const manifestFields = {
   }),
 };
 
+// The range the resolver takes for a name in place of every range the graph declares on it. Only the manifest of the
+// project counts.
 export const overridesSchema = z.record(packageNameSchema, rangeSchema);
 
 export type Overrides = z.infer<typeof overridesSchema>;
@@ -172,11 +175,14 @@ const dependencyListsSchema = z.strictObject({
       `The dependencies of the package, at most ${MANIFEST_DEPENDENCY_MAX_COUNT} entries. Each key is a package name, and each value is either a semver range of the registry, such as \`"^2.1.0"\`, or a path for local work, such as \`{ "path": "../foo" }\`.`,
     examples: [{ text_utf8: '^2.1.0', acme__strings: { path: '../strings', version: '^2.1.0' } }],
   }),
+  // Only the entries of the root manifest waive the platform check; in any other manifest they are plain dependencies. A
+  // pack moves them into dependencies.
   unsafeDependencies: z.record(packageNameSchema, rangeSchema).default({}).meta({
     description:
       'The dependencies the project builds with although the platform has not accepted them, or not with the pinned `rattle`, or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`, never a path.',
     examples: [{ text_utf8: '^2.1.0' }],
   }),
+  // The entries of the root manifest count alone here too, and a project that holds one is not packed.
   failedProofDependencies: z.record(packageNameSchema, versionSchema).default({}).meta({
     description:
       'The dependencies the project builds with although the platform refused their proofs. Each key is a package name, and each value is one exact version, such as `"2.1.0"`, never a range or a path.',
@@ -226,11 +232,13 @@ export const projectManifestSchema = z.strictObject({
   private: z.boolean().default(false).meta({
     description: '`true` marks a package that is never published, such as an application.',
   }),
+  // Only the pin of the root project counts, and like private it never leaves the machine.
   rattle: compilerPinSchema.nullable().default(null).meta({
     description:
       'The pin: the release of the Rattle compiler that builds and checks the project, as its distribution and its version joined by `@`, such as `rattle-foundation@0.1.0-preview.3`.',
     examples: ['rattle-foundation@0.1.0-preview.3'],
   }),
+  // In the order of the author. Nothing but `bell run` runs a script, and no script leaves the machine.
   scripts: scriptsSchema.default({}).meta({
     description:
       'The scripts of the project: shell commands that `bell run` starts by their names. Each key is the name of a script, and each value its command.',
