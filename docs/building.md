@@ -110,9 +110,9 @@ Without `--target`, a program `bell build` leaves is one for x86-64 Linux on eve
 
 ### Faults of the emulation
 
-Two faults of the emulation carry the code `host-unsupported`:
+Two faults of the emulation carry the code `host-unsupported`. The second one is a notice where a program of `bell run` or `bell x` stops so, and the command exits with the status of the program:
 
-- Docker runs no x86-64 program at all, and nothing starts: the container reports `exec format error`. On Linux, register the amd64 emulation with `docker run --privileged --rm tonistiigi/binfmt --install amd64`. On macOS, turn on Rosetta for x86-64/amd64 emulation in the settings of Docker Desktop.
+- Docker runs no x86-64 program at all, and nothing starts, neither the compiler nor a program of `bell run` or `bell x`. On Linux, register the amd64 emulation with `docker run --privileged --rm tonistiigi/binfmt --install amd64`. On macOS, turn on Rosetta for x86-64/amd64 emulation in the settings of Docker Desktop.
 - A program stops on an instruction the emulated processor lacks, most likely AVX2. On macOS, use Rosetta in Docker Desktop on macOS 15 or later. On Linux, renew the amd64 emulation with the command above, since QEMU emulates AVX2 from version 7.2 on. Otherwise use an x86-64 Linux machine with AVX2.
 
 ## Build natively on a Mac

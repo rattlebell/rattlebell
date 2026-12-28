@@ -74,13 +74,30 @@ When a newer version is proved and only its age holds it back, `bell` says so, w
     2026-12-28T09:57:00.922Z, in 42 hours)
 
   ▲ 1 version is younger than the minimum release age
-    To take foo 1.3.0 now, add "foo" to minimumReleaseAgeExclude in rattlebell.json, then run
-    bell update foo.
+    To take foo 1.3.0 now, run bell add --allow-young foo@^1.2.0.
 ```
 
-The advice stands once, whatever the number of packages, and its entries cover each dependency that is too young as well: for two or more packages of one scope it names the scope, as `"acme__*"`. When no version of a range is old enough, the install fails with `release-age-unmet`, which names the newest proved version, the time an install takes it from, and the entries that take it now. `bell` never adds an entry by itself.
+Where the version held back is one of a package further down the graph, the notice names the entries for `minimumReleaseAgeExclude` instead, and the `bell update` to run after you added them. The advice stands once, whatever the number of packages, and its entries cover each dependency that is too young as well: for two or more packages of one scope it names the scope, as `"acme__*"`.
+
+When no version of a range is old enough, the install fails with `release-age-unmet`, which names the newest proved version, the time an install takes it from, and how to take it now.
 
 A young version the platform has not accepted is named with its state instead, such as `(its check at the platform still runs)`: neither its age nor an entry in `minimumReleaseAgeExclude` lets it in.
+
+### Take a young version now
+
+`bell add --allow-young` takes the young version and writes the entries it needs into `minimumReleaseAgeExclude` of `rattlebell.json` itself:
+
+```sh
+bell add --allow-young file_path
+```
+
+The entries are the ones an error would propose, so they cover each dependency that is too young as well, and the output names them. They stay in `rattlebell.json` until you remove them, and lift the age of these packages for every later install too. No other command adds an entry.
+
+- **Only where a package needs it.** `bell` takes the newest version of a package you name where that version, or one it depends on, is too young, also where the lockfile holds an older one. For every other package the call does what `bell add` does without the option, and where nothing is too young, it writes no entry.
+- **It lifts the age alone.** A version that is yanked, refused, or not accepted stays out. Beside `--unsafe` or `--allow-failed-proof`, each option lifts its own rule.
+- **A failed add leaves no entry.** `bell` writes `rattlebell.json` and `rattlebell.lock` once it found the versions and downloaded them. Where only the links into the project fail after that, such as on a full disk, both files stay as written, and `bell install` finishes the work.
+
+For a program you run without a project, [bell x --allow-young](/docs/published-programs#a-version-younger-than-72-hours) lifts the age for one call and writes nothing.
 
 ## Path dependencies
 
