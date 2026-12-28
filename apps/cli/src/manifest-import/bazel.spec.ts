@@ -200,6 +200,67 @@ library(
     ]);
   });
 
+  it('takes the owner of a module from its git_override or its archive_override', () =>
+  {
+    const module = `module(name = "shapes")
+bazel_dep(name = "bits")
+git_override(module_name = "bits", remote = "https://github.com/Acme/bits.git", tag = "v1.0.0")
+bazel_dep(name = "words", version = "1.2.0")
+archive_override(
+    module_name = "words",
+    urls = ["https://github.com/acme/words/archive/v1.2.0.zip", "https://mirror.test/words.zip"],
+)
+`;
+    const { dependencies, foreignKeys } = readValidPackage(
+      readBazelPackage,
+      buildForeignFile(
+        'BUILD.bazel',
+        `${loadLine}rattle_library(name = "circles", deps = ["@bits//tools/count", "@words"])`,
+      ),
+      buildForeignFile('MODULE.bazel', module),
+    );
+
+    expect(dependencies).toEqual([
+      {
+        crateName: 'count',
+        requirement: null,
+        range: null,
+        source: { kind: 'github', owner: 'Acme', origin: 'https://github.com/Acme/bits.git' },
+      },
+      {
+        crateName: 'words',
+        requirement: '1.2.0',
+        range: '^1.2.0',
+        source: { kind: 'github', owner: 'acme', origin: 'https://github.com/acme/words/archive/v1.2.0.zip' },
+      },
+    ]);
+    expect(foreignKeys.map((foreignKey) => [foreignKey.key, foreignKey.value])).toEqual([
+      ['module.name', 'shapes'],
+      ['git_override.tag', 'v1.0.0'],
+    ]);
+  });
+
+  it('takes the owner of a package of Rattlery from its address, wherever its archive lies', () =>
+  {
+    const { dependencies, foreignKeys } = readValidPackage(
+      readBazelPackage,
+      buildForeignFile('rattlery.json', '{"deps":[{"name":"github.com/acme/bits","version":"1.0.0"}]}'),
+      buildForeignFile(
+        'BUILD.bazel',
+        `${loadLine}rattle_library(name = "circles", deps = ["@rtly_github.com_acme_bits//:bits"])`,
+      ),
+      buildForeignFile(
+        'MODULE.bazel',
+        'archive_override(module_name = "rtly_github.com_acme_bits", urls = "https://mirror.test/bits.zip")',
+      ),
+    );
+
+    expect(dependencies.map((dependency) => dependency.source)).toEqual([
+      { kind: 'github', owner: 'acme', origin: 'github.com/acme/bits' },
+    ]);
+    expect(foreignKeys.map((foreignKey) => foreignKey.key)).toEqual(['archive_override']);
+  });
+
   it('names a label from the root of a repository no MODULE.bazel tells', () =>
   {
     expect(readBuild('rattle_library(name = "a", deps = ["//b"])').dependencies).toEqual([

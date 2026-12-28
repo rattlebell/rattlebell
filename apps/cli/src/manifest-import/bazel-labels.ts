@@ -58,7 +58,36 @@ type ResolvedLabelCrate = {
 
 export type ResolvedLabel = ResolvedLabelLibrary | ResolvedLabelCrate;
 
-// A folder on this machine that stands for the module comes first, as in Bazel.
+// A folder on this machine that stands for the module comes first, as in Bazel. The address of Rattlery names the owner
+// of the package, while an archive of it may lie on any host.
+const findModuleSource = (params: {
+  packagePath: string;
+  module: BazelModule | null;
+  override: ModuleOverride | null;
+  rattleryDependency: RattleryDependency | null;
+  otherSource: ForeignDependencySource;
+}): { source: ForeignDependencySource; takenOverride: ModuleOverride | null; } =>
+{
+  const { module, override } = params;
+
+  if (module !== null && override?.kind === 'folder')
+  {
+    return {
+      source: toPathSource(module.file.path, `${override.place}/${params.packagePath}`),
+      takenOverride: override,
+    };
+  }
+
+  if (params.rattleryDependency !== null)
+  {
+    return { source: toOriginSource(params.rattleryDependency.address), takenOverride: null };
+  }
+
+  return override === null
+    ? { source: params.otherSource, takenOverride: null }
+    : { source: toOriginSource(override.place), takenOverride: override };
+};
+
 export const resolveModuleCrate = (params: {
   crateName: string;
   moduleName: string;
@@ -67,16 +96,19 @@ export const resolveModuleCrate = (params: {
   moduleDependency: ModuleDependency | null;
   module: BazelModule | null;
   rattleryDependency: RattleryDependency | null;
-  // Where neither names a place.
+  // Where none of them names a place.
   otherSource: ForeignDependencySource;
 }): ResolvedLabelCrate =>
 {
-  const override = params.module?.overrideByModule.get(params.moduleName) ?? null;
+  const { source, takenOverride } = findModuleSource({
+    packagePath: params.packagePath,
+    module: params.module,
+    override: params.module?.overrideByModule.get(params.moduleName) ?? null,
+    rattleryDependency: params.rattleryDependency,
+    otherSource: params.otherSource,
+  });
   const version = params.moduleDependency?.version ?? null;
   const requirement = params.rattleryDependency?.requirement ?? version;
-  const originSource = params.rattleryDependency === null
-    ? params.otherSource
-    : toOriginSource(params.rattleryDependency.address);
   const versionRange = version === null ? null : minimumVersionToRange(version);
 
   return {
@@ -87,11 +119,9 @@ export const resolveModuleCrate = (params: {
       range: params.rattleryDependency === null || params.rattleryDependency.requirement === null
         ? versionRange
         : params.rattleryDependency.range,
-      source: params.module === null || override === null
-        ? originSource
-        : toPathSource(params.module.file.path, `${override.path}/${params.packagePath}`),
+      source: source,
     },
-    takenCalls: [params.moduleDependency, override].filter((taken) => taken !== null),
+    takenCalls: [params.moduleDependency, takenOverride].filter((taken) => taken !== null),
     rattleryDependency: params.rattleryDependency,
   };
 };
