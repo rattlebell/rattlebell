@@ -39,7 +39,15 @@ import { updateCommand } from './update.ts';
 
 const runOutdated = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<OutdatedResult>> =>
 {
-  return outdatedCommand.run({ options: {}, positionals: positionals }, buildSpecCommandContext(env));
+  return outdatedCommand.run(
+    { options: { direct: false }, positionals: positionals },
+    buildSpecCommandContext(env),
+  );
+};
+
+const runOutdatedDirect = (positionals: string[]): Promise<BellResult<OutdatedResult>> =>
+{
+  return outdatedCommand.run({ options: { direct: true }, positionals: positionals }, buildSpecCommandContext());
 };
 
 const buildSpecVersion = (params: {
@@ -212,7 +220,66 @@ json             direct      1.0.0   1.2.0   2.0.0
     const outdated = await runOutdated(['local_lib']);
 
     expect(outdated).toMatchObject({ success: false, error: { code: 'not-found' } });
-    expect(outdated.success ? null : outdated.error.fix).toContain('bell outdated [<name>...]');
+    expect(outdated.success ? null : outdated.error.fix).toContain('bell outdated [--direct] [<name>...]');
+  });
+
+  it('lists with --direct the direct dependencies alone, each as it stands without the flag', async () =>
+  {
+    setUpMixedProject();
+
+    const all = getSpecValue(await runOutdated([]));
+    const direct = getSpecValue(await runOutdatedDirect([]));
+
+    expect(direct.packages.map((outdatedPackage) => outdatedPackage.name)).toEqual(['json']);
+    expect(direct.packages).toEqual(all.packages.filter((outdatedPackage) => outdatedPackage.isDirect));
+  });
+
+  it.each([
+    { list: 'unsafeDependencies', range: '^1.0.0' },
+    { list: 'failedProofDependencies', range: '1.0.0' },
+  ])('counts a package of $list as direct under --direct', async (example) =>
+  {
+    publishSpecPackage('json', ['1.0.0', '2.0.0']);
+    specWorld.manifest = buildSpecManifest({}, { [example.list]: { json: example.range } });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
+
+    const direct = getSpecValue(await runOutdatedDirect([]));
+
+    expect(direct.packages).toMatchObject([{ name: 'json', isDirect: true }]);
+  });
+
+  it('narrows the direct dependencies to the names a call gives beside --direct', async () =>
+  {
+    setUpMixedProject();
+
+    const named = getSpecValue(await runOutdatedDirect(['json']));
+    const namedOnNewest = getSpecValue(await runOutdatedDirect(['yaml']));
+
+    expect(named.packages.map((outdatedPackage) => outdatedPackage.name)).toEqual(['json']);
+    expect(namedOnNewest.packages).toEqual([]);
+  });
+
+  it('refuses an indirect name beside --direct as not-found before it asks the registry, also one on its newest version', async () =>
+  {
+    setUpMixedProject();
+    specWorld.lockfile = buildSpecLockfile({
+      ...specWorld.lockfile?.packages,
+      acme__file_path: buildLockedRegistryPackage('acme__file_path', '3.0.0'),
+    });
+
+    const outdated = await runOutdatedDirect(['json', '@acme/file_path']);
+
+    expect(outdated).toEqual({
+      success: false,
+      error: {
+        code: 'not-found',
+        message:
+          'rattlebell.json lists no dependency @acme/file_path, and --direct lists direct dependencies alone; those rattlebell.lock locks from the registry are: http, json, yaml.',
+        fix:
+          'Run `bell outdated [--direct] [<name>...]` again with only names of the direct dependencies rattlebell.lock locks from the registry: http, json, yaml.',
+      },
+    });
+    expect(specWorld.documentReads).toEqual([]);
   });
 
   it('answers not-installed for a project without a lockfile, naming the same command to run again', async () =>
@@ -225,6 +292,10 @@ json             direct      1.0.0   1.2.0   2.0.0
     expect(outdated).toMatchObject({ success: false, error: { code: 'not-installed' } });
     expect(outdated.success ? null : outdated.error.fix).toContain('bell outdated json');
     expect(specWorld.writes).toEqual([]);
+
+    const direct = await runOutdatedDirect(['json']);
+
+    expect(direct.success ? null : direct.error.fix).toContain('bell outdated --direct json');
   });
 
   it('names as newest only a version that is published and not yanked', async () =>
