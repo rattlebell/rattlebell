@@ -16,3 +16,5 @@ coverage
 /apps/vscode/LICENSE
 /apps/vscode/NOTICE
 /apps/vscode/THIRD-PARTY-NOTICES
+# The VS Code that the script test:start of apps/vscode downloads.
+/apps/vscode/.vscode-test/
