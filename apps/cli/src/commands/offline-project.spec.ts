@@ -152,6 +152,22 @@ describe('a project without a network after bell fetch', () =>
     expect(cutNetwork).not.toHaveBeenCalled();
   });
 
+  it('names the list of the toolchains beside every document an install without a lockfile lacks', async () =>
+  {
+    const checkout = await createRunnableSpecCheckout();
+
+    await rm(join(checkout.folderPath, 'rattlebell.lock'));
+
+    const installed = await checkout.runWithoutNetwork(['install', '--offline', '--json']);
+
+    expect(installed.exitStatus).toBe(1);
+    expect(installed.stdout).toContain('"code":"not-stored"');
+    expect(installed.stdout).toContain(
+      'does not hold the list of the toolchains, the document of geometry, and the document of shapes.',
+    );
+    expect(cutNetwork).not.toHaveBeenCalled();
+  });
+
   it.each([
     { title: 'bell add', argv: ['add', 'circle'] },
     { title: 'bell add --allow-failed-proof', argv: ['add', 'circle@1.0.0', '--allow-failed-proof'] },

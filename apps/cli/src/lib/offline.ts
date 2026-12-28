@@ -72,12 +72,11 @@ export const formatOfflineAge = (loadedAt: Date, now: Date): string =>
   return `Offline: what the registry said comes from the store, as of ${formatMinuteUtc(loadedAt)}, ${ageText}.`;
 };
 
-// Runs a resolution, which asks for several documents side by side and ends with the first error alone. Where a document
-// that is not stored ended it, the error names every such document the resolution asked for.
-export const nameEachMissingDocument = async <T>(
+// Runs a resolution, and answers its outcome beside what an error calls each document it asked for that is not stored.
+export const collectMissingDocuments = async <T>(
   loadDocument: LoadDocument,
   resolve: (loadDocument: LoadDocument) => Promise<BellResult<T>>,
-): Promise<BellResult<T>> =>
+): Promise<{ outcome: BellResult<T>; missingTexts: string[]; }> =>
 {
   const missingNames = new Set<PackageName>();
 
@@ -93,14 +92,23 @@ export const nameEachMissingDocument = async <T>(
     return document;
   });
 
+  // Sorted, since the reads end in any order.
+  return { outcome: outcome, missingTexts: [...missingNames].toSorted().map(formatDocumentText) };
+};
+
+// A resolution asks for several documents side by side and ends with the first error alone. Where a document that is not
+// stored ended it, the error names every such document the resolution asked for.
+export const nameEachMissingDocument = async <T>(
+  loadDocument: LoadDocument,
+  resolve: (loadDocument: LoadDocument) => Promise<BellResult<T>>,
+): Promise<BellResult<T>> =>
+{
+  const { outcome, missingTexts } = await collectMissingDocuments(loadDocument, resolve);
+
   if (outcome.success || outcome.error.code !== 'not-stored')
   {
     return outcome;
   }
 
-  return {
-    success: false,
-    // Sorted, since the reads end in any order.
-    error: findNotStoredError([...missingNames].toSorted().map(formatDocumentText)) ?? outcome.error,
-  };
+  return { success: false, error: findNotStoredError(missingTexts) ?? outcome.error };
 };

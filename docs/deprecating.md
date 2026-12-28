@@ -48,7 +48,7 @@ bell undeprecate "@acme/http@<2"
 
 ## Where it is shown
 
-`bell install`, `bell add`, `bell remove`, `bell update`, and `bell outdated` name each package whose locked version is deprecated once, below their other lines:
+`bell install`, `bell fetch`, `bell add`, `bell remove`, `bell update`, and `bell outdated` name each package whose locked version is deprecated once, below their other lines:
 
 ```text
 ▲ Deprecated: 1 package

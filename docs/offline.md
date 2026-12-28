@@ -55,7 +55,7 @@ When the registry does not answer, a command without `--offline` ends with `regi
 
 ## When something is missing
 
-A command offline looks for all it needs before it writes a file or starts a program. Where something is missing, it ends with `not-stored` and names each piece:
+A command offline looks for all it needs before it writes a file or starts a program. Where something is missing, it ends with `not-stored` and names each piece it knows of:
 
 ```text
 error  not-stored
@@ -63,7 +63,12 @@ cause  This run is offline, and this machine does not hold the document of @acme
 fix    Once the network is there, run `bell fetch --no-offline` in the project, which loads everything rattlebell.lock names, then run the command again. For what no lockfile names, run the command itself once with --no-offline in place of --offline.
 ```
 
-A resolution that lacks a document cannot know what that package depends on, so the next run can name further packages. That happens where the lockfile does not hold them yet, such as after `bell add --offline`.
+A frozen install takes everything from the lockfile, so it names every missing document and tarball at once. A command that resolves, such as `bell install` outside CI or `bell add`, learns step by step what it needs, so the next run can name further pieces:
+
+1. It names the documents its resolution asked for, and the list of the toolchains where it has to look up the pin. What a package without a document depends on, it cannot know yet.
+2. Once it has every document, it names the tarballs, also those of packages `rattlebell.lock` holds already.
+
+One `bell fetch` brings all of what the lockfile names, whichever pieces the message listed.
 
 A command that has no use without the registry ends with `network-required` and sends nothing.
 
@@ -73,11 +78,13 @@ A command that has no use without the registry ends with `network-required` and 
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | `bell install`, `bell add`, `bell remove`, `bell update`     | Resolve from the saved documents and link the packages of the store.                                  |
 | `bell outdated`, `bell info`, `bell toolchain ls`            | Answer from the saved documents and the saved list. `bell info` leaves the weekly downloads open.     |
+| `bell audit`                                                 | Finds what the saved documents say, and lists a package without one as not checked.                   |
 | `bell build`, `bell run`, `bell check`, `bell prove`         | Take the toolchain, the proof kit, and the image of the machine, and pull no image.                   |
 | `bell toolchain install`                                     | Pins a toolchain the store holds.                                                                     |
 | `bell x`, `bell add -g`, `bell update -g`                    | Take a program this machine downloaded before. `bell fetch` brings none, since no lockfile names one. |
 | `bell fetch`, `bell search`, `bell login`, `bell whoami`     | End with `network-required`.                                                                          |
 | `bell publish`, `bell unpublish`, `bell yank`, `bell unyank` | End with `network-required`. `bell publish --dry-run` works, since it asks no registry.               |
+| `bell deprecate`, `bell undeprecate`                         | End with `network-required`.                                                                          |
 | `bell ls`, `bell tree`, `bell why`, `bell pack`              | Work as always, since they ask no registry.                                                           |
 
 Offline, `bell` also leaves out its [look for a newer version](/docs/environment-variables#rattlebell_update_notice) of itself.

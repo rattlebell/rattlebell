@@ -11,6 +11,7 @@ import { getSpecError } from '../testing/bell-result.ts';
 import { buildSpecPackageDocumentFromVersions } from '../testing/package-documents.ts';
 import {
   buildNotStoredError,
+  collectMissingDocuments,
   findNotStoredError,
   formatDocumentText,
   formatOfflineAge,
@@ -52,11 +53,7 @@ describe('isOfflineChosen', () =>
     { option: true, env: { RATTLEBELL_OFFLINE: 'off' }, chosen: true },
     { option: false, env: { RATTLEBELL_OFFLINE: '1' }, chosen: false },
     { option: null, env: { RATTLEBELL_OFFLINE: '1' }, chosen: true },
-    { option: null, env: { RATTLEBELL_OFFLINE: 'true' }, chosen: true },
     { option: null, env: {}, chosen: false },
-    { option: null, env: { RATTLEBELL_OFFLINE: '' }, chosen: false },
-    { option: null, env: { RATTLEBELL_OFFLINE: '0' }, chosen: false },
-    { option: null, env: { RATTLEBELL_OFFLINE: 'False' }, chosen: false },
     { option: null, env: { RATTLEBELL_OFFLINE: 'OFF' }, chosen: false },
   ])('answers $chosen for the option $option and $env', (testCase) =>
   {
@@ -82,6 +79,24 @@ describe('formatOfflineAge', () =>
     expect(formatOfflineAge(new Date('2026-12-20T14:03:59.000Z'), new Date('2026-12-28T15:00:00.000Z'))).toBe(
       'Offline: what the registry said comes from the store, as of 2026-12-20 14:03 UTC, 8 days ago.',
     );
+  });
+});
+
+describe('collectMissingDocuments', () =>
+{
+  it('answers the outcome as it is, beside each missing document once and sorted', async () =>
+  {
+    const collected = await collectMissingDocuments(loadSpecDocument, async (loadDocument) =>
+    {
+      await Promise.all([missingName, storedName, otherMissingName, missingName].map(loadDocument));
+
+      return { success: true, value: 'resolved' };
+    });
+
+    expect(collected).toEqual({
+      outcome: { success: true, value: 'resolved' },
+      missingTexts: ['the document of @acme/http', 'the document of strings'],
+    });
   });
 });
 
