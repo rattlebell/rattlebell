@@ -2,7 +2,7 @@ import type { DependencyCombination } from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ManifestDependencyLists, ProjectManifest, WaivingListName } from '@rattlebell/contract/manifest';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageName, Scope } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 import type { MissingCombination } from '@rattlebell/resolver/search';
@@ -225,7 +225,7 @@ const liftingListsByState: Record<HeldBackState, WaivingListName[]> = {
   'accepted-elsewhere': ['unsafeDependencies', 'failedProofDependencies'],
 };
 
-const buildScopeExclusion = (scope: string): string =>
+const buildScopeExclusion = (scope: Scope): `${Scope}__*` =>
 {
   return `${scope}__*`;
 };
@@ -240,9 +240,9 @@ const listReleaseAgeExclusions = (name: PackageName): string[] =>
 
 // The fewest entries of minimumReleaseAgeExclude that admit all of the packages: that of the scope for two or more of
 // one scope.
-export const buildReleaseAgeExclusions = (names: PackageName[]): string[] =>
+export const buildReleaseAgeExclusions = (names: PackageName[]): ReleaseAgeSettings['minimumReleaseAgeExclude'] =>
 {
-  const exclusions = names.map((name) =>
+  const exclusions = names.map((name): ReleaseAgeSettings['minimumReleaseAgeExclude'][number] =>
   {
     const scope = getPackageScope(name);
     const isScopeShared = scope !== null && names.filter((other) => getPackageScope(other) === scope).length > 1;

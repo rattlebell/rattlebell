@@ -263,6 +263,7 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       lockfile: lockfile,
       locals: locals.value,
       released: released.value,
+      young: { kind: 'wait' },
     });
 
     if (!plan.success)

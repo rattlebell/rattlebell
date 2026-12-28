@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
 
-import { checkRunSchema } from '@rattlebell/contract/checks';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 
 import type { SpecPlatform } from '../testing/package-documents.ts';
@@ -12,7 +11,6 @@ import type { AddResult } from './add.ts';
 import '../testing/dependency-command-mocks.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecPerson } from '../testing/command-context.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -26,6 +24,7 @@ import {
   specWorld,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { buildFinishedDetail, FILE_PATH_VERSION, runFailedProofAdd } from '../testing/failed-proof-adds.ts';
 import {
   buildSpecIntegrity,
   buildSpecPackageDocumentFromVersions,
@@ -55,105 +54,10 @@ const runAdd = (
   );
 };
 
-type FailedProofRun = {
-  positionals?: string[];
-  isUnsafe?: boolean;
-  // null for a person who ends the input.
-  answer?: string | null;
-  // Whether nobody can answer, as in CI.
-  isUnattended?: boolean;
-  // The progress and what belongs to it of the run the registry answers, or the error of the load.
-  detail?: Record<string, unknown> | BellError;
-  // What happens to the project while the question waits.
-  editProject?: () => void;
-};
-
-type FailedProofOutcome = {
-  added: BellResult<AddResult>;
-  questions: string[];
-  detailRequests: unknown[];
-};
-
-const FILE_PATH_VERSION = '@acme/file_path@1.4.0';
-
-const buildFinishedDetail = (answer: Record<string, unknown>): Record<string, unknown> =>
-{
-  return {
-    progress: 'finished',
-    finishedAt: '2026-12-02T00:00:00.000Z',
-    dependencies: {},
-    answer: answer,
-    provenance: null,
-    checkerImage: null,
-  };
-};
-
-const goalsUnprovedDetail = buildFinishedDetail({
-  state: 'refused',
-  cause: {
-    kind: 'goals-unproved',
-    goals: [{
-      place: { path: 'src/lib.rt', line: 12, column: 5 },
-      functionName: 'sum_positive',
-      message: 'postcondition might not hold',
-    }],
-    goalCount: 1,
-  },
-});
-
 const detailLoadError: BellError = {
   code: 'registry-unreachable',
   message: 'The registry did not answer.',
   fix: 'Try again later.',
-};
-
-// Runs the command with --allow-failed-proof, at a terminal whose person types the display name unless a case says else.
-const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedProofOutcome> =>
-{
-  const context = buildSpecCommandContext();
-  const detailRequests: unknown[] = [];
-  const detail = params.detail ?? goalsUnprovedDetail;
-  const answer = params.answer === undefined ? '@acme/file_path' : params.answer;
-  const person = params.isUnattended === true ? null : buildSpecPerson(answer, params.editProject);
-
-  const added = await addCommand.run(
-    {
-      options: { 'allow-young': false, 'unsafe': params.isUnsafe ?? false, 'allow-failed-proof': true },
-      positionals: params.positionals ?? [FILE_PATH_VERSION],
-    },
-    {
-      ...context,
-      askPerson: person?.askPerson ?? null,
-      registry: {
-        ...context.registry,
-        packages: {
-          ...context.registry.packages,
-          getCheckRun: (request) =>
-          {
-            detailRequests.push(request);
-
-            // Only an error carries a code.
-            return Promise.resolve(
-              'code' in detail
-                ? { success: false, error: detail as BellError }
-                : {
-                  success: true,
-                  value: checkRunSchema.parse({
-                    name: request.name,
-                    version: request.version,
-                    compiler: specCompiler,
-                    queuedAt: '2026-12-01T00:00:00.000Z',
-                    ...detail,
-                  }),
-                },
-            );
-          },
-        },
-      },
-    },
-  );
-
-  return { added: added, questions: person?.questions ?? [], detailRequests: detailRequests };
 };
 
 const yamlYank: VersionYank = { message: 'Loses keys with a dot.', yankedAt: '2026-12-01T00:00:00.000Z' };
@@ -314,11 +218,11 @@ Links       2 already in place in .rattlebell/crates
     expect(specWorld.writes).toEqual([]);
   });
 
-  it('records the project, then saves the manifest before the lockfile, and all before any package', async () =>
+  it('records the project and brings every package, then saves the manifest before the lockfile, and links last', async () =>
   {
     await runAdd(['acme__file_path']);
 
-    expect(specWorld.writes).toEqual(['record', 'manifest', 'lockfile', 'package', 'package', 'links']);
+    expect(specWorld.writes).toEqual(['record', 'package', 'package', 'manifest', 'lockfile', 'links']);
   });
 
   it('installs for a pin and a dependency written by hand while it resolves', async () =>

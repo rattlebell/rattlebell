@@ -91,7 +91,7 @@ describe('updateCommand', () =>
         json: buildLockedRegistryPackage('json', '1.2.0'),
       }),
     ]);
-    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links']);
+    expect(specWorld.writes).toEqual(['record', 'package', 'package', 'lockfile', 'links']);
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
     expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  1 changed
 Lockfile  written

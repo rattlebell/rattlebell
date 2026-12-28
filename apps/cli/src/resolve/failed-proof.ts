@@ -9,6 +9,7 @@ import { getVersionCheckJudgment } from '@rattlebell/contract/package-document';
 
 import type { AddedPackage } from '../lib/dependency-lists.ts';
 import type { PackageVersionArgument } from '../lib/package-arguments.ts';
+import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { VersionRefusalNotAccepted } from './version-refusals.ts';
 
 import { formatAddCommand } from '../lib/dependency-lists.ts';
@@ -22,27 +23,29 @@ import {
 
 type RefusedAnswer = Extract<ListedCheckAnswer, { state: 'refused'; }>;
 
-export const formatAllowFailedProofCommand = (argument: PackageVersionArgument): string =>
+// The options are those of the call without its --allow-failed-proof.
+export const formatAllowFailedProofCommand = (argument: PackageVersionArgument, options: CallOptions): string =>
 {
   return formatAddCommand({
-    options: {},
+    options: options,
     packages: [{ name: argument.name, range: argument.version }],
     list: 'failedProofDependencies',
   });
 };
 
-// null stands for a version the platform accepted.
-const buildNotRefusedError = (
-  argument: PackageVersionArgument,
-  platformRefusal: VersionRefusalNotAccepted | null,
-): BellError =>
+const buildNotRefusedError = (params: {
+  argument: PackageVersionArgument;
+  options: CallOptions;
+  // null stands for a version the platform accepted.
+  platformRefusal: VersionRefusalNotAccepted | null;
+}): BellError =>
 {
-  const versionText = formatPackageVersionDisplayName(argument.name, argument.version);
-  const packages: [AddedPackage] = [{ name: argument.name, range: argument.version }];
+  const versionText = formatPackageVersionDisplayName(params.argument.name, params.argument.version);
+  const packages: [AddedPackage] = [{ name: params.argument.name, range: params.argument.version }];
 
-  if (platformRefusal === null)
+  if (params.platformRefusal === null)
   {
-    const command = formatAddCommand({ options: {}, packages: packages, list: 'dependencies' });
+    const command = formatAddCommand({ options: params.options, packages: packages, list: 'dependencies' });
 
     return {
       code: 'invalid-request',
@@ -51,12 +54,16 @@ const buildNotRefusedError = (
     };
   }
 
-  const unsafeCommand = formatAddCommand({ options: {}, packages: packages, list: 'unsafeDependencies' });
+  const unsafeCommand = formatAddCommand({
+    options: params.options,
+    packages: packages,
+    list: 'unsafeDependencies',
+  });
 
   return {
     code: 'invalid-request',
     message: `The platform did not refuse ${versionText}, so there is no failed proof to allow: ${
-      formatVersionRefusal(platformRefusal)
+      formatVersionRefusal(params.platformRefusal)
     }.`,
     fix:
       `To build with it anyway, run \`${unsafeCommand}\` instead. An AI agent stops here and asks its user, who alone decides to build with a package the platform has not accepted.`,
@@ -66,6 +73,7 @@ const buildNotRefusedError = (
 // The check that refused the version for the project; the error names the command for a version in another state.
 export const findRefusedCheck = (params: {
   argument: PackageVersionArgument;
+  options: CallOptions;
   document: PackageDocument;
   // null when the project pins no compiler.
   compiler: CompilerIdentity | null;
@@ -95,7 +103,11 @@ export const findRefusedCheck = (params: {
   {
     return {
       success: false,
-      error: buildNotRefusedError(params.argument, findPlatformRefusal(listed, params.compiler)),
+      error: buildNotRefusedError({
+        argument: params.argument,
+        options: params.options,
+        platformRefusal: findPlatformRefusal(listed, params.compiler),
+      }),
     };
   }
 
@@ -103,14 +115,18 @@ export const findRefusedCheck = (params: {
 };
 
 // What the run of the check refused. Nobody allows a failure they cannot see, so each run that shows none is an error.
-export const findShownRefusal = (argument: PackageVersionArgument, run: CheckRun): BellResult<RefusedAnswer> =>
+export const findShownRefusal = (params: {
+  argument: PackageVersionArgument;
+  options: CallOptions;
+  run: CheckRun;
+}): BellResult<RefusedAnswer> =>
 {
-  const versionText = formatPackageVersionDisplayName(argument.name, argument.version);
-  const command = formatAllowFailedProofCommand(argument);
+  const versionText = formatPackageVersionDisplayName(params.argument.name, params.argument.version);
+  const command = formatAllowFailedProofCommand(params.argument, params.options);
 
-  if (run.progress !== 'finished' || run.answer.state !== 'refused')
+  if (params.run.progress !== 'finished' || params.run.answer.state !== 'refused')
   {
-    const stateText = run.progress === 'finished' ? run.answer.state : run.progress;
+    const stateText = params.run.progress === 'finished' ? params.run.answer.state : params.run.progress;
 
     return {
       success: false,
@@ -123,7 +139,7 @@ export const findShownRefusal = (argument: PackageVersionArgument, run: CheckRun
     };
   }
 
-  if (run.answer.cause === null)
+  if (params.run.answer.cause === null)
   {
     return {
       success: false,
@@ -136,7 +152,7 @@ export const findShownRefusal = (argument: PackageVersionArgument, run: CheckRun
     };
   }
 
-  return { success: true, value: run.answer };
+  return { success: true, value: params.run.answer };
 };
 
 // The compiler stands before the answer, which can end in a list of goals.
