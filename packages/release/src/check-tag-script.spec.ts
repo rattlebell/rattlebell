@@ -41,13 +41,13 @@ describe('reportReleaseTagCheck', () =>
     process.env['GITHUB_OUTPUT'] = join(scratchDirectory, 'output');
   });
 
-  it('appends the step output to the file GITHUB_OUTPUT names', async () =>
+  it('appends each step output to the file GITHUB_OUTPUT names', async () =>
   {
     const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
-    await reportReleaseTagCheck({ isReleasable: true, stepOutput: { name: 'version', value: '0.2.0' } });
+    await reportReleaseTagCheck({ isReleasable: true, stepOutputs: { 'version': '0.2.0', 'dist-tag': 'latest' } });
 
-    expect(await readFile(join(scratchDirectory, 'output'), 'utf8')).toBe('version=0.2.0\n');
+    expect(await readFile(join(scratchDirectory, 'output'), 'utf8')).toBe('version=0.2.0\ndist-tag=latest\n');
     expect(consoleLog).not.toHaveBeenCalled();
     expect(process.exitCode).toBeUndefined();
   });
@@ -71,11 +71,11 @@ describe('reportReleaseTagCheck', () =>
     expect(process.exitCode).toBe(1);
   });
 
-  it('refuses a step output when GITHUB_OUTPUT names no file', async () =>
+  it('refuses the step outputs when GITHUB_OUTPUT names no file', async () =>
   {
     delete process.env['GITHUB_OUTPUT'];
 
-    await expect(reportReleaseTagCheck({ isReleasable: true, stepOutput: { name: 'version', value: '0.2.0' } }))
-      .rejects.toThrow('GITHUB_OUTPUT names no file for the step output.');
+    await expect(reportReleaseTagCheck({ isReleasable: true, stepOutputs: { version: '0.2.0' } }))
+      .rejects.toThrow('GITHUB_OUTPUT names no file for the step outputs.');
   });
 });

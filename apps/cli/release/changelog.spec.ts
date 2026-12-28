@@ -7,10 +7,10 @@ import type { ChangelogEntry, MergedPullRequest } from './changelog.ts';
 
 import { createTemporaryFolder } from '../src/testing/temporary-folder.ts';
 import {
+  findChangelogSection,
   findNamedPullRequestNumbers,
   findUnreleasedEntries,
   formatChangelogSection,
-  hasChangelogSection,
   insertChangelogSection,
   mergeLogArguments,
   parseMergeLog,
@@ -260,23 +260,46 @@ describe('formatChangelogSection', () =>
   });
 });
 
-describe('hasChangelogSection', () =>
+describe('findChangelogSection', () =>
 {
-  const changelog = ['# Changelog', '', '## 0.2.10', '', '- add bell check (#7)', ''].join('\n');
+  const changelog = [
+    '# Changelog',
+    '',
+    'What changed.',
+    '',
+    '## 0.3.0 (2026-12-21)',
+    '',
+    '### Features',
+    '',
+    '- add bell check (#7)',
+    '',
+    '  It proves a package.',
+    '',
+    '## 0.2.10',
+    '',
+    '- add bell outdated (#4)',
+    '',
+  ].join('\n');
 
-  it('finds the section of a version by its heading', () =>
+  it('answers the text below the heading of a version, up to the next section', () =>
   {
-    expect(hasChangelogSection(changelog, '0.2.10')).toBe(true);
+    expect(findChangelogSection(changelog, '0.2.10')).toBe('- add bell outdated (#4)');
   });
 
   it('finds a section whose heading goes on after the version', () =>
   {
-    expect(hasChangelogSection('## 0.3.0 (2026-12-21)', '0.3.0')).toBe(true);
+    expect(findChangelogSection(changelog, '0.3.0'))
+      .toBe('### Features\n\n- add bell check (#7)\n\n  It proves a package.');
   });
 
-  it.each(['0.2.1', '0.2.10-beta.1', '0.3.0'])('finds no section of %s beside the one of 0.2.10', (version) =>
+  it('answers the empty text of a section that holds its heading alone', () =>
   {
-    expect(hasChangelogSection(changelog, version)).toBe(false);
+    expect(findChangelogSection('## 0.3.0', '0.3.0')).toBe('');
+  });
+
+  it.each(['0.2.1', '0.2.10-beta.1', '0.4.0'])('finds no section of %s beside those of 0.3.0 and 0.2.10', (version) =>
+  {
+    expect(findChangelogSection(changelog, version)).toBeNull();
   });
 });
 

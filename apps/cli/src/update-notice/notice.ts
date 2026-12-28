@@ -39,7 +39,7 @@ fetch(process.argv[1], { signal: AbortSignal.timeout(10_000) }).then(async (resp
 // Asks in a process of its own, because only the end of a process ends a DNS lookup that gets no answer: in the
 // process of bell it holds even process.exit for about 10 seconds. Not through runChildProcess, which takes Ctrl+C
 // from bell while its child runs.
-export const fetchNpmLatestVersion = async (params: {
+const fetchNpmLatestVersion = async (params: {
   distTagsUrl: string;
   env: Record<string, string>;
   signal: AbortSignal;

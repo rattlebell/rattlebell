@@ -4,8 +4,8 @@ import { reportScriptFailures } from './check-script.ts';
 
 type ReleaseTagCheckReportReleasable = {
   isReleasable: true;
-  // The output of the workflow step, written as name=value to the file GITHUB_OUTPUT names.
-  stepOutput: { name: string; value: string; };
+  // The outputs of the workflow step by their names, each written as name=value to the file GITHUB_OUTPUT names.
+  stepOutputs: Record<string, string>;
 };
 
 type ReleaseTagCheckReportRefused = {
@@ -28,8 +28,10 @@ export const reportReleaseTagCheck = async (report: ReleaseTagCheckReport): Prom
 
   if (outputPath === undefined)
   {
-    throw new Error('GITHUB_OUTPUT names no file for the step output.');
+    throw new Error('GITHUB_OUTPUT names no file for the step outputs.');
   }
 
-  await appendFile(outputPath, `${report.stepOutput.name}=${report.stepOutput.value}\n`);
+  const outputLines = Object.entries(report.stepOutputs).map(([name, value]) => `${name}=${value}\n`);
+
+  await appendFile(outputPath, outputLines.join(''));
 };

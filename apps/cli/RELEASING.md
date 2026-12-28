@@ -1,24 +1,34 @@
 # Releasing the CLI
 
-A release of `rattlebell` to npm, which the Homebrew tap and the install script follow by themselves. A tag publishes to npm through the workflow `Publish CLI`, `.github/workflows/publish-cli.yml`; the publish by hand stays as the fallback.
+A tag is the whole release: it starts the workflow `Publish CLI`, `.github/workflows/publish-cli.yml`, which publishes `rattlebell` to npm, makes the release on GitHub, and updates the Homebrew tap. The install script follows npm by itself. The publish by hand stays as the fallback.
 
 ## Once: the trusted publisher
 
 npm takes the version from the workflow through trusted publishing, with no npm token stored anywhere. In the settings of the package `rattlebell` on npmjs.com, under Trusted Publisher, add a publisher of the kind GitHub Actions with these values:
 
-| Field                | Value                                            |
-| -------------------- | ------------------------------------------------ |
-| Organization or user | `rattlebell`                                     |
-| Repository           | `rattlebell`                                     |
-| Workflow filename    | `publish-cli.yml`                                |
-| Environment name     | left empty                                       |
-| Allowed actions      | neither `npm publish` nor `npm dist-tag` checked |
+| Field                | Value                 |
+| -------------------- | --------------------- |
+| Organization or user | `rattlebell`          |
+| Repository           | `rattlebell`          |
+| Workflow filename    | `publish-cli.yml`     |
+| Environment name     | left empty            |
+| Allowed actions      | `npm publish` checked |
 
-`npm stage publish` is always allowed, so the workflow stages each version, and only your approval on npmjs.com, with 2FA, puts it live: a tag alone never publishes. No GitHub environment gates the run, since the approval of the stage is that gate.
+A tag alone publishes, with no approval on npmjs.com behind it. npm trusts the file of the workflow on any branch and tag, so whoever may push to the repository may release `bell`.
 
-npm expires a trusted publisher whose first publish does not come within 2 days of saving it, and with the stage alone allowed, it is open whether the stage or only its approval counts. Push the first tag and approve its stage within 2 days; else delete the expired publisher and add it again.
+npm expires a trusted publisher whose first publish does not come within 2 days of saving it. Push the first tag within 2 days; else delete the expired publisher and add it again.
 
 npm edits no trusted publisher. When the repository is renamed on GitHub or moves to another owner, delete it and add it again with the new names; `repository.url` in `apps/cli/package.json` names the repository too and follows in the same change.
+
+## Once: the token for the tap
+
+The token GitHub gives a run reaches its own repository alone, so the workflow starts the update of [the tap](#3-the-tap) with a token of its own. Make a fine-grained personal access token with the resource owner `rattlebell`, the one repository `homebrew-rattlebell`, and the one permission Actions, read and write. Then save it as a secret of this repository; the command asks for the value:
+
+```sh
+gh secret set HOMEBREW_TAP_TOKEN --repo rattlebell/rattlebell
+```
+
+The token expires on the day you choose. Without a valid one, the job `homebrew-tap` fails, and the tap follows by its schedule.
 
 ## 1. The version and the changelog
 
@@ -56,15 +66,16 @@ git tag cli-v<version>
 git push origin cli-v<version>
 ```
 
-The tag starts a run of `Publish CLI` under Actions of the repository. It runs `pnpm run check`, checks the tag, and stages the version. Then approve the stage at the same commit, from a machine logged in with `pnpm login` and `gh auth login`:
+The tag starts a run of `Publish CLI` under Actions of the repository. Its jobs:
 
-```sh
-node apps/cli/release/approve-stage.ts
-```
+- `pack` runs `pnpm run check`, checks the tag, and packs the version.
+- `npm` publishes that package.
+- `github-release` makes the release `bell <version>` on GitHub, with the section of the version in `CHANGELOG.md` as its text.
+- `homebrew-tap` waits until npm serves the version, and starts the update of [the tap](#3-the-tap).
 
-The script opens the picker of `pnpm stage approve`, waits until npm serves the version, and starts the update of [the tap](#3-the-tap). When you approved the stage on npmjs.com under Staged Packages, run it all the same: it then only starts the update.
+When a job after `pack` fails, run it again through "Re-run failed jobs". Once npm holds the version, "Re-run all jobs" ends at the check of the tag.
 
-A version with a prerelease part, such as `0.2.0-beta.1`, takes the dist-tag `next`; every other version takes `latest`, which npm installs when no version is named.
+A version with a prerelease part, such as `0.2.0-beta.1`, takes the dist-tag `next`; every other version takes `latest`, which npm installs when no version is named. On GitHub, the first is marked as a prerelease, and the other as the latest release.
 
 The run fails before it packs anything when:
 
@@ -74,11 +85,9 @@ The run fails before it packs anything when:
 - `CHANGELOG.md` holds no section of the version: delete the tag, write the section through a pull request, and tag its merged commit;
 - npm already holds the version: raise the version through a pull request and tag anew, since nothing publishes over a version npm holds.
 
-A stage that waits for its approval is no version npm holds yet, so the check lets a second run of the same version through. Before you run a failed run again or push its tag again, look under Staged Packages and reject a stage of that version that still waits.
-
 Push one tag at a time. One publish runs at a time, and GitHub keeps one more run waiting: a later tag cancels the waiting run, which then runs again through "Re-run all jobs".
 
-Until the trusted publisher stands, the stage fails: the workflow holds no token to fall back on.
+Until the trusted publisher stands, the publish fails: the workflow holds no token to fall back on.
 
 ### By hand
 
@@ -92,20 +101,30 @@ pnpm --filter rattlebell publish
 
 `pnpm login` runs once per machine. The dry run lists the files of the package: `package.json`, `README.md`, and what `files` of `apps/cli/package.json` names; nothing else.
 
+Then push the tag of the version, whose run ends at its check, since npm holds the version. Make the release on GitHub, and once npm serves the version, start the update of the tap; `gh auth login` runs once per machine too:
+
+```sh
+node apps/cli/release/print-changelog-section.ts <version> > /tmp/release-notes.md &&
+  gh release create cli-v<version> --verify-tag --latest --title 'bell <version>' --notes-file /tmp/release-notes.md
+gh workflow run update-formula.yml --repo rattlebell/homebrew-rattlebell --field version=<version>
+```
+
+A prerelease takes `--tag next` at its publish and `--prerelease` in place of `--latest`, and never the update of the tap.
+
 ### With pnpm
 
 Both ways publish with pnpm, never with `npm publish`:
 
 - pnpm rewrites the `workspace:*` ranges of the dev dependencies into versions; npm leaves them in the published manifest, where nothing outside the workspace resolves them.
-- pnpm refuses a publish from a dirty tree, and on a machine from a branch other than main.
+- On a machine, pnpm refuses a publish from a dirty tree and from a branch other than main. The workflow leaves these checks out, because a tag is checked out on no branch, and its check of the tag holds the commit to main.
 
 The script `prepack` bundles `dist/bell.mjs` anew, copies `LICENSE` and `NOTICE` from the root of the repository, and writes `THIRD-PARTY-NOTICES` before each pack, so a publish never ships a stale bundle or a stale licence.
 
 ## 3. The tap
 
-The Homebrew tap `homebrew-rattlebell` takes each release from npm by itself. Its workflow `Update formula` points `Formula/rattlebell.rb` at the latest release, installs and tests the formula on macOS and Linux, and commits it. A prerelease never reaches the tap.
+The workflow `Update formula` of the Homebrew tap `homebrew-rattlebell` points `Formula/rattlebell.rb` at the latest release, installs and tests the formula on macOS and Linux, and commits it. A prerelease never reaches the tap.
 
-`approve-stage.ts` starts that workflow. Its hourly schedule is the fallback for a release approved without the script, and GitHub may run it hours late. Check a release with `brew upgrade rattlebell` and `brew test rattlebell`.
+The job `homebrew-tap` starts that workflow. Its hourly schedule is the fallback, and GitHub may run it hours late. Check a release with `brew upgrade rattlebell` and `brew test rattlebell`.
 
 ## 4. The install script
 

@@ -38,7 +38,7 @@ const validation = validateNpmReleaseTag({
 });
 
 const report: ReleaseTagCheckReport = validation.isReleasable
-  ? { isReleasable: true, stepOutput: { name: 'dist-tag', value: validation.distTag } }
+  ? { isReleasable: true, stepOutputs: { 'version': validation.version, 'dist-tag': validation.distTag } }
   : { isReleasable: false, failureLines: validation.failures.map(formatNpmReleaseTagFailure) };
 
 await reportReleaseTagCheck(report);
