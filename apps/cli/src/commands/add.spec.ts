@@ -2,11 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
+import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
 
 import { checkRunSchema } from '@rattlebell/contract/checks';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
+import {
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+  specAcceptedElsewhere,
+  specCompiler,
+  specDeprecation,
+  specOtherCompiler,
+} from '@rattlebell/contract/package-document.fixtures';
 
-import type { SpecPlatform } from '../testing/package-documents.ts';
 import type { AddResult } from './add.ts';
 
 import '../testing/dependency-command-mocks.ts';
@@ -26,15 +34,7 @@ import {
   specWorld,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import {
-  buildSpecIntegrity,
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
-  specAcceptedElsewhere,
-  specCompiler,
-  specDeprecation,
-  specOtherCompiler,
-} from '../testing/package-documents.ts';
+import { buildSpecIntegrity } from '../testing/package-documents.ts';
 import { addCommand } from './add.ts';
 
 vi.mock('../resolve/resolve.ts', async () =>

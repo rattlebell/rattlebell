@@ -2,6 +2,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command } from '../command.ts';
 import type { DependencyChainLink } from '../lib/dependency-chains.ts';
@@ -20,7 +21,6 @@ import {
 } from '../output/install-report.ts';
 import { buildPackageText } from '../output/locked-package.ts';
 import { listLockedVersionFindings } from '../resolve/locked-versions.ts';
-import { formatVersionRefusal } from '../resolve/version-refusals.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
 
 type AuditFinding = LockedVersionFinding & {

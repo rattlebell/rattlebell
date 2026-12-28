@@ -7,32 +7,31 @@ import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfi
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
+import type { SpecPackageCheck } from '@rattlebell/contract/package-document.fixtures';
+import type { CandidateRefusal } from '@rattlebell/resolver/version-refusals';
 
-import type { SpecAgedVersion, SpecPackageCheck } from '../testing/package-documents.ts';
+import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from './resolve.ts';
-import type { CandidateRefusal } from './version-refusals.ts';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import {
+  buildSpecAcceptedCheck,
+  specAcceptedElsewhere,
+  specCompiler,
+  specOtherCompiler,
+} from '@rattlebell/contract/package-document.fixtures';
+import {
   buildContradictingDependencies,
   buildContradictingRootRanges,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
+import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
+import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refusals.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import {
-  buildSpecAcceptedCheck,
-  buildSpecAgedPackageDocument,
-  buildSpecIntegrity,
-  SPEC_OLD_HOURS_AGO,
-  specAcceptedElsewhere,
-  specAcceptedElsewhereRefusal,
-  specCompiler,
-  specOtherCompiler,
-} from '../testing/package-documents.ts';
+import { buildSpecAgedPackageDocument, buildSpecIntegrity, SPEC_OLD_HOURS_AGO } from '../testing/package-documents.ts';
 import { resolveDependencies } from './resolve.ts';
-import { formatVersionRefusal } from './version-refusals.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 

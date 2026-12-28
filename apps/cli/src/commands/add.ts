@@ -9,7 +9,7 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { anyVersionRange, buildExactRange, rangeSchema } from '@rattlebell/contract/versions';
+import { anyVersionRange, buildCaretRange, buildExactRange } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { PackageRangeArgument, PackageVersionArgument } from '../lib/package-arguments.ts';
@@ -115,7 +115,7 @@ const buildSettledEntries = (
       throw new Error(`The resolution locks no registry version of the added dependency ${argument.name}.`);
     }
 
-    return [argument.name, rangeSchema.parse(`^${entry.version}`)];
+    return [argument.name, buildCaretRange(entry.version)];
   });
 };
 

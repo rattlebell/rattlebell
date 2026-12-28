@@ -1,12 +1,15 @@
 import { z } from 'zod';
 
-import type { CompilerIdentity, CompilerTarget } from './compilers.ts';
+import type { CompilerIdentity, CompilerPin, CompilerTarget } from './compilers.ts';
 import type { Integrity } from './versions.ts';
 
 import {
   compilerIdentitySchema,
+  compilerPinToRelease,
   DEFAULT_COMPILER_DISTRIBUTION,
+  isCompilerOfRelease,
   knownCompilerMarkerSchema,
+  PROVING_COMPILER_TARGET,
   sortCompilersNewestFirst,
 } from './compilers.ts';
 import { buildKindMarkerSchema, buildKnownListSchema } from './known-values.ts';
@@ -115,6 +118,20 @@ export const getToolchainIntegrities = (toolchain: ImportedToolchain): Toolchain
     buildIntegrity: toolchain.archives.build.integrity,
     proofKitIntegrity: toolchain.archives.proofKit?.integrity ?? null,
   };
+};
+
+export const isToolchainOfPin = (toolchain: Pick<ImportedToolchain, 'compiler'>, pin: CompilerPin): boolean =>
+{
+  return isCompilerOfRelease(toolchain.compiler, compilerPinToRelease(pin))
+    && toolchain.compiler.target === PROVING_COMPILER_TARGET;
+};
+
+// The first of the list, which holds the newest of two commits of one version first; null when bell can install none.
+export const findPinnedToolchain = (toolchains: ListedToolchain[], pin: CompilerPin): ImportedToolchain | null =>
+{
+  return toolchains
+    .filter((toolchain) => toolchain.kind === 'imported')
+    .find((toolchain) => isToolchainOfPin(toolchain, pin)) ?? null;
 };
 
 // What a project without a pin installs; null when the registry lists none for the target.

@@ -4,12 +4,16 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import { findDependencyList, getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { isVersionSatisfying, rangeSchema } from '@rattlebell/contract/versions';
+import { buildCaretRange, isVersionSatisfying } from '@rattlebell/contract/versions';
+import {
+  buildReleaseAgeExclusions,
+  formatLimitedList,
+  formatReleaseAgeExclusions,
+} from '@rattlebell/resolver/version-refusals';
 
 import type { ReleaseAgeHold } from './resolve.ts';
 
 import { formatAddCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
-import { buildReleaseAgeExclusions, formatLimitedList, formatReleaseAgeExclusions } from './version-refusals.ts';
 
 type ExcludableVersion = {
   name: PackageName;
@@ -62,7 +66,7 @@ const listCommands = (versions: ExcludableVersion[]): string[] =>
   {
     return outgrownList === null
       ? []
-      : [formatAddCommand({ name: name, range: rangeSchema.parse(`^${version}`), list: outgrownList })];
+      : [formatAddCommand({ name: name, range: buildCaretRange(version), list: outgrownList })];
   });
   const updateNames = versions.filter(({ outgrownList }) => outgrownList === null)
     .map(({ name }) => name);

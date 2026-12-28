@@ -2,22 +2,22 @@ import type { CheckRun, ListedCheckAnswer, PackageCheck } from '@rattlebell/cont
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
+import type { VersionRefusalNotAccepted } from '@rattlebell/resolver/version-refusals';
 
 import { formatCompilerText, isSameCompiler } from '@rattlebell/contract/compilers';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { getVersionCheckJudgment } from '@rattlebell/contract/package-document';
-
-import type { PackageVersionArgument } from '../lib/package-arguments.ts';
-import type { VersionRefusalNotAccepted } from './version-refusals.ts';
-
-import { formatAddCommand } from '../lib/dependency-lists.ts';
-import { formatCheckAnswer } from './answer-text.ts';
 import {
   findListedVersion,
   findPlatformRefusal,
   findUnavailableVersionRefusal,
   formatVersionRefusal,
-} from './version-refusals.ts';
+} from '@rattlebell/resolver/version-refusals';
+
+import type { PackageVersionArgument } from '../lib/package-arguments.ts';
+
+import { formatAddCommand } from '../lib/dependency-lists.ts';
+import { formatCheckAnswer } from './answer-text.ts';
 
 type RefusedAnswer = Extract<ListedCheckAnswer, { state: 'refused'; }>;
 

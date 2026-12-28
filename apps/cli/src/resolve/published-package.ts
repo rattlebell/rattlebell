@@ -4,6 +4,7 @@ import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/
 import type { PackageName, Scope } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
+import type { CandidateContext, HeldBackVersions } from '@rattlebell/resolver/version-refusals';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { collectResults } from '@rattlebell/contract/errors';
@@ -21,36 +22,26 @@ import {
   isVersionSatisfying,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
+import { findFirstReleaseAgeEnd, formatHeldBackVersions, judgeRange } from '@rattlebell/resolver/range-judgment';
 import { VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
+import {
+  buildProjectlessContext,
+  findCombinedVersionRefusal,
+  findListedVersion,
+  formatReleaseAgeEnd,
+  formatVersionList,
+  formatVersionRefusal,
+  formatYankNote,
+  listPublishedVersions,
+  projectlessRoot,
+} from '@rattlebell/resolver/version-refusals';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { LoadDocument, PassedOverVersion, VersionSearch } from './resolve.ts';
-import type {
-  CandidateContext,
-  CandidateRefusal,
-  HeldBackVersions,
-  RefusedVersion,
-  ReleaseAgeWait,
-} from './version-refusals.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { searchPublishedVersions } from './resolve.ts';
-import {
-  buildProjectlessContext,
-  findCandidateRefusal,
-  findCombinedVersionRefusal,
-  findListedVersion,
-  formatRefusedVersion,
-  formatReleaseAgeEnd,
-  formatVersionList,
-  formatVersionRefusal,
-  formatYankedVersions,
-  formatYankNote,
-  judgeHeldBackVersions,
-  listPublishedVersions,
-  projectlessRoot,
-} from './version-refusals.ts';
 
 // One version of a package with the exact versions below it, as an install into an empty project would take them.
 export type ResolvedPackage = {
@@ -209,35 +200,17 @@ const buildNoReleaseError = (
   };
 };
 
-// The first of them that is old enough.
-const findFirstReleaseAgeEnd = (reasons: CandidateRefusal[]): ReleaseAgeWait | null =>
+// Behind "yanked" or "held back", for the one version a person named: its message or its reason alone.
+const formatNamedVersionReason = (heldBack: HeldBackVersions): string =>
 {
-  return reasons.reduce<ReleaseAgeWait | null>(
-    (first, reason) =>
-    {
-      return reason.kind === 'too-young' && (first === null || reason.remainingMs < first.remainingMs)
-        ? reason
-        : first;
-    },
-    null,
-  );
-};
-
-// Behind "yanked": the message alone for the one version a person named, else each version with its own.
-const formatYanks = (versions: PackageVersion[], isVersionNamed: boolean): string =>
-{
-  return isVersionNamed ? versions.map(formatYankNote).join('') : `: ${formatYankedVersions(versions)}`;
-};
-
-// Behind "held back": the reason alone for the one version a person named, else each version with its own.
-const formatRefusals = (versions: RefusedVersion<CandidateRefusal>[], isVersionNamed: boolean): string =>
-{
-  const texts = sortVersionsNewestFirst(versions).map((refused) =>
+  switch (heldBack.kind)
   {
-    return isVersionNamed ? formatVersionRefusal(refused.reason) : formatRefusedVersion(refused);
-  });
-
-  return `: ${formatVersionList(texts)}`;
+    case 'yanked':
+      return heldBack.versions.map(formatYankNote).join('');
+    case 'not-accepted':
+    case 'too-young':
+      return `: ${formatVersionList(heldBack.versions.map((refused) => formatVersionRefusal(refused.reason)))}`;
+  }
 };
 
 const buildHeldBackError = (params: {
@@ -255,15 +228,17 @@ const buildHeldBackError = (params: {
     : formatPackageVersionDisplayName(params.name, params.version);
   const isVersionNamed = params.version !== null;
   const namedVersionFix = isVersionNamed ? formatOtherVersionFix(params) : null;
+  const reasonText = isVersionNamed
+    ? formatNamedVersionReason(params.heldBack)
+    : `: ${formatHeldBackVersions(params.heldBack)}`;
 
   switch (params.heldBack.kind)
   {
     case 'yanked':
       return {
         code: 'version-yanked',
-        message: `${versionsText} is yanked${
-          formatYanks(params.heldBack.versions, isVersionNamed)
-        }. A publisher yanks a version that should not be used, so bell does not take it.`,
+        message:
+          `${versionsText} is yanked${reasonText}. A publisher yanks a version that should not be used, so bell does not take it.`,
         fix: namedVersionFix
           ?? `Run the command again once there is a version that is not yanked; ${
             formatInfoCommand(params.name)
@@ -272,9 +247,7 @@ const buildHeldBackError = (params: {
     case 'not-accepted':
       return {
         code: 'version-not-accepted',
-        message: `${versionsText} is held back${
-          formatRefusals(params.heldBack.versions, isVersionNamed)
-        }. bell takes only a version the platform proved.`,
+        message: `${versionsText} is held back${reasonText}. bell takes only a version the platform proved.`,
         fix: namedVersionFix
           ?? `Run the command again once the platform proved a version; ${
             formatInfoCommand(params.name)
@@ -293,9 +266,8 @@ const buildHeldBackError = (params: {
 
       return {
         code: 'release-age-unmet',
-        message: `${versionsText} is held back${
-          formatRefusals(params.heldBack.versions, isVersionNamed)
-        }. bell takes no version younger than ${projectlessRoot.minimumReleaseAgeHours} hours.`,
+        message:
+          `${versionsText} is held back${reasonText}. bell takes no version younger than ${projectlessRoot.minimumReleaseAgeHours} hours.`,
         fix: namedVersionFix === null
           ? `Run the command again after ${endText}.`
           : `Run the command again after ${endText}, to take this version. ${namedVersionFix}`,
@@ -408,46 +380,31 @@ const loadNotTakenError = async (request: PublishedPackageRequest): Promise<Bell
 
   const published = listPublishedVersions(document.value);
   const range = getRequestedRange(request.version);
-  const versions = published.filter((version) => isVersionSatisfying(version.version, range));
+  const context = buildProjectlessContext(request.now);
+  const judgment = judgeRange({ context: context, name: request.name, document: document.value, range: range });
 
-  if (versions.length === 0)
+  switch (judgment.kind)
   {
-    return request.version === null
-      ? buildNoReleaseError(request, published)
-      : buildNamedVersionMissingError({
+    case 'unsatisfied':
+      return request.version === null
+        ? buildNoReleaseError(request, published)
+        : buildNamedVersionMissingError({
+          name: request.name,
+          version: request.version,
+          otherVersionFix: request.otherVersionFix,
+          document: document.value,
+        });
+    case 'held-back':
+      return buildHeldBackError({
         name: request.name,
         version: request.version,
         otherVersionFix: request.otherVersionFix,
-        document: document.value,
+        heldBack: judgment.heldBack,
+        hasPrereleases: published.some((version) => !isVersionSatisfying(version.version, range)),
       });
+    case 'taken':
+      return await loadCombinationsError({ request: request, context: context, version: judgment.version });
   }
-
-  const context = buildProjectlessContext(request.now);
-  const findRefusal = (version: PackageVersion): CandidateRefusal | null =>
-  {
-    return findCandidateRefusal({ context: context, name: request.name, version: version });
-  };
-  const heldBack = judgeHeldBackVersions(versions, findRefusal);
-
-  if (heldBack !== null)
-  {
-    return buildHeldBackError({
-      name: request.name,
-      version: request.version,
-      otherVersionFix: request.otherVersionFix,
-      heldBack: heldBack,
-      hasPrereleases: versions.length < published.length,
-    });
-  }
-
-  const newestCandidate = findNewestVersion(versions.filter((version) => findRefusal(version) === null));
-
-  if (newestCandidate === null)
-  {
-    throw new Error(`No version of ${request.name} is a candidate, and nothing holds them back.`);
-  }
-
-  return await loadCombinationsError({ request: request, context: context, version: newestCandidate });
 };
 
 const buildSearchGaveUpError = (request: PublishedPackageRequest): VersionRefusalError =>

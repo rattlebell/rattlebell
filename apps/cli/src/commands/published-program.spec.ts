@@ -5,8 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
 import { integrityToHexDigest, versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandContext } from '../command.ts';
@@ -23,7 +25,6 @@ import {
   SPEC_SUPPORTED_HOST,
 } from '../testing/command-context.ts';
 import { specListedMacBuild, specLockedMacBuild } from '../testing/compiler-release.ts';
-import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import {
   answerBytes,
   answerRedirect,
@@ -31,7 +32,6 @@ import {
   listSpecFileRequests,
   setUpSpecPublishedPackage,
   SPEC_DOCUMENT_PATH,
-  startSpecRegistry,
 } from '../testing/published-programs.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
 import { buildRunDocumentLoader } from './install.ts';

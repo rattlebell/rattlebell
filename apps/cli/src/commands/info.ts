@@ -1,7 +1,9 @@
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
+import type { ReleaseAgeSettings, ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import {
@@ -10,18 +12,20 @@ import {
   getVersionCheckState,
   isVersionResolvable,
 } from '@rattlebell/contract/package-document';
+import { formatDeprecationLine } from '@rattlebell/contract/version-notice-text';
+import {
+  defaultReleaseAgeSettings,
+  findReleaseAgeWait,
+  formatReleaseAgeWait,
+} from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Block, OutputReader, RichText } from '../output/blocks.ts';
-import type { ReleaseAgeSettings, ReleaseAgeWait } from '../resolve/version-refusals.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
-import { formatDeprecationLine } from '../output/version-notice-text.ts';
-import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
-import { defaultReleaseAgeSettings, findReleaseAgeWait, formatReleaseAgeWait } from '../resolve/version-refusals.ts';
 
 export type InfoResult = {
   document: PackageDocument;

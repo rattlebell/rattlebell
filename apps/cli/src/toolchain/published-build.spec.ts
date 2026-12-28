@@ -17,6 +17,11 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { programSetSchema } from '@rattlebell/contract/checks';
 import { buildBytesAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { programNameSchema, scopeSchema } from '@rattlebell/contract/names';
+import {
+  buildSpecPackageVersion,
+  buildSpecServedProgram,
+  specCompiler,
+} from '@rattlebell/contract/package-document.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import { createCompilerStore } from '../lib/compiler-store.ts';
@@ -26,7 +31,6 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, SPEC_MAC_HOST } from '../testing/command-context.ts';
 import { specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
-import { buildSpecPackageVersion, buildSpecServedProgram, specCompiler } from '../testing/package-documents.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-system.ts';
 import { serveSpecTarball } from '../testing/tarballs.ts';

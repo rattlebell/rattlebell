@@ -1,5 +1,6 @@
 import type { DependencyCombination } from '@rattlebell/contract/checks';
 import type { BellError } from '@rattlebell/contract/errors';
+import type { LockedRegistryPackage } from '@rattlebell/contract/lockfile';
 import type { ManifestDependencyLists, WaivingListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
@@ -15,6 +16,15 @@ import type {
   SearchRangeConflictCause,
   VersionGraph,
 } from '@rattlebell/resolver/search';
+import type {
+  AcceptanceRefusal,
+  CandidateContext,
+  CandidateRefusal,
+  CombinedVersionRefusal,
+  RefusedVersion,
+  ReleaseAgeWait,
+  VersionRefusalTooYoung,
+} from '@rattlebell/resolver/version-refusals';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -38,20 +48,6 @@ import {
   listVersionsSatisfyingAll,
   VERSION_TRY_MAX_COUNT,
 } from '@rattlebell/resolver/search';
-
-import type { LockedRegistryPackage } from '../lib/locked-packages.ts';
-import type {
-  AcceptanceRefusal,
-  CandidateContext,
-  CandidateRefusal,
-  CombinedVersionRefusal,
-  RefusedVersion,
-  ReleaseAgeWait,
-  VersionRefusalTooYoung,
-} from './version-refusals.ts';
-
-import { formatAddCommand } from '../lib/dependency-lists.ts';
-import { formatNumber } from '../lib/format-number.ts';
 import {
   buildReleaseAgeExclusions,
   findCandidateRefusal,
@@ -71,7 +67,10 @@ import {
   judgeHeldBackVersions,
   listCandidateVersions,
   listPublishedVersions,
-} from './version-refusals.ts';
+} from '@rattlebell/resolver/version-refusals';
+
+import { formatAddCommand } from '../lib/dependency-lists.ts';
+import { formatNumber } from '../lib/format-number.ts';
 
 // What the errors of a conflict read of the resolution that met it.
 export type ConflictContext = CandidateContext & {

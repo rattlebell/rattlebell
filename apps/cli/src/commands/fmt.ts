@@ -24,6 +24,7 @@ import { join } from 'node:path';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectEachResult } from '@rattlebell/contract/errors';
+import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
 import { findSourceLanguage, sourceExtensionChoices } from '@rattlebell/contract/source-language';
 import { loadPackageSources } from '@rattlebell/proof-system/package-sources';
 
@@ -39,7 +40,6 @@ import { formatNumber } from '../lib/format-number.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
 import { buildAside, buildNext, buildStatus, parseAsideProse } from '../output/blocks.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
-import { quoteForeignText, toOneLine } from '../resolve/foreign-text.ts';
 import {
   buildProjectFormatResult,
   getFormatExitStatus,

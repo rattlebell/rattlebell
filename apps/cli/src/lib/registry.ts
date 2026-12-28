@@ -5,18 +5,14 @@ import type { CommandContext } from '../command.ts';
 
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
-
-// A token travels in clear over http, so http stands only for a registry on this machine.
-const LOOPBACK_HOSTNAMES = ['localhost', '127.0.0.1', '[::1]'];
+import { findRegistryOrigin } from '@rattlebell/contract/registry-origin';
 
 // The origin of the registry, the one spelling under which credentials store its token.
 export const parseRegistryUrl = (text: string): BellResult<string> =>
 {
-  const url = URL.parse(text);
-  const secure = url !== null
-    && (url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTNAMES.includes(url.hostname)));
+  const origin = findRegistryOrigin(text);
 
-  if (url === null || !secure)
+  if (origin === null)
   {
     return {
       success: false,
@@ -29,7 +25,7 @@ export const parseRegistryUrl = (text: string): BellResult<string> =>
     };
   }
 
-  return { success: true, value: url.origin };
+  return { success: true, value: origin };
 };
 
 // What a further call needs to reach the registry of this one; no word where it takes the default one by itself.
