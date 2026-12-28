@@ -34,7 +34,7 @@ export type TestResult = {
     leftOut: number;
   };
   tests: TestAnswer[];
-  // null where bell knows of no proof of these sources.
+  // null where bell knows of no proof of these sources, or of none that accepted a package.
   proof: Pick<KnownProof, 'provedBy' | 'packages'> | null;
 };
 

@@ -148,7 +148,7 @@ const buildProofLine = (report: TestResult): RichText =>
 
   const { packages, provedBy } = report.proof;
   const provedCount = countAnswers(packages, 'accepted');
-  const originText = `by the last \`${provedBy}\` of these sources`;
+  const originText = `by a \`${provedBy}\` of these sources`;
   const isProjectProved = packages.some((crate) => crate.name === report.name && crate.answer.state === 'accepted');
 
   if (!isProjectProved)

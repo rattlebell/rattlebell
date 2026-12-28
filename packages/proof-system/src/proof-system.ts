@@ -200,7 +200,8 @@ export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & {
   includesIgnored: boolean;
 };
 
-// Its message and its printedText are whole within the bound of the proof system.
+// An adapter cuts neither the message nor printedText, so who shows them bounds them. The proof system itself may keep
+// only the end of what a test printed.
 export type TestFailure = SourceError & {
   // What the test printed beside its message and its place, neither of which is repeated here; empty for nothing. All it
   // printed where the message is not a part of that, as for a test that did not panic as expected.

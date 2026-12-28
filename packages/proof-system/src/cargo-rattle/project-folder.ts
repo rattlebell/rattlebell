@@ -79,8 +79,8 @@ export const copyCrateSources = async (params: {
   return sourcePaths;
 };
 
-// Every file of tests/, since a test can read any of them, but those directly below it whose name starts with a dot: the
-// tool would run one, though it names no test file.
+// The files of tests/, since a test can read any of them. A folder whose name starts with a dot is left out at any depth,
+// and so is a file with such a name directly below tests/, which the tool would run though it names no test file.
 const findTestFolderFilePaths = async (packageFolderPath: string): Promise<string[]> =>
 {
   const filePaths = await findFolderFilePaths(packageFolderPath, [TESTS_FOLDER_NAME]);

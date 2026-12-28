@@ -439,7 +439,7 @@ describe('the output of testCommand', () =>
     expect(drawSpecResult(testCommand, result)).toEqual({
       person: `
   ✓ 2 tests passed, on the inputs they try   2.1 s
-    Proved for all inputs: 2 of 2 packages, by the last b check of these sources
+    Proved for all inputs: 2 of 2 packages, by a b check of these sources
 
     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -448,7 +448,7 @@ describe('the output of testCommand', () =>
     ■ left out    0      0 %
 `,
       plain: `2 tests passed, on the inputs they try  2.1 s
-  Proved for all inputs: 2 of 2 packages, by the last \`bell check\` of these sources
+  Proved for all inputs: 2 of 2 packages, by a \`bell check\` of these sources
   passed    2  100 %
   failed    0    0 %
   left out  0    0 %
@@ -546,12 +546,12 @@ Nothing here is proved, as far as bell knows: \`bell prove\` tries it
     {
       title: 'some of the proof is on trust',
       proof: buildProof(specTrustingAnswer, specAcceptedAnswer),
-      line: 'Proved for all inputs: 2 of 2 packages, by the last `bell check` of these sources, some of it on trust',
+      line: 'Proved for all inputs: 2 of 2 packages, by a `bell check` of these sources, some of it on trust',
     },
     {
       title: 'the project itself is not proved',
       proof: buildProof(specAcceptedAnswer, specDependencyRefusedAnswer),
-      line: 'app itself is not proved: only 1 package it depends on is, by the last `bell check` of these sources',
+      line: 'app itself is not proved: only 1 package it depends on is, by a `bell check` of these sources',
     },
   ])('says where $title', ({ proof, line }) =>
   {

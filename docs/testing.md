@@ -101,11 +101,11 @@ Each failed test stands first, with its place, its message, and below them what 
 
 The status counts the tests. When none failed, its title says what that shows: `3 tests passed, on the inputs they try`. The line right below the title says what is proved of these sources:
 
-- `Proved for all inputs: 3 of 3 packages, by the last bell check of these sources`: an earlier proof accepted your package and those it depends on. `some of it on trust` stands behind it where that proof [takes something on trust](/docs/checking#the-four-answers).
+- `Proved for all inputs: 3 of 3 packages, by a bell check of these sources`: an earlier proof accepted your package and those it depends on. `some of it on trust` stands behind it where that proof [takes something on trust](/docs/checking#the-four-answers).
 - `… itself is not proved`: only packages your project depends on are.
 - `Nothing here is proved, as far as bell knows`: no proof of these sources ran on this machine, or none accepted a package. [bell prove](/docs/proving) tries it.
 
-`bell test` starts no proof for that line. `bell check` and `bell prove` remember their last answers on this machine, together with a hash of all they read: the sources of every package, the settings, and the toolchain. The line counts a proof only where the tested sources have the same hash, so after an edit in `src/` it is gone until the next proof. A change in `tests/` alone keeps it, since no proof reads that folder.
+`bell test` starts no proof for that line. `bell check` and `bell prove` remember their answers on this machine, together with a hash of all they read: the sources of every package, the settings, and the toolchain. The line counts a proof only where the tested sources have the same hash, so after an edit in `src/` it is gone until the next proof. Of several proofs of the same sources, the one that accepted the most packages stays, unless a later one refuses a package it accepted. A change in `tests/` alone keeps it, since no proof reads that folder.
 
 A project without a test is no failure: `bell test` says so and ends with 0. The same holds for a name that no test has.
 
@@ -113,7 +113,7 @@ In a package named `app`, and in one that depends on such a package, directly or
 
 ## Where a test runs
 
-`bell` copies the sources and the folder `tests/` and runs each test in that copy. So a test finds a file such as `tests/data.txt` by that path, and no file from elsewhere in your project. What a test writes there is gone with the next run. A test has no stdin.
+`bell` copies the sources and the folder `tests/` and runs each test in that copy. So a test finds a file such as `tests/data.txt` by that path, and no file from elsewhere in your project. Left out of the copy are a file right in `tests/` whose name starts with a dot, and a folder with such a name at any depth. What a test writes there is gone with the next run. A test has no stdin.
 
 A test runs code of your project and of the packages it depends on. Directly on x86-64 Linux, it runs with the rights of your user; in Docker, it has no network and reaches nothing of your machine but its work folder. See [Building and proving a package](/docs/security#building-and-proving-a-package).
 
@@ -138,6 +138,6 @@ With `--json`, the result holds:
 - `durationMs`: how long the run took, in milliseconds;
 - `counts`: how many tests `passed`, `failed`, and were `leftOut`;
 - `tests`: an entry for each test, with its `target`, its `name`, and its `outcome`, `passed`, `left-out`, or `failed`. An example in the docs has the target kind `documentation`. One left out also holds a `reason`, `null` where its source marks it `#[ignore]`. A failed one holds its `failure`: the `crateName`, the `message`, the `place` or `null`, and in `printedText` what else it printed;
-- `proof`: `null` where `bell` knows no proof of these sources, else the command it was `provedBy` and its `packages`, each in the form of [bell check](/docs/checking#the-json-result).
+- `proof`: `null` where `bell` knows no proof of these sources, or none that accepted a package, else the command it was `provedBy` and its `packages`, each in the form of [bell check](/docs/checking#the-json-result).
 
 `ok` is `true` also when a test failed, with the exit status `2`. See [JSON output](/docs/json-output).

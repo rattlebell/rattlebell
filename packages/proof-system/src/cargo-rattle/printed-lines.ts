@@ -22,6 +22,7 @@ const routineNotePatterns = [
   /^note: this proof is for no features \(another feature set is another program\)\.$/u,
   /^note: this rests on this compiler's own checker, .* and nothing about whether they say enough: read them\.$/u,
   /^note: proved up to assumptions: \d+ foreign functions? \([^)]*\) .*; `cargo rattle status` lists them$/u,
+  // bell says this itself after each proof, and names `bell test`, the command its reader has.
   /^note: `prove` ran no tests, and this package .*: a test that fails need not stop a proof\. Run them with `cargo rattle test`\.$/u,
   /^note: tests ran, and nothing was proved\. .* proves the contracts for all of them\.$/u,
 ];
