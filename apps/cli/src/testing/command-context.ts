@@ -75,6 +75,12 @@ const refuseSpecProofSystem = (): never =>
   throw new Error('The spec gave no proof system.');
 };
 
+// For a command that takes no text there.
+const refuseSpecStdin = (): Promise<never> =>
+{
+  return Promise.reject(new Error('The spec gave no stdin.'));
+};
+
 // The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
 // Without a token it runs logged out, without credentials on a store whose file never exists, and without a clock at one
 // fixed time. As in CI, nobody answers a question; a spec that asks a person spreads the context with the askPerson of
@@ -122,6 +128,7 @@ export const buildSpecCommandContextFromFetch = (params: {
     now: params.now ?? readFixedSpecTime,
     report: params.report,
     reportsRoutineLines: params.reportsRoutineLines ?? false,
+    loadStdin: refuseSpecStdin,
     askPerson: null,
     programTerminal: null,
   };

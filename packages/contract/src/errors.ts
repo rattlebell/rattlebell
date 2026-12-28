@@ -63,6 +63,7 @@ export const bellErrorStatus = {
   'invalid-credentials': null,
   'upload-failed': null,
   'build-failed': null,
+  'format-failed': null,
   'not-installed': null,
   'file-system-failed': null,
   'crate-links-blocked': null,
