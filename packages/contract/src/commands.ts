@@ -172,6 +172,7 @@ const publishedProgramsGuide = {
 } as const satisfies CommandGuide;
 const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies CommandGuide;
 const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
+const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
@@ -446,6 +447,29 @@ export const commandCatalogue = {
     guide: provingGuide,
     note:
       'It exits with 0 when every package is proved, 2 when goals are open and nothing else is wrong, and 1 for anything else, such as a mistake in the sources. The verdict comes from bell check alone.',
+  },
+  fmt: {
+    group: 'project',
+    alias: null,
+    summary: 'Format the Rattle and AnTT sources of the project with the formatters of the pinned toolchain.',
+    usage: 'bell fmt [--check] [--stdin [<file>]]',
+    options: {
+      check: {
+        type: 'boolean',
+        default: false,
+        description: 'Change nothing, and fail with the list of the files that are not formatted.',
+      },
+      stdin: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Format the text on stdin and print it on stdout, for an editor. The name of the file behind it says the language, .rt, .rs, or .antt, and is not read; without one, the text is Rattle.',
+      },
+    },
+    allowPositionals: true,
+    guide: formattingGuide,
+    note:
+      'It touches the files of the project alone, never a dependency. With --check it exits with 0 when every file is formatted, 2 when some are not and nothing else is wrong, and 1 for anything else, such as a file with a syntax error.',
   },
   'toolchain install': {
     group: 'toolchain',

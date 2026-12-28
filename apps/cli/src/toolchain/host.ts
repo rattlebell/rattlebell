@@ -71,6 +71,7 @@ export type CompilerCommandText =
   | BuildCommand['text']
   | 'bell check'
   | 'bell prove'
+  | 'bell fmt'
   | PublishedProgramCommandText;
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
