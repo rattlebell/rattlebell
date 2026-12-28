@@ -245,6 +245,17 @@ const editorRegistryPattern: ImportPattern = {
   message: 'The folder editor builds on the folder registry, so registry imports nothing of it.',
 };
 
+const BELL_COMMAND_FILE = 'apps/vscode/src/core/bell-command.ts';
+
+// What VS Code loads for each JSON file a user opens, before a rattlebell.json is among them.
+const editorEntryPattern: ImportPattern = {
+  regex:
+    '^(?!(?:vscode|\\./core/bell-command\\.ts|\\./editor/manifest-document\\.ts|@rattlebell/contract/manifest-file-name)$)',
+  message:
+    'The entry of the extension loads no schema: it and what it imports take values only of vscode, core/bell-command.ts, editor/manifest-document.ts, and @rattlebell/contract/manifest-file-name; the rest comes by import() of editor/manifest-features.ts.',
+  allowTypeImports: true,
+};
+
 type RestrictedFolder = {
   // Ends in a slash.
   path: string;
@@ -363,6 +374,7 @@ const pureFiles: PureFile[] = [
     nodeImports: { moduleName: 'node:util', importNames: ['styleText'] },
   },
   { file: 'apps/vscode/src/core/**' },
+  { file: BELL_COMMAND_FILE, patterns: [...getFilePatterns(BELL_COMMAND_FILE), editorEntryPattern] },
 ];
 
 const terminalWriteMessage =
@@ -409,6 +421,10 @@ export default defineConfig(
     ...getPartPatterns('apps/cli/src/**'),
     terminalEntryPattern,
     proofSystemAdapterPattern,
+  ]),
+  restrictImports(['apps/vscode/src/extension.ts', 'apps/vscode/src/editor/manifest-document.ts'], [
+    ...getPartPatterns('apps/vscode/src/**'),
+    editorEntryPattern,
   ]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   restrictImports(['apps/cli/release/print-changelog-section.ts', 'apps/cli/release/checkout.ts'], [
