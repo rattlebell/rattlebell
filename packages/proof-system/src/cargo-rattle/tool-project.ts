@@ -13,7 +13,7 @@ import {
 import { RATTLE_MANIFEST_FILE_NAME } from '@rattlebell/contract/rattle-manifest';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { getRootCrate, listProgramErrors } from '../proof-project.ts';
+import { crateRootFilePaths, getRootCrate, listProgramErrors } from '../proof-project.ts';
 import { CODE_FOLDER_NAME, logicFolderNames } from '../source-folders.ts';
 
 type ToolProjectFile = {
@@ -175,9 +175,6 @@ export const listLinkedPrograms = (toolProject: ToolProject): LinkedProgram[] =>
   ];
 };
 
-// The root files the tool knows. It takes no other, and makes a crate of each one it finds.
-const toolRootFilePaths = ['src/lib.rt', 'src/lib.rs', 'src/main.rt', 'src/main.rs'];
-
 const bazelFileNames = ['build', 'build.bazel', 'module.bazel', 'repo.bazel', 'workspace', 'workspace.bazel'];
 
 const getFileName = (relativePath: string): string =>
@@ -195,12 +192,12 @@ const isBazelFilePath = (relativePath: string): boolean =>
 // Says whether a file of the package, by its path relative to it, belongs in the folder of its crate.
 export type SourcePathPredicate = (crate: Pick<ProofCrate, 'rootFilePath'>, relativePath: string) => boolean;
 
-// Beside the code stands any file, since the code can include it, but no second root file, since a folder is one crate.
-// Of the other folders the tool takes each file unasked, so one whose name starts with a dot, such as a draft, stays out
-// there, as a pack leaves it out.
+// Beside the code stands any file, since the code can include it, but no second root file, since the tool makes a crate
+// of each one it finds. Of the other folders the tool takes each file unasked, so one whose name starts with a dot, such
+// as a draft, stays out there, as a pack leaves it out.
 export const isCrateSourcePath: SourcePathPredicate = (crate, relativePath) =>
 {
-  if (toolRootFilePaths.includes(relativePath))
+  if (crateRootFilePaths.includes(relativePath))
   {
     return relativePath === crate.rootFilePath;
   }
@@ -223,7 +220,7 @@ export const isProofSourcePath: SourcePathPredicate = (crate, relativePath) =>
 
 const isKnownRootFilePath = (crate: ProofCrate): boolean =>
 {
-  return toolRootFilePaths.includes(crate.rootFilePath);
+  return crateRootFilePaths.includes(crate.rootFilePath);
 };
 
 // What a package uses that no proof of the tool takes, by the name an answer gives it.
@@ -257,7 +254,7 @@ const listRootFileFaults = (crate: ProofCrate, rootlessCrateNames: PackageName[]
 {
   if (!isKnownRootFilePath(crate))
   {
-    const knownPaths = toolRootFilePaths.join(', ');
+    const knownPaths = crateRootFilePaths.join(', ');
 
     return [`its root file is ${crate.rootFilePath}, and the tools of Rattle take ${knownPaths} alone`];
   }
