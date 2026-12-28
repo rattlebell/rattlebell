@@ -72,8 +72,8 @@ src/lib.rt:4:5 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)
   known: this-call, args, requires, ranges
 ```
 
-- **`fails at`** names values for which everything known at the goal holds and the goal does not. They hint that the code, its contract, or an invariant lacks something, here a bound on `a` and `b`. They do not show that a run of the program reaches them: an invariant that says too little admits values no run has. Where the proof system says why they mean less than that, its reason follows in brackets. Without this line it found no such values, which says nothing about the goal.
-- **`known`** names the facts a proof of the goal may use, each name once. With `--verbose`, each fact stands whole on a line of its own, such as `known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b`.
+- **`fails at`** names values for which everything known at the goal holds and the goal does not. They hint that the code, its contract, or an invariant lacks something, here a bound on `a` and `b`. They do not show that a run of the program reaches them: an invariant that says too little admits values no run has. Where the toolchain says why they mean less than that, its reason follows in brackets. It names whole numbers alone, so more values can belong to them, and a goal without this line can be false all the same.
+- **`known`** names the facts a proof of the goal may use, each name once. With `--verbose`, each fact stands whole and starts a line of its own, such as `known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b`.
 
 [The JSON result](#the-json-result) holds more: what the proof takes from `proofs/Invariants.antt`, what the prover said of its attempt, and texts to paste into `proofs/`.
 
