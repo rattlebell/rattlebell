@@ -296,11 +296,11 @@ const buildSummaryBlock = (result: StorePruneResult): Block =>
   return buildStatus({ state: 'done', title: title, lines: lines });
 };
 
-const listRemovalTables = (removals: StorePruneRemoval[]): Block[] =>
+const buildRemovalTable = (removals: StorePruneRemoval[]): Block =>
 {
   const rows = removals.map((removal) => [formatRemovalSubject(removal), formatByteSize(removal.sizeBytes)]);
 
-  return rows.length === 0 ? [] : [{ kind: 'table', header: null, rows: rows }];
+  return { kind: 'table', header: null, rows: rows };
 };
 
 const listForgottenBlocks = (result: StorePruneResult): Block[] =>
@@ -407,7 +407,7 @@ export const storePruneCommand: Command<'store prune', StorePruneResult> = {
 
     return [
       buildSummaryBlock(result),
-      ...(listsRemovals ? listRemovalTables(result.removals) : []),
+      ...(listsRemovals ? [buildRemovalTable(result.removals)] : []),
       ...listForgottenBlocks(result),
       ...(result.isDryRun && result.removals.length > 0 ? [buildNext({ command: 'store prune', text: null })] : []),
     ];
