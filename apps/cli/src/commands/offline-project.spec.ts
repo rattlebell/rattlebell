@@ -82,7 +82,7 @@ describe('a project without a network after bell fetch', () =>
     vi.unstubAllGlobals();
   });
 
-  it('installs, builds, and checks, and sends no request', async () =>
+  it('installs, builds, checks, and formats, and sends no request', async () =>
   {
     const checkout = await createRunnableSpecCheckout();
     const lockfileText = await readFile(join(checkout.folderPath, 'rattlebell.lock'), 'utf8');
@@ -93,6 +93,7 @@ describe('a project without a network after bell fetch', () =>
     expectSuccess(await checkout.runWithoutNetwork(['install', '--offline']));
     expectSuccess(await checkout.runWithoutNetwork(['build', '--offline']));
     expectSuccess(await checkout.runWithoutNetwork(['check', '--offline']));
+    expectSuccess(await checkout.runWithoutNetwork(['fmt', '--check', '--offline']));
 
     expect(await readFile(join(checkout.folderPath, '.rattlebell/build/app'), 'utf8')).toBe('program');
     expect(checkout.machine.proofSystem.proofRuns).toMatchObject([
@@ -170,6 +171,7 @@ describe('a project without a network after bell fetch', () =>
 
   it.each([
     { title: 'bell add', argv: ['add', 'circle'] },
+    { title: 'bell add --allow-young', argv: ['add', 'circle', '--allow-young'] },
     { title: 'bell add --allow-failed-proof', argv: ['add', 'circle@1.0.0', '--allow-failed-proof'] },
   ])('names the document $title lacks, and leaves both project files', async (testCase) =>
   {

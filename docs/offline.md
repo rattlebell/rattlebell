@@ -80,12 +80,15 @@ A command that has no use without the registry ends with `network-required` and 
 | `bell outdated`, `bell info`, `bell toolchain ls`            | Answer from the saved documents and the saved list. `bell info` leaves out the weekly downloads.      |
 | `bell audit`                                                 | Finds what the saved documents say, and lists a package without one as not checked.                   |
 | `bell build`, `bell run`, `bell check`, `bell prove`         | Take the toolchain, the proof kit, and the image of the machine, and pull no image.                   |
+| `bell fmt`                                                   | Takes the toolchain and the image of the machine, with the proof kit where the store holds it.        |
 | `bell toolchain install`                                     | Pins a toolchain the store holds.                                                                     |
 | `bell x`, `bell add -g`, `bell update -g`                    | Take a program this machine downloaded before. `bell fetch` brings none, since no lockfile names one. |
 | `bell fetch`, `bell search`, `bell login`, `bell whoami`     | End with `network-required`.                                                                          |
 | `bell publish`, `bell unpublish`, `bell yank`, `bell unyank` | End with `network-required`. `bell publish --dry-run` works, since it asks no registry.               |
 | `bell deprecate`, `bell undeprecate`                         | End with `network-required`.                                                                          |
 | `bell ls`, `bell tree`, `bell why`, `bell pack`              | Work as always, since they ask no registry.                                                           |
+
+Where `bell x` runs a program [in Docker](/docs/published-programs#in-docker), the machine has to hold the image too, which is the one of the compiler. A run of `bell x` with a network downloads it, and so does `bell fetch` in a project with a pin.
 
 Offline, `bell` also leaves out its [look for a newer version](/docs/environment-variables#rattlebell_update_notice) of itself.
 
