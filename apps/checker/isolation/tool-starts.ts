@@ -6,12 +6,12 @@ import type { ToolStart, ToolStartFile } from './recipe.ts';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { packPackageFiles } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { createAcceptedRuns } from '@rattlebell/proof-system/accepted-runs.fixtures';
 
-import { packPackageFiles } from '../src/checked-packages.fixtures.ts';
 import { buildProofFolderPath, createCheckerProofSystem, proveJob } from '../src/prove-package.ts';
 import { createSpecProverJob } from '../src/prover-job.fixtures.ts';
 

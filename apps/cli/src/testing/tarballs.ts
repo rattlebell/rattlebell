@@ -1,9 +1,7 @@
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
-import { buildFileEntries, buildGzipArchive } from '@rattlebell/archive/archive.fixtures';
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { packPackageFiles } from '@rattlebell/archive/archive.fixtures';
 import { buildBytesAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
-import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
@@ -22,12 +20,11 @@ type SpecTarball = {
 
 export const buildSpecTarball = (source: SpecTarballSource): SpecTarball =>
 {
-  const files = { [MANIFEST_FILE_NAME]: JSON.stringify(source.manifest), ...source.files };
-  const bytes = buildGzipArchive(buildFileEntries(files));
+  const packed = packPackageFiles(source.manifest, source.files);
 
   return {
-    version: { name: source.manifest.name, version: source.manifest.version, integrity: computeIntegrity(bytes) },
-    bytes: bytes,
+    version: { name: source.manifest.name, version: source.manifest.version, integrity: packed.integrity },
+    bytes: packed.tarball,
   };
 };
 

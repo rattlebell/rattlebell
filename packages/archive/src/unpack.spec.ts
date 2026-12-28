@@ -19,7 +19,7 @@ import {
   buildZstdPolyglotTarball,
   compilerBuildFixtureEntries,
   compilerProofKitFixtureEntries,
-  PACKAGE_MANIFEST,
+  PACKAGE_FILES,
   sumFixtureFileBodyBytes,
   writeFolderFiles,
 } from './archive.fixtures.ts';
@@ -30,12 +30,6 @@ import { packPackageFolder } from './pack.ts';
 import type { ArchiveRules } from './rules.ts';
 import { packageArchiveRules } from './rules.ts';
 import { spoolVerifiedArchive, unpackArchive } from './unpack.ts';
-
-const PACKAGE_FILES: Record<string, string> = {
-  'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST),
-  'src/lib.rt': 'fn main() {}',
-  'README.md': '# Demo',
-};
 
 const DISK_FULL_ERROR: BellError = {
   code: 'disk-space-insufficient',
