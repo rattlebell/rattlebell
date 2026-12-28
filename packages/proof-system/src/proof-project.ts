@@ -3,6 +3,7 @@ import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 
 import type { PackageEntries, PackagePrograms, ProofCrate, ProofProject, SourceError } from './proof-system.ts';
 
+import { getFileName } from '@rattlebell/contract/file-name';
 import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { getRootProgramName, listSortedPackageNames } from '@rattlebell/contract/names';
@@ -54,11 +55,10 @@ export const crateRootFilePaths = Object.values(crateRootFileNames)
   .flat()
   .map((fileName) => `${CODE_FOLDER_NAME}/${fileName}`);
 
-const getCrateKind = (rootFilePath: string): ProofCrate['kind'] =>
+// By the name of the file alone, so a root in another folder, such as app/main.rt, is a program too.
+export const getCrateKind = (rootFilePath: string): ProofCrate['kind'] =>
 {
-  const rootFileName = rootFilePath.slice(rootFilePath.lastIndexOf('/') + 1);
-
-  return crateRootFileNames.program.includes(rootFileName) ? 'program' : 'library';
+  return crateRootFileNames.program.includes(getFileName(rootFilePath)) ? 'program' : 'library';
 };
 
 const buildProofCrate = (proofPackage: ProofPackage): ProofCrate =>

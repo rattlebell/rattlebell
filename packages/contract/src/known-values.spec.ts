@@ -6,6 +6,7 @@ import {
   buildKnownKindSchema,
   buildKnownListSchema,
   buildKnownValueSchema,
+  listDroppedFields,
 } from './known-values.ts';
 
 const shapeSchema = z.object({ kind: z.enum(['circle', 'square']), sizeMm: z.number() });
@@ -134,5 +135,20 @@ describe('buildClosedSchema', () =>
     const malformed = { ...drawing, frame: { kind: 'circle', sizeMm: 'four', color: 'red' } };
 
     expect(closedSchema.safeParse(malformed).error?.issues).toEqual(drawingSchema.safeParse(malformed).error?.issues);
+  });
+});
+
+describe('listDroppedFields', () =>
+{
+  it('names the object of the input that holds each dropped field as its holder', () =>
+  {
+    const frame = { ...square, color: 'red' };
+    const input = { frame: frame, color: 'red' };
+    const output = { frame: shapeSchema.parse(frame) };
+
+    expect(listDroppedFields({ input: input, output: output, path: [] })).toEqual([
+      { path: [], holder: input, keys: ['color'] },
+      { path: ['frame'], holder: frame, keys: ['color'] },
+    ]);
   });
 });

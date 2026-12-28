@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { rattleManifestSchema } from './rattle-manifest.ts';
+import { getRootKind, rattleManifestSchema } from './rattle-manifest.ts';
 
 const MANIFEST = {
   name: 'acme__demo',
@@ -42,5 +42,20 @@ describe('rattleManifestSchema', () =>
   ])('refuses $case', (testCase) =>
   {
     expect(rattleManifestSchema.safeParse(testCase.manifest).success).toBe(false);
+  });
+});
+
+describe('getRootKind', () =>
+{
+  it.each([
+    { rootFilePath: 'src/lib.rt', kind: 'library' },
+    { rootFilePath: 'src/lib.rs', kind: 'library' },
+    { rootFilePath: 'src/main.rt', kind: 'program' },
+    { rootFilePath: 'src/main.rs', kind: 'program' },
+    { rootFilePath: 'app/main.rt', kind: 'program' },
+    { rootFilePath: 'src/tool.rt', kind: 'library' },
+  ])('reads $rootFilePath as a $kind', (testCase) =>
+  {
+    expect(getRootKind(testCase.rootFilePath)).toBe(testCase.kind);
   });
 });
