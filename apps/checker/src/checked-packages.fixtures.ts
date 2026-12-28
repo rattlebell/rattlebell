@@ -12,6 +12,7 @@ import {
   SPEC_COMPILER_INTEGRITY,
   SPEC_PROOF_KIT_ARCHIVE,
 } from '@rattlebell/contract/listed-toolchains.fixtures';
+import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { packageDocumentSchema } from '@rattlebell/contract/package-document';
 import { buildSpecVersionEntry } from '@rattlebell/contract/package-document.fixtures';
@@ -60,6 +61,18 @@ export type CheckedPackage = {
   integrity: Integrity;
 };
 
+// The tarball of a package with the manifest and the files, each text by its path.
+export const packPackageFiles = async (
+  manifest: Record<string, unknown>,
+  files: Record<string, string>,
+): Promise<Pick<CheckedPackage, 'tarball' | 'integrity'>> =>
+{
+  const packedFiles = { [MANIFEST_FILE_NAME]: JSON.stringify(manifest), ...files };
+  const tarball = await buildGzipTarball({ files: packedFiles, entryPaths: Object.keys(packedFiles) });
+
+  return { tarball: tarball, integrity: computeIntegrity(tarball) };
+};
+
 export const buildCheckedPackage = async (params: {
   name: PackageName;
   version: Version;
@@ -78,19 +91,13 @@ export const buildCheckedPackage = async (params: {
     dependencies: params.dependencies,
     ...params.manifestChanges,
   };
-  const files = {
-    'rattlebell.json': JSON.stringify(manifest),
-    'src/lib.rt': `// The root of ${params.name}.\n`,
-    ...params.extraFiles,
-  };
-  const tarball = await buildGzipTarball({ files: files, entryPaths: Object.keys(files) });
+  const files = { 'src/lib.rt': `// The root of ${params.name}.\n`, ...params.extraFiles };
 
   return {
     name: params.name,
     version: params.version,
     dependencies: params.dependencies,
-    tarball: tarball,
-    integrity: computeIntegrity(tarball),
+    ...await packPackageFiles(manifest, files),
   };
 };
 

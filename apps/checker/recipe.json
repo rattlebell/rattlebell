@@ -1,0 +1,20 @@
+{
+  "recipe": "sha256-Xmw4gkx6ELQZ9c2rizmpw9+vqUsneAPkdtNvgCRcPKg=",
+  "imageCases": [
+    "checker-can-change-nothing-root-runs",
+    "checker-cannot-read-the-environment-of-root",
+    "checker-has-its-own-ids-and-no-other-group",
+    "image-holds-no-setuid-or-setgid-binary",
+    "no-process-of-checker-outlives-its-end",
+    "runner-drops-the-prover-and-takes-files-of-checker-alone"
+  ],
+  "runnerCases": [
+    "no-file-above-the-bound-is-taken-for-a-program",
+    "no-file-of-another-owner-is-taken-for-a-program",
+    "no-link-is-taken-for-a-program",
+    "nothing-is-taken-while-processes-live-on",
+    "processes-end-before-anything-is-taken",
+    "prover-gets-an-allowlisted-environment"
+  ],
+  "retiredCases": []
+}

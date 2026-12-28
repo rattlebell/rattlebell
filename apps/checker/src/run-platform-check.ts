@@ -14,7 +14,7 @@ import type { PlatformCheckStorage } from './platform-check-storage.ts';
 import type { ProverJob, ProverReport } from './prover-job.ts';
 import type { ProvingToolchain } from './proving-toolchain.ts';
 
-import { chown, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { packageArchiveRules } from '@rattlebell/archive/rules';
@@ -32,7 +32,7 @@ import { cargoRattleIdentity } from '@rattlebell/proof-system/cargo-rattle';
 import { getCheckDeadlines, getProverTimeout } from './check/deadline.ts';
 import { buildResultDocument } from './check/result-document.ts';
 import { buildCheckCombination, listCheckedVersions } from './check/versions.ts';
-import { buildCheckerHomePaths, runAsCheckerUser } from './checker/user.ts';
+import { buildCheckerHomePaths, createCheckerFolders, runAsCheckerUser } from './checker/user.ts';
 import { loadProvingToolchain } from './load-proving-toolchain.ts';
 import { loadProvedProgram } from './proved-program.ts';
 import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, parseProverReport } from './prover-job.ts';
@@ -215,12 +215,7 @@ const prepareProverInput = async (params: {
     };
 
     await writeFile(paths.jobFilePath, JSON.stringify(job));
-
-    for (const folderPath of [paths.workFolderPath, paths.temporaryFolderPath])
-    {
-      await mkdir(folderPath);
-      await chown(folderPath, params.check.run.checkerUser.uid, params.check.run.checkerUser.gid);
-    }
+    await createCheckerFolders(params.check.run.checkerUser);
 
     return { success: true, value: null };
   });

@@ -1,8 +1,14 @@
 import type { ChildProcessOutcome, ChildProcessTimeout } from '@rattlebell/child-process/child-process';
+import type { Result } from '@rattlebell/contract/errors';
 
 import type { PasswdEntry } from '../passwd-entry.ts';
 
+import { chown, mkdir, readFile } from 'node:fs/promises';
+
 import { runChildProcess } from '@rattlebell/child-process/child-process';
+import { attemptSystemCall } from '@rattlebell/contract/system-call';
+
+import { findPasswdEntry } from '../passwd-entry.ts';
 
 // The unprivileged user that runs the prover process and all it starts, so nothing that reads a package reaches the
 // environment of the runner, which alone holds the credentials of the task.
@@ -23,10 +29,38 @@ export type CheckerCommandRun = {
   stdoutLines: string[] | null;
 };
 
+export const CHECKER_USER_NAME = 'checker';
+
+const PASSWD_PATH = '/etc/passwd';
 const STDOUT_MAX_BYTES = 16 * 1024 * 1024;
 
 // The end of the processes runs whatever the deadline left, and bash with one builtin needs no more.
 const PROCESSES_END_TIMEOUT: ChildProcessTimeout = { afterMs: 10_000, graceMs: 2000 };
+
+// A checker user of uid 0 would run every proof as root, beside the credentials of the task.
+export const findCheckerUser = async (): Promise<Result<CheckerUser, 'passwd-unreadable' | 'not-found' | 'root'>> =>
+{
+  const passwdText = await attemptSystemCall(() => readFile(PASSWD_PATH, 'utf8'));
+
+  if (!passwdText.success)
+  {
+    return { success: false, error: 'passwd-unreadable' };
+  }
+
+  const entry = findPasswdEntry(passwdText.value, CHECKER_USER_NAME);
+
+  if (entry === null)
+  {
+    return { success: false, error: 'not-found' };
+  }
+
+  if (entry.uid === 0)
+  {
+    return { success: false, error: 'root' };
+  }
+
+  return { success: true, value: { name: CHECKER_USER_NAME, uid: entry.uid, gid: entry.gid, home: entry.home } };
+};
 
 export const buildCheckerHomePaths = (home: string): CheckerHomePaths =>
 {
@@ -36,6 +70,18 @@ export const buildCheckerHomePaths = (home: string): CheckerHomePaths =>
     workFolderPath: `${home}/work`,
     temporaryFolderPath: `${home}/tmp`,
   };
+};
+
+// The two folders of its home the user writes to, which belong to it. Throws an error of the system.
+export const createCheckerFolders = async (user: CheckerUser): Promise<void> =>
+{
+  const paths = buildCheckerHomePaths(user.home);
+
+  for (const folderPath of [paths.workFolderPath, paths.temporaryFolderPath])
+  {
+    await mkdir(folderPath);
+    await chown(folderPath, user.uid, user.gid);
+  }
 };
 
 // Started by root, the command keeps none of the groups of root beside the gid of the user.

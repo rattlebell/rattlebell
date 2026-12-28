@@ -1,5 +1,6 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
+import type { ToolHost } from '@rattlebell/proof-system/cargo-rattle';
 import type { ProofPackage, ProofProjectResult } from '@rattlebell/proof-system/proof-project';
 import type { CrateAnswer, ProofSystem, ProvedProgram } from '@rattlebell/proof-system/proof-system';
 
@@ -130,6 +131,12 @@ const collectPrograms = async (params: {
   return programs;
 };
 
+// The work folder of the proof system, which holds everything the tool is handed.
+export const buildProofFolderPath = (job: Pick<ProverJob, 'workFolderPath'>): string =>
+{
+  return join(job.workFolderPath, 'proof');
+};
+
 export const proveJob = async (params: {
   job: ProverJob;
   proofSystem: ProofSystem;
@@ -176,7 +183,7 @@ export const proveJob = async (params: {
     return buildAnswerReport(buildTimedOutAnswer(params.job.timeoutSeconds));
   }
 
-  const proofFolderPath = join(params.job.workFolderPath, 'proof');
+  const proofFolderPath = buildProofFolderPath(params.job);
 
   await mkdir(proofFolderPath);
 
@@ -203,14 +210,23 @@ export const proveJob = async (params: {
   };
 };
 
+// Holds every choice of the host but the two of the caller, so the recipe records what a check runs with.
+export const createCheckerProofSystem = (host: Omit<ToolHost, 'pythonPath'>): ProofSystem =>
+{
+  return createCargoRattle({
+    pythonPath: PYTHON_PATH,
+    pathVariable: host.pathVariable,
+    startTool: host.startTool,
+  });
+};
+
 // The prover process: it reads its job from the file, prints one ProverReport to stdout, and answers the exit code.
 export const provePackage = async (jobFilePath: string): Promise<number> =>
 {
   const job = proverJobSchema.parse(JSON.parse(await readFile(jobFilePath, 'utf8')));
   const report = await proveJob({
     job: job,
-    proofSystem: createCargoRattle({
-      pythonPath: PYTHON_PATH,
+    proofSystem: createCheckerProofSystem({
       pathVariable: process.env['PATH'] ?? '',
       startTool: startNativeTool,
     }),

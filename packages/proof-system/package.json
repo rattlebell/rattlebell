@@ -5,6 +5,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./accepted-runs.fixtures": "./src/accepted-runs.fixtures.ts",
     "./cargo-rattle": "./src/cargo-rattle.ts",
     "./package-programs": "./src/package-programs.ts",
     "./proof-crate.fixtures": "./src/proof-crate.fixtures.ts",

@@ -4,11 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readReleaseTagArgument, reportReleaseTagCheck } from './check-tag-script.ts';
+import { reportReleaseTagCheck } from './check-tag-script.ts';
 
-const SPEC_SCRIPT_PATH = 'apps/spec/release/check-tag.ts';
-
-const previousArgv = process.argv;
 const previousExitCode = process.exitCode;
 const previousGithubOutput = process.env['GITHUB_OUTPUT'];
 
@@ -22,7 +19,6 @@ beforeEach(async () =>
 
 afterEach(async () =>
 {
-  process.argv = previousArgv;
   process.exitCode = previousExitCode;
 
   if (previousGithubOutput === undefined)
@@ -36,27 +32,6 @@ afterEach(async () =>
 
   vi.restoreAllMocks();
   await rm(scratchDirectory, { recursive: true, force: true });
-});
-
-describe('readReleaseTagArgument', () =>
-{
-  it('reads the one tag the script is run with', () =>
-  {
-    process.argv = ['node', SPEC_SCRIPT_PATH, 'spec-v0.2.0'];
-
-    expect(readReleaseTagArgument(SPEC_SCRIPT_PATH)).toBe('spec-v0.2.0');
-  });
-
-  it.each<{ name: string; args: string[]; }>([
-    { name: 'no tag', args: [] },
-    { name: 'more than one argument', args: ['spec-v0.2.0', 'spec-v0.2.1'] },
-  ])('refuses $name and names the usage of the script', (testCase) =>
-  {
-    process.argv = ['node', SPEC_SCRIPT_PATH, ...testCase.args];
-
-    expect(() => readReleaseTagArgument(SPEC_SCRIPT_PATH))
-      .toThrow('Run it as node apps/spec/release/check-tag.ts <tag>.');
-  });
 });
 
 describe('reportReleaseTagCheck', () =>

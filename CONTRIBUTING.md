@@ -40,6 +40,25 @@ RATTLE_RELEASE_PATH=<folder> pnpm --filter @rattlebell/proof-system exec vitest 
 
 It takes some minutes and needs Python 3.11 or later; `RATTLE_PYTHON_PATH` names one other than `/usr/bin/python3`. With `RATTLE_RECORD_OUTPUT=1`, each case that passes replaces its recording.
 
+## Changing the platform checker
+
+`apps/checker/recipe.json` holds the recipe, a fingerprint of what the checker hands to `cargo-rattle` and of the names of its isolation cases in `apps/checker/isolation`. No code stores a result under its recipe yet. The recipe is there so that an accepted result can be reused later, as long as the recipe it was made under still stands, so a change that matters to a result has to change it. Two checks hold that:
+
+- `recipe.spec.ts` fails where the recipe is not the recorded one, and prints the new value. Where you meant the change, record it and commit the file:
+
+  ```sh
+  pnpm --filter @rattlebell/checker exec vitest run isolation/recipe.spec.ts --update
+  ```
+
+- `check-watched-files.ts` fails a pull request that changes a file the isolation rests on and leaves the recipe as it was. Add a case for what changed, which changes the recipe, or say in a line of `apps/checker/isolation/still-valid.md` why the results from before stay valid. A new file below `apps/checker/src` is watched too, until an exemption in `watched-files.ts` names what holds it instead.
+
+A case that promises something else than before takes a new name. The cases of the image run in CI, as root in the built image; to run them yourself:
+
+```sh
+docker build --platform linux/amd64 --file apps/checker/Dockerfile --tag rattlebell-checker:ci .
+docker run --rm --network none --volume "$PWD:/workspace:ro" --entrypoint /usr/bin/tini rattlebell-checker:ci -- node /workspace/apps/checker/isolation/run-image-cases.ts
+```
+
 ## License
 
 A contribution is licensed under the Apache License 2.0, as [LICENSE](LICENSE) states.

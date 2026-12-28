@@ -122,6 +122,20 @@ pub fn shout_volume() -> u8
 
 export const shoutPackage = buildShoutPackage(SHOUT_TEXT);
 
+// One file for each rule by which a proof leaves a file of a package out of the project of the tool.
+export const shoutWithLeftOutFilesPackage: SamplePackage = {
+  ...shoutPackage,
+  files: {
+    ...shoutPackage.files,
+    'README.md': '# acme__shout\n',
+    'src/main.rt': 'fn main() {}\n',
+    'src/BUILD.bazel': 'exports_files(["lib.rt"])\n',
+    'specs/NOTES.md': 'The volume is ten times the greeting.\n',
+    'proofs/.draft.antt': 'a draft\n',
+    'src/.draft/a.rt': 'a draft\n',
+  },
+};
+
 export const buildShoutPackageWith = (addedText: string): SamplePackage =>
 {
   return buildShoutPackage(`${SHOUT_TEXT}\n${addedText}`);
