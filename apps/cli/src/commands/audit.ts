@@ -5,7 +5,8 @@ import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@ratt
 
 import type { Command } from '../command.ts';
 import type { DependencyChainLink } from '../lib/dependency-chains.ts';
-import type { Block, RichText, Span } from '../output/blocks.ts';
+import type { Span } from '../output/blocks.ts';
+import type { FindingGroup, GroupedFindings } from '../output/finding-blocks.ts';
 import type { LockedVersionFinding, UncheckedPackage } from '../resolve/locked-versions.ts';
 
 import { collectShortestChains } from '../lib/dependency-chains.ts';
@@ -13,7 +14,7 @@ import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildAside, buildStatus, parseAsideProse } from '../output/blocks.ts';
-import { getFindingsExitStatus, listFindingBlocks } from '../output/finding-blocks.ts';
+import { getGroupedFindingsExitStatus, groupFindings, listGroupedFindingBlocks } from '../output/finding-blocks.ts';
 import {
   formatPackageCount,
   formatWaivedLine,
@@ -37,15 +38,8 @@ export type AuditResult = {
   unchecked: UncheckedPackage[];
 };
 
-type FindingGroup = {
-  // broken ends the audit with 2, attention with 3.
-  state: 'broken' | 'attention';
-  title: string;
-  note: string | null;
-};
-
 // In the order the groups are shown.
-const findingGroups: Record<LockedVersionFinding['kind'], FindingGroup> = {
+const auditGroups: Record<LockedVersionFinding['kind'], FindingGroup> = {
   'yanked': {
     state: 'broken',
     title: 'Yanked',
@@ -96,25 +90,9 @@ const formatFixLine = (finding: AuditFinding): string =>
   return `Fix: ${finding.fixCommands.map((command) => `\`${command}\``).join(', then ')}`;
 };
 
-const listGroupBlocks = (result: AuditResult): Block[] =>
+const groupAuditFindings = (findings: AuditFinding[]): GroupedFindings<AuditFinding>[] =>
 {
-  return Object.entries(findingGroups).flatMap(([kind, group]) =>
-  {
-    return listFindingBlocks({
-      state: group.state,
-      items: result.findings.filter((finding) => finding.kind === kind),
-      formatTitle: (count) => `${group.title}: ${formatPackageCount(count)}`,
-      buildLines: (finding): RichText[] =>
-      {
-        return [
-          formatFindingLine(finding),
-          buildPathLine(finding, result.projectName),
-          parseAsideProse(formatFixLine(finding)),
-        ];
-      },
-      note: group.note === null ? null : parseAsideProse(group.note),
-    });
-  });
+  return groupFindings({ groups: auditGroups, items: findings, getGroupName: (finding) => finding.kind });
 };
 
 export const auditCommand: Command<'audit', AuditResult> = {
@@ -170,11 +148,24 @@ export const auditCommand: Command<'audit', AuditResult> = {
       return [buildStatus({ state: 'done', title: 'Nothing in the locked graph is known to be bad' })];
     }
 
-    return [...listGroupBlocks(result), ...listUncheckedBlocks(result.unchecked)];
+    const findingBlocks = listGroupedFindingBlocks({
+      groupedFindings: groupAuditFindings(result.findings),
+      formatItemCount: formatPackageCount,
+      buildLines: (finding) =>
+      {
+        return [
+          formatFindingLine(finding),
+          buildPathLine(finding, result.projectName),
+          parseAsideProse(formatFixLine(finding)),
+        ];
+      },
+    });
+
+    return [...findingBlocks, ...listUncheckedBlocks(result.unchecked)];
   },
   exitStatus: (result) =>
   {
-    const findingsStatus = getFindingsExitStatus(result.findings.map((finding) => findingGroups[finding.kind].state));
+    const findingsStatus = getGroupedFindingsExitStatus(groupAuditFindings(result.findings));
 
     // A package without an answer may hide a finding that is broken, so it outweighs one that needs attention.
     return findingsStatus !== 2 && result.unchecked.length > 0 ? 1 : findingsStatus;

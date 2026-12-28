@@ -1,10 +1,36 @@
 import type { Block, RichText, StatusState } from './blocks.ts';
 
-import { buildStatus } from './blocks.ts';
+import { buildStatus, parseAsideProse } from './blocks.ts';
+
+export type FindingGroup = {
+  // broken ends the command with 2, attention with 3.
+  state: 'attention' | 'broken';
+  title: string;
+  note: string | null;
+};
+
+export type GroupedFindings<TItem> = {
+  group: FindingGroup;
+  // Empty where the command found nothing of the group.
+  items: TItem[];
+};
+
+// Every group in the order of the record, which is the order they are shown in.
+export const groupFindings = <TName extends string, TItem>(params: {
+  groups: Record<TName, FindingGroup>;
+  items: TItem[];
+  getGroupName: (item: TItem) => TName;
+}): GroupedFindings<TItem>[] =>
+{
+  return Object.entries<FindingGroup>(params.groups).map(([name, group]) =>
+  {
+    return { group: group, items: params.items.filter((item) => params.getGroupName(item) === name) };
+  });
+};
 
 // One block for each kind of what a command found, with the lines of each finding; none for a kind without a finding.
 export const listFindingBlocks = <TItem>(params: {
-  state: 'attention' | 'broken';
+  state: FindingGroup['state'];
   items: TItem[];
   formatTitle: (count: number) => string;
   buildLines: (item: TItem) => RichText[];
@@ -27,6 +53,24 @@ export const listFindingBlocks = <TItem>(params: {
   ];
 };
 
+export const listGroupedFindingBlocks = <TItem>(params: {
+  groupedFindings: GroupedFindings<TItem>[];
+  formatItemCount: (count: number) => string;
+  buildLines: (item: TItem) => RichText[];
+}): Block[] =>
+{
+  return params.groupedFindings.flatMap(({ group, items }) =>
+  {
+    return listFindingBlocks({
+      state: group.state,
+      items: items,
+      formatTitle: (count) => `${group.title}: ${params.formatItemCount(count)}`,
+      buildLines: params.buildLines,
+      note: group.note === null ? null : parseAsideProse(group.note),
+    });
+  });
+};
+
 // The status bell exits with for what a command found: 2 for something broken, 3 where all of it only needs attention.
 // A script lets the second pass and stops at the first.
 export const getFindingsExitStatus = (states: StatusState[]): 0 | 2 | 3 =>
@@ -37,4 +81,11 @@ export const getFindingsExitStatus = (states: StatusState[]): 0 | 2 | 3 =>
   }
 
   return states.includes('attention') ? 3 : 0;
+};
+
+export const getGroupedFindingsExitStatus = <TItem>(groupedFindings: GroupedFindings<TItem>[]): 0 | 2 | 3 =>
+{
+  return getFindingsExitStatus(
+    groupedFindings.filter(({ items }) => items.length > 0).map(({ group }) => group.state),
+  );
 };
