@@ -99,7 +99,7 @@ const buildProgramIntegrities = (run: RecordedRun): ProgramIntegrities =>
 
 export type RecordedTool = {
   startTool: StartTool;
-  // Of the commands the recording holds so far.
+  // A replay answers for its whole recording, before any start too, and a recorder for the commands it ran so far.
   getProgramIntegrities: () => ProgramIntegrities;
 };
 
