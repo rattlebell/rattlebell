@@ -47,15 +47,15 @@ export const buildRecipe = (params: {
 }): Recipe =>
 {
   const liveNames = [...params.imageCaseNames, ...params.runnerCaseNames];
-  const namesNoImageCaseTakes = [
+  const namesClosedToImageCases = [
     ...params.runnerCaseNames,
     ...params.recorded.runnerCases,
     ...params.recorded.retiredCases,
   ];
-  const namesNoRunnerCaseTakes = [...params.recorded.imageCases, ...params.recorded.retiredCases];
+  const namesClosedToRunnerCases = [...params.recorded.imageCases, ...params.recorded.retiredCases];
   const takenNames = [
-    ...params.imageCaseNames.filter((name) => namesNoImageCaseTakes.includes(name)),
-    ...params.runnerCaseNames.filter((name) => namesNoRunnerCaseTakes.includes(name)),
+    ...params.imageCaseNames.filter((name) => namesClosedToImageCases.includes(name)),
+    ...params.runnerCaseNames.filter((name) => namesClosedToRunnerCases.includes(name)),
   ];
 
   if (takenNames.length > 0)

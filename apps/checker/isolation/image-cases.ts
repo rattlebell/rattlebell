@@ -157,6 +157,7 @@ const holdNoSetuidBinary = async (): Promise<void> =>
 
 const holdRootFilesUnchangeable = async (user: CheckerUser): Promise<void> =>
 {
+  // The runner makes the folder of a toolchain as root at run time, so the image alone does not hold it for the search.
   const toolchainFolderPath = getReadyFolderPath(await prepareSpecToolchain(TOOLCHAINS_FOLDER_PATH));
   const ownedFilePath = join(toolchainFolderPath, 'owned-by-checker');
 
@@ -196,6 +197,7 @@ const holdProverDrop = async (user: CheckerUser): Promise<void> =>
         programs: [buildReportedProgram('migrate', 'a tool'), buildReportedProgram('serve', 'a server')],
       },
       programTexts: { migrate: 'a tool', serve: 'a server' },
+      // One program now belongs to another owner, so the runner must save the other one alone.
       onProcessesEnd: (programsFolderPath) => chown(join(programsFolderPath, 'migrate'), 0, 0),
     });
 
