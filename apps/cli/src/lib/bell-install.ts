@@ -1,4 +1,4 @@
-import { INSTALL_SCRIPT_COMMAND, RELEASES_URL } from '@rattlebell/contract/site';
+import { buildInstallScriptCommand, RELEASES_URL } from '@rattlebell/contract/site';
 
 // How the running copy of bell was installed.
 export type BellInstall = {
@@ -18,36 +18,39 @@ type KnownInstall = {
 const NPM_UPDATE_COMMAND = 'npm install --global rattlebell';
 
 // The formula of Homebrew installs through npm too, so its folder decides before the ones of the package managers.
-const knownInstalls: KnownInstall[] = [
-  {
-    fileUrlExpression: /\/Cellar\/rattlebell\//u,
-    installer: 'Homebrew',
-    updateCommand: 'brew upgrade rattlebell',
-  },
-  // The folder apps/cli/install.sh unpacks the package into.
-  {
-    fileUrlExpression: /\/cli\/rattlebell-[^/]+\/dist\/bell\.mjs$/u,
-    installer: 'the install script',
-    updateCommand: INSTALL_SCRIPT_COMMAND,
-  },
-  // pnpm 11 starts a global install from the links of its store, pnpm 9, 10, and 12 from a .pnpm folder.
-  {
-    fileUrlExpression: /\/(?:\.pnpm\/rattlebell@|links\/@\/rattlebell\/)/u,
-    installer: 'pnpm',
-    updateCommand: 'pnpm add --global rattlebell',
-  },
-  {
-    fileUrlExpression: /\/install\/global\/node_modules\//u,
-    installer: 'bun',
-    updateCommand: 'bun add --global rattlebell',
-  },
-  // The global folder of npm: lib/node_modules of its prefix, and %APPDATA%\npm\node_modules on Windows.
-  {
-    fileUrlExpression: /\/(?:lib|npm)\/node_modules\/rattlebell\/dist\/bell\.mjs$/u,
-    installer: 'npm',
-    updateCommand: NPM_UPDATE_COMMAND,
-  },
-];
+const buildKnownInstalls = (platform: string): KnownInstall[] =>
+{
+  return [
+    {
+      fileUrlExpression: /\/Cellar\/rattlebell\//u,
+      installer: 'Homebrew',
+      updateCommand: 'brew upgrade rattlebell',
+    },
+    // The folder apps/cli/install.sh and apps/cli/install.ps1 unpack the package into.
+    {
+      fileUrlExpression: /\/cli\/rattlebell-[^/]+\/dist\/bell\.mjs$/u,
+      installer: 'the install script',
+      updateCommand: buildInstallScriptCommand(platform),
+    },
+    // pnpm 11 starts a global install from the links of its store, pnpm 9, 10, and 12 from a .pnpm folder.
+    {
+      fileUrlExpression: /\/(?:\.pnpm\/rattlebell@|links\/@\/rattlebell\/)/u,
+      installer: 'pnpm',
+      updateCommand: 'pnpm add --global rattlebell',
+    },
+    {
+      fileUrlExpression: /\/install\/global\/node_modules\//u,
+      installer: 'bun',
+      updateCommand: 'bun add --global rattlebell',
+    },
+    // The global folder of npm: lib/node_modules of its prefix, and %APPDATA%\npm\node_modules on Windows.
+    {
+      fileUrlExpression: /\/(?:lib|npm)\/node_modules\/rattlebell\/dist\/bell\.mjs$/u,
+      installer: 'npm',
+      updateCommand: NPM_UPDATE_COMMAND,
+    },
+  ];
+};
 
 const buildPackageInstall = (params: {
   installer: string | null;
@@ -71,11 +74,13 @@ export const standaloneInstall: BellInstall = {
 export const findBellInstall = (params: {
   // The file URL of the copy that runs: the bundle of the npm package, or the executable of the binary.
   fileUrl: string;
+  platform: string;
   // The install of a copy whose place no entry of the table matches.
   otherwise: BellInstall;
 }): BellInstall =>
 {
-  const known = knownInstalls.find((candidate) => candidate.fileUrlExpression.test(params.fileUrl));
+  const known = buildKnownInstalls(params.platform)
+    .find((candidate) => candidate.fileUrlExpression.test(params.fileUrl));
 
   return known === undefined ? params.otherwise : buildPackageInstall(known);
 };

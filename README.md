@@ -55,6 +55,8 @@ On macOS and Linux, with nothing else on the machine:
 curl -fsSL https://rattlebell.com/install | sh
 ```
 
+On Windows, in PowerShell: `irm https://rattlebell.com/install.ps1 | iex`
+
 Or with the package manager you use:
 
 ```sh

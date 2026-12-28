@@ -146,11 +146,13 @@ The workflow `Update formula` of the Homebrew tap `homebrew-rattlebell` points `
 
 The job `homebrew-tap` starts that workflow. Its hourly schedule is the fallback, and GitHub may run it hours late. Check a release with `brew upgrade rattlebell` and `brew test rattlebell`.
 
-## 4. The install script
+## 4. The install scripts
 
-`install.sh`, which the website serves as `https://rattlebell.com/install`, asks npm for the latest release each time it runs, so a release needs no step for it. A change of the script itself reaches users with the next deploy of the website that takes the commit.
+`install.sh`, which the website serves as `https://rattlebell.com/install`, and `install.ps1`, its counterpart for Windows, which the website serves as `https://rattlebell.com/install.ps1`, ask npm for the latest release each time they run, so a release needs no step for them. A change of a script itself reaches users with the next deploy of the website that takes the commit.
 
-The script pins the Node.js it installs. When `.tool-versions` moves to another Node.js, set `NODE_VERSION` in the same pull request, and replace `NODE_CHECKSUMS` with the lines of the same archives in `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. The workflow `Install script`, `.github/workflows/install-script.yml`, fails while they differ, and runs the script on macOS and Linux.
+The website has to serve `/install.ps1` before a release of `bell` or a deploy of the docs names it: on Windows, the update notice of `bell` and its error for an unsupported Node.js print that address, and so does [Install the CLI](../../docs/install-the-cli.md#powershell).
+
+Both scripts pin the Node.js they install. When `.tool-versions` moves to another Node.js, change both in the same pull request, with the lines of the same archives in `https://nodejs.org/dist/v<version>/SHASUMS256.txt`: `NODE_VERSION` and `NODE_CHECKSUMS` in `install.sh`, `$nodeVersion` and `$nodeChecksum` in `install.ps1`. The workflow `Install script`, `.github/workflows/install-script.yml`, fails while they differ, and runs the scripts on macOS, Linux, and Windows.
 
 ## 5. The binaries
 
