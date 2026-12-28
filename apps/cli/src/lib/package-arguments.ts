@@ -220,12 +220,13 @@ export const findAbsentPackagesError = (params: {
   };
 };
 
-const findSinglePositional = (params: {
+const parseSingleArgument = <TArgument>(params: {
   positionals: string[];
   usage: string;
   expected: string;
   fix: string;
-}): BellResult<string> =>
+  parseArgument: (text: string) => BellResult<TArgument>;
+}): BellResult<TArgument> =>
 {
   const [text, ...rest] = params.positionals;
 
@@ -243,24 +244,18 @@ const findSinglePositional = (params: {
     };
   }
 
-  return { success: true, value: text };
+  return params.parseArgument(text);
 };
 
 export const parsePackageNameArgument = (positionals: string[], usage: string): BellResult<PackageName> =>
 {
-  const text = findSinglePositional({
+  return parseSingleArgument({
     positionals: positionals,
     usage: usage,
     expected: 'one package name',
     fix: `Run \`${usage}\` with one package name, written as @acme/file_path or as acme__file_path.`,
+    parseArgument: parseArgumentPackageName,
   });
-
-  if (!text.success)
-  {
-    return text;
-  }
-
-  return parseArgumentPackageName(text.value);
 };
 
 export const parsePackageRangeArgument = (
@@ -268,20 +263,14 @@ export const parsePackageRangeArgument = (
   usage: string,
 ): BellResult<PackageRangeArgument> =>
 {
-  const single = findSinglePositional({
+  return parseSingleArgument({
     positionals: positionals,
     usage: usage,
     expected: 'one package as <name>[@<range>]',
     fix:
       `Run \`${usage}\` with one package, written as @acme/file_path or, for a range of its versions, as @acme/file_path@^1.2.0.`,
+    parseArgument: (text) => parseRangeArgument(text, 'to name every version'),
   });
-
-  if (!single.success)
-  {
-    return single;
-  }
-
-  return parseRangeArgument(single.value, 'to name every version');
 };
 
 export type PackageVersionArgument = {
@@ -296,49 +285,47 @@ export const parsePackageVersionArgument = (
 {
   const fix =
     `Run \`${usage}\` with one package version, written as @acme/file_path@1.0.0 or as acme__file_path@1.0.0.`;
-  const single = findSinglePositional({
+
+  return parseSingleArgument({
     positionals: positionals,
     usage: usage,
     expected: 'one package version as <name>@<version>',
     fix: fix,
-  });
-
-  if (!single.success)
-  {
-    return single;
-  }
-
-  const parts = parseArgumentParts({
-    text: single.value,
-    schema: versionSchema,
-    buildFaultError: (fault) =>
+    parseArgument: (text) =>
     {
-      return {
-        code: 'invalid-request',
-        message: `The version "${fault.versionText}" is not a semantic version.`,
-        fix: fix,
-      };
+      const parts = parseArgumentParts({
+        text: text,
+        schema: versionSchema,
+        buildFaultError: (fault) =>
+        {
+          return {
+            code: 'invalid-request',
+            message: `The version "${fault.versionText}" is not a semantic version.`,
+            fix: fix,
+          };
+        },
+      });
+
+      if (!parts.success)
+      {
+        return parts;
+      }
+
+      if (parts.value.version === null)
+      {
+        return {
+          success: false,
+          error: {
+            code: 'invalid-request',
+            message: `The argument "${text}" names no version.`,
+            fix: fix,
+          },
+        };
+      }
+
+      return { success: true, value: { name: parts.value.name, version: parts.value.version } };
     },
   });
-
-  if (!parts.success)
-  {
-    return parts;
-  }
-
-  if (parts.value.version === null)
-  {
-    return {
-      success: false,
-      error: {
-        code: 'invalid-request',
-        message: `The argument "${single.value}" names no version.`,
-        fix: fix,
-      },
-    };
-  }
-
-  return { success: true, value: { name: parts.value.name, version: parts.value.version } };
 };
 
 export type PackageArgument = {
@@ -349,29 +336,26 @@ export type PackageArgument = {
 
 export const parsePackageArgument = (positionals: string[], usage: string): BellResult<PackageArgument> =>
 {
-  const single = findSinglePositional({
+  return parseSingleArgument({
     positionals: positionals,
     usage: usage,
     expected: 'one package as <name>[@<version>]',
     fix: `Run \`${usage}\` with one package, written as @acme/http or, for one exact version, as @acme/http@1.2.0.`,
-  });
-
-  if (!single.success)
-  {
-    return single;
-  }
-
-  return parseArgumentParts({
-    text: single.value,
-    schema: versionSchema,
-    buildFaultError: (fault) =>
+    parseArgument: (text) =>
     {
-      return {
-        code: 'invalid-request',
-        message: `The argument "${single.value}" names "${fault.versionText}", which is not one exact version.`,
-        fix:
-          `Write an exact version after the last @, such as ${fault.displayName}@1.2.0, and no range, or leave out the @ to take the newest version.`,
-      };
+      return parseArgumentParts({
+        text: text,
+        schema: versionSchema,
+        buildFaultError: (fault) =>
+        {
+          return {
+            code: 'invalid-request',
+            message: `The argument "${text}" names "${fault.versionText}", which is not one exact version.`,
+            fix:
+              `Write an exact version after the last @, such as ${fault.displayName}@1.2.0, and no range, or leave out the @ to take the newest version.`,
+          };
+        },
+      });
     },
   });
 };

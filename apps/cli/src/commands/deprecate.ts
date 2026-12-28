@@ -16,7 +16,7 @@ import {
 } from '../lib/package-arguments.ts';
 import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
-import { buildMissingMessageError, parseVersionNoticeRequest } from '../lib/version-notice-request.ts';
+import { parseVersionNoticeRequest } from '../lib/version-notice-request.ts';
 import { buildAside, buildStatus } from '../output/blocks.ts';
 import { DEPRECATED_VERSION_INSTALLS_TEXT } from '../output/version-notice-text.ts';
 import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
@@ -30,42 +30,41 @@ const parseSuccessor = (text: string | null): BellResult<PackageName | null> =>
   return text === null ? { success: true, value: null } : parseArgumentPackageName(text);
 };
 
-const parseDeprecateRequest = (params: {
-  positionals: string[];
-  message: string | null;
-  successor: string | null;
-}): BellResult<DeprecateRequest> =>
+const parseDeprecateFields = (
+  positionals: string[],
+  successorText: string | null,
+): BellResult<Omit<DeprecateRequest, 'message'>> =>
 {
-  if (params.message === null)
-  {
-    return {
-      success: false,
-      error: buildMissingMessageError({
-        commandName: 'deprecate',
-        messagePurpose: 'tells each user of the package why not to use it any more',
-        example: 'bell deprecate @acme/http --message "No longer maintained." --successor @acme/fetch',
-      }),
-    };
-  }
-
-  const argument = parsePackageRangeArgument(params.positionals, commandCatalogue.deprecate.usage);
+  const argument = parsePackageRangeArgument(positionals, commandCatalogue.deprecate.usage);
 
   if (!argument.success)
   {
     return argument;
   }
 
-  const successor = parseSuccessor(params.successor);
+  const successor = parseSuccessor(successorText);
 
   if (!successor.success)
   {
     return successor;
   }
 
-  return parseVersionNoticeRequest(publishRoutes.deprecateVersions.request, {
-    ...argument.value,
+  return { success: true, value: { ...argument.value, successor: successor.value } };
+};
+
+const parseDeprecateRequest = (params: {
+  positionals: string[];
+  message: string | null;
+  successor: string | null;
+}): BellResult<DeprecateRequest> =>
+{
+  return parseVersionNoticeRequest({
+    commandName: 'deprecate',
+    messagePurpose: 'tells each user of the package why not to use it any more',
+    example: 'bell deprecate @acme/http --message "No longer maintained." --successor @acme/fetch',
+    schema: publishRoutes.deprecateVersions.request,
     message: params.message,
-    successor: successor.value,
+    fields: parseDeprecateFields(params.positionals, params.successor),
   });
 };
 
