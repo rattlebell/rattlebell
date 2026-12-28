@@ -78,11 +78,11 @@ Or start a project of your own, in an empty folder named `answer`:
 
 ```console
 $ bell init
-  ✓ Created rattlebell.json for answer 0.1.0
+  ✓ Created the project answer 0.1.0
     Compiler rattle-foundation@0.1.0-preview.4
 ```
 
-Write a function with a contract into `src/lib.rt`:
+Write a function of your own, with its contract, into `src/lib.rt`:
 
 ```rust
 pub fn answer() -> u8
