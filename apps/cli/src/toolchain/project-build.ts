@@ -14,6 +14,7 @@ import type {
 import type { CommandContext } from '../command.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
 import type { BuildCommand, BuildVariant } from '../resolve/build-command.ts';
+import type { CompilerCommandText } from './host.ts';
 import type { CompilerRun, OpenedBuildRun } from './project-run.ts';
 
 import { readFile } from 'node:fs/promises';
@@ -96,7 +97,7 @@ type SourcesTexts = {
   rejectedFix: string;
 };
 
-export const buildProjectSourcesTexts = (command: BuildCommand): SourcesTexts =>
+export const buildProjectSourcesTexts = (command: { text: CompilerCommandText; }): SourcesTexts =>
 {
   return {
     sourcesText: 'the sources of the project',
