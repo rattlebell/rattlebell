@@ -1,0 +1,215 @@
+import { describe, expect, it } from 'vitest';
+
+import type { ForeignPackage } from './foreign-package.ts';
+
+import { readCargoRattlePackage } from './cargo-rattle.ts';
+import { buildForeignFile, readRefusal, readValidPackage } from './foreign-package.fixtures.ts';
+
+const readRattleJson = (manifest: unknown, currentFolderPath = ''): ForeignPackage =>
+{
+  return readValidPackage(
+    readCargoRattlePackage,
+    buildForeignFile('Rattle.json', JSON.stringify(manifest), currentFolderPath),
+  );
+};
+
+const appManifest = {
+  name: 'app',
+  version: '0.1.0',
+  crates: {
+    app: { path: '.', deps: ['std', 'app_greet'] },
+    app_greet: { path: 'crates/app_greet', deps: ['std'], unproved: ['io'] },
+  },
+};
+
+describe('readCargoRattlePackage', () =>
+{
+  it('takes the crate of the current folder and the metadata of rattle.toml', () =>
+  {
+    const rattleToml = `[package]
+name = "json"
+version = "0.1.0"
+license = "Apache-2.0"
+description = "JSON values, no I/O"
+repository = "https://github.com/acme/json"
+proved = true
+
+[proof]
+checked = "2026-12-01"
+`;
+    const rattleJson = {
+      name: 'json',
+      version: '0.1.0',
+      rattle: '0.1.0',
+      crates: { json: { path: '.', deps: ['std'], const_eval: true, unproved: ['io'], axioms: ['Prim.Axiom.lem'] } },
+      features: { default: [] },
+    };
+
+    expect(readValidPackage(
+      readCargoRattlePackage,
+      buildForeignFile('Rattle.json', JSON.stringify(rattleJson)),
+      buildForeignFile('rattle.toml', rattleToml),
+    )).toEqual({
+      tool: 'cargo-rattle',
+      crateName: 'json',
+      version: '0.1.0',
+      description: 'JSON values, no I/O',
+      license: 'Apache-2.0',
+      repository: 'https://github.com/acme/json',
+      readme: null,
+      keywords: [],
+      root: { kind: 'sought', paths: ['src/lib.rt', 'src/lib.rs', 'src/main.rt', 'src/main.rs'] },
+      dependencies: [],
+      libraryCrateNames: ['std'],
+      otherCrates: [],
+      foreignKeys: [
+        { file: 'Rattle.json', key: 'rattle', value: '0.1.0', nearKey: 'rattle' },
+        { file: 'Rattle.json', key: 'features', value: { default: [] }, nearKey: null },
+        { file: 'Rattle.json', key: 'crates.json.const_eval', value: true, nearKey: null },
+        { file: 'Rattle.json', key: 'crates.json.unproved', value: ['io'], nearKey: 'proof' },
+        { file: 'Rattle.json', key: 'crates.json.axioms', value: ['Prim.Axiom.lem'], nearKey: 'proof' },
+        { file: 'rattle.toml', key: 'proof', value: { checked: '2026-12-01' }, nearKey: 'proof' },
+        { file: 'rattle.toml', key: 'package.proved', value: true, nearKey: 'proof' },
+      ],
+      unreadParts: [],
+      decisions: [],
+    });
+  });
+
+  it('takes another crate of the file as a path and leaves its settings to its own import', () =>
+  {
+    const { dependencies, otherCrates, foreignKeys } = readRattleJson(appManifest);
+    const folder = { file: 'Rattle.json', path: 'crates/app_greet' };
+
+    expect(dependencies).toEqual([
+      { crateName: 'app_greet', requirement: null, range: null, source: { kind: 'path', folder: folder } },
+    ]);
+    expect(otherCrates).toEqual([{ crateName: 'app_greet', folder: folder }]);
+    expect(foreignKeys).toEqual([]);
+  });
+
+  it('takes the crate of a folder below the file, whose package has another name', () =>
+  {
+    const { crateName, foreignKeys } = readRattleJson(appManifest, 'crates/app_greet');
+
+    expect(crateName).toBe('app_greet');
+    expect(foreignKeys.map((foreignKey) => [foreignKey.key, foreignKey.nearKey])).toEqual([
+      ['name', 'name'],
+      ['crates.app_greet.unproved', 'proof'],
+    ]);
+  });
+
+  it('finds the package of each crate and lists what no crate uses', () =>
+  {
+    const { dependencies, foreignKeys } = readRattleJson({
+      name: 'server',
+      version: '0.2.0',
+      crates: {
+        server: { path: '.', deps: ['http', 'http_client_tls', 'flat_json', 'tiny', 'lost', 'server_main'] },
+        server_main: { path: '.' },
+      },
+      packages: {
+        'http': { version: '0.1.0', path: '../http' },
+        'http-client': { version: '1.2.0', url: 'https://github.com/acme/http-client/releases/a.zip', sha256: '53d6' },
+        'tiny': { version: '0.0.3', url: 'https://example.org/tiny.zip' },
+        'runtime': { version: '0.1.0', path: '../runtime' },
+      },
+      requires: { flat_json: { version: '2.0.0', from: 'github.com/acme/flat-json' }, http: '0.1.0', unused: '1.0.0' },
+    });
+
+    expect(dependencies).toEqual([
+      {
+        crateName: 'http',
+        requirement: '0.1.0',
+        range: '^0.1.0',
+        source: { kind: 'path', folder: { file: 'Rattle.json', path: '../http' } },
+      },
+      {
+        crateName: 'http_client_tls',
+        requirement: '1.2.0',
+        range: '^1.2.0',
+        source: { kind: 'github', owner: 'acme', origin: 'https://github.com/acme/http-client/releases/a.zip' },
+      },
+      {
+        crateName: 'flat_json',
+        requirement: '2.0.0',
+        range: '^2.0.0',
+        source: { kind: 'github', owner: 'acme', origin: 'github.com/acme/flat-json' },
+      },
+      {
+        crateName: 'tiny',
+        requirement: '0.0.3',
+        range: '~0.0.3',
+        source: { kind: 'other', origin: 'https://example.org/tiny.zip' },
+      },
+      { crateName: 'lost', requirement: null, range: null, source: { kind: 'unnamed' } },
+      { crateName: 'server_main', requirement: null, range: null, source: { kind: 'same-folder' } },
+    ]);
+    expect(foreignKeys.map((foreignKey) => [foreignKey.key, foreignKey.value])).toEqual([
+      ['packages.runtime', { version: '0.1.0', path: '../runtime' }],
+      ['packages.http-client.sha256', '53d6'],
+      ['requires.unused', '1.0.0'],
+    ]);
+  });
+
+  it('leaves a second version to the user', () =>
+  {
+    const { version, foreignKeys } = readValidPackage(
+      readCargoRattlePackage,
+      buildForeignFile('Rattle.json', '{"name":"a","version":"0.2.0","crates":{"a":{}}}'),
+      buildForeignFile('rattle.toml', '[package]\nversion = "0.1.0"\n'),
+    );
+
+    expect(version).toBe('0.2.0');
+    expect(foreignKeys).toEqual([
+      { file: 'rattle.toml', key: 'package.version', value: '0.1.0', nearKey: 'version' },
+    ]);
+  });
+
+  it('names each crate with its folder and the call to run in it', () =>
+  {
+    const error = readRefusal(
+      readCargoRattlePackage,
+      buildForeignFile('../Rattle.json', JSON.stringify(appManifest), 'docs'),
+    );
+
+    expect(error.message).toContain('"app" in "..", "app_greet" in "../crates/app_greet"');
+    expect(error.fix).toContain('`bell init --from Rattle.json` in ".."');
+    expect(error.fix).toContain('`bell init --from ../../Rattle.json` in "../crates/app_greet"');
+  });
+
+  it.each([
+    [{ workspace: { members: ['libs/*'] } }, 'the root of a workspace', 'in the folder of each member'],
+    [{ packages: { http: { version: '1.0.0', path: '../http' } } }, 'the packages of a program', 'BUILD.bazel'],
+    [{ name: 'app' }, 'it holds no crate', 'Add its crates to Rattle.json'],
+    [{ crates: { a: {}, b: {} } }, 'several of its crates, which are "a", "b"', 'a folder of its own'],
+    [{ crates: { a: { deps: 'std' } } }, 'crates.a.deps: Invalid input', 'Correct the value'],
+    [{ crates: { a: { path: '../a' } } }, 'crates.a.path: not a folder inside the package', 'Correct the value'],
+  ])('refuses %j', (manifest, problem, fix) =>
+  {
+    const error = readRefusal(readCargoRattlePackage, buildForeignFile('Rattle.json', JSON.stringify(manifest)));
+
+    expect(error.code).toBe('invalid-foreign-manifest');
+    expect(error.message).toContain(problem);
+    expect(error.fix).toContain(fix);
+  });
+
+  it('writes the name of a crate into a message as one line', () =>
+  {
+    const manifest = { crates: { 'a\n\u001B[31m\u202E"b': { path: 'x' } } };
+    const error = readRefusal(readCargoRattlePackage, buildForeignFile('Rattle.json', JSON.stringify(manifest)));
+
+    expect(error.message).toContain(`"a [31m'b" in "x"`);
+  });
+
+  it('reads a deep value no schema names', () =>
+  {
+    const deepText = `${'['.repeat(100_000)}${']'.repeat(100_000)}`;
+    const { foreignKeys } = readValidPackage(
+      readCargoRattlePackage,
+      buildForeignFile('Rattle.json', `{"crates":{"a":{"deep":${deepText}}},"deep":${deepText}}`),
+    );
+
+    expect(foreignKeys.map((foreignKey) => foreignKey.key)).toEqual(['deep', 'crates.a.deep']);
+  });
+});
