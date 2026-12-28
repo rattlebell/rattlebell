@@ -9,7 +9,7 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { anyVersionRange, buildExactRange, rangeSchema } from '@rattlebell/contract/versions';
+import { anyVersionRange, buildCaretRange, buildExactRange } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { AddedPackage } from '../lib/dependency-lists.ts';
@@ -33,7 +33,7 @@ import {
   formatAllowFailedProofCommand,
   formatFailedProof,
 } from '../resolve/failed-proof.ts';
-import { formatReleaseAgeExclusions } from '../resolve/version-refusals.ts';
+import { buildYoungVersionRule, formatReleaseAgeExclusions } from '../resolve/version-refusals.ts';
 import { installProject } from './install.ts';
 import { buildRunToolchainLoader, loadProjectToolchainEntry } from './toolchain-entry.ts';
 import { buildChangedProjectError, confirmStep } from './unconfirmed-step.ts';
@@ -122,7 +122,7 @@ const buildSettledEntries = (
       throw new Error(`The resolution locks no registry version of the added dependency ${argument.name}.`);
     }
 
-    return [argument.name, rangeSchema.parse(`^${entry.version}`)];
+    return [argument.name, buildCaretRange(entry.version)];
   });
 };
 
@@ -163,16 +163,11 @@ type YoungVersionChoice = {
 
 const buildYoungVersionChoice = (params: {
   context: CommandContext;
-  allowsYoung: boolean;
+  isYoungTaken: boolean;
   packages: AddedPackage[];
   list: DependencyListName;
 }): YoungVersionChoice =>
 {
-  if (params.allowsYoung)
-  {
-    return { released: new Set(params.packages.map(({ name }) => name)), young: { kind: 'take' } };
-  }
-
   const [first, ...further] = params.packages;
 
   if (first === undefined)
@@ -180,13 +175,16 @@ const buildYoungVersionChoice = (params: {
     throw new Error('A parsed call of bell add names no package.');
   }
 
-  const command = formatAddCommand({
+  const takingCommand = formatAddCommand({
     options: { 'allow-young': true, 'registry': findRegistryOption(params.context) },
     packages: [first, ...further],
     list: params.list,
   });
 
-  return { released: new Set(), young: { kind: 'offer', callText: `\`${command}\`` } };
+  return {
+    released: new Set(params.isYoungTaken ? params.packages.map(({ name }) => name) : []),
+    young: buildYoungVersionRule({ isYoungTaken: params.isYoungTaken, takingCallText: `\`${takingCommand}\`` }),
+  };
 };
 
 const buildBothFlagsError = (): BellError =>
@@ -304,7 +302,7 @@ const confirmFailedProof = async (params: {
 
 const addFailedProofDependency = async (params: {
   positionals: string[];
-  allowsYoung: boolean;
+  isYoungTaken: boolean;
   context: CommandContext;
 }): Promise<BellResult<AddResult>> =>
 {
@@ -315,7 +313,7 @@ const addFailedProofDependency = async (params: {
     return argument;
   }
 
-  const options: CallOptions = { 'allow-young': params.allowsYoung };
+  const options: CallOptions = { 'allow-young': params.isYoungTaken };
   const command = formatAllowFailedProofCommand(argument.value, options);
   const files = await loadNearestProjectFiles(params.context.cwd);
 
@@ -366,7 +364,7 @@ const addFailedProofDependency = async (params: {
   };
   const { released, young } = buildYoungVersionChoice({
     context: params.context,
-    allowsYoung: params.allowsYoung,
+    isYoungTaken: params.isYoungTaken,
     packages: [{ name: argument.value.name, range: argument.value.version }],
     list: addition.list,
   });
@@ -427,13 +425,13 @@ const listReleaseAgeRows = (addedExclusions: string[]): StatusRow[] =>
 export const addCommand: Command<'add', AddResult> = {
   run: async (input, context) =>
   {
-    const allowsYoung = input.options['allow-young'];
+    const isYoungTaken = input.options['allow-young'];
 
     if (input.options['allow-failed-proof'])
     {
       return input.options.unsafe
         ? { success: false, error: buildBothFlagsError() }
-        : addFailedProofDependency({ positionals: input.positionals, allowsYoung: allowsYoung, context: context });
+        : addFailedProofDependency({ positionals: input.positionals, isYoungTaken: isYoungTaken, context: context });
     }
 
     const dependencyArguments = parseDependencyArguments(input.positionals, commandCatalogue.add.usage);
@@ -457,7 +455,7 @@ export const addCommand: Command<'add', AddResult> = {
     };
     const { released, young } = buildYoungVersionChoice({
       context: context,
-      allowsYoung: allowsYoung,
+      isYoungTaken: isYoungTaken,
       packages: dependencyArguments.value,
       list: list,
     });

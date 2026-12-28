@@ -1,6 +1,6 @@
 import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { Range, Version } from '@rattlebell/contract/versions';
+import type { Version } from '@rattlebell/contract/versions';
 
 import {
   dependencyListNames,
@@ -9,7 +9,7 @@ import {
   MANIFEST_FILE_NAME,
 } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { isVersionSatisfying, rangeSchema } from '@rattlebell/contract/versions';
+import { buildCaretRange, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { AddedPackage } from '../lib/dependency-lists.ts';
 import type { ReleaseAgeHold } from './resolve.ts';
@@ -41,11 +41,6 @@ type ListedPackage = AddedPackage & {
 
 // So the line stays readable for a project of many young packages.
 const NAMED_VERSION_MAX_COUNT = 5;
-
-const buildCaretRange = (version: Version): Range =>
-{
-  return rangeSchema.parse(`^${version}`);
-};
 
 // bell add settles a caret range on the version it took, which a newer one can stand outside of. An override holds in
 // place of the range.

@@ -14,12 +14,11 @@ import type { TakenYoungVersion } from './published-program.ts';
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { choosePublishedProgram, createOtherWaySearch } from '../resolve/published-program.ts';
 import { formatKeptArgumentsClause } from '../resolve/run-choice.ts';
-import { buildProjectlessContext } from '../resolve/version-refusals.ts';
+import { buildProjectlessContext, buildYoungVersionRule } from '../resolve/version-refusals.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import {
   bringPublishedPrograms,
-  buildYoungVersionRule,
   formatProofState,
   listTakenYoungVersions,
   loadPublishedPackage,
