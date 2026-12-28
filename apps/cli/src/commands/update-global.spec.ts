@@ -27,6 +27,7 @@ import {
   answerBytes,
   answerRedirect,
   answerSpecPackage,
+  buildSpecContentAboveIo,
   listSpecFileRequests,
   setUpSpecPublishedPackage,
 } from '../testing/published-programs.ts';
@@ -42,6 +43,8 @@ const releaseFile = buildSpecVersionFile('http', '2.0.0');
 const candidateVersion = { version: '2.0.0-rc.1', platform: buildSpecProgramPlatform([candidateFile]) };
 
 const yank = { yankedAt: '2025-12-31T00:00:00.000Z', message: 'It leaks.' };
+
+const youngFields = { publishedAt: '2025-12-31T21:00:00.000Z' };
 
 type SpecUpdate = UpdateGlobalResult['packages'][number];
 
@@ -471,6 +474,85 @@ describe('bell update -g', () =>
     expect(error.fix).toBe(
       `To take it from ${DEFAULT_REGISTRY_URL}, run \`bell remove -g @acme/http\` first, then \`bell add -g @acme/http\`. To update it where it is, run \`bell update -g --registry ${published.registry.url} @acme/http\`.`,
     );
+  });
+
+  it('leaves a package at the young version it was kept at, until a newer one is old enough', async () =>
+  {
+    const oldVersion = { version: '1.1.0', platform: buildSpecProgramPlatform([httpFile]) };
+    const newVersion = { version: '1.3.0', platform: buildSpecProgramPlatform([newHttpFile]) };
+    const buildContent = (newerVersions: (typeof newVersion)[]): Parameters<typeof setUpSpecPublishedPackage>[0] =>
+    {
+      return {
+        files: [httpFile, newHttpFile],
+        programs: [httpFile.program],
+        versionFields: youngFields,
+        otherVersions: [oldVersion, ...newerVersions],
+      };
+    };
+    const published = await setUpSpecPublishedPackage(buildContent([]));
+    const kept = { outcome: 'unchanged', version: '1.2.0' };
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', allowYoung: true }));
+
+    expect(await updateOnly(published.context, { yes: false })).toMatchObject(kept);
+
+    published.republish(buildContent([{ ...newVersion, ...youngFields }]));
+
+    expect(await updateOnly(published.context)).toMatchObject(kept);
+
+    published.republish(buildContent([newVersion]));
+
+    expect(await updateOnly(published.context)).toMatchObject({ outcome: 'updated', version: '1.3.0' });
+  });
+
+  it.each([
+    {
+      title: 'back to an older version once the young one is yanked',
+      otherVersions: [{ version: '1.1.0', platform: buildSpecProgramPlatform([migrateFile]) }],
+      update: { outcome: 'updated', version: '1.1.0' },
+    },
+    {
+      title: 'nowhere, and fails, where the yanked young one is the only one',
+      otherVersions: [],
+      update: { outcome: 'failed', error: { code: 'version-yanked' } },
+    },
+  ])('moves a package $title', async ({ otherVersions, update }) =>
+  {
+    const content = { files: [httpFile, migrateFile], programs: [httpFile.program], otherVersions: otherVersions };
+    const published = await setUpSpecPublishedPackage({ ...content, versionFields: youngFields });
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', allowYoung: true }));
+    published.republish({ ...content, versionFields: { ...youngFields, yank: yank } });
+
+    expect(await updateOnly(published.context)).toMatchObject(update);
+  });
+
+  it('keeps the young package below a kept version, and takes no other young one', async () =>
+  {
+    const keptIo = { version: '1.0.0', ...youngFields };
+    const published = await setUpSpecPublishedPackage(buildSpecContentAboveIo(httpFile, [keptIo]));
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', allowYoung: true }));
+    published.republish(buildSpecContentAboveIo(httpFile, [keptIo, { version: '1.1.0', ...youngFields }]));
+
+    expect(await updateOnly(published.context, { yes: false })).toMatchObject({ outcome: 'unchanged' });
+  });
+
+  it('names no call that takes a young version, since the update takes none', async () =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile] });
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
+    published.republish({
+      files: [],
+      versionFields: { yank: yank },
+      otherVersions: [{ version: '1.3.0', ...youngFields }],
+    });
+
+    const error = getFailure(await updateOnly(published.context));
+
+    expect(error.code).toBe('release-age-unmet');
+    expect(error.fix).toBe('Run the command again after 2026-01-03T21:00:00.000Z, in 3 days.');
   });
 
   it('brings back the commands after somebody deleted the program store', async () =>

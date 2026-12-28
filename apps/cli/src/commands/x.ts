@@ -8,20 +8,35 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import type { Command } from '../command.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
+import type { ProgramRoute } from '../toolchain/host.ts';
+import type { TakenYoungVersion } from './published-program.ts';
 
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
-import { choosePublishedProgram } from '../resolve/published-program.ts';
+import { choosePublishedProgram, createOtherWaySearch } from '../resolve/published-program.ts';
+import { formatKeptArgumentsClause } from '../resolve/run-choice.ts';
+import { buildProjectlessContext } from '../resolve/version-refusals.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { buildRunDocumentLoader } from './install.ts';
-import { bringPublishedPrograms, formatProofState, loadPublishedPackage } from './published-program.ts';
+import {
+  bringPublishedPrograms,
+  buildYoungVersionRule,
+  formatProofState,
+  listTakenYoungVersions,
+  loadPublishedPackage,
+  loadRunMachine,
+} from './published-program.ts';
 
 const COMMAND_TEXT = 'bell x';
 
 export type XResult = {
   name: PackageName;
   version: Version;
+  // By name, this one and those below it that are younger than 72 hours.
+  youngVersions: TakenYoungVersion[];
   program: ProgramName;
   target: CompilerTarget;
+  // native: this machine started the program itself. container: it ran in Docker.
+  route: ProgramRoute['kind'];
   origin: ReadyProgram['origin'];
   integrity: Integrity;
   path: string;
@@ -39,8 +54,37 @@ export const xCommand: Command<'x', XResult> = {
       return argument;
     }
 
+    // The same call but for the options it changes.
+    const formatChangedCall = (changes: CallOptions): string =>
+    {
+      const options: CallOptions = {
+        'yes': input.options.yes,
+        'allow-young': input.options['allow-young'],
+        'bin': input.options.bin,
+        'target': input.options.target,
+        ...changes,
+      };
+
+      return formatPackageCall({
+        context: context,
+        commandText: COMMAND_TEXT,
+        options: options,
+        ...argument.value,
+      });
+    };
+    const argumentsClause = formatKeptArgumentsClause({ hasProgramArguments: input.programArguments.length > 0 }, 1);
+    const machine = await loadRunMachine(context);
     const loaded = await loadPublishedPackage({
       context: context,
+      machine: machine,
+      candidateContext: buildProjectlessContext({
+        now: context.now(),
+        young: buildYoungVersionRule({
+          isYoungTaken: input.options['allow-young'],
+          takingCallText: `\`${formatChangedCall({ 'allow-young': true })}\`${argumentsClause}`,
+        }),
+        ageMetVersions: {},
+      }),
       loadDocument: buildRunDocumentLoader(context),
       otherVersionFix: null,
       ...argument.value,
@@ -52,19 +96,10 @@ export const xCommand: Command<'x', XResult> = {
     }
 
     const { resolved } = loaded.value;
-    const formatCall = (options: CallOptions): string =>
-    {
-      return formatPackageCall({
-        context: context,
-        commandText: COMMAND_TEXT,
-        options: options,
-        ...argument.value,
-      });
-    };
     const programName = choosePublishedProgram({
       resolved: resolved,
       wantedName: input.options.bin,
-      formatCall: (name) => formatCall({ bin: name }),
+      formatCall: (name) => formatChangedCall({ bin: name }),
     });
 
     if (!programName.success)
@@ -79,7 +114,12 @@ export const xCommand: Command<'x', XResult> = {
       wantedTarget: input.options.target,
       isConfirmed: input.options.yes,
       commandText: COMMAND_TEXT,
-      confirmedCallText: formatCall({ yes: true, bin: input.options.bin }),
+      confirmedCallText: formatChangedCall({ yes: true }),
+      findOtherWay: createOtherWaySearch({
+        resolved: resolved,
+        machine: machine,
+        formatRunCall: (_, target) => formatChangedCall({ target: target }),
+      }),
     });
 
     if (!programs.success)
@@ -105,7 +145,7 @@ export const xCommand: Command<'x', XResult> = {
     const end = await runBuiltProgram({
       context: context,
       commandText: COMMAND_TEXT,
-      route: { kind: 'native' },
+      route: program.route,
       folderPath: context.cwd,
       packageName: resolved.name,
       target: program.target,
@@ -123,8 +163,10 @@ export const xCommand: Command<'x', XResult> = {
       value: {
         name: resolved.name,
         version: resolved.version.version,
+        youngVersions: listTakenYoungVersions(resolved),
         program: program.name,
         target: program.target,
+        route: program.route.kind,
         origin: program.origin,
         integrity: program.integrity,
         path: program.path,

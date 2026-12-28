@@ -9,6 +9,7 @@ import type { ProgramNamesToChooseFrom } from './program-choice.ts';
 import type { ProgramSupply } from './published-program.ts';
 
 import { bellProgramNames } from '../lib/program-name.ts';
+import { listOptionWords } from '../lib/shell-arguments.ts';
 
 type StoredProgramStateWhole = {
   kind: 'whole';
@@ -241,7 +242,11 @@ export const formatRemoveCall = (name: PackageName): string =>
 // The update of a package at the registry it is kept from, whatever registry the environment names.
 export const formatKeptUpdateCall = (keptPackage: Pick<KeptPackage, 'name' | 'registryUrl'>): string =>
 {
-  return `bell update -g --registry ${keptPackage.registryUrl} ${formatPackageDisplayName(keptPackage.name)}`;
+  return [
+    'bell update -g',
+    ...listOptionWords({ registry: keptPackage.registryUrl }),
+    formatPackageDisplayName(keptPackage.name),
+  ].join(' ');
 };
 
 const isProgramNamed = (requestedPrograms: RequestedPrograms, name: ProgramName): boolean =>

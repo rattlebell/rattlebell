@@ -10,15 +10,29 @@ import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
-import type { SpecProgramFile } from '../testing/published-programs.ts';
+import type { SpecProgramFile, SpecPublishedPackage } from '../testing/published-programs.ts';
 
-import { runSpecBellInContext } from '../testing/command-run.ts';
-import { setUpSpecMacPackage } from '../testing/mac-build.ts';
+import { getSpecValue } from '../testing/bell-result.ts';
 import {
+  buildSpecPerson,
+  listSpecNoticeTexts,
+  SPEC_CONTAINER_HOST,
+  SPEC_MAC_HOST,
+  SPEC_SUPPORTED_HOST,
+} from '../testing/command-context.ts';
+import { runSpecBellInContext } from '../testing/command-run.ts';
+import { createSpecDocker } from '../testing/docker.ts';
+import { setUpSpecMacPackage } from '../testing/mac-build.ts';
+import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
+import { isPathPresent } from '../testing/path-presence.ts';
+import {
+  answerSpecPackage,
   buildSpecProgramFile,
   listSpecFileRequests,
   setUpSpecPublishedPackage,
 } from '../testing/published-programs.ts';
+import { compilerImage } from '../toolchain/compiler-image.ts';
+import { xCommand } from './x.ts';
 
 const buildScriptFile = (name: string, script: string): SpecProgramFile =>
 {
@@ -83,8 +97,10 @@ describe('bell x', () =>
       result: {
         name: 'acme__http',
         version: '1.2.0',
+        youngVersions: [],
         program: 'serve',
         target: 'x86_64-linux',
+        route: 'native',
         origin: 'proved',
         integrity: file.integrity,
         path: join(published.programsFolderPath, integrityToHexDigest(file.integrity), 'serve'),
@@ -122,16 +138,17 @@ describe('bell x', () =>
       error: {
         code: 'invalid-request',
         message: '@acme/http 1.2.0 has several programs, and none is named like it: migrate, serve.',
-        fix: 'Name the one to run, such as `bell x --bin migrate @acme/http`.',
+        fix: 'Name the one to run, such as `bell x --yes --bin migrate @acme/http`.',
       },
     },
     {
-      title: 'the same programs of a version the call names, which the fix keeps',
-      xArguments: ['--yes', 'acme__http@1.2.0'],
+      title: 'the same programs of a version the call names, which the fix keeps with every option',
+      xArguments: ['--target', 'x86_64-linux', '--allow-young', 'acme__http@1.2.0'],
       error: {
         code: 'invalid-request',
         message: '@acme/http 1.2.0 has several programs, and none is named like it: migrate, serve.',
-        fix: 'Name the one to run, such as `bell x --bin migrate @acme/http@1.2.0`.',
+        fix:
+          'Name the one to run, such as `bell x --allow-young --bin migrate --target x86_64-linux @acme/http@1.2.0`.',
       },
     },
     {
@@ -172,7 +189,8 @@ describe('bell x', () =>
       ok: false,
       error: {
         code: 'invalid-request',
-        fix: `Name the one to run, such as \`bell x --bin migrate --registry ${published.registry.url} @acme/http\`.`,
+        fix:
+          `Name the one to run, such as \`bell x --yes --bin migrate --registry ${published.registry.url} @acme/http\`.`,
       },
     });
     expect(unconfirmed.document).toMatchObject({
@@ -193,6 +211,10 @@ describe('bell x', () =>
     {
       xArguments: ['--bin', 'migrate', 'acme__http@1.2.0'],
       confirmedCall: 'bell x --yes --bin migrate @acme/http@1.2.0',
+    },
+    {
+      xArguments: ['--target', 'x86_64-linux', '--allow-young', 'acme__http'],
+      confirmedCall: 'bell x --yes --allow-young --target x86_64-linux @acme/http',
     },
   ])('downloads and starts nothing under --json while nobody agreed, and names $confirmedCall', async (testCase) =>
   {
@@ -269,7 +291,7 @@ describe('bell x', () =>
     expect(await readdir(published.context.cwd)).toEqual(['seen']);
   });
 
-  it('builds the program from its source on a Mac, and says at each run that it is tested, not proved', async () =>
+  it('builds for the target of a Mac from the source, and says at each run that it is tested, not proved', async () =>
   {
     const builtText = '#!/bin/sh\necho built\n';
     const builtIntegrity = computeIntegrity(Buffer.from(builtText));
@@ -278,8 +300,8 @@ describe('bell x', () =>
       builtText: builtText,
     });
 
-    const firstRun = await runJsonX(context, ['--yes', 'acme__http']);
-    const secondRun = await runJsonX(context, ['--yes', 'acme__http']);
+    const firstRun = await runJsonX(context, ['--yes', '--target', 'aarch64-darwin', 'acme__http']);
+    const secondRun = await runJsonX(context, ['--yes', '--target', 'aarch64-darwin', 'acme__http']);
 
     for (const run of [firstRun, secondRun])
     {
@@ -292,6 +314,7 @@ describe('bell x', () =>
         ok: true,
         result: {
           target: 'aarch64-darwin',
+          route: 'native',
           origin: 'built',
           integrity: builtIntegrity,
           path: join(published.programsFolderPath, integrityToHexDigest(builtIntegrity), 'http'),
@@ -301,5 +324,258 @@ describe('bell x', () =>
 
     // The file for x86-64 Linux is no use here.
     expect(listSpecFileRequests(published.registry)).toEqual([]);
+  });
+});
+
+const WAIT_FIX = 'Run the command again after 2026-01-03T21:00:00.000Z, in 3 days.';
+const OTHER_VERSION_FIX =
+  'Name another version, or none to take the newest one that fits; `bell info @acme/http` lists them.';
+
+const youngFields = { publishedAt: '2025-12-31T21:00:00.000Z' };
+const httpFile = buildScriptFile('http', 'echo http');
+
+describe('bell x of a young version', () =>
+{
+  it.each([
+    { xArguments: ['acme__http'], call: '`bell x --allow-young @acme/http`', end: '' },
+    {
+      xArguments: ['--yes', 'acme__http@1.2.0'],
+      call: '`bell x --yes --allow-young @acme/http@1.2.0`',
+      end: ` ${OTHER_VERSION_FIX}`,
+    },
+    {
+      xArguments: ['--target', 'x86_64-linux', '--bin', 'http', '--yes', 'acme__http'],
+      call: '`bell x --yes --allow-young --bin http --target x86_64-linux @acme/http`',
+      end: '',
+    },
+    {
+      xArguments: ['acme__http', '--token', 'hunter2'],
+      call: '`bell x --allow-young @acme/http`, with the same arguments',
+      end: '',
+    },
+  ])('waits without the option, and names $call', async (testCase) =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: youngFields });
+
+    const run = await runJsonX(atDefaultRegistry(published.context), testCase.xArguments);
+
+    expect(run.document).toMatchObject({
+      ok: false,
+      error: {
+        code: 'release-age-unmet',
+        fix: `${WAIT_FIX} Or do not wait: run ${testCase.call}.${testCase.end}`,
+      },
+    });
+    expect(JSON.stringify(run.document)).not.toContain('hunter2');
+    expect(listSpecFileRequests(published.registry)).toEqual([]);
+  });
+
+  it('names a registry that is not the default one in the call that takes it', async () =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: youngFields });
+
+    expect((await runJsonX(published.context, ['acme__http'])).document).toMatchObject({
+      ok: false,
+      error: {
+        code: 'release-age-unmet',
+        fix: expect.stringContaining(
+          `run \`bell x --allow-young --registry ${published.registry.url} @acme/http\`.`,
+        ) as string,
+      },
+    });
+  });
+
+  it('runs the newest accepted one with the option, with the young package below it, and writes no file', async () =>
+  {
+    const oldFile = buildScriptFile('old', 'echo old');
+    const published = await setUpSpecPublishedPackage({
+      files: [httpFile, oldFile],
+      programs: [httpFile.program],
+      versionFields: {
+        ...youngFields,
+        dependencies: { acme__io: '^1.0.0' },
+        platform: [buildSpecProgramCheck([{ dependencies: { acme__io: '1.1.0' }, programs: [httpFile.program] }])],
+      },
+      otherVersions: [
+        { version: '1.1.0', platform: [buildSpecProgramCheck([{ dependencies: {}, programs: [oldFile.program] }])] },
+        { version: '1.3.0', ...youngFields, platform: 'pending' },
+        { version: '1.4.0', ...youngFields, platform: 'refused' },
+        { version: '1.5.0', ...youngFields, yank: { yankedAt: youngFields.publishedAt, message: 'It leaks.' } },
+      ],
+      answers: answerSpecPackage('acme__io', [{ version: '1.1.0', publishedAt: '2025-12-31T22:00:00.000Z' }]),
+    });
+
+    const waited = await runJsonX(published.context, ['--yes', 'acme__http']);
+    const taken = await runJsonX(published.context, ['--yes', '--allow-young', 'acme__http']);
+
+    expect(waited.document).toMatchObject({ ok: true, result: { version: '1.1.0', youngVersions: [] } });
+    expect(waited.programLines).toEqual(['old']);
+    expect(taken.document).toMatchObject({
+      ok: true,
+      result: {
+        version: '1.2.0',
+        youngVersions: [
+          { name: 'acme__http', version: '1.2.0', publishedAt: '2025-12-31T21:00:00.000Z' },
+          { name: 'acme__io', version: '1.1.0', publishedAt: '2025-12-31T22:00:00.000Z' },
+        ],
+      },
+    });
+    expect(taken.programLines).toEqual(['http']);
+    expect(await readdir(published.context.cwd)).toEqual([]);
+  });
+
+  it.each([
+    {
+      title: 'a yanked version',
+      fields: { ...youngFields, yank: { yankedAt: youngFields.publishedAt, message: 'It leaks.' } },
+      code: 'version-yanked',
+    },
+    {
+      title: 'a refused version',
+      fields: { ...youngFields, platform: 'refused' as const },
+      code: 'version-not-accepted',
+    },
+    {
+      title: 'a pending version',
+      fields: { ...youngFields, platform: 'pending' as const },
+      code: 'version-not-accepted',
+    },
+  ])('refuses $title with the option too', async (testCase) =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: testCase.fields });
+
+    const run = await runJsonX(published.context, ['--yes', '--allow-young', 'acme__http@1.2.0']);
+
+    expect(run.document).toMatchObject({ ok: false, error: { code: testCase.code } });
+  });
+
+  it('asks nothing again after a yes, and still wants the option', async () =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: youngFields });
+    const person = buildSpecPerson('y');
+
+    getSpecValue(
+      await xCommand.run({
+        options: { 'allow-young': true, 'bin': null, 'target': null, 'yes': false },
+        positionals: ['acme__http'],
+        programArguments: [],
+      }, { ...published.context, askPerson: person.askPerson }),
+    );
+
+    const withoutOption = await runJsonX(published.context, ['acme__http']);
+    const withOption = await runJsonX(published.context, ['--allow-young', 'acme__http']);
+
+    expect(person.questions).toHaveLength(1);
+    expect(withoutOption.document).toMatchObject({
+      ok: false,
+      error: {
+        code: 'release-age-unmet',
+        fix: expect.stringContaining('run `bell x --allow-young ') as string,
+      },
+    });
+    expect(withOption).toMatchObject({ exitStatus: 0, programLines: ['http'] });
+  });
+});
+
+const intelMacHost = { ...SPEC_CONTAINER_HOST, arch: 'x64' };
+
+// Its `docker` holds the image where the script says so, and ends each run with 5.
+const setUpDockerPackage = async (params: {
+  host: CommandContext['host'];
+  hasImage: boolean;
+  programs?: Parameters<typeof setUpSpecPublishedPackage>[0]['programs'];
+}): Promise<{ published: SpecPublishedPackage; callsPath: string; }> =>
+{
+  const docker = await createSpecDocker(`[ "$1" = run ] && exit 5\nexit ${params.hasImage ? 0 : 1}`);
+  const published = await setUpSpecPublishedPackage({
+    files: [httpFile],
+    host: params.host,
+    env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+    ...(params.programs === undefined ? {} : { programs: params.programs }),
+  });
+
+  return { published: published, callsPath: docker.callsPath };
+};
+
+describe('bell x on a machine that needs Docker', () =>
+{
+  it.each([
+    { title: 'a Mac with Apple silicon', host: SPEC_CONTAINER_HOST },
+    { title: 'a Mac with an Intel processor', host: intelMacHost },
+    { title: 'Linux on arm64', host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' } },
+  ])('runs the proved file in Docker on $title, and refuses it once it changed', async ({ host }) =>
+  {
+    const { published, callsPath } = await setUpDockerPackage({ host: host, hasImage: true });
+    const filePath = join(published.programsFolderPath, integrityToHexDigest(httpFile.integrity), 'http');
+
+    const run = await runJsonX(published.context, ['--yes', 'acme__http', 'notes.txt']);
+
+    expect(run.exitStatus).toBe(5);
+    expect(run.document).toMatchObject({
+      ok: true,
+      result: { target: 'x86_64-linux', route: 'container', origin: 'proved', path: filePath, exitStatus: 5 },
+    });
+    expect(await readFile(callsPath, 'utf8')).toContain(` ${filePath} notes.txt\n`);
+    expect(run.events.filter((event) => event.kind === 'notice')).toEqual([]);
+
+    await chmod(filePath, 0o755);
+    await writeFile(filePath, '#!/bin/sh\necho changed\n');
+
+    const changedRun = await runJsonX(published.context, ['--yes', 'acme__http']);
+
+    expect(changedRun.document).toMatchObject({ ok: false, error: { code: 'integrity-mismatch' } });
+    expect((await readFile(callsPath, 'utf8')).match(/^run --rm /gmu)).toHaveLength(1);
+  });
+
+  it('names the image that a first run downloads', async () =>
+  {
+    const { published } = await setUpDockerPackage({ host: SPEC_CONTAINER_HOST, hasImage: false });
+
+    const run = await runJsonX(published.context, ['--yes', 'acme__http']);
+
+    expect(run.exitStatus).toBe(5);
+    expect(listSpecNoticeTexts(run.events)).toEqual([expect.stringContaining(compilerImage.reference)]);
+  });
+
+  it('builds nothing by itself on a Mac without a file, and names the call that builds', async () =>
+  {
+    const { published, callsPath } = await setUpDockerPackage({
+      host: SPEC_MAC_HOST,
+      hasImage: true,
+      programs: [buildSpecWithheldProgram({ name: 'http', cause: { kind: 'file-missing' } })],
+    });
+
+    const run = await runJsonX(atDefaultRegistry(published.context), ['--yes', '--bin', 'http', 'acme__http']);
+
+    expect(run.document).toMatchObject({
+      ok: false,
+      error: {
+        code: 'program-not-found',
+        message: expect.stringContaining('The registry holds no file of the program http') as string,
+        fix: expect.stringContaining(
+          '`bell x --yes --bin http --target aarch64-darwin @acme/http` builds http from its source on this machine',
+        ) as string,
+      },
+    });
+    // Nothing asked Docker either.
+    expect(await isPathPresent(callsPath)).toBe(false);
+  });
+
+  it('names the same call without --target where a Mac lacks what a build needs', async () =>
+  {
+    const { published } = await setUpDockerPackage({ host: SPEC_MAC_HOST, hasImage: true });
+
+    const run = await runJsonX(
+      atDefaultRegistry(published.context),
+      ['--yes', '--target', 'aarch64-darwin', 'acme__http'],
+    );
+
+    expect(run.document).toMatchObject({
+      ok: false,
+      error: {
+        code: 'toolchain-not-found',
+        fix: expect.stringContaining('`bell x --yes @acme/http` runs the proved file of http in Docker.') as string,
+      },
+    });
   });
 });
