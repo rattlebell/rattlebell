@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { Version } from './versions.ts';
 
+import { formatChoices } from './format-choices.ts';
 import { packageNameSchema } from './names.ts';
 import { compareVersions, versionSchema } from './versions.ts';
 
@@ -14,12 +15,8 @@ export type AdvisoryId = z.infer<typeof advisoryIdSchema>;
 // value of this list: an older bell refuses a value it does not know.
 export const advisorySeverities = ['low', 'medium', 'high', 'critical'] as const;
 
-export type AdvisorySeverity = (typeof advisorySeverities)[number];
-
 // Such as "low, medium, high, or critical".
-export const advisorySeverityChoices = new Intl.ListFormat('en', { style: 'long', type: 'disjunction' }).format(
-  advisorySeverities,
-);
+export const advisorySeverityChoices = formatChoices(advisorySeverities);
 
 export const advisorySeveritySchema = z.enum(advisorySeverities, `is not ${advisorySeverityChoices}`);
 

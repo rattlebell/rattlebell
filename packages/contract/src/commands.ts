@@ -1,4 +1,5 @@
 import { advisorySeverityChoices } from './advisories.ts';
+import { formatChoices } from './format-choices.ts';
 import { PRODUCTION_ORIGIN } from './site.ts';
 import { sourceExtensionChoices } from './source-language.ts';
 
@@ -139,9 +140,7 @@ export const COMPLETION_SHELLS = ['bash', 'zsh', 'fish'] as const;
 export type CompletionShell = (typeof COMPLETION_SHELLS)[number];
 
 // Such as "bash, zsh, or fish".
-export const completionShellChoices = new Intl.ListFormat('en', { style: 'long', type: 'disjunction' }).format(
-  COMPLETION_SHELLS,
-);
+export const completionShellChoices = formatChoices(COMPLETION_SHELLS);
 
 // One form of an option as the help and the reference list it, such as `--registry <url>` with what it does.
 export type CommandOptionRow = {

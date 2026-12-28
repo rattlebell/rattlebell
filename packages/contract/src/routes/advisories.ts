@@ -15,23 +15,21 @@ import { packageNameSchema } from '../names.ts';
 import { osvDocumentSchema } from '../osv.ts';
 import { multilineNoticeRefusedCharacters } from '../package-document.ts';
 import { compareVersions } from '../versions.ts';
+import { buildNoticeTextSchema, versionNoticeMessageSchema } from './notice-text.ts';
 import { packageListingCursorSchema } from './packages.ts';
-import { versionNoticeMessageSchema } from './publish.ts';
 
 import type { RouteGroup } from './entry.ts';
 
 // Each refusal of a field ends a sentence that starts with what was refused, such as `The option --details`.
 const advisoryDetailsSchema = z.string()
   .overwrite((text) => text.replaceAll('\r\n', '\n'))
-  .trim()
-  .max(ADVISORY_DETAILS_MAX_LENGTH, `is longer than ${ADVISORY_DETAILS_MAX_LENGTH} characters`)
-  .refine(
-    (text) => text.search(multilineNoticeRefusedCharacters) === -1,
-    { error: 'holds a control character or a character that shows nothing', abort: true },
-  )
-  .regex(/[^\s\p{Default_Ignorable_Code_Point}]/u, 'holds no visible character');
+  .pipe(buildNoticeTextSchema({
+    maxLength: ADVISORY_DETAILS_MAX_LENGTH,
+    refusedCharacters: multilineNoticeRefusedCharacters,
+    refusal: 'holds a control character or a character that shows nothing',
+  }));
 
-const holdsVersions = (range: AffectedRange): boolean =>
+const isRangeAscending = (range: AffectedRange): boolean =>
 {
   return range.introduced === null || range.fixed === null || compareVersions(range.introduced, range.fixed) < 0;
 };
@@ -46,7 +44,7 @@ const affectedRangesSchema = z.array(affectedRangeSchema)
   .min(1, 'holds no range')
   .max(ADVISORY_AFFECTED_RANGE_MAX_COUNT, `holds more than ${ADVISORY_AFFECTED_RANGE_MAX_COUNT} ranges`)
   .refine(
-    (ranges) => ranges.every(holdsVersions),
+    (ranges) => ranges.every(isRangeAscending),
     { error: 'holds a range that ends at or before its first version', abort: true },
   )
   .refine(
@@ -67,11 +65,12 @@ const hasNoLogin = (text: string): boolean =>
 };
 
 // The characters of RFC 3986, so a URL holds neither a blank nor a character that passes for another one. A login in
-// front of the host makes a URL look like one of another host.
+// front of the host makes a URL look like one of another host. URL.canParse skips further slashes in front of the host,
+// so the expression refuses them.
 const advisoryReferenceUrlSchema = z.string()
   .max(ADVISORY_REFERENCE_URL_MAX_LENGTH, `holds a URL longer than ${ADVISORY_REFERENCE_URL_MAX_LENGTH} characters`)
   .refine(
-    (text) => /^https:\/\/[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]+$/u.test(text) && URL.canParse(text),
+    (text) => /^https:\/\/(?!\/)[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]+$/u.test(text) && URL.canParse(text),
     { error: 'holds a text that is no https URL', abort: true },
   )
   .refine(hasNoLogin, 'holds a URL with a user name or a password');
