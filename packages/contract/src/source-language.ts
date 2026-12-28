@@ -7,9 +7,11 @@ const sourceLanguagesByExtension = {
 
 export type SourceLanguage = (typeof sourceLanguagesByExtension)[keyof typeof sourceLanguagesByExtension];
 
+export const sourceExtensions = Object.keys(sourceLanguagesByExtension);
+
 // Such as ".rt, .rs, or .antt".
 export const sourceExtensionChoices = new Intl.ListFormat('en', { style: 'long', type: 'disjunction' }).format(
-  Object.keys(sourceLanguagesByExtension),
+  sourceExtensions,
 );
 
 // Null for a file of another kind, such as a text for a person.

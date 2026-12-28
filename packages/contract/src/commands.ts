@@ -1,4 +1,5 @@
 import { PRODUCTION_ORIGIN } from './site.ts';
+import { sourceExtensionChoices } from './source-language.ts';
 
 // The one home of what describes a command of bell: the CLI binds an implementation to each entry and prints its
 // help and completion from it, and the docs generate the commands reference from it. Each text is a plain sentence,
@@ -463,7 +464,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Format the text on stdin and print it on stdout, for an editor. The name of the file behind it says the language, .rt, .rs, or .antt, and is not read; without one, the text is Rattle.',
+          `Format the text on stdin and print it on stdout, for an editor. The name of the file behind it says the language, ${sourceExtensionChoices}, and is not read; without one, the text is Rattle.`,
       },
     },
     allowPositionals: true,
