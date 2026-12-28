@@ -40,8 +40,11 @@ export const PACKAGE_PROGRAM_MAX_COUNT = 32;
 export const PACKAGE_PROGRAM_MAX_BYTES = 50 * 1024 * 1024;
 
 export const UNPUBLISH_WINDOW_HOURS = 72;
-// In UTF-16 code units, as the length of a string counts, so an emoji of the astral planes counts twice.
-export const YANK_MESSAGE_MAX_LENGTH = 300;
+// The message of a yank or a deprecation, in UTF-16 code units, as the length of a string counts, so an emoji of the
+// astral planes counts twice.
+export const VERSION_NOTICE_MESSAGE_MAX_LENGTH = 300;
+/** @deprecated Replaced by VERSION_NOTICE_MESSAGE_MAX_LENGTH. */
+export const YANK_MESSAGE_MAX_LENGTH = VERSION_NOTICE_MESSAGE_MAX_LENGTH;
 export const MINIMUM_RELEASE_AGE_DEFAULT_HOURS = 72;
 // The latest publishedAt z.iso.datetime() accepts is 9999-12-31T23:59:59.999Z, and adding this many hours is the last
 // valid millisecond a Date holds; adding one more hour overflows new Date(...).toISOString().
