@@ -53,9 +53,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 };
 
-const listDroppedFields = (params: {
+// The fields of the input the output of its schema lacks, at any depth, an outer object before the ones in it. The schema
+// must keep the names of its fields and the order and the count of each array.
+export const listDroppedFields = (params: {
   input: unknown;
   output: unknown;
+  // Of the input within the document; empty for the document itself.
   path: PropertyKey[];
 }): DroppedFields[] =>
 {
@@ -86,8 +89,7 @@ const listDroppedFields = (params: {
 };
 
 // Refuses an input with a field, at any depth, that the schema would drop, so a schema shared with an open document is
-// closed here without a strict variant of each part. The schema must keep the names of its fields and the order and the
-// count of each array.
+// closed here without a strict variant of each part. The schema keeps what listDroppedFields asks for.
 export const buildClosedSchema = <TSchema extends z.ZodType>(
   schema: TSchema,
 ): z.ZodType<z.output<TSchema>, z.input<TSchema>> =>

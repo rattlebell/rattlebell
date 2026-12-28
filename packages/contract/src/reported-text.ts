@@ -11,7 +11,7 @@ import {
 // Brings what a tool says into the bounds of a check answer, and builds the answers that hold no verdict. Every cut is
 // between two characters, never inside one.
 
-const cutText = (text: string, maxLength: number): string =>
+export const cutText = (text: string, maxLength: number): string =>
 {
   if (text.length <= maxLength)
   {

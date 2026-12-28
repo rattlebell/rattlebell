@@ -17,6 +17,7 @@ import { loadEntryStats } from '../lib/file-system.ts';
 import { createPackageFile } from '../lib/package-files.ts';
 import { createManifest, loadManifest } from '../lib/project.ts';
 import { buildNext, buildStatus, parseProse } from '../output/blocks.ts';
+import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
 import { GITIGNORE_PATH } from '../scaffold/project-scaffold.ts';
 import { installProject, planFrozenInstall } from './install.ts';
 import { buildRunToolchainLoader, loadNewProjectPin } from './toolchain-entry.ts';
@@ -144,8 +145,7 @@ export const createProject = async (params: {
 
   const manifest = projectManifestSchema.parse({
     name: params.name,
-    version: '0.1.0',
-    description: `The package ${formatPackageDisplayName(params.name)}.`,
+    ...buildDefaultManifestFields(params.name),
     license: 'MIT',
     root: params.scaffold.rootFilePath,
     rattle: newPin.success ? newPin.value.pin : null,
