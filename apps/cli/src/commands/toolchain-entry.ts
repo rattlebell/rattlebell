@@ -176,7 +176,7 @@ export const loadNewestPin = async (loadToolchains: LoadToolchains): Promise<Bel
   return { success: true, value: pin };
 };
 
-export type NewProjectPin = {
+type NewProjectPin = {
   pin: CompilerPin;
   // Whether the registry lists the release with a proof kit, so that bell check can prove with it.
   hasProofKit: boolean;

@@ -95,7 +95,7 @@ These codes come from `bell add -g`, `bell update -g`, and `bell remove -g`:
 
 `bell` keeps folders of its own in a project, all below `.rattlebell/`: the links to the packages in `crates/`, the programs in `build/`, those of a release build in `release/`, and one folder for each check that runs.
 
-- `project-folder-linked`: a link or a file stands where one of these folders or `.rattlebell/` itself belongs. `bell` writes and deletes through no link of a project, since a project may be a clone that someone else wrote, and a link there would lead out of the project. The fix is to delete the link itself, not what it leads to, then run the command again. `bell init` ends with it too, before it writes anything, in a folder without sources where `src` or the root file is a link, since it writes the sources of a project through no link. The fix there is to put the folder itself in the place of the link, or to delete the link, then run `bell init` again.
+- `project-folder-linked`: a link or a file stands where one of these folders or `.rattlebell/` itself belongs. `bell` writes and deletes through no link of a project, since a project may be a clone that someone else wrote, and a link there would lead out of the project. The fix is to delete the link itself, not what it leads to, then run the command again. `bell init` ends with it too, before it writes anything, where `src` or the root file is a link, since `bell` reads and writes the sources of a project through no link. The fix there is to put the folder or the file itself in the place of the link, or to delete the link, then run `bell init` again.
 
 ## Work folder errors
 

@@ -4,7 +4,7 @@ import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
 import type { CreatedProject } from './create-project.ts';
 
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { listFolderFilePaths, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
@@ -211,30 +211,6 @@ describe('bell init in a folder without sources', () =>
     expect(await readdir(elsewherePath)).toEqual([]);
   });
 
-  it.each([
-    { title: 'to an empty folder', hasTarget: true },
-    { title: 'whose target is gone', hasTarget: false },
-  ])('writes nothing and asks no registry where src is a link $title', async ({ hasTarget }) =>
-  {
-    const folderPath = await createSpecProjectFolder('my_thing');
-    const targetPath = join(await createTemporaryFolder(), 'sources');
-    const spec = await buildSpecContext(folderPath);
-
-    if (hasTarget)
-    {
-      await mkdir(targetPath);
-    }
-
-    await symlink(targetPath, join(folderPath, 'src'));
-
-    const error = getSpecError(await runSpecInit(spec));
-
-    expect(error.code).toBe('project-folder-linked');
-    expect(error.message).toContain(join(folderPath, 'src'));
-    expect(await readdir(folderPath)).toEqual(['src']);
-    expect(fakeRegistry.requests).toEqual([]);
-  });
-
   it('writes a project without a pin when the registry lists no toolchain', async () =>
   {
     answerSpecToolchains([]);
@@ -345,6 +321,34 @@ describe('bell init in a folder with sources', () =>
     expect(result.files).toEqual({ written: PROJECT_FILE_PATHS, kept: [] });
     expect(getSpecValue(await loadManifest(folderPath)).root).toBe(sources.root);
     expect(await listSpecProjectFiles(folderPath)).toEqual([sources.sourcePath, ...PROJECT_FILE_PATHS].toSorted());
+  });
+});
+
+describe('bell init where a link stands in the place of a source', () =>
+{
+  it.each([
+    { linkedPath: 'src', target: 'an empty folder', targetPath: 'empty' },
+    { linkedPath: 'src', target: 'a folder with sources', targetPath: 'sources' },
+    { linkedPath: 'src', target: 'a folder that is gone', targetPath: 'gone' },
+    { linkedPath: 'src/lib.rt', target: 'a file', targetPath: 'sources/lib.rt' },
+    { linkedPath: 'src/lib.rt', target: 'a file that is gone', targetPath: 'sources/gone.rt' },
+  ])('writes nothing and asks no registry for $linkedPath linked to $target', async ({ linkedPath, targetPath }) =>
+  {
+    const folderPath = await createSpecProjectFolder('my_thing');
+    const elsewherePath = await createTemporaryFolder();
+    const linkPath = join(folderPath, linkedPath);
+
+    await mkdir(join(elsewherePath, 'empty'));
+    await writeFolderFiles(elsewherePath, { 'sources/lib.rt': 'fn main() {}\n' });
+    await mkdir(dirname(linkPath), { recursive: true });
+    await symlink(join(elsewherePath, targetPath), linkPath);
+
+    const error = getSpecError(await runSpecInit(await buildSpecContext(folderPath)));
+
+    expect(error.code).toBe('project-folder-linked');
+    expect(error.message).toContain(linkPath);
+    expect(await listSpecProjectFiles(folderPath)).toEqual([linkedPath]);
+    expect(fakeRegistry.requests).toEqual([]);
   });
 });
 

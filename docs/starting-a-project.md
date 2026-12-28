@@ -55,11 +55,11 @@ bell init
 
 `bell init` makes the current folder a project. The package takes the name of the folder, which has to be a crate name such as `my_thing`. A folder that holds a `rattlebell.json` is a project already, and `bell init` ends with `manifest-exists`.
 
-It never overwrites a file: what stands in the folder stays as it is, and the output names it. It writes nothing through a link either, and the output then names the link. A `rattlebell.lock` that stands there is installed from as it is. Where it does not fit the new manifest, the project stands without a finished install, and the output says what does not fit and how to write the lockfile anew. Where your own `.gitignore` stays, add `.rattlebell/` to it.
+It never overwrites a file: what stands in the folder stays as it is, and the output names it. It writes nothing through a link either, and the output then names the link. Where `src` or the root file is a link, `bell init` ends with `project-folder-linked` and writes nothing at all, since no `bell` command reads a source through a link. A `rattlebell.lock` that stands there is installed from as it is. Where it does not fit the new manifest, the project stands without a finished install, and the output says what does not fit and how to write the lockfile anew. Where your own `.gitignore` stays, add `.rattlebell/` to it.
 
 ### In a folder without sources
 
-The folder becomes a library, with the same files as after `bell new`. When a write fails, mend its cause and run `bell init` again: it writes what is missing. Where `src` is a link, `bell init` ends with `project-folder-linked` and writes nothing.
+The folder becomes a library, with the same files as after `bell new`. When a write fails, mend its cause and run `bell init` again: it writes what is missing.
 
 ### In a folder with sources
 
