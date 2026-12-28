@@ -142,8 +142,8 @@ export const judgeRange = (params: {
   return { kind: 'taken', version: version };
 };
 
-// The first of them that is old enough itself, whatever the packages below it; null where none of them is too young.
-export const findFirstOldEnough = (
+// The too young version whose own wait ends first, whatever the packages below it; null where none of them is too young.
+export const findFirstToComeOfAge = (
   versions: RefusedVersion<CandidateRefusal>[],
 ): RefusedVersion<VersionRefusalTooYoung> | null =>
 {

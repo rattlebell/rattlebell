@@ -50,7 +50,7 @@ export type ManifestEntry = {
 
 export type ManifestRulesReadable = {
   kind: 'readable';
-  // Of the entries that read alone.
+  // Built from the entries that parse, and no others.
   root: SearchRoot;
   // null for a file without one.
   pin: CompilerPin | null;

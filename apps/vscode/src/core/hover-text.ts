@@ -4,7 +4,7 @@ import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { buildWebPackagePath } from '@rattlebell/contract/web-paths';
-import { findFirstOldEnough, formatHeldBackVersions } from '@rattlebell/resolver/range-judgment';
+import { findFirstToComeOfAge, formatHeldBackVersions } from '@rattlebell/resolver/range-judgment';
 import { formatReleaseAgeEnd, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type {
@@ -57,7 +57,7 @@ const listRangeLines = (judgment: EntryJudgmentJudged): string[] =>
     case 'held-back':
     {
       const { heldBack } = rangeJudgment;
-      const first = heldBack.kind === 'too-young' ? findFirstOldEnough(heldBack.versions) : null;
+      const first = heldBack.kind === 'too-young' ? findFirstToComeOfAge(heldBack.versions) : null;
 
       return first === null ? [] : [
         `The range takes no version yet. The first one comes of age at ${

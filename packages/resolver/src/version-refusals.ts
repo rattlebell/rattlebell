@@ -194,7 +194,8 @@ export const projectlessRoot: SearchRoot = {
   ...defaultReleaseAgeSettings,
 };
 
-// A field left out takes its value for a package that no project asks for, and leaves out a version that is too young.
+// An omitted field takes the value for a package that no project asks for. By default, a version that is too young is not
+// taken.
 export const buildCandidateContext = (
   params: Pick<CandidateContext, 'now'> & Partial<CandidateContext>,
 ): CandidateContext =>

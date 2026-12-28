@@ -14,7 +14,7 @@ import type { RangeJudgment } from './range-judgment.ts';
 import type { CandidateRefusal, RefusedVersion, SearchRoot, VersionRefusalTooYoung } from './version-refusals.ts';
 
 import { buildSpecAnsweredVersion, SPEC_NOW } from './range-judgment.fixtures.ts';
-import { findFirstOldEnough, formatHeldBackVersions, judgeRange, orderCandidates } from './range-judgment.ts';
+import { findFirstToComeOfAge, formatHeldBackVersions, judgeRange, orderCandidates } from './range-judgment.ts';
 import { buildCandidateContext, projectlessRoot } from './version-refusals.ts';
 
 const FILE_PATH = packageNameSchema.parse('file_path');
@@ -174,7 +174,7 @@ describe('formatHeldBackVersions', () =>
   });
 });
 
-describe('findFirstOldEnough', () =>
+describe('findFirstToComeOfAge', () =>
 {
   const buildTooYoung = (version: string, remainingMs: number): RefusedVersion<VersionRefusalTooYoung> =>
   {
@@ -197,12 +197,12 @@ describe('findFirstOldEnough', () =>
   {
     const first = buildTooYoung('1.2.0', 1000);
 
-    expect(findFirstOldEnough([buildTooYoung('1.3.0', 2000), yanked, first, buildTooYoung('1.1.0', 3000)]))
+    expect(findFirstToComeOfAge([buildTooYoung('1.3.0', 2000), yanked, first, buildTooYoung('1.1.0', 3000)]))
       .toEqual(first);
   });
 
   it('finds none where no version only has to come of age', () =>
   {
-    expect(findFirstOldEnough([yanked])).toBeNull();
+    expect(findFirstToComeOfAge([yanked])).toBeNull();
   });
 });

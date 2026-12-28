@@ -6,7 +6,7 @@ import type { PackageSearchText } from '@rattlebell/contract/package-search';
 import type { PackageListing } from '@rattlebell/contract/routes/packages';
 import type { PackageSearchResult } from '@rattlebell/contract/routes/search';
 
-import type { EntryLookup, PackageLookup } from '../core/lookup-plan.ts';
+import type { LookupAnswer, PackageLookup } from '../core/lookup-plan.ts';
 
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
@@ -17,12 +17,12 @@ const ANSWER_AGE_MS = 5 * 60 * 1000;
 export const FAILURE_AGE_MS = 30 * 1000;
 
 export type RegistryLookups = {
-  lookUpEntry: (lookup: PackageLookup) => Promise<EntryLookup>;
+  lookUpEntry: (lookup: PackageLookup) => Promise<LookupAnswer>;
   // null where the registry gives no answer or is not asked.
   searchNames: (text: PackageSearchText) => Promise<PackageListing[] | null>;
 };
 
-type HeldAnswer<TValue> = {
+type CachedAnswer<TValue> = {
   answer: Promise<BellResult<TValue>>;
   // Unix time in milliseconds; null while the request runs.
   standsUntil: number | null;
@@ -33,31 +33,31 @@ type AnswerParams = {
   writeLogLine: (line: string) => void;
 };
 
-// Answers by the key: a held answer while it stands, else what load brings.
-const createHeldLoad = <TKey, TValue>(
+// Answers by the key: a cached answer while it stands, else what load brings.
+const createCachedLoad = <TKey, TValue>(
   params: AnswerParams,
   load: (key: TKey) => Promise<BellResult<TValue>>,
 ): (key: TKey) => Promise<BellResult<TValue>> =>
 {
-  const heldAnswers = new Map<TKey, HeldAnswer<TValue>>();
+  const cachedAnswers = new Map<TKey, CachedAnswer<TValue>>();
 
   const removeOldAnswers = (now: number): void =>
   {
-    for (const [key, held] of heldAnswers)
+    for (const [key, cached] of cachedAnswers)
     {
-      if (held.standsUntil !== null && held.standsUntil <= now)
+      if (cached.standsUntil !== null && cached.standsUntil <= now)
       {
-        heldAnswers.delete(key);
+        cachedAnswers.delete(key);
       }
     }
   };
 
-  const startAnswer = (key: TKey): HeldAnswer<TValue> =>
+  const startAnswer = (key: TKey): CachedAnswer<TValue> =>
   {
-    const held: HeldAnswer<TValue> = {
+    const cached: CachedAnswer<TValue> = {
       answer: load(key).then((result) =>
       {
-        held.standsUntil = params.readClock().getTime() + (result.success ? ANSWER_AGE_MS : FAILURE_AGE_MS);
+        cached.standsUntil = params.readClock().getTime() + (result.success ? ANSWER_AGE_MS : FAILURE_AGE_MS);
 
         if (!result.success)
         {
@@ -69,14 +69,14 @@ const createHeldLoad = <TKey, TValue>(
       standsUntil: null,
     };
 
-    return held;
+    return cached;
   };
 
   return (key) =>
   {
     removeOldAnswers(params.readClock().getTime());
 
-    return getOrBuildValue(heldAnswers, key, () => startAnswer(key)).answer;
+    return getOrBuildValue(cachedAnswers, key, () => startAnswer(key)).answer;
   };
 };
 
@@ -111,13 +111,13 @@ export const createRegistryLookups = (params: {
     fetch: (input, init) => params.fetch(input, { ...init, redirect: 'error' }),
     token: null,
   });
-  const loadDocument = createHeldLoad<PackageName, PackageDocument>(params, (name) =>
+  const loadDocument = createCachedLoad<PackageName, PackageDocument>(params, (name) =>
   {
     return client.packages.getPackageDocument({ name: name });
   });
   // The registry has one list, so null is its one key.
-  const loadToolchainList = createHeldLoad<null, ToolchainList>(params, () => client.toolchains.getToolchainList({}));
-  const loadSearchResult = createHeldLoad<PackageSearchText, PackageSearchResult>(params, (text) =>
+  const loadToolchainList = createCachedLoad<null, ToolchainList>(params, () => client.toolchains.getToolchainList({}));
+  const loadSearchResult = createCachedLoad<PackageSearchText, PackageSearchResult>(params, (text) =>
   {
     return client.search.findPackages({ query: text });
   });
@@ -138,7 +138,7 @@ export const createRegistryLookups = (params: {
 
       if (pin === null || toolchainList === null)
       {
-        return { kind: 'answered', document: document.value, compiler: null };
+        return { kind: 'found', document: document.value, compiler: null };
       }
 
       if (!toolchainList.success)
@@ -153,7 +153,7 @@ export const createRegistryLookups = (params: {
         return { kind: 'compiler-not-listed', pin: pin };
       }
 
-      return { kind: 'answered', document: document.value, compiler: toolchain.compiler };
+      return { kind: 'found', document: document.value, compiler: toolchain.compiler };
     },
     searchNames: async (text) =>
     {

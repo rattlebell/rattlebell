@@ -38,9 +38,9 @@ const findActiveFolder = (): string | null =>
     return null;
   }
 
-  const counts = isManifestDocument(document) || workspace.getWorkspaceFolder(document.uri) !== undefined;
+  const isProjectFile = isManifestDocument(document) || workspace.getWorkspaceFolder(document.uri) !== undefined;
 
-  return counts ? dirname(document.uri.fsPath) : null;
+  return isProjectFile ? dirname(document.uri.fsPath) : null;
 };
 
 // bell reads the project above its folder from the disk. false once a file did not save.

@@ -102,7 +102,7 @@ describe('lookUpEntry', () =>
     const spec = setUpLookups();
 
     expect(await spec.lookups.lookUpEntry(buildLookup())).toMatchObject({
-      kind: 'answered',
+      kind: 'found',
       document: { name: 'acme__http' },
       compiler: null,
     });
@@ -114,7 +114,7 @@ describe('lookUpEntry', () =>
     const spec = setUpLookups();
 
     expect(await spec.lookups.lookUpEntry(buildLookup(SPEC_PIN))).toMatchObject({
-      kind: 'answered',
+      kind: 'found',
       compiler: specCompiler,
     });
     expect(spec.listPaths()).toEqual([DOCUMENT_PATH, LIST_PATH]);
@@ -180,7 +180,7 @@ describe('lookUpEntry', () =>
 
     spec.passTime(1);
 
-    expect(await spec.lookups.lookUpEntry(buildLookup())).toMatchObject({ kind: 'answered' });
+    expect(await spec.lookups.lookUpEntry(buildLookup())).toMatchObject({ kind: 'found' });
     expect(spec.logLines).toHaveLength(1);
   });
 

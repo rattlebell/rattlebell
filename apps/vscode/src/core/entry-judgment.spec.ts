@@ -243,7 +243,7 @@ describe('judgeEntry', () =>
 
     const answer = buildSpecAnswer([{ version: '1.0.0', platform: specAcceptedElsewhere }], null);
 
-    expect(judgeEntry({ plan: plan, lookup: answer, now: SPEC_NOW })).toMatchObject({
+    expect(judgeEntry({ plan: plan, answer: answer, now: SPEC_NOW })).toMatchObject({
       described: { platformCheck: { kind: 'proved', compiler: specOtherCompiler } },
     });
   });
@@ -299,6 +299,6 @@ describe('judgeEntry', () =>
       throw new Error('The entry needs no lookup.');
     }
 
-    expect(judgeEntry({ plan: plan, lookup: failure, now: SPEC_NOW })).toEqual({ kind: 'unjudged', reason: failure });
+    expect(judgeEntry({ plan: plan, answer: failure, now: SPEC_NOW })).toEqual({ kind: 'unjudged', reason: failure });
   });
 });

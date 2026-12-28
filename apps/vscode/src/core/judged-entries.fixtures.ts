@@ -6,7 +6,7 @@ import { buildSpecPackageDocumentFromVersions, specCompiler } from '@rattlebell/
 import { buildSpecAnsweredVersion, SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
 
 import type { EntryJudgment } from './entry-judgment.ts';
-import type { EntryLookupAnswered, EntryPlan } from './lookup-plan.ts';
+import type { EntryPlan, LookupAnswerFound } from './lookup-plan.ts';
 import type { ManifestListName } from './manifest-text.ts';
 
 import { judgeEntry } from './entry-judgment.ts';
@@ -19,10 +19,10 @@ export const SPEC_HTTP = packageNameSchema.parse('acme__http');
 export const buildSpecAnswer = (
   versions: SpecAnsweredVersion[],
   compiler: CompilerIdentity | null = specCompiler,
-): EntryLookupAnswered =>
+): LookupAnswerFound =>
 {
   return {
-    kind: 'answered',
+    kind: 'found',
     document: buildSpecPackageDocumentFromVersions({
       name: SPEC_HTTP,
       versions: versions.map((version) =>
@@ -59,5 +59,5 @@ export const judgeSpecEntry = (params: {
 
   return plan.kind === 'settled'
     ? plan.judgment
-    : judgeEntry({ plan: plan, lookup: buildSpecAnswer(params.versions), now: SPEC_NOW });
+    : judgeEntry({ plan: plan, answer: buildSpecAnswer(params.versions), now: SPEC_NOW });
 };

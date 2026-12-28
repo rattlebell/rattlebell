@@ -2,8 +2,8 @@ import type { BellCommand } from './bell-command.ts';
 
 import { buildBellArguments } from './bell-arguments.ts';
 
-// VS Code tells two tasks apart by their definitions, so it holds everything in which two starts differ. For a task of
-// its own type process, VS Code writes the definition itself, without the folder.
+// VS Code tells two tasks apart by their definitions, so this one holds everything in which two starts differ. A task of
+// the built-in type process would get a definition without the folder, hence a type of our own.
 type BellTaskDefinition = {
   type: 'rattlebell';
   arguments: string[];

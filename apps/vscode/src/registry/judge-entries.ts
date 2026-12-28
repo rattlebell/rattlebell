@@ -22,7 +22,7 @@ const judgeOneEntry = async (params: {
 
   const answer = await params.lookups.lookUpEntry(plan.lookup);
 
-  return { entry: params.entry, judgment: judgeEntry({ plan: plan, lookup: answer, now: new Date() }) };
+  return { entry: params.entry, judgment: judgeEntry({ plan: plan, answer: answer, now: new Date() }) };
 };
 
 // The judgments in the order of the entries, LOOKUP_CONCURRENCY at a time. null once the caller no longer waits.
