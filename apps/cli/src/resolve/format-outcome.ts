@@ -15,7 +15,7 @@ type UnformattedFileChanged = {
   path: string;
 };
 
-type FormatResultProject = {
+export type FormatResultProject = {
   source: 'project';
   isCheck: boolean;
   fileCount: number;
@@ -29,7 +29,7 @@ type FormatResultProject = {
   hasProofKit: boolean;
 };
 
-type FormatResultStdin = {
+export type FormatResultStdin = {
   source: 'stdin';
   isCheck: boolean;
   isChanged: boolean;

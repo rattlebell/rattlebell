@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { FormatAnswer, FormatRun, SourceText } from '@rattlebell/proof-system/proof-system';
 
-import type { FormatResult } from '../resolve/format-outcome.ts';
+import type { FormatResultProject } from '../resolve/format-outcome.ts';
 import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 
@@ -22,8 +22,6 @@ import { fmtCommand } from './fmt.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
-
-type ProjectFormatResult = Extract<FormatResult, { source: 'project'; }>;
 
 const FORMAT = { options: { check: false, stdin: false }, positionals: [] };
 const CHECK = { options: { check: true, stdin: false }, positionals: [] };
@@ -439,7 +437,7 @@ describe('the faults of fmtCommand', () =>
 
 describe('the output of fmtCommand', () =>
 {
-  const formatted: ProjectFormatResult = {
+  const formatted: FormatResultProject = {
     source: 'project',
     isCheck: false,
     fileCount: 5,
@@ -500,7 +498,7 @@ describe('the output of fmtCommand', () =>
 
   it('names each refused, changed, and skipped file, and the proof kit where it is missing', () =>
   {
-    const result: ProjectFormatResult = {
+    const result: FormatResultProject = {
       ...formatted,
       failed: [
         { kind: 'changed-meanwhile', path: 'src/a.rt' },
@@ -546,7 +544,7 @@ warning  The formatter skips 1 file
 
   it('claims no formatted file where there is none', () =>
   {
-    const result: ProjectFormatResult = {
+    const result: FormatResultProject = {
       ...formatted,
       fileCount: 1,
       failed: [{ kind: 'rejected', path: 'src/a.rt', message: 'expected `;`', place: null }],
@@ -558,7 +556,7 @@ warning  The formatter skips 1 file
   it('lets no path and no message steer the terminal or forge a line', () =>
   {
     const path = 'src/a\n\u202e\x1b[2Jb.rt';
-    const result: ProjectFormatResult = {
+    const result: FormatResultProject = {
       ...formatted,
       fileCount: 3,
       changed: [path],
