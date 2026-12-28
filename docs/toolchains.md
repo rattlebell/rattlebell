@@ -17,9 +17,9 @@ The page [Toolchains](/toolchains) lists every toolchain with its integrities an
 
 ## Proof kits
 
-The proof kit holds the prover and the recorded proofs of the library of Rattle, so a proof of your project does not begin with that of the library. [bell check](/docs/checking) and [bell prove](/docs/proving) need it, and `bell build` does not. [bell fmt](/docs/formatting#antt-files-it-skips) formats more files with it, but never downloads it.
+The proof kit holds the prover and the recorded proofs of the library of Rattle, so a proof of your project does not begin with that of the library. [bell check](/docs/checking), [bell prove](/docs/proving), and [bell lint](/docs/linting) need it, the last one since the compiler reads the logic of the kit before it looks at a contract. `bell build` does not. [bell fmt](/docs/formatting#antt-files-it-skips) formats more files with it, but never downloads it.
 
-A release can stand in the registry without a proof kit for a while. It builds projects then, and proves none.
+A release can stand in the registry without a proof kit for a while. It builds projects then, and proves and lints none.
 
 The registry may send the download of an archive on to another host. `bell` checks the bytes against the integrity either way.
 
@@ -27,7 +27,7 @@ The registry may send the download of an archive on to another host. `bell` chec
 
 Where a release of the Rattle Foundation has a compiler for macOS on Apple silicon, the registry can list a second toolchain of that release, for the target `aarch64-darwin`. With it, `bell build` and `bell run` work natively on such a Mac; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac). No release up to 0.1.0-preview.3 has one. [bell toolchain ls](#bell-toolchain-ls) shows which do.
 
-Such a toolchain proves nothing, so it has no proof kit, and what it builds is tested, not proved. It stands beside the toolchain for x86-64 Linux and never in its place: `bell check`, `bell prove`, and the platform take that one on every machine.
+Such a toolchain proves nothing, so it has no proof kit, and what it builds is tested, not proved. It stands beside the toolchain for x86-64 Linux and never in its place: the platform and each command that needs a proof kit take that one on every machine.
 
 A project pins one release for both. It uses the toolchain for a Mac once somebody [installs it](#install-one-for-a-mac) in the project.
 

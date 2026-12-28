@@ -44,7 +44,7 @@ A project that pins a release of the Rattle compiler with the key [rattle](/docs
 - `compiler.target`: the machine the compiler runs on, `x86_64-linux`.
 - `compilerIntegrity`: the SHA-256 of the executable of the compiler.
 - `buildIntegrity`: the SHA-256 of the build archive, which `bell build` needs.
-- `proofKitIntegrity`: the SHA-256 of the proof kit, which `bell check` and `bell prove` need too, or `null` when the registry listed none.
+- `proofKitIntegrity`: the SHA-256 of the [proof kit](/docs/toolchains#proof-kits), which some commands need too, or `null` when the registry listed none.
 
 Each hash has the form of the integrity of a tarball. An archive that does not match its hash is refused.
 
