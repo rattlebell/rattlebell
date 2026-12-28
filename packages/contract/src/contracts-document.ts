@@ -61,8 +61,9 @@ const clauseSchema = z.object({
 export type OfferedClause = z.infer<typeof clauseSchema>;
 
 const declarationShape = {
-  // To read, such as `<acme__shapes::Square as acme__shapes::Shape>::width`. It keeps the module of the declaration, since
-  // the compiler does not name what a `pub use` gives.
+  // To read, such as `<acme__shapes::Square as acme__shapes::Shape>::width`. A method stands under its type and its trait,
+  // not under the module of its impl. Every other path names the module of the declaration, since the compiler does not
+  // name what a `pub use` gives.
   path: foreignLineSchema,
   place: declarationPlaceSchema,
   // null where the source has none, for what a macro wrote, for a declaration that starts within a line, and for a

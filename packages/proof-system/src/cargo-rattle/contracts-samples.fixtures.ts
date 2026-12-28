@@ -17,6 +17,8 @@ import { createSampleProofSystem, createSampleRun, RUN_TIMEOUT_SECONDS } from '.
 type ContractsSample = Pick<SampleRun, 'title' | 'recordingName' | 'packages'>;
 
 const examplesFolderPath = join(import.meta.dirname, '..', '..', '..', '..', 'examples');
+// Of each published version the manifest and src/ as they were published, never edited. The contracts are listed from
+// these alone, so what a clause names below specs/ is not there.
 const publishedFolderPath = join(import.meta.dirname, 'published-packages');
 
 const exampleGreetingPackage = await loadPackageFolder(join(examplesFolderPath, 'bell_example_greeting'));
