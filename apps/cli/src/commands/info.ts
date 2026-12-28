@@ -1,4 +1,4 @@
-import type { PackageDocument, PackageVersion, VersionDeprecation } from '@rattlebell/contract/package-document';
+import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -6,6 +6,7 @@ import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import {
   findNewestResolvableVersion,
+  findPublishedDeprecation,
   getVersionCheckState,
   isVersionResolvable,
 } from '@rattlebell/contract/package-document';
@@ -18,7 +19,7 @@ import { formatNumber } from '../lib/format-number.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
-import { formatDeprecationLine, formatIsoTime } from '../output/version-notice-text.ts';
+import { formatDeprecationLine } from '../output/version-notice-text.ts';
 import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 import { defaultReleaseAgeSettings, findReleaseAgeWait, formatReleaseAgeWait } from '../resolve/version-refusals.ts';
 
@@ -72,10 +73,12 @@ const buildFactTable = (result: InfoResult): Block =>
   };
 };
 
-// null for an unpublished version too, which nobody installs any more.
-const findPublishedDeprecation = (version: PackageVersion): VersionDeprecation | null =>
+const ISO_DAY_LENGTH = '2026-01-01'.length;
+
+// The day alone for a person, the exact time for everyone else.
+const formatIsoTime = (isoTime: string, reader: OutputReader): string =>
 {
-  return version.state === 'published' ? version.deprecation : null;
+  return reader.form === 'person' ? isoTime.slice(0, ISO_DAY_LENGTH) : isoTime;
 };
 
 // One deprecation often marks many versions, so its message stands here once and not in their rows.

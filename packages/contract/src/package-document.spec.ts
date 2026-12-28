@@ -9,6 +9,7 @@ import { buildSpecVersionEntry } from './package-document.fixtures.ts';
 import {
   findCountingCheck,
   findNewestResolvableVersion,
+  findPublishedDeprecation,
   getVersionCheckJudgment,
   getVersionCheckState,
   isVersionResolvable,
@@ -347,6 +348,17 @@ describe('isVersionResolvable', () =>
   {
     expect(isVersionResolvable(buildCandidate('1.0.0', 'published', true))).toBe(false);
     expect(isVersionResolvable(buildCandidate('1.0.0', 'unpublished'))).toBe(false);
+  });
+});
+
+describe('findPublishedDeprecation', () =>
+{
+  it('answers the deprecation of a published version, and null for an unpublished one', () =>
+  {
+    const version = packageVersionSchema.parse(buildSpecVersionEntry('1.0.0', { deprecation: deprecation }));
+
+    expect(findPublishedDeprecation(version)).toEqual(deprecation);
+    expect(findPublishedDeprecation({ ...version, state: 'unpublished' })).toBeNull();
   });
 });
 

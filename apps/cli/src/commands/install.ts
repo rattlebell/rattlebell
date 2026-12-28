@@ -12,13 +12,7 @@ import type { CrateLinkChanges } from '../lib/links.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { OutputReader, StatusRow } from '../output/blocks.ts';
-import type {
-  AnsweredLockedVersion,
-  DeprecatedVersion,
-  LockedPlatformReport,
-  LockedVersionReport,
-  LockfileYankReport,
-} from '../resolve/locked-versions.ts';
+import type { AnsweredLockedVersion, LockedVersionReport } from '../resolve/locked-versions.ts';
 import type { ProjectMove } from '../resolve/project-move.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from '../resolve/resolve.ts';
@@ -47,10 +41,7 @@ import {
 } from './toolchain-entry.ts';
 
 // What an install reports beside its packages.
-export type InstallReport = {
-  yanks: LockfileYankReport;
-  deprecated: DeprecatedVersion[];
-  platform: LockedPlatformReport;
+export type InstallReport = LockedVersionReport & {
   // The names whose locked version this run changed or added; then those the command released that did not move, with
   // the combination refusals alone, since a pending or yanked version would else come up in every update.
   passedOver: PassedOverPackage[];
@@ -429,9 +420,7 @@ export const installProject = async (params: {
   }
 
   const report: InstallReport = {
-    yanks: { yanked: plan.report.yanked, unchecked: plan.report.unchecked },
-    deprecated: plan.report.deprecated,
-    platform: { unsafe: plan.report.unsafe },
+    ...plan.report,
     passedOver: plan.passedOver,
     // Of the manifest as written, whose range can admit less than the one the resolution read.
     releaseAgeExclusion: plan.releaseAgeHold === null

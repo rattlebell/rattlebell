@@ -21,7 +21,6 @@ import {
   buildSpecLockfile,
   buildSpecManifest,
   emptyInstallReport,
-  emptyLockedPlatformReport,
   publishSpecPackage,
   resetSpecWorld,
   SPEC_PROJECT_FOLDER_PATH,
@@ -237,7 +236,7 @@ Lockfile  unchanged
     const updated = getSpecValue(await runUpdate(['json']));
 
     expect(updated.changes).toEqual([{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.1.0' }]);
-    expect(updated.platform).toEqual(emptyLockedPlatformReport);
+    expect(updated.platform).toEqual(emptyInstallReport.platform);
     expect(drawSpecResult(updateCommand, updated).person).toBe(`
   ✓ Packages   1 changed
   ✓ Lockfile   written
