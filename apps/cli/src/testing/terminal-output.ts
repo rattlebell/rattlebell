@@ -6,6 +6,9 @@ import xtermHeadless from '@xterm/headless';
 import type { TerminalColor } from '../terminal/colors.ts';
 import type { TerminalOutput, TerminalScreen } from '../terminal/index.ts';
 
+import { joinNeighbors } from '../lib/join-neighbors.ts';
+import { terminalColors } from '../terminal/colors.ts';
+
 export type RecordedTerminalOutput = {
   output: TerminalOutput;
   // Each text written to the stream, in order.
@@ -38,6 +41,7 @@ export const buildRecordedTerminalOutput = (): RecordedTerminalOutput =>
 export type ScreenRun = {
   // The column of its first cell, from 0.
   column: number;
+  // One position per cell, so a blank stands behind a glyph two cells wide.
   text: string;
   // null for the color of the text of the terminal.
   color: TerminalColor | null;
@@ -50,7 +54,7 @@ export type HeadlessTerminalOutput = {
   screen: TerminalScreen;
   // The rows a terminal shows after all that was written, scrolled rows included, without the empty rows at the end.
   readScreen: () => Promise<ScreenRow[]>;
-  // The text of those rows.
+  // The text of those rows, a glyph two cells wide without the blank behind it.
   readScreenRows: () => Promise<string[]>;
 };
 
@@ -70,9 +74,6 @@ const colorPaletteIndexes: Record<TerminalColor, number> = {
   cyanBright: 14,
   whiteBright: 15,
 };
-
-// Object.keys widens the keys of the table to string; the table holds no key beyond TerminalColor.
-const terminalColors = Object.keys(colorPaletteIndexes) as TerminalColor[];
 
 const readCellColor = (cell: IBufferCell): TerminalColor | null =>
 {
@@ -96,26 +97,23 @@ const readRow = (line: IBufferLine): ScreenRow =>
   const cells = Array.from({ length: line.length }, (_, column) => line.getCell(column))
     .filter((cell) => cell !== undefined);
   const writtenCells = cells.slice(0, cells.findLastIndex((cell) => cell.getChars() !== '') + 1);
-  const row: ScreenRow = [];
-
-  for (const [column, cell] of writtenCells.entries())
+  const cellRuns = writtenCells.map((cell, column): ScreenRun =>
   {
-    // A cell the cursor passed over holds no character.
-    const glyph = cell.getChars() || ' ';
-    const color = readCellColor(cell);
-    const last = row.at(-1);
+    // A cell the cursor passed over holds no character, nor does the second cell of a glyph two cells wide.
+    return { column: column, text: cell.getChars() || ' ', color: readCellColor(cell) };
+  });
 
-    if (last?.color === color)
-    {
-      last.text += glyph;
-    }
-    else
-    {
-      row.push({ column: column, text: glyph, color: color });
-    }
-  }
+  return joinNeighbors(cellRuns, (last, next) =>
+  {
+    return last.color === next.color
+      ? { column: last.column, text: `${last.text}${next.text}`, color: last.color }
+      : null;
+  });
+};
 
-  return row;
+const readRowText = (line: IBufferLine): string =>
+{
+  return line.translateToString(true);
 };
 
 // A terminal that shows stdout and stderr, as when neither is redirected: one headless xterm takes their writes in
@@ -138,7 +136,7 @@ export const buildHeadlessTerminalOutput = (params: {
     terminal.write(text);
   };
 
-  const readScreen = async (): Promise<ScreenRow[]> =>
+  const readLines = async (): Promise<IBufferLine[]> =>
   {
     // xterm takes its input in order, so the empty text is done once all before it is.
     await new Promise<void>((resolve) =>
@@ -147,21 +145,16 @@ export const buildHeadlessTerminalOutput = (params: {
     });
 
     const buffer = terminal.buffer.active;
-    const rows = Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index))
-      .map((line) => line === undefined ? [] : readRow(line));
+    const lines = Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index))
+      .filter((line) => line !== undefined);
 
-    return rows.slice(0, rows.findLastIndex((row) => row.length > 0) + 1);
+    return lines.slice(0, lines.findLastIndex((line) => readRowText(line) !== '') + 1);
   };
 
   return {
     output: { writeStdout: writeToTerminal, writeStderr: writeToTerminal },
     screen: { getColumns: () => params.columns, hasColors: params.hasColors },
-    readScreen: readScreen,
-    readScreenRows: async () =>
-    {
-      const rows = await readScreen();
-
-      return rows.map((row) => row.map((run) => run.text).join(''));
-    },
+    readScreen: async () => (await readLines()).map(readRow),
+    readScreenRows: async () => (await readLines()).map(readRowText),
   };
 };

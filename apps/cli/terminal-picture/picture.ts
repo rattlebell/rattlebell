@@ -1,13 +1,17 @@
 import type { TerminalColor } from '../src/terminal/colors.ts';
 import type { ScreenRow, ScreenRun } from '../src/testing/terminal-output.ts';
 
+import { joinNeighbors } from '../src/lib/join-neighbors.ts';
+
 export type TimedScreen = {
   // Since the start of the loop; the screen stands until the next one, and the last until the loop ends.
   atMs: number;
   rows: ScreenRow[];
 };
 
-export type PictureTheme = 'light' | 'dark';
+export const pictureThemes = ['light', 'dark'] as const;
+
+export type PictureTheme = (typeof pictureThemes)[number];
 
 export type PicturePalette = {
   background: string;
@@ -61,9 +65,6 @@ export const picturePalettes: Record<PictureTheme, PicturePalette> = {
   },
 };
 
-const PICTURE_TITLE =
-  'A session of bell in a terminal: it refuses a version the platform has not checked, adds one it has, and proves the project.';
-
 const FONT_FAMILY = 'ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace';
 const FONT_SIZE = 14;
 const CELL_WIDTH = 8.4;
@@ -111,27 +112,19 @@ const listStandingRows = (params: {
   rowIndex: number;
 }): StandingRow[] =>
 {
-  const standingRows: StandingRow[] = [];
-  let lastContent: string | null = null;
-
-  for (const [index, screen] of params.screens.entries())
+  const rowsByScreen = params.screens.map((screen, index): StandingRow =>
   {
-    const row = screen.rows[params.rowIndex] ?? [];
-    const content = JSON.stringify(row);
-    const endMs = params.screens[index + 1]?.atMs ?? params.durationMs;
-    const last = standingRows.at(-1);
-
-    if (last !== undefined && content === lastContent)
-    {
-      last.endMs = endMs;
-    }
-    else
-    {
-      standingRows.push({ rowIndex: params.rowIndex, row: row, startMs: screen.atMs, endMs: endMs });
-    }
-
-    lastContent = content;
-  }
+    return {
+      rowIndex: params.rowIndex,
+      row: screen.rows[params.rowIndex] ?? [],
+      startMs: screen.atMs,
+      endMs: params.screens[index + 1]?.atMs ?? params.durationMs,
+    };
+  });
+  const standingRows = joinNeighbors(rowsByScreen, (last, next) =>
+  {
+    return JSON.stringify(last.row) === JSON.stringify(next.row) ? { ...last, endMs: next.endMs } : null;
+  });
 
   return standingRows.filter((standing) => standing.row.some((run) => run.text.trim() !== ''));
 };
@@ -139,24 +132,17 @@ const listStandingRows = (params: {
 // Rows that come and go together share one keyframe.
 const groupByInterval = (standingRows: StandingRow[]): Interval[] =>
 {
-  const intervals = new Map<string, Interval>();
+  const rowsByInterval = Map.groupBy(
+    standingRows.toSorted((first, second) => first.startMs - second.startMs),
+    (standing) => `${standing.startMs} ${standing.endMs}`,
+  );
 
-  for (const standing of standingRows)
+  return [...rowsByInterval.values()].flatMap((rows): Interval[] =>
   {
-    const key = `${standing.startMs} ${standing.endMs}`;
-    const interval = intervals.get(key);
+    const first = rows[0];
 
-    if (interval === undefined)
-    {
-      intervals.set(key, { startMs: standing.startMs, endMs: standing.endMs, rows: [standing] });
-    }
-    else
-    {
-      interval.rows.push(standing);
-    }
-  }
-
-  return [...intervals.values()].toSorted((first, second) => first.startMs - second.startMs);
+    return first === undefined ? [] : [{ startMs: first.startMs, endMs: first.endMs, rows: rows }];
+  });
 };
 
 // A run splits at each gap of two or more blanks.
@@ -217,36 +203,33 @@ const formatPercent = (atMs: number, durationMs: number): string =>
 
 const buildIntervalRules = (params: { interval: Interval; name: string; durationMs: number; }): string =>
 {
-  const { interval, name } = params;
-  const endsWithLoop = interval.endMs === params.durationMs;
+  const endsWithLoop = params.interval.endMs === params.durationMs;
   const steps = [
-    interval.startMs === 0 ? '' : '0%{visibility:hidden}',
-    `${formatPercent(interval.startMs, params.durationMs)}{visibility:visible}`,
-    endsWithLoop ? '' : `${formatPercent(interval.endMs, params.durationMs)}{visibility:hidden}`,
+    params.interval.startMs === 0 ? '' : '0%{visibility:hidden}',
+    `${formatPercent(params.interval.startMs, params.durationMs)}{visibility:visible}`,
+    endsWithLoop ? '' : `${formatPercent(params.interval.endMs, params.durationMs)}{visibility:hidden}`,
   ];
   // Without its animation, only the last screen shows.
   const still = endsWithLoop ? '' : 'visibility:hidden;';
 
-  return `.${name}{${still}animation-name:${name}}@keyframes ${name}{${steps.join('')}}`;
+  return `.${params.name}{${still}animation-name:${params.name}}@keyframes ${params.name}{${steps.join('')}}`;
 };
 
-const drawInterval = (interval: Interval, name: string | null): string =>
+const drawInterval = (interval: Interval, name: string): string =>
 {
-  const rows = interval.rows.map(drawRow).join('');
-
-  return name === null ? `<g>${rows}</g>` : `<g class="${name}">${rows}</g>`;
+  return `<g class="${name}">${interval.rows.map(drawRow).join('')}</g>`;
 };
 
-const drawWindow = (width: number, height: number, palette: PicturePalette): string =>
+const drawWindow = (params: { width: number; height: number; palette: PicturePalette; }): string =>
 {
-  const frameWidth = width - 1;
+  const frameWidth = params.width - 1;
   const straightWidth = frameWidth - 2 * FRAME_RADIUS;
   const corner = `a${FRAME_RADIUS} ${FRAME_RADIUS} 0 0 1`;
   const titleBarPath = `M.5 ${TITLE_BAR_HEIGHT}V${FRAME_RADIUS + 0.5}${corner} ${FRAME_RADIUS} -${FRAME_RADIUS}h${
     formatNumber(straightWidth)
   }${corner} ${FRAME_RADIUS} ${FRAME_RADIUS}V${TITLE_BAR_HEIGHT}z`;
-  const frame = `x=".5" y=".5" width="${formatNumber(frameWidth)}" height="${height - 1}" rx="${FRAME_RADIUS}"`;
-  const dots = palette.dots.map((color, index) =>
+  const frame = `x=".5" y=".5" width="${formatNumber(frameWidth)}" height="${params.height - 1}" rx="${FRAME_RADIUS}"`;
+  const dots = params.palette.dots.map((color, index) =>
   {
     const x = PADDING_X + DOT_RADIUS + index * DOT_GAP;
 
@@ -254,23 +237,23 @@ const drawWindow = (width: number, height: number, palette: PicturePalette): str
   });
 
   return [
-    `<rect ${frame} fill="${palette.background}"/>`,
-    `<path d="${titleBarPath}" fill="${palette.titleBar}"/>`,
-    `<path d="M.5 ${TITLE_BAR_HEIGHT}h${formatNumber(frameWidth)}" stroke="${palette.frame}"/>`,
-    `<rect ${frame} fill="none" stroke="${palette.frame}"/>`,
+    `<rect ${frame} fill="${params.palette.background}"/>`,
+    `<path d="${titleBarPath}" fill="${params.palette.titleBar}"/>`,
+    `<path d="M.5 ${TITLE_BAR_HEIGHT}h${formatNumber(frameWidth)}" stroke="${params.palette.frame}"/>`,
+    `<rect ${frame} fill="none" stroke="${params.palette.frame}"/>`,
     ...dots,
   ].join('');
 };
 
-const buildStyle = (palette: PicturePalette, durationMs: number, intervalRules: string[]): string =>
+const buildStyle = (params: { palette: PicturePalette; durationMs: number; intervalRules: string[]; }): string =>
 {
-  const colorRules = Object.entries(palette.colors).map(([name, value]) => `.${name}{fill:${value}}`);
+  const colorRules = Object.entries(params.palette.colors).map(([name, value]) => `.${name}{fill:${value}}`);
 
   return [
-    `text{font:${FONT_SIZE}px ${FONT_FAMILY};fill:${palette.text}}`,
+    `text{font:${FONT_SIZE}px ${FONT_FAMILY};fill:${params.palette.text}}`,
     ...colorRules,
-    `g{animation:${formatNumber(durationMs / 1000)}s step-end infinite}`,
-    ...intervalRules,
+    `g{animation:${formatNumber(params.durationMs / 1000)}s step-end infinite}`,
+    ...params.intervalRules,
     '@media (prefers-reduced-motion:reduce){g{animation:none!important}}',
   ].join('\n');
 };
@@ -281,44 +264,35 @@ export const drawPicture = (params: {
   screens: TimedScreen[];
   durationMs: number;
   columns: number;
-  rowCount: number;
   theme: PictureTheme;
+  // What the picture shows, for a person who does not see it.
+  title: string;
 }): string =>
 {
-  const highestScreen = Math.max(0, ...params.screens.map((screen) => screen.rows.length));
-
-  if (highestScreen > params.rowCount)
-  {
-    throw new Error(`A screen holds ${highestScreen} rows, and the picture has room for ${params.rowCount}.`);
-  }
-
+  const rowCount = Math.max(0, ...params.screens.map((screen) => screen.rows.length));
   const palette = picturePalettes[params.theme];
   const width = 2 * PADDING_X + params.columns * CELL_WIDTH;
-  const height = TITLE_BAR_HEIGHT + 2 * PADDING_Y + params.rowCount * ROW_HEIGHT;
-  const standingRows = Array.from({ length: params.rowCount }, (_, rowIndex) =>
+  const height = TITLE_BAR_HEIGHT + 2 * PADDING_Y + rowCount * ROW_HEIGHT;
+  const standingRows = Array.from({ length: rowCount }, (_, rowIndex) =>
   {
     return listStandingRows({ screens: params.screens, durationMs: params.durationMs, rowIndex: rowIndex });
   }).flat();
   const intervals = groupByInterval(standingRows).map((interval, index) =>
   {
-    const standsThroughout = interval.startMs === 0 && interval.endMs === params.durationMs;
-
-    return { interval: interval, name: standsThroughout ? null : `k${index}` };
+    return { interval: interval, name: `k${index}` };
   });
-  const intervalRules = intervals.flatMap(({ interval, name }) =>
+  const intervalRules = intervals.map(({ interval, name }) =>
   {
-    return name === null
-      ? []
-      : [buildIntervalRules({ interval: interval, name: name, durationMs: params.durationMs })];
+    return buildIntervalRules({ interval: interval, name: name, durationMs: params.durationMs });
   });
   const size = `width="${formatNumber(width)}" height="${height}" viewBox="0 0 ${formatNumber(width)} ${height}"`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" ${size} role="img" aria-labelledby="title">
-<title id="title">${escapeXml(PICTURE_TITLE)}</title>
+<title id="title">${escapeXml(params.title)}</title>
 <style>
-${buildStyle(palette, params.durationMs, intervalRules)}
+${buildStyle({ palette: palette, durationMs: params.durationMs, intervalRules: intervalRules })}
 </style>
-${drawWindow(width, height, palette)}
+${drawWindow({ width: width, height: height, palette: palette })}
 ${intervals.map(({ interval, name }) => drawInterval(interval, name)).join('\n')}
 </svg>
 `;

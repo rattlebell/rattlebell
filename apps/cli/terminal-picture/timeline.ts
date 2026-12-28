@@ -1,3 +1,4 @@
+import { joinNeighbors } from '../src/lib/join-neighbors.ts';
 import { stripTerminalControls } from '../src/terminal/terminal-controls.ts';
 
 export type RecordedWrite = {
@@ -54,23 +55,10 @@ const buildTypedWrites = (line: string): RecordedWrite[] =>
 // A window opens with the first write after the one before it closed.
 const joinWritesOfOneWindow = (writes: RecordedWrite[]): RecordedWrite[] =>
 {
-  const joined: RecordedWrite[] = [];
-
-  for (const write of writes)
+  return joinNeighbors(writes, (last, next) =>
   {
-    const last = joined.at(-1);
-
-    if (last !== undefined && write.atMs - last.atMs < WRITE_WINDOW_MS)
-    {
-      last.text += write.text;
-    }
-    else
-    {
-      joined.push({ atMs: write.atMs, text: write.text });
-    }
-  }
-
-  return joined;
+    return next.atMs - last.atMs < WRITE_WINDOW_MS ? { atMs: last.atMs, text: `${last.text}${next.text}` } : null;
+  });
 };
 
 const measureReadingMs = (command: RecordedCommand): number =>

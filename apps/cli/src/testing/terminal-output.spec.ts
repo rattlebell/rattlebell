@@ -1,23 +1,8 @@
 import { styleText } from 'node:util';
 import { describe, expect, it } from 'vitest';
 
-import type { TerminalColor } from '../terminal/colors.ts';
-
+import { terminalColors } from '../terminal/colors.ts';
 import { buildHeadlessTerminalOutput } from './terminal-output.ts';
-
-const terminalColors: TerminalColor[] = [
-  'red',
-  'green',
-  'yellow',
-  'magenta',
-  'gray',
-  'redBright',
-  'greenBright',
-  'yellowBright',
-  'magentaBright',
-  'cyanBright',
-  'whiteBright',
-];
 
 describe('buildHeadlessTerminalOutput', () =>
 {
@@ -49,6 +34,16 @@ describe('buildHeadlessTerminalOutput', () =>
       { column: 12, text: 'ab', color: 'red' },
     ]]);
     expect(await terminal.readScreenRows()).toEqual(['  ✓ Added   ab']);
+  });
+
+  it('reads a glyph two cells wide as one glyph in the text of a row, and as two positions in a run', async () =>
+  {
+    const terminal = buildHeadlessTerminalOutput({ columns: 20, hasColors: true });
+
+    terminal.output.writeStdout('日本 x');
+
+    expect(await terminal.readScreenRows()).toEqual(['日本 x']);
+    expect(await terminal.readScreen()).toEqual([[{ column: 0, text: '日 本  x', color: null }]]);
   });
 
   it('goes on with the same screen after a read', async () =>

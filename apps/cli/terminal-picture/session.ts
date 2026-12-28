@@ -5,23 +5,27 @@ import type { TerminalOutput, TerminalScreens } from '../src/terminal/index.ts';
 import type { RecordedCommand, RecordedWrite } from './timeline.ts';
 
 import { commands } from '../src/commands/index.ts';
+import { PROGRAM_NAME } from '../src/lib/program-name.ts';
 import { buildProcessContext } from '../src/main.ts';
 import { startSpecBell } from '../src/testing/bell-run.ts';
 
 export const SESSION_COLUMNS = 64;
-
-const PROGRAM_NAME = 'bell';
 
 // Picks the rattlesnake.
 const ANIMATION_SEED = 0.3;
 
 type SessionEndSucceeded = { kind: 'succeeded'; };
 type SessionEndRefused = { kind: 'refused'; code: 'version-not-accepted'; };
+type SessionEnd = SessionEndSucceeded | SessionEndRefused;
 
 type SessionCommand = {
   argv: string[];
-  end: SessionEndSucceeded | SessionEndRefused;
+  end: SessionEnd;
 };
+
+// What sessionCommands shows, for a person who does not see the picture.
+export const SESSION_TITLE =
+  'A session of bell in a terminal: it refuses a version the platform has not checked, adds one it has, and proves the project.';
 
 const sessionCommands: SessionCommand[] = [
   { argv: ['add', 'bell_example_greeting@0.1.0'], end: { kind: 'refused', code: 'version-not-accepted' } },
@@ -90,7 +94,7 @@ const runBellInProject = async (params: {
   return { exitStatus: exitStatus, result: results[0] ?? null };
 };
 
-const hasExpectedEnd = (result: BellResult<CommandOutput> | null, end: SessionCommand['end']): boolean =>
+const hasExpectedEnd = (result: BellResult<CommandOutput> | null, end: SessionEnd): boolean =>
 {
   if (result === null)
   {

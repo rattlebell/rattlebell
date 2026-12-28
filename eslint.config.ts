@@ -133,11 +133,12 @@ const installFreeReleaseNotesPattern: ImportPattern = {
 const terminalFolderPattern: ImportPattern = {
   regex: '^\\.\\.?/(\\.\\./)*terminal/',
   message:
-    'A command reports events and returns data; the folder terminal alone renders them, and bell.ts and main.ts alone call it.',
+    'A command reports events and returns data; the folder terminal alone renders them, and of apps/cli/src, bell.ts and main.ts alone call it.',
 };
 
-// A file that stands beside a folder imports of it only its surface files.
+// A file outside a folder imports of it only its surface files.
 const forbidPastSurface = (params: {
+  // The folder as the file imports it.
   folderExpression: string;
   surfaceFiles: string[];
   message: string;
@@ -146,15 +147,22 @@ const forbidPastSurface = (params: {
   const surfaceExpression = params.surfaceFiles.map((fileName) => `${fileName.replaceAll('.', '\\.')}$`).join('|');
 
   return {
-    regex: `^\\./${params.folderExpression}/(?!${surfaceExpression})`,
+    regex: `^${params.folderExpression}/(?!${surfaceExpression})`,
     message: params.message,
   };
 };
 
 const terminalEntryPattern = forbidPastSurface({
-  folderExpression: 'terminal',
+  folderExpression: '\\./terminal',
   surfaceFiles: ['index.ts', 'process-terminal.ts'],
   message: 'bell.ts and main.ts import of the folder terminal only index.ts and process-terminal.ts.',
+});
+
+const terminalPicturePattern = forbidPastSurface({
+  folderExpression: '(\\.\\./)+src/terminal',
+  surfaceFiles: ['index.ts', 'process-terminal.ts', 'colors.ts', 'terminal-controls.ts'],
+  message:
+    'The terminal picture imports of src/terminal only index.ts, process-terminal.ts, colors.ts, and terminal-controls.ts.',
 });
 
 // The entry of the bundle, which says on the terminal that it does not run on this Node.js, and the program it loads.
@@ -227,6 +235,7 @@ const restrictedFolders: RestrictedFolder[] = [
   { path: 'apps/cli/src/resolve/', patterns: [resolveFolderPattern, belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/', patterns: [belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/docker/', patterns: [dockerUserPattern] },
+  { path: 'apps/cli/terminal-picture/', patterns: [terminalPicturePattern] },
 ];
 
 const getFolderPatterns = (file: string): ImportPattern[] =>
@@ -289,6 +298,7 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/release/npm-release-tag.ts' },
   { file: 'apps/cli/release/changelog.ts', patterns: [installFreeReleaseNotesPattern] },
   { file: 'apps/cli/release/pull-request-title.ts', patterns: [installFreeTitleCheckPattern] },
+  { file: 'apps/cli/terminal-picture/environment.ts' },
   { file: 'apps/cli/terminal-picture/picture.ts' },
   { file: 'apps/cli/terminal-picture/timeline.ts' },
   { file: 'apps/checker/isolation/recipe.ts' },

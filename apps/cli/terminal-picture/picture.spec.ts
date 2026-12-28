@@ -1,22 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ScreenRow } from '../src/testing/terminal-output.ts';
-import type { PictureTheme, TimedScreen } from './picture.ts';
+import type { TimedScreen } from './picture.ts';
 
-import { drawPicture, picturePalettes } from './picture.ts';
+import { drawPicture, picturePalettes, pictureThemes } from './picture.ts';
 
 const MIN_CONTRAST = 4.5;
-
-const themes: PictureTheme[] = ['light', 'dark'];
 
 const buildRow = (text: string): ScreenRow =>
 {
   return [{ column: 0, text: text, color: null }];
 };
 
-const drawSpecPicture = (screens: TimedScreen[], theme: PictureTheme = 'dark'): string =>
+const drawSpecPicture = (screens: TimedScreen[]): string =>
 {
-  return drawPicture({ screens: screens, durationMs: 1000, columns: 64, rowCount: 3, theme: theme });
+  return drawPicture({ screens: screens, durationMs: 1000, columns: 64, theme: 'dark', title: 'One <session>' });
 };
 
 const countMatches = (text: string, part: string): number =>
@@ -46,7 +44,7 @@ const measureContrast = (firstColor: string, secondColor: string): number =>
 
 describe('picturePalettes', () =>
 {
-  it.each(themes)('holds every text color of the %s theme readable on its background', (theme) =>
+  it.each(pictureThemes)('holds every text color of the %s theme readable on its background', (theme) =>
   {
     const palette = picturePalettes[theme];
     const unreadable = [...Object.entries(palette.colors), ['text', palette.text] as const].filter(([, color]) =>
@@ -72,7 +70,7 @@ describe('drawPicture', () =>
     expect(picture).toContain('0%{visibility:hidden}50%{visibility:visible}}');
   });
 
-  it('draws equal rows of neighboring screens once, and without an animation when they stand throughout', () =>
+  it('draws equal rows of neighboring screens once', () =>
   {
     const picture = drawSpecPicture([
       { atMs: 0, rows: [buildRow('stays')] },
@@ -80,7 +78,6 @@ describe('drawPicture', () =>
     ]);
 
     expect(countMatches(picture, '>stays<')).toBe(1);
-    expect(countMatches(picture, '@keyframes')).toBe(1);
   });
 
   it('hides all but the last screen where nothing is animated', () =>
@@ -109,13 +106,9 @@ describe('drawPicture', () =>
 
   it('escapes the text for XML', () =>
   {
-    expect(drawSpecPicture([{ atMs: 0, rows: [buildRow('<a> & b')] }])).toContain('>&lt;a&gt; &amp; b</tspan>');
-  });
+    const picture = drawSpecPicture([{ atMs: 0, rows: [buildRow('<a> & b')] }]);
 
-  it('throws for a screen with more rows than it has room for', () =>
-  {
-    const rows = ['a', 'b', 'c', 'd'].map(buildRow);
-
-    expect(() => drawSpecPicture([{ atMs: 0, rows: rows }])).toThrow('4 rows');
+    expect(picture).toContain('>&lt;a&gt; &amp; b</tspan>');
+    expect(picture).toContain('<title id="title">One &lt;session&gt;</title>');
   });
 });
