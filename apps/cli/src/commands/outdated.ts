@@ -9,8 +9,9 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectResults } from '@rattlebell/contract/errors';
+import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
+import { findOwnEntry, formatPackageDisplayName, listPackageNames } from '@rattlebell/contract/names';
 import { findNewestResolvableVersion } from '@rattlebell/contract/package-document';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
@@ -24,7 +25,8 @@ import type {
   VersionRefusalNotAccepted,
 } from '../resolve/version-refusals.ts';
 
-import { findRegistryVersion } from '../lib/locked-packages.ts';
+import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
+import { findAbsentPackagesError } from '../lib/package-arguments.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadLocalPackages } from '../lib/project.ts';
 import { buildNext, buildStatus } from '../output/blocks.ts';
@@ -93,8 +95,43 @@ const findNewestCombinationRefusal = (params: {
   return refused !== undefined && isCombinationRefusal(refused.reason) ? refused.reason : null;
 };
 
+// The names --direct lists: the direct dependencies among the packages the lockfile locks from the registry, or those of
+// them a call names. An indirect name is refused, since a list without it would read as if it were on its newest version.
+const findListedDirectNames = (params: {
+  // null when the call names no package.
+  names: PackageName[] | null;
+  lockfile: LockfileFormat2;
+  directNames: Set<PackageName>;
+}): BellResult<PackageName[]> =>
+{
+  const lockedDirectNames = listLockedRegistryVersions(params.lockfile)
+    .map((locked) => locked.name)
+    .filter((name) => params.directNames.has(name));
+
+  if (params.names === null)
+  {
+    return { success: true, value: lockedDirectNames };
+  }
+
+  const indirectError = findAbsentPackagesError({
+    names: params.names,
+    heldNames: lockedDirectNames,
+    usage: commandCatalogue.outdated.usage,
+    heldText: `the direct dependencies ${LOCKFILE_FILE_NAME} locks from the registry`,
+    formatMessage: (indirectList, directList) =>
+    {
+      return `${MANIFEST_FILE_NAME} lists no dependency ${indirectList}, and --direct lists direct dependencies alone; those ${LOCKFILE_FILE_NAME} locks from the registry are: ${directList}.`;
+    },
+  });
+
+  return indirectError === null
+    ? { success: true, value: params.names }
+    : { success: false, error: indirectError };
+};
+
 const findOutdatedPackage = async (params: {
   name: PackageName;
+  directNames: Set<PackageName>;
   manifest: ProjectManifest;
   locked: LockfileFormat2;
   // As bell update would write it; its compiler judges the newest version.
@@ -151,7 +188,7 @@ const findOutdatedPackage = async (params: {
     success: true,
     value: {
       name: params.name,
-      isDirect: findOwnEntry(getDirectDependencies(params.manifest), params.name) !== null,
+      isDirect: params.directNames.has(params.name),
       lockedVersion: lockedVersion,
       updateVersion: findRegistryVersion(plannedEntry),
       newestVersion: newest.version,
@@ -227,9 +264,10 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       return names;
     }
 
+    const optionWords = input.options.direct ? ['--direct'] : [];
     const files = await loadInstalledProjectFiles(
       context.cwd,
-      ['bell outdated', ...input.positionals].join(' '),
+      ['bell outdated', ...optionWords, ...input.positionals].join(' '),
     );
 
     if (!files.success)
@@ -243,6 +281,16 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
     if (!released.success)
     {
       return released;
+    }
+
+    const directNames = new Set(listPackageNames(getDirectDependencies(project.manifest)));
+    const listed: BellResult<Iterable<PackageName>> = input.options.direct
+      ? findListedDirectNames({ names: names.value, lockfile: lockfile, directNames: directNames })
+      : released;
+
+    if (!listed.success)
+    {
+      return listed;
     }
 
     const locals = await loadLocalPackages(project);
@@ -270,10 +318,11 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       return plan;
     }
 
-    const found = await Promise.all([...released.value].map((name) =>
+    const found = await Promise.all([...listed.value].map((name) =>
     {
       return findOutdatedPackage({
         name: name,
+        directNames: directNames,
         manifest: project.manifest,
         locked: lockfile,
         planned: plan.value.lockfile,

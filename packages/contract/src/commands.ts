@@ -255,8 +255,14 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'List the locked packages that are not on their newest version, with the version bell update would lock.',
-    usage: 'bell outdated [<name>...]',
-    options: {},
+    usage: 'bell outdated [--direct] [<name>...]',
+    options: {
+      direct: {
+        type: 'boolean',
+        default: false,
+        description: 'List the direct dependencies alone, the packages rattlebell.json lists itself.',
+      },
+    },
     allowPositionals: true,
     guide: installingGuide,
     note:
