@@ -81,7 +81,7 @@ jobs:
       - uses: ./.github/actions/install-workspace
       # The TEMP of the runner holds a short name such as RUNNER~1, and a spec compares its paths with the real ones.
       - run: Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP"
-      # The paths are absolute as in the job above.
+      # The paths are absolute as in cli-on-lowest-node.
       - run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/" "$PWD/packages/" --testTimeout=30000
       - name: Install the packed CLI through npm
         run: |
