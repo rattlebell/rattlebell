@@ -51,6 +51,22 @@ jobs:
       - run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/" "$PWD/packages/"
       - run: node apps/cli/dist/bell.mjs --version
 
+  # Creates projects with the bell of the source and proves them with the toolchain the public registry serves, a download
+  # of 3.3 GB unpacked.
+  new-project:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RATTLEBELL_END_TO_END: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: ./.github/actions/setup-node
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter rattlebell exec vitest run src/commands/new-project.end-to-end.spec.ts
+
   # The registry builds this image from the same source, so nothing here pushes it.
   image:
     runs-on: ubuntu-latest
