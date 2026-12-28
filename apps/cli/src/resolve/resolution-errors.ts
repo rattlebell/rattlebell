@@ -43,6 +43,7 @@ import {
   isVersionSatisfying,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
+import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 import {
   buildUnresolvableReason,
   listContradictedVersions,
@@ -55,7 +56,6 @@ import {
   findCombinedVersionRefusal,
   findListedVersion,
   findWaivingList,
-  formatLimitedList,
   formatMissingCombination,
   formatRefusedVersion,
   formatRefusedVersions,

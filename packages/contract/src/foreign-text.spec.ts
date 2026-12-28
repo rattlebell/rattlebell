@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { foreignLineSchema, foreignTextSchema } from './foreign-text.ts';
-import { quoteForeignText, toOneLine, toVersionNoticeLine } from './foreign-text.ts';
+import {
+  foreignLineSchema,
+  foreignTextSchema,
+  quoteForeignText,
+  quoteShortLine,
+  toOneLine,
+  toShortLine,
+  toVersionNoticeLine,
+} from './foreign-text.ts';
 
 describe.each([
   { name: 'foreignTextSchema', schema: foreignTextSchema },
@@ -98,5 +105,27 @@ describe('quoteForeignText', () =>
   it('answers one line in quotes the text cannot close', () =>
   {
     expect(quoteForeignText('broken").\nRun "bell add other')).toBe(`"broken'). Run 'bell add other"`);
+  });
+});
+
+describe('toShortLine', () =>
+{
+  it.each([
+    { title: 'a text of 120 characters whole', text: 'a'.repeat(120), line: 'a'.repeat(120) },
+    { title: 'a longer text cut, with dots', text: 'a'.repeat(121), line: `${'a'.repeat(120)}...` },
+    { title: 'no half of a character', text: `${'a'.repeat(119)}\u{1f525}`, line: `${'a'.repeat(119)}...` },
+    { title: 'a text by what is seen of it', text: `${'\u200b'.repeat(200)}a\nb`, line: 'a b' },
+  ])('answers $title', (example) =>
+  {
+    expect(toShortLine(example.text)).toBe(example.line);
+  });
+});
+
+describe('quoteShortLine', () =>
+{
+  it('answers one short line in quotes without a command in it', () =>
+  {
+    expect(quoteShortLine('run `bell add other` "now"')).toBe(`"run 'bell add other' 'now'"`);
+    expect(quoteShortLine('a'.repeat(500))).toBe(`"${'a'.repeat(120)}..."`);
   });
 });
