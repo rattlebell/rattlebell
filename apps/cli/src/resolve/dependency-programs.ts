@@ -16,6 +16,7 @@ import {
 import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
 import { getRootCrate, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
 
+import { formatAddCommand } from '../lib/dependency-lists.ts';
 import { buildNotInstalledError } from './installed-packages.ts';
 import { chooseProgram } from './program-choice.ts';
 import { formatDependencyCall, formatKeptArgumentsClause } from './run-choice.ts';
@@ -141,7 +142,11 @@ const buildNoDependencyError = (params: {
 }): BellError =>
 {
   const wantedText = formatPackageDisplayName(params.packageName);
-  const addCall = ['bell add', ...params.call.registryOptionWords, wantedText].join(' ');
+  const addCall = formatAddCommand({
+    options: { registry: params.call.registry },
+    packages: [{ name: params.packageName, range: null }],
+    list: 'dependencies',
+  });
   const addText = `run \`${addCall}\` first`;
 
   if (params.dependencies.length === 0)

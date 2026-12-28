@@ -14,13 +14,13 @@ import {
 
 const plainCall: RunCallRest = {
   variant: { mode: 'development', target: 'x86_64-linux' },
-  registryOptionWords: [],
+  registry: null,
   hasProgramArguments: false,
 };
 
 const fullCall: RunCallRest = {
   variant: { mode: 'release', target: 'aarch64-darwin' },
-  registryOptionWords: ['--registry', 'https://registry.example.com'],
+  registry: 'https://registry.example.com',
   hasProgramArguments: true,
 };
 
@@ -122,7 +122,7 @@ describe('findScriptOptionError', () =>
     const error = findScriptOptionError({
       name: dev,
       options: { release: true, target: 'aarch64-darwin' },
-      call: { ...fullCall, registryOptionWords: [], hasProgramArguments: testCase.hasProgramArguments },
+      call: { ...fullCall, registry: null, hasProgramArguments: testCase.hasProgramArguments },
     });
 
     expect(error?.fix).toBe(testCase.fix);

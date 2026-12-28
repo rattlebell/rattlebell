@@ -48,7 +48,7 @@ import type {
   YoungVersions,
 } from './version-refusals.ts';
 
-import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
+import { collectReachableNames, findLockedRegistryPackage } from '../lib/locked-packages.ts';
 import {
   buildCombinationConflictError,
   buildRangeOnlyConflictError,
@@ -1052,31 +1052,6 @@ const buildProjectContext = (params: ResolutionInputs, fixed: FixedGraph): Searc
   });
 };
 
-const hasYoungVersionInReach = (params: {
-  decisions: Map<PackageName, Decision>;
-  youngVersions: YoungVersion[];
-  name: PackageName;
-}): boolean =>
-{
-  const reachedNames = new Set([params.name]);
-
-  // A set hands out the names added to it while the loop runs.
-  for (const name of reachedNames)
-  {
-    if (params.youngVersions.some((young) => young.name === name))
-    {
-      return true;
-    }
-
-    for (const dependencyName of listSortedPackageNames(params.decisions.get(name)?.version.dependencies ?? {}))
-    {
-      reachedNames.add(dependencyName);
-    }
-  }
-
-  return false;
-};
-
 // Its error speaks of no wait, since no graph stands without the minimum release age either.
 export const loadNeededReleaseAgeExclusions = async (
   params: Omit<ResolutionInputs, 'young'>,
@@ -1100,7 +1075,15 @@ export const loadNeededReleaseAgeExclusions = async (
       const youngVersions = listYoungDecisions(context, outcome.decisions);
       const releasedNames = [...params.released].filter((name) =>
       {
-        return hasYoungVersionInReach({ decisions: outcome.decisions, youngVersions: youngVersions, name: name });
+        const reachedNames = collectReachableNames({
+          startNames: [name],
+          getNextNames: (reachedName) =>
+          {
+            return listSortedPackageNames(outcome.decisions.get(reachedName)?.version.dependencies ?? {});
+          },
+        });
+
+        return youngVersions.some((young) => reachedNames.has(young.name));
       });
 
       return {
