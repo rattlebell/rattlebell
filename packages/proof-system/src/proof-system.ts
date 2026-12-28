@@ -197,8 +197,10 @@ export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & {
   includesIgnored: boolean;
 };
 
+// Its message and its printedText are whole within the bound of the proof system.
 export type TestFailure = SourceError & {
-  // What the test printed, whole within the bound of the proof system.
+  // What the test printed beside its message and its place, neither of which is repeated here; empty for nothing. All it
+  // printed where the message is not a part of that, as for a test that did not panic as expected.
   printedText: string;
 };
 
@@ -208,11 +210,19 @@ type TestAnswerTargetDocumentation = {
 
 export type TestAnswerTarget = TestTarget | TestAnswerTargetDocumentation;
 
-type TestAnswerUnfailed = {
+type TestAnswerPassed = {
   target: TestAnswerTarget;
   name: string;
-  // left-out for a test its source marks as ignored.
-  outcome: 'passed' | 'left-out';
+  outcome: 'passed';
+};
+
+type TestAnswerLeftOut = {
+  target: TestAnswerTarget;
+  name: string;
+  outcome: 'left-out';
+  // Why it did not run although its source does not leave it out, a sentence without its full stop; null for one its
+  // source marks as ignored.
+  reason: string | null;
 };
 
 type TestAnswerFailed = {
@@ -222,7 +232,7 @@ type TestAnswerFailed = {
   failure: TestFailure;
 };
 
-export type TestAnswer = TestAnswerUnfailed | TestAnswerFailed;
+export type TestAnswer = TestAnswerPassed | TestAnswerLeftOut | TestAnswerFailed;
 
 type TestOutcomeTested = {
   kind: 'tested';
