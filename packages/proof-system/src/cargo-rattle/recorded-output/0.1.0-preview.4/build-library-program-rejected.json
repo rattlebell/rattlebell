@@ -1,0 +1,39 @@
+{
+  "commands": [
+    {
+      "name": "build",
+      "end": {
+        "kind": "exited",
+        "exitCode": 101
+      },
+      "stdout": [],
+      "stderr": [
+        "   Compiling acme__shout v1.2.0 (/tmp/rattlebell-spec-htLV5m/work/project)",
+        "error: nothing named `missing` is in scope",
+        " --> serve/src/main.rt:2:5",
+        "  |",
+        "2 |     missing()",
+        "  |     ^^^^^^^",
+        "",
+        "found 1 error",
+        "error: could not compile `serve`"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "check",
+      "end": {
+        "kind": "exited",
+        "exitCode": 101
+      },
+      "stdout": [
+        "{\"reason\":\"error\",\"version\":1,\"id\":0,\"kind\":\"error\",\"severity\":\"error\",\"code\":null,\"crate\":null,\"message\":\"nothing named `missing` is in scope\",\"file\":\"serve/src/main.rt\",\"line\":2,\"column\":5,\"rendered\":\"error: nothing named `missing` is in scope\\n --> serve/src/main.rt:2:5\\n  |\\n2 |     missing()\\n  |     ^^^^^^^\\n\"}",
+        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"refused\",\"proved\":false,\"exit_status\":101,\"errors\":1,\"warnings\":0,\"seconds\":0.07,\"message\":null}"
+      ],
+      "stderr": [
+        "note: nothing was proved: this read the code and checked its types, not its contracts; `cargo-rattle prove` proves them."
+      ],
+      "proofRecord": null
+    }
+  ]
+}

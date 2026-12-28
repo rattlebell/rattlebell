@@ -6,6 +6,7 @@ import type { ToolRunEnd } from './diagnostic-lines.ts';
 import type { CrateFindings, ProveEnd } from './prove-report.ts';
 import type { SpecLine } from './spec-project.fixtures.ts';
 
+import { SPEC_COMPILER_INTEGRITY } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +14,6 @@ import { describe, expect, it } from 'vitest';
 import { buildSpecCrate } from '../proof-crate.fixtures.ts';
 import { findUnsupportedCrateAnswers, readProofAnswers } from './crate-answers.ts';
 import { buildProveReportReader, emptyCrateFindings } from './prove-report.ts';
-import { recordedCompilerIntegrity } from './sample-runs.fixtures.ts';
 import {
   buildSpecCheck,
   buildSpecToolRun,
@@ -56,7 +56,7 @@ const buildSpecRecord = (crateNamesByProgram: Record<string, string[]>): Finishe
     success: true,
     value: {
       format: 1,
-      compiler_sha256: integrityToHexDigest(recordedCompilerIntegrity),
+      compiler_sha256: integrityToHexDigest(SPEC_COMPILER_INTEGRITY),
       programs: Object.fromEntries(programs),
     },
   };
@@ -106,7 +106,7 @@ const buildSpecRun = (params: {
 
 const readSpecAnswers = (proof: FinishedProof): CheckAnswer[] =>
 {
-  const result = readProofAnswers(proof, recordedCompilerIntegrity);
+  const result = readProofAnswers(proof, SPEC_COMPILER_INTEGRITY);
 
   if (!result.success)
   {
@@ -496,14 +496,14 @@ describe('readProofAnswers', () =>
       record: { success: true, value: { format: 1, compiler_sha256: 'f'.repeat(64), programs: {} } },
     });
 
-    expect(readProofAnswers(proof, recordedCompilerIntegrity)).toMatchObject({ success: false });
+    expect(readProofAnswers(proof, SPEC_COMPILER_INTEGRITY)).toMatchObject({ success: false });
   });
 
   it('answers each program of the package with the file its verdict is of, and never the generated one', () =>
   {
     const proof = { ...buildSpecRun({ record: programsRecord }), toolProject: toolProjectWithPrograms };
 
-    expect(readProofAnswers(proof, recordedCompilerIntegrity)).toMatchObject({
+    expect(readProofAnswers(proof, SPEC_COMPILER_INTEGRITY)).toMatchObject({
       success: true,
       value: {
         programs: [
@@ -512,7 +512,7 @@ describe('readProofAnswers', () =>
         ],
       },
     });
-    expect(readProofAnswers(buildSpecRun({}), recordedCompilerIntegrity)).toMatchObject({
+    expect(readProofAnswers(buildSpecRun({}), SPEC_COMPILER_INTEGRITY)).toMatchObject({
       success: true,
       value: { programs: [] },
     });
@@ -525,7 +525,7 @@ describe('readProofAnswers', () =>
       toolProject: toolProjectWithPrograms,
     };
 
-    expect(readProofAnswers(proof, recordedCompilerIntegrity)).toMatchObject({
+    expect(readProofAnswers(proof, SPEC_COMPILER_INTEGRITY)).toMatchObject({
       success: true,
       value: { programs: [] },
     });

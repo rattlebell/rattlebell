@@ -17,8 +17,8 @@ import type {
   SourceError,
   SourcesRejected,
 } from '../proof-system.ts';
+import type { ProgramIntegrities, RecordedTool, RecordedVersion } from './recorded-runs.fixtures.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
-import type { StartTool } from './tool-run.ts';
 
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -27,9 +27,9 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import { SPEC_BUILD_ARCHIVE, SPEC_PROOF_KIT_ARCHIVE } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { programNameSchema } from '@rattlebell/contract/names';
-import { integritySchema } from '@rattlebell/contract/versions';
 
 import { createCargoRattle } from '../cargo-rattle.ts';
+import { recordedCompilerIntegrities } from './recorded-runs.fixtures.ts';
 import {
   addPrograms,
   appName,
@@ -68,17 +68,10 @@ export type SampleRun = {
   // Of buildProject alone; development when left out.
   buildMode?: BuildMode;
   timeoutSeconds: number;
-  buildExpected: (workFolderPath: string) => BellResult<SampleOutcome>;
+  buildExpected: (workFolderPath: string, programIntegrities: ProgramIntegrities) => BellResult<SampleOutcome>;
 };
 
 const RUN_TIMEOUT_SECONDS = 300;
-
-type SampleProgram = {
-  name: string;
-  crateName: string;
-  // Of the program the recorded run proved, as every run of the same release over the same sources makes it.
-  integrity: string;
-};
 
 const buildProofSample = (params: {
   title: string;
@@ -86,8 +79,8 @@ const buildProofSample = (params: {
   packages: SamplePackage[];
   // One per package, in their order.
   answers: CheckAnswer[];
-  // Of the root; none when left out.
-  programs?: SampleProgram[];
+  // The names of the programs of the root, each with that of its crate; none when left out.
+  crateNamesByProgram?: Record<string, string>;
   // RUN_TIMEOUT_SECONDS when left out.
   timeoutSeconds?: number;
 }): SampleRun =>
@@ -110,14 +103,21 @@ const buildProofSample = (params: {
     packages: params.packages,
     method: 'proveProject',
     timeoutSeconds: params.timeoutSeconds ?? RUN_TIMEOUT_SECONDS,
-    buildExpected: (workFolderPath) =>
+    buildExpected: (workFolderPath, programIntegrities) =>
     {
-      const programs = (params.programs ?? []).map((program) =>
+      const programs = Object.entries(params.crateNamesByProgram ?? {}).map(([name, crateName]) =>
       {
+        const integrity = programIntegrities[crateName];
+
+        if (integrity === undefined)
+        {
+          throw new Error(`The run of the sample ${params.recordingName} proved no program ${crateName}.`);
+        }
+
         return {
-          name: programNameSchema.parse(program.name),
-          filePath: join(workFolderPath, 'target', 'prove', 'bin', program.crateName),
-          integrity: integritySchema.parse(program.integrity),
+          name: programNameSchema.parse(name),
+          filePath: join(workFolderPath, 'target', 'prove', 'bin', crateName),
+          integrity: integrity,
         };
       });
 
@@ -274,21 +274,14 @@ const proofRuns: SampleRun[] = [
     recordingName: 'program-proved',
     packages: [greetingPackage, shoutPackage, appPackage],
     answers: [buildProvedAnswer([]), buildProvedAnswer([]), buildProvedAnswer([])],
-    programs: [{
-      name: 'app',
-      crateName: 'acme__app',
-      integrity: 'sha256-Pgdi1ljb86CYWFVZvJpjEQ1UC8uZ7jVygknNHXXYl6g=',
-    }],
+    crateNamesByProgram: { app: 'acme__app' },
   }),
   buildProofSample({
     title: 'accepts a library with every program beside it, and puts no program of its own above them',
     recordingName: 'library-programs-proved',
     packages: [greetingPackage, shoutWithProgramsPackage],
     answers: [buildProvedAnswer([]), buildProvedAnswer([])],
-    programs: [
-      { name: '2048', crateName: 'program', integrity: 'sha256-RjJT9C8aWn+rFog7DcM3Sbe6P0hDvHONfQObKbA9ZG0=' },
-      { name: 'serve', crateName: 'serve', integrity: 'sha256-db+tWQAJd1MEQ5Wl06X1XMNyKDhBz88nii66zQY4xWw=' },
-    ],
+    crateNamesByProgram: { 2048: 'program', serve: 'serve' },
   }),
   buildProofSample({
     title: 'accepts a program with another one beside it, which uses the dependency of the package',
@@ -306,10 +299,7 @@ fn main() -> u8 {
       }),
     ],
     answers: [buildProvedAnswer([]), buildProvedAnswer([]), buildProvedAnswer([])],
-    programs: [
-      { name: 'app', crateName: 'acme__app', integrity: 'sha256-Pgdi1ljb86CYWFVZvJpjEQ1UC8uZ7jVygknNHXXYl6g=' },
-      { name: 'serve', crateName: 'serve', integrity: 'sha256-St9JjqamFJ8FFcqJ3XSXVVlIvJxdkJ1KeayIuJR8ltM=' },
-    ],
+    crateNamesByProgram: { app: 'acme__app', serve: 'serve' },
   }),
   buildProofSample({
     title: 'refuses a library for an open goal of a program beside it, at its place in the package',
@@ -910,9 +900,6 @@ fn main() {}
 
 export const sampleRuns: SampleRun[] = [...proofRuns, ...buildRuns, ...contractsRuns];
 
-// The SHA-256 of the compiler of the release every recording was made with, the preview 3 of the Rattle Foundation.
-export const recordedCompilerIntegrity = integritySchema.parse('sha256-M1Jbpl23hklOGxNb0G1pN9/n0iJnJH5o9sCZgKZnbMU=');
-
 // The folder of a release as the adapter looks at it, which is its proof kit alone.
 export const createReleaseFolder = async (): Promise<string> =>
 {
@@ -923,12 +910,12 @@ export const createReleaseFolder = async (): Promise<string> =>
   return releaseFolderPath;
 };
 
-export const buildSampleToolchain = (releaseFolderPath: string): InstalledProofToolchain =>
+export const buildSampleToolchain = (version: RecordedVersion, releaseFolderPath: string): InstalledProofToolchain =>
 {
   return {
-    compiler: buildSpecFoundationCompiler(),
+    compiler: buildSpecFoundationCompiler(version),
     integrities: {
-      compilerIntegrity: recordedCompilerIntegrity,
+      compilerIntegrity: recordedCompilerIntegrities[version],
       buildIntegrity: SPEC_BUILD_ARCHIVE.integrity,
       proofKitIntegrity: SPEC_PROOF_KIT_ARCHIVE.integrity,
     },
@@ -940,7 +927,7 @@ export const buildSampleToolchain = (releaseFolderPath: string): InstalledProofT
 // method of the adapter.
 export const createSampleRun = async (params: {
   packages: SamplePackage[];
-  releaseFolderPath: string;
+  toolchain: InstalledProofToolchain;
   buildMode: BuildMode;
   timeoutSeconds: number;
 }): Promise<ProofRun & BuildRun> =>
@@ -949,7 +936,7 @@ export const createSampleRun = async (params: {
 
   return {
     project: await writeSampleProject(join(folderPath, 'packages'), params.packages),
-    toolchain: buildSampleToolchain(params.releaseFolderPath),
+    toolchain: params.toolchain,
     workFolderPath: join(folderPath, 'work'),
     mode: params.buildMode,
     timeoutSeconds: params.timeoutSeconds,
@@ -967,14 +954,14 @@ export type SampleRunResult = {
 
 export const runSample = async (params: {
   sampleRun: SampleRun;
-  releaseFolderPath: string;
+  toolchain: InstalledProofToolchain;
   pythonPath: string;
-  startTool: StartTool;
+  tool: RecordedTool;
 }): Promise<SampleRunResult> =>
 {
   const run = await createSampleRun({
     packages: params.sampleRun.packages,
-    releaseFolderPath: params.releaseFolderPath,
+    toolchain: params.toolchain,
     buildMode: params.sampleRun.buildMode ?? 'development',
     timeoutSeconds: params.sampleRun.timeoutSeconds,
   });
@@ -982,11 +969,13 @@ export const runSample = async (params: {
     pythonPath: params.pythonPath,
     // No program stands there, so no run rests on one of the machine, such as a C compiler.
     pathVariable: join(run.workFolderPath, 'no-programs'),
-    startTool: params.startTool,
+    startTool: params.tool.startTool,
   });
+  const result = await cargoRattle[params.sampleRun.method](run);
 
   return {
-    result: await cargoRattle[params.sampleRun.method](run),
-    expected: params.sampleRun.buildExpected(run.workFolderPath),
+    result: result,
+    // The tool names the programs it proved once it ran.
+    expected: params.sampleRun.buildExpected(run.workFolderPath, params.tool.getProgramIntegrities()),
   };
 };

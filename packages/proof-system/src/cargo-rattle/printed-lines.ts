@@ -29,10 +29,17 @@ const isStepLine = (line: string): boolean =>
   return stepLinePattern.exec(line)?.[1]?.length === STEP_WORD_WIDTH;
 };
 
+// From 0.1.0-preview.4 on, the tool writes its name as cargo-rattle where PATH holds no cargo. The patterns above know
+// the other spelling alone.
+const restoreCargoSpelling = (line: string): string =>
+{
+  return line.replaceAll('`cargo-rattle ', '`cargo rattle ');
+};
+
 // The counts of the line that holds them; null for any other line, and for counts that do not add up.
 export const readFunctionCounts = (line: string): FunctionCounts | null =>
 {
-  const match = functionCountsPattern.exec(line);
+  const match = functionCountsPattern.exec(restoreCargoSpelling(line));
 
   if (match === null)
   {
@@ -65,5 +72,5 @@ export const isRoutineLine = (line: string): boolean =>
 {
   return isStepLine(line)
     || readFunctionCounts(line) !== null
-    || routineNotePatterns.some((pattern) => pattern.test(line));
+    || routineNotePatterns.some((pattern) => pattern.test(restoreCargoSpelling(line)));
 };
