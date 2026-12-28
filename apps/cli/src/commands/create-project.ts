@@ -60,8 +60,7 @@ const buildManifestExistsError = (folderPath: string): BellError =>
   return {
     code: 'manifest-exists',
     message: `${manifestPath} already exists.`,
-    fix:
-      `Edit the existing ${manifestPath} instead of running bell init, or delete it first if a fresh manifest is wanted.`,
+    fix: `Edit the existing ${manifestPath}, or delete it first if a fresh manifest is wanted.`,
   };
 };
 
@@ -210,9 +209,20 @@ const isPinWithoutProofKit = (project: CreatedProject): boolean =>
   return project.rattle !== null && !project.hasProofKit;
 };
 
+const listInstallSteps = (installError: BellError | null): NextStep[] =>
+{
+  if (installError === null)
+  {
+    return [];
+  }
+
+  const command = installError.code === 'lockfile-frozen' ? 'install --no-frozen-lockfile' : 'install';
+
+  return [{ command: command, text: 'finish the install' }];
+};
+
 const listNextSteps = (project: CreatedProject): NextStep[] =>
 {
-  const installSteps = project.installError === null ? [] : [{ command: 'install', text: 'write the lockfile' }];
   const pinSteps = project.pinError === null ? [] : [{ command: 'toolchain install', text: 'pin the compiler' }];
   const workSteps = isPinWithoutProofKit(project)
     ? [{ command: 'build', text: 'build the project' }]
@@ -221,7 +231,12 @@ const listNextSteps = (project: CreatedProject): NextStep[] =>
       { command: 'prove', text: 'show the open goals while you work' },
     ];
 
-  return [...installSteps, ...pinSteps, ...workSteps, { command: 'add <name>', text: 'add a dependency' }];
+  return [
+    ...listInstallSteps(project.installError),
+    ...pinSteps,
+    ...workSteps,
+    { command: 'add <name>', text: 'add a dependency' },
+  ];
 };
 
 // The further lines stand below the files.

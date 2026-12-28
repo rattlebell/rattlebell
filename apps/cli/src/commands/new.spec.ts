@@ -148,6 +148,7 @@ describe('bell new', () =>
 
     expect(error.code).toBe('manifest-exists');
     expect(error.fix).toContain(`made the folder ${folderPath}, which stays`);
+    expect(error.fix).not.toContain('bell init');
     expect(await readFile(join(folderPath, 'rattlebell.json'), 'utf8')).toBe('by hand');
   });
 });

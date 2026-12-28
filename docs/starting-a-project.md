@@ -63,7 +63,7 @@ The folder becomes a library, with the same files as after `bell new`. When a wr
 
 ### In a folder with sources
 
-A folder has sources when `src/` holds a file or a folder whose name starts with no dot, or when a [program](/docs/manifest#programs) stands below `bins/`. `bell init` then writes two files:
+A folder has sources when `src/` holds a file or a folder whose name starts with no dot, or when a [program](/docs/manifest#programs) stands below `bins/`, or what looks like one, such as `bins/serve.rt`. `bell init` then writes two files:
 
 - `rattlebell.json`, whose [root](/docs/manifest#root) is the root file that stands there, such as `src/main.rt`;
 - `rattlebell.lock`, unless one stands there, which stays as it is.
