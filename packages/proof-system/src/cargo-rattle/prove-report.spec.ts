@@ -214,6 +214,13 @@ describe('buildProveReportReader', () =>
     ]);
   });
 
+  it('names no paste for the program above a library, which stands in no package', () =>
+  {
+    const report = readSpecReport([{ ...detailedGoalLine, crate: 'proof_root', file: 'acme__top/src/lib.rt' }]);
+
+    expect(report.findings.crates.get(topName)?.goals[0]?.pastes).toEqual([]);
+  });
+
   it('counts a warning and holds it against no crate', () =>
   {
     const report = readSpecReport([{ ...errorLine, severity: 'warning' }]);

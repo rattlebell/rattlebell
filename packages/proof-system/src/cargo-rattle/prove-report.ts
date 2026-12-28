@@ -283,16 +283,18 @@ const readGoalDetails = (params: {
   }
 
   // Where the crate stands in its package, such as bins/serve/, and empty for the package itself. null for the generated
-  // program alone, which stands in no package, so nobody can paste a text there.
+  // program alone, which stands in no package, so no text is for the author to paste.
   const crateFolderPrefix = findPackagePath(params.toolProject, params.crateName, `${params.line.crate}/`);
 
-  if (params.line.paste !== undefined && crateFolderPrefix !== null)
+  if (params.line.paste !== undefined)
   {
-    details.pastes = params.line.paste.map((toolPaste) => ({
-      purpose: toolPaste.purpose,
-      destination: toPasteDestination(`${crateFolderPrefix}${toolPaste.file}`),
-      text: toolPaste.text,
-    }));
+    details.pastes = crateFolderPrefix === null
+      ? []
+      : params.line.paste.map((toolPaste) => ({
+        purpose: toolPaste.purpose,
+        destination: toPasteDestination(`${crateFolderPrefix}${toolPaste.file}`),
+        text: toolPaste.text,
+      }));
   }
 
   return details;
