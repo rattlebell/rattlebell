@@ -39,7 +39,6 @@ const PROOFS_ROOT_PATH = 'proofs/Lib.antt';
 
 const DEFAULT_TACTIC_PROOFS_TEXT = `from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 `;
 
