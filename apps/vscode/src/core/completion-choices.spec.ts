@@ -156,4 +156,23 @@ describe('listRangeChoices', () =>
 
     expect(choices.map((choice) => choice.rangeText)).toEqual([rangeText]);
   });
+
+  it('offers the caret range of 1.0.0 and the version alone of the largest one beside it', () =>
+  {
+    const choices = completeRanges('{ "dependencies": { "acme__http": "|" } }', [
+      { version: '1.0.0' },
+      { version: '9007199254740991.0.0', platform: 'refused' },
+    ]);
+
+    expect(choices.map((choice) => choice.rangeText)).toEqual(['^1.0.0', '9007199254740991.0.0']);
+  });
+
+  it('writes the version alone for a typed ~ before the largest minor version', () =>
+  {
+    const choices = completeRanges('{ "unsafeDependencies": { "acme__http": "~|" } }', [
+      { version: '0.9007199254740991.0' },
+    ]);
+
+    expect(choices.map((choice) => choice.rangeText)).toEqual(['0.9007199254740991.0']);
+  });
 });

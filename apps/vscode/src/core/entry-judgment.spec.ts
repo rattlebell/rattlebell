@@ -51,6 +51,13 @@ describe('judgeEntry', () =>
       newRange: '^2.0.0',
     },
     {
+      title: 'the newer version has no caret range',
+      range: '^1.0.0',
+      versions: [{ version: '1.0.0' }, { version: '9007199254740991.0.0' }],
+      marks: ['newer'],
+      newRange: '9007199254740991.0.0',
+    },
+    {
       title: 'the newer version is a prerelease',
       range: '^1.0.0',
       versions: [{ version: '1.0.0' }, { version: '2.0.0-rc.1' }],
