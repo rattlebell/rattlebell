@@ -20,7 +20,7 @@ import {
   buildSpecManifest,
   buildSpecPinnedLockfile,
   buildSpecPinnedManifest,
-  emptyLockfileYankReport,
+  emptyInstallReport,
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
@@ -195,7 +195,7 @@ describe('addCommand', () =>
       success: true,
       value: {
         added: [{ name: 'json', range: '^1.3.2' }, { name: 'acme__file_path', range: '~1.2.0' }],
-        install: { lockfileChanged: true, downloaded: ['json', 'acme__file_path'], yanks: emptyLockfileYankReport },
+        install: { lockfileChanged: true, downloaded: ['json', 'acme__file_path'], yanks: emptyInstallReport.yanks },
       },
     });
   });

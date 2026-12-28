@@ -24,7 +24,6 @@ import {
   buildSpecPinnedManifest,
   emptyCrateLinkChanges,
   emptyInstallReport,
-  emptyLockfileYankReport,
   getSpecStoreFolderPath,
   publishSpecPackage,
   resetSpecWorld,
@@ -278,7 +277,7 @@ describe('installCommand', () =>
 
     expect(installed).toMatchObject({
       success: true,
-      value: { lockfileChanged: false, yanks: emptyLockfileYankReport },
+      value: { lockfileChanged: false, yanks: emptyInstallReport.yanks },
     });
     expect(specWorld.documentReads.toSorted()).toEqual(['acme__file_path', 'json']);
     expect(specWorld.savedLockfiles).toEqual([]);

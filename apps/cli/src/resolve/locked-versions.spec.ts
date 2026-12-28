@@ -10,8 +10,7 @@ import {
   buildSpecHttpDocument,
   buildSpecManifest,
   buildSpecPackageDocument,
-  emptyLockedPlatformReport,
-  emptyLockfileYankReport,
+  emptyLockedVersionReport,
   specJsonDocument,
   toSpecName,
   toSpecVersion,
@@ -47,12 +46,6 @@ const registryFailed: BellError = {
   code: 'internal',
   message: 'The registry failed.',
   fix: 'Retry.',
-};
-
-const emptyReport: LockedVersionReport = {
-  ...emptyLockfileYankReport,
-  ...emptyLockedPlatformReport,
-  deprecated: [],
 };
 
 const buildAnsweredVersion = (
@@ -354,6 +347,16 @@ describe('listDeprecatedVersions', () =>
       buildAnsweredVersion('csv', '1.2.0', notFound),
     ])).toEqual([{ name: 'json', version: '1.2.0', deprecation: specDeprecation }]);
   });
+
+  it('lists no package locked at a deprecated version that is unpublished', () =>
+  {
+    const document = buildSpecPackageDocument('json', ['1.0.0'], {
+      states: { '1.0.0': 'unpublished' },
+      deprecations: { '1.0.0': specDeprecation },
+    });
+
+    expect(listDeprecatedVersions([buildAnsweredVersion('json', '1.0.0', document)])).toEqual([]);
+  });
 });
 
 describe('buildLockedVersionReport', () =>
@@ -382,8 +385,11 @@ describe('buildLockedVersionReport', () =>
       expected: {
         success: true,
         value: {
-          ...emptyReport,
-          yanked: [{ name: toSpecName('json'), version: toSpecVersion('1.2.0'), yank: yank }],
+          ...emptyLockedVersionReport,
+          yanks: {
+            yanked: [{ name: toSpecName('json'), version: toSpecVersion('1.2.0'), yank: yank }],
+            unchecked: [],
+          },
         },
       },
     },
@@ -415,7 +421,10 @@ describe('buildLockedVersionReport', () =>
       unsafeDependencies: { json: '^1.0.0' },
       expected: {
         success: true,
-        value: { ...emptyReport, unchecked: [{ name: toSpecName('json'), error: notFound }] },
+        value: {
+          ...emptyLockedVersionReport,
+          yanks: { yanked: [], unchecked: [{ name: toSpecName('json'), error: notFound }] },
+        },
       },
     },
     {
@@ -431,7 +440,7 @@ describe('buildLockedVersionReport', () =>
         ),
       ],
       unsafeDependencies: { json: '^1.0.0' },
-      expected: { success: true, value: emptyReport },
+      expected: { success: true, value: emptyLockedVersionReport },
     },
     {
       title: 'fails on a locked version its document does not list for a name the root does not waive',
@@ -564,33 +573,35 @@ describe('buildLockedVersionReport', () =>
       expected: {
         success: true,
         value: {
-          ...emptyReport,
-          unsafe: [
-            {
-              name: toSpecName('json'),
-              version: toSpecVersion('1.2.0'),
-              list: 'unsafeDependencies',
-              state: 'undecided',
-              platformRefusal: { kind: 'not-accepted', state: 'undecided' },
-              combinationRefusal: null,
-            },
-            {
-              name: toSpecName('yaml'),
-              version: toSpecVersion('0.3.0'),
-              list: 'unsafeDependencies',
-              state: 'accepted',
-              platformRefusal: null,
-              combinationRefusal: null,
-            },
-            {
-              name: toSpecName('toml'),
-              version: toSpecVersion('2.0.0'),
-              list: 'unsafeDependencies',
-              state: 'not-checked',
-              platformRefusal: { kind: 'not-accepted', state: 'not-checked' },
-              combinationRefusal: null,
-            },
-          ],
+          ...emptyLockedVersionReport,
+          platform: {
+            unsafe: [
+              {
+                name: toSpecName('json'),
+                version: toSpecVersion('1.2.0'),
+                list: 'unsafeDependencies',
+                state: 'undecided',
+                platformRefusal: { kind: 'not-accepted', state: 'undecided' },
+                combinationRefusal: null,
+              },
+              {
+                name: toSpecName('yaml'),
+                version: toSpecVersion('0.3.0'),
+                list: 'unsafeDependencies',
+                state: 'accepted',
+                platformRefusal: null,
+                combinationRefusal: null,
+              },
+              {
+                name: toSpecName('toml'),
+                version: toSpecVersion('2.0.0'),
+                list: 'unsafeDependencies',
+                state: 'not-checked',
+                platformRefusal: { kind: 'not-accepted', state: 'not-checked' },
+                combinationRefusal: null,
+              },
+            ],
+          },
         },
       },
     },
@@ -601,7 +612,7 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion('json', '1.0.0', specJsonDocument),
       ],
       unsafeDependencies: {},
-      expected: { success: true, value: emptyReport },
+      expected: { success: true, value: emptyLockedVersionReport },
     },
     {
       title: 'fails on a pair of locked versions nobody accepted',
@@ -669,19 +680,21 @@ describe('buildLockedVersionReport', () =>
       expected: {
         success: true,
         value: {
-          ...emptyReport,
-          unsafe: [{
-            name: toSpecName('http'),
-            version: toSpecVersion('1.0.0'),
-            list: 'unsafeDependencies',
-            state: 'accepted',
-            platformRefusal: null,
-            combinationRefusal: {
-              kind: 'combination-missing',
-              holder: { name: toSpecName('http'), version: toSpecVersion('1.0.0') },
-              acceptedWith: [{ [toSpecName('json')]: toSpecVersion('1.0.0') }],
-            },
-          }],
+          ...emptyLockedVersionReport,
+          platform: {
+            unsafe: [{
+              name: toSpecName('http'),
+              version: toSpecVersion('1.0.0'),
+              list: 'unsafeDependencies',
+              state: 'accepted',
+              platformRefusal: null,
+              combinationRefusal: {
+                kind: 'combination-missing',
+                holder: { name: toSpecName('http'), version: toSpecVersion('1.0.0') },
+                acceptedWith: [{ [toSpecName('json')]: toSpecVersion('1.0.0') }],
+              },
+            }],
+          },
         },
       },
     },
@@ -716,15 +729,17 @@ describe('buildLockedVersionReport', () =>
     expect(buildReport('1.2.0')).toEqual({
       success: true,
       value: {
-        ...emptyReport,
-        unsafe: [{
-          name: 'json',
-          version: '1.2.0',
-          list: 'failedProofDependencies',
-          state: 'refused',
-          platformRefusal: { kind: 'not-accepted', state: 'refused' },
-          combinationRefusal: null,
-        }],
+        ...emptyLockedVersionReport,
+        platform: {
+          unsafe: [{
+            name: 'json',
+            version: '1.2.0',
+            list: 'failedProofDependencies',
+            state: 'refused',
+            platformRefusal: { kind: 'not-accepted', state: 'refused' },
+            combinationRefusal: null,
+          }],
+        },
       },
     });
     expect(buildReport('1.1.0')).toMatchObject({ success: false, error: { code: 'version-not-accepted' } });
@@ -773,15 +788,17 @@ describe('buildLockedVersionReport', () =>
     expect(report).toEqual({
       success: true,
       value: {
-        ...emptyReport,
-        unsafe: [{
-          name: 'json',
-          version: '1.2.0',
-          list: 'unsafeDependencies',
-          state: 'accepted-elsewhere',
-          platformRefusal: specAcceptedElsewhereRefusal,
-          combinationRefusal: null,
-        }],
+        ...emptyLockedVersionReport,
+        platform: {
+          unsafe: [{
+            name: 'json',
+            version: '1.2.0',
+            list: 'unsafeDependencies',
+            state: 'accepted-elsewhere',
+            platformRefusal: specAcceptedElsewhereRefusal,
+            combinationRefusal: null,
+          }],
+        },
       },
     });
   });
@@ -809,7 +826,7 @@ describe('buildLockedVersionReport', () =>
       });
     };
 
-    expect(buildReport('1.0.0')).toEqual({ success: true, value: emptyReport });
+    expect(buildReport('1.0.0')).toEqual({ success: true, value: emptyLockedVersionReport });
     expect(buildReport('1.1.0')).toEqual({
       success: false,
       error: buildRefusedHttpError('the platform accepted http 1.0.0 only with json 1.0.0'),
