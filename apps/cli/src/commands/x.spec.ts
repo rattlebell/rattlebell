@@ -140,9 +140,9 @@ describe('bell x', () =>
       error: {
         code: 'invalid-request',
         message:
-          'The command takes exactly one package as <name>[@<version>], and got none; the usage is `bell x [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]`.',
+          'The command takes exactly one package as <name>[@<version>], and got none; the usage is `bell x [--allow-young] [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]`.',
         fix:
-          'Run `bell x [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]` with one package, written as @acme/http or, for one exact version, as @acme/http@1.2.0.',
+          'Run `bell x [--allow-young] [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]` with one package, written as @acme/http or, for one exact version, as @acme/http@1.2.0.',
       },
     },
   ])('refuses $title', async (testCase) =>

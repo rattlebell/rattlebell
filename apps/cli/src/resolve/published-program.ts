@@ -17,7 +17,8 @@ import { formatResolvedPackage } from './published-package.ts';
 
 type ProgramMachineRuns = {
   kind: 'runs';
-  target: CompilerTarget;
+  // The first is the one a call without --target takes.
+  targets: [CompilerTarget, ...CompilerTarget[]];
 };
 
 type ProgramMachineRunsNone = {
@@ -231,7 +232,7 @@ const listWithheldPrograms = (entries: ListedProgram[]): WithheldProgram[] =>
 };
 
 // The targets bell can name to a person: those whose file is served, and the one this machine builds for.
-const listAvailableTargets = (entries: ListedProgram[], machineTarget: CompilerTarget | null): CompilerTarget[] =>
+const listAvailableTargets = (entries: ListedProgram[], machineTargets: CompilerTarget[]): CompilerTarget[] =>
 {
   const withheld = listWithheldPrograms(entries);
 
@@ -244,7 +245,7 @@ const listAvailableTargets = (entries: ListedProgram[], machineTarget: CompilerT
   const servedTargets = entries.filter((entry) => entry.state === 'served').map((entry) => entry.target);
   // Every known cause but a block is about passing a file on, which a build from the source does not do. An unknown one
   // may be a block of a newer registry.
-  const isBuiltHere = machineTarget === BUILT_TARGET && withheld.every((entry) => entry.cause !== null);
+  const isBuiltHere = machineTargets.includes(BUILT_TARGET) && withheld.every((entry) => entry.cause !== null);
   const builtTargets: CompilerTarget[] = isBuiltHere ? [BUILT_TARGET] : [];
 
   return [...new Set([...servedTargets, ...builtTargets])];
@@ -255,7 +256,7 @@ const listAvailableTargets = (entries: ListedProgram[], machineTarget: CompilerT
 const findDecidingCause = (params: {
   entries: ListedProgram[];
   wantedTarget: string | null;
-  machineTarget: CompilerTarget | null;
+  machineTargets: CompilerTarget[];
 }): WithheldProgram['cause'] =>
 {
   const withheld = listWithheldPrograms(params.entries);
@@ -267,13 +268,13 @@ const findDecidingCause = (params: {
   }
 
   // An unknown cause alone keeps such a machine from a build.
-  if (params.machineTarget === BUILT_TARGET)
+  if (params.machineTargets.includes(BUILT_TARGET))
   {
     return null;
   }
 
   const asked = withheld.find((entry) => entry.target === params.wantedTarget)
-    ?? withheld.find((entry) => entry.target === params.machineTarget)
+    ?? withheld.find((entry) => params.machineTargets.includes(entry.target))
     ?? withheld[0];
 
   return asked?.cause ?? null;
@@ -309,14 +310,14 @@ export const findProgramSupply = (params: {
       error: buildWithheldError({ programText: programText, cause: cause, sourceUrl: params.sourceUrl }),
     };
   };
-  const machineTarget = params.machine.kind === 'runs' ? params.machine.target : null;
-  const targets = listAvailableTargets(entries, machineTarget);
+  const machineTargets = params.machine.kind === 'runs' ? params.machine.targets : [];
+  const targets = listAvailableTargets(entries, machineTargets);
 
   // No target and no other machine helps then, so the cause comes before both.
   if (targets.length === 0)
   {
     return refuseWithheld(
-      findDecidingCause({ entries: entries, wantedTarget: params.wantedTarget, machineTarget: machineTarget }),
+      findDecidingCause({ entries: entries, wantedTarget: params.wantedTarget, machineTargets: machineTargets }),
     );
   }
 
@@ -349,7 +350,9 @@ export const findProgramSupply = (params: {
     };
   }
 
-  const ownTarget = params.machine.target;
+  const [firstTarget] = params.machine.targets;
+  const isWantedHere = wantedTarget !== null && params.machine.targets.includes(wantedTarget);
+  const ownTarget = isWantedHere ? wantedTarget : firstTarget;
   const own = entries.find((entry) => entry.target === ownTarget);
 
   if (own === undefined && !targets.includes(ownTarget))

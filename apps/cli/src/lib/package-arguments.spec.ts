@@ -22,18 +22,18 @@ const USAGE = 'bell add <name>[@<range>]...';
 describe('formatPackageCall', () =>
 {
   it.each([
-    { registryUrl: DEFAULT_REGISTRY_URL, version: null, text: 'bell x --bin serve @acme/http' },
+    { registryUrl: DEFAULT_REGISTRY_URL, version: null, text: 'bell x --allow-young --bin serve @acme/http' },
     {
       registryUrl: 'https://registry.example.com',
       version: versionSchema.parse('1.2.0'),
-      text: 'bell x --bin serve --registry https://registry.example.com @acme/http@1.2.0',
+      text: 'bell x --allow-young --bin serve --registry https://registry.example.com @acme/http@1.2.0',
     },
   ])('answers $text', (testCase) =>
   {
     expect(formatPackageCall({
       context: { registryUrl: testCase.registryUrl, env: {} },
       commandText: 'bell x',
-      optionWords: ['--bin', 'serve'],
+      options: { 'yes': false, 'allow-young': true, 'bin': 'serve', 'target': null },
       name: packageNameSchema.parse('acme__http'),
       version: testCase.version,
     })).toBe(testCase.text);

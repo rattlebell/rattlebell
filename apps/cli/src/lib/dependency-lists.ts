@@ -2,8 +2,10 @@ import type { DependencyListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
+import type { CallOptions } from './shell-arguments.ts';
+
 import { formatPackageArgument } from './package-arguments.ts';
-import { quoteShellArgument } from './shell-arguments.ts';
+import { listOptionWords, quoteShellArgument } from './shell-arguments.ts';
 
 // The flag of bell add that writes to the list; null for the list it writes to without one.
 const addFlags: Record<DependencyListName, string | null> = {
@@ -12,17 +14,27 @@ const addFlags: Record<DependencyListName, string | null> = {
   failedProofDependencies: '--allow-failed-proof',
 };
 
-export const formatAddCommand = (params: {
+export type AddedPackage = {
   name: PackageName;
   // null leaves the range to bell add, which settles a caret range.
   range: Range | Version | null;
+};
+
+export const formatAddCommand = (params: {
+  // Without the flag of the list.
+  options: CallOptions;
+  packages: [AddedPackage, ...AddedPackage[]];
   list: DependencyListName;
 }): string =>
 {
-  const argumentText = quoteShellArgument(formatPackageArgument(params.name, params.range));
   const flag = addFlags[params.list];
+  const words = [
+    'bell add',
+    ...listOptionWords(params.options),
+    ...params.packages.map(({ name, range }) => quoteShellArgument(formatPackageArgument(name, range))),
+  ];
 
-  return flag === null ? `bell add ${argumentText}` : `bell add ${argumentText} ${flag}`;
+  return (flag === null ? words : [...words, flag]).join(' ');
 };
 
 // Whether the list is unsafeDependencies: the field isUnsafe of a --json result, for the scripts that read no list.

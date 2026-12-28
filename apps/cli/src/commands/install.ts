@@ -168,6 +168,7 @@ export const planResolvedInstall = async (params: {
     locals: params.locals,
     loadDocument: params.loadDocument,
     now: params.context.now(),
+    young: { kind: 'wait' },
     locked: params.lockfile,
     released: params.released,
   });

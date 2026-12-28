@@ -82,6 +82,7 @@ const buildSpecResolvedPackage = (
     }),
     provedWith: specCompiler,
     passedOver: [],
+    youngVersions: [],
   };
 };
 

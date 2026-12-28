@@ -8,11 +8,13 @@ import {
   buildPythonUnusableError,
   findAvx2Fault,
   findMacHostFault,
+  findNativeProgramMachine,
   findProgramMachine,
   formatPythonNotice,
   hostToCompilerRoute,
   isNativeCompilerHost,
   pythonToMacRoute,
+  targetToProgramRoute,
 } from './host.ts';
 
 const USER = { userId: 1000, groupId: 1000 };
@@ -194,21 +196,21 @@ describe('a machine without a Python for the compiler', () =>
   });
 });
 
-describe('findProgramMachine', () =>
+describe('findNativeProgramMachine', () =>
 {
   it('runs the programs for x86-64 Linux on x86-64 Linux with AVX2', () =>
   {
-    expect(findProgramMachine({ platform: 'linux', arch: 'x64' }, SPEC_AVX2_CPU_INFO_TEXT)).toEqual({
+    expect(findNativeProgramMachine({ platform: 'linux', arch: 'x64' }, SPEC_AVX2_CPU_INFO_TEXT)).toEqual({
       kind: 'runs',
-      target: 'x86_64-linux',
+      targets: ['x86_64-linux'],
     });
   });
 
   it('runs the programs for a Mac on Apple silicon, whose CPU nobody reads', () =>
   {
-    expect(findProgramMachine({ platform: 'darwin', arch: 'arm64' }, null)).toEqual({
+    expect(findNativeProgramMachine({ platform: 'darwin', arch: 'arm64' }, null)).toEqual({
       kind: 'runs',
-      target: 'aarch64-darwin',
+      targets: ['aarch64-darwin'],
     });
   });
 
@@ -217,7 +219,7 @@ describe('findProgramMachine', () =>
     { title: 'x86-64 Linux whose CPU cannot be read', cpuInfoText: null },
   ])('runs none on $title', (testCase) =>
   {
-    expect(findProgramMachine({ platform: 'linux', arch: 'x64' }, testCase.cpuInfoText)).toEqual({
+    expect(findNativeProgramMachine({ platform: 'linux', arch: 'x64' }, testCase.cpuInfoText)).toEqual({
       kind: 'runs-none',
       reason: 'this machine is x86-64 Linux without AVX2, which published programs need',
     });
@@ -247,7 +249,59 @@ describe('findProgramMachine', () =>
     },
   ])('runs none on $platform/$arch and says why', (testCase) =>
   {
-    expect(findProgramMachine(testCase, null)).toEqual({ kind: 'runs-none', reason: testCase.reason });
+    expect(findNativeProgramMachine(testCase, null)).toEqual({ kind: 'runs-none', reason: testCase.reason });
+  });
+});
+
+describe('findProgramMachine and targetToProgramRoute', () =>
+{
+  const containerRoute = { kind: 'container', user: USER, imagePull: 'missing' };
+
+  it.each([
+    {
+      title: 'the proved file in Docker before a build on Apple silicon',
+      host: { platform: 'darwin', arch: 'arm64', user: USER },
+      cpuInfoText: null,
+      targets: ['x86_64-linux', 'aarch64-darwin'],
+      routes: [containerRoute, { kind: 'native' }],
+    },
+    {
+      title: 'the proved file in Docker on a Mac with an Intel processor',
+      host: { platform: 'darwin', arch: 'x64', user: USER },
+      cpuInfoText: null,
+      targets: ['x86_64-linux'],
+      routes: [containerRoute],
+    },
+    {
+      title: 'the proved file in Docker on Linux of another processor',
+      host: { platform: 'linux', arch: 'arm64', user: USER },
+      cpuInfoText: null,
+      targets: ['x86_64-linux'],
+      routes: [containerRoute],
+    },
+    {
+      title: 'the proved file without Docker on x86-64 Linux',
+      host: { platform: 'linux', arch: 'x64', user: USER },
+      cpuInfoText: SPEC_AVX2_CPU_INFO_TEXT,
+      targets: ['x86_64-linux'],
+      routes: [{ kind: 'native' }],
+    },
+  ])('runs $title', (testCase) =>
+  {
+    const machine = findProgramMachine(testCase.host, testCase.cpuInfoText);
+
+    expect(machine).toEqual({ kind: 'runs', targets: testCase.targets });
+    expect(machine.kind === 'runs' && machine.targets.map((target) => targetToProgramRoute(target, testCase.host)))
+      .toEqual(testCase.routes);
+  });
+
+  it.each([
+    { title: 'x86-64 Linux without AVX2, whose CPU a container shares', platform: 'linux', arch: 'x64', user: USER },
+    { title: 'Windows', platform: 'win32', arch: 'x64', user: USER },
+    { title: 'Linux of another processor without user ids', platform: 'linux', arch: 'arm64', user: null },
+  ])('runs none on $title', (testCase) =>
+  {
+    expect(findProgramMachine(testCase, SPEC_NO_AVX2_CPU_INFO_TEXT).kind).toBe('runs-none');
   });
 });
 

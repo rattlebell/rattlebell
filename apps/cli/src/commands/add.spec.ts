@@ -50,7 +50,7 @@ const runAdd = (
 ): Promise<BellResult<AddResult>> =>
 {
   return addCommand.run(
-    { options: { 'unsafe': isUnsafe, 'allow-failed-proof': false }, positionals: positionals },
+    { options: { 'allow-young': false, 'unsafe': isUnsafe, 'allow-failed-proof': false }, positionals: positionals },
     buildSpecCommandContext(env),
   );
 };
@@ -118,7 +118,7 @@ const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedPro
 
   const added = await addCommand.run(
     {
-      options: { 'unsafe': params.isUnsafe ?? false, 'allow-failed-proof': true },
+      options: { 'allow-young': false, 'unsafe': params.isUnsafe ?? false, 'allow-failed-proof': true },
       positionals: params.positionals ?? [FILE_PATH_VERSION],
     },
     {

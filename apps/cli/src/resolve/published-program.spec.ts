@@ -21,12 +21,14 @@ import {
 } from '../testing/package-documents.ts';
 import { resolvePublishedPackage } from './published-package.ts';
 import { choosePublishedProgram, findProgramSupply, listPublishedProgramNames } from './published-program.ts';
+import { buildProjectlessContext } from './version-refusals.ts';
 
 const SOURCE_URL = 'https://rattlebell.com/packages/@acme/http/1.2.0/source';
 const BUILD_FIX = `Build the program from its source at ${SOURCE_URL} to run it on this machine.`;
 
-const linuxMachine: ProgramMachine = { kind: 'runs', target: 'x86_64-linux' };
-const macMachine: ProgramMachine = { kind: 'runs', target: 'aarch64-darwin' };
+const linuxMachine: ProgramMachine = { kind: 'runs', targets: ['x86_64-linux'] };
+// One that starts its programs itself, as a kept program does.
+const macMachine: ProgramMachine = { kind: 'runs', targets: ['aarch64-darwin'] };
 const otherMachine: ProgramMachine = {
   kind: 'runs-none',
   reason: 'this machine is x86-64 Linux without AVX2, which published programs need',
@@ -52,7 +54,11 @@ const resolveWithPrograms = async (programs: SpecProgramSet['programs'] | null):
       version: null,
       otherVersionFix: null,
       loadDocument: () => Promise.resolve({ success: true, value: document }),
-      now: new Date('2026-06-01T00:00:00.000Z'),
+      context: buildProjectlessContext({
+        now: new Date('2026-06-01T00:00:00.000Z'),
+        young: { kind: 'wait' },
+        ageMetVersions: {},
+      }),
     }),
   );
 };

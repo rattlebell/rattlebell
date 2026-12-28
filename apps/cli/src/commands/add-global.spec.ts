@@ -126,7 +126,7 @@ describe('the commands bell add -g makes', () =>
   it('says how to name a package, and which command installs the project', async () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
-    const input = { options: { global: true, bin: null, yes: true }, positionals: [] };
+    const input = { options: { 'global': true, 'allow-young': false, 'bin': null, 'yes': true }, positionals: [] };
     const error = getSpecError(await addGlobalCommand.run(input, published.context));
 
     expect(error.code).toBe('invalid-request');

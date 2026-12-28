@@ -5,6 +5,7 @@ import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-
 
 import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type { ResolvedPackage } from './published-package.ts';
+import type { CandidateContext } from './version-refusals.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -21,6 +22,7 @@ import {
   specOtherCompiler,
 } from '../testing/package-documents.ts';
 import { isVersionRefusalError, resolvePublishedPackage } from './published-package.ts';
+import { buildProjectlessContext } from './version-refusals.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 
@@ -38,6 +40,8 @@ const resolveWithFix = (params: {
   documents: PackageDocument[];
   version: string | null;
   otherVersionFix: string | null;
+  // Left out for a call that waits for the age and keeps no version yet.
+  context?: Partial<Pick<CandidateContext, 'young' | 'ageMetVersions'>>;
 }): Promise<BellResult<ResolvedPackage>> =>
 {
   return resolvePublishedPackage({
@@ -54,7 +58,7 @@ const resolveWithFix = (params: {
           : { success: true, value: document },
       );
     },
-    now: NOW,
+    context: buildProjectlessContext({ now: NOW, young: { kind: 'wait' }, ageMetVersions: {}, ...params.context }),
   });
 };
 
@@ -197,6 +201,66 @@ describe('resolvePublishedPackage', () =>
     expect(getSpecValue(await resolve(documents, '1.0.0')).version.version).toBe('1.0.0');
     expect(getSpecValue(await resolve(documents, '1.0.0-rc.1')).version.version).toBe('1.0.0-rc.1');
     expect(getSpecValue(await resolve(documents)).version.version).toBe('1.1.0');
+  });
+
+  it('takes the newest accepted versions whatever their age where the caller lifts it, and names the young ones', async () =>
+  {
+    const documents = [httpDocument, buildJsonDocument({ hoursAgo: 1 }), textDocument];
+    const waited = getSpecValue(await resolve(documents));
+    const lifted = getSpecValue(
+      await resolveWithFix({
+        documents: documents,
+        version: null,
+        otherVersionFix: null,
+        context: { young: { kind: 'take' } },
+      }),
+    );
+
+    expect(listDependencyTexts(waited)).toEqual(['json@1.0.0', 'text@1.0.0']);
+    expect(waited.youngVersions).toEqual([]);
+    expect(listDependencyTexts(lifted)).toEqual(['json@1.1.0', 'text@1.0.0']);
+    expect(lifted.youngVersions).toMatchObject([
+      { name: 'json', version: '1.1.0', publishedAt: '2026-05-31T23:00:00.000Z', reason: { kind: 'too-young' } },
+    ]);
+  });
+
+  it('counts the age as met for exactly the versions the machine keeps, which stay young ones', async () =>
+  {
+    const resolved = getSpecValue(
+      await resolveWithFix({
+        documents: [buildDocument('acme__http', [
+          { version: '1.0.0' },
+          { version: '1.1.0', hoursAgo: 2 },
+          { version: '1.2.0', hoursAgo: 1 },
+        ])],
+        version: null,
+        otherVersionFix: null,
+        context: { ageMetVersions: { [packageNameSchema.parse('acme__http')]: versionSchema.parse('1.1.0') } },
+      }),
+    );
+
+    expect(resolved.version.version).toBe('1.1.0');
+    expect(resolved.passedOver).toMatchObject([{ version: '1.2.0', reason: { kind: 'too-young' } }]);
+    expect(resolved.youngVersions).toMatchObject([{ name: 'acme__http', version: '1.1.0' }]);
+  });
+
+  it.each<{ title: string; newer: Partial<SpecAgedVersion>; }>([
+    { title: 'yanked', newer: { hoursAgo: 1, yank: buildYank('Broken.') } },
+    { title: 'refused by the platform', newer: { hoursAgo: 1, platform: 'refused' } },
+    { title: 'not checked yet', newer: { hoursAgo: 1, platform: 'pending' } },
+    { title: 'unpublished', newer: { hoursAgo: 1, state: 'unpublished' } },
+  ])('lifts the age alone, so a young version that is $title stays out', async (example) =>
+  {
+    const resolved = getSpecValue(
+      await resolveWithFix({
+        documents: [buildDocument('acme__http', [{ version: '1.0.0' }, { version: '1.1.0', ...example.newer }])],
+        version: null,
+        otherVersionFix: null,
+        context: { young: { kind: 'take' } },
+      }),
+    );
+
+    expect(resolved.version.version).toBe('1.0.0');
   });
 
   it('passes the error of a document on that does not load', async () =>

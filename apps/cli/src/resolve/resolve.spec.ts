@@ -9,8 +9,14 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
 
 import type { SpecAgedVersion, SpecPackageCheck } from '../testing/package-documents.ts';
-import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from './resolve.ts';
-import type { CandidateRefusal } from './version-refusals.ts';
+import type {
+  LoadDocument,
+  LocalPackage,
+  NeededReleaseAgeExclusions,
+  PassedOverPackage,
+  Resolution,
+} from './resolve.ts';
+import type { CandidateRefusal, YoungVersionRule } from './version-refusals.ts';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
@@ -31,7 +37,7 @@ import {
   specCompiler,
   specOtherCompiler,
 } from '../testing/package-documents.ts';
-import { resolveDependencies } from './resolve.ts';
+import { loadNeededReleaseAgeExclusions, resolveDependencies } from './resolve.ts';
 import { formatVersionRefusal } from './version-refusals.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
@@ -137,6 +143,8 @@ const resolveWith = (params: {
   locals?: Record<string, LocalPackage>;
   locked?: LockfileFormat2;
   released?: string[];
+  // Left out for a command that waits for the age.
+  young?: YoungVersionRule;
 }): Promise<BellResult<Resolution>> =>
 {
   return resolveDependencies({
@@ -145,6 +153,7 @@ const resolveWith = (params: {
     locals: buildLocals(params.locals ?? {}),
     loadDocument: buildRegistry(params.documents).loadDocument,
     now: NOW,
+    young: params.young ?? { kind: 'wait' },
     locked: params.locked ?? null,
     released: new Set((params.released ?? []).map((name) => packageNameSchema.parse(name))),
   });
@@ -300,6 +309,7 @@ describe('resolveDependencies', () =>
       locals: {},
       loadDocument: registry.loadDocument,
       now: NOW,
+      young: { kind: 'wait' },
       locked: null,
       released: new Set(),
     });
@@ -1323,7 +1333,7 @@ describe('resolveDependencies with platform checks', () =>
       message:
         'file_path 1.0.0 is proved and satisfies ^1.0.0 from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json. An install takes it from 2026-06-03T14:00:00.000Z, in 3 days. Also held back: 1.3.0 (the platform refused its proof), 1.2.0 (its check at the platform still runs).',
       fix:
-        'Run the command again after 2026-06-03T14:00:00.000Z, in 3 days, or do not wait: add "file_path" to minimumReleaseAgeExclude in rattlebell.json and run it again.',
+        'Run the command again after 2026-06-03T14:00:00.000Z, in 3 days. Or do not wait: add "file_path" to minimumReleaseAgeExclude in rattlebell.json and run it again.',
     });
   });
 
@@ -1582,7 +1592,7 @@ describe('resolveDependencies with proved versions the minimum release age holds
       message:
         'file_path 1.0.1 is proved and satisfies * from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json. An install takes it from 2026-06-03T09:00:00.000Z, in 2 days. Also held back: 1.0.0 (the platform has not checked it, and checks it only when somebody asks).',
       fix:
-        'Run the command again after 2026-06-03T09:00:00.000Z, in 2 days, or do not wait: add "file_path" to minimumReleaseAgeExclude in rattlebell.json and run it again.',
+        'Run the command again after 2026-06-03T09:00:00.000Z, in 2 days. Or do not wait: add "file_path" to minimumReleaseAgeExclude in rattlebell.json and run it again.',
     });
   });
 
@@ -1695,6 +1705,159 @@ describe('resolveDependencies with proved versions the minimum release age holds
       });
 
     expect(getSpecValue(result).releaseAgeHold).toBeNull();
+  });
+
+  it('offers the call of the command behind the wait, with the entries it adds', async () =>
+  {
+    const error = getSpecError(
+      await resolveWith({
+        root: buildManifest({ dependencies: { file_path: '*' } }),
+        documents: [provedAndNotCheckedDocument],
+        young: { kind: 'offer', callText: '`bell add --allow-young file_path`' },
+      }),
+    );
+
+    expect(error.fix).toBe(
+      'Run the command again after 2026-06-03T09:00:00.000Z, in 2 days. Or do not wait: run `bell add --allow-young file_path`. It adds "file_path" to minimumReleaseAgeExclude in rattlebell.json.',
+    );
+  });
+});
+
+describe('loadNeededReleaseAgeExclusions', () =>
+{
+  const loadExclusions = async (params: {
+    root: ProjectManifest;
+    documents: PackageDocument[];
+    locked?: LockfileFormat2;
+    released: string[];
+  }): Promise<BellResult<NeededReleaseAgeExclusions>> =>
+  {
+    return await loadNeededReleaseAgeExclusions({
+      root: params.root,
+      compiler: null,
+      locals: {},
+      loadDocument: buildRegistry(params.documents).loadDocument,
+      now: NOW,
+      locked: params.locked ?? null,
+      released: new Set(params.released.map((name) => packageNameSchema.parse(name))),
+    });
+  };
+
+  // Its newest version is old enough, and needs a young one of its own scope.
+  const tlsDocument = buildPackageDocument('acme__tls', [
+    { version: '1.0.0' },
+    {
+      version: '1.1.0',
+      dependencies: { acme__bytes: '^1.0.0' },
+      platform: [buildSpecAcceptedCheck([{ acme__bytes: '1.1.0' }])],
+    },
+  ]);
+  const bytesDocument = buildPackageDocument('acme__bytes', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 5 }]);
+
+  it.each<{ title: string; documents: PackageDocument[]; name: string; entries: string[]; }>([
+    {
+      title: 'the package itself',
+      documents: [buildPackageDocument('file_path', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 5 }])],
+      name: 'file_path',
+      entries: ['file_path'],
+    },
+    {
+      title: 'a package below it alone',
+      documents: [tlsDocument, bytesDocument],
+      name: 'acme__tls',
+      entries: ['acme__bytes'],
+    },
+    {
+      title: 'two packages of one scope',
+      documents: [
+        buildPackageDocument('acme__tls', [{
+          version: '1.1.0',
+          hoursAgo: 10,
+          dependencies: { acme__bytes: '^1.1.0' },
+          platform: [buildSpecAcceptedCheck([{ acme__bytes: '1.1.0' }])],
+        }]),
+        bytesDocument,
+      ],
+      name: 'acme__tls',
+      entries: ['acme__*'],
+    },
+  ])('names $title', async (example) =>
+  {
+    const needed = getSpecValue(
+      await loadExclusions({
+        root: buildManifest({ dependencies: { [example.name]: '^1.0.0' } }),
+        documents: example.documents,
+        released: [example.name],
+      }),
+    );
+
+    expect(needed).toEqual({ entries: example.entries, releasedNames: new Set([example.name]) });
+  });
+
+  it('names nothing where the newest version is old enough, and releases no lock for it', async () =>
+  {
+    const needed = getSpecValue(
+      await loadExclusions({
+        root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
+        documents: [buildPackageDocument('file_path', [{ version: '1.0.0' }, { version: '1.1.0' }])],
+        locked: buildLockfile({ file_path: { version: '1.0.0' } }),
+        released: ['file_path'],
+      }),
+    );
+
+    expect(needed).toEqual({ entries: [], releasedNames: new Set() });
+  });
+
+  it('releases only the named package that needs a young version, and takes none nobody named', async () =>
+  {
+    const needed = getSpecValue(
+      await loadExclusions({
+        root: buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0', gamma: '^1.0.0' } }),
+        documents: [
+          buildPackageDocument('alpha', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 5 }]),
+          buildPackageDocument('beta', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+          buildPackageDocument('gamma', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 5 }]),
+        ],
+        locked: buildLockfile({ alpha: { version: '1.0.0' }, beta: { version: '1.0.0' } }),
+        released: ['alpha', 'beta'],
+      }),
+    );
+
+    expect(needed).toEqual({ entries: ['alpha'], releasedNames: new Set(['alpha']) });
+  });
+
+  it('takes no young version the platform has not accepted', async () =>
+  {
+    const needed = getSpecValue(
+      await loadExclusions({
+        root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
+        documents: [
+          buildPackageDocument('file_path', [
+            { version: '1.0.0' },
+            { version: '1.1.0', hoursAgo: 5, platform: 'refused' },
+            { version: '1.2.0', hoursAgo: 5, platform: 'pending' },
+            { version: '1.3.0', hoursAgo: 5, yank: cacheYank },
+          ]),
+        ],
+        released: ['file_path'],
+      }),
+    );
+
+    expect(needed.entries).toEqual([]);
+  });
+
+  it('speaks of no wait where no graph stands without the age either', async () =>
+  {
+    const error = getSpecError(
+      await loadExclusions({
+        root: buildManifest({ dependencies: { file_path: '^2.0.0' } }),
+        documents: [buildPackageDocument('file_path', [{ version: '1.0.0', hoursAgo: 5 }])],
+        released: ['file_path'],
+      }),
+    );
+
+    expect(error.code).toBe('version-unsatisfied');
+    expect(error.fix).not.toMatch(/minimumReleaseAgeExclude|after/u);
   });
 });
 
