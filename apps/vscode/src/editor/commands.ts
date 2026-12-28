@@ -139,7 +139,9 @@ export const runBellCommand = async (kind: BellCommandKind): Promise<void> =>
 
   if (start.kind === 'holds-variable')
   {
-    void window.showErrorMessage('rattlebell starts bell with no folder and no package that holds the characters ${.');
+    void window.showErrorMessage(
+      'rattlebell did not start bell: the folder or the package holds ${, which VS Code would replace.',
+    );
 
     return;
   }
