@@ -123,6 +123,9 @@ jobs:
         run: |
           $script = Get-Content -Raw -LiteralPath apps/cli/install.ps1
           & ([scriptblock]::Create($script)) 0.11.0
+          # What a run that was stopped two days ago left behind, which the update deletes.
+          $leftover = New-Item -ItemType Directory -Path "$env:RATTLEBELL_HOME\cli\.staging.stopped"
+          $leftover.LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-2)
           foreach ($run in 'update', 'repeat') {
             $report = $script | Invoke-Expression 6>&1 | Out-String
             $report
@@ -130,7 +133,7 @@ jobs:
           }
           $versions = @(Get-ChildItem -LiteralPath "$env:RATTLEBELL_HOME\cli" -Directory -Force | ForEach-Object Name)
           $versions
-          if ($versions.Count -ne 2) { throw 'cli holds more than one Node.js and one bell.' }
+          if ($versions.Count -ne 2) { throw 'cli holds more than one Node.js and one bell, or less.' }
       - name: Start bell under its names
         run: |
           foreach ($name in 'bell', 'b', 'rattlebell') {

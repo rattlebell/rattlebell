@@ -150,7 +150,7 @@ The job `homebrew-tap` starts that workflow. Its hourly schedule is the fallback
 
 `install.sh`, which the website serves as `https://rattlebell.com/install`, and `install.ps1`, its counterpart for Windows, which the website serves as `https://rattlebell.com/install.ps1`, ask npm for the latest release each time they run, so a release needs no step for them. A change of a script itself reaches users with the next deploy of the website that takes the commit.
 
-The website has to serve `/install.ps1` before a release of `bell` or a deploy of the docs names it: on Windows, the update notice of `bell` and its error for an unsupported Node.js print that address, and so does [Install the CLI](../../docs/install-the-cli.md#powershell).
+The website has to serve `/install.ps1` before a release of `bell` or a deploy of the docs names it: on Windows, the update notice of `bell` and its error for an unsupported Node.js print that address, and so does [Install the CLI](../../docs/install-the-cli.md#powershell). The two READMEs, which GitHub shows from the merge on, name npm alone for Windows until the address answers.
 
 Both scripts pin the Node.js they install. When `.tool-versions` moves to another Node.js, change both in the same pull request, with the lines of the same archives in `https://nodejs.org/dist/v<version>/SHASUMS256.txt`: `NODE_VERSION` and `NODE_CHECKSUMS` in `install.sh`, `$nodeVersion` and `$nodeChecksum` in `install.ps1`. The workflow `Install script`, `.github/workflows/install-script.yml`, fails while they differ, and runs the scripts on macOS, Linux, and Windows.
 

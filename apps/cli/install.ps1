@@ -354,6 +354,11 @@ static class Launcher
         elseif ($name.StartsWith($folderLeftoverPrefix)) {
           Remove-Item -LiteralPath $folder -Recurse -Force
         }
+        # A run that was stopped leaves its folder; a younger one may belong to a run that still works.
+        elseif ($name.StartsWith($stagingPrefix) -and
+          [IO.Directory]::GetLastWriteTimeUtc($folder) -lt [DateTime]::UtcNow.AddDays(-1)) {
+          Remove-Item -LiteralPath $folder -Recurse -Force
+        }
       }
       catch {
         Write-Verbose "$folder stays until the next run: $($_.Exception.Message)"
@@ -412,6 +417,7 @@ static class Launcher
   $cliFolder = [IO.Path]::Combine((Resolve-FolderPath $homeSetting), 'cli')
   $binFolder = Resolve-FolderPath $binSetting
   $currentFilePath = [IO.Path]::Combine($cliFolder, 'current.txt')
+  $stagingPrefix = '.staging.'
   $folderLeftoverPrefix = '.removed.'
   $launcherLeftoverPrefix = '.rattlebell-launcher.'
   [void] [IO.Directory]::CreateDirectory($cliFolder)
@@ -422,7 +428,7 @@ static class Launcher
   $nodeFolder = [IO.Path]::Combine($cliFolder, $nodeName)
 
   # On the volume of the install, so each part moves into place whole.
-  $stagingFolder = [IO.Path]::Combine($cliFolder, '.staging.' + [Guid]::NewGuid().ToString('N'))
+  $stagingFolder = [IO.Path]::Combine($cliFolder, $stagingPrefix + [Guid]::NewGuid().ToString('N'))
   [void] [IO.Directory]::CreateDirectory($stagingFolder)
   Push-Location -LiteralPath $stagingFolder
 
