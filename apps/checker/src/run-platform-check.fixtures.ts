@@ -209,7 +209,7 @@ export const runSpecCheck = async (params: {
 {
   // Setting the ids of the own user needs no root.
   const proverUser = params.proverUser ?? getOwnIds();
-  const folderPathPrefix = join(tmpdir(), 'rattlebell-spec-');
+  const folderPathPrefix = join(tmpdir(), 'rattlebell-checker-spec-');
   await using programFolder = await mkdtempDisposable(folderPathPrefix);
   await using homeFolder = await mkdtempDisposable(folderPathPrefix);
   await using toolchainsFolder = await mkdtempDisposable(folderPathPrefix);
