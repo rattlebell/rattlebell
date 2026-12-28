@@ -2,7 +2,7 @@
 
 This page explains how `bell prove` shows the open goals of your project while you write its contracts and proofs, and how to read what it prints.
 
-`bell prove` tries every goal of the project and of the packages it depends on, and prints each one that stays open. It gives no verdict: it keeps its folder between two runs to be faster, and what an earlier run left there can take part in what it shows. The verdict comes from [bell check](/docs/checking) alone, which starts from an empty folder. So work with `bell prove`, and run `bell check` before you publish.
+`bell prove` tries every goal of the project and of the packages it depends on, and prints each one that stays open. It gives no verdict: it keeps its folder between two runs to be faster, and what an earlier run left there can take part in what it shows. The verdict comes from [bell check](/docs/checking) alone, which starts from an empty folder. So work with `bell prove`, and run `bell check` before you publish. Neither says whether a contract is worth its proof; [bell lint](/docs/linting) finds one that promises nothing.
 
 ## bell prove
 

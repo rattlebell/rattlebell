@@ -35,7 +35,7 @@ A build ends with how many functions have a proof, a contract that no proof of t
 
 `bell build` works with the packages that `rattlebell.lock` locks. When the project holds others, such as after a pull without `bell install`, it ends with `not-installed` before it downloads or compiles anything, and names the packages that differ. Run `bell install`, then build again; `bell build` never installs a package by itself. [Install errors](/docs/errors#install-errors) lists every cause and shows the message.
 
-`bell run`, `bell check`, and `bell prove` stop in the same way.
+Each other command that [runs the compiler](#where-the-compiler-runs) for the project stops in the same way.
 
 ## Development and release
 
@@ -82,7 +82,7 @@ Without a pin it ends with `toolchain-not-pinned`, whose fix is `bell toolchain 
 
 ## Where the compiler runs
 
-The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for every command that runs the toolchain of a project: `bell build`, `bell run`, `bell check`, `bell prove`, and [bell fmt](/docs/formatting), which runs its formatters:
+The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for every command that runs the toolchain of a project: `bell build`, `bell run`, `bell check`, `bell prove`, `bell lint`, and [bell fmt](/docs/formatting), which runs its formatters:
 
 - On x86-64 Linux with AVX2 and a `python3` of version 3.11 or later on the `PATH`, they run directly, with the rights of your user.
 - On x86-64 Linux with AVX2 and without such a Python, they run in Docker, and a line says so. Where Docker does not answer either, the command ends with `host-unsupported` and names both ways.
@@ -98,9 +98,9 @@ On either route the tool gets a fixed set of variables, never the environment of
 
 ## Build in Docker
 
-For the [commands that run the toolchain](#where-the-compiler-runs), in Docker:
+For each of the [commands that run the toolchain](#where-the-compiler-runs), in Docker:
 
-- They need Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` they end with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. On macOS, at a terminal, `bell` first offers to open Docker: Enter opens it, and the command goes on by itself once the engine answers, for which it waits up to 2 minutes. A container that Docker cannot start ends `bell build` with `build-failed` and the others with `docker-run-failed`; what Docker printed stands before the error.
+- It needs Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` it ends with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. On macOS, at a terminal, `bell` first offers to open Docker: Enter opens it, and the command goes on by itself once the engine answers, for which it waits up to 2 minutes. A container that Docker cannot start ends `bell build` with `build-failed` and the others with `docker-run-failed`; what Docker printed stands before the error.
 - The container is a public image with Python on Debian, pinned by its digest. It holds no shell, and Docker downloads it on the first run, but never for `bell run` with [the name of a program](/docs/running#a-program-by-its-name).
 - The container has no network and no capability, its own files are read-only, and it runs as your user and group, so the files it writes belong to you.
 - It mounts two folders of your machine, each at the path it has there: the folder of the toolchain, read-only, and the [work folder of the command](#where-it-keeps-its-files), to which `bell` copied the sources. It sees nothing else of the project, of the store, or of your home folder.
@@ -149,10 +149,10 @@ The compiler still reads the source of every package. What that means for a pack
 
 ## Where it keeps its files
 
-The project holds the programs alone, in `.rattlebell/build/` and `.rattlebell/release/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build compiles nothing again that stayed the same, where a program counts as one with every package it uses. A clone or a pull can therefore not bring files into it. You can remove `.work/` while no `bell build` and no `bell prove` runs; the next one then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
+The project holds the programs alone, in `.rattlebell/build/` and `.rattlebell/release/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build compiles nothing again that stayed the same, where a program counts as one with every package it uses. A clone or a pull can therefore not bring files into it. You can remove `.work/` while no command runs the compiler; the next one then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
 
 With `--target aarch64-darwin`, it works in `build-aarch64-darwin/` beside that folder, so a build for each target can run at the same time. The build of a [program of a dependency](#programs-of-a-dependency) has a folder for each dependency and target there too, so it holds up no `bell build` of the project.
 
-[bell prove](/docs/proving#where-it-keeps-its-files) keeps a folder of its own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the three run side by side. Only one `bell build` for a target at a time works on a project, with `--release` or without it: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
+[bell prove](/docs/proving#where-it-keeps-its-files) and [bell lint](/docs/linting#where-it-keeps-its-files) each keep a folder of their own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the four run side by side. Only one `bell build` for a target at a time works on a project, with `--release` or without it: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
 
 On an x86-64 Linux machine with 4 CPUs, the first build of a small program with two dependencies took about 0.4 s, and one with nothing changed about 0.1 s.

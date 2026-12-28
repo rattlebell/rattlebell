@@ -2,7 +2,7 @@
 
 This page explains how `bell check` proves the project and its dependencies, what it answers for each package, and what it needs on the machine.
 
-`bell build` compiles. `bell check` proves: that each function keeps its contract, for the project and for every package it depends on. It is the one command that gives a verdict.
+`bell build` compiles. `bell check` proves: that each function keeps its contract, for the project and for every package it depends on. It is the one command that gives a verdict. The verdict is about the contracts as they stand, so a contract that promises nothing is accepted too; [bell lint](/docs/linting) finds such a contract.
 
 ## bell check
 
@@ -22,7 +22,7 @@ When the project holds other packages than `rattlebell.lock` locks, `bell check`
 
 The folder is new on each run, so nothing an earlier run left can change an answer, and every check does the whole work. A `bell check` that something killed can leave its folder behind, `.rattlebell/check-` and more characters; the next `bell check` removes it, or, where the killed one ran on another machine or in another container, the first `bell check` after 7 days.
 
-Any number of checks of one project can run side by side, also beside a `bell build` and a `bell prove`, and you can go on to edit while one runs: it judges the sources it copied.
+Any number of checks of one project can run side by side, also beside another command that runs the compiler, and you can go on to edit while one runs: it judges the sources it copied.
 
 ## The four answers
 

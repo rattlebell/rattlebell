@@ -34,7 +34,7 @@ The token expires on the day you choose. Without a valid one, the job `homebrew-
 
 Set `version` in `apps/cli/package.json` to the new version, and merge it into main through a pull request. `bell --version` prints this field.
 
-In the same pull request, renew the digest in `reference` of `compilerImage` in `src/toolchain/compiler-image.ts`, the image in which `bell build`, `bell check`, and `bell prove` run the compiler in Docker; see [Build in Docker](../../docs/building.md#build-in-docker). Ask its registry for the manifests behind the tag:
+In the same pull request, renew the digest in `reference` of `compilerImage` in `src/toolchain/compiler-image.ts`, the image in which `bell` runs the compiler in Docker; see [Build in Docker](../../docs/building.md#build-in-docker). Ask its registry for the manifests behind the tag:
 
 ```sh
 curl -s -H 'Accept: application/vnd.oci.image.index.v1+json' https://gcr.io/v2/distroless/python3-debian13/manifests/latest
