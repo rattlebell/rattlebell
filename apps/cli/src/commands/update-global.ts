@@ -81,6 +81,7 @@ const loadUpdatedPackage = async (run: UpdateRun, keptPackage: KeptPackage): Pro
       context: run.context,
       loadDocument: run.loadDocument,
       keptPackage: keptPackage,
+      young: { kind: 'wait' },
       name: keptPackage.name,
       version: version,
       // This command takes names alone.
