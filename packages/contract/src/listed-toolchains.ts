@@ -8,6 +8,7 @@ import {
   compilerPinToRelease,
   DEFAULT_COMPILER_DISTRIBUTION,
   isCompilerOfRelease,
+  isSameCompiler,
   knownCompilerMarkerSchema,
   PROVING_COMPILER_TARGET,
   sortCompilersNewestFirst,
@@ -126,12 +127,26 @@ export const isToolchainOfPin = (toolchain: Pick<ImportedToolchain, 'compiler'>,
     && toolchain.compiler.target === PROVING_COMPILER_TARGET;
 };
 
+// A toolchain the registry built itself has no archive bell installs, so the list counts as if it held none.
+export const listImportedToolchains = (toolchains: ListedToolchain[]): ImportedToolchain[] =>
+{
+  return toolchains.filter((toolchain) => toolchain.kind === 'imported');
+};
+
 // The first of the list, which holds the newest of two commits of one version first; null when bell can install none.
 export const findPinnedToolchain = (toolchains: ListedToolchain[], pin: CompilerPin): ImportedToolchain | null =>
 {
-  return toolchains
-    .filter((toolchain) => toolchain.kind === 'imported')
-    .find((toolchain) => isToolchainOfPin(toolchain, pin)) ?? null;
+  return listImportedToolchains(toolchains).find((toolchain) => isToolchainOfPin(toolchain, pin)) ?? null;
+};
+
+// The first imported toolchain of the very compiler; null when the registry lists none bell can install.
+export const findImportedToolchain = (
+  toolchains: ListedToolchain[],
+  compiler: CompilerIdentity,
+): ImportedToolchain | null =>
+{
+  return listImportedToolchains(toolchains)
+    .find((toolchain) => isSameCompiler(toolchain.compiler, compiler)) ?? null;
 };
 
 // What a project without a pin installs; null when the registry lists none for the target.
@@ -140,8 +155,7 @@ export const findNewestInstallableToolchain = (
   target: CompilerTarget,
 ): ImportedToolchain | null =>
 {
-  const installable = toolchains
-    .filter((toolchain) => toolchain.kind === 'imported')
+  const installable = listImportedToolchains(toolchains)
     .filter((toolchain) => toolchain.compiler.distribution === DEFAULT_COMPILER_DISTRIBUTION)
     .filter((toolchain) => toolchain.compiler.target === target);
 
@@ -192,8 +206,7 @@ export const getCompilerArchives = (
 
 export const listProofKitArchives = (toolchains: ListedToolchain[]): ListedProofKitArchive[] =>
 {
-  return toolchains
-    .filter((toolchain) => toolchain.kind === 'imported')
+  return listImportedToolchains(toolchains)
     .map((toolchain) => getCompilerArchives(toolchain).proofKit)
     .filter((proofKit) => proofKit !== null);
 };

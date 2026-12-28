@@ -14,6 +14,7 @@ import {
   specBuiltToolchain,
 } from './listed-toolchains.fixtures.ts';
 import {
+  findImportedToolchain,
   findNewestInstallableToolchain,
   findPinnedToolchain,
   getCompilerArchives,
@@ -184,6 +185,25 @@ describe('findPinnedToolchain', () =>
 
     expect(findPinnedToolchain([built, importedToolchain], pin)).toBeNull();
     expect(findPinnedToolchain([], pin)).toBeNull();
+  });
+});
+
+describe('findImportedToolchain', () =>
+{
+  it('finds the imported toolchain of the very compiler alone', () =>
+  {
+    expect(findImportedToolchain([toolchainWithoutKit, importedToolchain], importedToolchain.compiler))
+      .toBe(importedToolchain);
+    expect(findImportedToolchain([macToolchain, importedToolchain], macToolchain.compiler)).toBe(macToolchain);
+    expect(findImportedToolchain([importedToolchain], toolchainWithoutKit.compiler)).toBeNull();
+  });
+
+  it('finds none where the registry built the compiler itself, or lists none at all', () =>
+  {
+    const built = { ...specBuiltToolchain, compiler: toolchainWithoutKit.compiler };
+
+    expect(findImportedToolchain([built], toolchainWithoutKit.compiler)).toBeNull();
+    expect(findImportedToolchain([], toolchainWithoutKit.compiler)).toBeNull();
   });
 });
 
