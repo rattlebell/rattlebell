@@ -60,6 +60,8 @@ bell outdated [<name>...]
 
 When the newest version is one an install would not take yet, the Newest column says why: it is younger than the minimum release age, as `(proved, but younger than the minimum release age until 2026-12-28T09:57:00.922Z, in 42 hours)`, or it falls outside an [override](/docs/dependencies) of `rattlebell.json`, with that range, or the platform has not accepted it, with its state, such as `(its check at the platform still runs)`, or accepted it only with [another compiler](#the-rattle-that-counts), with both. It is marked too when the platform did not accept it [together with the rest of the graph](/docs/platform-checks#versions-accepted-together), such as `(the platform accepted http 1.0.0 only with json 1.0.0)`, or when its registry does not list with which dependencies it was accepted. A newest version outside the plain range of a dependency gets no mark; the gap between Update and Newest already shows it.
 
+Below the list it names each package whose locked version is [deprecated](/docs/deprecating), also one that is on its newest version.
+
 Names narrow the list as they narrow `bell update`: without a name every package locked from the registry is listed, and a name the lockfile does not lock from the registry fails. The command changes nothing, neither `rattlebell.lock` nor a package nor a link, so it runs the same in CI. It exits with 0 whatever it lists; a CI step that should fail on an outdated package reads its `--json` result instead.
 
 ## bell audit
@@ -141,12 +143,13 @@ While it works, `bell install` says what it does now: resolving the dependencies
 Below them stands a `▲` block for each kind of thing that needs you, with a line for each package:
 
 - **Yanked, but still locked**: the package stays locked at a yanked version, with the message of the yank. A second block names the packages of `unsafeDependencies` and `failedProofDependencies` whose yank and platform state could not be checked. [Yanking](/docs/unpublishing#yanking) describes both.
+- **Deprecated**: the owner advises against the locked version, with the message and, where there is one, the package to use instead. The version installs as before; see [Deprecating](/docs/deprecating).
 - **The project waives the platform check**: each package of `unsafeDependencies` and `failedProofDependencies` with its list and its state in the [platform checks](/docs/platform-checks), as `foo 1.2.3 (in unsafeDependencies): its check at the platform still runs` or `baz 0.1.0 (in failedProofDependencies): the platform refused its proof`, or, for one accepted only with [another compiler](#the-rattle-that-counts), `foo 1.2.3 (in unsafeDependencies): proved with Rattle Foundation 0.1.0-preview.2, this project uses Rattle Foundation 0.1.0-preview.3`. One the platform accepts, but not with the locked graph, reads `foo 1.2.3 (in unsafeDependencies): the platform accepted foo 1.2.3 only with json 1.0.0`, and one whose registry does not list with which dependencies it was accepted says so in the same place.
 - **No longer in need of a waiver**: the platform accepts the package now, so you can take its entry out of the list.
 - **Passed over versions**: each package whose locked version the install added or changed, with the newer versions of its range that it did not take and the reason, as `took foo 1.2.0, passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (proved, but younger than the minimum release age until <time>, in 2 days)`. A version held back because the platform has not accepted it together with another package is listed too, as `(the platform accepted http 1.0.0 only with json 1.0.0)`. A version that only the lockfile or a conflict of ranges kept out is not listed.
 - **Younger than the minimum release age**: a newer proved version was left out for its age alone, and the block says how to take it now; see [Minimum release age](/docs/dependencies#minimum-release-age).
 
-A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `platform`, and `passedOver` included, as `install`; see [JSON output](/docs/json-output#versions-held-back). See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
+A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `deprecated`, `platform`, and `passedOver` included, as `install`; see [JSON output](/docs/json-output#versions-held-back). See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
 
 ## Nothing runs
 
