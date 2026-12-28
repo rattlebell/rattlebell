@@ -9,15 +9,16 @@ import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { PACKAGE_LOCAL_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { programNameSchema } from '@rattlebell/contract/names';
+import { findSourceLanguage } from '@rattlebell/contract/source-language';
+
+import { CODE_FOLDER_NAME } from './source-folders.ts';
 
 // The programs of a package beside its root crate: each folder below bins/ is one, of the name of that folder.
 export const PROGRAMS_FOLDER_NAME = 'bins';
 
 export const noPackagePrograms: PackagePrograms = { found: [], faults: [] };
 
-const CODE_FOLDER_NAME = 'src';
 const rootFileNames = ['main.rt', 'main.rs'];
-const codeFileExtensions = ['.rt', '.rs'];
 
 type FoundEntryProgram = {
   kind: 'program';
@@ -104,7 +105,7 @@ const readEntry = async (packageFolderPath: string, entry: Dirent): Promise<Foun
     return readProgramFolder(packageFolderPath, entry.name);
   }
 
-  return codeFileExtensions.some((extension) => entry.name.endsWith(extension))
+  return findSourceLanguage(entry.name) === 'rattle'
     ? buildFault(`${pathText} belongs to no program, since each one is a folder, such as bins/serve with src/main.rt`)
     : null;
 };

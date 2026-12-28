@@ -4,13 +4,13 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofCrate } from '../proof-system.ts';
 import type { SourcePathPredicate, ToolProject } from './tool-project.ts';
 
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
+import { findSourceFolderFilePaths } from '../package-sources.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
-import { sourceFolderNames } from './tool-project.ts';
 
 // The folders below the work folder of a run. The tool writes to no other place.
 export type ToolFolders = {
@@ -33,48 +33,6 @@ export const getToolFolders = (workFolderPath: string): ToolFolders =>
   };
 };
 
-// The paths of the files below the folder, each within the package, with forward slashes. An entry is read as it stands,
-// so a link is neither a file nor a folder here and never followed. A folder whose name starts with a dot holds no
-// source and is not even listed, because another command can write to it meanwhile, as to the .rattlebell of a project.
-const findFilePaths = async (packageFolderPath: string, relativeFolderPath: string): Promise<string[]> =>
-{
-  const entries = await readdir(join(packageFolderPath, relativeFolderPath), { withFileTypes: true });
-  const filePaths: string[] = [];
-
-  for (const entry of entries)
-  {
-    const relativePath = `${relativeFolderPath}/${entry.name}`;
-
-    if (entry.isFile())
-    {
-      filePaths.push(relativePath);
-    }
-
-    if (entry.isDirectory() && !entry.name.startsWith('.'))
-    {
-      filePaths.push(...await findFilePaths(packageFolderPath, relativePath));
-    }
-  }
-
-  return filePaths;
-};
-
-const findCrateSourcePaths = async (crate: ProofCrate, isSourcePath: SourcePathPredicate): Promise<string[]> =>
-{
-  const packageEntries = await readdir(crate.folderPath, { withFileTypes: true });
-  const filePaths: string[] = [];
-
-  for (const packageEntry of packageEntries)
-  {
-    if (packageEntry.isDirectory() && sourceFolderNames.includes(packageEntry.name))
-    {
-      filePaths.push(...await findFilePaths(crate.folderPath, packageEntry.name));
-    }
-  }
-
-  return filePaths.filter((filePath) => isSourcePath(crate, filePath));
-};
-
 // Answers the paths of the copied files within the package. An error of the file system is thrown as it is.
 export const copyCrateSources = async (params: {
   crate: ProofCrate;
@@ -82,7 +40,8 @@ export const copyCrateSources = async (params: {
   isSourcePath: SourcePathPredicate;
 }): Promise<string[]> =>
 {
-  const sourcePaths = await findCrateSourcePaths(params.crate, params.isSourcePath);
+  const filePaths = await findSourceFolderFilePaths(params.crate.folderPath);
+  const sourcePaths = filePaths.filter((filePath) => params.isSourcePath(params.crate, filePath));
 
   await mkdir(params.crateFolderPath, { recursive: true });
 
