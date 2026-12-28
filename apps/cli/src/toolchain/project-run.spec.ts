@@ -32,7 +32,7 @@ import {
   specPulledAppLockfile,
 } from '../testing/project-crates.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
-import { openBuildRun, openProofRun, openStoredBuildRun } from './project-run.ts';
+import { openBuildRun, openFormatRun, openProofRun, openStoredBuildRun } from './project-run.ts';
 
 type SpecBuildRun = ReturnType<typeof openBuildRun>;
 
@@ -411,6 +411,44 @@ describe('openStoredBuildRun', () =>
 
     expect(error.code).toBe('host-unsupported');
     expect(error.message).toContain('bell run --target aarch64-darwin serve runs on a Mac');
+  });
+});
+
+describe('openFormatRun', () =>
+{
+  const openSpecFormatRun = (context: CommandContext): ReturnType<typeof openFormatRun> =>
+  {
+    return openFormatRun({ context: context, commandText: 'bell fmt' });
+  };
+
+  it('opens the run of a project whose install is stale, with the release of the store', async () =>
+  {
+    const project = await setUp({ lockfile: specPulledAppLockfile, installedLockfile: specAppLockfile });
+
+    const opened = getSpecValue(await openSpecFormatRun(project.context));
+
+    expect(project.proofSystem.starts).toEqual([
+      { route: { kind: 'native', pythonPath: '/usr/bin/python3' }, commandText: 'bell fmt' },
+    ]);
+    expect(opened.project.folderPath).toBe(project.projectFolderPath);
+    expect(opened.run.toolchain.folderPath).toBe(project.compilers.getFolderPath(specLockedRelease));
+  });
+
+  it('names a missing pin before the fault of the machine, and that one before a download', async () =>
+  {
+    fakeRegistry.reset();
+    const unpinned = await setUp({
+      projectManifest: { ...specAppManifest, rattle: null },
+      host: SPEC_UNSUPPORTED_HOST,
+      fetch: fakeRegistry.fetch,
+    });
+
+    expect(getSpecError(await openSpecFormatRun(unpinned.context)).code).toBe('toolchain-not-pinned');
+
+    const pinned = await setUp({ host: SPEC_UNSUPPORTED_HOST, fetch: fakeRegistry.fetch });
+
+    expect(getSpecError(await openSpecFormatRun(pinned.context)).code).toBe('host-unsupported');
+    expect(fakeRegistry.requests).toEqual([]);
   });
 });
 

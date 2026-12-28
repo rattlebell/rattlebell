@@ -208,6 +208,27 @@ export const replaceFileWhole = async (params: {
   });
 };
 
+// As replaceFileWhole, for a file of the user: the new one has exactly the mode, which the umask else narrows.
+export const replaceFileKeepingMode = async (params: {
+  filePath: string;
+  content: string | Uint8Array;
+  fileMode: number;
+}): Promise<BellResult<null>> =>
+{
+  return writeFileThroughTemporaryFile({
+    filePath: params.filePath,
+    content: params.content,
+    fileMode: params.fileMode,
+    placeTemporaryFile: async (temporaryFilePath) =>
+    {
+      await chmod(temporaryFilePath, params.fileMode);
+      await rename(temporaryFilePath, params.filePath);
+
+      return null;
+    },
+  });
+};
+
 // A hard link fails with EEXIST in one step when the target exists, so no file of another writer is ever replaced.
 export const createFileWhole = async (params: {
   filePath: string;

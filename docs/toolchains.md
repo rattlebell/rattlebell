@@ -8,7 +8,7 @@ A toolchain is one release of the Rattle compiler with all it needs to build and
 
 The toolchains are the releases of the [Rattle Foundation](https://github.com/rattle-foundation/rattle), for x86-64 Linux, and where a release has one also [for a Mac](#toolchains-for-a-mac). The registry serves each in two archives, so that a build does not wait for what only a proof needs:
 
-- the **build archive**: the compiler, the library of Rattle, and the tool `cargo-rattle`, which drives both;
+- the **build archive**: the compiler, the library of Rattle, the tool `cargo-rattle`, which drives both, and the [formatters](/docs/formatting);
 - the [proof kit](#proof-kits): what proves a project.
 
 The registry takes the archive of the release from its publisher, checks it against the SHA-256 it pins for that release, and packs the two archives from it. It also builds the compiler of the release from its source, and lists whether that build gave the same bytes.
@@ -17,7 +17,7 @@ The page [Toolchains](/toolchains) lists every toolchain with its integrities an
 
 ## Proof kits
 
-The proof kit holds the prover and the recorded proofs of the library of Rattle, so a proof of your project does not begin with that of the library. [bell check](/docs/checking) and [bell prove](/docs/proving) need it, and `bell build` does not.
+The proof kit holds the prover and the recorded proofs of the library of Rattle, so a proof of your project does not begin with that of the library. [bell check](/docs/checking) and [bell prove](/docs/proving) need it, and `bell build` does not. [bell fmt](/docs/formatting#antt-files-it-skips) formats more files with it, but never downloads it.
 
 A release can stand in the registry without a proof kit for a while. It builds projects then, and proves none.
 
@@ -51,7 +51,7 @@ bell toolchain install [<pin>] [--target <target>] [--proof-kit]
 
 `bell toolchain install` installs a toolchain into the store and pins it in the project. It takes the pin you name; without one, the pin of `rattlebell.json`; without that, the newest release the registry lists. Outside a project it only fills the store.
 
-You need it to pin a toolchain or to change the pin. `bell build`, `bell run`, `bell check`, and `bell prove` download by themselves what they need of the toolchain the lockfile names, but for `bell run` with [the name of a program](/docs/running#a-program-by-its-name), which downloads nothing. Run `bell toolchain install --proof-kit` to have all of it before you go offline.
+You need it to pin a toolchain or to change the pin. The [commands that run the toolchain](/docs/building#where-the-compiler-runs) download by themselves what they need of the one the lockfile names, but for `bell run` with [the name of a program](/docs/running#a-program-by-its-name), which downloads nothing. Run `bell toolchain install --proof-kit` to have all of it before you go offline.
 
 A toolchain the store holds under the hashes of the lockfile is taken as it stands, without asking the registry. Before a download, the command compares the lockfile with the registry, and ends with `integrity-mismatch` where the two hold different hashes for the same release. It does so too, download or not, while the lockfile locks no proof kit, since it then asks the registry for one. It checks the SHA-256 of each archive it downloads, and only then unpacks it. It works on every machine, also where the compiler cannot run.
 
@@ -119,4 +119,4 @@ No command removes a toolchain, and `bell store prune` touches none. To remove o
 
 ## Nothing runs
 
-An install of a toolchain executes nothing: `bell toolchain install` downloads, verifies, and unpacks, and runs none of the files. The compiler first runs when `bell build`, `bell check`, or `bell prove` calls it.
+An install of a toolchain executes nothing: `bell toolchain install` downloads, verifies, and unpacks, and runs none of the files. Its programs first run when one of the [commands that run the toolchain](/docs/building#where-the-compiler-runs) calls them.

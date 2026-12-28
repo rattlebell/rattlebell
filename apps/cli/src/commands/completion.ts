@@ -71,7 +71,7 @@ export const buildCompletionCommand = (
     },
     blocks: (result) =>
     {
-      return [{ kind: 'verbatim', text: result.script }];
+      return [{ kind: 'verbatim', text: `${result.script}\n` }];
     },
   };
 };

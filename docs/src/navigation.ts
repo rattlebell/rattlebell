@@ -27,6 +27,7 @@ export const docNavigation: DocNavigationGroup[] = [
       'running',
       'checking',
       'proving',
+      'formatting',
       'toolchains',
     ],
   },

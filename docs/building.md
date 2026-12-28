@@ -82,7 +82,7 @@ Without a pin it ends with `toolchain-not-pinned`, whose fix is `bell toolchain 
 
 ## Where the compiler runs
 
-The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for `bell build`, `bell run`, `bell check`, and `bell prove`:
+The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for every command that runs the toolchain of a project: `bell build`, `bell run`, `bell check`, `bell prove`, and [bell fmt](/docs/formatting), which runs its formatters:
 
 - On x86-64 Linux with AVX2 and a `python3` of version 3.11 or later on the `PATH`, they run directly, with the rights of your user.
 - On x86-64 Linux with AVX2 and without such a Python, they run in Docker, and a line says so. Where Docker does not answer either, the command ends with `host-unsupported` and names both ways.
@@ -97,7 +97,7 @@ On either route the tool gets a fixed set of variables, never the environment of
 
 ## Build in Docker
 
-For the compiler in Docker, under `bell build`, `bell run`, `bell check`, and `bell prove`:
+For the [commands that run the toolchain](#where-the-compiler-runs), in Docker:
 
 - They need Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` they end with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. On macOS, at a terminal, `bell` first offers to open Docker: Enter opens it, and the command goes on by itself once the engine answers, for which it waits up to 2 minutes. A container that Docker cannot start ends `bell build` with `build-failed` and the others with `docker-run-failed`; what Docker printed stands before the error.
 - The container is a public image with Python on Debian, pinned by its digest. It holds no shell, and Docker downloads it on the first run, but never for `bell run` with [the name of a program](/docs/running#a-program-by-its-name).
