@@ -3,17 +3,17 @@ import type { TextDocument } from 'vscode';
 import { Diagnostic, DiagnosticSeverity, DiagnosticTag, Disposable, languages, workspace } from 'vscode';
 
 import type { EntryMark } from '../core/entry-judgment.ts';
+import type { MarkedEntry } from '../core/standing-marks.ts';
 import type { RegistryLookups } from '../registry/package-lookup.ts';
-import type { JudgedEntry } from './manifest-reading.ts';
+import type { MarkSchedule } from './mark-schedule.ts';
 
 import { formatEntryMark } from '../core/mark-text.ts';
 import { isManifestDocument } from './manifest-document.ts';
 import { judgeEntries, readManifestDocument, toEditorRange } from './manifest-reading.ts';
+import { createMarkSchedule } from './mark-schedule.ts';
 
 // The source of each diagnostic, by which the quick fix finds its own.
 export const MARK_SOURCE = 'rattlebell';
-
-const DRAW_DELAY_MS = 500;
 
 const markSeverities = {
   'takes-nothing': DiagnosticSeverity.Information,
@@ -21,18 +21,13 @@ const markSeverities = {
   'newer': DiagnosticSeverity.Hint,
 } as const satisfies Record<EntryMark['kind'], DiagnosticSeverity>;
 
-const buildDiagnostics = (document: TextDocument, judged: JudgedEntry): Diagnostic[] =>
+const buildDiagnostics = (document: TextDocument, marked: MarkedEntry): Diagnostic[] =>
 {
-  if (judged.judgment.kind !== 'judged')
-  {
-    return [];
-  }
+  const range = toEditorRange(document, marked.entry.valueSpan);
 
-  const range = toEditorRange(document, judged.entry.valueSpan);
-
-  return judged.judgment.marks.map((mark) =>
+  return marked.marks.map((mark) =>
   {
-    const diagnostic = new Diagnostic(range, formatEntryMark(judged.entry.name, mark), markSeverities[mark.kind]);
+    const diagnostic = new Diagnostic(range, formatEntryMark(marked.entry.name, mark), markSeverities[mark.kind]);
 
     diagnostic.source = MARK_SOURCE;
 
@@ -49,23 +44,28 @@ const buildDiagnostics = (document: TextDocument, judged: JudgedEntry): Diagnost
 export const startMarks = (lookups: RegistryLookups): Disposable =>
 {
   const collection = languages.createDiagnosticCollection('rattlebell');
-  // The last run of each open document, by its address.
-  const runs = new Map<string, AbortController>();
+  // Of each open document, by its address.
+  const schedules = new Map<string, MarkSchedule>();
 
-  const drawMarks = async (document: TextDocument, signal: AbortSignal): Promise<void> =>
+  const createDocumentSchedule = (document: TextDocument): MarkSchedule =>
   {
-    const reading = readManifestDocument(document);
-    const judged = await judgeEntries({
-      lookups: lookups,
-      reading: reading,
-      entries: reading.entries,
-      isCanceled: () => signal.aborted,
-    });
+    return createMarkSchedule({
+      judge: (isCanceled) =>
+      {
+        const reading = readManifestDocument(document);
 
-    if (judged !== null)
-    {
-      collection.set(document.uri, judged.flatMap((entry) => buildDiagnostics(document, entry)));
-    }
+        return judgeEntries({
+          lookups: lookups,
+          reading: reading,
+          entries: reading.entries,
+          isCanceled: isCanceled,
+        });
+      },
+      draw: (entries) =>
+      {
+        collection.set(document.uri, entries.flatMap((entry) => buildDiagnostics(document, entry)));
+      },
+    });
   };
 
   const scheduleMarks = (document: TextDocument): void =>
@@ -76,26 +76,18 @@ export const startMarks = (lookups: RegistryLookups): Disposable =>
     }
 
     const key = document.uri.toString();
-    const run = new AbortController();
-    const timer = setTimeout(() =>
-    {
-      void drawMarks(document, run.signal);
-    }, DRAW_DELAY_MS);
+    const schedule = schedules.get(key) ?? createDocumentSchedule(document);
 
-    run.signal.addEventListener('abort', () =>
-    {
-      clearTimeout(timer);
-    });
-    runs.get(key)?.abort();
-    runs.set(key, run);
+    schedules.set(key, schedule);
+    schedule.scheduleDraw();
   };
 
   const removeMarks = (document: TextDocument): void =>
   {
     const key = document.uri.toString();
 
-    runs.get(key)?.abort();
-    runs.delete(key);
+    schedules.get(key)?.dispose();
+    schedules.delete(key);
     collection.delete(document.uri);
   };
 
@@ -114,9 +106,9 @@ export const startMarks = (lookups: RegistryLookups): Disposable =>
     workspace.onDidCloseTextDocument(removeMarks),
     new Disposable(() =>
     {
-      runs.forEach((run) =>
+      schedules.forEach((schedule) =>
       {
-        run.abort();
+        schedule.dispose();
       });
       collection.dispose();
     }),
