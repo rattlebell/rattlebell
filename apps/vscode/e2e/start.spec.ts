@@ -195,9 +195,19 @@ const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
   const reportPath = join(recordFolder, 'report.json');
   const bellRecordPath = join(recordFolder, 'bell.txt');
   const workspaceBellRecordPath = join(recordFolder, 'workspace-bell.txt');
+  // In a folder below paired it succeeds only while the one beside it runs too.
   const bellFolder = await createSpecProgram(
     'bell',
-    `{ pwd; printf '%s\\n' "$@"; cat rattlebell.json; } > '${bellRecordPath}'
+    `case "$PWD" in
+*/paired/*)
+  touch started
+  for _ in $(seq 100); do
+    [ -e ../first/started ] && [ -e ../second/started ] && exit 0
+    sleep 0.1
+  done
+  exit 1;;
+esac
+{ pwd;printf '%s\\n' "$@"; cat rattlebell.json; } > '${bellRecordPath}'
 `,
   );
   const workspaceBellFolder = await createSpecProgram(
@@ -222,6 +232,12 @@ const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
   await mkdir(join(workspacePath, '.vscode'));
   await writeFile(join(workspacePath, '.vscode/settings.json'), JSON.stringify(workspaceSettings));
   await writeFile(join(workspacePath, 'rattlebell.json'), manifestText);
+
+  for (const name of ['first', 'second'])
+  {
+    await mkdir(join(workspacePath, 'paired', name), { recursive: true });
+    await writeFile(join(workspacePath, 'paired', name, 'rattlebell.json'), '{}');
+  }
 
   const outputChunks: string[] = [];
   const output = new Writable({
@@ -330,7 +346,8 @@ it('helps in a trusted workspace and starts bell on the saved file', async () =>
   const run = await runEditor(true);
 
   expect(run.report.isTrusted).toBe(true);
-  expect(run.report.installExitCode).toBe(0);
+  expect(run.report.installExitCodes).toEqual([0]);
+  expect(run.report.pairedExitCodes).toEqual([0, 0]);
   expect(run.workspaceBellRecord).toBeNull();
   expectEditorHelp(run);
   expect(run.bellRecord).toBe(`${run.workspacePath}
@@ -346,7 +363,8 @@ it('helps in a workspace that is not trusted and starts no program', async () =>
   const run = await runEditor(false);
 
   expect(run.report.isTrusted).toBe(false);
-  expect(run.report.installExitCode).toBeNull();
+  expect(run.report.installExitCodes).toEqual([]);
+  expect(run.report.pairedExitCodes).toEqual([]);
   expect(run.bellRecord).toBeNull();
   expect(run.workspaceBellRecord).toBeNull();
   expectEditorHelp(run);

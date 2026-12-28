@@ -17,6 +17,7 @@ import type {
 import type { EntryObstacle, LookupFailure } from './lookup-plan.ts';
 
 import { formatEntryMark } from './mark-text.ts';
+import { settingNames } from './setting-names.ts';
 
 const markupCharacterExpression = /[^A-Za-z0-9 ]/gu;
 
@@ -110,9 +111,9 @@ const formatUnjudgedReason = (reason: EntryObstacle | LookupFailure): string =>
     case 'unreadable-rules':
       return `The key \`${reason.key}\` does not read yet, and it decides which versions bell takes.`;
     case 'lookups-off':
-      return 'The registry is not asked, because the setting `rattlebell.registryLookups` is off.';
+      return `The registry is not asked, because the setting \`${settingNames.registryLookups}\` is off.`;
     case 'no-registry':
-      return 'The registry is not asked, because the setting `rattlebell.registry` names none.';
+      return `The registry is not asked, because the setting \`${settingNames.registry}\` names none.`;
     case 'registry-failed':
       return `The registry did not answer for this package: ${escapeText(toOneLine(reason.error.message))}`;
     case 'compiler-not-listed':

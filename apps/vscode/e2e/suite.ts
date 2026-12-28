@@ -38,8 +38,10 @@ export type SuiteReport = {
   rangeCompletions: SuiteCompletion[];
   quickFixTitles: string[];
   fixedText: string;
-  // null where no program ended.
-  installExitCode: number | null;
+  // One for each program that ended.
+  installExitCodes: (number | null)[];
+  // Of the same command in two folders of the workspace, the second started while the first runs.
+  pairedExitCodes: (number | null)[];
   // What broke a step, whose field then keeps its empty value.
   failures: string[];
 };
@@ -148,28 +150,39 @@ const completeTypedName = async (document: TextDocument): Promise<SuiteCompletio
   return completions;
 };
 
-const runInstall = async (isTrusted: boolean): Promise<number | null> =>
+// The exit code of each program that ended once start ran.
+const collectExitCodes = async (params: {
+  start: () => Promise<void>;
+  // 0 where no program may start.
+  expectedCount: number;
+}): Promise<(number | null)[]> =>
 {
-  let exitCode: number | null = null;
+  const exitCodes: (number | null)[] = [];
   const listener = tasks.onDidEndTaskProcess((event) =>
   {
-    exitCode = event.exitCode ?? null;
+    exitCodes.push(event.exitCode ?? null);
   });
 
-  await commands.executeCommand('rattlebell.install');
+  await params.start();
 
-  if (isTrusted)
+  if (params.expectedCount === 0)
   {
-    await waitFor(() => exitCode, (code) => code !== null);
+    await setTimeout(NO_START_WAIT_MS);
   }
   else
   {
-    await setTimeout(NO_START_WAIT_MS);
+    await waitFor(() => exitCodes.length, (count) => count >= params.expectedCount);
   }
 
   listener.dispose();
 
-  return exitCode;
+  return exitCodes;
+};
+
+const installInFolder = async (folder: Uri): Promise<void> =>
+{
+  await window.showTextDocument(await workspace.openTextDocument(Uri.joinPath(folder, 'rattlebell.json')));
+  await commands.executeCommand('rattlebell.install');
 };
 
 const fillReport = async (report: SuiteReport): Promise<void> =>
@@ -254,7 +267,21 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
   });
   await attempt('install', async () =>
   {
-    report.installExitCode = await runInstall(workspace.isTrusted);
+    report.installExitCodes = await collectExitCodes({
+      start: () => installInFolder(folder.uri),
+      expectedCount: workspace.isTrusted ? 1 : 0,
+    });
+  });
+  await attempt('install in two folders at once', async () =>
+  {
+    report.pairedExitCodes = await collectExitCodes({
+      start: async () =>
+      {
+        await installInFolder(Uri.joinPath(folder.uri, 'paired/first'));
+        await installInFolder(Uri.joinPath(folder.uri, 'paired/second'));
+      },
+      expectedCount: workspace.isTrusted ? 2 : 0,
+    });
   });
 };
 
@@ -272,7 +299,8 @@ export const run = async (): Promise<void> =>
     rangeCompletions: [],
     quickFixTitles: [],
     fixedText: '',
-    installExitCode: null,
+    installExitCodes: [],
+    pairedExitCodes: [],
     failures: [],
   };
 

@@ -3,6 +3,8 @@ import type { Disposable } from 'vscode';
 import { findRegistryOrigin } from '@rattlebell/contract/registry-origin';
 import { window, workspace } from 'vscode';
 
+import { settingNames } from '../core/setting-names.ts';
+
 export type ExtensionSettings = {
   // null for an address that is no registry.
   registryOrigin: string | null;
@@ -14,19 +16,19 @@ export type ExtensionSettings = {
 // VS Code hands on what stands in the file of the settings, whatever type package.json gives it.
 export const readExtensionSettings = (): ExtensionSettings =>
 {
-  const configuration = workspace.getConfiguration('rattlebell');
-  const registry = configuration.get<unknown>('registry');
-  const bellPath = configuration.get<unknown>('bellPath');
+  const configuration = workspace.getConfiguration();
+  const registry = configuration.get<unknown>(settingNames.registry);
+  const bellPath = configuration.get<unknown>(settingNames.bellPath);
 
   return {
     registryOrigin: typeof registry === 'string' ? findRegistryOrigin(registry) : null,
-    isLookupEnabled: configuration.get<unknown>('registryLookups') === true,
+    isLookupEnabled: configuration.get<unknown>(settingNames.registryLookups) === true,
     bellPath: typeof bellPath === 'string' ? bellPath.trim() : '',
   };
 };
 
 export const REGISTRY_ADDRESS_TEXT =
-  'The setting rattlebell.registry is no address of a registry. It takes an https address, and plain http only for this machine.';
+  `The setting ${settingNames.registry} is no address of a registry. It takes an https address, and plain http only for this machine.`;
 
 export const warnAboutRegistryAddress = (settings: ExtensionSettings): void =>
 {
@@ -36,12 +38,12 @@ export const warnAboutRegistryAddress = (settings: ExtensionSettings): void =>
   }
 };
 
-// Not told of rattlebell.bellPath, which each command reads as it starts.
+// Not told of the path of bell, which each command reads as it starts.
 export const watchRegistrySettings = (onChange: () => void): Disposable =>
 {
   return workspace.onDidChangeConfiguration((event) =>
   {
-    if (event.affectsConfiguration('rattlebell.registry') || event.affectsConfiguration('rattlebell.registryLookups'))
+    if ([settingNames.registry, settingNames.registryLookups].some((name) => event.affectsConfiguration(name)))
     {
       onChange();
     }
