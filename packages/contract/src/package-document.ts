@@ -10,12 +10,27 @@ import { buildKnownListSchema } from './known-values.ts';
 import { listPackageNames, packageNameSchema, scopeSchema } from './names.ts';
 import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from './versions.ts';
 
-export const versionYankSchema = z.object({
-  message: z.string(),
-  yankedAt: z.iso.datetime(),
-});
+// The characters no message of a notice holds: each could forge a line, an escape sequence, or a reordered text where the
+// message is shown. The joiners of Join_Control are format characters that do neither, and Persian, Indic scripts, and
+// emoji need them.
+export const versionNoticeRefusedCharacters = /(?!\p{Join_Control})[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+
+// What an owner says of a published version. Each kind of notice extends it in a field of its own, which a released bell
+// drops. A bound here would refuse the whole document, so the route that sets the notice holds the message to its rule,
+// and a reader takes the refused characters out of what it shows.
+export const versionNoticeSchema = z.object({ message: z.string() });
+
+export const versionYankSchema = versionNoticeSchema.extend({ yankedAt: z.iso.datetime() });
 
 export type VersionYank = z.infer<typeof versionYankSchema>;
+
+export const versionDeprecationSchema = versionNoticeSchema.extend({
+  // The package to use instead, null when the owner names none.
+  successor: packageNameSchema.nullable(),
+  deprecatedAt: z.iso.datetime(),
+});
+
+export type VersionDeprecation = z.infer<typeof versionDeprecationSchema>;
 
 // One yanked version of a package, in every output that names one: the answer of a yank, and each locked yanked
 // version an install reports.
@@ -57,6 +72,9 @@ export const publishedVersionSchema = z.object({
   // null for a version that is not yanked. A yanked version stays published and downloadable and keeps its number;
   // a new resolution does not take it.
   yank: versionYankSchema.nullable(),
+  // null for a version that is not deprecated, and where the registry sends none yet. A deprecated version resolves and
+  // installs like any other.
+  deprecation: versionDeprecationSchema.nullable().default(null),
   // null for a version a trusted publisher published, or published before the registry recorded publishers.
   publisher: z.object({ githubLogin: z.string(), tokenKind: z.enum(publisherTokenKinds) }).nullable(),
   // The workflow of GitHub Actions that published the version through trusted publishing: repository is owner/name
