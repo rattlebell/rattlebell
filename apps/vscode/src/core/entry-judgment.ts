@@ -36,6 +36,7 @@ import type {
   EntryPlanLookup,
   LookupFailure,
 } from './lookup-plan.ts';
+import type { ManifestEntry } from './manifest-text.ts';
 
 type PlatformCheckProved = {
   kind: 'proved';
@@ -100,6 +101,11 @@ export type EntryJudgment =
   | EntryJudgmentJudged
   | EntryJudgmentOverridden
   | EntryJudgmentUnjudged<EntryObstacle | LookupFailure>;
+
+export type JudgedEntry = {
+  entry: ManifestEntry;
+  judgment: EntryJudgment;
+};
 
 const describeVersion = (version: PackageVersion, compiler: CompilerIdentity | null): DescribedVersion =>
 {

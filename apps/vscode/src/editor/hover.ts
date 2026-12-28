@@ -5,7 +5,8 @@ import { Hover, MarkdownString, Range } from 'vscode';
 import type { RegistryLookups } from '../registry/package-lookup.ts';
 
 import { formatEntryHover } from '../core/hover-text.ts';
-import { judgeEntries, listEntriesAt, readManifestDocument } from './manifest-reading.ts';
+import { judgeEntries } from '../registry/judge-entries.ts';
+import { listEntriesAt, readManifestDocument } from './manifest-reading.ts';
 
 export const createHoverProvider = (lookups: RegistryLookups, registryOrigin: string | null): HoverProvider =>
 {

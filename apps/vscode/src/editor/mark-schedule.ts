@@ -1,5 +1,5 @@
+import type { JudgedEntry } from '../core/entry-judgment.ts';
 import type { MarkedEntry } from '../core/standing-marks.ts';
-import type { JudgedEntry } from './manifest-reading.ts';
 
 import { findStandingMarks } from '../core/standing-marks.ts';
 import { FAILURE_AGE_MS } from '../registry/package-lookup.ts';

@@ -1,6 +1,6 @@
 import type { BellErrorCode } from '@rattlebell/contract/errors';
 
-import type { EntryJudgment, EntryMark } from './entry-judgment.ts';
+import type { EntryJudgment, EntryMark, JudgedEntry } from './entry-judgment.ts';
 import type { ManifestEntry } from './manifest-text.ts';
 
 export type MarkedEntry = {
@@ -43,7 +43,7 @@ const isSameEntry = (left: ManifestEntry, right: ManifestEntry): boolean =>
 
 // An entry without an answer for now keeps the marks of the last draw, unless it changed since.
 export const findStandingMarks = (params: {
-  judged: { entry: ManifestEntry; judgment: EntryJudgment; }[];
+  judged: JudgedEntry[];
   lastEntries: MarkedEntry[];
 }): StandingMarks =>
 {
