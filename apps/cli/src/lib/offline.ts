@@ -100,6 +100,7 @@ export const nameEachMissingDocument = async <T>(
 
   return {
     success: false,
-    error: findNotStoredError([...missingNames].map(formatDocumentText)) ?? outcome.error,
+    // Sorted, since the reads end in any order.
+    error: findNotStoredError([...missingNames].toSorted().map(formatDocumentText)) ?? outcome.error,
   };
 };

@@ -87,7 +87,7 @@ describe('formatOfflineAge', () =>
 
 describe('nameEachMissingDocument', () =>
 {
-  it('names every document the resolution asked for and the store lacks, each once', async () =>
+  it('names every document the resolution asked for and the store lacks, each once and sorted', async () =>
   {
     const outcome = await nameEachMissingDocument(
       loadSpecDocument,
@@ -97,7 +97,7 @@ describe('nameEachMissingDocument', () =>
     expect(getSpecError(outcome)).toMatchObject({
       code: 'not-stored',
       message:
-        'This run is offline, and this machine does not hold the document of strings and the document of @acme/http.',
+        'This run is offline, and this machine does not hold the document of @acme/http and the document of strings.',
     });
   });
 
