@@ -1,4 +1,4 @@
-import { versionNoticeRefusedCharacters } from '@rattlebell/contract/package-document';
+import { versionNoticeRefusedCharacters } from './package-document.ts';
 
 // The format characters, such as a bidirectional override, those a font may leave out, such as a Hangul filler, and the
 // control characters that are no white space. The blank braille pattern U+2800 is a symbol by its category, though nobody

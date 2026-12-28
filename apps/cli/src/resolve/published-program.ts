@@ -5,6 +5,7 @@ import type { ProgramName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import { compilerTargetTexts, PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
+import { quoteForeignText } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { UPDATE_FIX } from '@rattlebell/contract/site';
 
@@ -12,7 +13,6 @@ import type { ProgramNamesToChooseFrom } from './program-choice.ts';
 import type { ResolvedPackage } from './published-package.ts';
 
 import { formatAddCommand } from '../lib/dependency-lists.ts';
-import { quoteForeignText } from './foreign-text.ts';
 import { chooseProgram } from './program-choice.ts';
 import { formatResolvedPackage } from './published-package.ts';
 

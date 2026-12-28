@@ -4,7 +4,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { Overrides, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PackageDocument, PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
+import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
 import type {
   DeclaredRequirement,
@@ -18,25 +18,6 @@ import type {
   SearchOutcomeResolved,
   SearchRejection,
 } from '@rattlebell/resolver/search';
-
-import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
-import { getDirectDependencies } from '@rattlebell/contract/manifest';
-import {
-  findOwnEntry,
-  listPackageEntries,
-  listSortedPackageEntries,
-  listSortedPackageNames,
-} from '@rattlebell/contract/names';
-import { getVersionCheckJudgment, listCountingCombinations } from '@rattlebell/contract/package-document';
-import {
-  buildExactRange,
-  compareVersions,
-  isVersionSatisfying,
-  sortVersionsNewestFirst,
-} from '@rattlebell/contract/versions';
-import { listVersionsSatisfyingAll, searchDependencies, VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
-
-import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegistry } from './resolution-errors.ts';
 import type {
   CandidateContext,
   CandidateRefusal,
@@ -46,9 +27,39 @@ import type {
   YoungVersion,
   YoungVersionRule,
   YoungVersions,
-} from './version-refusals.ts';
+} from '@rattlebell/resolver/version-refusals';
 
-import { collectReachableNames, findLockedRegistryPackage } from '../lib/locked-packages.ts';
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
+import { getDirectDependencies } from '@rattlebell/contract/manifest';
+import {
+  findOwnEntry,
+  listPackageEntries,
+  listSortedPackageEntries,
+  listSortedPackageNames,
+} from '@rattlebell/contract/names';
+import { listCountingCombinations } from '@rattlebell/contract/package-document';
+import {
+  buildExactRange,
+  compareVersions,
+  isVersionSatisfying,
+  sortVersionsNewestFirst,
+} from '@rattlebell/contract/versions';
+import { getPlatformTierRank, orderCandidates } from '@rattlebell/resolver/range-judgment';
+import { listVersionsSatisfyingAll, searchDependencies, VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
+import {
+  buildReleaseAgeExclusions,
+  findAcceptanceRefusal,
+  findCandidateRefusal,
+  findPlatformRefusal,
+  isVersionWaived,
+  listCandidateVersions,
+  listPublishedVersions,
+} from '@rattlebell/resolver/version-refusals';
+
+import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegistry } from './resolution-errors.ts';
+
+import { collectReachableNames } from '../lib/locked-packages.ts';
 import {
   buildCombinationConflictError,
   buildRangeOnlyConflictError,
@@ -58,15 +69,6 @@ import {
   listCombinationCauses,
   listHolderCombinations,
 } from './resolution-errors.ts';
-import {
-  buildReleaseAgeExclusions,
-  findAcceptanceRefusal,
-  findCandidateRefusal,
-  findPlatformRefusal,
-  isVersionWaived,
-  listCandidateVersions,
-  listPublishedVersions,
-} from './version-refusals.ts';
 
 export type LoadDocument = (name: PackageName) => Promise<BellResult<PackageDocument>>;
 
@@ -211,24 +213,6 @@ const buildSearchContext = <TContext extends Omit<SearchContext, 'searchedDocume
   };
 };
 
-// Accepted first, then accepted with another compiler, then every state that says nothing about the proof, then refused,
-// which only an entry of failedProofDependencies lets in. uncheckable shares the rank of no answer, so the newest version
-// of a package the platform cannot check does not yield to an old one nobody had checked.
-const platformTierRanks = {
-  'accepted': 0,
-  'accepted-elsewhere': 1,
-  'pending': 2,
-  'undecided': 2,
-  'not-checked': 2,
-  'uncheckable': 2,
-  'refused': 3,
-} as const satisfies Record<VersionCheckJudgment['state'], number>;
-
-const getPlatformTierRank = (version: PackageVersion, compiler: CompilerIdentity | null): number =>
-{
-  return platformTierRanks[getVersionCheckJudgment(version, compiler).state];
-};
-
 const buildFixedGraph = (params: {
   root: ProjectManifest;
   locals: Record<PackageName, LocalPackage>;
@@ -274,46 +258,6 @@ const buildFixedGraph = (params: {
   }
 
   return { success: true, value: { paths: paths, requirements: requirements } };
-};
-
-// The locked version a command keeps first, then newest first, a yanked candidate last: only its lock makes it one, and
-// a released lock yields to every version that is not yanked. Between them the platform tier: only a waived name holds
-// a candidate the platform has not accepted for the compiler.
-const orderCandidates = (params: {
-  candidates: PackageVersion[];
-  keptLockedVersion: Version | null;
-  compiler: CompilerIdentity | null;
-}): PackageVersion[] =>
-{
-  return params.candidates.toSorted((left, right) =>
-  {
-    if (left.version === params.keptLockedVersion)
-    {
-      return -1;
-    }
-
-    if (right.version === params.keptLockedVersion)
-    {
-      return 1;
-    }
-
-    const leftYanked = left.yank !== null;
-    const rightYanked = right.yank !== null;
-
-    if (leftYanked !== rightYanked)
-    {
-      return leftYanked ? 1 : -1;
-    }
-
-    const tierOrder = getPlatformTierRank(left, params.compiler) - getPlatformTierRank(right, params.compiler);
-
-    if (tierOrder !== 0)
-    {
-      return tierOrder;
-    }
-
-    return compareVersions(right.version, left.version);
-  });
 };
 
 // Every version of the package that is a candidate, in the order the search tries them.
@@ -930,7 +874,7 @@ const listPassedOverVersions = (params: {
 
     const platformRefusal = findPlatformRefusal(version, params.context.compiler);
 
-    if (platformRefusal !== null && platformTierRanks[platformRefusal.state] > takenTier)
+    if (platformRefusal !== null && getPlatformTierRank(version, params.context.compiler) > takenTier)
     {
       return [{ version: version.version, reason: platformRefusal }];
     }

@@ -1,12 +1,12 @@
 import type { Advisory } from '@rattlebell/contract/advisories';
 import type { AdvisoryFields } from '@rattlebell/contract/routes/advisories';
 
+import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { multilineNoticeRefusedCharacters } from '@rattlebell/contract/package-document';
 
 import type { Block, Fact, OutputReader } from './blocks.ts';
 
 import { formatAffectedRanges } from '../lib/affected-ranges.ts';
-import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 import { buildFactTable, buildNote } from './blocks.ts';
 import { formatIsoTime } from './format-iso-time.ts';
 

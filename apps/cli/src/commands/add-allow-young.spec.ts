@@ -4,12 +4,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
 
-import type { SpecAgedVersion, SpecPlatform } from '../testing/package-documents.ts';
+import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type { AddResult } from './add.ts';
 
 import { overridesSchema } from '@rattlebell/contract/manifest';
 import { listPackageEntries } from '@rattlebell/contract/names';
+import { buildSpecAcceptedCheck } from '@rattlebell/contract/package-document.fixtures';
 
 import '../testing/dependency-command-mocks.ts';
 
@@ -29,7 +31,7 @@ import {
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildFinishedDetail, FILE_PATH_VERSION, runFailedProofAdd } from '../testing/failed-proof-adds.ts';
-import { buildSpecAcceptedCheck, buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
+import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import { runSpecAdd } from '../testing/project-adds.ts';
 import { addCommand } from './add.ts';
 import { installCommand } from './install.ts';

@@ -3,8 +3,10 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { z } from 'zod';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { publishRoutes } from '@rattlebell/contract/routes/publish';
+import { DEPRECATED_VERSION_INSTALLS_TEXT } from '@rattlebell/contract/version-notice-text';
 
 import type { Command } from '../command.ts';
 
@@ -20,8 +22,6 @@ import {
 import { formatReachedVersions } from '../lib/reached-versions.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { buildAside, buildStatus } from '../output/blocks.ts';
-import { DEPRECATED_VERSION_INSTALLS_TEXT } from '../output/version-notice-text.ts';
-import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 
 export type DeprecateResult = z.output<typeof publishRoutes.deprecateVersions.response>;
 

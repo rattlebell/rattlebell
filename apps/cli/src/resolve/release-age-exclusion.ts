@@ -5,12 +5,16 @@ import type { Version } from '@rattlebell/contract/versions';
 import { dependencyListNames, findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildCaretRange, isVersionSatisfying } from '@rattlebell/contract/versions';
+import {
+  buildReleaseAgeExclusions,
+  formatLimitedList,
+  formatReleaseAgeExclusions,
+} from '@rattlebell/resolver/version-refusals';
 
 import type { AddedPackage } from '../lib/dependency-lists.ts';
 import type { ReleaseAgeHold } from './resolve.ts';
 
 import { formatAddCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
-import { buildReleaseAgeExclusions, formatLimitedList, formatReleaseAgeExclusions } from './version-refusals.ts';
 
 type ExcludableVersion = {
   name: PackageName;

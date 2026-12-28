@@ -25,12 +25,12 @@ import {
   UNREACHABLE_ANSWER,
 } from '@rattlebell/contract/client.fixtures';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { createDeadlineFetch } from '@rattlebell/contract/deadline-fetch';
 import { compilerArchiveKinds } from '@rattlebell/contract/listed-toolchains';
 import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { buildCompilerArchivePath, buildCompilerProofKitReleaseAssetName } from '@rattlebell/contract/registry-layout';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { createDeadlineFetch } from './deadline-fetch.ts';
 import { publishProofKits } from './publish-proof-kits.ts';
 import { getSpecRelease } from './release-plan.fixtures.ts';
 import { buildReleaseBody, buildReleaseTitle } from './release-text.ts';

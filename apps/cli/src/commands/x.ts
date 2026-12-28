@@ -4,6 +4,7 @@ import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { processEndToExitStatus } from '@rattlebell/child-process/foreground-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { buildProjectlessContext, buildYoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import type { Command } from '../command.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
@@ -15,7 +16,6 @@ import { formatPackageCall, parsePackageArgument } from '../lib/package-argument
 import { findRegistryOption } from '../lib/registry.ts';
 import { choosePublishedProgram, createOtherWaySearch } from '../resolve/published-program.ts';
 import { formatKeptArgumentsClause } from '../resolve/run-choice.ts';
-import { buildProjectlessContext, buildYoungVersionRule } from '../resolve/version-refusals.ts';
 import { targetToProgramRoute } from '../toolchain/host.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { buildRunDocumentLoader } from './install.ts';

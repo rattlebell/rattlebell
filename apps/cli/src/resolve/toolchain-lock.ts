@@ -6,25 +6,22 @@ import type { Integrity } from '@rattlebell/contract/versions';
 
 import { compilerArchiveNames } from '@rattlebell/archive/compiler-archive-rules';
 import {
-  compilerPinToRelease,
   compilerTargetTexts,
   DEFAULT_COMPILER_DISTRIBUTION,
   formatCompilerPin,
   formatCompilerText,
-  isCompilerOfRelease,
   isSameCompiler,
   PROVING_COMPILER_TARGET,
 } from '@rattlebell/contract/compilers';
-import { findNewestInstallableToolchain, getToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
+import {
+  findNewestInstallableToolchain,
+  findPinnedToolchain,
+  getToolchainIntegrities,
+  isToolchainOfPin,
+} from '@rattlebell/contract/listed-toolchains';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
 export const NO_TOOLCHAIN_LISTED_TEXT = 'The registry lists no toolchain that bell can install yet.';
-
-const isToolchainOfPin = (toolchain: Pick<LockedCompilerToolchain, 'compiler'>, pin: CompilerPin): boolean =>
-{
-  return isCompilerOfRelease(toolchain.compiler, compilerPinToRelease(pin))
-    && toolchain.compiler.target === PROVING_COMPILER_TARGET;
-};
 
 // A toolchain the registry built itself has no archive bell installs, so the list counts as if it held none.
 const listImportedToolchains = (toolchains: ListedToolchain[]): ImportedToolchain[] =>
@@ -183,9 +180,9 @@ export const lockListedToolchain = (
   pin: CompilerPin,
 ): BellResult<LockedCompilerToolchain> =>
 {
-  const toolchain = listImportedToolchains(toolchains).find((candidate) => isToolchainOfPin(candidate, pin));
+  const toolchain = findPinnedToolchain(toolchains, pin);
 
-  if (toolchain === undefined)
+  if (toolchain === null)
   {
     return {
       success: false,
