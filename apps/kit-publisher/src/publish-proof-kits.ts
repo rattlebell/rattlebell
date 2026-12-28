@@ -265,32 +265,23 @@ const downloadArchives = async (params: {
   return { success: true, value: archiveFilePaths };
 };
 
-const copyArchivesIntoRelease = async (params: {
-  effects: KitPublisherEffects;
-  release: ProofKitRelease;
-  workFolderPath: string;
-}): Promise<RunReport> =>
+const publishProofKit = async (effects: KitPublisherEffects, release: ProofKitRelease): Promise<RunReport> =>
 {
-  const downloads = await downloadArchives(params);
+  await using workFolder = await mkdtempDisposable(join(tmpdir(), 'rattlebell-kit-publisher-'));
+  const downloads = await downloadArchives({ effects: effects, release: release, workFolderPath: workFolder.path });
 
   if (!downloads.success)
   {
     return downloads.error;
   }
 
-  return publishVerifiedArchives({
-    runGh: params.effects.runGh,
-    release: params.release,
+  // The await keeps the work folder until the release is published.
+  return await publishVerifiedArchives({
+    runGh: effects.runGh,
+    release: release,
     archiveFilePaths: downloads.value,
-    bodyFilePath: join(params.workFolderPath, 'release.md'),
+    bodyFilePath: join(workFolder.path, 'release.md'),
   });
-};
-
-const publishProofKit = async (effects: KitPublisherEffects, release: ProofKitRelease): Promise<RunReport> =>
-{
-  await using workFolder = await mkdtempDisposable(join(tmpdir(), 'rattlebell-kit-publisher-'));
-
-  return await copyArchivesIntoRelease({ effects: effects, release: release, workFolderPath: workFolder.path });
 };
 
 const buildTooLargeReport = (release: ProofKitRelease): RunReport =>
