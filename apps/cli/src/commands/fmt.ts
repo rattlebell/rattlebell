@@ -4,7 +4,13 @@ import type { FormatAnswer, SourceText, SourceTextPlace } from '@rattlebell/proo
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Block, NextStep } from '../output/blocks.ts';
-import type { FileChange, FormatResult, SourceFile } from '../resolve/format-outcome.ts';
+import type {
+  FileChange,
+  FormatResult,
+  FormatResultProject,
+  FormatResultStdin,
+  SourceFile,
+} from '../resolve/format-outcome.ts';
 import type { OpenedFormatRun } from '../toolchain/project-run.ts';
 
 import { lstat, readFile } from 'node:fs/promises';
@@ -35,10 +41,6 @@ import {
   joinFormatAnswers,
 } from '../resolve/format-outcome.ts';
 import { openFormatRun } from '../toolchain/project-run.ts';
-
-type ProjectFormatResult = Extract<FormatResult, { source: 'project'; }>;
-
-type StdinFormatResult = Extract<FormatResult, { source: 'stdin'; }>;
 
 type FormatRequestProject = {
   source: 'project';
@@ -215,7 +217,7 @@ const formatProject = async (params: {
   context: CommandContext;
   opened: OpenedFormatRun;
   isCheck: boolean;
-}): Promise<BellResult<ProjectFormatResult>> =>
+}): Promise<BellResult<FormatResultProject>> =>
 {
   const projectFolderPath = params.opened.project.folderPath;
   const files = await loadSourceFiles(projectFolderPath);
@@ -324,7 +326,7 @@ const formatStdin = async (params: {
   opened: OpenedFormatRun;
   request: FormatRequestStdin;
   isCheck: boolean;
-}): Promise<BellResult<StdinFormatResult>> =>
+}): Promise<BellResult<FormatResultStdin>> =>
 {
   const content = await params.context.loadStdin();
   const answers = await formatTexts({
@@ -365,7 +367,7 @@ const formatStdin = async (params: {
   };
 };
 
-const buildSummaryBlock = (result: ProjectFormatResult): Block | null =>
+const buildSummaryBlock = (result: FormatResultProject): Block | null =>
 {
   const fileText = formatCount(result.fileCount, 'file', 'files');
   const changedCount = result.changed.length;
@@ -406,7 +408,7 @@ const buildSummaryBlock = (result: ProjectFormatResult): Block | null =>
   });
 };
 
-const listFailedBlocks = (result: ProjectFormatResult): Block[] =>
+const listFailedBlocks = (result: FormatResultProject): Block[] =>
 {
   const rejectedLines = result.failed.flatMap((file) =>
   {
@@ -438,7 +440,7 @@ const listFailedBlocks = (result: ProjectFormatResult): Block[] =>
   return blocks;
 };
 
-const listSkippedBlocks = (result: ProjectFormatResult): Block[] =>
+const listSkippedBlocks = (result: FormatResultProject): Block[] =>
 {
   if (result.skipped.length === 0)
   {
@@ -459,7 +461,7 @@ const listSkippedBlocks = (result: ProjectFormatResult): Block[] =>
   })];
 };
 
-const listNextSteps = (result: ProjectFormatResult): NextStep[] =>
+const listNextSteps = (result: FormatResultProject): NextStep[] =>
 {
   const isRunLeft = (result.isCheck && result.changed.length > 0)
     || result.failed.some((file) => file.kind === 'changed-meanwhile');
@@ -467,7 +469,7 @@ const listNextSteps = (result: ProjectFormatResult): NextStep[] =>
   return isRunLeft ? [{ command: 'fmt', text: 'format what is left' }] : [];
 };
 
-const listProjectBlocks = (result: ProjectFormatResult): Block[] =>
+const listProjectBlocks = (result: FormatResultProject): Block[] =>
 {
   const summary = buildSummaryBlock(result);
 

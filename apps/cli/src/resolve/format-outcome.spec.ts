@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { FormatResult, SourceFile } from './format-outcome.ts';
+import type { FormatResult, FormatResultProject, SourceFile } from './format-outcome.ts';
 
 import { buildProjectFormatResult, getFormatExitStatus, joinFormatAnswers } from './format-outcome.ts';
 
@@ -64,7 +64,7 @@ describe('buildProjectFormatResult', () =>
 
 describe('getFormatExitStatus', () =>
 {
-  const clean: Extract<FormatResult, { source: 'project'; }> = {
+  const clean: FormatResultProject = {
     source: 'project',
     isCheck: false,
     fileCount: 4,
