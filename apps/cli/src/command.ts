@@ -108,7 +108,7 @@ export type CommandContext = {
   // null for a run that may use the network. In a run offline, registry answers a package document and the list of the
   // toolchains from the store, and it and fetch refuse every other request without sending it.
   offline: OfflineRun | null;
-  // Why the first answer of the registry that this run could not save for a later run offline was not saved.
+  // Why a later run offline would not take an answer the registry gave this run, for the first such answer.
   findRecordFault: () => BellError | null;
   credentials: CredentialsStore;
   store: PackageStore;

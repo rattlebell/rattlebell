@@ -25,6 +25,8 @@ A toolchain with its proof kit takes about 3.3 GB. What the machine holds alread
 
 A project without a [pin](/docs/toolchains#the-pin) gets its packages alone, and one whose lockfile locks no proof kit cannot be checked offline. `bell fetch` says so in both cases. With `--json`, the result names all it loaded; see [What a fetch loaded](/docs/json-output#what-a-fetch-loaded).
 
+On a machine that cannot run the compiler, such as one with Windows or one where Docker does not answer, `bell fetch` in a project with a pin ends with that error. By then it has loaded the documents, the tarballs, and the list of the toolchains, so `bell install --offline` works there all the same.
+
 ## --offline
 
 `--offline` is a global option, so it goes with every command. `bell` then sends no request, takes everything from your machine, and says how old it is:
@@ -87,7 +89,10 @@ A command that has no use without the registry ends with `network-required` and 
 | `bell fetch`, `bell search`, `bell login`, `bell whoami`     | End with `network-required`.                                                                          |
 | `bell publish`, `bell unpublish`, `bell yank`, `bell unyank` | End with `network-required`. `bell publish --dry-run` works, since it asks no registry.               |
 | `bell deprecate`, `bell undeprecate`                         | End with `network-required`.                                                                          |
+| `bell logout`                                                | Deletes the token on this machine, but does not revoke it at the registry.                            |
 | `bell ls`, `bell tree`, `bell why`, `bell pack`              | Work as always, since they ask no registry.                                                           |
+
+After a `bell logout` offline, the token stays valid at the registry until it expires. To end it sooner, revoke it on the page `/account`.
 
 Where `bell x` runs a program [in Docker](/docs/published-programs#in-docker), the machine has to hold the image too, which is the one of the compiler. A run of `bell x` with a network downloads it, and so does `bell fetch` in a project with a pin.
 
