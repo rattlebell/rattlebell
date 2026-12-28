@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import { getToolFolders, loadProofRecordText, writeToolProject } from './project-folder.ts';
+import { getToolFolders, loadProofRecordText, loadSourceTexts, writeToolProject } from './project-folder.ts';
 import { greetingPackage, shoutPackage, writeSampleProject } from './sample-packages.fixtures.ts';
 import { buildProofToolProject, buildToolProject } from './tool-project.ts';
 
@@ -173,6 +173,35 @@ describe('writeToolProject', () =>
 
     expect(written).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
     expect(written.success ? null : written.error.message).toContain('could not prepare the project');
+  });
+});
+
+describe('loadSourceTexts', () =>
+{
+  it('reads each file out of the project the tool read, by the path the tool names it by', async () =>
+  {
+    const { project, folders } = await createSpecProject();
+
+    await writeToolProject(buildToolProject(project), folders);
+
+    expect(await loadSourceTexts(folders, ['acme__shout/src/lib.rt'])).toEqual({
+      success: true,
+      value: new Map([['acme__shout/src/lib.rt', shoutPackage.files['src/lib.rt']]]),
+    });
+  });
+
+  it('says that a file cannot be read, with its path and the system code', async () =>
+  {
+    const folders = getToolFolders(await createTemporaryFolder());
+    const filePath = join(folders.projectFolderPath, 'acme__shout', 'src', 'lib.rt');
+
+    expect(await loadSourceTexts(folders, ['acme__shout/src/lib.rt'])).toMatchObject({
+      success: false,
+      error: {
+        code: 'file-system-failed',
+        message: `rattlebell could not read the source file ${filePath}: the file system answered ENOENT.`,
+      },
+    });
   });
 });
 

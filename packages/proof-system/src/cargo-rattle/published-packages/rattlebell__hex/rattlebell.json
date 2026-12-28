@@ -1,0 +1,8 @@
+{
+  "name": "rattlebell__hex",
+  "version": "0.1.1",
+  "description": "Hexadecimal text of bytes and back, lower or upper case (RFC 4648, base16).",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/rattlebell/fundamentals",
+  "keywords": ["hex", "base16", "encoding", "rfc4648"]
+}

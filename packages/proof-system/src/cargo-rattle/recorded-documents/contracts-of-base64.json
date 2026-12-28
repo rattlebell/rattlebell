@@ -1,0 +1,671 @@
+{
+  "formatVersion": 1,
+  "name": "rattlebell__base64",
+  "version": "0.1.1",
+  "compiler": {
+    "distribution": "rattle-foundation",
+    "version": "0.1.0-preview.3",
+    "commit": "5e4eded2ac5599c3f13a62d70219694c4853e85e",
+    "target": "x86_64-linux"
+  },
+  "functions": [
+    {
+      "path": "<rattlebell__base64::alphabet::Alphabet as std::fmt::Debug>::fmt",
+      "compilerPath": "rattlebell__base64::alphabet::impl-crate-fmt-Debug-for-Alphabet::fmt",
+      "name": "fmt",
+      "owner": {
+        "kind": "impl",
+        "type": "rattlebell__base64::alphabet::Alphabet",
+        "trait": "std::fmt::Debug"
+      },
+      "place": {
+        "path": "src/alphabet.rt",
+        "line": 12,
+        "column": 10
+      },
+      "signature": "fn fmt(&self, __formatter: &mut crate::fmt::Formatter<'_>) -> crate::fmt::Result",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "self",
+          "passing": "shared",
+          "type": {
+            "written": null,
+            "resolved": "&rattlebell__base64::alphabet::Alphabet"
+          }
+        },
+        {
+          "name": "f",
+          "passing": "mutable",
+          "type": {
+            "written": "&mut crate::fmt::Formatter<'_>",
+            "resolved": "&mut std::fmt::formatter::Formatter<std::string::String>"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "crate::fmt::Result",
+        "resolved": "core::result::Result<(), std::fmt::Error>"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": null,
+          "text": "fmt_gives self.now f.old result f.new",
+          "isAboutRawMemory": false,
+          "place": null
+        }
+      ],
+      "isComplete": true,
+      "isTotal": true,
+      "isPanicFree": true,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": null
+    },
+    {
+      "path": "<rattlebell__base64::config::Config as std::fmt::Debug>::fmt",
+      "compilerPath": "rattlebell__base64::config::impl-crate-fmt-Debug-for-Config::fmt",
+      "name": "fmt",
+      "owner": {
+        "kind": "impl",
+        "type": "rattlebell__base64::config::Config",
+        "trait": "std::fmt::Debug"
+      },
+      "place": {
+        "path": "src/config.rt",
+        "line": 10,
+        "column": 10
+      },
+      "signature": "fn fmt(&self, __formatter: &mut crate::fmt::Formatter<'_>) -> crate::fmt::Result",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "self",
+          "passing": "shared",
+          "type": {
+            "written": null,
+            "resolved": "&rattlebell__base64::config::Config"
+          }
+        },
+        {
+          "name": "f",
+          "passing": "mutable",
+          "type": {
+            "written": "&mut crate::fmt::Formatter<'_>",
+            "resolved": "&mut std::fmt::formatter::Formatter<std::string::String>"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "crate::fmt::Result",
+        "resolved": "core::result::Result<(), std::fmt::Error>"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": null,
+          "text": "fmt_gives self.now f.old result f.new",
+          "isAboutRawMemory": false,
+          "place": null
+        }
+      ],
+      "isComplete": true,
+      "isTotal": true,
+      "isPanicFree": true,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": null
+    },
+    {
+      "path": "rattlebell__base64::config::encode",
+      "compilerPath": "rattlebell__base64::config::encode",
+      "name": "encode",
+      "owner": null,
+      "place": {
+        "path": "src/config.rt",
+        "line": 27,
+        "column": 1
+      },
+      "signature": "pub fn encode(bytes: &[u8]) -> String",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "bytes",
+          "passing": "shared",
+          "type": {
+            "written": "&[u8]",
+            "resolved": "&[u8]"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "String",
+        "resolved": "std::string::String"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": "encoded",
+          "text": "result ≡ specs.encoded types.Standard true bytes.now",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/config.rt",
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "keyword": "ensures",
+          "name": "sized",
+          "text": "length result ≡ specs.encoded_length true (length bytes.now)",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/config.rt",
+            "line": 29,
+            "column": 5
+          }
+        }
+      ],
+      "isComplete": true,
+      "isTotal": true,
+      "isPanicFree": true,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": "The base64 text of `bytes` in `STANDARD`: the standard alphabet with padding."
+    },
+    {
+      "path": "rattlebell__base64::config::decode",
+      "compilerPath": "rattlebell__base64::config::decode",
+      "name": "decode",
+      "owner": null,
+      "place": {
+        "path": "src/config.rt",
+        "line": 35,
+        "column": 1
+      },
+      "signature": "pub fn decode(text: &str) -> Result<Vec<u8>, DecodeError>",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "text",
+          "passing": "shared",
+          "type": {
+            "written": "&str",
+            "resolved": "&str"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "Result<Vec<u8>, DecodeError>",
+        "resolved": "core::result::Result<alloc::vec::Vec<u8, alloc::alloc::Global>, rattlebell__base64::error::DecodeError>"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": "decoded",
+          "text": "specs.Decodes types.Standard true text.now result",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/config.rt",
+            "line": 36,
+            "column": 5
+          }
+        },
+        {
+          "keyword": "ensures",
+          "name": "roundtrip",
+          "text": "(bytes : List ℕ)\n            → specs.AllBytes bytes\n            → text.now ≡ specs.encoded types.Standard true bytes\n            → result ≡ Ok bytes",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/config.rt",
+            "line": 37,
+            "column": 5
+          }
+        }
+      ],
+      "isComplete": true,
+      "isTotal": true,
+      "isPanicFree": true,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": "The bytes of a base64 `text` in `STANDARD`, decoded as strictly as `Config::decode`."
+    },
+    {
+      "path": "rattlebell__base64::config::Config::decode",
+      "compilerPath": "rattlebell__base64::decode::impl-Config::decode",
+      "name": "decode",
+      "owner": {
+        "kind": "impl",
+        "type": "rattlebell__base64::config::Config",
+        "trait": null
+      },
+      "place": {
+        "path": "src/decode.rt",
+        "line": 24,
+        "column": 5
+      },
+      "signature": "pub fn decode(&self, text: &str) -> Result<Vec<u8>, DecodeError>",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "self",
+          "passing": "shared",
+          "type": {
+            "written": null,
+            "resolved": "&rattlebell__base64::config::Config"
+          }
+        },
+        {
+          "name": "text",
+          "passing": "shared",
+          "type": {
+            "written": "&str",
+            "resolved": "&str"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "Result<Vec<u8>, DecodeError>",
+        "resolved": "core::result::Result<alloc::vec::Vec<u8, alloc::alloc::Global>, rattlebell__base64::error::DecodeError>"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": "decoded",
+          "text": "specs.Decodes self.now.alphabet self.now.padded text.now result",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/decode.rt",
+            "line": 25,
+            "column": 9
+          }
+        },
+        {
+          "keyword": "ensures",
+          "name": "roundtrip",
+          "text": "(bytes : List ℕ)\n                → specs.AllBytes bytes\n                → text.now ≡ specs.encoded self.now.alphabet self.now.padded bytes\n                → result ≡ Ok bytes",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/decode.rt",
+            "line": 26,
+            "column": 9
+          }
+        }
+      ],
+      "isComplete": true,
+      "isTotal": true,
+      "isPanicFree": true,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": "The bytes of a base64 `text` in this config, which must be the one text `encode` writes\nfor them.\n\nThe empty text gives no bytes. No whitespace or line break is skipped. The checks run in\nthis order, and the first that fails is the error:\n1. every byte before the first `=` is a symbol of the alphabet, else\n   `DecodeError::InvalidByte`;\n2. after the first `=` comes only `=`: a symbol there is `DecodeError::MisplacedPadding`,\n   any other byte `DecodeError::InvalidByte`;\n3. the symbols do not leave one over a multiple of four, else `DecodeError::InvalidLength`;\n4. a config that does not pad sees no `=`, else `DecodeError::UnexpectedPadding`; one that\n   pads sees exactly the `=` that fill the last group to four bytes, else\n   `DecodeError::MissingPadding` when there is none or `DecodeError::WrongPaddingCount`;\n5. the bits of the last symbol that fall past the last byte are zero, else\n   `DecodeError::NonZeroTrailingBits`."
+    },
+    {
+      "path": "rattlebell__base64::config::Config::encode",
+      "compilerPath": "rattlebell__base64::encode::impl-Config::encode",
+      "name": "encode",
+      "owner": {
+        "kind": "impl",
+        "type": "rattlebell__base64::config::Config",
+        "trait": null
+      },
+      "place": {
+        "path": "src/encode.rt",
+        "line": 8,
+        "column": 5
+      },
+      "signature": "pub fn encode(&self, bytes: &[u8]) -> String",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "self",
+          "passing": "shared",
+          "type": {
+            "written": null,
+            "resolved": "&rattlebell__base64::config::Config"
+          }
+        },
+        {
+          "name": "bytes",
+          "passing": "shared",
+          "type": {
+            "written": "&[u8]",
+            "resolved": "&[u8]"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "String",
+        "resolved": "std::string::String"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": "encoded",
+          "text": "result ≡ specs.encoded self.now.alphabet self.now.padded bytes.now",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/encode.rt",
+            "line": 9,
+            "column": 9
+          }
+        },
+        {
+          "keyword": "ensures",
+          "name": "sized",
+          "text": "length result ≡ specs.encoded_length self.now.padded (length bytes.now)",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/encode.rt",
+            "line": 10,
+            "column": 9
+          }
+        }
+      ],
+      "isComplete": true,
+      "isTotal": true,
+      "isPanicFree": true,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": "The base64 text of `bytes` in this config: four symbols for every three bytes, and for the\nlast one or two bytes two or three symbols, padded with `=` when the config pads."
+    },
+    {
+      "path": "<rattlebell__base64::error::DecodeError as std::fmt::Debug>::fmt",
+      "compilerPath": "rattlebell__base64::error::impl-crate-fmt-Debug-for-DecodeError::fmt",
+      "name": "fmt",
+      "owner": {
+        "kind": "impl",
+        "type": "rattlebell__base64::error::DecodeError",
+        "trait": "std::fmt::Debug"
+      },
+      "place": {
+        "path": "src/error.rt",
+        "line": 8,
+        "column": 10
+      },
+      "signature": "fn fmt(&self, __formatter: &mut crate::fmt::Formatter<'_>) -> crate::fmt::Result",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "self",
+          "passing": "shared",
+          "type": {
+            "written": null,
+            "resolved": "&rattlebell__base64::error::DecodeError"
+          }
+        },
+        {
+          "name": "f",
+          "passing": "mutable",
+          "type": {
+            "written": "&mut crate::fmt::Formatter<'_>",
+            "resolved": "&mut std::fmt::formatter::Formatter<std::string::String>"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "crate::fmt::Result",
+        "resolved": "core::result::Result<(), std::fmt::Error>"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": null,
+          "text": "fmt_gives self.now f.old result f.new",
+          "isAboutRawMemory": false,
+          "place": null
+        }
+      ],
+      "isComplete": true,
+      "isTotal": true,
+      "isPanicFree": true,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": null
+    },
+    {
+      "path": "<rattlebell__base64::error::DecodeError as std::fmt::Display>::fmt",
+      "compilerPath": "rattlebell__base64::error::impl-fmt-Display-for-DecodeError::fmt",
+      "name": "fmt",
+      "owner": {
+        "kind": "impl",
+        "type": "rattlebell__base64::error::DecodeError",
+        "trait": "std::fmt::Display"
+      },
+      "place": {
+        "path": "src/error.rt",
+        "line": 62,
+        "column": 5
+      },
+      "signature": "fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "self",
+          "passing": "shared",
+          "type": {
+            "written": null,
+            "resolved": "&rattlebell__base64::error::DecodeError"
+          }
+        },
+        {
+          "name": "f",
+          "passing": "mutable",
+          "type": {
+            "written": "&mut fmt::Formatter<'_>",
+            "resolved": "&mut std::fmt::formatter::Formatter<std::string::String>"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "fmt::Result",
+        "resolved": "core::result::Result<(), std::fmt::Error>"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": null,
+          "text": "elim (shows self.now) [\n                None ↦ ⊤\n              | Some text ↦ specs.fmt.WritesSome (λ it. Some it) (λ _. Some false) text f.old f.new result\n            ]",
+          "isAboutRawMemory": false,
+          "place": null
+        }
+      ],
+      "isComplete": true,
+      "isTotal": true,
+      "isPanicFree": true,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": null
+    }
+  ],
+  "types": [
+    {
+      "path": "rattlebell__base64::alphabet::Alphabet",
+      "place": {
+        "path": "src/alphabet.rt",
+        "line": 12,
+        "column": 1
+      },
+      "generics": [],
+      "ghostFields": [],
+      "model": null,
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "Standard",
+          "fields": []
+        },
+        {
+          "name": "UrlSafe",
+          "fields": []
+        }
+      ],
+      "docComment": "The 64 symbols a base64 text is written in. The two alphabets differ only in the symbols for 62\nand 63."
+    },
+    {
+      "path": "rattlebell__base64::config::Config",
+      "place": {
+        "path": "src/config.rt",
+        "line": 10,
+        "column": 1
+      },
+      "generics": [],
+      "ghostFields": [],
+      "model": null,
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "alphabet",
+          "type": {
+            "written": "Alphabet",
+            "resolved": "rattlebell__base64::alphabet::Alphabet"
+          }
+        },
+        {
+          "name": "padded",
+          "type": {
+            "written": "bool",
+            "resolved": "bool"
+          }
+        }
+      ],
+      "hasPrivateFields": false,
+      "docComment": "How a base64 text is written: its alphabet and whether it ends in padding. `encode.rt` and\n`decode.rt` hold its methods `encode` and `decode`."
+    },
+    {
+      "path": "rattlebell__base64::error::DecodeError",
+      "place": {
+        "path": "src/error.rt",
+        "line": 8,
+        "column": 1
+      },
+      "generics": [],
+      "ghostFields": [],
+      "model": null,
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "InvalidByte",
+          "fields": [
+            {
+              "name": "index",
+              "type": {
+                "written": "usize",
+                "resolved": "usize"
+              }
+            },
+            {
+              "name": "byte",
+              "type": {
+                "written": "u8",
+                "resolved": "u8"
+              }
+            }
+          ]
+        },
+        {
+          "name": "MisplacedPadding",
+          "fields": [
+            {
+              "name": "index",
+              "type": {
+                "written": "usize",
+                "resolved": "usize"
+              }
+            }
+          ]
+        },
+        {
+          "name": "InvalidLength",
+          "fields": [
+            {
+              "name": "symbols",
+              "type": {
+                "written": "usize",
+                "resolved": "usize"
+              }
+            }
+          ]
+        },
+        {
+          "name": "UnexpectedPadding",
+          "fields": [
+            {
+              "name": "index",
+              "type": {
+                "written": "usize",
+                "resolved": "usize"
+              }
+            }
+          ]
+        },
+        {
+          "name": "MissingPadding",
+          "fields": [
+            {
+              "name": "expected",
+              "type": {
+                "written": "usize",
+                "resolved": "usize"
+              }
+            }
+          ]
+        },
+        {
+          "name": "WrongPaddingCount",
+          "fields": [
+            {
+              "name": "index",
+              "type": {
+                "written": "usize",
+                "resolved": "usize"
+              }
+            },
+            {
+              "name": "count",
+              "type": {
+                "written": "usize",
+                "resolved": "usize"
+              }
+            },
+            {
+              "name": "expected",
+              "type": {
+                "written": "usize",
+                "resolved": "usize"
+              }
+            }
+          ]
+        },
+        {
+          "name": "NonZeroTrailingBits",
+          "fields": [
+            {
+              "name": "index",
+              "type": {
+                "written": "usize",
+                "resolved": "usize"
+              }
+            },
+            {
+              "name": "byte",
+              "type": {
+                "written": "u8",
+                "resolved": "u8"
+              }
+            }
+          ]
+        }
+      ],
+      "docComment": "Why a text is not the base64 of any bytes in the config it was decoded in. An index counts\nbytes of the text from 0."
+    }
+  ]
+}

@@ -123,6 +123,14 @@ A case is an entry in `src/cargo-rattle/sample-runs.fixtures.ts`: the packages i
 RATTLE_RELEASE_PATH=<folder> RATTLE_RECORD_OUTPUT=1 pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/conformance.spec.ts --testNamePattern '<title of the case>$'
 ```
 
+A case that lists contracts is an entry in `src/cargo-rattle/contracts-samples.fixtures.ts` instead: a title, the name of its recording, and its packages, which it can read from `examples/` or from `src/cargo-rattle/published-packages`. The answer it expects is a file, the contracts document in `src/cargo-rattle/recorded-documents` with the name of the recording. A run writes the document of a new case by itself. To renew the one of a changed case together with its recording, add `--update` to the command above. After a change of the adapter alone, renew the documents from the recordings, without a toolchain:
+
+```sh
+pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle.spec.ts --update
+```
+
+Then run the specs again without `--update`, since one document has to hold for each release, and read the changed documents against the sources before you commit them.
+
 To add a release, first give it an entry on top of the table `recordedCompilerIntegrities` in `src/cargo-rattle/recorded-runs.fixtures.ts`, then record every case against it. The run without an entry fails, and its message names the hash.
 
 ## Changing the manifest
