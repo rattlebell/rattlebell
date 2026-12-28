@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CommandDescription } from '@rattlebell/contract/commands';
 import type { Version } from '@rattlebell/contract/versions';
 
+import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
+import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
@@ -27,12 +29,16 @@ import type { UpdateCheck } from './update-notice/rules.ts';
 import { toCommandEntry } from './command.ts';
 import { commands } from './commands/index.ts';
 import { createCredentialsStore } from './lib/credentials.ts';
+import { openRegistryAccess } from './lib/registry-access.ts';
+import { createRegistryRecords } from './lib/registry-records.ts';
 import { buildProcessContext, loadRegistryToken } from './main.ts';
 import { buildNote, buildStatus } from './output/blocks.ts';
 import { getSpecValue } from './testing/bell-result.ts';
 import { runSpecBell, startSpecBell } from './testing/bell-run.ts';
 import { buildSpecCommandContextFromFetch } from './testing/command-context.ts';
 import { specLockedRelease } from './testing/compiler-release.ts';
+import { buildSpecPackageDocumentFromVersions } from './testing/package-documents.ts';
+import { createTemporaryFolder } from './testing/temporary-folder.ts';
 import { buildHeadlessTerminalOutput, buildRecordedTerminalOutput } from './testing/terminal-output.ts';
 import { buildFakeUpdateNoticeSources } from './testing/update-notice-sources.ts';
 
@@ -411,6 +417,8 @@ describe('runBell', () =>
     { argv: ['--version'], env: {}, screen: null },
     { argv: ['--version', '--json'], env: {}, screen: specScreen },
     { argv: ['completion', '--version'], env: {}, screen: specScreen },
+    { argv: ['--version', '--offline'], env: {}, screen: specScreen },
+    { argv: ['--version'], env: { RATTLEBELL_OFFLINE: '1' }, screen: specScreen },
   ])('asks npm nothing and names no newer version for $argv with $env on the screen $screen', async (testCase) =>
   {
     const run = startSpecBellAfterNotice({
@@ -908,6 +916,8 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
   --json            Print each event and the outcome as JSON. Default: false.
   --verbose         Print every line of the compiler and every package, where a count stands otherwise. Default: false.
   --registry <url>  The registry, by default RATTLEBELL_REGISTRY or https://rattlebell.com.
+  --offline         Send no request and take everything from this machine, by default when RATTLEBELL_OFFLINE is set.
+  --no-offline      Use the network, also when RATTLEBELL_OFFLINE is set.
   --help            Print the general help, or with a command its usage and its options. Default: false.
   --version         Print the version of bell, and name a newer one when npm holds it. Default: false.
 `);
@@ -922,6 +932,7 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
   RATTLEBELL_REGISTRY       The registry, when --registry is left out.
   RATTLEBELL_HOME           The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.
   RATTLEBELL_BIN_DIR        The folder of the commands bell add -g keeps, by default ~/.local/bin.
+  RATTLEBELL_OFFLINE        Set to 1 to send no request, as with --offline.
   RATTLEBELL_ANIMATION      Set to off for plain lines on a terminal, in place of the animated line.
   RATTLEBELL_UPDATE_NOTICE  Set to off to stop the check for a newer bell and its notice.
 `);
@@ -950,6 +961,129 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
       expect(parseJsonOutcome(run)).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
     },
   );
+});
+
+describe('runBell offline', () =>
+{
+  const lookDescription = {
+    group: 'packages',
+    alias: null,
+    summary: 'Look at packages.',
+    usage: 'bell look [<name>...]',
+    options: {},
+    allowPositionals: true,
+    guide: { title: 'Looking', slug: 'looking' },
+    note: null,
+  } as const satisfies CommandDescription;
+
+  // Ends with the error of the first package that has no document.
+  const lookImplementation: CommandImplementation<typeof lookDescription, { isOffline: boolean; }> = {
+    run: async (input, context) =>
+    {
+      for (const name of input.positionals)
+      {
+        const document = await context.registry.packages.getPackageDocument({ name: name });
+
+        if (!document.success)
+        {
+          return document;
+        }
+      }
+
+      return { success: true, value: { isOffline: context.offline !== null } };
+    },
+    blocks: () => [buildNote('Looked.')],
+  };
+
+  // A run on a store that holds the document of geometry since 2025-12-24, 8 days before the clock of the context.
+  const runLook = async (argv: string[], env: Record<string, string> = {}): Promise<SpecBellRun> =>
+  {
+    const storeFolderPath = await createTemporaryFolder();
+    const name = packageNameSchema.parse('geometry');
+
+    await createRegistryRecords({ storeFolderPath: storeFolderPath, registryUrl: DEFAULT_REGISTRY_URL })
+      .getPackageDocumentFile(name)
+      .save({
+        loadedAt: new Date('2025-12-24T00:00:00.000Z'),
+        answer: { success: true, value: buildSpecPackageDocumentFromVersions({ name: name, versions: [] }) },
+      }, SPEC_NOW);
+
+    return runSpecBell({
+      argv: argv,
+      env: env,
+      commandEntries: [
+        toCommandEntry({ name: 'look', description: lookDescription, implementation: lookImplementation }),
+      ],
+      buildContext: async (params) =>
+      {
+        const context = getSpecValue(await buildSpecContext(params));
+        const access = openRegistryAccess({
+          ...context,
+          storeFolderPath: storeFolderPath,
+          isOffline: params.isOffline,
+        });
+
+        return { success: true, value: { ...context, ...access } };
+      },
+    });
+  };
+
+  const AGE_LINE = 'Offline: what the registry said comes from the store, as of 2025-12-24 00:00 UTC, 8 days ago.\n';
+
+  it('writes how old the saved answers are after the outcome, on stderr', async () =>
+  {
+    expect(await runLook(['look', 'geometry', '--offline'])).toEqual({
+      exitStatus: 0,
+      stdout: 'Looked.\n',
+      stderr: AGE_LINE,
+    });
+  });
+
+  it('writes it after an error too', async () =>
+  {
+    const run = await runLook(['look', 'geometry', 'strings', '--offline']);
+
+    expect(run.exitStatus).toBe(1);
+    expect(run.stderr).toMatch(/^error {2}not-stored\n/u);
+    expect(run.stderr.endsWith(`\n${AGE_LINE}`)).toBe(true);
+  });
+
+  it('answers it as asOf beside ok with --json, for a result and for an error', async () =>
+  {
+    const asOf = '2025-12-24T00:00:00.000Z';
+
+    expect(parseJsonOutcome(await runLook(['look', 'geometry', '--offline', '--json']))).toEqual({
+      ok: true,
+      result: { isOffline: true },
+      asOf: asOf,
+    });
+    expect(parseJsonOutcome(await runLook(['look', 'geometry', 'strings', '--offline', '--json']))).toMatchObject({
+      ok: false,
+      error: { code: 'not-stored' },
+      asOf: asOf,
+    });
+  });
+
+  it('names no age where the run took no saved answer', async () =>
+  {
+    expect((await runLook(['look', '--offline'])).stderr).toBe('');
+    expect((await runLook(['look', 'strings', '--offline'])).stderr).not.toContain('Offline: ');
+    expect(parseJsonOutcome(await runLook(['look', '--offline', '--json']))).toEqual({
+      ok: true,
+      result: { isOffline: true },
+    });
+  });
+
+  it.each([
+    { argv: ['look', '--json'], isOffline: true },
+    { argv: ['look', '--json', '--no-offline'], isOffline: false },
+  ])('runs $argv with RATTLEBELL_OFFLINE set as offline: $isOffline', async ({ argv, isOffline }) =>
+  {
+    expect(parseJsonOutcome(await runLook(argv, { RATTLEBELL_OFFLINE: '1' }))).toEqual({
+      ok: true,
+      result: { isOffline: isOffline },
+    });
+  });
 });
 
 describe('loadRegistryToken', () =>

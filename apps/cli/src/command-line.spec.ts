@@ -138,6 +138,18 @@ describe('readCommandLine', () =>
       program: ['--json'],
       globals: { help: true },
     },
+    {
+      argv: ['--offline', 'launch', 'ratwc', '--no-offline'],
+      own: ['--offline', 'launch', 'ratwc'],
+      program: ['--no-offline'],
+      globals: { offline: true },
+    },
+    {
+      argv: ['play', '--no-offline', '--', '--offline'],
+      own: ['play', '--no-offline'],
+      program: ['--offline'],
+      globals: { offline: false },
+    },
     { argv: ['play', '--'], own: ['play'], program: [], globals: {} },
     { argv: ['play'], own: ['play'], program: [], globals: {} },
   ])('cuts $argv where the arguments of the program start', (testCase) =>

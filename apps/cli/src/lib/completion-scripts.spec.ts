@@ -236,6 +236,8 @@ describe('formatCompletionScript', () =>
       '--json',
       '--verbose',
       '--registry',
+      '--offline',
+      '--no-offline',
       '--help',
       '--version',
       '--force',
@@ -281,15 +283,15 @@ describe('formatCompletionScript', () =>
   {
     const script = formatBashScriptOf(commands);
 
-    expect(completeInBash(script, ['bell', 'install', '--no'])).toEqual(['--no-frozen-lockfile']);
-    expect(completeInBash(script, ['bell', 'build', '--no'])).toEqual([]);
+    expect(completeInBash(script, ['bell', 'install', '--no'])).toEqual(['--no-offline', '--no-frozen-lockfile']);
+    expect(completeInBash(script, ['bell', 'build', '--no'])).toEqual(['--no-offline']);
   });
 
   it('completes the options of install after its alias i in bash, and offers the alias as no command', () =>
   {
     const script = formatBashScriptOf(commands);
 
-    expect(completeInBash(script, ['bell', 'i', '--no'])).toEqual(['--no-frozen-lockfile']);
+    expect(completeInBash(script, ['bell', 'i', '--no'])).toEqual(['--no-offline', '--no-frozen-lockfile']);
     expect(completeInBash(script, ['bell', '--json', 'i', '--fro'])).toEqual(['--frozen-lockfile']);
     expect(completeInBash(script, ['bell', 'i'])).toEqual(['init', 'install', 'info']);
   });
