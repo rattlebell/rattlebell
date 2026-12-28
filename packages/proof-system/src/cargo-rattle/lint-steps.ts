@@ -72,7 +72,7 @@ const buildCodeLintArguments = (crate: LintedCrate): string[] =>
 const buildContractLintArguments = (crate: LintedCrate): string[] =>
 {
   // Below a file no file can stand. The step reads the contracts right after its lints, so it ends there and proves
-  // nothing.
+  // nothing; it does not start without one --contracts for each --interface.
   const missingContractsPath = `${crate.rootFilePath}/none`;
 
   return [
