@@ -17,7 +17,11 @@ export const createHoverProvider = (lookups: RegistryLookups, registryOrigin: st
         lookups: lookups,
         reading: reading,
         // A key and its value never touch, so one entry at most stands here.
-        entries: listEntriesAt(document, reading, new Range(position, position)).slice(0, 1),
+        entries: listEntriesAt({
+          document: document,
+          reading: reading,
+          range: new Range(position, position),
+        }).slice(0, 1),
         isCanceled: () => token.isCancellationRequested,
       });
       const hovered = judged?.[0];

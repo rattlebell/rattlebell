@@ -4,7 +4,7 @@ import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { processEndToExitStatus } from '@rattlebell/child-process/foreground-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { buildProjectlessContext, buildYoungVersionRule } from '@rattlebell/resolver/version-refusals';
+import { buildCandidateContext, buildYoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import type { Command } from '../command.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
@@ -70,13 +70,12 @@ export const xCommand: Command<'x', XResult> = {
     const loaded = await loadPublishedPackage({
       context: context,
       machine: machine,
-      candidateContext: buildProjectlessContext({
+      candidateContext: buildCandidateContext({
         now: context.now(),
         young: buildYoungVersionRule({
           isYoungTaken: input.options['allow-young'],
           takingCallText: `\`${formatChangedCall({ 'allow-young': true })}\`${argumentsClause}`,
         }),
-        ageMetVersions: {},
       }),
       loadDocument: buildRunDocumentLoader(context),
       otherVersionFix: null,

@@ -1,9 +1,8 @@
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
-import type { PackageVersion, VersionDeprecation } from '@rattlebell/contract/package-document';
+import type { PackageDocument, PackageVersion, VersionDeprecation } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
 import type { RangeJudgment } from '@rattlebell/resolver/range-judgment';
 import type {
-  CandidateContext,
   CandidateRefusal,
   HeldBackVersions,
   VersionRefusalNotAccepted,
@@ -23,6 +22,7 @@ import {
 } from '@rattlebell/contract/versions';
 import { judgeRange } from '@rattlebell/resolver/range-judgment';
 import {
+  buildCandidateContext,
   findCandidateRefusal,
   findPlatformRefusal,
   listPublishedVersions,
@@ -76,6 +76,7 @@ type EntryMarkDeprecated = {
 
 type EntryMarkNewer = {
   kind: 'newer';
+  // The best one that is not deprecated.
   version: Version;
 };
 
@@ -89,7 +90,8 @@ export type EntryJudgmentJudged = {
   // null where every published version is yanked.
   newest: NewestVersion | null;
   marks: EntryMark[];
-  // What the quick fix writes; null where there is nothing better to take.
+  // What the quick fix writes; null where there is nothing better to take, or where bell would take a deprecated version
+  // for it.
   newRange: Range | null;
 };
 
@@ -115,6 +117,11 @@ const describeVersion = (version: PackageVersion, compiler: CompilerIdentity | n
   }
 
   return { version: version, platformCheck: { kind: 'proved', compiler: check.compiler } };
+};
+
+const getTakenVersion = (rangeJudgment: RangeJudgment): PackageVersion | null =>
+{
+  return rangeJudgment.kind === 'taken' ? rangeJudgment.version : null;
 };
 
 const listEntryMarks = (rangeJudgment: RangeJudgment, newer: Version | null): EntryMark[] =>
@@ -149,45 +156,58 @@ const listEntryMarks = (rangeJudgment: RangeJudgment, newer: Version | null): En
   }
 };
 
-// The manifest alone decides: no lockfile counts, and a version that is too young is left out.
-export const buildManifestContext = (params: Pick<CandidateContext, 'root' | 'compiler' | 'now'>): CandidateContext =>
+const isDeprecated = (version: PackageVersion): boolean =>
 {
-  return { ...params, young: { kind: 'wait' }, ageMetVersions: {}, locked: null };
+  return findPublishedDeprecation(version) !== null;
 };
 
-export const judgeEntry = (plan: EntryPlanLookup, lookup: EntryLookup, now: Date): EntryJudgment =>
+export const judgeEntry = (params: {
+  plan: EntryPlanLookup;
+  lookup: EntryLookup;
+  now: Date;
+}): EntryJudgment =>
 {
-  if (lookup.kind !== 'answered')
+  if (params.lookup.kind !== 'answered')
   {
-    return { kind: 'unjudged', reason: lookup };
+    return { kind: 'unjudged', reason: params.lookup };
   }
 
-  const { document, compiler } = lookup;
-  const { name, rules } = plan.lookup;
-  const context = buildManifestContext({ root: rules.root, compiler: compiler, now: now });
-  const rangeJudgment = judgeRange({ context: context, name: name, document: document, range: plan.range });
-  const bestJudgment = judgeRange({ context: context, name: name, document: document, range: anyVersionRange });
-  const taken = rangeJudgment.kind === 'taken' ? rangeJudgment.version : null;
-  const best = bestJudgment.kind === 'taken' ? bestJudgment.version : null;
-  const isBestNewer = best !== null
-    && findPublishedDeprecation(best) === null
-    && (taken === null || compareVersions(best.version, taken.version) > 0);
+  const context = buildCandidateContext({
+    root: params.plan.lookup.rules.root,
+    compiler: params.lookup.compiler,
+    now: params.now,
+  });
+  const judge = (document: PackageDocument, range: Range): RangeJudgment =>
+  {
+    return judgeRange({ context: context, name: params.plan.lookup.name, document: document, range: range });
+  };
+  const maintainedDocument: PackageDocument = {
+    ...params.lookup.document,
+    versions: params.lookup.document.versions.filter((version) => !isDeprecated(version)),
+  };
+  const rangeJudgment = judge(params.lookup.document, params.plan.range);
+  const taken = getTakenVersion(rangeJudgment);
+  const best = getTakenVersion(judge(maintainedDocument, anyVersionRange));
+  const isBestNewer = best !== null && (taken === null || compareVersions(best.version, taken.version) > 0);
   const newVersion = isBestNewer ? best.version : null;
-  const buildNewRange = plan.list === 'failedProofDependencies' ? buildExactRange : buildCaretRange;
-  const described = taken ?? findNewestVersion(listPublishedVersions(document));
-  const newest = findNewestResolvableVersion(document.versions);
+  const buildNewRange = params.plan.list === 'failedProofDependencies' ? buildExactRange : buildCaretRange;
+  const newRange = newVersion === null ? null : buildNewRange(newVersion);
+  const takenByNewRange = newRange === null ? null : getTakenVersion(judge(params.lookup.document, newRange));
+  const isNewRangeBetter = takenByNewRange !== null && !isDeprecated(takenByNewRange);
+  const described = taken ?? findNewestVersion(listPublishedVersions(params.lookup.document));
+  const newest = findNewestResolvableVersion(params.lookup.document.versions);
   const marks = listEntryMarks(rangeJudgment, newVersion);
 
   return {
     kind: 'judged',
     rangeJudgment: rangeJudgment,
-    described: described === null ? null : describeVersion(described, compiler),
+    described: described === null ? null : describeVersion(described, params.lookup.compiler),
     newest: newest === null ? null : {
       version: newest.version,
-      refusal: findCandidateRefusal({ context: context, name: name, version: newest }),
+      refusal: findCandidateRefusal({ context: context, name: params.plan.lookup.name, version: newest }),
     },
     marks: marks,
     // An entry without a mark needs no fix: a range that waits for a release age would get an older version.
-    newRange: newVersion === null || marks.length === 0 ? null : buildNewRange(newVersion),
+    newRange: isNewRangeBetter && marks.length > 0 ? newRange : null,
   };
 };

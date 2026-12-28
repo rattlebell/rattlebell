@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import type { BellError } from './errors.ts';
 import type { PackageName } from './names.ts';
-import type { Range } from './versions.ts';
+import type { Range, Version } from './versions.ts';
 
 import { compilerCommitSchema, compilerPinSchema, parseCompilerPin } from './compilers.ts';
 import {
@@ -337,6 +337,47 @@ export const removeManifestDependencies = <TManifest extends ManifestDependencyL
   };
 
   return { ...manifest, ...keptLists };
+};
+
+type ManifestAdditionRanges = {
+  list: 'dependencies' | 'unsafeDependencies';
+  entries: [name: PackageName, range: Range][];
+};
+
+type ManifestAdditionFailedProofs = {
+  list: 'failedProofDependencies';
+  entries: [name: PackageName, version: Version][];
+};
+
+// What goes into one list of the manifest, each name once.
+export type ManifestAddition = ManifestAdditionRanges | ManifestAdditionFailedProofs;
+
+// A name stands in one of the lists only, so an added dependency leaves the list it stood in.
+export const setManifestDependencies = <TManifest extends ManifestDependencyLists>(
+  manifest: TManifest,
+  addition: ManifestAddition,
+): TManifest =>
+{
+  const cleared = removeManifestDependencies(manifest, addition.entries.map(([name]) => name));
+
+  switch (addition.list)
+  {
+    case 'dependencies':
+      return {
+        ...cleared,
+        dependencies: { ...cleared.dependencies, ...Object.fromEntries(addition.entries) },
+      };
+    case 'unsafeDependencies':
+      return {
+        ...cleared,
+        unsafeDependencies: { ...cleared.unsafeDependencies, ...Object.fromEntries(addition.entries) },
+      };
+    case 'failedProofDependencies':
+      return {
+        ...cleared,
+        failedProofDependencies: { ...cleared.failedProofDependencies, ...Object.fromEntries(addition.entries) },
+      };
+  }
 };
 
 const publishedDependenciesSchema = z.record(packageNameSchema, rangeSchema).default({});

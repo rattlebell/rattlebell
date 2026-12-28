@@ -1,59 +1,37 @@
-import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
+import type { PackageVersion } from '@rattlebell/contract/package-document';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 import {
   buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
   specAcceptedElsewhere,
   specCompiler,
 } from '@rattlebell/contract/package-document.fixtures';
 import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
+import type { SpecAnsweredVersion } from './range-judgment.fixtures.ts';
 import type { RangeJudgment } from './range-judgment.ts';
 import type { CandidateRefusal, RefusedVersion, SearchRoot, VersionRefusalTooYoung } from './version-refusals.ts';
 
+import { buildSpecAnsweredVersion, SPEC_NOW } from './range-judgment.fixtures.ts';
 import { findFirstOldEnough, formatHeldBackVersions, judgeRange, orderCandidates } from './range-judgment.ts';
-import { projectlessRoot } from './version-refusals.ts';
+import { buildCandidateContext, projectlessRoot } from './version-refusals.ts';
 
-type SpecVersion = {
-  version: string;
-  platform?: SpecPlatform;
-  // The message of its yank.
-  yankedFor?: string;
-  isYoung?: boolean;
-  isUnpublished?: boolean;
-};
-
-const NOW = new Date('2026-06-01T00:00:00.000Z');
 const FILE_PATH = packageNameSchema.parse('file_path');
 
-const buildVersion = (params: SpecVersion): ReturnType<typeof buildSpecPackageVersion> =>
+const buildVersion = (answered: SpecAnsweredVersion): PackageVersion =>
 {
-  return buildSpecPackageVersion({
-    name: FILE_PATH,
-    version: params.version,
-    integrity: `sha256-${'A'.repeat(43)}=`,
-    publishedAt: params.isYoung === true ? '2026-05-31T23:00:00.000Z' : '2026-01-01T00:00:00.000Z',
-    platform: params.platform ?? 'accepted',
-    state: params.isUnpublished === true ? 'unpublished' : 'published',
-    yank: params.yankedFor === undefined
-      ? null
-      : { message: params.yankedFor, yankedAt: '2026-02-01T00:00:00.000Z' },
-  });
+  return buildSpecAnsweredVersion(FILE_PATH, answered);
 };
 
-const judge = (range: string, versions: SpecVersion[], lists: Partial<SearchRoot> = {}): RangeJudgment =>
+const judge = (range: string, versions: SpecAnsweredVersion[], lists: Partial<SearchRoot> = {}): RangeJudgment =>
 {
   return judgeRange({
-    context: {
+    context: buildCandidateContext({
       root: { ...projectlessRoot, ...lists },
       compiler: specCompiler,
-      now: NOW,
-      young: { kind: 'wait' },
-      ageMetVersions: {},
-      locked: null,
-    },
+      now: SPEC_NOW,
+    }),
     name: FILE_PATH,
     document: buildSpecPackageDocumentFromVersions({ name: FILE_PATH, versions: versions.map(buildVersion) }),
     range: rangeSchema.parse(range),
@@ -72,7 +50,7 @@ const getHeldBackText = (judgment: RangeJudgment): string | null =>
 
 describe('judgeRange', () =>
 {
-  it.each<{ title: string; range: string; versions: SpecVersion[]; }>([
+  it.each<{ title: string; range: string; versions: SpecAnsweredVersion[]; }>([
     { title: 'an empty document', range: '*', versions: [] },
     { title: 'a range above every version', range: '^9.0.0', versions: [{ version: '1.2.0' }] },
     { title: '* over a prerelease alone', range: '*', versions: [{ version: '1.0.0-rc.1' }] },
@@ -82,7 +60,7 @@ describe('judgeRange', () =>
     expect(judge(range, versions)).toEqual({ kind: 'unsatisfied' });
   });
 
-  it.each<{ kind: string; versions: SpecVersion[]; }>([
+  it.each<{ kind: string; versions: SpecAnsweredVersion[]; }>([
     { kind: 'yanked', versions: [{ version: '1.0.0', yankedFor: 'Broken.' }] },
     {
       kind: 'not-accepted',
@@ -100,7 +78,7 @@ describe('judgeRange', () =>
 
   it('takes the newest candidate of the range, past a refused version and a prerelease', () =>
   {
-    const versions: SpecVersion[] = [
+    const versions: SpecAnsweredVersion[] = [
       { version: '1.9.0' },
       { version: '1.10.0' },
       { version: '1.11.0', platform: 'refused' },
@@ -114,7 +92,7 @@ describe('judgeRange', () =>
 
   it('takes an accepted version before a newer unchecked one in unsafeDependencies', () =>
   {
-    const versions: SpecVersion[] = [{ version: '2.0.0' }, { version: '3.0.0', platform: 'not-checked' }];
+    const versions: SpecAnsweredVersion[] = [{ version: '2.0.0' }, { version: '3.0.0', platform: 'not-checked' }];
     const lists = { unsafeDependencies: { [FILE_PATH]: rangeSchema.parse('*') } };
 
     expect(getTakenVersion(judge('*', versions, lists))).toBe('2.0.0');
@@ -123,7 +101,7 @@ describe('judgeRange', () =>
 
   it('takes the refused version an entry of failedProofDependencies names, and no other refused one', () =>
   {
-    const versions: SpecVersion[] = [
+    const versions: SpecAnsweredVersion[] = [
       { version: '1.0.0', platform: 'refused' },
       { version: '1.1.0', platform: 'refused' },
     ];
@@ -204,7 +182,7 @@ describe('findFirstOldEnough', () =>
       version: versionSchema.parse(version),
       reason: {
         kind: 'too-young',
-        comesOfAgeAt: new Date(NOW.getTime() + remainingMs).toISOString(),
+        comesOfAgeAt: new Date(SPEC_NOW.getTime() + remainingMs).toISOString(),
         remainingMs: remainingMs,
         acceptanceRefusal: null,
       },

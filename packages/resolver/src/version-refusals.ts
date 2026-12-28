@@ -194,17 +194,18 @@ export const projectlessRoot: SearchRoot = {
   ...defaultReleaseAgeSettings,
 };
 
-export const buildProjectlessContext = (
-  params: Pick<CandidateContext, 'now' | 'young' | 'ageMetVersions'>,
+// A field left out takes its value for a package that no project asks for, and leaves out a version that is too young.
+export const buildCandidateContext = (
+  params: Pick<CandidateContext, 'now'> & Partial<CandidateContext>,
 ): CandidateContext =>
 {
   return {
     root: projectlessRoot,
     compiler: null,
-    now: params.now,
-    young: params.young,
-    ageMetVersions: params.ageMetVersions,
+    young: { kind: 'wait' },
+    ageMetVersions: {},
     locked: null,
+    ...params,
   };
 };
 
