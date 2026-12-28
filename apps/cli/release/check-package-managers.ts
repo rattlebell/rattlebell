@@ -129,7 +129,8 @@ const pathToBody = (path: string): Buffer | string | null =>
 };
 
 const wingetManifestsPath = join(workFolderPath, 'winget');
-const wingetArguments = `--manifest "${wingetManifestsPath}" --accept-package-agreements --disable-interactivity`;
+const wingetInstallCommand =
+  `winget install --manifest "${wingetManifestsPath}" --accept-package-agreements --disable-interactivity`;
 const wingetInstallPath = `%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\${WINGET_PACKAGE_ID}__DefaultSource`;
 
 const packageManagers: PackageManager[] = [
@@ -154,9 +155,10 @@ const packageManagers: PackageManager[] = [
     installer: 'winget',
     platforms: ['win32'],
     buildLocalFiles: () => buildWingetManifests(buildLatestWindowsArchive()),
-    installCommand: `winget install ${wingetArguments}`,
-    // The command bell names reads the source of winget, which this stand-in does not replace.
-    updateCommand: `winget upgrade ${wingetArguments}`,
+    installCommand: wingetInstallCommand,
+    // winget upgrade finds only what came from one of its sources, which this stand-in does not replace. An install from a
+    // file replaces the version before it in the same folder.
+    updateCommand: wingetInstallCommand,
     // winget puts the folder on the PATH of the processes that start after it alone.
     versionCommand: `"${wingetInstallPath}\\bell.exe" --version`,
   },

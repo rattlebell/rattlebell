@@ -173,7 +173,7 @@ When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel
 
 `write-package-manifests.ts` writes every file a package manager reads of a release into `packaging`, from the version and the checksums of the release, so nobody copies a hash. The release commits them to main itself. When the job `package-managers` fails, main keeps the files of the release before, which still install; run it again through "Re-run failed jobs". It fails on purpose when a newer release came out since.
 
-`check:package-managers` installs and updates the archive of `build:binary` through the real mise, Scoop, and winget, from a stand-in of the release on the same machine. The workflow `Binaries` runs it on each system for a pull request, and never for a tag, so no package manager holds a publish back.
+`check:package-managers` installs and updates the archive of `build:binary` through the real mise, Scoop, and winget, from a stand-in of the release on the same machine. It cannot try `winget upgrade`, which finds only what came from a source of winget. The workflow `Binaries` runs it on each system for a pull request, and never for a tag, so no package manager holds a publish back.
 
 ### Nix
 
