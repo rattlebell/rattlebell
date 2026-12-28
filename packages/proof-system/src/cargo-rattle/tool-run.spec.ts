@@ -229,7 +229,7 @@ describe('runCompiler', () =>
       success: true,
       value: {
         end: { kind: 'exited', exitCode: 1 },
-        report: { findings: [20_000], end: null, unreadableCause: null },
+        report: { findings: [20_000], end: null, unreadableCause: null, strayLine: null },
       },
     });
   });

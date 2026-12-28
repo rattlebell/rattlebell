@@ -39,6 +39,9 @@ export type ToolErrorLine = z.output<typeof toolErrorLineSchema>;
 // Stands where the tool wrote nothing that says why it ended.
 export const NO_MORE_TEXT = 'it says no more';
 
+// Starts an error that the tool or the compiler prints for a person.
+export const ERROR_LINE_PREFIX = 'error: ';
+
 // What the lines of one command said so far.
 export type ToolReport<TFindings, TEnd> = {
   findings: TFindings;
@@ -46,6 +49,9 @@ export type ToolReport<TFindings, TEnd> = {
   end: TEnd | null;
   // The sentence that says why the output cannot be read; null while it can. No later line counts after that.
   unreadableCause: string | null;
+  // The last line, where it has no form the command is known to write, such as one of the program that starts it; null
+  // after any other line.
+  strayLine: string | null;
 };
 
 export type ToolReportReader<TFindings, TEnd> = {
@@ -70,10 +76,16 @@ type ToolLineEffectUnreadable = {
   cause: string;
 };
 
+// The line is none of the command, and changes nothing of what it said.
+type ToolLineEffectStray = {
+  kind: 'stray';
+};
+
 export type ToolLineEffect<TFindings, TEnd> =
   | ToolLineEffectFound<TFindings>
   | ToolLineEffectEnded<TEnd>
-  | ToolLineEffectUnreadable;
+  | ToolLineEffectUnreadable
+  | ToolLineEffectStray;
 
 // Folds the lines a command writes into its report, whatever their form.
 export const buildLineReader = <TFindings, TEnd>(params: {
@@ -95,15 +107,24 @@ export const buildLineReader = <TFindings, TEnd>(params: {
     switch (effect.kind)
     {
       case 'found':
-        return { ...report, findings: effect.findings };
+        return { ...report, findings: effect.findings, strayLine: null };
       case 'ended':
-        return { ...report, end: effect.end };
+        return { ...report, end: effect.end, strayLine: null };
       case 'unreadable':
-        return { ...report, unreadableCause: `the output of ${params.commandText} cannot be read: ${effect.cause}` };
+        return {
+          ...report,
+          unreadableCause: `the output of ${params.commandText} cannot be read: ${effect.cause}`,
+          strayLine: null,
+        };
+      case 'stray':
+        return { ...report, strayLine: text };
     }
   };
 
-  return { emptyReport: { findings: params.noFindings, end: null, unreadableCause: null }, takeLine: takeLine };
+  return {
+    emptyReport: { findings: params.noFindings, end: null, unreadableCause: null, strayLine: null },
+    takeLine: takeLine,
+  };
 };
 
 type ToolLineOption = z.ZodObject<{ reason: z.ZodLiteral<string>; }>;
@@ -300,7 +321,10 @@ export const readCrateName = (toolProject: ToolProject, toolCrateName: string): 
 };
 
 // By what the tool says of the error, else by its file, else the root.
-const readErrorCrateName = (toolProject: ToolProject, line: ToolErrorLine): Result<PackageName, string> =>
+const readErrorCrateName = (
+  toolProject: ToolProject,
+  line: Pick<ToolErrorLine, 'crate' | 'file'>,
+): Result<PackageName, string> =>
 {
   if (line.crate !== null)
   {
@@ -312,7 +336,10 @@ const readErrorCrateName = (toolProject: ToolProject, line: ToolErrorLine): Resu
   return { success: true, value: crateNameOfFile ?? toolProject.rootCrate.name };
 };
 
-export const readSourceError = (toolProject: ToolProject, line: ToolErrorLine): Result<ToolSourceError, string> =>
+export const readSourceError = (
+  toolProject: ToolProject,
+  line: Pick<ToolErrorLine, 'crate' | 'message' | 'file' | 'line' | 'column'>,
+): Result<ToolSourceError, string> =>
 {
   const crateName = readErrorCrateName(toolProject, line);
 

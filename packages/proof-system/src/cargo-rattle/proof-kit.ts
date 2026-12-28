@@ -1,15 +1,14 @@
 import type { Result } from '@rattlebell/contract/errors';
 
+import { RELEASE_PROOF_KIT_FOLDER_PATH } from '@rattlebell/archive/compiler-archive-rules';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { z } from 'zod';
 
 // Where the proof kit of a release stands and what lies in it.
 
-const PROOF_KIT_FOLDER_NAME = 'prove';
-
 export const getProofKitPath = (toolchainFolderPath: string): string =>
 {
-  return `${toolchainFolderPath}/${PROOF_KIT_FOLDER_NAME}`;
+  return `${toolchainFolderPath}/${RELEASE_PROOF_KIT_FOLDER_PATH}`;
 };
 
 // Holds how each part of the kit was made, as a list of the steps with their arguments.
