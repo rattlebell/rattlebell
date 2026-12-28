@@ -152,7 +152,7 @@ The job `homebrew-tap` starts that workflow. Its hourly schedule is the fallback
 
 `install.sh`, which the website serves as `https://rattlebell.com/install`, asks npm for the latest release each time it runs, so a release needs no step for it. A change of the script itself reaches users with the next deploy of the website that takes the commit.
 
-The script pins the Node.js it installs. When `.tool-versions` moves to another Node.js, set `NODE_VERSION` in the same pull request, and replace `NODE_CHECKSUMS` with the lines of the same archives in `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. The workflow `Install script`, `.github/workflows/install-script.yml`, fails while they differ, and runs the script on macOS and Linux.
+The script pins the Node.js it installs. When `.tool-versions` moves to another Node.js, set `NODE_VERSION` in the same pull request, and replace `NODE_CHECKSUMS` with the lines of the same archives in `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. The workflow `Install script`, `.github/workflows/install-script.yml`, fails while they differ, and runs the script on macOS and Linux. A pull request leaves macOS out while the repository variable `SKIP_MACOS_RUNS` is `true`; a start by hand, `gh workflow run install-script.yml --ref <branch>`, never does.
 
 ## 5. The binaries
 
