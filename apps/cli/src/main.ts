@@ -52,6 +52,7 @@ import {
   findProcessScreens,
   findProcessTerminalInput,
   getProcessProgramStreams,
+  loadProcessStdin,
   processTerminalOutput,
 } from './terminal/process-terminal.ts';
 import { createRouteProofSystem } from './toolchain/proof-system.ts';
@@ -366,6 +367,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       now: () => new Date(),
       report: params.report,
       reportsRoutineLines: params.reportsRoutineLines,
+      loadStdin: loadProcessStdin,
       askPerson: params.askPerson,
       programTerminal: params.programTerminal,
     },

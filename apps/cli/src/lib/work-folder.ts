@@ -6,7 +6,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { EntryOwner } from './entry-owner.ts';
 
 import { buildOwnedNamePrefix, isEntryAbandoned, loadCurrentEntryOwner, parseEntryOwner } from './entry-owner.ts';
-import { attemptFileSystemCall, deleteFolder } from './file-system.ts';
+import { attemptFileSystemCall, createFolder, deleteFolder } from './file-system.ts';
 
 // Only an entry of the prefix that names its owner goes. One an older bell named without its owner stays, since nothing
 // tells whether its job still runs.
@@ -47,7 +47,7 @@ const sweepAbandonedWorkFolders = async (params: {
 // Runs a job of bell in a folder nothing wrote to before, and deletes the folder after every end of the job this process
 // sees. First sweeps the folders beside it whose process is dead.
 export const runInNewWorkFolder = async <T>(params: {
-  // Stands already.
+  // Created where it is missing.
   parentFolderPath: string;
   prefix: string;
   run: (workFolderPath: string) => Promise<BellResult<T>>;
@@ -60,6 +60,13 @@ export const runInNewWorkFolder = async <T>(params: {
   if (!owner.success)
   {
     return owner;
+  }
+
+  const parentFolder = await createFolder({ folderPath: params.parentFolderPath });
+
+  if (!parentFolder.success)
+  {
+    return parentFolder;
   }
 
   await sweepAbandonedWorkFolders({

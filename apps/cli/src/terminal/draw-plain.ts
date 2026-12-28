@@ -144,10 +144,14 @@ const formatBlocksLines = (blocks: Block[]): string[] =>
 // no line.
 export const drawPlainBlocks = (blocks: Block[]): string =>
 {
-  // A text another program reads keeps its blank lines.
-  const lines = blocks.length === 1 && blocks[0]?.kind === 'verbatim'
-    ? formatBlockLines(blocks[0])
-    : formatBlocksLines(blocks);
+  // Another program reads the text, such as an editor that puts it in place of a source with the line ends of Windows,
+  // so not even a control character may go.
+  if (blocks.length === 1 && blocks[0]?.kind === 'verbatim')
+  {
+    return blocks[0].text;
+  }
+
+  const lines = formatBlocksLines(blocks);
 
   return lines.length === 0 ? '' : `${lines.join('\n')}\n`;
 };

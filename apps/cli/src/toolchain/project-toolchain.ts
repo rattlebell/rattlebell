@@ -204,26 +204,18 @@ const downloadProofKit = async (
   });
 };
 
-const toInstalledToolchain = (compilers: CompilerStore, toolchain: LockedCompilerToolchain): InstalledToolchain =>
+const toInstalledToolchain = <TKey extends LockedCompilerToolchain>(compilers: CompilerStore, key: TKey): {
+  compiler: CompilerIdentity;
+  integrities: Omit<TKey, 'compiler'>;
+  folderPath: string;
+} =>
 {
-  const build = toLockedBuild(toolchain);
-  const { compiler, ...integrities } = build;
+  const { compiler, ...integrities } = key;
 
   return {
     compiler: compiler,
     integrities: integrities,
-    folderPath: compilers.getFolderPath(build),
-  };
-};
-
-const toInstalledProofToolchain = (compilers: CompilerStore, release: LockedRelease): InstalledProofToolchain =>
-{
-  const { compiler, ...integrities } = release;
-
-  return {
-    compiler: compiler,
-    integrities: integrities,
-    folderPath: compilers.getFolderPath(release),
+    folderPath: compilers.getFolderPath(key),
   };
 };
 
@@ -233,9 +225,10 @@ export const installBuildToolchain = async (
   params: ToolchainInstallParams,
 ): Promise<BellResult<BuildToolchainInstall>> =>
 {
-  const toolchain = toInstalledToolchain(params.compilers, params.toolchain);
+  const build = toLockedBuild(params.toolchain);
+  const toolchain = toInstalledToolchain(params.compilers, build);
 
-  if (await params.compilers.has(toLockedBuild(params.toolchain)))
+  if (await params.compilers.has(build))
   {
     return { success: true, value: { toolchain: toolchain, isBuildDownloaded: false } };
   }
@@ -257,6 +250,25 @@ export const installBuildToolchain = async (
   return { success: true, value: { toolchain: toolchain, isBuildDownloaded: true } };
 };
 
+// The whole release where the store holds it, since its proof kit lets the formatter format more, else the build part
+// alone. It never downloads the proof kit, which is several gigabytes.
+export const installFormatToolchain = async (
+  params: ToolchainInstallParams,
+): Promise<BellResult<{ toolchain: InstalledToolchain; }>> =>
+{
+  if (params.toolchain.proofKitIntegrity !== null)
+  {
+    const release: LockedRelease = { ...params.toolchain, proofKitIntegrity: params.toolchain.proofKitIntegrity };
+
+    if (await params.compilers.has(release))
+    {
+      return { success: true, value: { toolchain: toInstalledToolchain(params.compilers, release) } };
+    }
+  }
+
+  return installBuildToolchain(params);
+};
+
 // As installBuildToolchain, for a command that downloads nothing: it asks the store alone.
 export const findStoredBuildToolchain = async (params: {
   compilers: CompilerStore;
@@ -265,9 +277,11 @@ export const findStoredBuildToolchain = async (params: {
   commandText: CompilerCommandText;
 }): Promise<BellResult<{ toolchain: InstalledToolchain; }>> =>
 {
-  if (await params.compilers.has(toLockedBuild(params.toolchain)))
+  const build = toLockedBuild(params.toolchain);
+
+  if (await params.compilers.has(build))
   {
-    return { success: true, value: { toolchain: toInstalledToolchain(params.compilers, params.toolchain) } };
+    return { success: true, value: { toolchain: toInstalledToolchain(params.compilers, build) } };
   }
 
   const { compiler } = params.toolchain;
@@ -298,7 +312,7 @@ export const installProofToolchain = async (
   }
 
   const release: LockedRelease = { ...params.toolchain, proofKitIntegrity: params.toolchain.proofKitIntegrity };
-  const toolchain = toInstalledProofToolchain(params.compilers, release);
+  const toolchain = toInstalledToolchain(params.compilers, release);
 
   if (await params.compilers.has(release))
   {

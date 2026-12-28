@@ -28,7 +28,7 @@ import { runInNewWorkFolder } from '../lib/work-folder.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { hasServedFileOfEach } from '../resolve/published-program.ts';
 import { buildPrograms } from './project-build.ts';
-import { openCompilerRun } from './project-run.ts';
+import { openToolchainRun } from './project-run.ts';
 import { installBuildToolchain } from './project-toolchain.ts';
 
 // What a build needs of the machine and of the registry, settled before anything is downloaded.
@@ -262,22 +262,20 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
     return { success: false, error: missingProgramError };
   }
 
-  const compilerRun = await openCompilerRun({
+  const toolchainRun = await openToolchainRun({
     context: params.context,
     commandText: params.commandText,
     route: params.prepared.route,
     toolchain: params.prepared.toolchain,
-    project: project.value,
     loadToolchain: installBuildToolchain,
   });
 
-  if (!compilerRun.success)
+  if (!toolchainRun.success)
   {
-    return compilerRun;
+    return toolchainRun;
   }
 
   return runInNewWorkFolder({
-    // Stands since the store holds the tarballs.
     parentFolderPath: params.context.store.rootFolderPath,
     prefix: WORK_FOLDER_PREFIX,
     run: async (workFolderPath) =>
@@ -289,7 +287,8 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
       });
 
       const built = await buildPrograms({
-        ...compilerRun.value,
+        proofSystem: toolchainRun.value.proofSystem,
+        run: { ...toolchainRun.value.run, project: project.value },
         mode: 'release',
         workFolderPath: workFolderPath,
         sourcesText: `the source of ${formatResolvedPackage(params.resolved)} with the toolchain for ${

@@ -9,15 +9,16 @@ import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { PACKAGE_LOCAL_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { programNameSchema } from '@rattlebell/contract/names';
+import { findSourceLanguage } from '@rattlebell/contract/source-language';
+
+import { CODE_FOLDER_NAME } from './source-folders.ts';
 
 // The programs of a package beside its root crate: each folder below bins/ is one, of the name of that folder.
 export const PROGRAMS_FOLDER_NAME = 'bins';
 
 export const noPackagePrograms: PackagePrograms = { found: [], faults: [] };
 
-const CODE_FOLDER_NAME = 'src';
 const rootFileNames = ['main.rt', 'main.rs'];
-const codeFileExtensions = ['.rt', '.rs'];
 
 type FoundEntryProgram = {
   kind: 'program';
@@ -104,34 +105,46 @@ const readEntry = async (packageFolderPath: string, entry: Dirent): Promise<Foun
     return readProgramFolder(packageFolderPath, entry.name);
   }
 
-  return codeFileExtensions.some((extension) => entry.name.endsWith(extension))
+  return findSourceLanguage(entry.name) === 'rattle'
     ? buildFault(`${pathText} belongs to no program, since each one is a folder, such as bins/serve with src/main.rt`)
     : null;
 };
 
-// Reads the names of the files alone, and none whose name starts with a dot. An error of the file system is thrown as
-// it is.
-export const loadPackagePrograms = async (packageFolderPath: string): Promise<PackagePrograms> =>
+// What stands directly below bins/, without a name that starts with a dot: none where bins/ is no folder, and `linked`
+// where it is a link, which is not followed. An error of the file system is thrown as it is.
+export const loadProgramEntries = async (packageFolderPath: string): Promise<Dirent[] | 'linked'> =>
 {
   const programsEntry = (await listEntries(packageFolderPath)).find((entry) => entry.name === PROGRAMS_FOLDER_NAME);
 
   if (programsEntry?.isSymbolicLink() === true)
   {
-    return { found: [], faults: [`${PROGRAMS_FOLDER_NAME} is a link, and no build and no proof follows one`] };
+    return 'linked';
   }
 
   if (programsEntry?.isDirectory() !== true)
   {
-    return noPackagePrograms;
+    return [];
   }
 
-  const entries = (await listEntries(join(packageFolderPath, PROGRAMS_FOLDER_NAME)))
-    .filter((entry) => !entry.name.startsWith('.'))
-    .toSorted((left, right) => compareCodeUnits(left.name, right.name));
+  const entries = await listEntries(join(packageFolderPath, PROGRAMS_FOLDER_NAME));
+
+  return entries.filter((entry) => !entry.name.startsWith('.'));
+};
+
+// Reads the names of the files alone. An error of the file system is thrown as it is.
+export const loadPackagePrograms = async (packageFolderPath: string): Promise<PackagePrograms> =>
+{
+  const entries = await loadProgramEntries(packageFolderPath);
+
+  if (entries === 'linked')
+  {
+    return { found: [], faults: [`${PROGRAMS_FOLDER_NAME} is a link, and no build and no proof follows one`] };
+  }
+
   const found: ProofProgram[] = [];
   const faults: string[] = [];
 
-  for (const entry of entries)
+  for (const entry of entries.toSorted((left, right) => compareCodeUnits(left.name, right.name)))
   {
     const read = await readEntry(packageFolderPath, entry);
 

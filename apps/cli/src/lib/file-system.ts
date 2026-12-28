@@ -1,13 +1,14 @@
 import type { Dirent, Stats } from 'node:fs';
 
-import { randomUUID } from 'node:crypto';
 import {
   chmod,
+  chown,
   constants,
   copyFile,
   link,
   lstat,
   mkdir,
+  mkdtemp,
   readdir,
   readlink,
   realpath,
@@ -18,10 +19,10 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import { attemptSystemCall, isSystemError } from '@rattlebell/contract/system-call';
+import { attemptSystemCall, isSystemError, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
 import { formatByteSize } from './format-byte-size.ts';
 
@@ -162,8 +163,8 @@ export const deleteLeftoverFile = async (filePath: string): Promise<void> =>
   });
 };
 
-// Writes the content into a temporary file beside the target and lets the placing step move it there, so a crash never
-// leaves half of the target. The temporary file is deleted afterwards as a leftover, also after a failed write.
+// Writes the content whole into a temporary file and lets the placing step bring it to the target, so a crash or a full
+// disk while it is written leaves the target as it was. The temporary file is deleted afterwards, also after a failure.
 const writeFileThroughTemporaryFile = async <T>(params: {
   filePath: string;
   content: string | Uint8Array;
@@ -171,8 +172,19 @@ const writeFileThroughTemporaryFile = async <T>(params: {
   placeTemporaryFile: (temporaryFilePath: string) => Promise<T>;
 }): Promise<BellResult<T>> =>
 {
-  const temporaryFilePath = `${params.filePath}.${randomUUID()}.tmp`;
+  // Beside the target, so on its file system, and with a dot name, which no listing of sources looks into.
+  const temporaryFolderPath = await attemptFileSystemCall({
+    action: 'write',
+    path: params.filePath,
+    call: () => mkdtemp(join(dirname(params.filePath), '.bell-')),
+  });
 
+  if (!temporaryFolderPath.success)
+  {
+    return temporaryFolderPath;
+  }
+
+  const temporaryFilePath = join(temporaryFolderPath.value, basename(params.filePath));
   const written = await attemptFileSystemCall({
     action: 'write',
     path: params.filePath,
@@ -184,7 +196,12 @@ const writeFileThroughTemporaryFile = async <T>(params: {
     },
   });
 
-  await deleteLeftoverFile(temporaryFilePath);
+  // Without deleteFolder, whose chmod a mount with one fixed owner refuses. One that stays changes no answer.
+  await attemptFileSystemCall({
+    action: 'delete the folder',
+    path: temporaryFolderPath.value,
+    call: () => rm(temporaryFolderPath.value, { recursive: true, force: true }),
+  });
 
   return written;
 };
@@ -202,6 +219,73 @@ export const replaceFileWhole = async (params: {
     placeTemporaryFile: async (temporaryFilePath) =>
     {
       await rename(temporaryFilePath, params.filePath);
+
+      return null;
+    },
+  });
+};
+
+type FileAttributes = Pick<Stats, 'mode' | 'uid' | 'gid' | 'nlink'>;
+
+// The system refuses the owner, the group, or the mode: to a user without the right, and, in a container that maps the
+// users, an owner it does not map.
+const ATTRIBUTE_REFUSAL_CODES = ['EPERM', 'EINVAL'];
+
+// False where the system refuses one of them. One that is right already is not set, because a mount that gives every file
+// one fixed owner refuses even that.
+const copyFileAttributes = async (filePath: string, attributes: FileAttributes): Promise<boolean> =>
+{
+  const { mode, uid, gid } = await lstat(filePath);
+  const isOwnerDifferent = uid !== attributes.uid || gid !== attributes.gid;
+
+  const copied = await tolerateSystemCodes(ATTRIBUTE_REFUSAL_CODES, async () =>
+  {
+    if (isOwnerDifferent)
+    {
+      await chown(filePath, attributes.uid, attributes.gid);
+    }
+
+    // Also after a change of the owner, which takes the setuid and setgid bits.
+    if (isOwnerDifferent || mode !== attributes.mode)
+    {
+      await chmod(filePath, attributes.mode);
+    }
+
+    return true;
+  });
+
+  return copied ?? false;
+};
+
+// Neither creates a file nor follows a link, should the file have gone or become one meanwhile.
+const IN_PLACE_WRITE_FLAGS = constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW;
+
+// For a file of the user, which keeps its mode, owner, group, and hard links. It is replaced whole where a new file can
+// have all of them, else written in place. The temporary file then only proves that the disk has room for the content,
+// so a full disk fails before the write in place empties the file.
+export const replaceFileKeepingAttributes = async (params: {
+  filePath: string;
+  content: string | Uint8Array;
+  // Of the file as it stands.
+  stats: FileAttributes;
+}): Promise<BellResult<null>> =>
+{
+  return writeFileThroughTemporaryFile({
+    filePath: params.filePath,
+    content: params.content,
+    fileMode: DEFAULT_FILE_MODE,
+    placeTemporaryFile: async (temporaryFilePath) =>
+    {
+      if (params.stats.nlink === 1 && await copyFileAttributes(temporaryFilePath, params.stats))
+      {
+        await rename(temporaryFilePath, params.filePath);
+      }
+      else
+      {
+        // First, because the content needs the room this one takes.
+        await rm(temporaryFilePath);
+        await writeFile(params.filePath, params.content, { flag: IN_PLACE_WRITE_FLAGS });
+      }
 
       return null;
     },
@@ -253,22 +337,7 @@ export const attemptFileSystemCallTolerating = async <T>(params: {
   return attemptFileSystemCall({
     action: params.action,
     path: params.path,
-    call: async () =>
-    {
-      try
-      {
-        return await params.call();
-      }
-      catch (e)
-      {
-        if (params.toleratedSystemCodes.includes(getSystemErrorCode(e)))
-        {
-          return null;
-        }
-
-        throw e;
-      }
-    },
+    call: () => tolerateSystemCodes(params.toleratedSystemCodes, params.call),
   });
 };
 

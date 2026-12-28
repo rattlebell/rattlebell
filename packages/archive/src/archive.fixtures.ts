@@ -129,6 +129,12 @@ export const writeFolderFiles = async (folderPath: string, files: Record<string,
   }
 };
 
+// For what reads the names of the files alone.
+export const writeEmptyFolderFiles = (folderPath: string, relativePaths: string[]): Promise<void> =>
+{
+  return writeFolderFiles(folderPath, Object.fromEntries(relativePaths.map((relativePath) => [relativePath, ''])));
+};
+
 export const buildGzipTarball = async (params: {
   files: Record<string, string>;
   entryPaths: string[];

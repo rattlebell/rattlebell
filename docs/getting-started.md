@@ -6,7 +6,7 @@ rattlebell is a security-first package manager and registry for the language Rat
 
 ## What you need
 
-The commands that manage packages run wherever `bell` does. `bell build`, `bell run`, `bell check`, and `bell prove` run the Rattle compiler, which needs x86-64 Linux with AVX2 and Python 3.11 or later, or else Docker; see [Where the compiler runs](/docs/building#where-the-compiler-runs). On a Mac with Apple silicon, `bell build` and `bell run` can also do without Docker; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac).
+The commands that manage packages run wherever `bell` does. Those that run the toolchain of a project, such as `bell build`, need x86-64 Linux with AVX2 and Python 3.11 or later, or else Docker; [Where the compiler runs](/docs/building#where-the-compiler-runs) lists them. On a Mac with Apple silicon, `bell build` and `bell run` can also do without Docker; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac).
 
 You install no compiler yourself: `bell` downloads the release your project pins when a command such as `bell build` first needs it.
 

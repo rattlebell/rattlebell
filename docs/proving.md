@@ -76,7 +76,6 @@ A default tactic tries every goal that `proofs/` does not answer, so you write o
 ```text
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 ```
 

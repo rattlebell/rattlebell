@@ -37,9 +37,9 @@ const COMMAND_TEXT = 'bell prove';
 
 const PROOFS_ROOT_PATH = 'proofs/Lib.antt';
 
+// Laid out as the formatter does it, so a fresh file passes bell fmt --check.
 const DEFAULT_TACTIC_PROOFS_TEXT = `from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 `;
 

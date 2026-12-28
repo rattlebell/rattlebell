@@ -172,9 +172,11 @@ describe('drawPersonBlocks', () =>
 `);
   });
 
-  it('writes a text for another program byte for byte', () =>
+  it('writes a text for another program with nothing beside it, and without its control characters', () =>
   {
-    expect(drawBlocks([{ kind: 'verbatim', text: '_bell()\n{\n\n  true\n}' }])).toBe('_bell()\n{\n\n  true\n}\n');
+    expect(drawBlocks([{ kind: 'verbatim', text: '_bell()\n{\n\n  true\x1b[2J\n}\n' }])).toBe(
+      '_bell()\n{\n\n  true\n}\n',
+    );
   });
 
   it('draws nothing for blocks without a line', () =>
