@@ -264,7 +264,8 @@ describe('createUpdateNoticeSources', () =>
     expect(await sources.fetchLatestVersion(new AbortController().signal)).toBeNull();
   });
 
-  it('answers the version from a working folder that was removed', async () =>
+  // Windows removes no folder a process works in.
+  it.skipIf(process.platform === 'win32')('answers the version from a working folder that was removed', async () =>
   {
     const sources = await startSpecNpm((_request, response) =>
     {

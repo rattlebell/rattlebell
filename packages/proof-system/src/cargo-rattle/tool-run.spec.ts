@@ -3,6 +3,8 @@ import type { BellError } from '@rattlebell/contract/errors';
 
 import type { StartTool } from './tool-run.ts';
 
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { getToolFolders } from './project-folder.ts';
@@ -52,7 +54,7 @@ describe('runTool', () =>
       command: [
         '/usr/bin/python3',
         '-I',
-        '/toolchain/cargo-rattle',
+        join('/toolchain/cargo-rattle'),
         'check',
         '--warnings',
         'allow',
@@ -60,10 +62,15 @@ describe('runTool', () =>
         '--compiler',
         '/toolchain',
         '--target-dir',
-        '/work/target',
+        join('/work/target'),
       ],
-      folderPath: '/work/project',
-      env: { PATH: '/usr/bin:/bin', HOME: '/work/home', TMPDIR: '/work/temporary', LANG: 'C.UTF-8' },
+      folderPath: join('/work/project'),
+      env: {
+        PATH: '/usr/bin:/bin',
+        HOME: join('/work/home'),
+        TMPDIR: join('/work/temporary'),
+        LANG: 'C.UTF-8',
+      },
       timeout: { afterMs: 60_000, graceMs: 2000 },
     }]);
   });

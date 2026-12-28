@@ -125,14 +125,14 @@ export const writeEmptyFolderFiles = (folderPath: string, relativePaths: string[
   return writeFolderFiles(folderPath, Object.fromEntries(relativePaths.map((relativePath) => [relativePath, ''])));
 };
 
-// Each file and link below the folder, relative to it and in order.
+// Each file and link below the folder, relative to it with forward slashes and in order.
 export const listFolderFilePaths = async (folderPath: string): Promise<string[]> =>
 {
   const entries = await fs.readdir(folderPath, { recursive: true, withFileTypes: true });
 
   return entries
     .filter((entry) => !entry.isDirectory())
-    .map((entry) => path.relative(folderPath, path.join(entry.parentPath, entry.name)))
+    .map((entry) => path.relative(folderPath, path.join(entry.parentPath, entry.name)).replaceAll(path.sep, '/'))
     .toSorted();
 };
 
