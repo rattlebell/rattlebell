@@ -88,7 +88,7 @@ export const buildUnprovedBlock = (packages: CrateAnswer[], lines: RichText[]): 
   });
 };
 
-// One line per package, and each of its goals on a line below it.
+// One line per package, each of its goals below it, and what is known of a goal below the goal.
 export const listPackageLines = (packages: CrateAnswer[], describeAnswer: DescribeAnswer): Block[] =>
 {
   return packages.map((crate) =>
@@ -150,7 +150,7 @@ export const listPersonPackageBlocks = (params: {
         state: answerLooks[crate.answer.state].rowState,
         title: formatPackageName(crate),
         detail: description.clause,
-        lines: description.goalTexts,
+        lines: description.goalLines,
       });
     });
 

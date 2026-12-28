@@ -23,6 +23,12 @@ export type Span = SpanWords | SpanCommand;
 // A bare text is content. A line break in it starts a line at the same indent.
 export type RichText = string | Span[];
 
+// A text with what belongs to it, each detail one step deeper than the text.
+export type DetailedLine = {
+  text: RichText;
+  details: RichText[];
+};
+
 // done, attention, and broken as for a span; question waits for an answer, and verdict is a proof of the whole project.
 export type StatusState = 'done' | 'attention' | 'broken' | 'question' | 'verdict';
 
@@ -33,7 +39,7 @@ export type StatusRow = {
   // Stands beside the title; the details of the rows of one block share a column.
   detail: RichText | null;
   // Right below the title.
-  lines: RichText[];
+  lines: DetailedLine[];
 };
 
 type BlockStatus = {
@@ -129,7 +135,7 @@ export type OutputForm = 'person' | 'plain';
 // Who reads the output.
 export type OutputReader = {
   form: OutputForm;
-  // Whether --verbose asks for each name where a count would do.
+  // Whether --verbose asks for each name where a count would do, and for each known fact of an open goal whole.
   isVerbose: boolean;
   // The platform bell runs on, as process.platform names it.
   platform: string;
@@ -141,11 +147,23 @@ export const shouldShowDetail = (reader: OutputReader): boolean =>
   return reader.form === 'plain' || reader.isVerbose;
 };
 
+const toDetailedLine = (line: RichText | DetailedLine): DetailedLine =>
+{
+  return typeof line === 'string' || Array.isArray(line) ? { text: line, details: [] } : line;
+};
+
 export const buildStatusRow = (
-  row: Pick<StatusRow, 'state' | 'title'> & Partial<Pick<StatusRow, 'detail' | 'lines'>>,
+  row: Pick<StatusRow, 'state' | 'title'> & Partial<Pick<StatusRow, 'detail'>> & {
+    lines?: (RichText | DetailedLine)[];
+  },
 ): StatusRow =>
 {
-  return { state: row.state, title: row.title, detail: row.detail ?? null, lines: row.lines ?? [] };
+  return {
+    state: row.state,
+    title: row.title,
+    detail: row.detail ?? null,
+    lines: (row.lines ?? []).map(toDetailedLine),
+  };
 };
 
 // A status of one row.

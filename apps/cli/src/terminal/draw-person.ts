@@ -3,6 +3,7 @@ import { styleText } from 'node:util';
 import type {
   BarPart,
   Block,
+  DetailedLine,
   NextStep,
   RichText,
   SpanRole,
@@ -216,6 +217,16 @@ const layOutTable = (rows: RichText[][], width: number, view: PersonView): Line[
   });
 };
 
+const drawDetailedLine = (line: DetailedLine, width: number, view: PersonView): Line[] =>
+{
+  const detailLines = line.details.flatMap((detail) =>
+  {
+    return wrapRichText({ text: detail, width: width - INDENT.length, view: view });
+  });
+
+  return [...wrapRichText({ text: line.text, width: width, view: view }), ...indentLines(detailLines)];
+};
+
 const drawStatusRows = (rows: StatusRow[], width: number, view: PersonView): Line[] =>
 {
   const innerWidth = width - INDENT.length;
@@ -239,7 +250,7 @@ const drawStatusRows = (rows: StatusRow[], width: number, view: PersonView): Lin
           view: view,
         }),
       );
-    const furtherLines = row.lines.flatMap((text) => wrapRichText({ text: text, width: innerWidth, view: view }));
+    const furtherLines = row.lines.flatMap((line) => drawDetailedLine(line, innerWidth, view));
     const signedLines = titleLines.map((line, index): Line =>
     {
       return index === 0
