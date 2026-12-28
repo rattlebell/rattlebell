@@ -1,9 +1,89 @@
 import { describe, expect, it } from 'vitest';
 
 import type { StatusState } from './blocks.ts';
+import type { FindingGroup, GroupedFindings } from './finding-blocks.ts';
 
-import { buildStatus } from './blocks.ts';
-import { getFindingsExitStatus, listFindingBlocks } from './finding-blocks.ts';
+import { buildStatus, parseAsideProse } from './blocks.ts';
+import {
+  getFindingsExitStatus,
+  getGroupedFindingsExitStatus,
+  groupFindings,
+  listFindingBlocks,
+  listGroupedFindingBlocks,
+} from './finding-blocks.ts';
+
+type SpecFinding = {
+  kind: 'cracked' | 'dull' | 'loose';
+  name: string;
+};
+
+const specGroups: Record<SpecFinding['kind'], FindingGroup> = {
+  cracked: { state: 'broken', title: 'Cracked', note: 'Replace it with `bell add`' },
+  dull: { state: 'broken', title: 'Dull', note: null },
+  loose: { state: 'attention', title: 'Loose', note: null },
+};
+
+const groupSpecFindings = (items: SpecFinding[]): GroupedFindings<SpecFinding>[] =>
+{
+  return groupFindings({ groups: specGroups, items: items, getGroupName: (finding) => finding.kind });
+};
+
+describe('groupFindings', () =>
+{
+  it('answers every group in the order of the record, each with its items in their own order', () =>
+  {
+    const looseFirst: SpecFinding = { kind: 'loose', name: 'first' };
+    const cracked: SpecFinding = { kind: 'cracked', name: 'second' };
+    const looseLast: SpecFinding = { kind: 'loose', name: 'third' };
+
+    expect(groupSpecFindings([looseFirst, cracked, looseLast])).toEqual([
+      { group: specGroups.cracked, items: [cracked] },
+      { group: specGroups.dull, items: [] },
+      { group: specGroups.loose, items: [looseFirst, looseLast] },
+    ]);
+  });
+});
+
+describe('listGroupedFindingBlocks', () =>
+{
+  it('answers one block for each group with a finding, titled with its count and ended by its note', () =>
+  {
+    const groupedFindings = groupSpecFindings([
+      { kind: 'loose', name: 'first' },
+      { kind: 'cracked', name: 'second' },
+      { kind: 'loose', name: 'third' },
+    ]);
+
+    expect(listGroupedFindingBlocks({
+      groupedFindings: groupedFindings,
+      formatItemCount: (count) => `${count} found`,
+      buildLines: (finding) => [finding.name],
+    })).toEqual([
+      buildStatus({
+        state: 'broken',
+        title: 'Cracked: 1 found',
+        lines: ['second', parseAsideProse('Replace it with `bell add`')],
+      }),
+      buildStatus({ state: 'attention', title: 'Loose: 2 found', lines: ['first', 'third'] }),
+    ]);
+  });
+});
+
+describe('getGroupedFindingsExitStatus', () =>
+{
+  it.each<{ title: string; items: SpecFinding[]; status: number; }>([
+    { title: 'no finding', items: [], status: 0 },
+    { title: 'a finding that needs attention', items: [{ kind: 'loose', name: 'first' }], status: 3 },
+    {
+      title: 'a broken finding beside it',
+      items: [{ kind: 'loose', name: 'first' }, { kind: 'dull', name: 'second' }],
+      status: 2,
+    },
+  ])('answers $status for $title', (example) =>
+  {
+    expect(getGroupedFindingsExitStatus(groupSpecFindings(example.items))).toBe(example.status);
+  });
+});
 
 describe('listFindingBlocks', () =>
 {

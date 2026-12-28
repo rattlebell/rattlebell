@@ -34,7 +34,7 @@ const countAnswers = (packages: CrateAnswer[], state: CheckAnswer['state']): num
   return packages.filter((crate) => crate.answer.state === state).length;
 };
 
-export const listAnswerStates = (packages: CrateAnswer[]): StatusState[] =>
+export const listPackageRowStates = (packages: CrateAnswer[]): StatusState[] =>
 {
   return packages.map((crate) => answerLooks[crate.answer.state].rowState);
 };

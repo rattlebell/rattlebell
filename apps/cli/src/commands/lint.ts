@@ -4,14 +4,15 @@ import type { SourceLint } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
 import type { RichText } from '../output/blocks.ts';
+import type { FindingGroup, GroupedFindings } from '../output/finding-blocks.ts';
 
 import { join } from 'node:path';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import { formatCount } from '../lib/format-count.ts';
-import { buildAside, buildStatus, parseAsideProse } from '../output/blocks.ts';
-import { getFindingsExitStatus, listFindingBlocks } from '../output/finding-blocks.ts';
+import { buildAside, buildStatus } from '../output/blocks.ts';
+import { getGroupedFindingsExitStatus, groupFindings, listGroupedFindingBlocks } from '../output/finding-blocks.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
 import { buildProjectSourcesTexts, buildUnansweredRunError } from '../toolchain/project-build.ts';
 import { runInKeptProofFolder } from '../toolchain/project-run.ts';
@@ -26,15 +27,8 @@ export type LintResult = {
 
 type LintGroupName = 'contract' | 'denied' | 'code';
 
-type LintGroup = {
-  // broken ends the command with 2 and annotates as an error, attention ends it with 3 and annotates as a warning.
-  state: 'broken' | 'attention';
-  title: string;
-  note: string | null;
-};
-
 // In the order the groups are shown.
-const lintGroups: Record<LintGroupName, LintGroup> = {
+const lintGroups: Record<LintGroupName, FindingGroup> = {
   contract: {
     state: 'broken',
     title: 'Contracts that say less than they seem to',
@@ -55,17 +49,9 @@ const getLintGroupName = (lint: SourceLint): LintGroupName =>
   return lint.level === 'error' ? 'denied' : 'code';
 };
 
-type GroupedLints = {
-  group: LintGroup;
-  lints: SourceLint[];
-};
-
-const groupLints = (lints: SourceLint[]): GroupedLints[] =>
+const groupLints = (lints: SourceLint[]): GroupedFindings<SourceLint>[] =>
 {
-  return Object.entries(lintGroups).map(([name, group]) =>
-  {
-    return { group: group, lints: lints.filter((lint) => getLintGroupName(lint) === name) };
-  });
+  return groupFindings({ groups: lintGroups, items: lints, getGroupName: getLintGroupName });
 };
 
 const listLintLines = (lint: SourceLint): RichText[] =>
@@ -146,26 +132,21 @@ export const lintCommand: Command<'lint', LintResult> = {
       return [buildStatus({ state: 'done', title: `No lint in ${formatPackageDisplayName(result.projectName)}` })];
     }
 
-    return groupLints(result.lints).flatMap(({ group, lints }) =>
-    {
-      return listFindingBlocks({
-        state: group.state,
-        items: lints,
-        formatTitle: (count) => `${group.title}: ${formatCount(count, 'lint', 'lints')}`,
-        buildLines: listLintLines,
-        note: group.note === null ? null : parseAsideProse(group.note),
-      });
+    return listGroupedFindingBlocks({
+      groupedFindings: groupLints(result.lints),
+      formatItemCount: (count) => formatCount(count, 'lint', 'lints'),
+      buildLines: listLintLines,
     });
   },
   exitStatus: (result) =>
   {
-    return getFindingsExitStatus(result.lints.map((lint) => lintGroups[getLintGroupName(lint)].state));
+    return getGroupedFindingsExitStatus(groupLints(result.lints));
   },
   annotations: (result) =>
   {
-    return groupLints(result.lints).flatMap(({ group, lints }) =>
+    return groupLints(result.lints).flatMap(({ group, items }) =>
     {
-      return lints.map((lint) =>
+      return items.map((lint) =>
       {
         return buildLintAnnotation({
           lint: lint,

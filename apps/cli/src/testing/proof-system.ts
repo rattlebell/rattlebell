@@ -97,6 +97,19 @@ const refuseSpecRun = (): Promise<never> =>
   return Promise.reject(new Error('The spec gave no answer for this run of the proof system.'));
 };
 
+const answerRecorded = <TRun, TAnswer>(
+  runs: TRun[],
+  answer: ((run: TRun) => Promise<TAnswer>) | undefined,
+): (run: TRun) => Promise<TAnswer> =>
+{
+  return (run) =>
+  {
+    runs.push(run);
+
+    return (answer ?? refuseSpecRun)(run);
+  };
+};
+
 // A proof system that records each run and answers it as the spec says.
 export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProofSystem =>
 {
@@ -105,37 +118,21 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const buildRuns: BuildRun[] = [];
   const formatRuns: FormatRun[] = [];
   const lintRuns: ProofRun[] = [];
+  const answerProofRun = answerRecorded(proofRuns, answers.proveProject);
 
   const proofSystem: ProofSystem = {
     identity: specProofSystemIdentity,
     proveProject: async (run) =>
     {
-      proofRuns.push(run);
-
-      const outcome = await (answers.proveProject ?? refuseSpecRun)(run);
+      const outcome = await answerProofRun(run);
 
       // No command reads the proved programs.
       return outcome.success ? { success: true, value: { ...outcome.value, programs: [] } } : outcome;
     },
-    buildProject: (run) =>
-    {
-      buildRuns.push(run);
-
-      return (answers.buildProject ?? refuseSpecRun)(run);
-    },
+    buildProject: answerRecorded(buildRuns, answers.buildProject),
     loadContracts: refuseSpecRun,
-    formatSources: (run) =>
-    {
-      formatRuns.push(run);
-
-      return (answers.formatSources ?? refuseSpecRun)(run);
-    },
-    lintProject: (run) =>
-    {
-      lintRuns.push(run);
-
-      return (answers.lintProject ?? refuseSpecRun)(run);
-    },
+    formatSources: answerRecorded(formatRuns, answers.formatSources),
+    lintProject: answerRecorded(lintRuns, answers.lintProject),
   };
 
   return {

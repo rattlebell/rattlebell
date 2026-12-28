@@ -69,7 +69,9 @@ const buildProofKitNotLockedError = (compiler: CompilerIdentity): BellError =>
 {
   return {
     code: 'proof-kit-not-found',
-    message: `${LOCKFILE_FILE_NAME} locks no proof kit for ${formatCompilerText(compiler)}, and a proof needs one.`,
+    message: `${LOCKFILE_FILE_NAME} locks no proof kit for ${
+      formatCompilerText(compiler)
+    }, and this command needs one.`,
     fix:
       'Run `bell toolchain install`, which locks the proof kit once the registry lists one, then run the command again.',
   };
@@ -180,7 +182,7 @@ const downloadProofKit = async (
   const proofKitText = formatArchiveText('proof-kit', params.release.compiler);
   params.report({
     kind: 'notice',
-    text: `A proof needs ${proofKitText}, which is not in the store yet: bell downloads ${
+    text: `This command needs ${proofKitText}, which is not in the store yet: bell downloads ${
       formatByteSize(params.listedProofKit.sizeBytes)
     }.`,
   });
@@ -300,8 +302,8 @@ export const findStoredBuildToolchain = async (params: {
   };
 };
 
-// The whole release, which a proof needs. Both archives are compared with the list before either is downloaded, and a
-// failure of the proof kit leaves the build part in the store.
+// The whole release, for a command that needs the proof kit. Both archives are compared with the list before either is
+// downloaded, and a failure of the proof kit leaves the build part in the store.
 export const installProofToolchain = async (
   params: ToolchainInstallParams,
 ): Promise<BellResult<ProofToolchainInstall>> =>
