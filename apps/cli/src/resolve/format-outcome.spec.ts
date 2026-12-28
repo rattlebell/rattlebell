@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
+import type { SourceFile } from '@rattlebell/proof-system/package-sources';
 
-import type { FileWrite, FormatResult, FormatResultProject, SourceFile } from './format-outcome.ts';
+import type { FileWrite, FormatResult, FormatResultProject } from './format-outcome.ts';
 
 import { buildProjectFormatResult, getFormatExitStatus, joinFormatAnswers } from './format-outcome.ts';
 

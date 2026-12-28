@@ -12,6 +12,8 @@ import type {
   FunctionContract,
   FunctionCounts,
   InstalledProofToolchain,
+  ProofFinding,
+  ProofFindings,
   ProofOutcome,
   ProofRun,
   SourceError,
@@ -73,12 +75,56 @@ export type SampleRun = {
 
 const RUN_TIMEOUT_SECONDS = 300;
 
+// The findings of a refused crate whose answer names each of them.
+const listAnsweredFindings = (crate: CrateAnswer): ProofFinding[] =>
+{
+  if (crate.answer.state !== 'refused')
+  {
+    return [];
+  }
+
+  const cause = crate.answer.cause;
+
+  switch (cause.kind)
+  {
+    case 'goals-unproved':
+      return cause.goals.map((goal) =>
+      {
+        return { crateName: crate.name, ...goal, isRefusal: true };
+      });
+    case 'source-rejected':
+      return [{
+        crateName: crate.name,
+        message: cause.message,
+        place: cause.place,
+        functionName: null,
+        isRefusal: true,
+      }];
+    case 'dependency-refused':
+      return [];
+  }
+};
+
+// Of a run that ended at errors that refuse nothing.
+const buildUndecidingFindings = (errors: SourceError[]): ProofFindings =>
+{
+  return {
+    entries: errors.map((error) =>
+    {
+      return { ...error, functionName: null, isRefusal: false };
+    }),
+    isComplete: true,
+  };
+};
+
 const buildProofSample = (params: {
   title: string;
   recordingName: string;
   packages: SamplePackage[];
   // One per package, in their order.
   answers: CheckAnswer[];
+  // Those the answers name when left out.
+  findings?: ProofFindings;
   // The names of the programs of the root, each with that of its crate; none when left out.
   crateNamesByProgram?: Record<string, string>;
   // RUN_TIMEOUT_SECONDS when left out.
@@ -96,6 +142,7 @@ const buildProofSample = (params: {
 
     return { name: samplePackage.manifest.name, version: samplePackage.manifest.version, answer: answer };
   });
+  const findings = params.findings ?? { entries: crates.flatMap(listAnsweredFindings), isComplete: true };
 
   return {
     title: params.title,
@@ -121,7 +168,7 @@ const buildProofSample = (params: {
         };
       });
 
-      return { success: true, value: { crates: crates, programs: programs } };
+      return { success: true, value: { crates: crates, programs: programs, findings: findings } };
     },
   };
 };
@@ -255,6 +302,21 @@ const allocatorUnsupportedAnswer: CheckAnswer = {
   cause: { kind: 'setting-unsupported', settings: ['global-allocator'] },
 };
 
+const allocatorUnsupportedFindings = buildUndecidingFindings([{
+  crateName: greetingName,
+  message: '`acme__greeting` and `proof_root` both define `global::extern-Held`',
+  place: null,
+}]);
+
+const INCLUDE_REFUSED_MESSAGE =
+  "`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro";
+
+const includeUnreadFindings = buildUndecidingFindings([{
+  crateName: greetingName,
+  message: INCLUDE_REFUSED_MESSAGE,
+  place: { path: 'src/lib.rt', line: 2, column: 5 },
+}]);
+
 const proofRuns: SampleRun[] = [
   buildProofSample({
     title: 'accepts each crate of a library, which it proves below a program of its own',
@@ -357,6 +419,11 @@ fn main() {
       undecidedInRefusedRun,
       { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: ['serve::getpid'] } },
     ],
+    findings: buildUndecidingFindings([{
+      crateName: shoutName,
+      message: "the program needs `serve::getpid`, which is foreign or which its crate's theorem leaves out",
+      place: null,
+    }]),
   }),
   buildProofSample({
     title: 'names a foreign function a crate declares and nothing calls as assumed, for that crate alone',
@@ -423,12 +490,14 @@ pub fn shout_volume() -> u8 {
     recordingName: 'library-allocator-unsupported',
     packages: [greetingAllocatorPackage],
     answers: [allocatorUnsupportedAnswer],
+    findings: allocatorUnsupportedFindings,
   }),
   buildProofSample({
     title: 'answers that it cannot check a library with an allocator of its own, nor the library above it',
     recordingName: 'dependency-allocator-unsupported',
     packages: [greetingAllocatorPackage, shoutPackage],
     answers: [allocatorUnsupportedAnswer, buildDependencyUncheckableAnswer(greetingAllocatorPackage)],
+    findings: allocatorUnsupportedFindings,
   }),
   buildProofSample({
     title: 'refuses a program above a library with an allocator of its own, which it cannot link',
@@ -452,12 +521,14 @@ pub fn shout_volume() -> u8 {
     recordingName: 'included-text-unseen',
     packages: [greetingTextPackage],
     answers: [{ state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['include'] } }],
+    findings: includeUnreadFindings,
   }),
   buildProofSample({
     title: 'answers that it cannot check a crate that includes a file of Bazel, which its package holds',
     recordingName: 'included-bazel-file-unseen',
     packages: [greetingBazelFilePackage],
     answers: [{ state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['include'] } }],
+    findings: includeUnreadFindings,
   }),
   buildProofSample({
     title: 'refuses a crate that includes a file its package lacks',
@@ -467,11 +538,12 @@ pub fn shout_volume() -> u8 {
       state: 'refused',
       cause: {
         kind: 'source-rejected',
-        message:
-          "`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro",
+        message: INCLUDE_REFUSED_MESSAGE,
         place: { path: 'src/lib.rt', line: 2, column: 5 },
       },
     }],
+    // The check behind the proof is what refuses the crate.
+    findings: includeUnreadFindings,
   }),
   buildProofSample({
     title: 'answers that it cannot check a crate with code the proofs do not support yet',
@@ -481,6 +553,18 @@ pub fn shout_volume() -> u8 {
       { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['language-feature'] } },
       buildDependencyUncheckableAnswer(greetingLenderPackage),
     ],
+    findings: buildUndecidingFindings([
+      { path: 'src/lib.rt', line: 1, column: 1 },
+      { path: 'src/lib.rt', line: 3, column: 5 },
+    ].map((place) =>
+    {
+      return {
+        crateName: greetingName,
+        message:
+          "proofs don't support an associated type that takes both a lifetime and a type, or a type with associated types, yet",
+        place: place,
+      };
+    })),
   }),
   buildProofSample({
     title: 'refuses a program without a main function',
@@ -519,6 +603,11 @@ pub fn process_id() -> i32 {
       { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: ['acme__shout::getpid'] } },
       buildDependencyUncheckableAnswer(shoutPackage),
     ],
+    findings: buildUndecidingFindings([{
+      crateName: shoutName,
+      message: "the program needs `acme__shout::getpid`, which is foreign or which its crate's theorem leaves out",
+      place: null,
+    }]),
   }),
   buildProofSample({
     title: 'answers that it cannot check a crate that calls an unsafe foreign function',
@@ -538,6 +627,11 @@ pub fn process_id() -> i32 {
       undecidedInRefusedRun,
       { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: ['acme__shout::getpid'] } },
     ],
+    findings: buildUndecidingFindings([{
+      crateName: shoutName,
+      message: 'a proved function uses `acme__shout::getpid`, which is foreign and unsafe',
+      place: { path: 'src/lib.rt', line: 10, column: 5 },
+    }]),
   }),
   buildProofSample({
     title: 'leaves each crate undecided where the proof does not end in time',
@@ -547,6 +641,7 @@ pub fn process_id() -> i32 {
       { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 2 } },
       { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 2 } },
     ],
+    findings: { entries: [], isComplete: false },
     timeoutSeconds: 2,
   }),
 ];
@@ -736,11 +831,12 @@ const positiveWidthClause: ContractClause = {
 
 const buildFunctionContract = (
   contract:
-    & Pick<FunctionContract, 'crateName' | 'path' | 'place' | 'signature' | 'resultType'>
+    & Pick<FunctionContract, 'crateName' | 'path' | 'proofName' | 'place' | 'body' | 'signature' | 'resultType'>
     & Partial<FunctionContract>,
 ): FunctionContract =>
 {
   return {
+    isConst: false,
     parameters: [],
     clauses: [],
     isComplete: true,
@@ -756,7 +852,9 @@ const shapesFunctions: FunctionContract[] = [
   buildFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::Shape::width',
+    proofName: 'Shape-width',
     place: { path: 'src/lib.rt', line: 4, column: 5 },
+    body: null,
     signature: 'fn width(&self) -> Side',
     parameters: [{ name: 'self', passing: 'shared', type: { written: null, resolved: '&Self' } }],
     resultType: sideType,
@@ -765,7 +863,9 @@ const shapesFunctions: FunctionContract[] = [
   buildFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::impl-Shape-for-Square::width',
+    proofName: 'impl-Shape-for-Square-width',
     place: { path: 'src/lib.rt', line: 13, column: 5 },
+    body: { startByte: 201, endByte: 230 },
     signature: 'fn width(&self) -> Side',
     parameters: [{ name: 'self', passing: 'shared', type: { written: null, resolved: '&acme__shapes::Square' } }],
     resultType: sideType,
@@ -774,7 +874,9 @@ const shapesFunctions: FunctionContract[] = [
   buildFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::half',
+    proofName: 'half',
     place: { path: 'src/lib.rt', line: 18, column: 1 },
+    body: { startByte: 365, endByte: 383 },
     signature: 'pub fn half(length: Side, (_, _): (bool, bool)) -> Side',
     parameters: [
       { name: 'length', passing: 'value', type: sideType },
@@ -803,7 +905,9 @@ const shapesFunctions: FunctionContract[] = [
   buildFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::clear',
+    proofName: 'clear',
     place: { path: 'src/lib.rt', line: 26, column: 1 },
+    body: { startByte: 414, endByte: 416 },
     signature: 'fn clear(sides: &mut [Side])',
     parameters: [{ name: 'sides', passing: 'mutable', type: { written: '&mut [Side]', resolved: '&mut [u32]' } }],
     resultType: { written: null, resolved: '()' },
@@ -812,7 +916,9 @@ const shapesFunctions: FunctionContract[] = [
   buildFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::getpid',
+    proofName: 'getpid',
     place: { path: 'src/lib.rt', line: 29, column: 5 },
+    body: null,
     signature: 'safe fn getpid() -> i32',
     resultType: { written: 'i32', resolved: 'i32' },
     isAssumed: true,
@@ -824,14 +930,18 @@ const greetingMainFunctions: FunctionContract[] = [
   buildFunctionContract({
     crateName: greetingName,
     path: 'acme__greeting::greeting_volume',
+    proofName: 'greeting_volume',
     place: { path: 'src/lib.rt', line: 1, column: 1 },
+    body: { startByte: 31, endByte: 40 },
     signature: 'pub fn greeting_volume() -> u8',
     resultType: { written: 'u8', resolved: 'u8' },
   }),
   buildFunctionContract({
     crateName: greetingName,
     path: 'acme__greeting::main',
+    proofName: 'main',
     place: { path: 'src/lib.rt', line: 5, column: 1 },
+    body: { startByte: 52, endByte: 54 },
     signature: 'fn main()',
     // The exit code, which the tool names for a main function that writes no type.
     resultType: { written: null, resolved: 'u8' },

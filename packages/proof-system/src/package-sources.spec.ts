@@ -1,9 +1,15 @@
-import { symlink } from 'node:fs/promises';
+import { readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import { findSourceFolderFilePaths, loadPackageSources } from './package-sources.ts';
+import {
+  copyPackageFiles,
+  findPackageFilePaths,
+  findSourceFolderFilePaths,
+  loadPackageSources,
+} from './package-sources.ts';
 import { createSpecPackage } from './spec-package.fixtures.ts';
 
 describe('findSourceFolderFilePaths', () =>
@@ -29,6 +35,30 @@ describe('findSourceFolderFilePaths', () =>
       'src/lib.rt',
       'src/texts/.banner',
     ]);
+  });
+});
+
+describe('copyPackageFiles', () =>
+{
+  it('copies the files of the package and of its programs, of any kind, and nothing beside them', async () =>
+  {
+    const folderPath = await createSpecPackage([
+      'src/lib.rt',
+      'src/banner.txt',
+      'bins/serve/src/main.rt',
+      'bins/serve/README.md',
+      'target/lib.rt',
+      'build.rt',
+    ]);
+    const copyPath = join(await createTemporaryFolder(), 'copy');
+    const filePaths = await findPackageFilePaths(folderPath);
+
+    await writeFile(join(folderPath, 'src', 'lib.rt'), 'fn main() {}\n');
+    await copyPackageFiles({ fromFolderPath: folderPath, toFolderPath: copyPath, filePaths: filePaths });
+
+    expect(filePaths).toEqual(['bins/serve/src/main.rt', 'src/banner.txt', 'src/lib.rt']);
+    expect(await findPackageFilePaths(copyPath)).toEqual(filePaths);
+    expect(await readFile(join(copyPath, 'src', 'lib.rt'), 'utf8')).toBe('fn main() {}\n');
   });
 });
 
