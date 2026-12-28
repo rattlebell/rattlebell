@@ -3,8 +3,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { rootFilePaths } from '@rattlebell/contract/rattle-manifest';
 import { decodeUtf8Text } from '@rattlebell/contract/utf8-text';
+import { crateRootFilePaths } from '@rattlebell/proof-system/proof-project';
 
 import type { ForeignFile, ForeignFiles, ForeignFolder, ForeignPackage, ForeignRoot } from './foreign/package.ts';
 import type { ForeignFormat } from './formats.ts';
@@ -352,7 +352,7 @@ export const probeForeignPackage = async (
 {
   const standingRootPaths = await listStandingRootPaths(cwd, [
     ...listStatedRootPaths(foreignPackage.root),
-    ...rootFilePaths,
+    ...crateRootFilePaths,
   ]);
 
   if (!standingRootPaths.success)

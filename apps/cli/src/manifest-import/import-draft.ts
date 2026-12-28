@@ -1,15 +1,15 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { RootKind } from '@rattlebell/contract/rattle-manifest';
 import type { Range, Version } from '@rattlebell/contract/versions';
+import type { ProofCrate } from '@rattlebell/proof-system/proof-system';
 
 import { MANIFEST_DEPENDENCY_MAX_COUNT, MANIFEST_DESCRIPTION_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { MANIFEST_ROOT_DEFAULT, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { findOwnEntry, parsePackageName } from '@rattlebell/contract/names';
-import { getRootKind, rootFilePaths } from '@rattlebell/contract/rattle-manifest';
 import { cutText } from '@rattlebell/contract/reported-text';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
+import { crateRootFilePaths, getCrateKind } from '@rattlebell/proof-system/proof-project';
 
 import type { DependencyMatch, RegistryDependency, UndecidedReason } from './dependency-match.ts';
 import type {
@@ -337,14 +337,14 @@ const draftKeywords = (stated: string[]): Drafted<string[]> =>
     });
 };
 
-const formatOtherRootText = (params: { path: string; kind: RootKind; root: string | null; }): string =>
+const formatOtherRootText = (params: { path: string; kind: ProofCrate['kind']; root: string | null; }): string =>
 {
   if (params.root === null)
   {
     return `${params.path} stands too, so write it as the root if the package is that ${params.kind}`;
   }
 
-  if (params.kind === getRootKind(params.root))
+  if (params.kind === getCrateKind(params.root))
   {
     return `${params.path} stands beside the root ${quoteShortLine(params.root)}, and bell builds the root alone`;
   }
@@ -402,21 +402,23 @@ const draftRoot = (foreignPackage: ForeignPackage, standingRootPaths: string[]):
   const root = found.value;
   const decisions = [...found.decisions];
 
-  if (root !== null && !rootFilePaths.includes(root))
+  if (root !== null && !crateRootFilePaths.includes(root))
   {
     decisions.push({
       key: 'root',
-      text: `The tools of Rattle do not take ${quoteShortLine(root)} as a root file, only ${rootFilePaths.join(', ')}`,
+      text: `The tools of Rattle do not take ${quoteShortLine(root)} as a root file, only ${
+        crateRootFilePaths.join(', ')
+      }`,
     });
   }
 
-  for (const path of rootFilePaths)
+  for (const path of crateRootFilePaths)
   {
     if (path !== root && standingRootPaths.includes(path))
     {
       decisions.push({
         key: 'root',
-        text: formatOtherRootText({ path: path, kind: getRootKind(path), root: root }),
+        text: formatOtherRootText({ path: path, kind: getCrateKind(path), root: root }),
       });
     }
   }

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { getFileName } from './file-name.ts';
 import { libraryCrateNameSchema, packageNameSchema } from './names.ts';
 import { versionSchema } from './versions.ts';
 
@@ -8,25 +7,6 @@ import { versionSchema } from './versions.ts';
 // generated from it. Its name and its fields stand in this module alone, so a manifest shared with the Foundation
 // changes one place.
 export const RATTLE_MANIFEST_FILE_NAME = 'Rattle.json';
-
-// The root files these tools find in the folder of a crate, from that folder on. They take no other, and make a crate
-// of each one they find.
-export const rootFilePathsByKind = {
-  library: ['src/lib.rt', 'src/lib.rs'],
-  program: ['src/main.rt', 'src/main.rs'],
-};
-
-export type RootKind = keyof typeof rootFilePathsByKind;
-
-export const rootFilePaths = [...rootFilePathsByKind.library, ...rootFilePathsByKind.program];
-
-// By the name of the file alone, so a root in another folder, such as app/main.rt, is a program too.
-const programRootFileNames = rootFilePathsByKind.program.map(getFileName);
-
-export const getRootKind = (rootFilePath: string): RootKind =>
-{
-  return programRootFileNames.includes(getFileName(rootFilePath)) ? 'program' : 'library';
-};
 
 const rattleManifestCrateSchema = z.strictObject({
   // The folder of the crate, relative to the folder of this file; `.` for that folder itself.

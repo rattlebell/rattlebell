@@ -1,7 +1,7 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { isLibraryCrateName } from '@rattlebell/contract/names';
-import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
+import { crateRootFileNames, listCrateRootFilePaths } from '@rattlebell/proof-system/proof-project';
 import { z } from 'zod';
 
 import type { NearKeys } from './foreign/keys.ts';
@@ -179,6 +179,7 @@ export const readMaracaPackage = (files: ForeignFiles): BellResult<ForeignPackag
   }
 
   const { crateName, table } = crate.value;
+  const crateKind = table.kind === 'lib' ? 'library' : 'program';
   const dependencies = Object.entries(manifest.dependencies);
 
   return {
@@ -194,9 +195,7 @@ export const readMaracaPackage = (files: ForeignFiles): BellResult<ForeignPackag
       keywords: table.keywords,
       root: table.root !== null ? { kind: 'named', path: table.root } : {
         kind: 'sought',
-        paths: table.kind === 'lib'
-          ? [...rootFilePathsByKind.library, 'lib.rt', 'lib.rs']
-          : [...rootFilePathsByKind.program, 'main.rt', 'main.rs'],
+        paths: [...listCrateRootFilePaths(crateKind), ...crateRootFileNames[crateKind]],
       },
       dependencies: dependencies
         .filter(([name]) => !isLibraryCrateName(name))
