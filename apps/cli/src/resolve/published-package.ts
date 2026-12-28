@@ -240,37 +240,39 @@ const getFirstOldEnough = (
   return first;
 };
 
-// When a call takes one of the versions, with the packages below it, which can come of age later than the version does.
-// Where no graph stands but for the age, no such time is known, and the end is the one of the version alone.
+// When a call takes one of the versions with the packages below it, which can come of age later. It weighs the newest
+// version and the first that is old enough itself, and no other, since each costs a search. Where no graph stands but
+// for the age, no such time is known, and the end is the one of that first version alone.
 const loadReleaseAgeEnd = async (params: {
   request: PublishedPackageRequest;
   versions: RefusedVersion<CandidateRefusal>[];
+  // Of the graph with the newest version.
   youngVersions: YoungVersions | null;
 }): Promise<ReleaseAgeWait> =>
 {
-  const first = getFirstOldEnough(params.request.name, params.versions);
+  const firstOldEnough = getFirstOldEnough(params.request.name, params.versions);
 
   if (params.youngVersions === null)
   {
-    return first.reason;
+    return firstOldEnough.reason;
   }
 
-  const newestGraphEnd = getLastReleaseAgeEnd(params.youngVersions);
-  const firstSearch = await searchPublishedVersions({
+  const newestVersionEnd = getLastReleaseAgeEnd(params.youngVersions);
+  const firstOldEnoughSearch = await searchPublishedVersions({
     context: params.request.context,
     name: params.request.name,
-    range: buildExactRange(first.version),
+    range: buildExactRange(firstOldEnough.version),
     loadDocument: params.request.loadDocument,
   });
 
-  if (firstSearch.kind !== 'conflict' || firstSearch.youngVersions === null)
+  if (firstOldEnoughSearch.kind !== 'conflict' || firstOldEnoughSearch.youngVersions === null)
   {
-    return newestGraphEnd;
+    return newestVersionEnd;
   }
 
-  const firstGraphEnd = getLastReleaseAgeEnd(firstSearch.youngVersions);
+  const firstOldEnoughEnd = getLastReleaseAgeEnd(firstOldEnoughSearch.youngVersions);
 
-  return firstGraphEnd.remainingMs < newestGraphEnd.remainingMs ? firstGraphEnd : newestGraphEnd;
+  return firstOldEnoughEnd.remainingMs < newestVersionEnd.remainingMs ? firstOldEnoughEnd : newestVersionEnd;
 };
 
 // Behind "yanked": the message alone for the one version a person named, else each version with its own.
