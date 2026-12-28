@@ -1,6 +1,6 @@
 # Linting
 
-This page explains how `bell lint` shows the lints of the compiler for your project, what a lint of a contract means, and how to use the command in CI.
+This page explains how `bell lint` shows the lints of the compiler for your project, what a lint of a contract means, and what the command does in CI.
 
 A lint is advice: the compiler takes the code and warns of it all the same. Some lints are about the code, such as a function nothing calls. The others are about a contract that says less than it seems to, such as one that is true whatever the function does. A proof of such a contract is worth little, and [bell check](/docs/checking) still accepts the package, since the contract does hold. So `bell lint` shows the contracts first.
 
@@ -10,11 +10,11 @@ A lint is advice: the compiler takes the code and warns of it all the same. Some
 bell lint
 ```
 
-Run it in a project after `bell install`. `bell lint` compiles the project as far as its types, then asks the compiler for the lints of the project and of its [programs below `bins/`](/docs/manifest#programs). It never lints a dependency, and it proves nothing.
+Run it in a project after `bell install`. `bell lint` compiles the project as far as its types, then asks the compiler for the lints of the project and of its [programs below `bins/`](/docs/manifest#programs). It never lints a dependency, and it proves nothing. It does warn where your code calls a `#[deprecated]` function of a dependency, or drops the result of a `#[must_use]` one. For the functions of the standard library the compiler has no such lint.
 
 It needs the pinned toolchain with its [proof kit](/docs/toolchains#proof-kits), which it downloads when the store lacks them, and a machine that [runs the compiler](/docs/building#where-the-compiler-runs), directly or in Docker.
 
-When the project holds other packages than `rattlebell.lock` locks, it stops with `not-installed`; see [A current install](/docs/building#a-current-install). When the compiler rejects a source, of the project or of a package it depends on, it ends with [build-failed](/docs/errors#toolchain-errors) and names each error at its place, since there is no lint of a source that does not compile.
+When the project holds other packages than `rattlebell.lock` locks, it stops with `not-installed`; see [A current install](/docs/building#a-current-install). When the compiler rejects a source, of the project or of a package it depends on, it ends with [build-failed](/docs/errors#toolchain-errors) and names each error at its place, since there is no lint of a source that does not compile. It reads the contracts as a proof does, so it also rejects some sources that `bell build` takes and [bell check](/docs/checking) refuses, such as a constant that loses bits in a cast: `const LOW: u8 = 0x1234_u16 as u8;`.
 
 ## Read the output
 
@@ -83,19 +83,13 @@ Where a contract is meant so, put `#[allow(always_true, reason = "…")]` on its
 
 ## In CI
 
-Every status other than 0 fails a job. To let the lints of the code pass, and fail for a contract or a lint the project denies, take the status 3 as a success:
-
-```sh
-bell lint || test $? -eq 3
-```
+[CI](/docs/ci#linting) shows the step of a workflow that fails for a contract or a lint the project denies, and lets the other lints of the code pass.
 
 In a job of GitHub Actions, `bell lint` also annotates the lines of the sources, so a lint shows at its line among the changed files of a pull request: as an error where it makes the command end with 2, and as a warning otherwise. GitHub keeps up to 10 errors and 10 warnings of a step, and the contracts come first; the log of the step names every lint. With `--json` there are no annotations, since stderr then holds JSON alone.
 
-See [CI](/docs/ci) for the rest of a workflow.
-
 ## The JSON result
 
-With `--json`, the result holds the lints in the order above, those of a contract first:
+With `--json`, the result holds the lints of the contracts first, then those of the code. Within both, the lints of the package come before those of each program, in the order the compiler names them; `subject` and `level` tell the groups above apart:
 
 ```json
 {
