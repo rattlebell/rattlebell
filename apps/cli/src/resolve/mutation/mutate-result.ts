@@ -10,6 +10,7 @@ const findStopCause = (params: {
   isInterrupted: boolean;
 }): MutateResult['stoppedBy'] =>
 {
+  // A run settles every chosen mutant unless the person or the time ends it, since an error leaves no result.
   if (params.chosenMutants.some((mutant) => !params.outcomes.has(mutant)))
   {
     return params.isInterrupted ? 'interrupt' : 'timeout';
@@ -61,8 +62,8 @@ export const buildMutateResult = (params: {
 // How a shell names the end of a process by a SIGINT.
 const INTERRUPTED_EXIT_STATUS = 130;
 
-// 2 says that a mutant survived, 3 that none did but not each one is known to be caught. Mutants beyond --max-mutants,
-// which the caller chose, change nothing.
+// 2 says that a mutant survived, 3 that none did but one is undecided or was left untried for the time. Mutants beyond
+// --max-mutants, which the caller chose, change nothing, and neither does one that does not compile.
 export const getMutateExitStatus = (result: MutateResult): number =>
 {
   const states = result.mutants.map((mutant) => mutant.outcome?.state);
