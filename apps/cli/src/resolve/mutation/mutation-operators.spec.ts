@@ -51,7 +51,8 @@ describe('listBodyChanges', () =>
     // Conditions.
     ['if a < b { c } else { d }', ['a < b -> !(a < b)', '< -> <=']],
     ['if a == b { c } else { d }', ['== -> !=']],
-    ['if !a { b } else { c }', ['!a -> a']],
+    ['if !a { b } else { c }', ['!a -> (a)']],
+    ['if!a { b } else { c }', ['!a -> (a)']],
     ['if !a && b { c } else { d }', ['!a && b -> !(!a && b)']],
     ['if let Some(3) = a { b } else { c }', ['3 -> 4']],
     ['if unsafe { a } { b } else if match c { _ => d } { e } else { f }', [

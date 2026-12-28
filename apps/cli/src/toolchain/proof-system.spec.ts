@@ -197,6 +197,38 @@ env > "\${0%/*}/env"`,
     expect(await countStarts()).toBe(1);
   });
 
+  it('starts no program for a run whose interrupt was noted before', async () =>
+  {
+    const { proofSystem, countStarts } = await setUpNativeProofSystem('exit 0');
+    const { run } = await setUpRun();
+
+    const error = getSpecError(await proofSystem.buildProject({ ...run, isInterrupted: () => true }));
+
+    expect(error.message).toContain('was killed by the signal SIGINT');
+    await expect(countStarts()).rejects.toThrow('ENOENT');
+  });
+
+  it('starts no check after a failed build once an interrupt was noted', async () =>
+  {
+    const { proofSystem, countStarts } = await setUpNativeProofSystem(`echo 'error: no build' >&2
+exit 1`);
+    const { run } = await setUpRun();
+    let interrupted = false;
+
+    getSpecError(
+      await proofSystem.buildProject({
+        ...run,
+        reportLine: () =>
+        {
+          interrupted = true;
+        },
+        isInterrupted: () => interrupted,
+      }),
+    );
+
+    expect(await countStarts()).toBe(1);
+  });
+
   it('starts the tool once for contracts an interrupt cut off', async () =>
   {
     const { proofSystem, countStarts } = await setUpNativeProofSystem('exit 130');
@@ -419,6 +451,16 @@ exit 102`,
     });
 
     expect(getSpecError(await proofSystem.buildProject(run)).code).toBe(testCase.code);
+  });
+
+  it('calls no Docker for a run whose interrupt was noted before', async () =>
+  {
+    const { run, proofSystem, loadRunCalls } = await setUpContainerRun({ runScript: 'exit 0' });
+
+    const error = getSpecError(await proofSystem.buildProject({ ...run, isInterrupted: () => true }));
+
+    expect(error.message).toContain('was killed by the signal SIGINT');
+    await expect(loadRunCalls()).rejects.toThrow('ENOENT');
   });
 
   it('answers an error for a folder of the toolchain that is gone', async () =>

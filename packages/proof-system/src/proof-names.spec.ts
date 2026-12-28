@@ -35,7 +35,7 @@ const buildFinding = (fields: Partial<ProofFinding>): ProofFinding =>
     crateName: packageNameSchema.parse('acme__base'),
     message: 'nothing named `lower` is in scope',
     place: { path: 'proofs/Lib.antt', line: 1, column: 1 },
-    functionName: null,
+    proofName: null,
     isRefusal: true,
     ...fields,
   };
@@ -45,7 +45,7 @@ describe('findFindingSubject', () =>
 {
   it('answers the function of a goal, whatever its place', () =>
   {
-    expect(findFindingSubject(buildFinding({ functionName: 'encode' }), [])).toBe('encode');
+    expect(findFindingSubject(buildFinding({ proofName: 'encode' }), [])).toBe('encode');
   });
 
   it.each([

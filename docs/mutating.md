@@ -56,7 +56,7 @@ A survivor is one of two things:
 
 ### What a caught change means
 
-A caught change usually means that the contract pins down what the change broke. It can also have another cause: a hand-written proof in `proofs/` follows the code step by step, and may no longer fit the changed code although the contract would still hold. So a caught change does not show that the contract pins the behavior, and a run without a survivor is no proof that a contract is complete.
+A caught change usually means that the contract pins down what the change broke. It can also have another cause: a hand-written proof in `proofs/` follows the code step by step, as the invariant of a loop does, and may no longer fit the changed code although the contract would still hold. So a caught change does not show that the contract pins the behavior, and a run without a survivor is no proof that a contract is complete.
 
 ## What it changes
 
@@ -69,7 +69,7 @@ A caught change usually means that the contract pins down what the change broke.
 | `statement`  | A statement is left out: one that ends with `;`, an `if` without `else`, a `for`, or a `while`. A `let`, a jump such as `return`, and an item stay.    |
 | `result`     | The whole body becomes a plain value of the result type, such as `0`, `1`, `true`, `false`, `None`, `Ok(())`, an empty string, or an empty collection. |
 
-It changes the body of a function alone, never its contract, its proofs, or the logic inside a body, such as an invariant.
+It changes the body of a function alone, never its contract, its proofs with the invariants of its loops, or the logic inside a body, such as a `prove!` block.
 
 ## Functions it leaves out
 

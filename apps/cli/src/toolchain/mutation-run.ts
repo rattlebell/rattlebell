@@ -16,7 +16,7 @@ import type { Mutant, MutateResult, SettledMutant } from '../resolve/mutation/mu
 import type { TryBound } from '../resolve/mutation/try-bound.ts';
 import type { OpenedProofRun } from './project-run.ts';
 
-import { join, relative, resolve, sep } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 
 import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
 import { collectEachResult } from '@rattlebell/contract/errors';
@@ -27,15 +27,16 @@ import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import { startCountedActivity } from '../lib/counted-activity.ts';
 import { attemptFileSystemCall, createFolder, deleteFolder, replaceFileWhole } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { toProjectRelativePath } from '../lib/project.ts';
 import { loadSourceFiles } from '../lib/source-files.ts';
-import { isEveryPackageAccepted, isUnreachedPackage } from '../output/proof-report.ts';
 import { describeProofAnswer } from '../resolve/answer-text.ts';
 import { quoteForeignText } from '../resolve/foreign-text.ts';
 import { listOwnFunctions, parseFunctionSelector, selectFunctions } from '../resolve/mutation/function-selection.ts';
-import { buildBatches, judgeBuild, judgeProof } from '../resolve/mutation/mutant-batches.ts';
+import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from '../resolve/mutation/mutant-batches.ts';
 import { listMutants, orderMutants, plantMutants } from '../resolve/mutation/mutants.ts';
 import { buildMutateResult } from '../resolve/mutation/mutate-result.ts';
 import { getTryBound } from '../resolve/mutation/try-bound.ts';
+import { isEveryPackageAccepted, isTimedOutPackage, isUnreachedPackage } from '../resolve/package-answers.ts';
 import { buildProjectSourcesTexts, buildRejectedSourcesError } from './project-build.ts';
 
 export const MUTATE_COMMAND_TEXT = 'bell mutate';
@@ -161,16 +162,19 @@ const buildLateProofError = (run: MutationRun, message: string): BellError =>
   };
 };
 
+// What every run of the proof system over the copy shares.
+const buildCopyRun = (run: MutationRun): Omit<ProofRun, 'workFolderPath' | 'timeoutSeconds'> =>
+{
+  return { ...run.params.opened.run, project: run.copy.project, isInterrupted: run.isInterrupted };
+};
+
 const loadFunctions = async (run: MutationRun): Promise<BellResult<FunctionContract[]>> =>
 {
-  const { params, copy } = run;
+  run.params.context.report({ kind: 'activity', label: 'Reading the contracts of the project', progress: null });
 
-  params.context.report({ kind: 'activity', label: 'Reading the contracts of the project', progress: null });
-
-  const outcome = await params.opened.proofSystem.loadContracts({
-    ...params.opened.run,
-    project: copy.project,
-    workFolderPath: copy.buildFolderPath,
+  const outcome = await run.params.opened.proofSystem.loadContracts({
+    ...buildCopyRun(run),
+    workFolderPath: run.copy.buildFolderPath,
     timeoutSeconds: getWholeLeftSeconds(run),
   });
 
@@ -207,11 +211,10 @@ const parseSelection = (params: MutationParams): FunctionSelector[] =>
     switch (selector.kind)
     {
       case 'file':
-      {
-        const path = relative(params.opened.project.folderPath, resolve(params.context.cwd, selector.path));
-
-        return { kind: 'file', path: path.split(sep).join('/') };
-      }
+        return {
+          kind: 'file',
+          path: toProjectRelativePath(params.opened.project.folderPath, resolve(params.context.cwd, selector.path)),
+        };
       case 'function':
         return selector;
     }
@@ -248,11 +251,6 @@ const buildFunctionNotFoundError = (params: MutationParams, unmatched: Unmatched
           : `Name the closest one, ${quoteForeignText(closestName)}, or ${everyText}.`,
       };
   }
-};
-
-const isTimedOutPackage = (crate: CrateAnswer): boolean =>
-{
-  return crate.answer.state === 'undecided' && crate.answer.cause.kind === 'timed-out';
 };
 
 const findUnprovedFault = (run: MutationRun, packages: CrateAnswer[]): BellError | null =>
@@ -292,8 +290,7 @@ const proveCopy = (
 ): Promise<BellResult<ProofOutcome>> =>
 {
   return run.params.opened.proofSystem.proveProject({
-    ...run.params.opened.run,
-    project: run.copy.project,
+    ...buildCopyRun(run),
     workFolderPath: run.copy.proveFolderPath,
     timeoutSeconds: proof.timeoutSeconds,
     reportLine: proof.reportLine,
@@ -337,18 +334,12 @@ const ignoreLine = (): void =>
 const buildCopy = (run: MutationRun, bound: TryBound): Promise<BellResult<BuildOutcome>> =>
 {
   return run.params.opened.proofSystem.buildProject({
-    ...run.params.opened.run,
-    project: run.copy.project,
+    ...buildCopyRun(run),
     mode: 'development',
     workFolderPath: run.copy.buildFolderPath,
     timeoutSeconds: bound.timeoutSeconds,
     reportLine: ignoreLine,
   });
-};
-
-const saveCopiedSource = (run: MutationRun, source: SourceFile): Promise<BellResult<null>> =>
-{
-  return replaceFileWhole({ filePath: join(run.copy.sourcesFolderPath, source.path), content: source.content });
 };
 
 type BatchTry = {
@@ -357,50 +348,123 @@ type BatchTry = {
   baseProofSeconds: number;
 };
 
+// Writes each source the batch changes into the copy, with the mutants of its file planted.
+const saveBatchSources = (params: {
+  run: MutationRun;
+  batch: MutantBatch;
+  plantedMutants: Mutant[];
+}): Promise<BellResult<null[]>> =>
+{
+  const sources = params.run.copy.sources.filter((source) =>
+  {
+    return params.batch.some((mutant) => mutant.place.path === source.path);
+  });
+
+  return collectEachResult(sources, (source) =>
+  {
+    const mutants = params.plantedMutants.filter((mutant) => mutant.place.path === source.path);
+
+    return replaceFileWhole({
+      filePath: join(params.run.copy.sourcesFolderPath, source.path),
+      content: mutants.length === 0 ? source.content : plantMutants(source.content, mutants),
+    });
+  });
+};
+
+const restoreBatchSources = (params: BatchTry): Promise<BellResult<null[]>> =>
+{
+  return saveBatchSources({ run: params.run, batch: params.batch, plantedMutants: [] });
+};
+
+const findTryBound = (params: BatchTry): TryBound | null =>
+{
+  return getTryBound({ baseProofSeconds: params.baseProofSeconds, leftSeconds: params.run.getLeftSeconds() });
+};
+
+type BuildTry = {
+  built: BellResult<BuildOutcome>;
+  isCutByRun: boolean;
+};
+
+// null where the person or the time ended the run before the build did.
+const tryBuild = async (params: BatchTry): Promise<BuildTry | null> =>
+{
+  const bound = findTryBound(params);
+
+  if (bound === null)
+  {
+    return null;
+  }
+
+  const built = await buildCopy(params.run, bound);
+
+  return params.run.isInterrupted() ? null : { built: built, isCutByRun: bound.isCutByRun };
+};
+
+// Builds the unchanged project as a control: a fault of the machine fails that build too, and ends the run, while a bug
+// of the compiler needs the change.
+const judgeFailedBuild = async (params: BatchTry, error: BellError): Promise<BellResult<BatchJudgement | null>> =>
+{
+  const restored = await restoreBatchSources(params);
+
+  if (!restored.success)
+  {
+    return restored;
+  }
+
+  const control = await tryBuild(params);
+
+  if (control === null)
+  {
+    return { success: true, value: null };
+  }
+
+  if (!control.built.success)
+  {
+    return control.built;
+  }
+
+  const endedWithRun = control.built.value.kind === 'timed-out' && control.isCutByRun;
+
+  return { success: true, value: endedWithRun ? null : judgeBuildError(params.batch, error) };
+};
+
 // null where the person or the time ended the run before the batch was judged.
 const judgePlantedBatch = async (params: BatchTry): Promise<BellResult<BatchJudgement | null>> =>
 {
-  const { run, batch } = params;
-  const findBound = (): TryBound | null =>
-  {
-    return getTryBound({ baseProofSeconds: params.baseProofSeconds, leftSeconds: run.getLeftSeconds() });
-  };
-  const buildBound = findBound();
+  const build = await tryBuild(params);
 
-  if (buildBound === null)
+  if (build === null)
   {
     return { success: true, value: null };
   }
 
-  const built = await buildCopy(run, buildBound);
-
-  if (run.isInterrupted())
+  if (!build.built.success)
   {
-    return { success: true, value: null };
+    return judgeFailedBuild(params, build.built.error);
   }
 
-  if (!built.success)
-  {
-    return built;
-  }
-
-  const buildJudgement = judgeBuild({ batch: batch, outcome: built.value, isCutByRun: buildBound.isCutByRun });
+  const buildJudgement = judgeBuild({
+    batch: params.batch,
+    outcome: build.built.value,
+    isCutByRun: build.isCutByRun,
+  });
 
   if (buildJudgement !== null)
   {
     return { success: true, value: buildJudgement };
   }
 
-  const proofBound = findBound();
+  const proofBound = findTryBound(params);
 
   if (proofBound === null)
   {
     return { success: true, value: null };
   }
 
-  const proved = await proveCopy(run, { timeoutSeconds: proofBound.timeoutSeconds, reportLine: ignoreLine });
+  const proved = await proveCopy(params.run, { timeoutSeconds: proofBound.timeoutSeconds, reportLine: ignoreLine });
 
-  if (run.isInterrupted())
+  if (params.run.isInterrupted())
   {
     return { success: true, value: null };
   }
@@ -413,10 +477,10 @@ const judgePlantedBatch = async (params: BatchTry): Promise<BellResult<BatchJudg
   return {
     success: true,
     value: judgeProof({
-      batch: batch,
+      batch: params.batch,
       outcome: proved.value,
-      proofSources: run.copy.sources,
-      rootName: getRootCrate(run.copy.project).name,
+      proofSources: params.run.copy.sources,
+      rootName: getRootCrate(params.run.copy.project).name,
       isCutByRun: proofBound.isCutByRun,
     }),
   };
@@ -425,17 +489,7 @@ const judgePlantedBatch = async (params: BatchTry): Promise<BellResult<BatchJudg
 // Plants the batch in the copy, judges it, and brings the copy back to the sources of the project.
 const tryBatch = async (params: BatchTry): Promise<BellResult<BatchJudgement | null>> =>
 {
-  const { run, batch } = params;
-  const mutatedSources = run.copy.sources.filter((source) =>
-  {
-    return batch.some((mutant) => mutant.place.path === source.path);
-  });
-  const planted = await collectEachResult(mutatedSources, (source) =>
-  {
-    const mutants = batch.filter((mutant) => mutant.place.path === source.path);
-
-    return saveCopiedSource(run, { ...source, content: plantMutants(source.content, mutants) });
-  });
+  const planted = await saveBatchSources({ run: params.run, batch: params.batch, plantedMutants: params.batch });
 
   if (!planted.success)
   {
@@ -443,7 +497,7 @@ const tryBatch = async (params: BatchTry): Promise<BellResult<BatchJudgement | n
   }
 
   const judgement = await judgePlantedBatch(params);
-  const restored = await collectEachResult(mutatedSources, (source) => saveCopiedSource(run, source));
+  const restored = await restoreBatchSources(params);
 
   return judgement.success && !restored.success ? restored : judgement;
 };
@@ -454,16 +508,15 @@ const settleMutants = async (params: {
   baseProofSeconds: number;
 }): Promise<BellResult<SettledMutant[]>> =>
 {
-  const { run } = params;
   const countSettled = startCountedActivity({
-    report: run.params.context.report,
+    report: params.run.params.context.report,
     label: `Trying ${formatCount(params.mutants.length, 'change', 'changes')}`,
     total: params.mutants.length,
   });
   const settled: SettledMutant[] = [];
   const openBatches = buildBatches(params.mutants);
 
-  while (!run.isInterrupted())
+  while (!params.run.isInterrupted())
   {
     const batch = openBatches.shift();
 
@@ -472,7 +525,11 @@ const settleMutants = async (params: {
       break;
     }
 
-    const judgement = await tryBatch({ run: run, batch: batch, baseProofSeconds: params.baseProofSeconds });
+    const judgement = await tryBatch({
+      run: params.run,
+      batch: batch,
+      baseProofSeconds: params.baseProofSeconds,
+    });
 
     if (!judgement.success)
     {
@@ -531,7 +588,11 @@ const runMutations = async (run: MutationRun): Promise<BellResult<MutateResult>>
     return { success: false, error: buildFunctionNotFoundError(params, selected.error) };
   }
 
-  const { mutants, unmutatedFunctions } = listMutants(selected.value, ownFunctions, copy.sources);
+  const { mutants, unmutatedFunctions } = listMutants({
+    functions: selected.value,
+    ownFunctions: ownFunctions,
+    sources: copy.sources,
+  });
   const chosenMutants = orderMutants(mutants).slice(0, params.mutantMaxCount ?? mutants.length);
   const settled = await settleChosenMutants(run, chosenMutants);
 

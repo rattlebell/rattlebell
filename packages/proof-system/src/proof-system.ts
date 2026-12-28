@@ -78,6 +78,8 @@ export type ProjectRun = {
   // Takes each line a person may read while the run goes on, in no fixed form. A routine line says nothing the outcome
   // does not, so a program may leave it out; the proof system answers false for each line it does not know.
   reportLine: (line: string, isRoutine: boolean) => void;
+  // Once it answers true, the proof system starts no further program. Left out by a caller that an interrupt simply ends.
+  isInterrupted?: () => boolean;
 };
 
 export type ProofRun = ProjectRun & { toolchain: InstalledProofToolchain; };
@@ -114,8 +116,8 @@ export type SourceError = {
 
 // An unproved goal of a run, or an error of it.
 export type ProofFinding = SourceError & {
-  // The proofName of the function a goal is of; null for an error, which names none.
-  functionName: string | null;
+  // That of the FunctionContract a goal is of; null for an error, which names none.
+  proofName: string | null;
   // False where it leaves open whether the code is right: a goal whose proof ran into a limit, a limit or a bug of the
   // compiler, a fault of the machine, or code the proof system does not support.
   isRefusal: boolean;

@@ -7,7 +7,7 @@ import { DEFAULT_MUTATE_TIMEOUT_SECONDS } from '@rattlebell/contract/commands';
 
 import { formatCount } from '../lib/format-count.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
-import { buildAside, buildNote, buildStatus, parseAsideProse } from '../output/blocks.ts';
+import { buildAside, buildNote, buildStatus, listBarParts, parseAsideProse } from '../output/blocks.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
 import { toOneLine } from '../resolve/foreign-text.ts';
 import { getMutateExitStatus } from '../resolve/mutation/mutate-result.ts';
@@ -29,7 +29,12 @@ const barLooks: Record<MutantState, Pick<BarPart, 'role' | 'label'>> = {
   'untried': { role: 'aside', label: 'untried' },
 };
 
-const mutantStates = ['caught', 'survived', 'undecided', 'not-compiled', 'untried'] as const;
+const sectionTitles: Record<MutantOutcome['state'], string> = {
+  'caught': 'Caught',
+  'survived': 'Survived',
+  'undecided': 'Undecided',
+  'not-compiled': 'Not compiled',
+};
 
 const listMutantsIn = (result: MutateResult, state: MutantState): ReportedMutant[] =>
 {
@@ -73,7 +78,7 @@ const formatOutcomeText = (outcome: MutantOutcome): string | null =>
   }
 };
 
-const listMutantSection = (result: MutateResult, state: MutantOutcome['state'], title: string): Block[] =>
+const listMutantSection = (result: MutateResult, state: MutantOutcome['state']): Block[] =>
 {
   const lines = listMutantsIn(result, state).map((mutant) =>
   {
@@ -82,7 +87,7 @@ const listMutantSection = (result: MutateResult, state: MutantOutcome['state'], 
     return outcomeText === null ? formatChange(mutant) : `${formatChange(mutant)}\n  ${outcomeText}`;
   });
 
-  return lines.length === 0 ? [] : [{ kind: 'section', title: title, body: [buildNote(...lines)] }];
+  return lines.length === 0 ? [] : [{ kind: 'section', title: sectionTitles[state], body: [buildNote(...lines)] }];
 };
 
 const formatHeadline = (result: MutateResult, survivorCount: number): string =>
@@ -122,10 +127,7 @@ const buildSummaryBlock = (result: MutateResult): Block =>
   }
 
   const survivorCount = listMutantsIn(result, 'survived').length;
-  const parts = mutantStates.map((state): BarPart =>
-  {
-    return { ...barLooks[state], count: listMutantsIn(result, state).length };
-  }).filter((part) => part.count > 0);
+  const parts = listBarParts(barLooks, (state) => listMutantsIn(result, state).length);
 
   return buildStatus({
     state: getSummaryState(result, survivorCount),
@@ -136,7 +138,7 @@ const buildSummaryBlock = (result: MutateResult): Block =>
 
 const listSurvivorBlocks = (result: MutateResult): Block[] =>
 {
-  const section = listMutantSection(result, 'survived', 'Survived');
+  const section = listMutantSection(result, 'survived');
 
   return section.length === 0
     ? []
@@ -155,11 +157,12 @@ const unmutatedTitles: Record<UnmutatedFunction['reason'], string> = {
   'no-mutant': 'Not changed, since the body holds nothing bell changes',
 };
 
-const unmutatedReasons = ['no-contract', 'no-body', 'unreadable-body', 'no-mutant'] as const;
-
 const listUnmutatedBlocks = (result: MutateResult): Block[] =>
 {
-  return unmutatedReasons.flatMap((reason): Block[] =>
+  // Object.keys answers the keys of the literal, whose type is the reason.
+  const reasons = Object.keys(unmutatedTitles) as UnmutatedFunction['reason'][];
+
+  return reasons.flatMap((reason): Block[] =>
   {
     const paths = result.unmutatedFunctions.filter((entry) => entry.reason === reason).map((entry) => entry.path);
 
@@ -202,8 +205,8 @@ const listDetailBlocks = (result: MutateResult, reader: OutputReader): Block[] =
 {
   return reader.isVerbose
     ? [
-      ...listMutantSection(result, 'caught', 'Caught'),
-      ...listMutantSection(result, 'not-compiled', 'Not compiled'),
+      ...listMutantSection(result, 'caught'),
+      ...listMutantSection(result, 'not-compiled'),
     ]
     : [];
 };
@@ -265,7 +268,7 @@ export const mutateCommand: Command<'mutate', MutateResult> = {
     return [
       buildSummaryBlock(result),
       ...listSurvivorBlocks(result),
-      ...listMutantSection(result, 'undecided', 'Undecided'),
+      ...listMutantSection(result, 'undecided'),
       ...listDetailBlocks(result, reader),
       ...listUnmutatedBlocks(result),
       ...listStopBlocks(result),

@@ -59,9 +59,9 @@ const listLines = (source: SourceFile): string[] =>
 // called. null for any other error. The sources are those of the crate of the finding.
 export const findFindingSubject = (finding: ProofFinding, sources: SourceFile[]): string | null =>
 {
-  if (finding.functionName !== null)
+  if (finding.proofName !== null)
   {
-    return finding.functionName;
+    return finding.proofName;
   }
 
   const place = finding.place;

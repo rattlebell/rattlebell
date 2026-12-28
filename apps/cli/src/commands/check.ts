@@ -17,11 +17,11 @@ import {
   buildProvedBlock,
   buildUnprovedBlock,
   countAnswers,
-  isEveryPackageAccepted,
   listPackageLines,
   listPersonPackageBlocks,
 } from '../output/proof-report.ts';
 import { countUnprovedGoals, describeCheckAnswer } from '../resolve/answer-text.ts';
+import { isEveryPackageAccepted } from '../resolve/package-answers.ts';
 import { openProofRun } from '../toolchain/project-run.ts';
 
 export type CheckResult = {

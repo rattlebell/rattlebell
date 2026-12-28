@@ -126,8 +126,7 @@ export type CrateFindings = {
 export type ProveFindings = {
   // Without the crates the tool holds nothing against.
   crates: Map<PackageName, CrateFindings>;
-  goalLineCount: number;
-  // The warnings among them, as the tool counts.
+  // With the warnings, as the tool counts.
   errorLineCount: number;
 };
 
@@ -311,7 +310,6 @@ const takeGoalLine = (params: {
     findings: {
       ...params.findings,
       crates: addToItsCrate(params.findings.crates, { crateName: crateName.value, finding: goal }),
-      goalLineCount: params.findings.goalLineCount + 1,
     },
   };
 };
@@ -438,7 +436,7 @@ export const buildProveReportReader = (toolProject: ToolProject): ToolReportRead
 {
   return buildReportReader({
     schema: proveLineSchema,
-    noFindings: { crates: new Map(), goalLineCount: 0, errorLineCount: 0 },
+    noFindings: { crates: new Map(), errorLineCount: 0 },
     readLine: (findings, line): ProveLineEffect =>
     {
       switch (line.reason)

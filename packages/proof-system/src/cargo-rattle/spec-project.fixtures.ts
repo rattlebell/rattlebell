@@ -1,6 +1,7 @@
 import type { ProofProgram, ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolReport, ToolReportReader, ToolReportRun, ToolRunEnd } from './diagnostic-lines.ts';
+import type { ProveEnd } from './prove-report.ts';
 
 import { programNameSchema } from '@rattlebell/contract/names';
 
@@ -107,6 +108,19 @@ export const buildSpecToolRun = <TFindings, TEnd extends { exit_status: number; 
   const report = readSpecLines(params.reader, params.lines);
 
   return { end: params.end ?? { kind: 'exited', exitCode: report.end?.exit_status ?? 0 }, report: report };
+};
+
+export const specProvedEnd: ProveEnd = {
+  reason: 'prove-finished',
+  verdict: 'proved',
+  exit_status: 0,
+  goals: 0,
+  errors: 0,
+  errors_found: null,
+  message: null,
+  assumed: [],
+  assumed_may_lack: false,
+  alone: [],
 };
 
 export const checkRefusedLine = { reason: 'check-finished', verdict: 'refused', exit_status: 101 };

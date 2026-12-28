@@ -272,6 +272,83 @@ describe('mutateProject', () =>
     expect(await runMutation(project)).toEqual({ success: false, error: machineError });
   });
 
+  it('leaves a change undecided whose build alone meets a bug of the compiler, and settles the others', async () =>
+  {
+    const compilerError: BellError = { code: 'build-failed', message: 'internal error: no layout', fix: 'Report it.' };
+    const builtTexts: string[] = [];
+    const project = await setUpSpecMutatedProject(createSpecMutationProver({
+      buildProject: async (run) =>
+      {
+        const text = await loadSpecMutatedText(run);
+
+        builtTexts.push(text);
+
+        return text.includes('x / y') ? { success: false, error: compilerError } : specLibraryBuilt;
+      },
+    }));
+
+    const result = getSpecValue(await runMutation(project));
+
+    expect(listStates(result)).toEqual([['app::add', 'caught'], ['app::scale', 'undecided']]);
+    expect(result.mutants[1]?.outcome).toEqual({ state: 'undecided', message: 'internal error: no layout' });
+    expect(builtTexts).toEqual([
+      bothChangedSource,
+      SPEC_MUTATED_SOURCE,
+      SPEC_MUTATED_SOURCE.replace('x + y', 'x - y'),
+      scaleChangedSource,
+      SPEC_MUTATED_SOURCE,
+    ]);
+  });
+
+  it.each(['interrupt', 'timeout'] as const)(
+    'settles nothing by a failed build where an end by $0 comes during the build of the unchanged project',
+    async (stoppedBy) =>
+    {
+      const prover = createSpecMutationProver({
+        buildProject: async (run) =>
+        {
+          if (await loadSpecMutatedText(run) !== SPEC_MUTATED_SOURCE)
+          {
+            return { success: false, error: machineError };
+          }
+
+          if (stoppedBy === 'interrupt')
+          {
+            process.emit('SIGINT', 'SIGINT');
+          }
+
+          return { success: true, value: { kind: 'timed-out', timeoutSeconds: 30 } };
+        },
+      });
+      const project = await setUpSpecMutatedProject(prover);
+
+      const result = getSpecValue(await runMutation(project, { timeoutSeconds: 30 }));
+
+      expect(listStates(result)).toEqual([['app::add', null], ['app::scale', null]]);
+      expect(result.stoppedBy).toBe(stoppedBy);
+      expect(prover.buildRuns).toHaveLength(2);
+    },
+  );
+
+  it('tells the proof system of an interrupt while it runs', async () =>
+  {
+    const answers: unknown[] = [];
+    const prover = createSpecMutationProver({
+      proveProject: (run) =>
+      {
+        answers.push(run.isInterrupted?.());
+        process.emit('SIGINT', 'SIGINT');
+        answers.push(run.isInterrupted?.());
+
+        return Promise.resolve(buildSpecProofAnswer(specAcceptedAnswer));
+      },
+    });
+
+    getSpecValue(await runMutation(await setUpSpecMutatedProject(prover)));
+
+    expect(answers).toEqual([false, true]);
+  });
+
   it('drops the answer of the run an interrupt ended, and keeps what was settled before', async () =>
   {
     const prover = createSpecMutationProver({

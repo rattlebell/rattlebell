@@ -8,6 +8,7 @@ import type {
   BuildOutcome,
   CrateAnswer,
   FunctionContract,
+  ProofFinding,
   ProofFindings,
   ProofRun,
 } from '@rattlebell/proof-system/proof-system';
@@ -15,6 +16,7 @@ import type {
 import type { SpecCompilerProject, SpecProofSystem } from './proof-system.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { buildSpecFunctionContract } from '@rattlebell/proof-system/function-contract.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import {
@@ -34,7 +36,7 @@ fn scale(x: u8, y: u8) -> Point { x * y }
 fn bare(x: u8, y: u8) -> Point { x + y }
 `;
 
-const buildSpecFunction = (params: {
+const buildSpecMutatedFunction = (params: {
   name: string;
   crateName: string;
   hasContract: boolean;
@@ -47,7 +49,7 @@ const buildSpecFunction = (params: {
     column: 1,
   };
 
-  return {
+  return buildSpecFunctionContract({
     crateName: packageNameSchema.parse(params.crateName),
     path: `${params.crateName}::${params.name}`,
     proofName: params.name,
@@ -56,26 +58,19 @@ const buildSpecFunction = (params: {
       startByte: SPEC_MUTATED_SOURCE.indexOf('{', functionStart),
       endByte: SPEC_MUTATED_SOURCE.indexOf('}', functionStart) + 1,
     },
-    isConst: false,
     signature: `fn ${params.name}(x: u8, y: u8) -> Point`,
-    parameters: [],
     resultType: { written: 'Point', resolved: 'app::Point' },
     clauses: params.hasContract
       ? [{ keyword: 'ensures', name: null, text: 'result ≡ x', isAboutRawMemory: false, place: place }]
       : [],
-    isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
-    isAssumed: false,
-    isExported: true,
-  };
+  });
 };
 
 const specMutatedFunctions = [
-  buildSpecFunction({ name: 'add', crateName: 'geometry', hasContract: true }),
-  buildSpecFunction({ name: 'add', crateName: 'app', hasContract: true }),
-  buildSpecFunction({ name: 'scale', crateName: 'app', hasContract: true }),
-  buildSpecFunction({ name: 'bare', crateName: 'app', hasContract: false }),
+  buildSpecMutatedFunction({ name: 'add', crateName: 'geometry', hasContract: true }),
+  buildSpecMutatedFunction({ name: 'add', crateName: 'app', hasContract: true }),
+  buildSpecMutatedFunction({ name: 'scale', crateName: 'app', hasContract: true }),
+  buildSpecMutatedFunction({ name: 'bare', crateName: 'app', hasContract: false }),
 ];
 
 export const loadSpecMutatedText = (run: Pick<ProofRun, 'project'>): Promise<string> =>
@@ -111,10 +106,17 @@ export const proveSpecMutatedProject = async (run: ProofRun): Promise<SpecProofA
   }
 
   const goal = { ...specOpenGoal, functionName: 'add', place: { path: SPEC_MUTATED_PATH, line: 1, column: 33 } };
+  const finding: ProofFinding = {
+    crateName: packageNameSchema.parse('app'),
+    message: goal.message,
+    place: goal.place,
+    proofName: goal.functionName,
+    isRefusal: true,
+  };
 
   return buildSpecProofAnswer(
     { state: 'refused', cause: { kind: 'goals-unproved', goals: [goal], goalCount: 1 } },
-    { entries: [{ ...goal, crateName: packageNameSchema.parse('app'), isRefusal: true }], isComplete: true },
+    { entries: [finding], isComplete: true },
   );
 };
 

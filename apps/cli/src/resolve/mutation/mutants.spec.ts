@@ -35,7 +35,7 @@ const sources = [
 
 const listSpecMutants = (functions: FunctionContract[]): ReturnType<typeof listMutants> =>
 {
-  return listMutants(functions, [outer, inner], sources);
+  return listMutants({ functions: functions, ownFunctions: [outer, inner], sources: sources });
 };
 
 describe('listMutants', () =>
