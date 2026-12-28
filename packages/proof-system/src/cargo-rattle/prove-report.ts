@@ -282,13 +282,15 @@ const readGoalDetails = (params: {
     details.notes = params.line.notes;
   }
 
-  const pasteFolderPath = findPackagePath(params.toolProject, params.crateName, `${params.line.crate}/`);
+  // Where the crate stands in its package, such as bins/serve/, and empty for the package itself. null for the generated
+  // program alone, which stands in no package, so nobody can paste a text there.
+  const crateFolderPrefix = findPackagePath(params.toolProject, params.crateName, `${params.line.crate}/`);
 
-  if (params.line.paste !== undefined && pasteFolderPath !== null)
+  if (params.line.paste !== undefined && crateFolderPrefix !== null)
   {
     details.pastes = params.line.paste.map((toolPaste) => ({
       purpose: toolPaste.purpose,
-      destination: toPasteDestination(`${pasteFolderPath}${toolPaste.file}`),
+      destination: toPasteDestination(`${crateFolderPrefix}${toolPaste.file}`),
       text: toolPaste.text,
     }));
   }

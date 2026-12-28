@@ -340,7 +340,8 @@ export type ProofSystem = {
   // root is a library without a program, the proof system puts one above it itself. The answer of the root covers its
   // programs, so what refuses one of them refuses the root, at a place such as bins/serve/src/main.rt.
   proveProject: (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
-  // The same proof, for the author of the proofs.
+  // The same proof, for the author of the proofs. It also looks for the values that break an open goal, which takes
+  // longer, answers each open goal with what is known of it, and names no programs.
   proveProjectInDetail: (run: ProofRun) => Promise<BellResult<DetailedProofOutcome>>;
   // Builds without a proof, in either mode.
   buildProject: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
