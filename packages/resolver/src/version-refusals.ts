@@ -26,6 +26,7 @@ import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
 import type { MissingCombination } from './search.ts';
 
+import { formatLimitedList } from './format-limited-list.ts';
 import { formatRelativeTime } from './format-relative-time.ts';
 
 type VersionRefusalYanked = {
@@ -419,18 +420,6 @@ export const findUnavailableVersionRefusal = (
   }
 
   return indexed.state === 'unpublished' ? { kind: 'unpublished' } : null;
-};
-
-export const formatLimitedList = (params: {
-  texts: string[];
-  limit: number;
-  separator: string;
-}): string =>
-{
-  const listText = params.texts.slice(0, params.limit).join(params.separator);
-  const restCount = params.texts.length - params.limit;
-
-  return restCount > 0 ? `${listText}, and ${restCount} more` : listText;
 };
 
 // Each text is a version, with what an error says of it.
