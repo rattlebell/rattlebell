@@ -42,15 +42,15 @@ A script you call runs with the rights of your user, and everything it starts ca
 
 It protects against a clone that leads `bell` out of its own folder, or that brings along what a build or a proof takes as its own work.
 
-A project you cloned is someone else's folder. `bell` creates `.rattlebell/` and each folder below it step by step, and ends with `project-folder-linked` when a link stands in the place of one, so no command writes or deletes outside the project through it. The folders `bell build` and `bell prove` keep between their runs stand under `RATTLEBELL_HOME`, for your user alone, and `bell check` works in a new folder on each run. See [Building](/docs/building#where-it-keeps-its-files).
+A project you cloned is someone else's folder. `bell` creates `.rattlebell/` and each folder below it step by step, and ends with `project-folder-linked` when a link stands in the place of one, so no command writes or deletes outside the project through it. The folders that commands such as `bell build` keep between their runs stand under `RATTLEBELL_HOME`, for your user alone, and `bell check` works in a new folder on each run. See [Building](/docs/building#where-it-keeps-its-files).
 
 The packages are taken as they are linked in `.rattlebell/crates/`, and `bell` does not check their files again before a build. So run `bell install` first in a project you cloned: it points each link at the package `rattlebell.lock` names, also a link that came with the clone.
 
 ## Building and proving a package
 
-Here the protection ends where the trust in a package does: `bell build`, `bell check`, and `bell prove` hand the sources of every package to the compiler, and the last two to the prover as well.
+Here the protection ends where the trust in a package does: each command that builds, proves, or lints hands the sources of every package to the compiler, and `bell check` and `bell prove` hand them to the prover as well.
 
-None of the three starts a program of a package. They run the tool, the compiler, and the prover of the pinned toolchain alone, whose archives `bell` checked against the integrities of the lockfile. But these programs read whatever a package holds, and the publisher of Rattle calls the release an early preview that nobody audited, to be used only on code you trust. A source written to exploit a fault in them can make them do what its author wants.
+None of these commands starts a program of a package. They run the tool, the compiler, and the prover of the pinned toolchain alone, whose archives `bell` checked against the integrities of the lockfile. But these programs read whatever a package holds, and the publisher of Rattle calls the release an early preview that nobody audited, to be used only on code you trust. A source written to exploit a fault in them can make them do what its author wants.
 
 What such a source could reach depends on [where the compiler runs](/docs/building#where-the-compiler-runs):
 

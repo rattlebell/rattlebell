@@ -120,7 +120,7 @@ See [CI](/docs/ci#auditing-the-locked-packages) for a step of a workflow, and [J
 
 Fetched packages live in a global store under `RATTLEBELL_HOME`, by default `~/.rattlebell`. The store holds one read-only folder per package name, version, and tarball integrity, `<RATTLEBELL_HOME>/store/<name>/<version>+<sha256>/`, with `<sha256>` the SHA-256 of the tarball in hex, so a package is fetched once for every project on the machine. A lockfile reaches only the folder of the integrity it pins: a version the store holds from a tarball with another integrity, such as one of another registry, is never taken for it. Each package is linked from the store into `.rattlebell/crates/` of the project.
 
-`bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So do `bell build` and `bell prove`, whose [work folders](/docs/building#where-it-keeps-its-files) stand in the store as well.
+`bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So does each command whose [work folder](/docs/building#where-it-keeps-its-files) stands in the store as well, such as `bell build`.
 
 ```sh
 bell store prune [--dry-run]
