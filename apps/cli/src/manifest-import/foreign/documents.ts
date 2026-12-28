@@ -1,11 +1,11 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { JsonFileSchema } from '../resolve/json-text.ts';
-import type { ForeignFile, ForeignFiles } from './foreign-package.ts';
+import type { JsonFileSchema } from '../../resolve/json-text.ts';
+import type { ForeignFile, ForeignFiles } from './package.ts';
 
-import { parseJsonText, parseJsonValue } from '../resolve/json-text.ts';
-import { parseTomlText } from '../resolve/toml-text.ts';
-import { buildInvalidForeignManifestError } from './foreign-package.ts';
+import { parseJsonText, parseJsonValue } from '../../resolve/json-text.ts';
+import { parseTomlText } from '../../resolve/toml-text.ts';
+import { buildInvalidForeignManifestError } from './package.ts';
 
 export type ForeignDocument<TValue> = {
   file: ForeignFile;

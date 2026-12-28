@@ -1,7 +1,7 @@
-import type { KeyStatement } from './foreign-keys.ts';
-import type { ForeignKey } from './foreign-package.ts';
+import type { KeyStatement } from './keys.ts';
+import type { ForeignKey } from './package.ts';
 
-import { formatLimitedList } from '../lib/format-limited-list.ts';
+import { formatLimitedList } from '../../lib/format-limited-list.ts';
 
 // The tools of the Foundation and Rattlery take - and _ for one character.
 export const toCrateName = (packageName: string): string =>

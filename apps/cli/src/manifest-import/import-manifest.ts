@@ -4,7 +4,7 @@ import { packageSearchTextSchema } from '@rattlebell/contract/package-search';
 
 import type { CommandContext } from '../command.ts';
 import type { DependencyMatch, DocumentLookup } from './dependency-match.ts';
-import type { ForeignDependency } from './foreign-package.ts';
+import type { ForeignDependency } from './foreign/package.ts';
 import type { DependencyCandidate, ImportedManifest } from './import-draft.ts';
 
 import { startCountedActivity } from '../lib/counted-activity.ts';

@@ -4,21 +4,21 @@ import { isLibraryCrateName } from '@rattlebell/contract/names';
 import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
 import { z } from 'zod';
 
-import type { NearKeys } from './foreign-keys.ts';
+import type { NearKeys } from './foreign/keys.ts';
 import type {
   ForeignDependency,
   ForeignDependencySource,
   ForeignFile,
   ForeignFiles,
   ForeignPackage,
-} from './foreign-package.ts';
+} from './foreign/package.ts';
 
-import { parseForeignDocument } from './foreign-documents.ts';
-import { buildNoCrateHereError } from './foreign-folders.ts';
-import { listForeignKeys } from './foreign-keys.ts';
-import { buildInvalidForeignManifestError } from './foreign-package.ts';
-import { cargoRequirementToRange } from './foreign-ranges.ts';
-import { toOriginSource, toPathSource } from './foreign-sources.ts';
+import { parseForeignDocument } from './foreign/documents.ts';
+import { buildNoCrateHereError } from './foreign/folders.ts';
+import { listForeignKeys } from './foreign/keys.ts';
+import { buildInvalidForeignManifestError } from './foreign/package.ts';
+import { cargoRequirementToRange } from './foreign/ranges.ts';
+import { toOriginSource, toPathSource } from './foreign/sources.ts';
 import { optionalTextSchema } from './rattle-toml.ts';
 
 const packageSchema = z.object({

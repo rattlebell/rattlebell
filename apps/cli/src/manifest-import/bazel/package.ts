@@ -3,8 +3,6 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { rootFilePathsByKind } from '@rattlebell/contract/rattle-manifest';
 import { z } from 'zod';
 
-import type { ResolvedLabel } from './bazel-labels.ts';
-import type { BazelModule } from './bazel-module.ts';
 import type {
   ForeignFile,
   ForeignFiles,
@@ -13,27 +11,29 @@ import type {
   ForeignRoot,
   ForeignUnreadPart,
   ImportDecision,
-} from './foreign-package.ts';
-import type { RattleryDependency, RattleryPackage } from './rattlery.ts';
+} from '../foreign/package.ts';
+import type { RattleryDependency, RattleryPackage } from '../rattlery.ts';
+import type { ResolvedLabel } from './labels.ts';
+import type { BazelModule } from './module.ts';
 import type { StarlarkCall, StarlarkCalls } from './starlark-calls.ts';
 
-import { quoteShortLine } from '../resolve/foreign-text.ts';
-import { callToForeignKey, linesToUnreadParts, listArgumentKeys, listUnreadArguments } from './bazel-calls.ts';
-import { parseBazelLabel, resolveBazelLabel, resolveModuleCrate } from './bazel-labels.ts';
-import { listModuleKeys, readBazelModule } from './bazel-module.ts';
-import { findForeignFile, parseForeignValue } from './foreign-documents.ts';
-import { buildNoCrateHereError } from './foreign-folders.ts';
-import { takeFirstStatement } from './foreign-keys.ts';
-import { formatCrateList, listOtherNames } from './foreign-names.ts';
-import { buildInvalidForeignManifestError } from './foreign-package.ts';
-import { readRattleToml } from './rattle-toml.ts';
+import { quoteShortLine } from '../../resolve/foreign-text.ts';
+import { findForeignFile, parseForeignValue } from '../foreign/documents.ts';
+import { buildNoCrateHereError } from '../foreign/folders.ts';
+import { takeFirstStatement } from '../foreign/keys.ts';
+import { formatCrateList, listOtherNames } from '../foreign/names.ts';
+import { buildInvalidForeignManifestError } from '../foreign/package.ts';
+import { readRattleToml } from '../rattle-toml.ts';
 import {
   buildAddressRepositoryUrl,
   getAddressCrateName,
   listAddressModuleNames,
   RATTLERY_MANIFEST_FILE_NAME,
   readRattlery,
-} from './rattlery.ts';
+} from '../rattlery.ts';
+import { callToForeignKey, linesToUnreadParts, listArgumentKeys, listUnreadArguments } from './calls.ts';
+import { parseBazelLabel, resolveBazelLabel, resolveModuleCrate } from './labels.ts';
+import { listModuleKeys, readBazelModule } from './module.ts';
 import { readStarlarkCalls } from './starlark-calls.ts';
 
 // Bazel reads the first one where both stand.

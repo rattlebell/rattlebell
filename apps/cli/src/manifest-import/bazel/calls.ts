@@ -1,10 +1,10 @@
 import { findOwnEntry } from '@rattlebell/contract/names';
 
-import type { NearKeys } from './foreign-keys.ts';
-import type { ForeignFile, ForeignKey, ForeignUnreadPart, ManifestKey } from './foreign-package.ts';
+import type { NearKeys } from '../foreign/keys.ts';
+import type { ForeignFile, ForeignKey, ForeignUnreadPart, ManifestKey } from '../foreign/package.ts';
 import type { StarlarkCall } from './starlark-calls.ts';
 
-import { listForeignKeys } from './foreign-keys.ts';
+import { listForeignKeys } from '../foreign/keys.ts';
 
 // What a call of a BUILD.bazel or a MODULE.bazel says in the words of the import.
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ForeignPackage } from './foreign-package.ts';
+import type { ForeignPackage } from '../foreign/package.ts';
 
-import { readBazelPackage } from './bazel.ts';
-import { buildForeignFile, readRefusal, readValidPackage } from './foreign-package.fixtures.ts';
+import { buildForeignFile, readRefusal, readValidPackage } from '../foreign/package.fixtures.ts';
+import { readBazelPackage } from './package.ts';
 
 const loadLine = 'load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")\n';
 

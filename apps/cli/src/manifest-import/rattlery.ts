@@ -4,13 +4,13 @@ import type { Range } from '@rattlebell/contract/versions';
 import { buildGithubRepositoryUrl } from '@rattlebell/contract/site';
 import { z } from 'zod';
 
-import type { KeyStatement, NearKeys } from './foreign-keys.ts';
-import type { ForeignFiles, ForeignKey } from './foreign-package.ts';
+import type { KeyStatement, NearKeys } from './foreign/keys.ts';
+import type { ForeignFiles, ForeignKey } from './foreign/package.ts';
 
-import { parseCompanionDocument } from './foreign-documents.ts';
-import { listForeignKeys } from './foreign-keys.ts';
-import { toCrateName } from './foreign-names.ts';
-import { minimumVersionToRange, rattleryRequirementToRange } from './foreign-ranges.ts';
+import { parseCompanionDocument } from './foreign/documents.ts';
+import { listForeignKeys } from './foreign/keys.ts';
+import { toCrateName } from './foreign/names.ts';
+import { minimumVersionToRange, rattleryRequirementToRange } from './foreign/ranges.ts';
 import { optionalTextSchema } from './rattle-toml.ts';
 
 export const RATTLERY_MANIFEST_FILE_NAME = 'rattlery.json';

@@ -4,7 +4,7 @@ import { rangeSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import type { DependencyMatch, DocumentLookup, UndecidedReason } from './dependency-match.ts';
-import type { ForeignDependency } from './foreign-package.ts';
+import type { ForeignDependency } from './foreign/package.ts';
 
 import { listLookupNames, matchDependency } from './dependency-match.ts';
 

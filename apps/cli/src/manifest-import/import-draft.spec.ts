@@ -4,7 +4,7 @@ import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import type { DependencyMatch } from './dependency-match.ts';
-import type { ForeignDependency, ForeignPackage, ManifestKey } from './foreign-package.ts';
+import type { ForeignDependency, ForeignPackage, ManifestKey } from './foreign/package.ts';
 import type { DiskFacts, ImportedManifest, ProbedFolder } from './import-draft.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
