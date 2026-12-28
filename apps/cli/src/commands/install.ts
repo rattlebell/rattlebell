@@ -25,13 +25,14 @@ import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { buildTargetFolderPaths, saveCrateLinks } from '../lib/links.ts';
 import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { validateFrozenLockfile } from '../lib/lockfile.ts';
-import { downloadMissingTarballs } from '../lib/package-downloads.ts';
+import { findNotStoredError, formatDocumentText, nameEachMissingDocument } from '../lib/offline.ts';
+import { downloadMissingTarballs, findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { loadProjectFiles, loadProjectFilesToMove, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNext, buildStatusRow } from '../output/blocks.ts';
 import { formatLockfileState, listInstallBlocks } from '../output/install-report.ts';
-import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
+import { buildLockedVersionReport, listUnansweredPackages } from '../resolve/locked-versions.ts';
 import { buildReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { loadNeededReleaseAgeExclusions, resolveDependencies } from '../resolve/resolve.ts';
 import { formatLostMacToolchain, lockToolchains } from '../resolve/toolchain-lock.ts';
@@ -228,16 +229,19 @@ export const planResolvedInstall = async (params: {
   const compiler = toolchain.value?.compiler ?? null;
   const now = params.context.now();
   const registry = findRegistryOption(params.context);
-  const planned = await planYoungVersions({
-    manifest: params.manifest,
-    released: params.released,
-    young: params.young,
-    compiler: compiler,
-    locals: params.locals,
-    loadDocument: params.loadDocument,
-    now: now,
-    lockfile: params.lockfile,
-    registry: registry,
+  const planned = await nameEachMissingDocument(params.loadDocument, (loadDocument) =>
+  {
+    return planYoungVersions({
+      manifest: params.manifest,
+      released: params.released,
+      young: params.young,
+      compiler: compiler,
+      locals: params.locals,
+      loadDocument: loadDocument,
+      now: now,
+      lockfile: params.lockfile,
+      registry: registry,
+    });
   });
 
   if (!planned.success)
@@ -246,16 +250,19 @@ export const planResolvedInstall = async (params: {
   }
 
   const { manifest, released, young } = planned.value;
-  const resolution = await resolveDependencies({
-    root: manifest,
-    compiler: compiler,
-    locals: params.locals,
-    loadDocument: params.loadDocument,
-    now: now,
-    young: young,
-    locked: params.lockfile,
-    released: released,
-    registry: registry,
+  const resolution = await nameEachMissingDocument(params.loadDocument, (loadDocument) =>
+  {
+    return resolveDependencies({
+      root: manifest,
+      compiler: compiler,
+      locals: params.locals,
+      loadDocument: loadDocument,
+      now: now,
+      young: young,
+      locked: params.lockfile,
+      released: released,
+      registry: registry,
+    });
   });
 
   if (!resolution.success)
@@ -329,12 +336,18 @@ export const loadAnsweredLockedVersions = async (params: {
   );
 };
 
+type CheckedLockedVersions = {
+  answered: AnsweredLockedVersion[];
+  // Its failure ends an install.
+  report: BellResult<LockedVersionReport>;
+};
+
 // In a run that resolved, the memo of loadDocument holds each document already.
 const loadLockedVersionReport = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
-  plan: InstallPlan;
-}): Promise<BellResult<LockedVersionReport>> =>
+  plan: ProjectFilesPlan;
+}): Promise<CheckedLockedVersions> =>
 {
   params.context.report({ kind: 'activity', label: 'Checking the locked versions', progress: null });
 
@@ -343,11 +356,44 @@ const loadLockedVersionReport = async (params: {
     versions: listLockedRegistryVersions(params.plan.lockfile),
   });
 
-  return buildLockedVersionReport({
-    locked: answered,
-    root: params.plan.manifest,
-    compiler: params.plan.lockfile.toolchain?.compiler ?? null,
-  });
+  return {
+    answered: answered,
+    report: buildLockedVersionReport({
+      locked: answered,
+      root: params.plan.manifest,
+      compiler: params.plan.lockfile.toolchain?.compiler ?? null,
+    }),
+  };
+};
+
+// The report of an install that may go on. Offline the store must hold every piece of the plan by now, and a version
+// that is held back comes before a tarball that is absent, because no download mends it.
+const validateLockedVersions = async (params: {
+  context: CommandContext;
+  plan: InstallPlan;
+  checked: CheckedLockedVersions;
+}): Promise<BellResult<LockedVersionReport>> =>
+{
+  const { answered, report } = params.checked;
+
+  if (params.context.offline === null)
+  {
+    return report;
+  }
+
+  const documentTexts = listUnansweredPackages({ root: params.plan.manifest, locked: answered })
+    .filter((unanswered) => unanswered.error.code === 'not-stored')
+    .map((unanswered) => formatDocumentText(unanswered.name));
+
+  if (!report.success && documentTexts.length === 0)
+  {
+    return report;
+  }
+
+  const tarballTexts = await findMissingTarballTexts(params.context.store, answered);
+  const missingError = findNotStoredError([...documentTexts, ...tarballTexts]);
+
+  return missingError === null ? report : { success: false, error: missingError };
 };
 
 const loadInstallInputs = async (params: {
@@ -372,6 +418,43 @@ const loadInstallInputs = async (params: {
   }
 
   return { success: true, value: { ...files.value, draft: draft, locals: locals.value } };
+};
+
+export type FrozenInstall = CheckedLockedVersions & {
+  plan: ProjectFilesPlan;
+};
+
+// What a frozen install takes and judges, for a command that writes no file of the project.
+export const loadFrozenInstall = async (
+  context: CommandContext,
+  projectFolderPath: string,
+): Promise<BellResult<FrozenInstall>> =>
+{
+  const inputs = await loadInstallInputs({
+    projectFolderPath: projectFolderPath,
+    loadFiles: loadProjectFiles,
+    buildDraft: (manifest) => manifest,
+  });
+
+  if (!inputs.success)
+  {
+    return inputs;
+  }
+
+  const plan = planFrozenInstall(inputs.value);
+
+  if (!plan.success)
+  {
+    return plan;
+  }
+
+  const checked = await loadLockedVersionReport({
+    context: context,
+    loadDocument: buildRunDocumentLoader(context),
+    plan: plan.value,
+  });
+
+  return { success: true, value: { ...checked, plan: plan.value } };
 };
 
 type CheckedInstallPlan = InstallPlan & {
@@ -448,10 +531,14 @@ export const installProject = async (params: {
         return plan;
       }
 
-      const report = await loadLockedVersionReport({
+      const report = await validateLockedVersions({
         context: params.context,
-        loadDocument: loadDocument,
         plan: plan.value,
+        checked: await loadLockedVersionReport({
+          context: params.context,
+          loadDocument: loadDocument,
+          plan: plan.value,
+        }),
       });
 
       if (!report.success)

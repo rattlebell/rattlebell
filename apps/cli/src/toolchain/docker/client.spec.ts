@@ -17,6 +17,7 @@ import {
   loadBindMounts,
   openDockerDesktop,
   probeDockerImage,
+  pullDockerImage,
   runDockerContainer,
 } from './client.ts';
 import { isolatedDockerReach } from './run.ts';
@@ -133,6 +134,44 @@ describe('probeDockerImage', () =>
 
     expect(state).toEqual({ kind: testCase.kind });
     expect(await loadSpecCalls(docker.callsPath)).toEqual(['image inspect --format {{.Id}} example.com/image']);
+  });
+});
+
+describe('pullDockerImage', () =>
+{
+  const pullSpecImage = (dockerFolderPath: string): ReturnType<typeof pullDockerImage> =>
+  {
+    return pullDockerImage({
+      image: 'example.com/image',
+      commandText: 'bell fetch',
+      platform: 'linux',
+      folderPath: dockerFolderPath,
+      env: { PATH: dockerFolderPath },
+    });
+  };
+
+  it('downloads the image for the platform of the compiler', async () =>
+  {
+    const docker = await createSpecDocker('exit 0');
+
+    expect(await pullSpecImage(docker.folderPath)).toBeNull();
+    expect(await loadSpecCalls(docker.callsPath)).toEqual(['pull --platform linux/amd64 example.com/image']);
+  });
+
+  it('answers what Docker says of a download that failed', async () =>
+  {
+    const docker = await createSpecDocker('echo "Pulling"; echo "no space left on device" >&2; exit 1');
+
+    const fault = await pullSpecImage(docker.folderPath);
+
+    expect(fault?.code).toBe('docker-run-failed');
+    expect(fault?.message).toContain('Docker says: no space left on device');
+    expect(fault?.message).not.toContain('Pulling');
+  });
+
+  it('answers docker-not-found when the PATH holds no docker', async () =>
+  {
+    expect((await pullSpecImage(await createTemporaryFolder()))?.code).toBe('docker-not-found');
   });
 });
 

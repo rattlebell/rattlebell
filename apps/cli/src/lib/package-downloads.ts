@@ -27,6 +27,20 @@ const findMissingTarballs = async (
   });
 };
 
+const formatTarballText = (version: LockedRegistryVersion): string =>
+{
+  return `the tarball of ${formatPackageArgument(version.name, version.version)}`;
+};
+
+// What an error calls each tarball the package store lacks, for a run that downloads none.
+export const findMissingTarballTexts = async (
+  store: PackageStore,
+  versions: LockedRegistryVersion[],
+): Promise<string[]> =>
+{
+  return (await findMissingTarballs(store, versions)).map(formatTarballText);
+};
+
 const fetchTarballIntoStore = async (params: {
   context: DownloadContext;
   tarball: LockedRegistryVersion;
@@ -37,7 +51,7 @@ const fetchTarballIntoStore = async (params: {
       name: params.tarball.name,
       version: params.tarball.version,
     }),
-    fileText: `the tarball of ${formatPackageArgument(params.tarball.name, params.tarball.version)}`,
+    fileText: formatTarballText(params.tarball),
   });
 
   if (!archive.success)

@@ -31,6 +31,12 @@ const formatListeningLine = (name: PackageName, port: RelayedPort): string =>
   return `${formatPackageDisplayName(name)} listens on http://127.0.0.1:${port.hostPort}${takenText}`;
 };
 
+export type PreparedProgramRoute = {
+  route: ProgramRoute;
+  // false on a native route, which needs none.
+  isImageAbsent: boolean;
+};
+
 // How this machine runs a published program for the target, once everything it needs of the machine answers.
 export const prepareProgramRoute = async (params: {
   context: CommandContext;
@@ -39,13 +45,13 @@ export const prepareProgramRoute = async (params: {
   target: CompilerTarget;
   // Where the program will run.
   folderPath: string;
-}): Promise<BellResult<ProgramRoute>> =>
+}): Promise<BellResult<PreparedProgramRoute>> =>
 {
   const route = targetToProgramRoute(params.target, params.context.host);
 
   if (route.kind === 'native')
   {
-    return { success: true, value: route };
+    return { success: true, value: { route: route, isImageAbsent: false } };
   }
 
   const dockerFault = await prepareDocker(params);
@@ -60,15 +66,19 @@ export const prepareProgramRoute = async (params: {
   switch (imageState.kind)
   {
     case 'present':
-      return { success: true, value: route };
+      return { success: true, value: { route: route, isImageAbsent: false } };
     case 'missing':
-      params.context.report({
-        kind: 'notice',
-        text:
-          `${params.commandText} runs the program in Docker, which first downloads the image ${compilerImage.reference}, once for this machine.`,
-      });
+      // Offline nothing downloads it, so the caller refuses the run.
+      if (params.context.offline === null)
+      {
+        params.context.report({
+          kind: 'notice',
+          text:
+            `${params.commandText} runs the program in Docker, which first downloads the image ${compilerImage.reference}, once for this machine.`,
+        });
+      }
 
-      return { success: true, value: route };
+      return { success: true, value: { route: route, isImageAbsent: true } };
     case 'unavailable':
       return { success: false, error: imageState.error };
   }
@@ -108,7 +118,8 @@ export const runBuiltProgram = async (params: {
   const openStdin = terminal?.isInteractive === true ? 'terminal' : 'open';
   const end = await runDockerProgram({
     image: compilerImage.reference,
-    imagePull: params.route.imagePull,
+    // Offline the image may go between the look at it and the run.
+    imagePull: params.context.offline === null ? params.route.imagePull : 'never',
     pythonPath: compilerImage.pythonPath,
     user: params.route.user,
     folderPath: params.folderPath,

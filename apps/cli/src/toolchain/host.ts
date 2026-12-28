@@ -69,9 +69,10 @@ export type ProgramRouteKind = ProgramRoute['kind'];
 // They run the Rattle compiler on a Mac alone.
 type PublishedProgramCommandText = 'bell x' | 'bell add -g' | 'bell update -g';
 
-// The commands that run the Rattle compiler on this machine.
+// The commands that run the Rattle compiler on this machine, and bell fetch, which brings what they run it with.
 export type CompilerCommandText =
   | BuildCommand['text']
+  | 'bell fetch'
   | 'bell check'
   | 'bell prove'
   | 'bell fmt'
