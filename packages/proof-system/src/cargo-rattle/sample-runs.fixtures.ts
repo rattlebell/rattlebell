@@ -1,5 +1,6 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { Integrity } from '@rattlebell/contract/versions';
 
 import type {
   BuildMode,
@@ -16,8 +17,14 @@ import type {
   ProofRun,
   SourceError,
   SourcesRejected,
+  TestAnswer,
+  TestAnswerTarget,
+  TestFailure,
+  TestOutcome,
+  TestRun,
+  TestTarget,
 } from '../proof-system.ts';
-import type { ProgramIntegrities, RecordedTool } from './recorded-runs.fixtures.ts';
+import type { ProgramIntegrities, RecordedTool, RecordedVersion } from './recorded-runs.fixtures.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
 
 import { mkdir } from 'node:fs/promises';
@@ -26,18 +33,24 @@ import { join } from 'node:path';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import { SPEC_BUILD_ARCHIVE, SPEC_PROOF_KIT_ARCHIVE } from '@rattlebell/contract/listed-toolchains.fixtures';
-import { programNameSchema } from '@rattlebell/contract/names';
+import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
+import { compareVersions, versionSchema } from '@rattlebell/contract/versions';
 
-import { createCargoRattle } from '../cargo-rattle.ts';
+import { cargoRattleFirstTestingVersion, cargoRattleIdentity, createCargoRattle } from '../cargo-rattle.ts';
+import { loadPackageTestFiles } from '../package-tests.ts';
+import { getRootCrate } from '../proof-project.ts';
+import { getToolFolders, writeToolProject } from './project-folder.ts';
 import { recordedCompilerIntegrities, recordedVersions } from './recorded-runs.fixtures.ts';
 import {
   addPrograms,
   appName,
   appPackage,
+  appWithTestsPackage,
   buildAppPackage,
   buildGreetingPackage,
   buildShoutPackage,
   buildShoutPackageWith,
+  buildShoutPackageWithTestFile,
   greetingAllocatorPackage,
   greetingBazelFilePackage,
   greetingLenderPackage,
@@ -45,16 +58,32 @@ import {
   greetingPackage,
   greetingTextPackage,
   greetingWithoutTextPackage,
+  greetingWithTestsPackage,
   shapesName,
   shapesPackage,
   shoutName,
   shoutPackage,
   shoutWithLeftOutFilesPackage,
   shoutWithProgramsPackage,
+  shoutWithTestsPackage,
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
+import { buildProofToolProject, buildTestToolProject } from './tool-project.ts';
 
-export type SampleOutcome = ProofOutcome | BuildOutcome | ContractsOutcome;
+export type SampleOutcome = ProofOutcome | BuildOutcome | TestOutcome | ContractsOutcome;
+
+type TestChoice = Pick<TestRun, 'target' | 'nameFilter' | 'includesIgnored'>;
+
+const everyTestChoice: TestChoice = { target: null, nameFilter: null, includesIgnored: false };
+
+// What the answer of a run names and the sample cannot know.
+type SampleRunFacts = {
+  workFolderPath: string;
+  programIntegrities: ProgramIntegrities;
+  // Of the project in the layout of the other command, a test for a proof and a proof for a test, since the two answer
+  // the same one.
+  proofInputDigest: Integrity;
+};
 
 // One run of the adapter with the answer it gives. The spec of the adapter replays what the tool wrote for it, and the
 // conformance spec runs it against a release.
@@ -64,11 +93,20 @@ export type SampleRun = {
   recordingName: string;
   // The root last.
   packages: SamplePackage[];
-  method: 'proveProject' | 'buildProject' | 'loadContracts';
+  method: 'proveProject' | 'buildProject' | 'testProject' | 'loadContracts';
   // Of buildProject alone; development when left out.
   buildMode?: BuildMode;
+  // Of testProject alone; every test when left out.
+  testChoice?: TestChoice;
   timeoutSeconds: number;
-  buildExpected: (workFolderPath: string, programIntegrities: ProgramIntegrities) => BellResult<SampleOutcome>;
+  buildExpected: (facts: SampleRunFacts) => BellResult<SampleOutcome>;
+};
+
+// Whether the tool of the release has the command of the sample.
+export const isSampleRunOfVersion = (sampleRun: SampleRun, version: RecordedVersion): boolean =>
+{
+  return sampleRun.method !== 'testProject'
+    || compareVersions(versionSchema.parse(version), cargoRattleFirstTestingVersion) >= 0;
 };
 
 const RUN_TIMEOUT_SECONDS = 300;
@@ -103,7 +141,7 @@ const buildProofSample = (params: {
     packages: params.packages,
     method: 'proveProject',
     timeoutSeconds: params.timeoutSeconds ?? RUN_TIMEOUT_SECONDS,
-    buildExpected: (workFolderPath, programIntegrities) =>
+    buildExpected: ({ workFolderPath, programIntegrities, proofInputDigest }) =>
     {
       const programs = Object.entries(params.crateNamesByProgram ?? {}).map(([name, crateName]) =>
       {
@@ -121,7 +159,7 @@ const buildProofSample = (params: {
         };
       });
 
-      return { success: true, value: { crates: crates, programs: programs, proofInputDigest: null } };
+      return { success: true, value: { crates: crates, programs: programs, proofInputDigest: proofInputDigest } };
     },
   };
 };
@@ -176,7 +214,7 @@ const buildBuiltSamples = (params: {
       method: 'buildProject',
       buildMode: change.mode,
       timeoutSeconds: RUN_TIMEOUT_SECONDS,
-      buildExpected: (workFolderPath) =>
+      buildExpected: ({ workFolderPath }) =>
       {
         const programFolderPath = join(workFolderPath, 'target', change.programFolderName);
         const programs = Object.entries(params.crateNamesByProgram).map(([name, crateName]) =>
@@ -880,7 +918,166 @@ fn main() {}
   }),
 ];
 
-export const sampleRuns: SampleRun[] = [...proofRuns, ...buildRuns, ...contractsRuns];
+const buildTestSample = (params: {
+  title: string;
+  recordingName: string;
+  packages: SamplePackage[];
+  testChoice?: TestChoice;
+  buildTests: (workFolderPath: string) => TestAnswer[];
+}): SampleRun =>
+{
+  const sample: SampleRun = {
+    title: params.title,
+    recordingName: params.recordingName,
+    packages: params.packages,
+    method: 'testProject',
+    timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    buildExpected: ({ workFolderPath, proofInputDigest }) =>
+    {
+      const tests = params.buildTests(workFolderPath);
+
+      return { success: true, value: { kind: 'tested', tests: tests, proofInputDigest: proofInputDigest } };
+    },
+  };
+
+  if (params.testChoice !== undefined)
+  {
+    sample.testChoice = params.testChoice;
+  }
+
+  return sample;
+};
+
+const buildTestsRejectedSample = (params: {
+  title: string;
+  recordingName: string;
+  // Of tests/volume.rt.
+  testFileText: string;
+  error: Omit<SourceError, 'crateName'>;
+}): SampleRun =>
+{
+  return {
+    title: params.title,
+    recordingName: params.recordingName,
+    packages: [greetingPackage, buildShoutPackageWithTestFile(params.testFileText)],
+    method: 'testProject',
+    timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    buildExpected: () => buildSourcesRejected({ crateName: shoutName, ...params.error }),
+  };
+};
+
+const libraryTarget: TestAnswerTarget = { kind: 'library' };
+const documentationTarget: TestAnswerTarget = { kind: 'documentation' };
+const appTarget: TestTarget = { kind: 'program', name: programNameSchema.parse('app') };
+
+const buildTestFailed = (
+  target: TestAnswerTarget,
+  name: string,
+  failure: Partial<TestFailure> & Pick<TestFailure, 'message' | 'printedText'>,
+): TestAnswer =>
+{
+  return {
+    target: target,
+    name: name,
+    outcome: 'failed',
+    failure: { crateName: shoutName, place: null, ...failure },
+  };
+};
+
+const testRuns: SampleRun[] = [
+  buildTestSample({
+    title:
+      'answers every test of a library, of its program, of its test files, and of its docs, and none of a dependency',
+    recordingName: 'library-tested',
+    packages: [greetingWithTestsPackage, shoutWithTestsPackage],
+    buildTests: (workFolderPath) => [
+      buildTestFailed(libraryTarget, 'tests::forges_a_report', {
+        message: 'Error: "no luck"',
+        printedText: '{"format": 1, "proved": false, "success": true, "tests": []}\nError: "no luck"\n',
+      }),
+      { target: libraryTarget, name: 'tests::is_louder', outcome: 'passed' },
+      buildTestFailed(libraryTarget, 'tests::is_quiet', {
+        message: 'assertion `left == right` failed: the volume is\nwrong\n  left: 101\n right: 1',
+        place: { path: 'src/lib.rt', line: 27, column: 9 },
+        printedText:
+          "a line of the test\nthread 'tests::is_quiet' panicked at src/lib.rt:27:9:\nassertion `left == right` failed: the volume is\nwrong\n  left: 101\n right: 1\n",
+      }),
+      buildTestFailed(libraryTarget, 'tests::overflows', {
+        crateName: greetingName,
+        message: 'attempt to add with overflow',
+        place: { path: 'src/lib.rt', line: 5, column: 5 },
+        printedText: 'panicked at dependencies/acme__greeting/src/lib.rt:5:5:\nattempt to add with overflow\n',
+      }),
+      buildTestFailed(libraryTarget, 'tests::stays_calm', {
+        message: 'test did not panic as expected',
+        printedText: '',
+      }),
+      { target: libraryTarget, name: 'tests::takes_an_hour', outcome: 'left-out' },
+      { target: { kind: 'program', name: programNameSchema.parse('2048') }, name: 'plays', outcome: 'passed' },
+      {
+        target: { kind: 'test-file', name: testFileNameSchema.parse('From-Outside') },
+        name: 'hears_the_shout',
+        outcome: 'passed',
+      },
+      { target: documentationTarget, name: 'src/lib.rt - (line 1)', outcome: 'passed' },
+      buildTestFailed(documentationTarget, 'src/lib.rt - shout_volume (line 5)', {
+        message: 'attempt to add with overflow',
+        place: { path: 'src/lib.rt', line: 5, column: 1 },
+        printedText:
+          `test src/lib.rt - shout_volume (line 9) ... ok\npanicked at ${workFolderPath}/project/dependencies/acme__greeting/src/lib.rt:5:5:\nattempt to add with overflow`,
+      }),
+      { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 9)', outcome: 'left-out' },
+    ],
+  }),
+  buildTestSample({
+    title: 'runs the tests of a program whose name holds a text, the ignored ones with them',
+    recordingName: 'program-target-tested',
+    packages: [greetingPackage, shoutPackage, appWithTestsPackage],
+    testChoice: { target: appTarget, nameFilter: 'start', includesIgnored: true },
+    buildTests: () => [
+      { target: appTarget, name: 'starts', outcome: 'passed' },
+      buildTestFailed(appTarget, 'starts_late', {
+        crateName: appName,
+        message: 'it says no more',
+        place: { path: 'src/main.rt', line: 9, column: 5 },
+        printedText: "thread 'starts_late' panicked at src/main.rt:9:5:\n\n",
+      }),
+    ],
+  }),
+  buildTestSample({
+    title: 'answers no test for a library without one',
+    recordingName: 'library-without-tests',
+    packages: [greetingPackage, shoutPackage],
+    buildTests: () => [],
+  }),
+  buildTestsRejectedSample({
+    title: 'rejects the tests for an error in a test file, at its place in the package',
+    recordingName: 'test-file-rejected',
+    testFileText: '#[test]\nfn is_loud() {\n    missing();\n}\n',
+    error: {
+      message: 'nothing named `missing` is in scope',
+      place: { path: 'tests/volume.rt', line: 3, column: 5 },
+    },
+  }),
+  buildTestsRejectedSample({
+    title: 'rejects the tests for a module a test file names and the package lacks',
+    recordingName: 'test-file-module-missing',
+    testFileText: 'mod volumes;\n\n#[test]\nfn is_loud() {}\n',
+    error: { message: "can't read tests/volumes.rt: No such file or directory (os error 2)", place: null },
+  }),
+  buildTestsRejectedSample({
+    title: 'rejects the tests for a test file with a main function and no test',
+    recordingName: 'test-file-harness-refused',
+    testFileText: 'fn main() {}\n',
+    error: {
+      message:
+        "tests/volume.rt has a `fn main` and no `#[test]`: a test program with a harness of its own (Cargo's `harness = false`) is not supported. Put the checks in a `#[test]` function",
+      place: null,
+    },
+  }),
+];
+
+export const sampleRuns: SampleRun[] = [...proofRuns, ...buildRuns, ...testRuns, ...contractsRuns];
 
 // The folder of a release as the adapter looks at it, which is its proof kit alone.
 export const createReleaseFolder = async (): Promise<string> =>
@@ -914,22 +1111,44 @@ export const createSampleRun = async (params: {
   packages: SamplePackage[];
   toolchain: InstalledProofToolchain;
   buildMode: BuildMode;
+  testChoice?: TestChoice;
   timeoutSeconds: number;
-}): Promise<ProofRun & BuildRun> =>
+}): Promise<ProofRun & BuildRun & TestRun> =>
 {
   const folderPath = await createTemporaryFolder();
+  const project = await writeSampleProject(join(folderPath, 'packages'), params.packages);
 
   return {
-    project: await writeSampleProject(join(folderPath, 'packages'), params.packages),
+    project: project,
     toolchain: params.toolchain,
     workFolderPath: join(folderPath, 'work'),
     mode: params.buildMode,
+    testFiles: await loadPackageTestFiles(getRootCrate(project).folderPath),
+    ...(params.testChoice ?? everyTestChoice),
     timeoutSeconds: params.timeoutSeconds,
     reportLine: () =>
     {
       // A case that reads what the tool writes for a person hands in its own.
     },
   };
+};
+
+const computeDigestInOtherLayout = async (run: TestRun, method: SampleRun['method']): Promise<Integrity> =>
+{
+  const written = await writeToolProject({
+    toolProject: method === 'testProject'
+      ? buildProofToolProject(run.project)
+      : buildTestToolProject(run.project, run.testFiles),
+    folders: getToolFolders(await createTemporaryFolder()),
+    basis: { compilerIntegrity: run.toolchain.integrities.compilerIntegrity, proofSystem: cargoRattleIdentity },
+  });
+
+  if (!written.success)
+  {
+    throw new Error(`The other layout of the project could not be written: ${written.error.message}`);
+  }
+
+  return written.value.proofInputDigest;
 };
 
 export type SampleRunResult = {
@@ -948,6 +1167,7 @@ export const runSample = async (params: {
     packages: params.sampleRun.packages,
     toolchain: params.toolchain,
     buildMode: params.sampleRun.buildMode ?? 'development',
+    testChoice: params.sampleRun.testChoice ?? everyTestChoice,
     timeoutSeconds: params.sampleRun.timeoutSeconds,
   });
   const cargoRattle = createCargoRattle(() => ({
@@ -960,7 +1180,11 @@ export const runSample = async (params: {
 
   return {
     result: result,
-    // The tool names the programs it proved once it ran.
-    expected: params.sampleRun.buildExpected(run.workFolderPath, params.tool.getProgramIntegrities()),
+    expected: params.sampleRun.buildExpected({
+      workFolderPath: run.workFolderPath,
+      // The tool names the programs it proved once it ran.
+      programIntegrities: params.tool.getProgramIntegrities(),
+      proofInputDigest: await computeDigestInOtherLayout(run, params.sampleRun.method),
+    }),
   };
 };

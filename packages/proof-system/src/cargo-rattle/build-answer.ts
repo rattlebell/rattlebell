@@ -3,10 +3,17 @@ import type { Result } from '@rattlebell/contract/errors';
 import type { ProjectRunTimedOut, SourceError, SourcesRejected } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolSourceError } from './diagnostic-lines.ts';
-import type { ToolProject } from './tool-project.ts';
+import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { readCheckErrors } from './check-report.ts';
-import { isCompileRejection, NO_MORE_TEXT, removeQuotedText } from './diagnostic-lines.ts';
+import {
+  findMissingFilePath,
+  isCompileRejection,
+  locateSourceError,
+  NO_MORE_TEXT,
+  removeQuotedText,
+} from './diagnostic-lines.ts';
+import { findAnsweringCrateNameOfFile } from './tool-project.ts';
 
 const ERROR_LINE_PREFIX = 'error: ';
 const HELP_LINE_PREFIX = 'help: ';
@@ -68,15 +75,46 @@ const buildMainMissingMessage = (crateName: string): string =>
   return `\`${crateName}::main\` must be defined in the crate's root, with no parameters and no \`async\``;
 };
 
-// The message with which build rejects the sources for a line of its errors; null for a line that rejects none.
-const readBuildRejectionMessage = (line: string, followingLines: string[]): string | null =>
-{
-  if (!line.startsWith(ERROR_LINE_PREFIX))
-  {
-    return null;
-  }
+// An error as the tool prints it for a person.
+type PrintedError = {
+  message: string;
+  // null where the line below the message names none.
+  place: ToolPlace | null;
+  followingLines: string[];
+};
 
-  const message = line.slice(ERROR_LINE_PREFIX.length);
+const placeLinePattern = /^ *--> (.+):(\d+):(\d+)$/u;
+
+const readPlaceLine = (line: string): ToolPlace | null =>
+{
+  const [, file, lineText, columnText] = placeLinePattern.exec(line) ?? [];
+
+  return file === undefined ? null : { file: file, line: Number(lineText), column: Number(columnText) };
+};
+
+const listPrintedErrors = (errorLines: string[]): PrintedError[] =>
+{
+  return errorLines.flatMap((line, lineIndex) =>
+  {
+    if (!line.startsWith(ERROR_LINE_PREFIX))
+    {
+      return [];
+    }
+
+    const followingLines = errorLines.slice(lineIndex + 1);
+
+    return [{
+      message: line.slice(ERROR_LINE_PREFIX.length),
+      place: readPlaceLine(followingLines[0] ?? ''),
+      followingLines: followingLines,
+    }];
+  });
+};
+
+// The message with which an error that names no place rejects the sources; null for one that rejects none.
+const readRejectionMessage = (printedError: PrintedError): string | null =>
+{
+  const { message, followingLines } = printedError;
   const unquotedText = removeQuotedText(message);
 
   if (mainMissingPatterns.some((pattern) => pattern.test(unquotedText)))
@@ -89,15 +127,18 @@ const readBuildRejectionMessage = (line: string, followingLines: string[]): stri
   return buildRejectionPatterns.some((pattern) => pattern.test(unquotedText)) ? message : null;
 };
 
+const buildPlacelessError = (toolProject: ToolProject, message: string): SourceError =>
+{
+  return { crateName: toolProject.rootCrate.name, message: message, place: null };
+};
+
 // The errors of the root crate that build names on stderr alone.
 const listBuildRejections = (toolProject: ToolProject, buildErrorLines: string[]): SourceError[] =>
 {
-  return buildErrorLines.flatMap((line, lineIndex) =>
-  {
-    const message = readBuildRejectionMessage(line, buildErrorLines.slice(lineIndex + 1));
-
-    return message === null ? [] : [{ crateName: toolProject.rootCrate.name, message: message, place: null }];
-  });
+  return listPrintedErrors(buildErrorLines)
+    .map(readRejectionMessage)
+    .filter((message) => message !== null)
+    .map((message) => buildPlacelessError(toolProject, message));
 };
 
 // The rejection by the errors of a command; null where it named none. Where none of them rejects the sources, fails with
@@ -110,6 +151,19 @@ export const readSourcesRejected = (errors: ToolSourceError[]): Result<SourcesRe
   return rejected === null && firstError !== undefined
     ? { success: false, error: firstError.error.message }
     : { success: true, value: rejected };
+};
+
+// What a command that failed says of it: its errors with the help below them, else its last line.
+export const formatToolRefusal = (errorLines: string[]): string =>
+{
+  const toolLines = errorLines.filter((line) =>
+  {
+    return line.startsWith(ERROR_LINE_PREFIX) || line.startsWith(HELP_LINE_PREFIX);
+  });
+  const shownLines = toolLines.length === 0 ? errorLines.slice(-1) : toolLines;
+  const shownText = shownLines.join('\n');
+
+  return shownText === '' ? NO_MORE_TEXT : shownText.replace(ERROR_LINE_PREFIX, '');
 };
 
 // Why build refused the project, or the timeout that ended the check for it; fails with the fault of the machine or of
@@ -153,15 +207,83 @@ export const readBuildRefusal = (params: {
     return { success: true, value: buildRejected };
   }
 
-  const toolLines = params.buildErrorLines.filter((line) =>
-  {
-    return line.startsWith(ERROR_LINE_PREFIX) || line.startsWith(HELP_LINE_PREFIX);
-  });
-  const shownLines = toolLines.length === 0 ? params.buildErrorLines.slice(-1) : toolLines;
-  const shownText = shownLines.join('\n');
+  return { success: false, error: formatToolRefusal(params.buildErrorLines) };
+};
 
-  return {
-    success: false,
-    error: shownText === '' ? NO_MORE_TEXT : shownText.replace(ERROR_LINE_PREFIX, ''),
-  };
+// The errors of the compiler among the lines of a command that prints them for a person alone. One without a place
+// counts only where it is known to reject the sources, or names a file of the project that is missing.
+const listPrintedSourceErrors = (toolProject: ToolProject, errorLines: string[]): ToolSourceError[] =>
+{
+  return listPrintedErrors(errorLines).flatMap((printedError): ToolSourceError[] =>
+  {
+    const { message, place } = printedError;
+
+    if (place !== null)
+    {
+      return [locateSourceError(toolProject, { message: message, ...place })];
+    }
+
+    const missingFilePath = findMissingFilePath(message);
+
+    if (missingFilePath !== null && findAnsweringCrateNameOfFile(toolProject, missingFilePath) !== null)
+    {
+      return [locateSourceError(toolProject, { message: message, file: missingFilePath, line: null, column: null })];
+    }
+
+    const rejectionMessage = readRejectionMessage(printedError);
+
+    return rejectionMessage === null
+      ? []
+      : [{ ground: 'sources', error: buildPlacelessError(toolProject, rejectionMessage) }];
+  });
+};
+
+// How the tool starts each line of its own that ends a command.
+const toolRefusalPrefixPattern = /^cargo[ -]rattle: /u;
+
+// The faults of the sources for which the tool itself starts no test, without what it quotes.
+const testRefusalPatterns = [
+  /^two test programs are named ``: /u,
+  / has a `` and no ``: a test program with a harness of its own /u,
+  /: a test program is a crate, named with lowercase letters, digits and ``: rename it$/u,
+];
+
+const listToolRejections = (params: {
+  toolProject: ToolProject;
+  projectFolderPath: string;
+  errorLines: string[];
+}): SourceError[] =>
+{
+  return params.errorLines
+    .filter((line) => toolRefusalPrefixPattern.test(line))
+    .map((line) => line.replace(toolRefusalPrefixPattern, ''))
+    .filter((message) => testRefusalPatterns.some((pattern) => pattern.test(removeQuotedText(message))))
+    .map((message) =>
+    {
+      return buildPlacelessError(params.toolProject, message.replaceAll(`${params.projectFolderPath}/`, ''));
+    });
+};
+
+// Why a run of tests ended before the first test: the errors of the sources; fails with the fault of the machine or of
+// the toolchain, in the words of the tool.
+export const readTestRefusal = (params: {
+  toolProject: ToolProject;
+  // Which some words of the tool name, and which says nothing to a person.
+  projectFolderPath: string;
+  // What test wrote to stderr.
+  errorLines: string[];
+}): Result<SourcesRejected, string> =>
+{
+  const rejected = readSourcesRejected(listPrintedSourceErrors(params.toolProject, params.errorLines));
+
+  if (!rejected.success)
+  {
+    return rejected;
+  }
+
+  const refusal = rejected.value ?? toSourcesRejected(listToolRejections(params));
+
+  return refusal === null
+    ? { success: false, error: formatToolRefusal(params.errorLines) }
+    : { success: true, value: refusal };
 };
