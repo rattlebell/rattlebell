@@ -103,11 +103,11 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
   {
     const folderPath = await createTemporaryFolder();
     const reportedLines: [string, boolean][] = [];
-    const cargoRattle = createCargoRattle({
+    const cargoRattle = createCargoRattle(() => ({
       pythonPath: pythonPath,
       pathVariable: join(folderPath, 'no-programs'),
       startTool: startNativeTool,
-    });
+    }));
     const sources: [SourceLanguage, string][] = [
       ['antt', 'from RattleGenerated.Prelude use ◌++◌\n\nx   : A\nx = a  ++ b\n'],
       ['rattle', '// a\r\nfn main( ){}\r\n'],

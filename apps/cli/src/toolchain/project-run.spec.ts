@@ -127,7 +127,7 @@ describe('openProofRun', () =>
   it.each<{ title: string; answer: BellResult<ProofOutcome>; lines: string[]; }>([
     {
       title: 'holds a routine line back when the run answers',
-      answer: { success: true, value: { programs: [], crates: [] } },
+      answer: { success: true, value: { programs: [], crates: [], proofInputDigest: null } },
       lines: ['warning: unused'],
     },
     {

@@ -3,13 +3,13 @@ import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import type { ProofDeclaration } from '@rattlebell/contract/manifest';
-import type { PackageName, ProgramName } from '@rattlebell/contract/names';
+import type { PackageName, ProgramName, TestFileName } from '@rattlebell/contract/names';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
-// What proves, builds, reads, and formats a project, for bell, for the platform checker, and for any other program. It
-// speaks in the terms of rattlebell alone: which tool stands behind it, how that one is called, and which files it wants
-// is known to its adapter only.
+// What proves, builds, tests, reads, and formats a project, for bell, for the platform checker, and for any other
+// program. It speaks in the terms of rattlebell alone: which tool stands behind it, how that one is called, and which
+// files it wants is known to its adapter only.
 
 // One package of a project, which is one crate of the same name, without the programs beside it.
 export type ProofCrate = {
@@ -38,13 +38,19 @@ export type ProofProgram = {
   rootFilePath: string;
 };
 
-export type PackagePrograms = {
+// What the entries of one folder of a package are.
+export type PackageEntries<TEntry> = {
   // In the order of their names.
-  found: ProofProgram[];
-  // Why something in the folder of the programs is none, each a sentence without its full stop. A project with one is
-  // rejected, since a program left out in silence would read as proved.
+  found: TEntry[];
+  // Why something in the folder is none, each a sentence without its full stop. A run on a package with one is rejected,
+  // since what it left out in silence would read as proved, or as passed.
   faults: string[];
 };
+
+export type PackagePrograms = PackageEntries<ProofProgram>;
+
+// The files of tests/, each a program of tests that sees only what the package exports.
+export type PackageTestFiles = PackageEntries<TestFileName>;
 
 export type ProofProject = {
   // Each crate after every crate it depends on, so the last one is the root.
@@ -111,6 +117,10 @@ export type ProofOutcome = {
   // undecided for every crate, also one it had found an open goal of; a run that ended at what it found in one crate
   // answers undecided with the cause not-reached for each crate it did not decide.
   crates: CrateAnswer[];
+  // The same for two runs whose proofs read the same: the sources, what each package declares, the compiler, and the
+  // proof system. So the answers of the one hold for the other. It is of the copy the run worked on, which no edit
+  // reaches. null for a run that read no source, which accepts no crate.
+  proofInputDigest: Integrity | null;
 };
 
 // An error of the compiler in the sources of a project.
@@ -158,6 +168,71 @@ type BuildOutcomeBuilt = {
 };
 
 export type BuildOutcome = BuildOutcomeBuilt | SourcesRejected | ProjectRunTimedOut;
+
+type TestTargetLibrary = {
+  kind: 'library';
+};
+
+type TestTargetProgram = {
+  kind: 'program';
+  name: ProgramName;
+};
+
+type TestTargetFile = {
+  kind: 'test-file';
+  name: TestFileName;
+};
+
+// Where tests of the root stand: in its library, in one of its programs, or in one file of tests/.
+export type TestTarget = TestTargetLibrary | TestTargetProgram | TestTargetFile;
+
+export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & {
+  // Of the root.
+  testFiles: PackageTestFiles;
+  // null for every target and for the examples in the docs of the library.
+  target: TestTarget | null;
+  // Leaves out each test whose name does not hold the text; null keeps every one.
+  nameFilter: string | null;
+  // Whether a test its source marks as ignored runs too.
+  includesIgnored: boolean;
+};
+
+export type TestFailure = SourceError & {
+  // What the test printed, whole within the bound of the proof system.
+  printedText: string;
+};
+
+type TestAnswerTargetDocumentation = {
+  kind: 'documentation';
+};
+
+export type TestAnswerTarget = TestTarget | TestAnswerTargetDocumentation;
+
+type TestAnswerUnfailed = {
+  target: TestAnswerTarget;
+  name: string;
+  // left-out for a test its source marks as ignored.
+  outcome: 'passed' | 'left-out';
+};
+
+type TestAnswerFailed = {
+  target: TestAnswerTarget;
+  name: string;
+  outcome: 'failed';
+  failure: TestFailure;
+};
+
+export type TestAnswer = TestAnswerUnfailed | TestAnswerFailed;
+
+type TestOutcomeTested = {
+  kind: 'tested';
+  // Every one the run was asked for, also behind one that failed; none of a package below the root.
+  tests: TestAnswer[];
+  // As the one of ProofOutcome, so a proof with the same one proved the sources these tests tried.
+  proofInputDigest: Integrity;
+};
+
+export type TestOutcome = TestOutcomeTested | SourcesRejected;
 
 export type ContractType = {
   // As the source writes it; null where nothing is written, as for `&self`.
@@ -264,6 +339,9 @@ export type ProofSystem = {
   proveProject: (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
   // Builds without a proof, in either mode.
   buildProject: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
+  // Runs the tests of the root and proves nothing. It starts code of the project and of the packages below it. An error
+  // for a compiler that runs no tests, before anything starts.
+  testProject: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   loadContracts: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
   // Answers one per source, in their order, and changes no file but those of the work folder. A toolchain with its proof
   // kit lays out more sources than one without.

@@ -18,7 +18,21 @@ describe('rattleManifestSchema', () =>
     expect(rattleManifestSchema.parse(MANIFEST)).toEqual(MANIFEST);
   });
 
+  it('keeps the packages a project is compiled with, each with its version and its folder', () =>
+  {
+    const manifest = {
+      ...MANIFEST,
+      packages: { acme__http: { version: '1.2.0-beta.1', path: 'dependencies/acme__http' } },
+    };
+
+    expect(rattleManifestSchema.parse(manifest)).toEqual(manifest);
+  });
+
   it.each([
+    {
+      case: 'a package without a version',
+      manifest: { ...MANIFEST, packages: { acme__http: { path: 'dependencies/acme__http' } } },
+    },
     { case: 'a field rattlebell does not generate', manifest: { ...MANIFEST, requires: {} } },
     { case: 'a crate without a folder', manifest: { ...MANIFEST, crates: { acme__demo: { path: '', deps: [] } } } },
     {

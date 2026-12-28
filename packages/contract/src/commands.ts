@@ -228,6 +228,7 @@ const dependenciesGuide = { title: 'Dependencies', slug: 'dependencies' } as con
 const installingGuide = { title: 'Installing', slug: 'installing' } as const satisfies CommandGuide;
 const buildingGuide = { title: 'Building', slug: 'building' } as const satisfies CommandGuide;
 const runningGuide = { title: 'Running', slug: 'running' } as const satisfies CommandGuide;
+const testingGuide = { title: 'Testing', slug: 'testing' } as const satisfies CommandGuide;
 const publishedProgramsGuide = {
   title: 'Published programs',
   slug: 'published-programs',
@@ -498,6 +499,40 @@ export const commandCatalogue = {
     guide: runningGuide,
     note:
       'The name is a script of rattlebell.json, a program of the project, or a program of a direct dependency, and the first of them that has it wins. A script takes neither --release nor --target. A program of a dependency is built on this machine from its installed source, and is not the file the registry proved. Everything after the name, or after a -- in its place, reaches the script or the program unread, also --help and --json. With a name, bell run downloads nothing, so a toolchain that is not installed ends it. It exits with the status of what it started, 128 plus the number of the signal where one ended it, and with 1 when nothing started.',
+  },
+  test: {
+    group: 'project',
+    alias: null,
+    summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
+    usage: 'bell test [--lib | --bin <program> | --test <file>] [--include-ignored] [<name>]',
+    options: {
+      'lib': {
+        type: 'boolean',
+        default: false,
+        description: 'Run the tests in the library of the project alone, without the examples in its docs.',
+      },
+      'bin': {
+        type: 'string',
+        default: null,
+        valueName: 'program',
+        description: 'Run the tests in this program of the project alone, by the name of its folder below bins/.',
+      },
+      'test': {
+        type: 'string',
+        default: null,
+        valueName: 'file',
+        description: 'Run this file of tests/ alone, named without its ending, such as volume for tests/volume.rt.',
+      },
+      'include-ignored': {
+        type: 'boolean',
+        default: false,
+        description: 'Run the tests marked with #[ignore] too, which are left out otherwise.',
+      },
+    },
+    allowPositionals: true,
+    guide: testingGuide,
+    note:
+      'With a name, it runs the tests whose name holds that text. It runs the #[test] functions in src/, in the programs below bins/, and in tests/, and the examples in the docs of a library, never those of a dependency. It exits with 0 when no test failed, also when there is none, 2 when one failed, and 1 for anything else, such as a mistake in the sources. Beside the count it says what bell check or bell prove last proved of the same sources. It needs the toolchain 0.1.0-preview.4 or a newer one.',
   },
   check: {
     group: 'project',

@@ -19,7 +19,7 @@ import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, listPackageNames, scriptNameSchema } from '@rattlebell/contract/names';
 import {
   getRootCrate,
-  listProgramErrors,
+  listEntryErrors,
   listProgramNames,
   namePackagePrograms,
 } from '@rattlebell/proof-system/proof-project';
@@ -500,7 +500,7 @@ const runPackageProgram = async (params: {
             version: dependency.version,
             command: namedRun.value.command,
           }),
-          errors: listProgramErrors(dependency.name, dependency.programs),
+          errors: listEntryErrors(dependency.name, dependency.programs),
         }),
       };
   }
@@ -572,7 +572,7 @@ const runByName = async (params: {
       success: false,
       error: buildRejectedSourcesError({
         ...buildProjectSourcesTexts(namedRun.value.command),
-        errors: listProgramErrors(manifest.name, programs),
+        errors: listEntryErrors(manifest.name, programs),
       }),
     };
   }

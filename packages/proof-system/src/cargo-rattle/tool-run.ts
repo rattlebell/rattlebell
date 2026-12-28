@@ -1,7 +1,7 @@
 import type { ChildProcessEnd, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import type { InstalledToolchain } from '../proof-system.ts';
+import type { InstalledToolchain, ProjectRun } from '../proof-system.ts';
 import type { ToolReportReader, ToolReportRun, ToolRunEnd, ToolRunEndFinished } from './diagnostic-lines.ts';
 import type { ToolFolders } from './project-folder.ts';
 
@@ -32,6 +32,9 @@ export type ToolHost = {
   pathVariable: string;
   startTool: StartTool;
 };
+
+// The host of one run, since a container reaches the folders of its run alone.
+export type BuildToolHost = (run: Pick<ProjectRun, 'toolchain' | 'workFolderPath'>) => ToolHost;
 
 // The whole environment of a program of the toolchain, which gets no variable of this process.
 export const buildToolEnv = (host: ToolHost, folders: ToolFolders): Record<string, string> =>

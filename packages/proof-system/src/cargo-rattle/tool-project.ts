@@ -13,7 +13,7 @@ import {
 import { RATTLE_MANIFEST_FILE_NAME } from '@rattlebell/contract/rattle-manifest';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { crateRootFilePaths, getRootCrate, listProgramErrors } from '../proof-project.ts';
+import { crateRootFilePaths, getRootCrate, listEntryErrors } from '../proof-project.ts';
 import { CODE_FOLDER_NAME, logicFolderNames } from '../source-folders.ts';
 
 type ToolProjectFile = {
@@ -121,7 +121,7 @@ export const buildToolProject = (project: ProofProject): ToolProject =>
     crates: project.crates,
     rootCrate: rootCrate,
     programs: programs,
-    programErrors: listProgramErrors(rootCrate.name, project.programs),
+    programErrors: listEntryErrors(rootCrate.name, project.programs),
     generatedProgramName: null,
     generatedFiles: [buildManifestFile(rootCrate, [...project.crates, ...programs.map((program) => program.crate)])],
     isSourcePath: isCrateSourcePath,

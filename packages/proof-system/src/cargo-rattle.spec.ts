@@ -38,7 +38,7 @@ const refuseToStart: StartTool = () =>
 
 const createSpecProofSystem = (startTool: StartTool): ProofSystem =>
 {
-  return createCargoRattle({ pythonPath: PYTHON_PATH, pathVariable: '/usr/bin', startTool: startTool });
+  return createCargoRattle(() => ({ pythonPath: PYTHON_PATH, pathVariable: '/usr/bin', startTool: startTool }));
 };
 
 const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun & BuildRun> =>

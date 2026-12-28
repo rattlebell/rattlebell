@@ -9,6 +9,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
+import type { KnownProof } from '../resolve/known-proof.ts';
 import type { CompilerCommandText } from '../toolchain/host.ts';
 
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
@@ -92,7 +93,7 @@ type BuildTargetEnding = '' | '-aarch64-darwin';
 // the same holder for it.
 export type ProjectWorkFolder = {
   // Below the work folders of the project.
-  name: 'prove' | `build${BuildTargetEnding}` | `dependency-build${BuildTargetEnding}/${PackageName}`;
+  name: 'prove' | 'test' | `build${BuildTargetEnding}` | `dependency-build${BuildTargetEnding}/${PackageName}`;
   // The call project-busy names as the one that holds the folder, since nothing records which call that is.
   holderText: string;
 };
@@ -127,6 +128,10 @@ export type PackageStore = {
     commandText: CompilerCommandText;
     run: (workFolderPath: string) => Promise<BellResult<T>>;
   }) => Promise<BellResult<T>>;
+  // The answers bell keeps of an earlier proof of the project; null where it keeps none it can read.
+  loadKnownProof: (projectFolderPath: string) => Promise<KnownProof | null>;
+  // Replaces the one kept before. Records the project, so a prune deletes the file with its work folders.
+  saveKnownProof: (projectFolderPath: string, knownProof: KnownProof) => Promise<BellResult<null>>;
   loadStoredEntries: () => Promise<BellResult<StoredEntry[]>>;
   // The bytes of the regular files and links below the folder, by lstat, following no link.
   measureStoredEntry: (entry: StoredEntry) => Promise<BellResult<number>>;
@@ -736,6 +741,8 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     loadLinkedProjects: loadLinkedProjects,
     deleteLinkedProject: deleteLinkedProject,
     runInProjectWorkFolder: runInProjectWorkFolder,
+    loadKnownProof: () => Promise.reject(new Error('The store keeps no proof yet.')),
+    saveKnownProof: () => Promise.reject(new Error('The store keeps no proof yet.')),
     loadStoredEntries: loadStoredEntries,
     measureStoredEntry: measureStoredEntry,
     deleteStoredEntry: deleteStoredEntry,

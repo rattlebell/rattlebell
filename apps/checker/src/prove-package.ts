@@ -169,7 +169,7 @@ export const buildProofFolderPath = (job: Pick<ProverJob, 'workFolderPath'>): st
 
 export const proveJob = async (params: {
   job: ProverJob;
-  proofSystem: ProofSystem;
+  proofSystem: Pick<ProofSystem, 'proveProject'>;
   now: () => number;
   reportLine: (line: string) => void;
 }): Promise<ProverReport> =>
@@ -254,11 +254,11 @@ export const proveJob = async (params: {
 // Holds every choice of the host but the two of the caller, so the recipe records what a check runs with.
 export const createCheckerProofSystem = (host: Omit<ToolHost, 'pythonPath'>): ProofSystem =>
 {
-  return createCargoRattle({
+  return createCargoRattle(() => ({
     pythonPath: PYTHON_PATH,
     pathVariable: host.pathVariable,
     startTool: host.startTool,
-  });
+  }));
 };
 
 // The prover process: it reads its job from the file, prints one ProverReport to stdout, and answers the exit code.
