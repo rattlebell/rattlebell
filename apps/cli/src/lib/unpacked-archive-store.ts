@@ -12,7 +12,7 @@ import { unpackArchive } from '@rattlebell/archive/unpack';
 
 import type { FreeDiskBytesLoader } from './file-system.ts';
 
-import { attemptFileSystemCall, createFolder, validateFreeDiskBytes, visitFolderEntries } from './file-system.ts';
+import { attemptFileSystemCall, validateFreeDiskBytes, visitFolderEntries } from './file-system.ts';
 import { runInNewWorkFolder } from './work-folder.ts';
 
 // The read side of a global store, one read-only folder per key, shared by every project of the user.
@@ -284,19 +284,10 @@ const addThroughWorkFolder = async <TKey>(
   params: WorkFolderAddition<TKey>,
 ): Promise<BellResult<{ folderPath: string; }>> =>
 {
-  const parentFolderPath = dirname(params.folderPath);
-
   try
   {
-    const created = await createFolder({ folderPath: parentFolderPath });
-
-    if (!created.success)
-    {
-      return created;
-    }
-
     return await runInNewWorkFolder({
-      parentFolderPath: parentFolderPath,
+      parentFolderPath: dirname(params.folderPath),
       prefix: WORK_FOLDER_PREFIX,
       run: (workFolderPath) => unpackAndPlace(params, workFolderPath),
       // It never stands at the place of a key, so it harms nothing, and a later sweep takes it.
