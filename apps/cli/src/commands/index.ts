@@ -23,6 +23,7 @@ import { fmtCommand } from './fmt.ts';
 import { infoCommand } from './info.ts';
 import { initCommand } from './init.ts';
 import { installCommand } from './install.ts';
+import { lintCommand } from './lint.ts';
 import { loginCommand } from './login.ts';
 import { logoutCommand } from './logout.ts';
 import { lsGlobalCommand } from './ls-global.ts';
@@ -76,6 +77,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   check: bindCatalogueCommand('check', checkCommand),
   prove: bindCatalogueCommand('prove', proveCommand),
   fmt: bindCatalogueCommand('fmt', fmtCommand),
+  lint: bindCatalogueCommand('lint', lintCommand),
   'toolchain install': bindCatalogueCommand('toolchain install', toolchainInstallCommand),
   'toolchain ls': bindCatalogueCommand('toolchain ls', toolchainLsCommand),
   'add -g': bindCatalogueCommand('add -g', addGlobalCommand),

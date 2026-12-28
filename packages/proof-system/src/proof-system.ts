@@ -134,6 +134,9 @@ export type ProjectRunTimedOut = {
   timeoutSeconds: number;
 };
 
+// A run over the whole project that ended without the answer it was for.
+export type ProjectRunUnanswered = SourcesRejected | ProjectRunTimedOut;
+
 // What stands behind the functions of a build. Each one counts once, so the others add up to total.
 export type FunctionCounts = {
   total: number;
@@ -158,7 +161,7 @@ type BuildOutcomeBuilt = {
   functionCounts: FunctionCounts | null;
 };
 
-export type BuildOutcome = BuildOutcomeBuilt | SourcesRejected | ProjectRunTimedOut;
+export type BuildOutcome = BuildOutcomeBuilt | ProjectRunUnanswered;
 
 // What the root offers to another package, each list in the order of its sources; nothing for a root that is a program.
 export type ContractsOutcomeLoaded = {
@@ -167,7 +170,30 @@ export type ContractsOutcomeLoaded = {
   types: OfferedType[];
 };
 
-export type ContractsOutcome = ContractsOutcomeLoaded | SourcesRejected | ProjectRunTimedOut;
+export type ContractsOutcome = ContractsOutcomeLoaded | ProjectRunUnanswered;
+
+// What the compiler advises against in sources it takes.
+export type SourceLint = {
+  // As the compiler names it, such as unused_variables. A text, since a newer compiler can know more.
+  name: string;
+  // Whether it is about a contract, which then says less than it seems to, or about the code.
+  subject: 'contract' | 'code';
+  // error where the source denies the lint.
+  level: 'warning' | 'error';
+  message: string;
+  // null where the compiler gives none beside the message.
+  suggestion: string | null;
+  // Within the root package, the programs beside its crate included; null where the compiler names a place outside it.
+  place: SourcePlace | null;
+};
+
+type LintOutcomeLinted = {
+  kind: 'linted';
+  // Those of the contracts first, and within each subject those of the crate of the root before those of its programs.
+  lints: SourceLint[];
+};
+
+export type LintOutcome = LintOutcomeLinted | ProjectRunUnanswered;
 
 export type SourceText = {
   language: SourceLanguage;
@@ -218,4 +244,7 @@ export type ProofSystem = {
   // Answers one per source, in their order, and changes no file but those of the work folder. A toolchain with its proof
   // kit lays out more sources than one without.
   formatSources: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
+  // Every lint of the root and its programs, and none of a dependency. A run that could not read them all is an error,
+  // never an answer with a part of them.
+  lintProject: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
 };

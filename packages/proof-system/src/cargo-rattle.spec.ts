@@ -4,7 +4,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
-import type { BuildMode, BuildRun, ProofOutcome, ProofRun, ProofSystem } from './proof-system.ts';
+import type { BuildMode, BuildRun, LintOutcome, ProofOutcome, ProofRun, ProofSystem } from './proof-system.ts';
 
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,8 +18,10 @@ import { recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-run
 import {
   addPrograms,
   appPackage,
+  greetingLintedPackage,
   greetingMainPackage,
   greetingPackage,
+  shoutLintedPackage,
   shoutPackage,
   shoutWithProgramsPackage,
 } from './cargo-rattle/sample-packages.fixtures.ts';
@@ -627,5 +629,133 @@ describe('loadContracts', () =>
       success: true,
       value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__greeting' }] },
     });
+  });
+});
+
+describe('lintProject', () =>
+{
+  const passCheck: StartTool = (params) =>
+  {
+    params.onLine('stdout', '{"reason":"check-finished","version":1,"verdict":"checks","exit_status":0}');
+
+    return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+  };
+
+  // The check of the sources passes, and each step of the compiler ends as the case says.
+  const lintSpecRun = async (run: ProofRun, startStep: StartTool): Promise<BellResult<LintOutcome>> =>
+  {
+    return createSpecProofSystem((params) =>
+    {
+      return params.command.includes('check') ? passCheck(params) : startStep(params);
+    }).lintProject(run);
+  };
+
+  it.each([
+    { title: 'has no proof kit', missingPath: 'prove', code: 'proof-kit-not-installed' },
+    { title: 'has a proof kit without its recipe', missingPath: 'prove/recipe.json', code: 'toolchain-not-installed' },
+  ])('fails before it starts anything where the toolchain $title', async (testCase) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    await rm(join(run.toolchain.folderPath, testCase.missingPath), { recursive: true });
+
+    const result = await createSpecProofSystem(refuseToStart).lintProject(run);
+
+    expect(result).toMatchObject({ success: false, error: { code: testCase.code } });
+  });
+
+  it('fails in the last words of the check where it ends without a verdict', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    const result = await createSpecProofSystem((params) =>
+    {
+      params.onLine('stderr', 'error: the disk is full');
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 1 } });
+    }).lintProject(run);
+
+    expect(result).toMatchObject({
+      success: false,
+      error: {
+        code: 'build-failed',
+        message: 'cargo-rattle check failed for a cause outside the sources of the project: error: the disk is full',
+      },
+    });
+  });
+
+  it('fails with the step that ended without its count, and answers no part of the lints', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    const result = await lintSpecRun(run, (params) =>
+    {
+      const isContractStep = params.command.includes('theorem');
+
+      params.onLine(
+        'stderr',
+        isContractStep ? 'note: --lint-contracts found nothing to warn of' : "error: can't print the warnings",
+      );
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 1 } });
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      error: {
+        code: 'build-failed',
+        message: "rattle lint failed for a cause outside the sources of the project: can't print the warnings",
+      },
+    });
+  });
+
+  it('fails where a signal ended a step', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    const result = await lintSpecRun(run, () =>
+    {
+      return Promise.resolve({ success: true, value: { kind: 'killed', signal: 'SIGKILL' } });
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      error: {
+        code: 'build-failed',
+        message:
+          'rattle theorem --lint-contracts failed for a cause outside the sources of the project: it was killed by the signal SIGKILL',
+      },
+    });
+  });
+
+  it('answers a timeout with the bound of the whole run where a step meets it', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    const result = await lintSpecRun(run, () =>
+    {
+      return Promise.resolve({ success: true, value: { kind: 'timed-out', exitCode: null } });
+    });
+
+    expect(result).toEqual({ success: true, value: { kind: 'timed-out', timeoutSeconds: 60 } });
+  });
+
+  it('hands on each line of a step up to its answer, as one the answer holds too', async () =>
+  {
+    const run = await createSpecRun([greetingLintedPackage, shoutLintedPackage]);
+    const lines: { text: string; isRoutine: boolean; }[] = [];
+
+    await createSpecProofSystem((await replayRecordedRun('lints-found')).startTool).lintProject({
+      ...run,
+      reportLine: (line, isRoutine) =>
+      {
+        lines.push({ text: line, isRoutine: isRoutine });
+      },
+    });
+
+    expect(lines).toContainEqual({ text: '7 |     ensures { ⊤ }', isRoutine: true });
+    expect(lines.every((line) => line.isRoutine)).toBe(true);
+    // The path that ends the step for the contracts makes it complain behind its closing line.
+    expect(lines.filter((line) => line.text.includes('Not a directory'))).toEqual([]);
   });
 });

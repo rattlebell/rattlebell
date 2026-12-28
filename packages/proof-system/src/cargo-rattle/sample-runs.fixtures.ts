@@ -9,6 +9,7 @@ import type {
   CrateAnswer,
   FunctionCounts,
   InstalledProofToolchain,
+  LintOutcome,
   ProofOutcome,
   ProofRun,
   ProofSystem,
@@ -19,7 +20,7 @@ import type { ProgramIntegrities, RecordedTool } from './recorded-runs.fixtures.
 import type { SamplePackage } from './sample-packages.fixtures.ts';
 import type { StartTool } from './tool-run.ts';
 
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
@@ -40,10 +41,12 @@ import {
   greetingAllocatorPackage,
   greetingBazelFilePackage,
   greetingLenderPackage,
+  greetingLintedPackage,
   greetingName,
   greetingPackage,
   greetingTextPackage,
   greetingWithoutTextPackage,
+  shoutLintedPackage,
   shoutName,
   shoutPackage,
   shoutWithLeftOutFilesPackage,
@@ -51,7 +54,10 @@ import {
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
 
-export type SampleOutcome = ProofOutcome | BuildOutcome | ContractsOutcome;
+export type SampleOutcome = ProofOutcome | BuildOutcome | ContractsOutcome | LintOutcome;
+
+// Those that run on a project, as a formatter does not.
+type SampleMethod = Exclude<keyof ProofSystem, 'identity' | 'formatSources'>;
 
 // One run of the adapter with the answer it gives. The spec of the adapter replays what the tool wrote for it, and the
 // conformance spec runs it against a release.
@@ -61,7 +67,7 @@ export type SampleRun = {
   recordingName: string;
   // The root last.
   packages: SamplePackage[];
-  method: 'proveProject' | 'buildProject' | 'loadContracts';
+  method: SampleMethod;
   // Of buildProject alone; development when left out.
   buildMode?: BuildMode;
   timeoutSeconds: number;
@@ -194,9 +200,9 @@ const buildProjectSample = (params: {
   title: string;
   recordingName: string;
   packages: SamplePackage[];
-  method: 'buildProject' | 'loadContracts';
+  method: Exclude<SampleMethod, 'proveProject'>;
   buildMode?: BuildMode;
-  expected: BellResult<BuildOutcome | ContractsOutcome>;
+  expected: BellResult<Exclude<SampleOutcome, ProofOutcome>>;
 }): SampleRun =>
 {
   const sample: SampleRun = {
@@ -742,7 +748,97 @@ const contractsRuns: SampleRun[] = [
   }),
 ];
 
-export const sampleRuns: SampleRun[] = [...proofRuns, ...buildRuns, ...contractsRuns];
+const lintRuns: SampleRun[] = [
+  buildProjectSample({
+    title: 'lists every lint of the root and its programs, denied ones too, and none of a dependency',
+    recordingName: 'lints-found',
+    packages: [greetingLintedPackage, shoutLintedPackage],
+    method: 'lintProject',
+    expected: {
+      success: true,
+      value: {
+        kind: 'linted',
+        lints: [
+          {
+            name: 'always_true',
+            subject: 'contract',
+            level: 'warning',
+            message:
+              'this `ensures` clause of `shout_volume` is true whatever `shout_volume` does, so it promises nothing: it is just `⊤`',
+            suggestion:
+              'say what `shout_volume` gives a caller, for example `result ≡ …` for what it returns; or remove the clause',
+            place: { path: 'src/lib.rt', line: 7, column: 14 },
+          },
+          {
+            name: 'unmet_requires',
+            subject: 'contract',
+            level: 'warning',
+            message:
+              'this `requires` clause of `serve_volume` can never be met, so no call is allowed and anything is provable of `serve_volume`: it has the conjunct `⊥`, which nothing meets',
+            suggestion:
+              'a stronger clause is one that some call meets, such as a bound on `guests`; a function that must never be called has the result type `!`',
+            place: { path: 'bins/serve/src/main.rt', line: 4, column: 15 },
+          },
+          {
+            name: 'unused_imports',
+            subject: 'code',
+            level: 'warning',
+            message: 'unused import: `std::collections::BTreeMap`',
+            suggestion: null,
+            place: { path: 'src/lib.rt', line: 4, column: 23 },
+          },
+          {
+            name: 'unused_variables',
+            subject: 'code',
+            level: 'error',
+            message: 'unused variable: `factor`',
+            suggestion: null,
+            place: { path: 'src/lib.rt', line: 6, column: 21 },
+          },
+          {
+            name: 'dead_code',
+            subject: 'code',
+            level: 'warning',
+            message: 'function `helper` is never used',
+            suggestion: null,
+            place: { path: 'bins/serve/src/main.rt', line: 9, column: 4 },
+          },
+        ],
+      },
+    },
+  }),
+  buildProjectSample({
+    title: 'answers no lint for a project the compiler advises nothing against',
+    recordingName: 'lints-absent',
+    packages: [greetingPackage, shoutWithProgramsPackage],
+    method: 'lintProject',
+    expected: { success: true, value: { kind: 'linted', lints: [] } },
+  }),
+  buildProjectSample({
+    title: 'names the errors of sources the compiler rejects, those of a dependency too, and lints nothing',
+    recordingName: 'lints-rejected',
+    packages: [
+      buildGreetingPackage(`pub fn greeting_volume() -> u8 {
+    missing
+}
+`),
+      shoutLintedPackage,
+    ],
+    method: 'lintProject',
+    expected: buildSourcesRejected({
+      crateName: greetingName,
+      message: 'nothing named `missing` is in scope',
+      place: { path: 'src/lib.rt', line: 2, column: 5 },
+    }),
+  }),
+];
+
+export const sampleRuns: SampleRun[] = [...proofRuns, ...buildRuns, ...contractsRuns, ...lintRuns];
+
+// As much of the recipe of a proof kit as the adapter reads.
+const SAMPLE_RECIPE_TEXT = JSON.stringify([
+  { mnemonic: 'RattleLogic', label: '//bazel:checked_logic', args: ['logic', '--logic', 'std=antt/lib/src'] },
+]);
 
 // The folder of a release as the adapter looks at it, which is its proof kit alone.
 export const createReleaseFolder = async (): Promise<string> =>
@@ -750,6 +846,7 @@ export const createReleaseFolder = async (): Promise<string> =>
   const releaseFolderPath = await createTemporaryFolder();
 
   await mkdir(join(releaseFolderPath, 'prove'));
+  await writeFile(join(releaseFolderPath, 'prove', 'recipe.json'), SAMPLE_RECIPE_TEXT);
 
   return releaseFolderPath;
 };

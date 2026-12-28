@@ -9,5 +9,5 @@ export const formatRunReport = (report: RunReport): string =>
 {
   return report.level === 'info'
     ? escapeWorkflowMessage(report.message)
-    : formatWorkflowAnnotation(report.level, report.message);
+    : formatWorkflowAnnotation({ level: report.level, message: report.message });
 };
