@@ -195,6 +195,27 @@ describe('a project without a network after bell fetch', () =>
     expect(cutNetwork).not.toHaveBeenCalled();
   });
 
+  it('starts a project with a pin of the saved list, and without one where no list is stored', async () =>
+  {
+    const checkout = await createRunnableSpecCheckout();
+
+    const unpinned = await checkout.runWithoutNetwork(['new', 'first_shape', '--offline', '--json']);
+
+    expectSuccess(unpinned);
+    expect(unpinned.stdout).toContain('"rattle":null');
+    expect(unpinned.stdout).toContain('does not hold the list of the toolchains.');
+
+    expectSuccess(await checkout.runOnline(['fetch']));
+
+    const pinned = await checkout.runWithoutNetwork(['new', 'second_shape', '--offline', '--json']);
+
+    expectSuccess(pinned);
+    expect(pinned.stdout).toContain(`"rattle":"${SPEC_PIN}"`);
+    expect(pinned.stdout).toContain('"installError":null');
+    expect(await readdir(join(checkout.folderPath, 'second_shape'))).toContain('rattlebell.lock');
+    expect(cutNetwork).not.toHaveBeenCalled();
+  });
+
   it('names a yank the saved document holds', async () =>
   {
     const checkout = await createRunnableSpecCheckout();
