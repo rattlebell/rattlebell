@@ -2,7 +2,7 @@ import type { ChildProcessOutcome } from '@rattlebell/child-process/child-proces
 import type { Result } from '@rattlebell/contract/errors';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
-import type { FormatAnswer, SourceText, SourceTextPlace } from '../proof-system.ts';
+import type { FormatAnswerUnformatted, SourceText, SourceTextPlace } from '../proof-system.ts';
 
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { cutMessage } from '@rattlebell/contract/reported-text';
@@ -38,10 +38,10 @@ export type PreparedTextReady = {
 
 type PreparedTextRefused = {
   kind: 'refused';
-  answer: FormatAnswer;
+  answer: FormatAnswerUnformatted;
 };
 
-export type PreparedText = PreparedTextReady | PreparedTextRefused;
+type PreparedText = PreparedTextReady | PreparedTextRefused;
 
 const buildRefusedText = (message: string, place: SourceTextPlace | null): PreparedTextRefused =>
 {
@@ -137,36 +137,23 @@ export const restoreText = (
   return { success: true, value: new TextEncoder().encode(text.replaceAll('\n', '\r\n')) };
 };
 
-const buildBaseMounts = (toolchainFolderPath: string): Record<string, string> =>
-{
-  return { std: `${toolchainFolderPath}/lib`, native: `${toolchainFolderPath}/lib/native` };
-};
-
-// The text of the antt-project.json beside the copies, off which antt finds the modules a copy uses.
+// The text of an antt-project.json, off which antt finds the modules a text uses.
 export const buildAnttProject = (params: {
-  toolchainFolderPath: string;
-  // By the name of the module, the folder that holds its own antt-project.json.
-  kitModuleProjectPaths: Record<string, string>;
-}): string =>
-{
-  return JSON.stringify({
-    name: 'sources',
-    src: '.',
-    mounts: { ...buildBaseMounts(params.toolchainFolderPath), ...params.kitModuleProjectPaths },
-  });
-};
-
-// It mounts no other module of the kit, since antt refuses the cycle of mounts that makes.
-export const buildKitModuleProject = (params: {
   toolchainFolderPath: string;
   name: string;
   sourceFolderPath: string;
+  // By the name of the module, the folder that holds its own antt-project.json.
+  moduleProjectPaths: Record<string, string>;
 }): string =>
 {
   return JSON.stringify({
     name: params.name,
     src: params.sourceFolderPath,
-    mounts: buildBaseMounts(params.toolchainFolderPath),
+    mounts: {
+      std: `${params.toolchainFolderPath}/lib`,
+      native: `${params.toolchainFolderPath}/lib/native`,
+      ...params.moduleProjectPaths,
+    },
   });
 };
 
@@ -199,7 +186,7 @@ export const readKitModuleFolders = (recipeText: string): Record<string, string>
 type FormatterLineAnswer = {
   kind: 'answer';
   copyName: string;
-  answer: FormatAnswer;
+  answer: FormatAnswerUnformatted;
 };
 
 // The machine or the formatter failed, which says nothing about a text.
@@ -217,7 +204,7 @@ type FormatterLineOther = {
 
 export type FormatterLine = FormatterLineAnswer | FormatterLineFault | FormatterLineOther;
 
-const copyLineExpression = /^(?:error: )?(\d+\.(?:rt|antt))(?![\w.])(.*)$/u;
+const copyLineExpression = /^(?:error: )?(\d+\.[a-z]+)(?![\w.])(.*)$/u;
 const machineFaultExpression = /\(os error \d+\)$/u;
 const ownErrorExpression = /^(?:error|antt):/u;
 const missingOperatorsExpression = /^not formatted: .*fixities of operators/u;
@@ -237,7 +224,7 @@ const formatMissingOperators = (text: string): string =>
   return cutMessage(`the formatter breaks lines by the fixities of operators, and it cannot read ${missingText}`);
 };
 
-const readCopyAnswer = (text: string): FormatAnswer =>
+const readCopyAnswer = (text: string): FormatAnswerUnformatted =>
 {
   if (missingOperatorsExpression.test(text))
   {
@@ -269,6 +256,9 @@ export const readFormatterLine = (line: string, copyNames: ReadonlySet<string>):
   return ownErrorExpression.test(line) ? { kind: 'fault', copyName: null, line: line } : { kind: 'other' };
 };
 
+// Each formatter exits with 1 where it refused a text, and antt with 3 where it refused texts at a limit of its own alone.
+const refusalExitCodes = [1, 3];
+
 // The answers of a run by the name of the copy, without those of the copies no line names, which are laid out. Fails with
 // the line that says best why the run is no answer.
 export const readFormatterRun = (params: {
@@ -277,9 +267,9 @@ export const readFormatterRun = (params: {
   lines: FormatterLine[];
   // Of stderr, whatever it says; null where the formatter wrote none.
   lastLine: string | null;
-}): Result<ReadonlyMap<string, FormatAnswer>, string> =>
+}): Result<ReadonlyMap<string, FormatAnswerUnformatted>, string> =>
 {
-  const answers = new Map<string, FormatAnswer>();
+  const answers = new Map<string, FormatAnswerUnformatted>();
 
   for (const line of params.lines)
   {
@@ -294,9 +284,8 @@ export const readFormatterRun = (params: {
     }
   }
 
-  const outcome = params.outcome;
-  const hasEnded = outcome.kind === 'exited'
-    && (outcome.exitCode === 0 || (outcome.exitCode === 1 && answers.size > 0));
+  const hasEnded = params.outcome.kind === 'exited'
+    && (params.outcome.exitCode === 0 || (refusalExitCodes.includes(params.outcome.exitCode) && answers.size > 0));
 
   return hasEnded
     ? { success: true, value: answers }

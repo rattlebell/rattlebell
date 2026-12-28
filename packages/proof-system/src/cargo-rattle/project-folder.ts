@@ -7,7 +7,7 @@ import type { SourcePathPredicate, ToolProject } from './tool-project.ts';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { attemptSystemCall } from '@rattlebell/contract/system-call';
+import { attemptSystemCall, isSystemError } from '@rattlebell/contract/system-call';
 
 import { findSourceFolderFilePaths } from '../package-sources.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
@@ -70,12 +70,17 @@ export const writeProjectAnew = async <TWritten>(params: {
   write: () => Promise<TWritten>;
 }): Promise<BellResult<TWritten>> =>
 {
-  const { workFolderPath, projectFolderPath, homeFolderPath, temporaryFolderPath } = params.folders;
   const written = await attemptSystemCall(async () =>
   {
-    await rm(projectFolderPath, { recursive: true, force: true });
+    await rm(params.folders.projectFolderPath, { recursive: true, force: true });
 
-    for (const folderPath of [projectFolderPath, homeFolderPath, temporaryFolderPath])
+    const neededFolderPaths = [
+      params.folders.projectFolderPath,
+      params.folders.homeFolderPath,
+      params.folders.temporaryFolderPath,
+    ];
+
+    for (const folderPath of neededFolderPaths)
     {
       await mkdir(folderPath, { recursive: true });
     }
@@ -95,7 +100,7 @@ export const writeProjectAnew = async <TWritten>(params: {
     error: {
       code: 'file-system-failed',
       message:
-        `rattlebell could not prepare ${params.subject} in ${workFolderPath}: the file system answered ${systemCode}.`,
+        `rattlebell could not prepare ${params.subject} in ${params.folders.workFolderPath}: the file system answered ${systemCode}.`,
       fix:
         `Find why the file system answered ${systemCode}, such as ${params.likelyCauses}. Fix that cause, then run the same command again.`,
     },
@@ -163,8 +168,7 @@ export const writeToolProject = async (
   });
 };
 
-export const buildReadError = (params: {
-  // What the path holds, such as `the proof kit`.
+const buildReadError = (params: {
   subject: string;
   path: string;
   systemCode: string;
@@ -179,26 +183,62 @@ export const buildReadError = (params: {
   };
 };
 
+export const attemptRead = async <T>(params: {
+  // What the path holds, such as `the proof kit`.
+  subject: string;
+  path: string;
+  read: () => Promise<T>;
+}): Promise<BellResult<T>> =>
+{
+  const outcome = await attemptSystemCall(params.read);
+
+  return outcome.success
+    ? outcome
+    : {
+      success: false,
+      error: buildReadError({ subject: params.subject, path: params.path, systemCode: outcome.error.code }),
+    };
+};
+
+// Answers null where the file system answers one of the tolerated codes, such as ENOENT for a missing file.
+export const attemptReadTolerating = async <T>(params: {
+  subject: string;
+  path: string;
+  toleratedSystemCodes: string[];
+  read: () => Promise<T>;
+}): Promise<BellResult<T | null>> =>
+{
+  return attemptRead({
+    subject: params.subject,
+    path: params.path,
+    read: async () =>
+    {
+      try
+      {
+        return await params.read();
+      }
+      catch (e)
+      {
+        if (isSystemError(e) && params.toleratedSystemCodes.includes(e.code))
+        {
+          return null;
+        }
+
+        throw e;
+      }
+    },
+  });
+};
+
 // null where the run wrote none.
 export const loadProofRecordText = async (folders: ToolFolders): Promise<BellResult<string | null>> =>
 {
   const recordPath = join(folders.targetFolderPath, PROOF_RECORD_PATH);
-  const recordText = await attemptSystemCall(() => readFile(recordPath, 'utf8'));
 
-  if (recordText.success)
-  {
-    return recordText;
-  }
-
-  const systemCode = recordText.error.code;
-
-  if (systemCode === 'ENOENT')
-  {
-    return { success: true, value: null };
-  }
-
-  return {
-    success: false,
-    error: buildReadError({ subject: 'the record of the proof', path: recordPath, systemCode: systemCode }),
-  };
+  return attemptReadTolerating({
+    subject: 'the record of the proof',
+    path: recordPath,
+    toleratedSystemCodes: ['ENOENT'],
+    read: () => readFile(recordPath, 'utf8'),
+  });
 };

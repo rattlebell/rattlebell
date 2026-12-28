@@ -40,7 +40,7 @@ The repository is a pnpm workspace.
 | `apps/kit-publisher`     | the hourly job that publishes the proof kits as GitHub releases   |
 | `packages/contract`      | the formats that cross a boundary, and the client of the registry |
 | `packages/resolver`      | the search for dependency versions, for `bell` and the registry   |
-| `packages/proof-system`  | the interface to what proves, builds, and reads a project         |
+| `packages/proof-system`  | the interface to what proves, builds, formats, or reads a project |
 | `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
 | `packages/child-process` | the runner of a child process, for every app                      |
 | `packages/release`       | the release of an app: its bundle, its notices, its release tag   |
@@ -61,7 +61,7 @@ flowchart LR
   resolver["packages/resolver"]
   proofSystem["packages/proof-system"]
   registry(["the registry"])
-  cargoRattle(["cargo-rattle"])
+  cargoRattle(["cargo-rattle<br>and the formatters"])
 
   cli --> resolver
   cli --> proofSystem
@@ -73,7 +73,7 @@ flowchart LR
 ```
 
 - **`packages/contract` is the ground.** Every app and every package but `child-process` imports it: the schema of `rattlebell.json` and `rattlebell.lock`, the routes of the registry with their client, the error codes, and the catalogue of the commands. What two programs have to agree on stands there once.
-- **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, and read a project. Only the adapter beside it, `src/cargo-rattle.ts` with its folder `src/cargo-rattle`, knows how `cargo-rattle` is called and what it prints.
+- **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, format, and read a project. Only the adapter beside it, `src/cargo-rattle.ts` with its folder `src/cargo-rattle`, knows how `cargo-rattle` and the two formatters, `rattle_format` and `antt fmt`, are called and what they print.
 - **A `package.json` names every edge.** A part imports only the parts its own `package.json` lists, by their package name. The lint refuses the rest, and its message says why; `eslint.config.ts` also holds the finer rules, such as which files are pure.
 
 Within `apps/cli/src`, a command in `commands` builds on `lib`, `resolve`, and `toolchain`, which import nothing of `commands`. It returns data, and describes the text of it in the blocks of `output/blocks.ts`. The folder `terminal` alone draws them on the screen.

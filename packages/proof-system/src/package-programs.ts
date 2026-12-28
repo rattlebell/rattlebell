@@ -110,29 +110,41 @@ const readEntry = async (packageFolderPath: string, entry: Dirent): Promise<Foun
     : null;
 };
 
-// Reads the names of the files alone, and none whose name starts with a dot. An error of the file system is thrown as
-// it is.
-export const loadPackagePrograms = async (packageFolderPath: string): Promise<PackagePrograms> =>
+// What stands directly below bins/, without a name that starts with a dot: none where bins/ is no folder, and `linked`
+// where it is a link, which is not followed. An error of the file system is thrown as it is.
+export const loadProgramEntries = async (packageFolderPath: string): Promise<Dirent[] | 'linked'> =>
 {
   const programsEntry = (await listEntries(packageFolderPath)).find((entry) => entry.name === PROGRAMS_FOLDER_NAME);
 
   if (programsEntry?.isSymbolicLink() === true)
   {
-    return { found: [], faults: [`${PROGRAMS_FOLDER_NAME} is a link, and no build and no proof follows one`] };
+    return 'linked';
   }
 
   if (programsEntry?.isDirectory() !== true)
   {
-    return noPackagePrograms;
+    return [];
   }
 
-  const entries = (await listEntries(join(packageFolderPath, PROGRAMS_FOLDER_NAME)))
-    .filter((entry) => !entry.name.startsWith('.'))
-    .toSorted((left, right) => compareCodeUnits(left.name, right.name));
+  const entries = await listEntries(join(packageFolderPath, PROGRAMS_FOLDER_NAME));
+
+  return entries.filter((entry) => !entry.name.startsWith('.'));
+};
+
+// Reads the names of the files alone. An error of the file system is thrown as it is.
+export const loadPackagePrograms = async (packageFolderPath: string): Promise<PackagePrograms> =>
+{
+  const entries = await loadProgramEntries(packageFolderPath);
+
+  if (entries === 'linked')
+  {
+    return { found: [], faults: [`${PROGRAMS_FOLDER_NAME} is a link, and no build and no proof follows one`] };
+  }
+
   const found: ProofProgram[] = [];
   const faults: string[] = [];
 
-  for (const entry of entries)
+  for (const entry of entries.toSorted((left, right) => compareCodeUnits(left.name, right.name)))
   {
     const read = await readEntry(packageFolderPath, entry);
 
