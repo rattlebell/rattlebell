@@ -19,6 +19,7 @@ import {
   buildSpecToolRun,
   checkRefusedLine,
   compilerBugMessages,
+  fullDiskMessage,
   machineFaultMessages,
   specErrorLine,
   specProgramProject,
@@ -417,14 +418,14 @@ describe('readProofAnswers', () =>
 
   it('leaves a crate undecided whose proof ended at a fault of the machine, unless its sources are rejected too', () =>
   {
-    const message = "can't write out/x.rto: No space left on device (os error 28)";
-    const machineErrorLine = { ...crateErrorLine, crate: 'acme__base', message: message };
+    const machineErrorLine = { ...crateErrorLine, crate: 'acme__base', message: fullDiskMessage };
     const sourceErrorLine = { ...specErrorLine, crate: 'acme__base' };
 
-    expect(readRefusedAnswers(specProject, [machineErrorLine])[0]).toEqual({
-      state: 'undecided',
-      cause: { kind: 'no-verdict', message: message },
-    });
+    expect(readRefusedAnswers(specProject, [machineErrorLine])).toEqual([
+      { state: 'undecided', cause: { kind: 'no-verdict', message: fullDiskMessage } },
+      { state: 'undecided', cause: { kind: 'not-reached' } },
+      { state: 'undecided', cause: { kind: 'not-reached' } },
+    ]);
     expect(readRefusedAnswers(specProject, [machineErrorLine, sourceErrorLine])[0]).toMatchObject({
       state: 'refused',
       cause: { kind: 'source-rejected', message: 'nothing named `missing` is in scope' },

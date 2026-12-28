@@ -223,8 +223,18 @@ const mirRefusedPattern = /^the MIR of `[^`]*` fails its type check with `--max-
 // The words by which the compiler itself tells a limit from a refusal, in `is_limit`.
 const compilerLimitPattern = /`--max-[^`]*` allows|for `--search-depth`/u;
 
-// How the compiler words a call of the operating system that failed, but for a file it cannot read.
-const machineFaultPattern = /^can't (?:start a thread|(?!read )[a-z]+ .*: .* \(os error \d+\))$/u;
+// How the compiler words a call of the operating system that failed, but for a source it cannot read. All but the first
+// are of its proof checker, on the files of its own cache, a folder whose name ends in `.cache`. It gives other reasons in
+// the same sentences, so each pattern asks for the error of the system, and for no backtick, which quotes the sources.
+const machineFaultPatterns = [
+  /^can't (?:start a thread|(?!read )[a-z]+ .*: .* \(os error \d+\))$/u,
+  /^(?:no parts were written: |no part of module [^\s`]+ can be written: )?(?:no checked file could be written for module [^\s`]+: )?\/[^`]*\.cache[^`]*: [^`:]+ \(os error \d+\)$/u,
+  /^module [^\s`]+ has no checked file in this check's own directory: [^`:]+ \(os error \d+\)$/u,
+  /^(?:no parts were written: )?(?:a part of module [^\s`]+|\/[^`]*) \([^`:]+ \(os error \d+\)\) could not be read$/u,
+  /^[^`]+\. The parts that this check wrote cannot be moved away either \([^`:]+ \(os error \d+\)\), and a check above would read them: remove \/[^`]*$/u,
+  /^cannot move away the parts that an earlier check left in \/[^`]*: [^`:]+ \(os error \d+\)\. A check above would read them [^`]*$/u,
+  /^the check has to start over, but can't remove \/[^`]*, which it has just written \([^`:]+ \(os error \d+\)\)\. Remove it, [^`]*$/u,
+];
 
 const readFaultPattern = /^can't read .*: .* \(os error (\d+)\)$/u;
 
@@ -236,7 +246,7 @@ const isMachineFault = (message: string): boolean =>
   const readErrorCode = readFaultPattern.exec(message)?.[1];
 
   return readErrorCode === undefined
-    ? machineFaultPattern.test(message)
+    ? machineFaultPatterns.some((pattern) => pattern.test(message))
     : !missingFileErrorCodes.includes(readErrorCode);
 };
 
