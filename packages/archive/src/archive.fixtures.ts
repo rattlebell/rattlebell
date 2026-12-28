@@ -4,13 +4,22 @@ import { Readable } from 'node:stream';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
 
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import type { Integrity } from '@rattlebell/contract/versions';
 import { Header, Pax } from 'tar';
+
+import { computeIntegrity } from './integrity.ts';
 
 export const PACKAGE_MANIFEST = {
   name: 'acme__demo',
   version: '1.0.0',
   description: 'A demo package.',
   license: 'MIT',
+};
+
+export const PACKAGE_FILES: Record<string, string> = {
+  [MANIFEST_FILE_NAME]: JSON.stringify(PACKAGE_MANIFEST),
+  'src/lib.rt': 'fn main() {}',
+  'README.md': '# Demo',
 };
 
 type RefusedReadme = {
@@ -125,20 +134,40 @@ const getTarPaddingByteCount = (byteCount: number): number =>
 
 // A pax header that sets the fields of the entry after it (local), or of every entry after it (global).
 export const buildPaxBlock = (params: {
-  fields: { size: number; } | { linkpath: string; };
+  fields: { size: number; } | { linkpath: string; } | { path: string; linkpath?: string; };
   isGlobal: boolean;
 }): Buffer =>
 {
   return new Pax(params.fields, params.isGlobal).encode();
 };
 
-export type ArchiveFixtureEntry = {
+type ArchiveFixtureEntryFile = {
   path: string;
-  type: 'File' | 'Directory' | 'SymbolicLink';
+  type: 'File';
   mode: number;
-  // The target of a symbolic link.
+  // Binary where the content is not text, such as the frame of a zstd stream.
+  body: string | Buffer;
+};
+
+type ArchiveFixtureEntryDirectory = {
+  path: string;
+  type: 'Directory';
+  mode: number;
   body: string;
 };
+
+type ArchiveFixtureEntrySymbolicLink = {
+  path: string;
+  type: 'SymbolicLink';
+  mode: number;
+  // The target of the link.
+  body: string;
+};
+
+export type ArchiveFixtureEntry =
+  | ArchiveFixtureEntryFile
+  | ArchiveFixtureEntryDirectory
+  | ArchiveFixtureEntrySymbolicLink;
 
 // A file for each text, by its path.
 export const buildFileEntries = (files: Record<string, string>): ArchiveFixtureEntry[] =>
@@ -178,7 +207,20 @@ const concatTarBlocks = (blocks: Buffer[]): Buffer =>
   return Buffer.concat([...blocks, Buffer.alloc(2 * TAR_BLOCK_BYTE_COUNT)]);
 };
 
-// The header block of an entry, then the body of a file padded to whole blocks, as tar writes them.
+// The fields of the local pax header of an entry: its whole path, and for a link its whole target. A file and a folder
+// get no linkpath, not even an empty one, which the readers refuse.
+const buildEntryPaxFields = (entry: ArchiveFixtureEntry): { path: string; linkpath?: string; } =>
+{
+  if (entry.type === 'SymbolicLink')
+  {
+    return { path: entry.path, linkpath: entry.body };
+  }
+
+  return { path: entry.path };
+};
+
+// The blocks of an entry, as tar writes them: a local pax header that holds the whole path and link target where the
+// header block cannot, then the header block, then the body of a file padded to whole blocks.
 export const buildFixtureEntryBlocks = (entry: ArchiveFixtureEntry): Buffer[] =>
 {
   const body = Buffer.from(entry.body);
@@ -190,14 +232,17 @@ export const buildFixtureEntryBlocks = (entry: ArchiveFixtureEntry): Buffer[] =>
     type: entry.type,
     linkpath: entry.type === 'SymbolicLink' ? entry.body : '',
   });
-  header.encode(headerBlock);
+  const isPaxHeaderNeeded = header.encode(headerBlock);
+  const paxBlocks = isPaxHeaderNeeded
+    ? [buildPaxBlock({ fields: buildEntryPaxFields(entry), isGlobal: false })]
+    : [];
 
   if (entry.type !== 'File')
   {
-    return [headerBlock];
+    return [...paxBlocks, headerBlock];
   }
 
-  return [headerBlock, body, Buffer.alloc(getTarPaddingByteCount(body.length))];
+  return [...paxBlocks, headerBlock, body, Buffer.alloc(getTarPaddingByteCount(body.length))];
 };
 
 // The tar of the entries with the mode and the type of each as given.
@@ -211,6 +256,18 @@ export const buildGzipArchive = (entries: ArchiveFixtureEntry[]): Buffer =>
   return gzipSync(buildFixtureTarBytes(entries));
 };
 
+// The tarball of a package with the manifest and the files, each text by its path.
+export const packPackageFiles = (
+  manifest: Record<string, unknown>,
+  files: Record<string, string>,
+): { tarball: Buffer; integrity: Integrity; } =>
+{
+  const packedFiles = { [MANIFEST_FILE_NAME]: JSON.stringify(manifest), ...files };
+  const tarball = buildGzipArchive(buildFileEntries(packedFiles));
+
+  return { tarball: tarball, integrity: computeIntegrity(tarball) };
+};
+
 export const buildZstdArchive = (entries: ArchiveFixtureEntry[]): Buffer =>
 {
   return zstdCompressSync(buildFixtureTarBytes(entries));
@@ -222,33 +279,24 @@ export const buildRawGzipTarball = (params: { blocks: Buffer[]; }): Buffer =>
   return gzipSync(concatTarBlocks(params.blocks));
 };
 
-// A tar header of 512 bytes, with the name written as raw bytes so it can hold bytes no path string spells, and the
+// The tar header of a directory, with the name written as raw bytes so it can hold bytes no path string spells, and the
 // checksum computed over the block as tar wants it.
-const buildRawTarHeader = (params: { rawName: Buffer; type: string; mode: number; sizeBytes: number; }): Buffer =>
+const buildRawDirectoryHeader = (rawName: Buffer): Buffer =>
 {
   const block = Buffer.alloc(TAR_BLOCK_BYTE_COUNT);
-  params.rawName.copy(block, 0, 0, 100);
-  block.write(`${params.mode.toString(8).padStart(7, '0')}\0`, 100);
+  rawName.copy(block, 0, 0, 100);
+  block.write('0000755\0', 100);
   block.write('0000000\0', 108);
   block.write('0000000\0', 116);
-  block.write(`${params.sizeBytes.toString(8).padStart(11, '0')}\0`, 124);
+  block.write('00000000000\0', 124);
   block.write('00000000000\0', 136);
   block.write('        ', 148);
-  block.write(params.type, 156);
+  block.write('5', 156);
   block.write('ustar\x0000', 257);
   const checksum = block.reduce((sum, byte) => sum + byte, 0);
   block.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148);
 
   return block;
-};
-
-const buildRawFileBlocks = (name: string, body: Buffer, mode = 0o644): Buffer =>
-{
-  return Buffer.concat([
-    buildRawTarHeader({ rawName: Buffer.from(name), type: '0', mode: mode, sizeBytes: body.length }),
-    Buffer.from(body),
-    Buffer.alloc(getTarPaddingByteCount(body.length)),
-  ]);
 };
 
 const ZSTD_MAGIC_BYTES = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
@@ -274,20 +322,25 @@ export type ZstdPolyglotTarball = {
 export const buildZstdPolyglotTarball = (): ZstdPolyglotTarball =>
 {
   const innerOnlyPath = 'tools/payload.sh';
-  const innerTar = concatTarBlocks([
-    buildRawFileBlocks(MANIFEST_FILE_NAME, Buffer.from(JSON.stringify({ ...PACKAGE_MANIFEST, description: 'inner' }))),
-    buildRawFileBlocks('src/lib.rt', Buffer.from('// the inner source\n')),
-    buildRawFileBlocks(innerOnlyPath, Buffer.from('#!/bin/sh\necho inner\n'), 0o755),
+  const innerTar = buildFixtureTarBytes([
+    ...buildFileEntries({
+      [MANIFEST_FILE_NAME]: JSON.stringify({ ...PACKAGE_MANIFEST, description: 'inner' }),
+      'src/lib.rt': '// the inner source\n',
+    }),
+    { path: innerOnlyPath, type: 'File', mode: 0o755, body: '#!/bin/sh\necho inner\n' },
   ]);
   const innerFrame = zstdCompressSync(innerTar);
 
   const outerManifest = PACKAGE_MANIFEST;
   const outerSourceText = '// the outer source\n';
-  const manifestBlocks = buildRawFileBlocks(MANIFEST_FILE_NAME, Buffer.from(JSON.stringify(outerManifest)));
-  const sourceBlocks = buildRawFileBlocks('src/lib.rt', Buffer.from(outerSourceText));
+  const outerFileBlocks = buildFileEntries({
+    [MANIFEST_FILE_NAME]: JSON.stringify(outerManifest),
+    'src/lib.rt': outerSourceText,
+  }).flatMap(buildFixtureEntryBlocks);
+  const outerFileByteCount = outerFileBlocks.reduce((sum, block) => sum + block.length, 0);
 
   // Where the body of the carrying entry begins: the first directory header, the two files, and the carrier header.
-  const carrierBodyOffset = TAR_BLOCK_BYTE_COUNT + manifestBlocks.length + sourceBlocks.length + TAR_BLOCK_BYTE_COUNT;
+  const carrierBodyOffset = TAR_BLOCK_BYTE_COUNT + outerFileByteCount + TAR_BLOCK_BYTE_COUNT;
   const carrierBody = (() =>
   {
     const skippableHeader = Buffer.alloc(8);
@@ -306,14 +359,10 @@ export const buildZstdPolyglotTarball = (): ZstdPolyglotTarball =>
   // reader stops the directory name there, at the four magic bytes; a zstd reader runs on through the skip.
   Buffer.from([0x00, 0x50, 0x01, 0x00, 0x00, 0x50, 0x2a, 0x4d, 0x18]).copy(rawName, 4);
   rawName.writeUInt32LE(carrierBodyOffset - 17, 13);
-  const firstBlock = buildRawTarHeader({ rawName: rawName, type: '5', mode: 0o755, sizeBytes: 0 });
+  const firstBlock = buildRawDirectoryHeader(rawName);
+  const carrierBlocks = buildFixtureEntryBlocks({ path: 'README.md', type: 'File', mode: 0o644, body: carrierBody });
 
-  const outerTar = concatTarBlocks([
-    firstBlock,
-    manifestBlocks,
-    sourceBlocks,
-    buildRawFileBlocks('README.md', carrierBody),
-  ]);
+  const outerTar = concatTarBlocks([firstBlock, ...outerFileBlocks, ...carrierBlocks]);
 
   return {
     bytes: gzipSync(outerTar),

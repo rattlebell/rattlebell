@@ -19,7 +19,9 @@ import {
   buildZstdArchive,
   compilerBuildFixtureEntries,
   compilerProofKitFixtureEntries,
+  PACKAGE_FILES,
   PACKAGE_MANIFEST,
+  packPackageFiles,
   refusedReadmes,
   sumFixtureFileBodyBytes,
   writeFolderFiles,
@@ -45,11 +47,6 @@ const acceptChunk = (): Promise<{ success: true; value: null; }> =>
   return Promise.resolve({ success: true, value: null });
 };
 
-const buildManifestFiles = (extraFiles: Record<string, string>): Record<string, string> =>
-{
-  return { 'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST), 'src/lib.rt': 'fn main() {}', ...extraFiles };
-};
-
 describe('inspectArchive', () =>
 {
   it.each([
@@ -73,10 +70,7 @@ describe('inspectArchive', () =>
   ])('reads what packPackageFolder produced from $name', async (testCase) =>
   {
     const folderPath = await createTemporaryFolder();
-    await writeFolderFiles(
-      folderPath,
-      buildManifestFiles({ 'rattlebell.json': testCase.manifestText, 'README.md': '# Demo' }),
-    );
+    await writeFolderFiles(folderPath, { ...PACKAGE_FILES, 'rattlebell.json': testCase.manifestText });
     const packed = await packPackageFolder(folderPath);
     expect(packed.success).toBe(true);
 
@@ -108,7 +102,7 @@ describe('inspectArchive', () =>
     { name: 'a symlink', entries: [{ path: 'link.md', type: 'SymbolicLink', mode: 0o777, body: '/etc/passwd' }] },
   ])('refuses an archive with $name', async (testCase) =>
   {
-    const bytes = buildGzipArchive([...buildFileEntries(buildManifestFiles({})), ...testCase.entries]);
+    const bytes = buildGzipArchive([...buildFileEntries(PACKAGE_FILES), ...testCase.entries]);
     const report = await inspectArchive(Readable.from([bytes]));
 
     expect(report.success ? null : report.error.code).toBe('archive-entry-refused');
@@ -144,24 +138,19 @@ describe('inspectArchive', () =>
 
   it.each([null, 'docs/OVERVIEW.md'])('reads an archive without a README.md whose readme is %j', async (readme) =>
   {
-    const files = {
-      'rattlebell.json': JSON.stringify({ ...PACKAGE_MANIFEST, readme: readme ?? undefined }),
-      'docs/OVERVIEW.md': 'overview',
-    };
-    const bytes = buildGzipArchive(buildFileEntries(files));
-    const report = await inspectArchive(Readable.from([bytes]));
+    const packed = packPackageFiles(
+      { ...PACKAGE_MANIFEST, readme: readme ?? undefined },
+      { 'docs/OVERVIEW.md': 'overview' },
+    );
+    const report = await inspectArchive(Readable.from([packed.tarball]));
 
     expect(report.success ? report.value.manifest.readme : report.error).toBe(readme);
   });
 
   it.each(refusedReadmes)('answers invalid-manifest for a readme that names $name', async (refused) =>
   {
-    const files = {
-      'rattlebell.json': JSON.stringify({ ...PACKAGE_MANIFEST, readme: refused.readme }),
-      [refused.carriedPath]: 'text',
-    };
-    const bytes = buildGzipArchive(buildFileEntries(files));
-    const report = await inspectArchive(Readable.from([bytes]));
+    const packed = packPackageFiles({ ...PACKAGE_MANIFEST, readme: refused.readme }, { [refused.carriedPath]: 'text' });
+    const report = await inspectArchive(Readable.from([packed.tarball]));
 
     expect(report.success ? null : report.error).toEqual({
       code: 'invalid-manifest',
@@ -190,7 +179,7 @@ describe('inspectArchive', () =>
 
   it('stops at the end-of-archive marker without inflating a gzip bomb of zeros behind it', async () =>
   {
-    const tarball = buildGzipArchive(buildFileEntries(buildManifestFiles({})));
+    const tarball = buildGzipArchive(buildFileEntries(PACKAGE_FILES));
     // Gunzip reads concatenated members as one stream: 400 members of 1 MiB of zeros inflate to 400 MiB behind the
     // archive.
     const zeroMember = gzipSync(Buffer.alloc(1024 * 1024));

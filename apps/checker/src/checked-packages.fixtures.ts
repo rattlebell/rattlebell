@@ -3,8 +3,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
-import { buildFileEntries, buildGzipArchive } from '@rattlebell/archive/archive.fixtures';
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { packPackageFiles } from '@rattlebell/archive/archive.fixtures';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import {
@@ -12,7 +11,6 @@ import {
   SPEC_COMPILER_INTEGRITY,
   SPEC_PROOF_KIT_ARCHIVE,
 } from '@rattlebell/contract/listed-toolchains.fixtures';
-import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { packageDocumentSchema } from '@rattlebell/contract/package-document';
 import { buildSpecVersionEntry } from '@rattlebell/contract/package-document.fixtures';
@@ -59,18 +57,6 @@ export type CheckedPackage = {
   dependencies: Record<string, string>;
   tarball: Buffer;
   integrity: Integrity;
-};
-
-// The tarball of a package with the manifest and the files, each text by its path.
-export const packPackageFiles = (
-  manifest: Record<string, unknown>,
-  files: Record<string, string>,
-): Pick<CheckedPackage, 'tarball' | 'integrity'> =>
-{
-  const packedFiles = { [MANIFEST_FILE_NAME]: JSON.stringify(manifest), ...files };
-  const tarball = buildGzipArchive(buildFileEntries(packedFiles));
-
-  return { tarball: tarball, integrity: computeIntegrity(tarball) };
 };
 
 export const buildCheckedPackage = (params: {
