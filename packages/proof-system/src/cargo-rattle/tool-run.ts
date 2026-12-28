@@ -33,6 +33,17 @@ export type ToolHost = {
   startTool: StartTool;
 };
 
+// The whole environment of a program of the toolchain, which gets no variable of this process.
+export const buildToolEnv = (host: ToolHost, folders: ToolFolders): Record<string, string> =>
+{
+  return {
+    PATH: host.pathVariable,
+    HOME: folders.homeFolderPath,
+    TMPDIR: folders.temporaryFolderPath,
+    LANG: 'C.UTF-8',
+  };
+};
+
 // How long the tool has to end after the timeout of a run.
 const TOOL_STOP_GRACE_MS = 2000;
 
@@ -145,12 +156,7 @@ export const runTool = async (
       params.folders.targetFolderPath,
     ],
     folderPath: params.folders.projectFolderPath,
-    env: {
-      PATH: params.host.pathVariable,
-      HOME: params.folders.homeFolderPath,
-      TMPDIR: params.folders.temporaryFolderPath,
-      LANG: 'C.UTF-8',
-    },
+    env: buildToolEnv(params.host, params.folders),
     timeout: secondsLeft === null ? null : { afterMs: secondsLeft * 1000, graceMs: TOOL_STOP_GRACE_MS },
     onLine: (stream, line) =>
     {

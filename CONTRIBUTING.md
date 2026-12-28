@@ -106,7 +106,7 @@ They replay the output of each release that `recordedCompilerIntegrities` in `sr
 RATTLE_RELEASE_PATH=<folder> pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/conformance.spec.ts
 ```
 
-It takes some minutes and needs Python 3.11 or later; `RATTLE_PYTHON_PATH` names one other than `/usr/bin/python3`. The spec tells the release by the SHA-256 of its compiler.
+It takes some minutes and needs Python 3.11 or later; `RATTLE_PYTHON_PATH` names one other than `/usr/bin/python3`. The spec tells the release by the SHA-256 of its compiler. The same command runs the two formatters of the release over a few short sources, a case that has no recording.
 
 A case is an entry in `src/cargo-rattle/sample-runs.fixtures.ts`: the packages it runs on, and the answer it expects, which is the same for each release. A new or changed case needs a new recording of each release, in its folder below `src/cargo-rattle/recorded-output`. With `RATTLE_RECORD_OUTPUT=1`, each case that passes against the real tool writes its own. `--testNamePattern` takes one case alone, and the `$` keeps out a longer title that starts the same:
 
