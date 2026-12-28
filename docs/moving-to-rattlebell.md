@@ -46,7 +46,7 @@ A value the file lacks gets a default you should look at: the version `0.1.0`, a
 
 A package can have another name on rattlebell than elsewhere, and a name alone proves nothing: anybody can publish a package under a name that is still free. So `bell` writes a dependency of a registry only when all of this holds:
 
-- The other file names an owner on GitHub for it, such as `github.com/acme/bits`.
+- The other file names an owner on GitHub for it, such as `github.com/acme/bits`. In a `MODULE.bazel`, a `git_override` or an `archive_override` names one.
 - rattlebell holds exactly one package of that crate name whose verified owner is the same one: `bits` or `@acme/bits`.
 - One of its published versions lies in the range.
 
@@ -66,7 +66,7 @@ The command ends with what it did not settle, each list only where it has an ent
 - **Without a counterpart in rattlebell.json**: each key of the other files `rattlebell.json` has no place for, such as dependencies of tests, features, and workspaces.
 - **Not read, since only the other tool evaluates it**: each place of a file `bell` could not read, with its line.
 
-Of a `BUILD.bazel`, only `load` and `exports_files` are not listed, since they say nothing about the package.
+Of a `BUILD.bazel`, only `load`, `exports_files`, and a text that stands alone, such as the docstring of the file, are not listed, since they say nothing about the package.
 
 With `--json`, the same lists stand in `imported`; see [JSON output](/docs/json-output#an-import).
 

@@ -17,7 +17,16 @@ const dependencyArgumentsSchema = z.object({
   version: z.string().optional(),
   repo_name: z.string().optional(),
 });
-const overrideArgumentsSchema = z.object({ module_name: z.string().optional(), path: z.string().optional() });
+
+// Each call that puts a module in a place of its own, with its argument that names the place.
+const overridePlaceKeys = { local_path_override: 'path', git_override: 'remote', archive_override: 'urls' } as const;
+
+const overrideArgumentsSchema = z.object({
+  module_name: z.string().optional(),
+  path: z.string().optional(),
+  remote: z.string().optional(),
+  urls: z.union([z.string(), z.array(z.string())]).optional(),
+});
 
 type TakenCall = {
   call: StarlarkCall;
@@ -31,7 +40,14 @@ export type ModuleDependency = TakenCall & {
 };
 
 export type ModuleOverride = TakenCall & {
-  path: string;
+  kind: 'folder' | 'origin';
+  // The path of a folder on this machine, or the address of a repository or an archive.
+  place: string;
+};
+
+const isOverrideName = (name: string): name is keyof typeof overridePlaceKeys =>
+{
+  return Object.hasOwn(overridePlaceKeys, name);
 };
 
 export type BazelModule = {
@@ -95,7 +111,7 @@ export const readBazelModule = (files: ForeignFiles): BellResult<BazelModule | n
       }
     }
 
-    if (call.name === 'local_path_override')
+    if (isOverrideName(call.name))
     {
       const values = parseForeignValue({ file: file, input: call.namedValues, schema: overrideArgumentsSchema });
 
@@ -104,12 +120,19 @@ export const readBazelModule = (files: ForeignFiles): BellResult<BazelModule | n
         return values;
       }
 
-      if (values.value.module_name !== undefined && values.value.path !== undefined)
+      const placeKey = overridePlaceKeys[call.name];
+      const placeValue = values.value[placeKey];
+      // The further addresses of an archive are mirrors of the first one.
+      const place = Array.isArray(placeValue) ? placeValue[0] : placeValue;
+      const moduleName = values.value.module_name;
+
+      if (moduleName !== undefined && place !== undefined)
       {
-        overrideByModule.set(values.value.module_name, {
+        overrideByModule.set(moduleName, {
           call: call,
-          takenValues: values.value,
-          path: values.value.path,
+          takenValues: { module_name: moduleName, [placeKey]: placeValue },
+          kind: placeKey === 'path' ? 'folder' : 'origin',
+          place: place,
         });
       }
     }

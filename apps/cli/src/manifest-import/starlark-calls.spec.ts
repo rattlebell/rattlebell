@@ -88,7 +88,7 @@ rattle_library(
     });
   });
 
-  it('answers the line of each statement that is no call', () =>
+  it('answers the line of each statement that is no call, and none of a text alone', () =>
   {
     const text = `"""A module."""
 
@@ -105,7 +105,7 @@ f("c"); f("d")
     const { calls, unreadLines } = readStarlarkCalls(text);
 
     expect(calls.map((call) => [call.name, call.line])).toEqual([['rust.toolchain', 4], ['f', 11], ['f', 11]]);
-    expect(unreadLines).toEqual([1, 3, 5, 6, 7, 8]);
+    expect(unreadLines).toEqual([3, 5, 6, 7, 8]);
   });
 
   it.each([

@@ -15,7 +15,7 @@ export type StarlarkCall = {
 
 export type StarlarkCalls = {
   calls: StarlarkCall[];
-  // Where a statement starts that is no call, or a call that never closes.
+  // Where a statement starts that is no call and no text alone, or a call that never closes.
   unreadLines: number[];
 };
 
@@ -362,6 +362,12 @@ export const readStarlarkCalls = (text: string): StarlarkCalls =>
 
   for (const statement of splitStatements(splitTokens(text)))
   {
+    // A text that stands alone is a comment, as the docstring of a file is.
+    if (statement.every((token) => token.kind === 'string'))
+    {
+      continue;
+    }
+
     const call = readCall(statement);
 
     if (call === null)
