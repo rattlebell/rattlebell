@@ -20,8 +20,8 @@ import {
   buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
+  emptyInstallReport,
   emptyLockedPlatformReport,
-  emptyLockfileYankReport,
   publishSpecPackage,
   resetSpecWorld,
   SPEC_PROJECT_FOLDER_PATH,
@@ -30,6 +30,7 @@ import {
   toSpecName,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { specDeprecation } from '../testing/package-documents.ts';
 import { updateCommand } from './update.ts';
 
 const runUpdate = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<UpdateResult>> =>
@@ -78,12 +79,9 @@ describe('updateCommand', () =>
     const updated = getSpecValue(await runUpdate(['json']));
 
     expect(updated).toEqual({
+      ...emptyInstallReport,
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
       lockfileChanged: true,
-      yanks: emptyLockfileYankReport,
-      platform: emptyLockedPlatformReport,
-      passedOver: [],
-      releaseAgeExclusion: null,
     });
     expect(specWorld.savedLockfiles).toEqual([
       buildSpecLockfile({
@@ -184,12 +182,9 @@ json             1.0.0 → 1.2.0
     const updated = getSpecValue(await runUpdate([]));
 
     expect(updated).toEqual({
+      ...emptyInstallReport,
       changes: [],
       lockfileChanged: false,
-      yanks: emptyLockfileYankReport,
-      platform: emptyLockedPlatformReport,
-      passedOver: [],
-      releaseAgeExclusion: null,
     });
     expect(specWorld.savedLockfiles).toEqual([]);
     expect(drawSpecResult(updateCommand, updated)).toEqual({
@@ -211,12 +206,9 @@ Lockfile  unchanged
     const updated = getSpecValue(await runUpdate([]));
 
     expect(updated).toEqual({
+      ...emptyInstallReport,
       changes: [{ kind: 'added', name: 'json', tookVersion: '1.2.0' }],
       lockfileChanged: true,
-      yanks: emptyLockfileYankReport,
-      platform: emptyLockedPlatformReport,
-      passedOver: [],
-      releaseAgeExclusion: null,
     });
   });
 
@@ -227,12 +219,10 @@ Lockfile  unchanged
     const updated = getSpecValue(await runUpdate(['json']));
 
     expect(updated).toEqual({
+      ...emptyInstallReport,
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.2.0', tookVersion: '1.1.0' }],
       lockfileChanged: true,
-      yanks: emptyLockfileYankReport,
-      platform: emptyLockedPlatformReport,
       passedOver: [{ name: 'json', version: '1.1.0', passedOver: [{ version: '1.2.0', reason: { kind: 'yanked' } }] }],
-      releaseAgeExclusion: null,
     });
   });
 
@@ -281,10 +271,9 @@ Lockfile  unchanged
     const updated = getSpecValue(await runUpdate(['json']));
 
     expect(updated).toEqual({
+      ...emptyInstallReport,
       changes: [],
       lockfileChanged: false,
-      yanks: emptyLockfileYankReport,
-      platform: emptyLockedPlatformReport,
       passedOver: [{
         name: 'json',
         version: '1.0.0',
@@ -297,7 +286,6 @@ Lockfile  unchanged
           },
         }],
       }],
-      releaseAgeExclusion: null,
     });
     expect(specWorld.savedLockfiles).toEqual([]);
     expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  none moved
@@ -345,14 +333,35 @@ warning  Yanked, but still locked: 1 package
     const updated = getSpecValue(await runUpdate(['json']));
 
     expect(updated).toEqual({
+      ...emptyInstallReport,
       changes: [],
       lockfileChanged: false,
       yanks: { yanked: [{ name: 'json', version: '1.2.0', yank: jsonYank }], unchecked: [] },
-      platform: emptyLockedPlatformReport,
-      passedOver: [],
-      releaseAgeExclusion: null,
     });
     expect(specWorld.savedLockfiles).toEqual([]);
+  });
+
+  it('moves a package to a deprecated version, and reports it in the result and to its reader', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '1.2.0'], { deprecations: { '1.2.0': specDeprecation } });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
+
+    const updated = getSpecValue(await runUpdate([]));
+
+    expect(updated).toEqual({
+      ...emptyInstallReport,
+      changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
+      lockfileChanged: true,
+      deprecated: [{ name: 'json', version: '1.2.0', deprecation: specDeprecation }],
+    });
+    expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  1 changed
+Lockfile  written
+json  1.0.0 → 1.2.0
+warning  Deprecated: 1 package
+  json 1.2.0, succeeded by @acme/fetch: No longer maintained.
+  A deprecated version still installs as before
+`);
   });
 
   it('moves every other package when no name is given and one range admits only its yanked lock', async () =>

@@ -5,13 +5,22 @@ import type {
   withheldProgramCauseSchema,
 } from '@rattlebell/contract/checks';
 import type { CompilerIdentity, CompilerTarget } from '@rattlebell/contract/compilers';
-import type { PackageDocument, PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
+import type {
+  PackageDocument,
+  PackageVersion,
+  VersionDeprecation,
+  VersionYank,
+} from '@rattlebell/contract/package-document';
 import type { Integrity } from '@rattlebell/contract/versions';
 import type { z } from 'zod';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
-import { packageDocumentSchema, packageVersionSchema } from '@rattlebell/contract/package-document';
+import {
+  packageDocumentSchema,
+  packageVersionSchema,
+  versionDeprecationSchema,
+} from '@rattlebell/contract/package-document';
 
 import type { VersionRefusalNotAccepted } from '../resolve/version-refusals.ts';
 
@@ -64,6 +73,7 @@ export type SpecPackageVersionParams = {
   repository?: string | null;
   keywords?: string[];
   yank?: VersionYank | null;
+  deprecation?: VersionDeprecation | null;
   publisher?: PackageVersion['publisher'];
   // Accepted when left out.
   platform?: SpecPlatform;
@@ -182,10 +192,17 @@ export const buildSpecPackageVersion = (params: SpecPackageVersionParams): Packa
     repository: params.repository ?? null,
     keywords: params.keywords ?? [],
     yank: params.yank ?? null,
+    deprecation: params.deprecation ?? null,
     publisher: params.publisher ?? null,
     trustedPublisher: null,
   });
 };
+
+export const specDeprecation: VersionDeprecation = versionDeprecationSchema.parse({
+  message: 'No longer maintained.',
+  successor: 'acme__fetch',
+  deprecatedAt: '2026-12-01T00:00:00.000Z',
+});
 
 // The package document of a spec, owned by acme.
 export const buildSpecPackageDocumentFromVersions = (params: SpecPackageDocumentParams): PackageDocument =>

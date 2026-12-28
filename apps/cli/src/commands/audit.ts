@@ -9,6 +9,7 @@ import type { Block, RichText, Span } from '../output/blocks.ts';
 import type { LockedVersionFinding, UncheckedPackage } from '../resolve/locked-versions.ts';
 
 import { collectShortestChains } from '../lib/dependency-chains.ts';
+import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { buildAside, buildStatus, parseAsideProse } from '../output/blocks.ts';
 import {
@@ -130,7 +131,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
 
     const locked = await loadAnsweredLockedVersions({
       loadDocument: buildRunDocumentLoader(context),
-      lockfile: lockfile,
+      versions: listLockedRegistryVersions(lockfile),
     });
     const { findings, unchecked } = listLockedVersionFindings({
       locked: locked,

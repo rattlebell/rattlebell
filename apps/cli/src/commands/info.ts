@@ -1,4 +1,4 @@
-import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
+import type { PackageDocument, PackageVersion, VersionDeprecation } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -17,7 +17,9 @@ import type { ReleaseAgeSettings, ReleaseAgeWait } from '../resolve/version-refu
 import { formatNumber } from '../lib/format-number.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { buildNote } from '../output/blocks.ts';
+import { buildNote, buildStatus } from '../output/blocks.ts';
+import { formatDeprecationLine, formatIsoTime } from '../output/version-notice-text.ts';
+import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 import { defaultReleaseAgeSettings, findReleaseAgeWait, formatReleaseAgeWait } from '../resolve/version-refusals.ts';
 
 export type InfoResult = {
@@ -70,12 +72,32 @@ const buildFactTable = (result: InfoResult): Block =>
   };
 };
 
-const ISO_DAY_LENGTH = '2026-01-01'.length;
-
-// The day alone for a person, the exact time for everyone else.
-const formatTime = (isoTime: string, reader: OutputReader): string =>
+// null for an unpublished version too, which nobody installs any more.
+const findPublishedDeprecation = (version: PackageVersion): VersionDeprecation | null =>
 {
-  return reader.form === 'person' ? isoTime.slice(0, ISO_DAY_LENGTH) : isoTime;
+  return version.state === 'published' ? version.deprecation : null;
+};
+
+// One deprecation often marks many versions, so its message stands here once and not in their rows.
+const listDeprecationBlocks = (versions: PackageVersion[], reader: OutputReader): Block[] =>
+{
+  const publishedCount = versions.filter((version) => version.state === 'published').length;
+  const deprecations = versions.map(findPublishedDeprecation).filter((deprecation) => deprecation !== null);
+
+  if (deprecations.length === 0)
+  {
+    return [];
+  }
+
+  const lines = deprecations.map((deprecation) =>
+  {
+    return formatDeprecationLine(formatIsoTime(deprecation.deprecatedAt, reader), deprecation);
+  });
+  const reachText = deprecations.length === publishedCount
+    ? 'every published version'
+    : `${formatNumber(deprecations.length)} of ${formatNumber(publishedCount)} published versions`;
+
+  return [buildStatus({ state: 'attention', title: `Deprecated: ${reachText}`, lines: [...new Set(lines)] })];
 };
 
 const formatPublisher = (version: PackageVersion): string =>
@@ -92,7 +114,8 @@ const formatPlatformCheck = (version: PackageVersion): RichText =>
   return state === 'refused' ? [{ role: 'broken', text: state }] : state;
 };
 
-// What holds an install off the version beside its platform check.
+// What a reader should know of the version beside its platform check; null for nothing. The message of a yank comes last,
+// so the words of its author pass for none of bell.
 const formatVersionNote = (params: {
   version: PackageVersion;
   wait: ReleaseAgeWait | null;
@@ -100,13 +123,16 @@ const formatVersionNote = (params: {
 }): string | null =>
 {
   const { yank } = params.version;
+  const deprecation = findPublishedDeprecation(params.version);
+  const notes = [
+    params.wait === null ? null : formatReleaseAgeWait(params.wait),
+    deprecation === null ? null : `deprecated ${formatIsoTime(deprecation.deprecatedAt, params.reader)}`,
+    yank === null
+      ? null
+      : `yanked ${formatIsoTime(yank.yankedAt, params.reader)}: ${toVersionNoticeLine(yank.message)}`,
+  ].filter((note) => note !== null);
 
-  if (yank !== null)
-  {
-    return `yanked ${formatTime(yank.yankedAt, params.reader)}: ${yank.message}`;
-  }
-
-  return params.wait === null ? null : formatReleaseAgeWait(params.wait);
+  return notes.length === 0 ? null : notes.join(', ');
 };
 
 const VERSION_COLUMNS = ['Version', 'State', 'Published', 'Publisher', 'Platform check'];
@@ -123,7 +149,7 @@ const buildVersionTable = (result: InfoResult, reader: OutputReader): Block =>
     const cells: RichText[] = [
       version.version,
       version.state,
-      formatTime(version.publishedAt, reader),
+      formatIsoTime(version.publishedAt, reader),
       formatPublisher(version),
       formatPlatformCheck(version),
     ];
@@ -213,6 +239,7 @@ export const infoCommand: Command<'info', InfoResult> = {
     return [
       buildNote(formatPackageDisplayName(result.document.name)),
       buildFactTable(result),
+      ...listDeprecationBlocks(result.document.versions, reader),
       buildVersionTable(result, reader),
     ];
   },

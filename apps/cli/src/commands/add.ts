@@ -12,7 +12,7 @@ import { findOwnEntry, formatPackageDisplayName, formatPackageVersionDisplayName
 import { anyVersionRange, buildExactRange, rangeSchema } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
-import type { DependencyArgument, PackageVersionArgument } from '../lib/package-arguments.ts';
+import type { PackageRangeArgument, PackageVersionArgument } from '../lib/package-arguments.ts';
 import type { StatusRow } from '../output/blocks.ts';
 import type { InstallResult } from './install.ts';
 
@@ -90,14 +90,14 @@ const setManifestDependencies = (manifest: ProjectManifest, addition: ManifestAd
 };
 
 // A dependency without a typed range resolves against any version, before its picked one settles the range.
-const buildDraftEntries = (dependencyArguments: DependencyArgument[]): RangeEntry[] =>
+const buildDraftEntries = (dependencyArguments: PackageRangeArgument[]): RangeEntry[] =>
 {
   return dependencyArguments.map((argument) => [argument.name, argument.range ?? anyVersionRange]);
 };
 
 // A dependency without a typed range takes the caret range of the version the resolution picked for it.
 const buildSettledEntries = (
-  dependencyArguments: DependencyArgument[],
+  dependencyArguments: PackageRangeArgument[],
   packages: LockfileFormat2['packages'],
 ): RangeEntry[] =>
 {

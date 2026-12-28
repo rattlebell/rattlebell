@@ -24,6 +24,7 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
+import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { loadLockfile } from '../lib/lockfile.ts';
 import { loadNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadManifest } from '../lib/project.ts';
@@ -322,7 +323,7 @@ const loadPinChangeReport = async (params: {
 
   const locked = await loadAnsweredLockedVersions({
     loadDocument: buildRunDocumentLoader(params.context),
-    lockfile: lockfile,
+    versions: listLockedRegistryVersions(lockfile),
   });
 
   return listUnprovedLockedVersions({ locked: locked, compiler: params.wanted.toolchain.compiler });

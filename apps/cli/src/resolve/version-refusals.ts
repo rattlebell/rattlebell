@@ -25,7 +25,7 @@ import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
 import { formatRemainingTime } from '../lib/format-remaining-time.ts';
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
-import { quoteForeignText } from './foreign-text.ts';
+import { quoteForeignLine, toVersionNoticeLine } from './foreign-text.ts';
 
 type VersionRefusalYanked = {
   kind: 'yanked';
@@ -484,7 +484,7 @@ export const formatRefusedVersions = (versions: RefusedVersion<VersionRefusal>[]
 // Follows a version or its state with a leading space; empty for a version that is not yanked.
 export const formatYankNote = (version: PackageVersion): string =>
 {
-  return version.yank === null ? '' : ` (${quoteForeignText(version.yank.message)})`;
+  return version.yank === null ? '' : ` (${quoteForeignLine(toVersionNoticeLine(version.yank.message))})`;
 };
 
 export const formatYankedVersions = (versions: PackageVersion[]): string =>
