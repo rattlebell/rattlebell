@@ -133,7 +133,7 @@ describe('findMacHostFault', () =>
   it('names no build on Windows itself, and WSL2 for the build without --target alone', () =>
   {
     expect(findMacHostFault({ platform: 'win32', arch: 'x64' }, commandText)?.fix).toBe(
-      'Run the command on a Mac with Apple silicon, which nothing else replaces. Without --target it builds for x86-64 Linux. Linux in WSL2 on this machine may run it too, which nobody has tested yet.',
+      'Run the command on a Mac with Apple silicon, which nothing else replaces. Without --target it builds for x86-64 Linux, but on macOS or on Linux alone. Linux in WSL2 on this machine may run it too, which nobody has tested yet.',
     );
   });
 

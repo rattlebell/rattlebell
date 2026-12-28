@@ -204,7 +204,7 @@ const formatMacHostFix = (platform: string): string =>
       // A Node.js for Intel names its own processor, whatever the one of the Mac is.
       return 'On a Mac with Apple silicon, run `bell` with a Node.js for arm64. On one with an Intel processor, leave out --target to build for x86-64 Linux in Docker.';
     case 'win32':
-      return `Run the command on a Mac with Apple silicon, which nothing else replaces. Without --target it builds for x86-64 Linux. ${WSL2_NOTE}`;
+      return `Run the command on a Mac with Apple silicon, which nothing else replaces. Without --target it builds for x86-64 Linux, but on macOS or on Linux alone. ${WSL2_NOTE}`;
     default:
       return 'Leave out --target to build for x86-64 Linux, or run the command on a Mac with Apple silicon.';
   }
