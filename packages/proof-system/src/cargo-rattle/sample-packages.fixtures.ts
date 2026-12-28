@@ -233,6 +233,7 @@ export const writeSampleProject = async (folderPath: string, samplePackages: Sam
   {
     const packageFolderPath = join(folderPath, samplePackage.manifest.name);
 
+    // Also for a package without files.
     await mkdir(packageFolderPath, { recursive: true });
     await writeFolderFiles(packageFolderPath, samplePackage.files);
 

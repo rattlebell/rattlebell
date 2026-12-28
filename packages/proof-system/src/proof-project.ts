@@ -43,7 +43,8 @@ type ProofProjectFault = ProofProjectPackageMissing | ProofProjectCycle | ProofP
 // A fault is a value, so each caller words its own error.
 export type ProofProjectResult = ProofProjectBuilt | ProofProjectFault;
 
-export const crateRootFileNames: Record<ProofCrate['kind'], string[]> = {
+// The name a new project takes stands first.
+export const crateRootFileNames: Record<ProofCrate['kind'], [string, ...string[]]> = {
   library: ['lib.rt', 'lib.rs'],
   program: ['main.rt', 'main.rs'],
 };
