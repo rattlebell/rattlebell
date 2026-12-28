@@ -4,7 +4,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { rangeSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { formatAddCommand, formatWaivingListNote, isUnsafeList } from './dependency-lists.ts';
+import { formatAddCommand, formatUpdateCommand, formatWaivingListNote, isUnsafeList } from './dependency-lists.ts';
 
 describe('formatAddCommand', () =>
 {
@@ -31,6 +31,18 @@ describe('formatAddCommand', () =>
       range: example.range === null ? null : rangeSchema.parse(example.range),
       list: example.list,
     })).toBe(example.command);
+  });
+});
+
+describe('formatUpdateCommand', () =>
+{
+  it.each([
+    { names: [], command: 'bell update' },
+    { names: ['json'], command: 'bell update json' },
+    { names: ['json', 'acme__file_path'], command: 'bell update json @acme/file_path' },
+  ])('writes $command', (example) =>
+  {
+    expect(formatUpdateCommand(example.names.map((name) => packageNameSchema.parse(name)))).toBe(example.command);
   });
 });
 

@@ -40,11 +40,12 @@ const isPathPackage = ([, entry]: [PackageName, LockedPackage]): boolean =>
   return entry.source === 'path';
 };
 
-// One block for each kind of what an install found, with a line for each package; none for a kind without a package.
-const listAttentionBlocks = <TItem>(params: {
+// One block for each kind of what a command found, with the lines of each package; none for a kind without a package.
+export const listPackageBlocks = <TItem>(params: {
+  state: 'attention' | 'broken';
   items: TItem[];
   formatTitle: (packages: string) => string;
-  buildLine: (item: TItem) => RichText;
+  buildLines: (item: TItem) => RichText[];
   note: RichText | null;
 }): Block[] =>
 {
@@ -53,18 +54,18 @@ const listAttentionBlocks = <TItem>(params: {
     return [];
   }
 
-  const lines = params.items.map(params.buildLine);
+  const lines = params.items.flatMap(params.buildLines);
 
   return [
     buildStatus({
-      state: 'attention',
+      state: params.state,
       title: params.formatTitle(formatCount(params.items.length, 'package', 'packages')),
       lines: params.note === null ? lines : [...lines, params.note],
     }),
   ];
 };
 
-const formatYankedLine = (yanked: YankedVersion): string =>
+export const formatYankedLine = (yanked: YankedVersion): string =>
 {
   return `${formatPackageVersionDisplayName(yanked.name, yanked.version)}: ${yanked.yank.message}`;
 };
@@ -74,7 +75,18 @@ const formatUncheckedLine = (unchecked: UncheckedPackage): string =>
   return `${formatPackageDisplayName(unchecked.name)}: its document did not load. ${unchecked.error.message}`;
 };
 
-const formatWaivedLine = (waived: WaivedLockedVersion): string =>
+export const listUncheckedBlocks = (unchecked: UncheckedPackage[]): Block[] =>
+{
+  return listPackageBlocks({
+    state: 'attention',
+    items: unchecked,
+    formatTitle: (packages) => `Could not check ${packages} for a yank or the platform checks`,
+    buildLines: (item) => [formatUncheckedLine(item)],
+    note: null,
+  });
+};
+
+export const formatWaivedLine = (waived: WaivedLockedVersion): string =>
 {
   const refusal = waived.combinationRefusal ?? waived.platformRefusal;
   const reason = refusal === null ? 'the platform accepts it now' : formatVersionRefusal(refusal);
@@ -122,34 +134,33 @@ export const listInstallAttentionBlocks = (
   const waived = result.platform.unsafe;
 
   return [
-    ...listAttentionBlocks({
+    ...listPackageBlocks({
+      state: 'attention',
       items: result.yanks.yanked,
       formatTitle: (packages) => `Yanked, but still locked: ${packages}`,
-      buildLine: formatYankedLine,
+      buildLines: (yanked) => [formatYankedLine(yanked)],
       note: buildAside('A locked version stays installed, but a new resolution does not take it'),
     }),
-    ...listAttentionBlocks({
-      items: result.yanks.unchecked,
-      formatTitle: (packages) => `Could not check ${packages} for a yank or the platform checks`,
-      buildLine: formatUncheckedLine,
-      note: null,
-    }),
-    ...listAttentionBlocks({
+    ...listUncheckedBlocks(result.yanks.unchecked),
+    ...listPackageBlocks({
+      state: 'attention',
       items: waived.filter(isWaiverNeeded),
       formatTitle: (packages) => `The project waives the platform check of ${packages}`,
-      buildLine: formatWaivedLine,
+      buildLines: (entry) => [formatWaivedLine(entry)],
       note: null,
     }),
-    ...listAttentionBlocks({
+    ...listPackageBlocks({
+      state: 'attention',
       items: waived.filter((entry) => !isWaiverNeeded(entry)),
       formatTitle: (packages) => `No longer in need of a waiver: ${packages}`,
-      buildLine: formatWaivedLine,
+      buildLines: (entry) => [formatWaivedLine(entry)],
       note: null,
     }),
-    ...listAttentionBlocks({
+    ...listPackageBlocks({
+      state: 'attention',
       items: result.passedOver,
       formatTitle: (packages) => `Passed over versions of ${packages}`,
-      buildLine: formatPassedOverLine,
+      buildLines: (passed) => [formatPassedOverLine(passed)],
       note: null,
     }),
     ...listReleaseAgeBlocks(result.releaseAgeExclusion),

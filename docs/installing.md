@@ -1,6 +1,6 @@
 # Installing
 
-This page explains what `bell install` and `bell update` do, how `bell outdated` shows what an update would move, where packages are stored, how `bell store prune` frees the space of the ones no project needs, and how `bell ls` shows them.
+This page explains what `bell install` and `bell update` do, how `bell outdated` shows what an update would move, how `bell audit` finds the locked packages known to be bad, where packages are stored, how `bell store prune` frees the space of the ones no project needs, and how `bell ls` shows them.
 
 ## bell install
 
@@ -61,6 +61,44 @@ bell outdated [<name>...]
 When the newest version is one an install would not take yet, the Newest column says why: it is younger than the minimum release age, as `(proved, but younger than the minimum release age until 2026-12-28T09:57:00.922Z, in 42 hours)`, or it falls outside an [override](/docs/dependencies) of `rattlebell.json`, with that range, or the platform has not accepted it, with its state, such as `(its check at the platform still runs)`, or accepted it only with [another compiler](#the-rattle-that-counts), with both. It is marked too when the platform did not accept it [together with the rest of the graph](/docs/platform-checks#versions-accepted-together), such as `(the platform accepted http 1.0.0 only with json 1.0.0)`, or when its registry does not list with which dependencies it was accepted. A newest version outside the plain range of a dependency gets no mark; the gap between Update and Newest already shows it.
 
 Names narrow the list as they narrow `bell update`: without a name every package locked from the registry is listed, and a name the lockfile does not lock from the registry fails. The command changes nothing, neither `rattlebell.lock` nor a package nor a link, so it runs the same in CI. It exits with 0 whatever it lists; a CI step that should fail on an outdated package reads its `--json` result instead.
+
+## bell audit
+
+```sh
+bell audit
+```
+
+`bell audit` answers whether anything in [rattlebell.lock](/docs/lockfile) is known to be bad. It asks the registry about each locked package and lists what it finds, in a group for each kind:
+
+- **Yanked**: the owner [yanked](/docs/unpublishing#yanking) the locked version, with the message of the yank.
+- **Unpublished**: the owner [unpublished](/docs/unpublishing) it.
+- **Not listed by the registry**: the registry does not list the version for its package.
+- **Not accepted by the platform**: the [platform checks](/docs/platform-checks) hold the version back, and no entry of `rattlebell.json` lifts that. This covers every reason, not only a refused proof: a check that still runs, was never made, came to no decision, or is not possible, a proof with [another compiler](#the-rattle-that-counts), and a version accepted only [together with other versions](/docs/platform-checks#versions-accepted-together).
+- **Waived by the project**: an entry of `unsafeDependencies` or `failedProofDependencies` stands for the package, with its state. When the platform accepts the version by now, the entry is no longer needed.
+
+A version can stand in two groups, such as one that is yanked and waived. Each finding names the shortest path of dependencies that brings the package in, and the command that fixes it; [bell why](/docs/dependencies#why-a-package-is-in-the-graph) shows every path. A package whose document did not load is listed as one the audit could not check. When no document loads, the command fails with the error of the first.
+
+```text
+✗ Yanked: 1 package
+  json 1.2.0: Loses data on a full disk
+  Path: app → http 1.0.0 → json 1.2.0
+  Fix: bell update json
+  An update keeps a yanked version when no other one fits the ranges that lead to it; then give
+  the first package of its path a newer range with bell add
+```
+
+`bell update` moves off a yanked version only when the ranges that lead to the package admit another one. When they do not, it keeps the version and still exits with 0. Then give the first package of the path a newer range with `bell add <name>@<range>`.
+
+The command needs only `rattlebell.json` and `rattlebell.lock`, resolves nothing, and changes nothing, so it also answers for a lockfile that a frozen install refuses. Its exit status tells a script what it found:
+
+| Status | Meaning                                                                                               |
+| ------ | ----------------------------------------------------------------------------------------------------- |
+| `0`    | Every locked package was checked, and nothing was found.                                              |
+| `1`    | Nothing of status 2 was found, but a package could not be checked. Or the command failed.             |
+| `2`    | A locked version is yanked, unpublished, not listed by its registry, or not accepted by the platform. |
+| `3`    | Only packages the project waives itself were found.                                                   |
+
+See [CI](/docs/ci#auditing-the-locked-packages) for a step of a workflow, and [JSON output](/docs/json-output#what-an-audit-finds) for the result with `--json`.
 
 ## The store
 
