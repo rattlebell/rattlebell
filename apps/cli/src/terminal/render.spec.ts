@@ -15,6 +15,7 @@ const success: CommandOutcome = {
     blocks: () => [buildStatus({ state: 'done', title: 'Added file_path 1.2.0' })],
     exitStatus: 0,
   },
+  offlineAge: null,
 };
 
 const failure: CommandOutcome = {
@@ -25,6 +26,7 @@ const failure: CommandOutcome = {
     fix: 'Check the name with `bell search`.',
   },
   view: null,
+  offlineAge: null,
 };
 
 const screen = { getColumns: () => 80, hasColors: false };
@@ -72,7 +74,11 @@ describe('createTextRenderer', () =>
     {
       const { renderer, recorded } = setUpRenderer(screens);
 
-      renderer.renderOutcome({ success: true, value: { result: null, blocks: () => [], exitStatus: 0 } });
+      renderer.renderOutcome({
+        success: true,
+        value: { result: null, blocks: () => [], exitStatus: 0 },
+        offlineAge: null,
+      });
 
       expect(recorded).toMatchObject({ stdout: [], stderr: [] });
     }
@@ -161,10 +167,12 @@ fix    Check the name with \`bell search\`.
       success: false,
       error: { code: 'not-found', message: 'No\x1b[1A package.', fix: 'Check\x08 the name.' },
       view: null,
+      offlineAge: null,
     });
     renderer.renderOutcome({
       success: true,
       value: { result: null, blocks: () => [buildNote('one\x1b[2J\ntwo\x9b1A')], exitStatus: 0 },
+      offlineAge: null,
     });
 
     expect(recorded.stderr).toEqual([

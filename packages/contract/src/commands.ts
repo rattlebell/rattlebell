@@ -160,6 +160,12 @@ export const globalCommandOptions = {
     valueName: 'url',
     description: `The registry, by default RATTLEBELL_REGISTRY or ${DEFAULT_REGISTRY_URL}.`,
   },
+  offline: {
+    type: 'boolean',
+    default: null,
+    description: 'Send no request and take everything from this machine, by default when RATTLEBELL_OFFLINE is set.',
+    negatedDescription: 'Use the network, also when RATTLEBELL_OFFLINE is set.',
+  },
   help: {
     type: 'boolean',
     default: false,
@@ -178,6 +184,7 @@ const startingAProjectGuide = {
 } as const satisfies CommandGuide;
 const dependenciesGuide = { title: 'Dependencies', slug: 'dependencies' } as const satisfies CommandGuide;
 const installingGuide = { title: 'Installing', slug: 'installing' } as const satisfies CommandGuide;
+const offlineGuide = { title: 'Offline', slug: 'offline' } as const satisfies CommandGuide;
 const buildingGuide = { title: 'Building', slug: 'building' } as const satisfies CommandGuide;
 const runningGuide = { title: 'Running', slug: 'running' } as const satisfies CommandGuide;
 const publishedProgramsGuide = {
@@ -280,6 +287,18 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: installingGuide,
     note: 'The option has no default: left out, the lockfile is frozen when the environment sets CI.',
+  },
+  fetch: {
+    group: 'packages',
+    alias: null,
+    summary:
+      'Load all that a later run with --offline needs: packages, their documents, the toolchain, and the proof kit.',
+    usage: 'bell fetch',
+    options: {},
+    allowPositionals: false,
+    guide: offlineGuide,
+    note:
+      'It takes rattlebell.lock as it stands and changes no file of the project. The toolchain and its proof kit take several gigabytes. On a machine that runs the compiler in Docker, it also pulls the image. What this machine holds already is not loaded again, except the documents, whose yanks and refusals can change.',
   },
   update: {
     group: 'packages',
