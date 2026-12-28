@@ -1,6 +1,6 @@
 # Security advisories
 
-This page explains what to do about a weakness in a published package: how to report it in private, how its owner files an advisory once a fix is out, and how the advisory is changed, withdrawn, and read.
+This page explains what to do about a weakness in a published package: how to report it in private, when and how its owner files an advisory, and how the advisory is changed, withdrawn, and read.
 
 ## What an advisory is
 
@@ -23,6 +23,10 @@ An install takes the fixed version only once it is older than the [minimum relea
 In a package of someone else, report it to the owner in private, not in a public issue, so that the owner can publish a fix before the weakness is public. [bell info](/docs/finding-packages#bell-info) names the owner and the repository of a package.
 
 For a weakness of `bell` or of the registry itself, [SECURITY.md](https://github.com/rattlebell/rattlebell/blob/main/SECURITY.md) of the repository says how to report it.
+
+## A weakness that is public already
+
+File the advisory at once, also without a fix, because waiting only keeps the users of the package from hearing of it. Leave the `<` out of [its range](#the-affected-versions), and say in `--details` how to avoid the weakness. Yank the affected versions too, if a new install should not take them. Once the fix is published, name it with [bell advisory change](#bell-advisory-change).
 
 ## Advisory, yank, or deprecation
 

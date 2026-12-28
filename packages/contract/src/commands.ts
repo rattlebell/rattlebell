@@ -29,6 +29,9 @@ export type CommandOptionValue = {
   type: 'string';
   default: null;
   valueName: string;
+  // Set for an option whose one value holds a whole list. The command line refuses a second one, which would otherwise
+  // take the place of the first without a word.
+  holdsList?: true;
   description: string;
 };
 
@@ -106,6 +109,7 @@ export const advisoryFieldOptions = {
     type: 'string',
     default: null,
     valueName: 'ranges',
+    holdsList: true,
     description:
       'The versions that hold the weakness, such as ">=1.0.0 <1.4.2": >= names the first affected version, and < the first fixed one. Leave out >= when the first version of the package is affected already, and < while no version is fixed. * stands for every version, and || joins several ranges in ascending order.',
   },
@@ -126,12 +130,14 @@ export const advisoryFieldOptions = {
     type: 'string',
     default: null,
     valueName: 'ids',
+    holdsList: true,
     description: 'The ids of the same weakness elsewhere, such as CVE-2026-12345, separated by blanks.',
   },
   references: {
     type: 'string',
     default: null,
     valueName: 'urls',
+    holdsList: true,
     description: 'The https URLs of pages about the weakness, such as the fix, separated by blanks.',
   },
 } as const satisfies CommandOptions;
