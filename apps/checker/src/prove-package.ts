@@ -87,6 +87,36 @@ const formatProjectFault = (fault: Exclude<ProofProjectResult, { kind: 'built'; 
   }
 };
 
+// null for a package that is decided, and for one that only waited for another.
+const findUndecidedCause = (answer: CheckAnswer): string | null =>
+{
+  if (answer.state !== 'undecided')
+  {
+    return null;
+  }
+
+  switch (answer.cause.kind)
+  {
+    case 'no-verdict':
+      // On one line, since the runner logs each line on its own.
+      return answer.cause.message.replaceAll(/\s+/gu, ' ');
+    case 'timed-out':
+      return 'the time ran out';
+    case 'not-reached':
+      return null;
+  }
+};
+
+const buildUndecidedLines = (answers: CrateAnswer[]): string[] =>
+{
+  return answers.flatMap(({ name, version, answer }) =>
+  {
+    const cause = findUndecidedCause(answer);
+
+    return cause === null ? [] : [`${name} ${version} is undecided: ${cause}`];
+  });
+};
+
 const getRootAnswer = (job: ProverJob, answers: CrateAnswer[]): CheckAnswer =>
 {
   const root = answers.find((crate) => crate.name === job.rootName);
@@ -200,8 +230,19 @@ export const proveJob = async (params: {
     return buildNoVerdictReport(outcome.error.message);
   }
 
+  const rootAnswer = getRootAnswer(params.job, outcome.value.crates);
+
+  // The report holds the answer of the root alone, which then names neither the package below nor its cause.
+  if (rootAnswer.state === 'undecided' && rootAnswer.cause.kind === 'not-reached')
+  {
+    for (const line of buildUndecidedLines(outcome.value.crates))
+    {
+      params.reportLine(line);
+    }
+  }
+
   return {
-    answer: getRootAnswer(params.job, outcome.value.crates),
+    answer: rootAnswer,
     programs: await collectPrograms({
       job: params.job,
       provedPrograms: outcome.value.programs,

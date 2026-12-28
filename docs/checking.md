@@ -33,7 +33,7 @@ Each package gets one answer, each after the packages it depends on, the project
   - goals stay unproved. The answer names each goal with its place, its function, and what it says, up to a limit, and how many there are;
   - the compiler rejects a source of the package; see [A rejected source](#a-rejected-source);
   - a package it depends on is refused.
-- `undecided`: the proof did not come to an answer, which says nothing about the package. The timeout of `--timeout` stopped it, the run ended at what it found in another package before it decided this one, or the proof system ended without a verdict, such as for lack of memory. So a refused project can leave its dependencies `undecided`.
+- `undecided`: the proof did not come to an answer, which says nothing about the package. The timeout of `--timeout` stopped it, the run ended at what it found in another package before it decided this one, or the proof system ended without a verdict, such as for lack of memory or of disk space. So a refused project can leave its dependencies `undecided`.
 - `uncheckable`: the proof system cannot judge the package, which is no fault found in it. The package uses something the proof system does not check, such as an axiom or an included file, which the answer [names](#the-json-result); or it calls functions of another language where no proof reaches them; or a package it depends on is uncheckable.
 
 When every package is accepted, `bell check` says so, and on a terminal rings its bell once:

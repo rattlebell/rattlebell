@@ -223,21 +223,42 @@ const mirRefusedPattern = /^the MIR of `[^`]*` fails its type check with `--max-
 // The words by which the compiler itself tells a limit from a refusal, in `is_limit`.
 const compilerLimitPattern = /`--max-[^`]*` allows|for `--search-depth`/u;
 
-// How the compiler words a call of the operating system that failed, but for a file it cannot read.
-const machineFaultPattern = /^can't (?:start a thread|(?!read )[a-z]+ .*: .* \(os error \d+\))$/u;
+// How the compiler words a call of the operating system that failed. The message on the term arena goes on with advice, so
+// its pattern does not end at the error.
+const machineFaultPatterns = [
+  /^can't start a thread$/u,
+  /^can't [a-z]+ .*: .* \(os error \d+\)$/u,
+  /^cannot open a session's term arena \([^)]*\): cannot (?:reserve|commit) [^:]+: [^:]+ \(os error \d+\)/u,
+];
 
-const readFaultPattern = /^can't read .*: .* \(os error (\d+)\)$/u;
+// The path of a module leads to no file, by the codes of Linux ENOENT, ENOTDIR, EISDIR, ENAMETOOLONG, and ELOOP.
+const missingFilePattern = /^can't read .*: .* \(os error (?:2|20|21|36|40)\)$/u;
 
-// The codes of Linux by which the path of a module leads to no file: ENOENT, ENOTDIR, EISDIR, ENAMETOOLONG, and ELOOP.
-const missingFileErrorCodes = ['2', '20', '21', '36', '40'];
+// How the proof checker of the compiler words such a call on its own cache, a folder whose name ends in `.cache`. It gives
+// other reasons in the same sentences, so each pattern asks for the error of the system.
+const cacheFaultPatterns = [
+  /^(?:no parts were written: |no part of module \S+ can be written: )?(?:no checked file could be written for module \S+: )?\/.*\.cache.*: [^:]+ \(os error \d+\)$/u,
+  /^module \S+ has no checked file in this check's own directory: [^:]+ \(os error \d+\)$/u,
+  /^(?:no parts were written: )?(?:a part of module \S+|\/.*) \([^:]+ \(os error \d+\)\) could not be read$/u,
+  /\. The parts that this check wrote cannot be moved away either \([^:]+ \(os error \d+\)\), and a check above would read them: remove \/.*$/u,
+  /^cannot move away the parts that an earlier check left in \/.*: [^:]+ \(os error \d+\)\. A check above would read them /u,
+  /^the check has to start over, but can't remove \/.*, which it has just written \([^:]+ \(os error \d+\)\)\. Remove it, /u,
+];
 
 const isMachineFault = (message: string): boolean =>
 {
-  const readErrorCode = readFaultPattern.exec(message)?.[1];
+  if (missingFilePattern.test(message))
+  {
+    return false;
+  }
 
-  return readErrorCode === undefined
-    ? machineFaultPattern.test(message)
-    : !missingFileErrorCodes.includes(readErrorCode);
+  if (machineFaultPatterns.some((pattern) => pattern.test(message)))
+  {
+    return true;
+  }
+
+  // None of the sentences on the cache quotes the sources, so one with a backtick is another message.
+  return !message.includes('`') && cacheFaultPatterns.some((pattern) => pattern.test(message));
 };
 
 const readErrorGround = (message: string): ToolErrorGround =>

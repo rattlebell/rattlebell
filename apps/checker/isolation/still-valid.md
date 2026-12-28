@@ -9,3 +9,7 @@ A pull request that changes a watched file of the platform checker and leaves `r
 Where no such reason exists, the change gets a case of its own, which changes the recipe. `watched-files.ts` lists the watched files and the exempt ones.
 
 ## Lines
+
+```text
+apps/checker/src/prove-package.ts: it also prints to stderr why each package below the version is undecided; it starts the tool as before, and takes the same answer from it.
+```
