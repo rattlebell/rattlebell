@@ -52,7 +52,7 @@ export type SpecMachine = {
   }) => CommandContext;
 };
 
-// A machine with an empty home of bell, whose compiler builds and proves whatever it gets.
+// A machine with an empty home of bell, whose toolchain builds, proves, and takes as formatted whatever it gets.
 export const createSpecMachine = async (params: {
   cwd: string;
   host?: CommandContext['host'] | undefined;
@@ -68,6 +68,16 @@ export const createSpecMachine = async (params: {
       return Promise.resolve({
         success: true,
         value: { crates: run.project.crates.map((crate) => buildSpecCrateAnswer(crate.name, specAcceptedAnswer)) },
+      });
+    },
+    formatSources: (run) =>
+    {
+      return Promise.resolve({
+        success: true,
+        value: run.sources.map((source) =>
+        {
+          return { kind: 'formatted', content: source.content };
+        }),
       });
     },
   });

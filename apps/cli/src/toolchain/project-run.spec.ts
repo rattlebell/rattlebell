@@ -550,6 +550,31 @@ describe('openFormatRun', () =>
     expect(getSpecError(await openSpecFormatRun(pinned.context)).code).toBe('host-unsupported');
     expect(fakeRegistry.requests).toEqual([]);
   });
+
+  it('names no proof kit among what is absent offline, since it formats without one', async () =>
+  {
+    fakeRegistry.reset();
+    const project = toOfflineProject(await setUp({ fetch: fakeRegistry.fetch }));
+
+    const error = getSpecError(await openSpecFormatRun(project.context));
+
+    expect(error.code).toBe('not-stored');
+    expect(error.message).toContain(`does not hold the toolchain of ${SPEC_COMPILER_TEXT}.`);
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('takes the release of the store offline, and keeps Docker from downloading the image', async () =>
+  {
+    const docker = await createSpecDocker('[ "$1" = image ]');
+    const project = toOfflineProject(
+      await setUp({ host: SPEC_CONTAINER_HOST, env: { PATH: `${docker.folderPath}:/usr/bin:/bin` } }),
+    );
+
+    const opened = getSpecValue(await openSpecFormatRun(project.context));
+
+    expect(opened.run.toolchain.folderPath).toBe(project.compilers.getFolderPath(specLockedRelease));
+    expect(project.proofSystem.starts).toMatchObject([{ route: { kind: 'container', imagePull: 'never' } }]);
+  });
 });
 
 describe('openBuildRun for a Mac', () =>
