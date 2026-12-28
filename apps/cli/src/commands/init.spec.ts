@@ -280,10 +280,11 @@ describe('bell init in a folder without sources', () =>
     expect(result.installError?.code).toBe('lockfile-frozen');
     expect(result.installError?.message).toContain('json is locked but no manifest reaches it');
 
-    const { plain } = drawSpecResult(initCommand, result);
+    const drawn = drawSpecResult(initCommand, result);
 
-    expect(plain).toContain('Run `bell install --no-frozen-lockfile` outside CI');
-    expect(plain).not.toContain('Run `bell install` then');
+    expect(drawn.plain).toContain('Run `bell install --no-frozen-lockfile` outside CI');
+    expect(drawn.plain).not.toContain('Run `bell install` then');
+    expect(drawn.person).toContain('Next   b install --no-frozen-lockfile');
   });
 
   it('ends whole when it runs again after the manifest could not be written', async () =>

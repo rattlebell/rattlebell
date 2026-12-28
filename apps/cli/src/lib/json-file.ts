@@ -89,7 +89,7 @@ const formatJsonDocument = (value: unknown): string =>
   return `${JSON.stringify(value, null, 2)}\n`;
 };
 
-// Written whole too, and a file that stands at the path stays as it is.
+// A file that stands at the path stays as it is.
 export const createJsonFile = async (params: {
   filePath: string;
   value: unknown;
