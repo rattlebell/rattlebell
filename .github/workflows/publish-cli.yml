@@ -1,8 +1,8 @@
 name: Publish CLI
 
 # A tag builds the binaries of bell, publishes it to npm, makes its release on GitHub, points the other package managers
-# at that release, and starts the update of the Homebrew tap. Each step is a job of its own, so one that failed runs again alone, and each token reaches the one job
-# that needs it.
+# at that release, and starts the update of the Homebrew tap. Each step is a job of its own, so one that failed runs
+# again alone, and each token reaches the one job that needs it.
 # The trusted publisher of rattlebell on npmjs.com names this file, so a rename breaks the publish.
 on:
   push:
@@ -166,6 +166,20 @@ jobs:
         with:
           name: package-manifests
           path: packaging
+      # npm serves a new version a moment after its publish. Nix takes the tarball by its hash alone, so main names none
+      # before npm serves these very bytes.
+      - run: |
+          url="https://registry.npmjs.org/rattlebell/-/rattlebell-$(jq --raw-output .version packaging/nix/release.json).tgz"
+          hash="$(jq --raw-output .hash packaging/nix/release.json)"
+          for _ in $(seq 60); do
+            served="sha256-$(curl --fail --silent --show-error "$url" | openssl dgst -sha256 -binary | base64)"
+            if [ "$served" = "$hash" ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::npm does not serve $url with the hash $hash."
+          exit 1
       # A run that comes after a newer release fails here and takes main back to no older one.
       - env:
           GH_TOKEN: ${{ github.token }}

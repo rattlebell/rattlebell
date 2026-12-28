@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/nix.yml
+      - apps/cli/package.json
       - flake.lock
       - flake.nix
       - packaging/nix/**

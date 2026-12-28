@@ -9,6 +9,7 @@
 let
   # Written by apps/cli/release/write-package-manifests.ts at each release.
   release = lib.importJSON ./release.json;
+  manifest = lib.importJSON ../../apps/cli/package.json;
 in
 stdenvNoCC.mkDerivation {
   pname = "rattlebell";
@@ -32,7 +33,7 @@ stdenvNoCC.mkDerivation {
     cp -r . $out/lib/rattlebell
     chmod +x $out/lib/rattlebell/dist/bell.mjs
 
-    for name in bell b rattlebell; do
+    for name in ${toString (lib.attrNames manifest.bin)}; do
       ln -s ../lib/rattlebell/dist/bell.mjs $out/bin/$name
     done
 
@@ -40,9 +41,8 @@ stdenvNoCC.mkDerivation {
   '';
 
   meta = {
-    description = "Package manager of the language Rattle";
-    homepage = "https://rattlebell.com";
-    license = lib.licenses.asl20;
+    inherit (manifest) description homepage;
+    license = lib.getLicenseFromSpdxId manifest.license;
     mainProgram = "bell";
   };
 }

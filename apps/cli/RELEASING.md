@@ -81,7 +81,7 @@ The tag starts a run of `Publish CLI` under Actions of the repository. Its jobs:
 - `npm` publishes the package of `pack`.
 - `github-release` makes the release `bell <version>` on GitHub, with the section of the version in `CHANGELOG.md` as its text, and attaches the archives and `SHA256SUMS`.
 - `package-manifests` writes what [the package managers](#6-the-package-managers) read of the release.
-- `package-managers` commits those files to `packaging` on main.
+- `package-managers` waits until npm serves the package, and commits those files to `packaging` on main.
 - `homebrew-tap` waits until npm serves the version, and starts the update of [the tap](#3-the-tap).
 
 The binary of one system that fails holds the whole publish back: nothing reaches npm before all five pass. The last three jobs hold nothing back.
