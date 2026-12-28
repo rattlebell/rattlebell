@@ -9,6 +9,7 @@ import {
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
   findIllegalInstructionError,
+  findUnansweredRunError,
   imageProbeOutcomeToError,
   isExecFormatErrorLine,
   isForcedClientExitLine,
@@ -36,7 +37,7 @@ describe('dockerProbeOutcomeToError', () =>
       platform: testCase.platform,
     })).toEqual({
       code: 'docker-not-found',
-      message: 'The Rattle compiler runs in Docker on this machine, and no `docker` is on the PATH.',
+      message: '`bell check` needs Docker on this machine, and no `docker` is on the PATH.',
       fix: `Install ${testCase.product}, so that \`docker\` is on the PATH, then run \`bell check\` again.`,
     });
   });
@@ -107,9 +108,10 @@ describe('isExecFormatErrorLine', () =>
   it.each([
     '[FATAL tini (7)] exec /bin/true failed: Exec format error',
     'exec /bin/true: exec format error',
+    '[FATAL tini (7)] exec /usr/bin/python3 failed: No such file or directory',
   ])('counts the line "%s" of Docker', (line) =>
   {
-    expect(isExecFormatErrorLine(line)).toBe(true);
+    expect(isExecFormatErrorLine(line, '/usr/bin/python3')).toBe(true);
   });
 
   it.each([
@@ -118,10 +120,15 @@ describe('isExecFormatErrorLine', () =>
     'step: [FATAL tini (7)] exec /bin/true failed: Exec format error',
     'exec /bin/true: exec format error in step 3',
     'exec format error',
+    // Of a program of the project, and not of the one the container starts.
+    '[FATAL tini (7)] exec /work/app/tool failed: No such file or directory',
+    'step: [FATAL tini (7)] exec /usr/bin/python3 failed: No such file or directory',
+    '[FATAL tini (7)] exec /usr/bin/python3 failed: Permission denied',
+    '/usr/bin/python3: No such file or directory',
     '',
   ])('does not count the line "%s"', (line) =>
   {
-    expect(isExecFormatErrorLine(line)).toBe(false);
+    expect(isExecFormatErrorLine(line, '/usr/bin/python3')).toBe(false);
   });
 });
 
@@ -289,6 +296,43 @@ describe('dockerRunOutcomeToEnd', () =>
   });
 });
 
+describe('findUnansweredRunError', () =>
+{
+  it.each([0, 1, 124, 128, 132])('returns null for the exit code %i, which Docker never ends with itself', (exitCode) =>
+  {
+    expect(findUnansweredRunError({ exitCode: exitCode, commandText: 'bell x', platform: 'linux' })).toBeNull();
+  });
+
+  it.each([125, 126])('answers docker-run-failed for the exit code %i', (exitCode) =>
+  {
+    expect(findUnansweredRunError({ exitCode: exitCode, commandText: 'bell x', platform: 'linux' })).toEqual({
+      code: 'docker-run-failed',
+      message: `Docker could not run the program in the container: docker run exited with the code ${exitCode}.`,
+      fix: 'Read the Docker output bell x reported before this error, fix its cause, then run `bell x` again.',
+    });
+  });
+
+  it.each([
+    {
+      platform: 'darwin',
+      fix: 'Turn on Rosetta for x86-64/amd64 emulation in the settings of Docker Desktop, then run `bell x` again.',
+    },
+    {
+      platform: 'linux',
+      fix:
+        'Register amd64 emulation for Docker with `docker run --privileged --rm tonistiigi/binfmt --install amd64`, then run `bell x` again.',
+    },
+  ])('names the emulation to turn on for 127 on $platform', (testCase) =>
+  {
+    expect(findUnansweredRunError({ exitCode: 127, commandText: 'bell x', platform: testCase.platform })).toEqual({
+      code: 'host-unsupported',
+      message:
+        'Docker on this machine runs no x86-64 Linux program, so the program could not start in the container (exec format error).',
+      fix: testCase.fix,
+    });
+  });
+});
+
 describe('findIllegalInstructionError', () =>
 {
   it.each<{ title: string; end: ChildProcessEnd; }>([
@@ -299,6 +343,7 @@ describe('findIllegalInstructionError', () =>
   ])('returns null for $title', (testCase) =>
   {
     expect(findIllegalInstructionError({
+      subject: 'the proof system',
       end: testCase.end,
       hasIllegalInstructionBelow: false,
       commandText: 'bell check',
@@ -309,6 +354,7 @@ describe('findIllegalInstructionError', () =>
   it.each([
     {
       title: 'the program itself',
+      subject: 'the program' as const,
       platform: 'darwin',
       exitCode: 132,
       hasIllegalInstructionBelow: false,
@@ -317,6 +363,7 @@ describe('findIllegalInstructionError', () =>
     },
     {
       title: 'a program it started',
+      subject: 'the proof system' as const,
       platform: 'linux',
       exitCode: 102,
       hasIllegalInstructionBelow: true,
@@ -326,6 +373,7 @@ describe('findIllegalInstructionError', () =>
   ])('answers host-unsupported on $platform for an illegal instruction of $title', (testCase) =>
   {
     expect(findIllegalInstructionError({
+      subject: testCase.subject,
       end: { kind: 'exited', exitCode: testCase.exitCode },
       hasIllegalInstructionBelow: testCase.hasIllegalInstructionBelow,
       commandText: 'bell check',
@@ -333,7 +381,7 @@ describe('findIllegalInstructionError', () =>
     })).toEqual({
       code: 'host-unsupported',
       message:
-        'In the container, the proof system stopped on an instruction the emulated x86-64 CPU lacks, most likely AVX2.',
+        `In the container, ${testCase.subject} stopped on an instruction the emulated x86-64 CPU lacks, most likely AVX2.`,
       fix: testCase.fix,
     });
   });

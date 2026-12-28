@@ -94,15 +94,15 @@ export const openDockerDesktop = async (params: {
   return hasSucceeded(outcome);
 };
 
-// Each folder stands in the container at its path on the host, which the command and the output name. Docker Desktop
-// shares folders by their real path, so each mount names that as its source.
+// Each folder or file stands in the container at its path on the host, which the command and the output name. Docker
+// Desktop shares both by their real path, so each mount names that as its source.
 export const loadBindMounts = (
-  folders: { path: string; isReadOnly: boolean; }[],
+  entries: { path: string; isReadOnly: boolean; }[],
 ): Promise<BellResult<DockerMount[]>> =>
 {
-  return collectEachResult(folders, async (folder): Promise<BellResult<DockerMount>> =>
+  return collectEachResult(entries, async (entry): Promise<BellResult<DockerMount>> =>
   {
-    const source = await loadRealPath(folder.path);
+    const source = await loadRealPath(entry.path);
 
     if (!source.success)
     {
@@ -111,7 +111,7 @@ export const loadBindMounts = (
 
     return {
       success: true,
-      value: { source: source.value, containerPath: folder.path, isReadOnly: folder.isReadOnly },
+      value: { source: source.value, containerPath: entry.path, isReadOnly: entry.isReadOnly },
     };
   });
 };
@@ -189,6 +189,7 @@ export const runDockerContainer = async (params: {
     return { success: true, value: { kind: 'killed', signal: 'SIGINT' } };
   }
 
+  const [programPath = ''] = params.run.command;
   let hasExecFormatError = false;
   let hasForcedClientExit = false;
   const outcome = await runChildProcess({
@@ -197,7 +198,7 @@ export const runDockerContainer = async (params: {
     env: params.env,
     onLine: (stream, line) =>
     {
-      if (stream === 'stderr' && isExecFormatErrorLine(line))
+      if (stream === 'stderr' && isExecFormatErrorLine(line, programPath))
       {
         hasExecFormatError = true;
       }

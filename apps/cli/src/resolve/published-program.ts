@@ -133,12 +133,6 @@ const hasServedFileForTarget = (params: {
   return params.names.every((name) => servedNames.includes(name));
 };
 
-// Whether a person whose machine cannot build the programs finds the file of each on x86-64 Linux.
-export const hasServedFileOfEach = (resolved: ResolvedPackage, names: ProgramName[]): boolean =>
-{
-  return hasServedFileForTarget({ resolved: resolved, names: names, target: PROVING_COMPILER_TARGET });
-};
-
 const listProgramEntries = (resolved: ResolvedPackage, name: ProgramName): ListedProgram[] =>
 {
   return (resolved.programSet?.programs ?? []).filter((program) => program.name === name);

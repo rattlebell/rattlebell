@@ -571,6 +571,7 @@ export const bringPublishedPrograms = async (params: {
       names: builtNames,
       prepared: prepared.value,
       commandText: params.commandText,
+      findOtherWay: params.findOtherWay,
     });
 
   if (!builtPrograms.success)

@@ -11,6 +11,7 @@ import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import { compilerImage } from './compiler-image.ts';
+import { findIllegalInstructionError } from './docker/faults.ts';
 import { runDockerProgram } from './docker/program.ts';
 import { loadMissingImageFault, prepareDocker } from './docker/start.ts';
 import { targetToProgramRoute } from './host.ts';
@@ -106,7 +107,8 @@ export const runBuiltProgram = async (params: {
 
   const openStdin = terminal?.isInteractive === true ? 'terminal' : 'open';
 
-  return runDockerProgram({
+  const { platform } = params.context.host;
+  const end = await runDockerProgram({
     image: compilerImage.reference,
     imagePull: params.route.imagePull,
     pythonPath: compilerImage.pythonPath,
@@ -117,7 +119,7 @@ export const runBuiltProgram = async (params: {
     env: env,
     stdin: terminal === null ? 'closed' : openStdin,
     commandText: params.commandText,
-    platform: params.context.host.platform,
+    platform: platform,
     startProgram: createProgramStart(params.context),
     reportPort: (port) =>
     {
@@ -133,4 +135,28 @@ export const runBuiltProgram = async (params: {
       }
     },
   });
+
+  if (!end.success)
+  {
+    return end;
+  }
+
+  const illegalInstructionError = findIllegalInstructionError({
+    subject: 'the program',
+    end: end.value,
+    hasIllegalInstructionBelow: false,
+    commandText: params.commandText,
+    platform: platform,
+  });
+
+  // The status is the one of the program, which may end with it for a reason of its own.
+  if (illegalInstructionError !== null)
+  {
+    params.context.report({
+      kind: 'notice',
+      text: `${illegalInstructionError.message} ${illegalInstructionError.fix}`,
+    });
+  }
+
+  return end;
 };
