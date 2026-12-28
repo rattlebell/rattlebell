@@ -543,7 +543,8 @@ export const linkFileOrCopy = async (params: {
   });
 };
 
-// Windows answers the target of a junction with a backslash at its end, which belongs to the root of a drive alone.
+// Windows answers the target of a junction with a backslash at its end, which belongs to a root alone, of a drive or of a
+// share.
 export const trimWindowsLinkTarget = (target: string): string =>
 {
   return target.endsWith('\\') && target !== win32.parse(target).root ? target.slice(0, -1) : target;

@@ -38,8 +38,8 @@ const WINDOWS_VARIABLE_MAX_LENGTH = 32_767 - 1;
 
 const SCRIPT_COMMAND_VARIABLE = 'RATTLEBELL_SCRIPT_COMMAND';
 
-// Node.js, the runtime of Git for Windows, and the one of Microsoft split a command line by different rules, so the
-// text on it never varies and holds nothing they read apart. The script does not see the variable.
+// Node.js writes one command line, which the C runtime of Git for Windows and the one of Microsoft each split by rules
+// of their own, so the text on it never varies and holds nothing they read apart. The script does not see the variable.
 const WINDOWS_SHELL_TEXT = `eval "unset ${SCRIPT_COMMAND_VARIABLE}; $${SCRIPT_COMMAND_VARIABLE}"`;
 
 // In the order they count. With its default PATH, Git for Windows puts its folder `cmd` there, which holds git.exe, and
