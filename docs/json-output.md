@@ -568,7 +568,10 @@ The `purpose` of a paste says what its text is:
 
 The `destination` of a paste is a `path` relative to the folder of the package, without a slash at its end, and its `kind`: `file` for that file, or `folder` where any module in the folder will do. For a [program below `bins/`](/docs/manifest#programs) it starts with `bins/<program>/`.
 
-An `answer` is whole as a new `proofs/Lib.antt`. When that file exists, add to it what follows the `mod` line of the text. To keep the answer in a file of its own, such as `proofs/Answers.antt`, write `mod Answers` in place of `mod proofs` in the text, and add the line `pub mod Answers` to `proofs/Lib.antt`; the compiler rejects a file no such line names.
+An `answer` is whole as a new `proofs/Lib.antt`. When that file exists, there are two ways:
+
+- Give the answer a file of its own, such as `proofs/Answers.antt`: write `mod Answers` in place of `mod proofs` in the text, and add the line `pub mod Answers` to `proofs/Lib.antt`. The compiler rejects a file no such line names.
+- Add the text to `proofs/Lib.antt`: its header, the lines up to `mod proofs … where`, at the top, unless the file starts with one, and the rest at the end. A file with the line of a `default-tactic` alone has no header and needs none until it holds an answer.
 
 `null` and an empty list mean that the toolchain names none. The compiler prints an `answer` for one goal of a function at a time, so the `pastes` of its other goals hold none and can be empty.
 
