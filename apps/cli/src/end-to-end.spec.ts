@@ -1,10 +1,11 @@
 import type { RequestListener } from 'node:http';
 
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
@@ -66,7 +67,9 @@ type SpecProject = {
 };
 
 // A project in a folder with a space, and a registry with geometry, which depends on algebra.
-const setUpSpecProject = async (manifest: Record<string, unknown> = {}): Promise<SpecProject> =>
+const setUpSpecProject = async (
+  manifest: Omit<Parameters<typeof buildSpecCrateManifest>[0], 'name'> = {},
+): Promise<SpecProject> =>
 {
   const answers = {
     ...answerReleases('algebra', [{ version: '1.0.0' }]),
@@ -80,19 +83,10 @@ const setUpSpecProject = async (manifest: Record<string, unknown> = {}): Promise
   const homeFolderPath = await createTemporaryFolder();
   const folderPath = join(await createTemporaryFolder(), 'my app');
 
-  await mkdir(join(folderPath, 'src'), { recursive: true });
-  await writeFile(join(folderPath, 'src/lib.rt'), '// app\n');
-  await writeFile(
-    join(folderPath, MANIFEST_FILE_NAME),
-    JSON.stringify({
-      name: 'app',
-      version: '1.0.0',
-      description: 'The project of the spec.',
-      license: 'MIT',
-      root: 'src/lib.rt',
-      ...manifest,
-    }),
-  );
+  await writeFolderFiles(folderPath, {
+    [MANIFEST_FILE_NAME]: JSON.stringify(buildSpecCrateManifest({ name: 'app', root: 'src/lib.rt', ...manifest })),
+    'src/lib.rt': '// app\n',
+  });
 
   const env = buildChildProcessEnv(readProcessEnvironment());
 
@@ -141,14 +135,9 @@ const listInstalledNames = async (project: SpecProject): Promise<string[]> =>
   return (await readdir(join(project.folderPath, '.rattlebell/crates'))).toSorted();
 };
 
-const loadManifestDependencies = async (project: SpecProject): Promise<unknown> =>
+const loadWrittenManifest = async (project: SpecProject): Promise<unknown> =>
 {
-  const manifest = JSON.parse(await readFile(join(project.folderPath, MANIFEST_FILE_NAME), 'utf8')) as Record<
-    string,
-    unknown
-  >;
-
-  return manifest['dependencies'];
+  return JSON.parse(await readFile(join(project.folderPath, MANIFEST_FILE_NAME), 'utf8'));
 };
 
 describe('bell as a process of its own', { timeout: CASE_TIMEOUT_MS }, () =>
@@ -163,7 +152,7 @@ describe('bell as a process of its own', { timeout: CASE_TIMEOUT_MS }, () =>
       exitStatus: 0,
       outcome: { ok: true, result: { added: [{ name: 'geometry', range: '^1.0.0' }] } },
     });
-    expect(await loadManifestDependencies(project)).toEqual({ geometry: '^1.0.0' });
+    expect(await loadWrittenManifest(project)).toHaveProperty('dependencies', { geometry: '^1.0.0' });
     expect(await listInstalledNames(project)).toEqual(['algebra', 'geometry']);
     expect(await loadInstalledSource(project, 'geometry')).toBe('// geometry 1.2.0\n');
     expect(await loadInstalledSource(project, 'algebra')).toBe('// algebra 1.0.0\n');
@@ -227,7 +216,7 @@ describe('bell as a process of its own', { timeout: CASE_TIMEOUT_MS }, () =>
       outcome: { result: { name: 'algebra', chains: [[{ name: 'geometry' }, { name: 'algebra' }]] } },
     });
     expect(removed).toMatchObject({ exitStatus: 0, outcome: { result: { removed: ['geometry'] } } });
-    expect(await loadManifestDependencies(project)).toBeUndefined();
+    expect(await loadWrittenManifest(project)).not.toHaveProperty('dependencies');
     expect(await listInstalledNames(project)).toEqual([]);
   });
 

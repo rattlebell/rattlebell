@@ -1,6 +1,6 @@
 import type * as FileSystem from 'node:fs/promises';
 
-import { link, lstat, readdir, readFile, readlink, stat } from 'node:fs/promises';
+import { link, readdir, readFile, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -11,14 +11,20 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { CompilerStore } from './compiler-store.ts';
 
-import { buildZstdArchive, compilerProofKitFixtureEntries } from '@rattlebell/archive/archive.fixtures';
+import {
+  buildSystemArchiveLink,
+  buildZstdArchive,
+  compilerProofKitFixtureEntries,
+  loadUnpackedArchiveLink,
+  toSystemFileMode,
+} from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specBuildBytes, specLockedRelease, specProofKitBytes } from '../testing/compiler-release.ts';
-import { loadPermissionBits } from '../testing/permission-bits.ts';
+import { findWritableEntryPaths, loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createCompilerStore, toLockedBuild } from './compiler-store.ts';
 
@@ -62,22 +68,13 @@ const listCompilerFolder = async (rootFolderPath: string): Promise<string[]> =>
   return (await readdir(join(rootFolderPath, formatCompilerKey(specLockedRelease.compiler)))).toSorted();
 };
 
-// Of a file that everybody may start and nobody may write. Windows keeps the write right of a mode alone.
-const READ_ONLY_PROGRAM_BITS = process.platform === 'win32' ? 0o444 : 0o555;
+// Of a file that everybody may start and nobody may write.
+const readOnlyProgramBits = toSystemFileMode(0o555);
 
-// On Windows a link of an archive is a hard link, which reads as a file.
 const expectCoreLink = async (folderPath: string): Promise<void> =>
 {
-  const linkPath = join(folderPath, 'std', 'core.rts');
-  const isSymbolicLink = process.platform !== 'win32';
-
-  expect((await lstat(linkPath)).isSymbolicLink()).toBe(isSymbolicLink);
-  expect(await readFile(linkPath, 'utf8')).toBe('the object of core');
-
-  if (isSymbolicLink)
-  {
-    expect(await readlink(linkPath)).toBe('core.rto');
-  }
+  expect(await loadUnpackedArchiveLink(join(folderPath, 'std', 'core.rts')))
+    .toEqual(buildSystemArchiveLink('core.rto', 'the object of core'));
 };
 
 const expectWholeRelease = async (folderPath: string): Promise<void> =>
@@ -115,13 +112,8 @@ describe('createCompilerStore', () =>
     expect(await compilers.has(lockedBuild)).toBe(true);
     expect(await compilers.has(specLockedRelease)).toBe(false);
     await expectCoreLink(folderPath);
-    expect(await loadPermissionBits(join(folderPath, 'rattle'))).toBe(READ_ONLY_PROGRAM_BITS);
-
-    // The mode of a folder says nothing on Windows, which takes the write right from files alone.
-    if (process.platform !== 'win32')
-    {
-      expect(await loadPermissionBits(folderPath) & 0o222).toBe(0);
-    }
+    expect(await loadPermissionBits(join(folderPath, 'rattle'))).toBe(readOnlyProgramBits);
+    expect(await findWritableEntryPaths([folderPath])).toEqual([]);
   });
 
   it('adds a proof kit as a whole release that shares the files of the build and keeps its links and modes', async () =>
@@ -156,7 +148,7 @@ describe('createCompilerStore', () =>
     const folderPath = getSpecValue(await addProofKit(compilers)).folderPath;
 
     await expectWholeRelease(folderPath);
-    expect(await loadPermissionBits(join(folderPath, 'rattle'))).toBe(READ_ONLY_PROGRAM_BITS);
+    expect(await loadPermissionBits(join(folderPath, 'rattle'))).toBe(readOnlyProgramBits);
     expect((await stat(join(folderPath, 'rattle'))).ino).not.toBe((await stat(join(buildFolderPath, 'rattle'))).ino);
   });
 

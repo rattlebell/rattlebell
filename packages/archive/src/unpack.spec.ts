@@ -15,13 +15,16 @@ import {
   buildGzipArchive,
   buildPaxBlock,
   buildRawGzipTarball,
+  buildSystemArchiveLink,
   buildZstdArchive,
   buildZstdPolyglotTarball,
   compilerBuildFixtureEntries,
   compilerProofKitFixtureEntries,
   listFolderFilePaths,
+  loadUnpackedArchiveLink,
   PACKAGE_FILES,
   sumFixtureFileBodyBytes,
+  toSystemFileMode,
   writeFolderFiles,
 } from './archive.fixtures.ts';
 import type { ArchiveFixtureEntry } from './archive.fixtures.ts';
@@ -55,26 +58,6 @@ const packPackageBytes = async (): Promise<Buffer> =>
 const isPathPresent = async (folderPath: string): Promise<boolean> =>
 {
   return fs.stat(folderPath).then(() => true, () => false);
-};
-
-// Windows keeps no more of a mode than whether everybody may write the file.
-const toSystemFileMode = (mode: number): number =>
-{
-  return process.platform === 'win32' ? 0o666 : mode;
-};
-
-// Null for a file that is no symbolic link.
-const loadLinkText = async (filePath: string): Promise<string | null> =>
-{
-  const stats = await fs.lstat(filePath);
-
-  return stats.isSymbolicLink() ? fs.readlink(filePath) : null;
-};
-
-// On Windows a link of an archive becomes a hard link, which holds no text.
-const toSystemLinkText = (targetName: string): string | null =>
-{
-  return process.platform === 'win32' ? null : targetName;
 };
 
 type UnpackRun = {
@@ -325,8 +308,8 @@ describe('unpackArchive', () =>
 
     expect((await fs.stat(path.join(targetFolderPath, 'rattle'))).mode & 0o777).toBe(toSystemFileMode(0o755));
     expect((await fs.stat(path.join(targetFolderPath, 'VERSION'))).mode & 0o777).toBe(toSystemFileMode(0o644));
-    expect(await loadLinkText(path.join(targetFolderPath, 'std/core.rts'))).toBe(toSystemLinkText('core.rto'));
-    expect(await fs.readFile(path.join(targetFolderPath, 'std/core.rts'), 'utf8')).toBe('the object of core');
+    expect(await loadUnpackedArchiveLink(path.join(targetFolderPath, 'std/core.rts')))
+      .toEqual(buildSystemArchiveLink('core.rto', 'the object of core'));
     expect(await fs.readFile(path.join(targetFolderPath, 'prove/linux_logic.hashes'), 'utf8')).toBe('hashes');
   });
 
@@ -342,9 +325,8 @@ describe('unpackArchive', () =>
     });
 
     expect(run.result).toEqual({ success: true, value: null });
-    const linkPath = path.join(run.targetFolderPath, 'antt/bin/antt-4');
-    expect(await loadLinkText(linkPath)).toBe(toSystemLinkText('antt'));
-    expect(await fs.readFile(linkPath, 'utf8')).toBe('#!/bin/sh\necho antt\n');
+    expect(await loadUnpackedArchiveLink(path.join(run.targetFolderPath, 'antt/bin/antt-4')))
+      .toEqual(buildSystemArchiveLink('antt', '#!/bin/sh\necho antt\n'));
   }, 2000);
 
   // The extraction of tar waits for ever on such a file too, so the walk before it has to refuse the archive.

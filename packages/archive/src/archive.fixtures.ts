@@ -136,6 +136,39 @@ export const listFolderFilePaths = async (folderPath: string): Promise<string[]>
     .toSorted();
 };
 
+// Windows keeps no more of the mode of a file than whether it may be written, and answers that for everybody.
+export const toSystemFileMode = (mode: number): number =>
+{
+  if (process.platform !== 'win32')
+  {
+    return mode;
+  }
+
+  return (mode & 0o200) === 0 ? 0o444 : 0o666;
+};
+
+export type UnpackedArchiveLink = {
+  // Null for a file that is no symbolic link.
+  targetName: string | null;
+  content: string;
+};
+
+export const loadUnpackedArchiveLink = async (linkPath: string): Promise<UnpackedArchiveLink> =>
+{
+  const stats = await fs.lstat(linkPath);
+
+  return {
+    targetName: stats.isSymbolicLink() ? await fs.readlink(linkPath) : null,
+    content: await fs.readFile(linkPath, 'utf8'),
+  };
+};
+
+// On Windows a link of an archive becomes a hard link, which reads as a file and names no target.
+export const buildSystemArchiveLink = (targetName: string, content: string): UnpackedArchiveLink =>
+{
+  return { targetName: process.platform === 'win32' ? null : targetName, content: content };
+};
+
 const TAR_BLOCK_BYTE_COUNT = 512;
 
 const getTarPaddingByteCount = (byteCount: number): number =>
