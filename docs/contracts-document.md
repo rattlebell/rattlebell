@@ -197,7 +197,7 @@ Five fields say more about the contract. They repeat what the sources say, so `i
 
 **A claim without a finding is open.** Nobody proved it, and nobody proved its opposite. So show it as open or leave it out, and never show it as refuted.
 
-The claims are the questions that [the dimensions](/docs/package-scores#the-dimensions) of a package ask of each function:
+The claims are the questions that [the dimensions](/docs/package-scores#the-dimensions) of a package ask of its functions, though not every question of every function:
 
 - on how it behaves: `never-panics`, `terminates`, `every-input`, `no-io`, and `no-effects`;
 - on what it answers: `result-described`, `result-determined`, `errors-determined`, and `mutation-determined`.
