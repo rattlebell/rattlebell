@@ -3,7 +3,7 @@ import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotatio
 
 import { formatWorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 
-import type { CommandEvent, CommandEventActivity, CommandOutcome } from '../command.ts';
+import type { CommandEvent, CommandEventActivity, CommandOutcome, DocumentedCommandEvent } from '../command.ts';
 import type { Block, OutputReader } from '../output/blocks.ts';
 import type { PersonView } from './draw-person.ts';
 
@@ -247,8 +247,7 @@ export const createTextRenderer = (params: {
   };
 };
 
-// An event of the kinds docs/json-output.md names, which hold no blocks.
-const toDocumentedEvent = (event: CommandEvent): Exclude<CommandEvent, { kind: 'block-notice'; }> =>
+export const toDocumentedEvent = (event: CommandEvent): DocumentedCommandEvent =>
 {
   return event.kind === 'block-notice' ? { kind: 'notice', text: formatEventText(event) } : event;
 };

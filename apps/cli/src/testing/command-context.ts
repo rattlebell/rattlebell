@@ -144,6 +144,7 @@ export const buildSpecCommandContextFromFetch = (params: {
     loadStdin: params.loadStdin ?? refuseSpecStdin,
     askPerson: null,
     programTerminal: null,
+    protocolHost: null,
   };
 };
 
