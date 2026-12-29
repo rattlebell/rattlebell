@@ -15,7 +15,6 @@ import type { InstalledProofToolchain, InstalledToolchain } from '@rattlebell/pr
 import type { ReportCommandEvent } from '../command.ts';
 import type { CompilerStore, LockedArchives, LockedBuild, LockedRelease } from '../lib/compiler-store.ts';
 
-import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
@@ -27,6 +26,7 @@ import {
   formatArchiveText,
   formatToolchainChoiceFix,
 } from '../resolve/toolchain-lock.ts';
+import { downloadCompilerArchive } from './compiler-download.ts';
 
 export type ToolchainRegistry = Pick<RegistryClient, 'fetchCompilerArchive'> & {
   toolchains: Pick<RegistryClient['toolchains'], 'getToolchainList'>;
@@ -136,6 +136,7 @@ const getListedProofKit = (listed: ImportedToolchain, locked: LockedRelease): Be
 const downloadArchive = async (
   params: Pick<ToolchainSource, 'registry' | 'report'> & {
     archive: CompilerArchive;
+    sizeBytes: number;
     addToStore: (archive: Readable) => Promise<BellResult<{ folderPath: string; }>>;
   },
 ): Promise<BellResult<{ folderPath: string; }>> =>
@@ -143,12 +144,12 @@ const downloadArchive = async (
   const archiveText = formatArchiveText(params.archive.kind, params.archive.compiler);
   params.report({ kind: 'activity', label: `Downloading and unpacking ${archiveText}`, progress: null });
 
-  const archiveStream = toServedFileStream({
-    answer: await params.registry.fetchCompilerArchive(params.archive),
+  return downloadCompilerArchive({
     fileText: archiveText,
+    sizeBytes: params.sizeBytes,
+    fetch: (offset) => params.registry.fetchCompilerArchive(params.archive, offset),
+    addToStore: params.addToStore,
   });
-
-  return archiveStream.success ? params.addToStore(archiveStream.value) : archiveStream;
 };
 
 const downloadBuildPart = async (
@@ -160,6 +161,7 @@ const downloadBuildPart = async (
     registry: params.registry,
     report: params.report,
     archive: { compiler: params.key.compiler, kind: 'build', integrity: params.key.buildIntegrity },
+    sizeBytes: listed.archives.build.sizeBytes,
     addToStore: (archive) =>
     {
       return params.compilers.addBuild({
@@ -188,6 +190,7 @@ const downloadProofKit = async (
     registry: params.registry,
     report: params.report,
     archive: { compiler: params.key.compiler, kind: 'proof-kit', integrity: params.key.proofKitIntegrity },
+    sizeBytes: listedProofKit.sizeBytes,
     addToStore: (archive) =>
     {
       return params.compilers.addProofKit({

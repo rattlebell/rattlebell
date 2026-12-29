@@ -45,7 +45,8 @@ export type RegistryClient = RouteGroupClients & {
   /** @deprecated Replaced by fetchCompilerArchive. */
   fetchProofKitArchive: (proofKit: ProofKitIdentity) => Promise<BellResult<Response>>;
   // The answer whose body is the build archive or the proof kit of a compiler, as getToolchainList names it.
-  fetchCompilerArchive: (archive: CompilerArchive) => Promise<BellResult<Response>>;
+  // With an offset, the caller checks whether the server sent the requested range or the whole file.
+  fetchCompilerArchive: (archive: CompilerArchive, offsetBytes?: number) => Promise<BellResult<Response>>;
   // The answer whose body is the file of a program. It takes the parsed entry of a package document, so no path that
   // nobody parsed reaches the address; text is what an error calls the file, such as `program serve of acme__http 1.2.0`.
   fetchProgram: (params: { program: ServedProgram; text: string; }) => Promise<BellResult<Response>>;
@@ -436,6 +437,7 @@ const readRefusalJson = async (answer: Response): Promise<unknown> =>
 // A file whose download the registry may send on to another host.
 type RedirectedFile = {
   path: string;
+  offsetBytes?: number | undefined;
   // What an error calls it, such as `proof kit archive`.
   text: string;
   unavailableCode: 'proof-kit-unavailable' | 'toolchain-unavailable' | 'program-unavailable';
@@ -483,6 +485,7 @@ const buildFileUnreachableError = (file: RedirectedFile, address: string): BellE
 export const fetchServedFile = async (params: {
   fetch: typeof fetch;
   url: string;
+  offsetBytes?: number | undefined;
   buildUnansweredError: (address: string) => BellError;
   readRefusedError: (address: string, answer: Response) => BellError | Promise<BellError>;
 }): Promise<BellResult<Response>> =>
@@ -492,6 +495,7 @@ export const fetchServedFile = async (params: {
     fetch: params.fetch,
     url: params.url,
     address: address,
+    ...(params.offsetBytes === undefined ? {} : { init: { headers: { range: `bytes=${params.offsetBytes}-` } } }),
     buildUnansweredError: params.buildUnansweredError,
   });
 
@@ -523,6 +527,7 @@ const fetchRedirectedFile = (
   return fetchServedFile({
     fetch: client.fetch,
     url: `${client.baseUrl}${file.path}`,
+    offsetBytes: file.offsetBytes,
     buildUnansweredError: (address) =>
     {
       return buildFileUnreachableError(file, address);
@@ -599,10 +604,11 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
         unavailableCode: 'proof-kit-unavailable',
       });
     },
-    fetchCompilerArchive: async (archive): Promise<BellResult<Response>> =>
+    fetchCompilerArchive: async (archive, offsetBytes): Promise<BellResult<Response>> =>
     {
       return fetchRedirectedFile(params, {
         path: buildCompilerArchivePath(archive),
+        offsetBytes: offsetBytes,
         text: `${compilerArchiveKindTexts[archive.kind]} of ${formatCompilerText(archive.compiler)}`,
         unavailableCode: 'toolchain-unavailable',
       });
