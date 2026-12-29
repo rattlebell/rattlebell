@@ -1,3 +1,4 @@
+import type { DependencyCombination } from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ManifestDependencyLists, WaivingListName } from '@rattlebell/contract/manifest';
@@ -28,7 +29,7 @@ import {
   listPackageNames,
 } from '@rattlebell/contract/names';
 import { findPublishedDeprecation, listCountingCombinations } from '@rattlebell/contract/package-document';
-import { findContradictedCombinations } from '@rattlebell/resolver/search';
+import { findContradictedCombinations, listContradictedVersions } from '@rattlebell/resolver/search';
 import {
   findAcceptanceRefusal,
   findListedVersion,
@@ -65,6 +66,8 @@ type JudgedLockedVersion = {
   // Why the platform keeps the version out of the locked graph. An unpublished version keeps its checks, so it can
   // hold this beside the refusal above, and each caller says which of the two it reads.
   graphRefusal: AcceptanceRefusal | MissingCombination | null;
+  // The combination the locked graph agrees with, which names every package below the version; null when none does.
+  acceptedCombination: DependencyCombination | null;
 };
 
 type JudgedLockedVersions = {
@@ -212,18 +215,27 @@ const buildLockedGraph = (locked: AnsweredLockedVersion[]): VersionGraph =>
   return new Map(locked.map((answered) => [answered.name, { version: { version: answered.version } }]));
 };
 
-const findLockedGraphRefusal = (params: {
+// The first combination the graph agrees with, which names every package below the version.
+const findAgreeingCombination = (
+  combinations: DependencyCombination[],
+  graph: VersionGraph,
+): DependencyCombination | null =>
+{
+  return combinations.find((combination) => listContradictedVersions(combination, graph).length === 0) ?? null;
+};
+
+const judgeLockedGraph = (params: {
   name: PackageName;
   version: PackageVersion;
   lockedGraph: VersionGraph;
   compiler: CompilerIdentity | null;
-}): AcceptanceRefusal | MissingCombination | null =>
+}): Pick<JudgedLockedVersion, 'acceptedCombination' | 'graphRefusal'> =>
 {
   const acceptanceRefusal = findAcceptanceRefusal(params.version, params.compiler);
 
   if (acceptanceRefusal !== null)
   {
-    return acceptanceRefusal;
+    return { graphRefusal: acceptanceRefusal, acceptedCombination: null };
   }
 
   const combinations = listCountingCombinations(params.version, params.compiler);
@@ -241,16 +253,19 @@ const findLockedGraphRefusal = (params: {
 
   const acceptedWith = findContradictedCombinations(combinations, graph);
 
-  if (acceptedWith === null)
+  if (acceptedWith !== null)
   {
-    return null;
+    return {
+      graphRefusal: {
+        kind: 'combination-missing',
+        holder: { name: params.name, version: params.version.version },
+        acceptedWith: acceptedWith,
+      },
+      acceptedCombination: null,
+    };
   }
 
-  return {
-    kind: 'combination-missing',
-    holder: { name: params.name, version: params.version.version },
-    acceptedWith: acceptedWith,
-  };
+  return { graphRefusal: null, acceptedCombination: findAgreeingCombination(combinations, graph) };
 };
 
 const judgeLockedVersions = (params: {
@@ -270,18 +285,22 @@ const judgeLockedVersions = (params: {
     }
 
     const listed = findListedVersion(locked.document.value, locked.version);
+    const graphJudgment = listed === null
+      ? { graphRefusal: null, acceptedCombination: null }
+      : judgeLockedGraph({
+        name: locked.name,
+        version: listed,
+        lockedGraph: lockedGraph,
+        compiler: params.compiler,
+      });
 
     versions.judged.push({
       name: locked.name,
       version: locked.version,
       listed: listed,
       unavailableRefusal: findUnavailableVersionRefusal(listed),
-      graphRefusal: listed === null ? null : findLockedGraphRefusal({
-        name: locked.name,
-        version: listed,
-        lockedGraph: lockedGraph,
-        compiler: params.compiler,
-      }),
+      graphRefusal: graphJudgment.graphRefusal,
+      acceptedCombination: graphJudgment.acceptedCombination,
     });
   }
 
@@ -324,12 +343,23 @@ export const listProvedLockedVersions = (params: {
 {
   const versions = judgeLockedVersions(params);
   const lockedIntegrities = new Map(params.locked.map((locked) => [locked.name, locked.integrity]));
-  // The lock can pin the archive of another registry, which this one never checked.
+  const judgedByName = new Map(versions.judged.map((judged) => [judged.name, judged]));
+  // The lock can pin the archive of another registry, which this one never checked. A version counts only where each
+  // package it holds is locked with the archive its own document lists, so a package whose document did not load fails.
+  const isArchiveChecked = (name: PackageName): boolean =>
+  {
+    const judged = judgedByName.get(name);
+
+    return judged !== undefined
+      && judged.listed !== null
+      && judged.listed.integrity === lockedIntegrities.get(name);
+  };
   const accepted = versions.judged.filter((judged) =>
   {
     return params.compiler !== null
-      && judged.graphRefusal === null
-      && judged.listed?.integrity === lockedIntegrities.get(judged.name);
+      && judged.acceptedCombination !== null
+      && isArchiveChecked(judged.name)
+      && listPackageNames(judged.acceptedCombination).every(isArchiveChecked);
   });
 
   return { proved: accepted.map((judged) => judged.name), unchecked: versions.unchecked };
