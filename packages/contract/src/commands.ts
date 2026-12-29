@@ -411,12 +411,26 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'List the locked packages known to be bad, with the path that brings each in and how to fix it.',
-    usage: 'bell audit',
-    options: {},
+    usage: 'bell audit [--fix] [--severity <severity>]',
+    options: {
+      fix: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Move each package a security advisory reaches to a version none reaches, within the ranges of the project, and install it. It shows the plan first and asks at a terminal.',
+      },
+      severity: {
+        type: 'string',
+        default: null,
+        valueName: 'severity',
+        description:
+          `The lowest severity of a security advisory that ends the command with 2: ${advisorySeverityChoices}. A lower one is still listed, and --fix takes it too. Without it, every advisory counts.`,
+      },
+    },
     allowPositionals: false,
     guide: installingGuide,
     note:
-      'It changes nothing. It exits with 0 when nothing is found, 2 when a locked version is yanked, unpublished, not listed by its registry, or not accepted by the platform, 3 when the project only waives the platform check of a package, and 1 when nothing of status 2 is found and a package could not be checked, or when the command failed.',
+      'Without --fix, it changes nothing. It exits with 0 when nothing is found, 2 when a security advisory reaches a locked version, or one is yanked, unpublished, not listed by its registry, or not accepted by the platform, 3 when the project only waives the platform check of a package, and 1 when nothing of status 2 is found and a package could not be checked, or when the command failed. With --fix, the status tells what is left after it.',
   },
   ls: {
     group: 'packages',
