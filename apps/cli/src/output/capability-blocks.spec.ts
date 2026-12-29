@@ -215,7 +215,7 @@ describe('listCapabilityReviewBlocks', () =>
   json 1.4.0 → 1.5.0: any IO, by http::reach_1 in src/net.rt:2:3, and 1 more
   http 2.1.0, new: any IO, by http::reach_1 in src/net.rt:2:3, and 1 more
   local 1.5.0, from a path before: any IO, by http::reach_1 in src/net.rt:2:3, and 1 more
-  yaml 1.5.0, with other versions below it: any IO, by http::reach_1 in src/net.rt:2:3, and 1 more
+  yaml 1.5.0, with other sources in or below it: any IO, by http::reach_1 in src/net.rt:2:3, and 1 more
   text 1.4.0 → 1.5.0: IO unknown, since it is not proved, and only a proof finds IO that nothing marks
   toml 1.4.0 → 1.5.0: any IO, unknown before, by http::reach_1 in src/net.rt:2:3, and 1 more
   A capability is no fault. Look at the function before you trust the version; \`bell capabilities --verbose\` names each one
@@ -237,7 +237,7 @@ describe('formatCapabilityNotice', () =>
   it('names each package with what it gained in one line', () =>
   {
     expect(formatCapabilityNotice({ ...review, gained: review.gained.slice(3) })).toBe(
-      'Gained a capability: yaml 1.5.0, with other versions below it (any IO); text 1.4.0 → 1.5.0 (IO unknown); toml 1.4.0 → 1.5.0 (any IO)',
+      'Gained a capability: yaml 1.5.0, with other sources in or below it (any IO); text 1.4.0 → 1.5.0 (IO unknown); toml 1.4.0 → 1.5.0 (any IO)',
     );
   });
 

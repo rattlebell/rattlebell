@@ -99,7 +99,7 @@ A package gains a capability when it has one it did not have before, or when one
 
 ### Which packages are read
 
-`bell` reads each package of the registry that is new, that moved to another version, or that stands above one that moved. The last kind matters because a macro of a dependency writes functions into the package that calls it. So a package can gain a capability while its own version stays.
+`bell` reads each package of the registry that is new, whose version or archive changed, or that stands above a package that changed. The last kind matters because a macro of a dependency writes functions into the package that calls it. So a package can gain a capability while its own version stays, and the warning then says `with other sources in or below it`.
 
 A [path dependency](/docs/dependencies#path-dependencies) is not compared. `bell install` and `bell remove` read nothing.
 
