@@ -32,6 +32,7 @@ import { parseCommandArguments, readCommandLine } from './command-line.ts';
 import { commands } from './commands/index.ts';
 import { COMPILERS_FOLDER_NAME, createCompilerStore } from './lib/compiler-store.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
+import { buildEndingFetch } from './lib/ending-fetch.ts';
 import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from './lib/kept-programs.ts';
 import { formatOfflineAge, isOfflineChosen } from './lib/offline.ts';
 import { readProcessEnvironment } from './lib/process-environment.ts';
@@ -434,18 +435,6 @@ const buildFolderContext = (params: RunSettings & CallerPorts): CommandContext =
   };
 };
 
-// The global fetch, whose requests end with the signal as well as with the one their caller gives.
-const buildEndingFetch = (signal: AbortSignal): typeof fetch =>
-{
-  return (input, init) =>
-  {
-    const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : null);
-    const signals = callerSignal === null ? [signal] : [signal, callerSignal];
-
-    return fetch(input, { ...init, signal: AbortSignal.any(signals) });
-  };
-};
-
 const refuseCallStdin = (): Promise<never> =>
 {
   return Promise.reject(new Error('The stdin of bell belongs to the protocol, so no call of a client reads it.'));
@@ -483,7 +472,7 @@ const buildProtocolHost = (settings: RunSettings): ProtocolHost =>
         cwd: call.folderPath,
         token: null,
         credentials: callCredentials,
-        fetch: buildEndingFetch(call.signal),
+        fetch: buildEndingFetch(fetch, call.signal),
         report: (event) =>
         {
           call.report(toDocumentedEvent(event));

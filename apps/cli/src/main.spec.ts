@@ -1237,11 +1237,9 @@ describe('buildProcessContext', () =>
     expect(events).toEqual([{ kind: 'notice', text: 'Look here.' }]);
   });
 
-  it('sends the requests of a call without the token, and ends them with the call and with their own signal', async () =>
+  it('sends the requests of a call without the token, and ends them with the call', async () =>
   {
     const requests: RequestInit[] = [];
-    const { context, canceller } = await openSpecCallContext();
-    const ownCanceller = new AbortController();
 
     vi.stubGlobal('fetch', (_input: unknown, init: RequestInit) =>
     {
@@ -1254,15 +1252,13 @@ describe('buildProcessContext', () =>
       vi.unstubAllGlobals();
     });
 
+    const { context, canceller } = await openSpecCallContext();
+
     await context.registry.packages.getPackageDocument({ name: 'geometry' });
-    await context.fetch('https://r.test/file', { signal: ownCanceller.signal });
+    await context.fetch('https://r.test/file');
 
     expect(new Headers(requests[0]?.headers).has('authorization')).toBe(false);
     expect(requests.map((request) => request.signal?.aborted)).toEqual([false, false]);
-
-    ownCanceller.abort();
-
-    expect(requests.map((request) => request.signal?.aborted)).toEqual([false, true]);
 
     canceller.abort();
 
