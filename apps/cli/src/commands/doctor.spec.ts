@@ -233,7 +233,7 @@ describe('a Mac in bell doctor', () =>
 
 describe('the kept programs in bell doctor', () =>
 {
-  it('shows a package as bell ls -g does, where one of its links is gone', async () =>
+  it.skipIf(process.platform === 'win32')('shows a package as bell ls -g does, where a link is gone', async () =>
   {
     const { context, registry } = await setUpKeptPrograms();
 

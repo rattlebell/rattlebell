@@ -1,6 +1,6 @@
 import http from 'node:http';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { withEnvironmentProxy } from './environment-proxy.ts';
 
@@ -8,9 +8,20 @@ const registry = 'https://r.test/api/v1/toolchain-list';
 const proxy = 'http://proxy.test:8080';
 const dispatch = vi.fn<typeof fetch>(() => Promise.resolve(new Response('answer')));
 const restore = vi.fn<() => void>();
+const set = vi.fn<typeof http.setGlobalProxyFromEnv>();
+const { setGlobalProxyFromEnv } = http;
+
+// By an assignment, since vi.spyOn refuses the function on the lowest Node.js of the npm package, which lacks it.
+beforeEach(() =>
+{
+  set.mockReturnValue(restore);
+  Object.assign(http, { setGlobalProxyFromEnv: set });
+});
 
 afterEach(() =>
 {
+  Object.assign(http, { setGlobalProxyFromEnv: setGlobalProxyFromEnv });
+  set.mockReset();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -27,7 +38,6 @@ describe('withEnvironmentProxy', () =>
   ])('leaves the process in charge for %j', async (env) =>
   {
     vi.stubGlobal('fetch', dispatch);
-    const set = vi.spyOn(http, 'setGlobalProxyFromEnv').mockReturnValue(restore);
 
     await withEnvironmentProxy(env, (start) => start(registry));
 
@@ -36,10 +46,18 @@ describe('withEnvironmentProxy', () =>
     expect(restore).not.toHaveBeenCalled();
   });
 
+  it('sends the request on a Node.js without setGlobalProxyFromEnv', async () =>
+  {
+    vi.stubGlobal('fetch', dispatch);
+    Object.assign(http, { setGlobalProxyFromEnv: undefined });
+
+    await withEnvironmentProxy({ HTTPS_PROXY: proxy }, (start) => start(registry));
+
+    expect(dispatch).toHaveBeenCalledOnce();
+  });
+
   it('does not need a usable proxy until the command sends a request', async () =>
   {
-    const set = vi.spyOn(http, 'setGlobalProxyFromEnv').mockReturnValue(restore);
-
     await withEnvironmentProxy({ HTTP_PROXY: 'invalid' }, () => Promise.resolve());
 
     expect(set).not.toHaveBeenCalled();
@@ -48,7 +66,6 @@ describe('withEnvironmentProxy', () =>
   it('sets only the network options once for concurrent requests, and restores them on success', async () =>
   {
     vi.stubGlobal('fetch', dispatch);
-    const set = vi.spyOn(http, 'setGlobalProxyFromEnv').mockReturnValue(restore);
     const env = {
       http_proxy: proxy,
       HTTPS_PROXY: 'http://second.test:8000',
@@ -76,7 +93,6 @@ describe('withEnvironmentProxy', () =>
   it('restores the original dispatcher after a failed request too', async () =>
   {
     vi.stubGlobal('fetch', dispatch.mockRejectedValueOnce(new Error('interrupted')));
-    vi.spyOn(http, 'setGlobalProxyFromEnv').mockReturnValue(restore);
 
     await expect(withEnvironmentProxy({ https_proxy: proxy }, (start) => start(registry))).rejects.toThrow(
       'interrupted',
@@ -88,7 +104,7 @@ describe('withEnvironmentProxy', () =>
   it('sends nothing when the proxy is malformed and keeps its value out of the error', async () =>
   {
     vi.stubGlobal('fetch', dispatch);
-    vi.spyOn(http, 'setGlobalProxyFromEnv').mockImplementation(() =>
+    set.mockImplementation(() =>
     {
       throw new Error('invalid proxy with private details');
     });

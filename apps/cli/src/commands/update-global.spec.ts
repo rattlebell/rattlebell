@@ -1,4 +1,5 @@
 import { readdir, rm, writeFile } from 'node:fs/promises';
+import { sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -657,8 +658,9 @@ describe('bell update -g --dry-run', () =>
     });
 
     const drawn = drawSpecResult(updateGlobalCommand, result);
+    const commandFolderPrefix = `${context.commandFolderPath}${sep}`;
 
-    expect(drawn.person.replaceAll(context.commandFolderPath, '/bin')).toBe(`
+    expect(drawn.person.replaceAll(commandFolderPrefix, '/bin/')).toBe(`
   ✓ An update would move @acme/http 1.2.0 → 1.3.0
     It would remove migrate
     It would ask whether to allow code of @acme/http 1.3.0, unless the call holds --yes
@@ -668,7 +670,7 @@ describe('bell update -g --dry-run', () =>
 
   Next   b update -g @acme/http
 `);
-    expect(drawn.plain.replaceAll(context.commandFolderPath, '/bin')).toBe(
+    expect(drawn.plain.replaceAll(commandFolderPrefix, '/bin/')).toBe(
       `An update would move @acme/http 1.2.0 → 1.3.0
   It would remove migrate
   It would ask whether to allow code of @acme/http 1.3.0, unless the call holds \`--yes\`
