@@ -93,8 +93,6 @@ const BLOCKED_PACKAGE_MAX_COUNT = 3;
 // How many packages the error of a search that gave up names; those of the most conflicts stand first.
 const CONFLICTING_PACKAGE_MAX_COUNT = 10;
 
-const versionTryMaxCountText = formatNumber(VERSION_TRY_MAX_COUNT);
-
 type DisputedVersion = {
   version: Version;
   // null when it is a candidate, or when the search never read the document of its package.
@@ -558,6 +556,8 @@ export const formatWaiverCommand = (name: PackageName, waiver: HeldBackWaiver): 
 // Stands in place of the command: a waiver nobody knows to help is no hint for the user.
 const formatWaiverSearchGivenUp = (name: PackageName): string =>
 {
+  const versionTryMaxCountText = formatNumber(VERSION_TRY_MAX_COUNT);
+
   return `The search for a graph without the accepted combinations gave up after ${versionTryMaxCountText} versions, so nobody knows whether an entry of ${
     formatPackageDisplayName(name)
   } in unsafeDependencies helps.`;
@@ -1384,6 +1384,7 @@ export const loadRangeOnlyConflictError = async (params: {
 
 export const buildResolutionGaveUpError = (conflictingNames: PackageName[]): BellError =>
 {
+  const versionTryMaxCountText = formatNumber(VERSION_TRY_MAX_COUNT);
   const messageTexts = [
     `The search for versions that fit together gave up after ${versionTryMaxCountText} versions. It found no set of them, and it did not prove that there is none.`,
   ];
