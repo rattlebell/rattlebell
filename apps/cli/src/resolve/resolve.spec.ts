@@ -946,6 +946,106 @@ describe('resolveDependencies with overrides', () =>
     buildPackageDocument('gamma', [{ version: '1.0.0' }, { version: '2.0.0' }]),
   ];
 
+  it.each([
+    { title: 'another dependency prevents the newer version', fields: { dependencies: { delta: '^2.0.0' } } },
+    { title: 'the newer version is too young', fields: { hoursAgo: 1 } },
+  ])('suggests the older range that resolves when $title', async ({ fields }) =>
+  {
+    const dependencies = { alpha: '^1.0.0', beta: '^1.0.0' };
+    const documents = [
+      buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '~1.1.0' } }]),
+      buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '^2.0.0' } }]),
+      buildPackageDocument('gamma', [{ version: '1.1.0' }, { version: '2.0.0', ...fields }]),
+      buildPackageDocument('delta', [{ version: '1.0.0' }]),
+    ];
+    const error = getSpecError(
+      await resolveWith({ root: buildManifest({ dependencies: dependencies }), documents: documents }),
+    );
+
+    expect(error.code).toBe('resolution-conflict');
+    expect(error.fix).toContain('"overrides": { "gamma": "~1.1.0" }');
+    const corrected = await resolveWith({
+      root: buildManifest({ dependencies: dependencies, overrides: { gamma: '~1.1.0' } }),
+      documents: documents,
+    });
+
+    expect(findResolvedPackage(corrected, 'gamma')).toMatchObject({ version: '1.1.0' });
+  });
+
+  it('checks the accepted combinations before suggesting a declared range as an override', async () =>
+  {
+    const root = buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' } });
+    const documents = [
+      buildPackageDocument('alpha', [{
+        version: '1.0.0',
+        dependencies: { gamma: '^1.0.0' },
+        platform: [buildSpecAcceptedCheck([{ gamma: '1.0.0' }])],
+      }]),
+      buildPackageDocument('beta', [{
+        version: '1.0.0',
+        dependencies: { gamma: '^2.0.0' },
+        platform: [buildSpecAcceptedCheck([{ gamma: '2.0.0' }])],
+      }]),
+      buildPackageDocument('gamma', [{ version: '1.0.0' }, { version: '2.0.0' }]),
+    ];
+
+    const error = getSpecError(await resolveWith({ root: root, documents: documents }));
+
+    expect(error.code).toBe('resolution-conflict');
+    expect(error.fix).not.toContain('"overrides"');
+    expect(error.fix).toContain('No declared range on gamma');
+  });
+
+  it('tries another range after a missing document and reuses the documents of the conflict', async () =>
+  {
+    const registry = buildRegistry([
+      buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
+      buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '^2.0.0' } }]),
+      buildPackageDocument('gamma', [
+        { version: '1.0.0' },
+        { version: '2.0.0', dependencies: { missing: '^1.0.0' } },
+      ]),
+    ]);
+    const error = getSpecError(
+      await resolveDependencies({
+        root: buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' } }),
+        compiler: null,
+        locals: {},
+        loadDocument: registry.loadDocument,
+        now: SPEC_NOW,
+        young: { kind: 'wait' },
+        locked: null,
+        released: new Set(),
+        registry: null,
+      }),
+    );
+
+    expect(error.fix).toContain('"overrides": { "gamma": "^1.0.0" }');
+    expect(registry.loadedNames.toSorted()).toEqual(['alpha', 'beta', 'gamma', 'missing']);
+  });
+
+  it('retains existing overrides and the original conflict if a trial cannot load a document', async () =>
+  {
+    const root = buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' }, overrides: { delta: '^3.0.0' } });
+    const documents = [
+      buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
+      buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '^2.0.0' } }]),
+      buildPackageDocument('gamma', [
+        { version: '1.0.0', dependencies: { delta: '^1.0.0' } },
+        { version: '2.0.0', dependencies: { missing: '^1.0.0' } },
+      ]),
+      buildPackageDocument('delta', [{ version: '1.0.0' }]),
+    ];
+
+    const error = getSpecError(await resolveWith({ root: root, documents: documents }));
+
+    expect(error.code).toBe('resolution-conflict');
+    expect(error.message).toContain('No version of gamma');
+    expect(error.fix).not.toContain('"overrides"');
+    expect(error.fix).toContain('could not check');
+    expect(root.overrides).toEqual({ delta: '^3.0.0' });
+  });
+
   it('widens a transitive range past a conflict, and the resolution carries the overrides of the root', async () =>
   {
     const result = await resolveWith({

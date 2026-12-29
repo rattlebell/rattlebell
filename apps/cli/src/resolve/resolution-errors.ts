@@ -286,29 +286,28 @@ const formatRequirementsClause = (requirements: RangeRequirement[]): string =>
   return `every range on it (${formatRequirements(requirements)})`;
 };
 
-// The declared range whose newest published version is the newest of all, so the entry resolves when its release age
-// admits that version.
-const buildOverrideEntryText = (params: {
+// Prefer the range with the newest published version, but it can still conflict elsewhere in the graph.
+const listOverrideRanges = (params: {
   name: PackageName;
   published: PackageVersion[];
   requirements: RangeRequirement[];
-}): string =>
+}): Range[] =>
 {
   const versions = params.published.map((published) => published.version);
-  const choices = params.requirements.flatMap((requirement) =>
+  const ranges = new Set(params.requirements.map((requirement) => requirement.range));
+  const choices = [...ranges].flatMap((range) =>
   {
-    const newest = findNewestSatisfyingVersion(versions, requirement.range);
+    const newest = findNewestSatisfyingVersion(versions, range);
 
-    return newest === null ? [] : [{ range: requirement.range, version: newest }];
+    return newest === null ? [] : [{ range: range, version: newest }];
   });
-  const chosen = findNewestVersion(choices);
 
-  if (chosen === null)
+  if (choices.length === 0)
   {
     throw new Error(`No range on ${params.name} in a range conflict has a published version.`);
   }
 
-  return `"overrides": { "${params.name}": "${chosen.range}" }`;
+  return sortVersionsNewestFirst(choices).map((choice) => choice.range);
 };
 
 export const buildRootNameConflictError = (params: {
@@ -620,22 +619,25 @@ const buildNotAcceptedError = (params: {
   };
 };
 
-// Each requirement alone has a published version here, which the override entry of the fix needs.
-const buildRangeConflictError = (params: {
+// Each requirement alone has a published version here. Only a conflict of ranges on its own needs a search for a fix.
+type RangeConflict = {
+  name: PackageName;
+  message: string;
+  ranges: Range[];
+};
+
+const describeRangeConflict = (params: {
   name: PackageName;
   published: PackageVersion[];
   requirements: RangeRequirement[];
-}): BellError =>
+}): RangeConflict =>
 {
   const packageText = formatPackageDisplayName(params.name);
 
   return {
-    code: 'resolution-conflict',
+    name: params.name,
     message: `No version of ${packageText} satisfies every range on it: ${formatRequirements(params.requirements)}.`,
-    fix:
-      `Change the ranges on ${packageText} so that one published version satisfies all of them, depend on other versions of the packages that ask for it, or force one range for the whole graph: add ${
-        buildOverrideEntryText({ name: params.name, published: params.published, requirements: params.requirements })
-      } to ${MANIFEST_FILE_NAME}.`,
+    ranges: listOverrideRanges(params),
   };
 };
 
@@ -697,7 +699,7 @@ const buildUnresolvableError = (params: {
   document: PackageDocument;
   requirements: RangeRequirement[];
   youngVersions: YoungVersions | null;
-}): BellError =>
+}): BellError | RangeConflict =>
 {
   const packageText = formatPackageDisplayName(params.name);
   const published = listPublishedVersions(params.document);
@@ -740,7 +742,7 @@ const buildUnresolvableError = (params: {
     case 'refused':
       return reason.refusal;
     case 'conflict':
-      return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
+      return describeRangeConflict({ name: params.name, published: published, requirements: params.requirements });
     case 'unrefused':
     {
       const heldBack = judgeHeldBackVersions(reason.matching, findVersionRefusal);
@@ -757,7 +759,7 @@ const buildUnresolvableError = (params: {
         });
       }
 
-      return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
+      return describeRangeConflict({ name: params.name, published: published, requirements: params.requirements });
     }
   }
 };
@@ -798,7 +800,7 @@ const buildRangeCauseError = (params: {
   context: ConflictContext;
   cause: SearchRangeConflictCause;
   youngVersions: YoungVersions | null;
-}): BellError =>
+}): BellError | RangeConflict =>
 {
   switch (params.cause.kind)
   {
@@ -1309,12 +1311,13 @@ export const listCombinationCauses = (causes: SearchConflictCauses): SearchConfl
 };
 
 // The error of a conflict no accepted combination takes part in.
-export const buildRangeOnlyConflictError = (params: {
+export const loadRangeOnlyConflictError = async (params: {
   context: ConflictContext;
   causes: SearchConflictCauses;
+  tryOverride: (name: PackageName, range: Range) => Promise<'resolved' | 'conflict' | 'aborted' | 'gave-up'>;
   // What the minimum release age holds back of a graph that stands without it; null when the search found none.
   youngVersions: YoungVersions | null;
-}): BellError =>
+}): Promise<BellError> =>
 {
   const rangeCause = findStandaloneRangeCause(params.context, params.causes)
     ?? params.causes.find((cause) => cause.kind !== 'combination-missing');
@@ -1324,11 +1327,59 @@ export const buildRangeOnlyConflictError = (params: {
     throw new Error('The search named a conflict without a cause of ranges.');
   }
 
-  return buildRangeCauseError({
+  const conflict = buildRangeCauseError({
     context: params.context,
     cause: rangeCause,
     youngVersions: params.youngVersions,
   });
+
+  if ('code' in conflict)
+  {
+    return conflict;
+  }
+
+  const packageText = formatPackageDisplayName(conflict.name);
+  const changeRanges = `Change the ranges on ${packageText} so that one published version satisfies all of them`;
+  const changeVersions = 'depend on other versions of the packages that ask for it';
+  let incomplete = false;
+
+  for (const range of conflict.ranges)
+  {
+    const outcome = await params.tryOverride(conflict.name, range);
+
+    if (outcome === 'resolved')
+    {
+      const entry = `"overrides": { ${JSON.stringify(conflict.name)}: ${JSON.stringify(range)} }`;
+
+      return {
+        code: 'resolution-conflict',
+        message: conflict.message,
+        fix:
+          `${changeRanges}, ${changeVersions}, or force one range for the whole graph: add ${entry} to ${MANIFEST_FILE_NAME}.`,
+      };
+    }
+
+    if (outcome === 'gave-up')
+    {
+      incomplete = true;
+      break;
+    }
+
+    if (outcome === 'aborted')
+    {
+      incomplete = true;
+    }
+  }
+
+  const explanation = incomplete
+    ? `bell could not check every declared range on ${packageText} as an override.`
+    : `No declared range on ${packageText} resolves the whole graph as an override.`;
+
+  return {
+    code: 'resolution-conflict',
+    message: conflict.message,
+    fix: `${changeRanges} or ${changeVersions}. ${explanation}`,
+  };
 };
 
 export const buildResolutionGaveUpError = (conflictingNames: PackageName[]): BellError =>
