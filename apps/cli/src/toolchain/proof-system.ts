@@ -6,6 +6,7 @@ import type { DockerMount } from './docker/run.ts';
 import type { CompilerCommandText, CompilerRoute, CompilerRouteContainer } from './host.ts';
 
 import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
+import { stopSignals } from '@rattlebell/child-process/interrupt';
 import { createCargoRattle, isIllegalInstructionLine, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
 
 import { compilerImage } from './compiler-image.ts';
@@ -135,7 +136,7 @@ const buildToolHost = (params: RouteProofSystemParams): ToolHost =>
         pythonPath: params.route.pythonPath,
         pathVariable: params.env['PATH'] ?? '',
         containerFolders: null,
-        startTool: startNativeTool,
+        startTool: (tool) => startNativeTool({ ...tool, forwardedSignals: stopSignals }),
       };
     case 'container':
       return {

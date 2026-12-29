@@ -315,6 +315,24 @@ wait $pid`);
     expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run', REMOVE_CALL]);
   });
 
+  it.each(['SIGTERM', 'SIGHUP'] as const)('hands %s to Docker and removes the container', async (signal) =>
+  {
+    const listeners = process.listenerCount(signal);
+    const docker = await createSpecDocker('echo ready; exec /bin/sleep 1');
+
+    const result = await runSpecContainer({
+      dockerFolderPath: docker.folderPath,
+      onLine: () =>
+      {
+        process.emit(signal, signal);
+      },
+    });
+
+    expect(result.end).toEqual({ success: true, value: { kind: 'killed', signal: signal } });
+    expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run', REMOVE_CALL]);
+    expect(process.listenerCount(signal)).toBe(listeners);
+  });
+
   it('removes the container again after an interrupt of the scope the run belongs to', async () =>
   {
     const abortController = new AbortController();

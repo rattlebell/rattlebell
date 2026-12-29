@@ -13,7 +13,7 @@ import type { DockerImageState } from './faults.ts';
 import type { DockerMount, DockerMountTarget, DockerMountVolume, DockerRun } from './run.ts';
 
 import { gatherChildProcess, hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
-import { runNotingInterrupt, runShielded } from '@rattlebell/child-process/interrupt';
+import { runNotingInterrupt, runShielded, stopSignals } from '@rattlebell/child-process/interrupt';
 import { collectEachResult } from '@rattlebell/contract/errors';
 
 import { loadRealPath } from '../../lib/file-system.ts';
@@ -69,6 +69,7 @@ export const runDockerCommand = (
 {
   return gatherChildProcess({
     command: ['docker', ...command.name.split(' '), ...command.arguments],
+    forwardedSignals: stopSignals,
     folderPath: params.folderPath,
     env: params.env,
     timeout: params.timeout,
@@ -196,7 +197,7 @@ export const removeDockerContainer = (
   params: DockerClientPlace & { containerName: string; onLine: ChildProcessLineReporter; },
 ): Promise<boolean> =>
 {
-  // The docker client may catch the SIGINT and exit with a code of its own, so its outcome does not show it.
+  // The docker client may catch the signal and exit with a code of its own, so its outcome does not show it.
   return runNotingInterrupt(async (hasInterruptCome) =>
   {
     const removal = await runShielded(() =>
@@ -249,6 +250,7 @@ export const runDockerContainer = async (
   let hasForcedClientExit = false;
   const outcome = await runChildProcess({
     command: planDockerRun(params.run),
+    forwardedSignals: stopSignals,
     folderPath: params.folderPath,
     env: params.env,
     onLine: (stream, line) =>

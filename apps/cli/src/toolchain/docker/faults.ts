@@ -302,7 +302,7 @@ export const dockerRunOutcomeToEnd = (params: {
     return { success: true, value: params.outcome };
   }
 
-  // The exit code is the client's own, and SIGINT is the one signal bell passes on to it.
+  // This line from the client names no single signal. Count it as an interrupt as for a cancelled call.
   if (params.hasForcedClientExit)
   {
     return { success: true, value: { kind: 'killed', signal: 'SIGINT' } };

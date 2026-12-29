@@ -81,20 +81,25 @@ describe('runAbortingOnInterrupt', () =>
 
 describe('runNotingInterrupt', () =>
 {
-  it('tells the work of a SIGINT from the moment it came', async () =>
-  {
-    const answers = await runNotingInterrupt((hasInterruptCome) =>
+  it.each(process.platform === 'win32' ? ['SIGINT'] as const : ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)(
+    'tells the work of a %s from the moment it came',
+    async (signal) =>
     {
-      const before = [hasInterruptCome(), isInterrupted()];
+      const listeners = process.listenerCount(signal);
+      const answers = await runNotingInterrupt((hasInterruptCome) =>
+      {
+        const before = [hasInterruptCome(), isInterrupted()];
 
-      process.emit('SIGINT', 'SIGINT');
+        process.emit(signal, signal);
 
-      return Promise.resolve([...before, hasInterruptCome(), isInterrupted()]);
-    });
+        return Promise.resolve([...before, hasInterruptCome(), isInterrupted()]);
+      });
 
-    expect(answers).toEqual([false, false, true, true]);
-    expect(isInterrupted()).toBe(false);
-  });
+      expect(answers).toEqual([false, false, true, true]);
+      expect(isInterrupted()).toBe(false);
+      expect(process.listenerCount(signal)).toBe(listeners);
+    },
+  );
 
   it('stops listening once the work ended, also where it failed', async () =>
   {

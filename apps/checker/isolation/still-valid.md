@@ -11,6 +11,7 @@ Where no such reason exists, the change gets a case of its own, which changes th
 ## Lines
 
 ```text
+packages/child-process/src/interrupt.ts: the additional signals are noted only in scopes the CLI opens. The checker opens none and its children keep their existing signal handling.
 apps/checker/src/prove-package.ts: it also prints to stderr why each package below the version is undecided; it starts the tool as before, and takes the same answer from it.
 apps/checker/isolation/image-cases.ts: the case of the drop runs the same check and asserts the same; its folders now go with the run.
 apps/checker/isolation/recipe.spec.ts: it holds the same recipe against the same file; only a hook that removed folders went.

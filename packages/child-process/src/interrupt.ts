@@ -118,8 +118,8 @@ export const runShielded = <TResult>(runWork: () => Promise<TResult>): Promise<T
   return scopes.run(null, runWork);
 };
 
-// Calls back at the interrupt of the scope the caller runs in, at once where it came already, else at each SIGINT this
-// process receives, in place of ending by it, until the function it answers is called.
+// Calls back at the interrupt of the scope the caller runs in, at once where it came already. Outside a scope it
+// listens for the stop signals of this process until the function it answers is called.
 const listenForInterrupt = (noteInterrupt: () => void): () => void =>
 {
   const outerScope = scopes.getStore() ?? null;
@@ -127,11 +127,19 @@ const listenForInterrupt = (noteInterrupt: () => void): () => void =>
   if (outerScope === null)
   {
     // Not through forwardProcessSignals, which drops each signal on Windows, where Ctrl+C is a SIGINT here too.
-    process.on('SIGINT', noteInterrupt);
+    const signals = isWindows ? ['SIGINT'] as const : stopSignals;
+
+    for (const signal of signals)
+    {
+      process.on(signal, noteInterrupt);
+    }
 
     return () =>
     {
-      process.removeListener('SIGINT', noteInterrupt);
+      for (const signal of signals)
+      {
+        process.removeListener(signal, noteInterrupt);
+      }
     };
   }
 
@@ -148,7 +156,7 @@ const listenForInterrupt = (noteInterrupt: () => void): () => void =>
   };
 };
 
-// Aborts the controller at an interrupt while the work runs: the one of the scope the caller runs in, else a SIGINT this
+// Aborts the controller at an interrupt while the work runs: the one of the scope the caller runs in, else a stop signal this
 // process receives, in place of ending by it. A child that runs then still gets the signal, and none starts after it. For
 // work whose requests carry the signal of a controller from before.
 export const runAbortingOnInterrupt = async <TResult>(
