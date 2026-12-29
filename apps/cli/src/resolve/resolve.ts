@@ -1222,6 +1222,8 @@ export const searchProjectGraph = async (
     return fixed;
   }
 
+  // The project by its own ranges and its minimum release age, against which the changes and the young versions of the
+  // graph are told. The search below runs on a copy that may lift both.
   const context: SearchContext = {
     ...buildProjectContext(
       { ...params, young: { kind: 'wait' }, released: params.targets, registry: null },

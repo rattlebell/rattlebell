@@ -59,12 +59,12 @@ type FixedReleaseAge = {
   steps: FixStep[];
 };
 
-type AgedAdvisoryFinding = LockedVersionFindingAdvisory & {
+type AuditFindingAdvisory = LockedVersionFindingAdvisory & {
   // null unless the minimum release age alone holds the fix of the package back, and where no fix could be planned.
   fixedReleaseAge: FixedReleaseAge | null;
 };
 
-type AuditFinding = (AgedAdvisoryFinding | LockedVersionFindingBesideAdvisory) & {
+type AuditFinding = (AuditFindingAdvisory | LockedVersionFindingBesideAdvisory) & {
   // The shortest chain from a direct dependency of the project to the package, the first bell why lists; empty when no
   // dependency leads to it any more.
   chain: DependencyChainLink[];
