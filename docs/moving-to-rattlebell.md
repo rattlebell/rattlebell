@@ -2,6 +2,8 @@
 
 This page explains how `bell init --from` creates `rattlebell.json` from the project file of another Rattle tool, what it takes over, and what it leaves for you to decide.
 
+If you use Cargo for Rust and want to start a Rattle project, see [Coming from Cargo](/docs/from-cargo) for the commands and the differences in version ranges.
+
 ## One command
 
 Run it in the folder of the package:
