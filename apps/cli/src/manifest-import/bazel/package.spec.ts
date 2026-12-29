@@ -145,6 +145,34 @@ rattle_test(
     expect(result.decisions.map((decision) => decision.key)).toEqual(['name', 'repository']);
   });
 
+  it.each([
+    [
+      'full name',
+      'bazel_dep(name = "rtly_github.com_acme_bits", version = "1.0.0", repo_name = "bits")',
+      'local_path_override(module_name = "rtly_github.com_acme_bits", path = "../bits")',
+    ],
+    [
+      'older name',
+      'bazel_dep(name = "rtly_acme_bits", version = "1.0.0")',
+      'local_path_override(module_name = "rtly_acme_bits", path = "../bits")',
+    ],
+  ])('takes the module of a package of Rattlery without a BUILD file by its %s', (_, bazelDep, pathOverride) =>
+  {
+    const { dependencies, foreignKeys } = getSpecValue(readBazelPackage([
+      buildForeignFile(
+        'rattlery.json',
+        '{"name":"acme/circles","deps":[{"name":"github.com/acme/bits","version":"1.0.0"}]}',
+      ),
+      buildForeignFile('MODULE.bazel', `${bazelDep}\n${pathOverride}\n`),
+    ]));
+
+    expect(dependencies).toMatchObject([{
+      crateName: 'bits',
+      source: { kind: 'path', folder: { file: 'MODULE.bazel', path: '../bits' } },
+    }]);
+    expect(foreignKeys).toEqual([]);
+  });
+
   it('resolves each label of a package below its MODULE.bazel', () =>
   {
     const module = `module(name = "shapes", version = "0.4.0")

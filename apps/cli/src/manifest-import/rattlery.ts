@@ -62,7 +62,7 @@ const toFullAddress = (name: string): string =>
 };
 
 // The names Rattlery gives the Bazel module of a package: the one of its full address, and the one of the older name.
-export const listAddressModuleNames = (address: string): string[] =>
+export const listAddressModuleNames = (address: string): [string, ...string[]] =>
 {
   const parts = address.split('/').map((part) => part.replaceAll('_', '__'));
   const moduleName = `rtly_${parts.join('_')}`;
