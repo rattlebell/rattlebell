@@ -64,13 +64,15 @@ const loadProverOutcomes = async (params: {
   return parseOutcomes(lines.join('\n'));
 };
 
-// The launcher is a mode of network-probes.py that starts a command.
-const loadRootOutcomes = async (probes: Record<string, Probe>, launcher: string[] = []): Promise<ProbeOutcomes> =>
+// A mode of network-probes.py that starts the command behind it.
+type StartMode = 'start-with-socket' | 'start-without-seccomp';
+
+const loadRootOutcomes = async (probes: Record<string, Probe>, startMode?: StartMode): Promise<ProbeOutcomes> =>
 {
   const { stdout } = await runCommand(PYTHON_PATH, [
     '-I',
     PROBES_PATH,
-    ...launcher,
+    ...(startMode === undefined ? [] : [startMode, PYTHON_PATH, '-I', PROBES_PATH]),
     'try',
     JSON.stringify(probes),
   ]);
@@ -228,13 +230,10 @@ const holdNoWayAroundFilter = async (user: CheckerUser): Promise<void> =>
   });
 };
 
-// The code of the checker then starts the start program of the image through that mode of network-probes.py.
-const buildUserWithStartMode = (
-  user: CheckerUser,
-  mode: 'start-with-socket' | 'start-without-seccomp',
-): CheckerUser =>
+// The code of the checker then starts the start program of the image through that mode.
+const buildUserWithStartMode = (user: CheckerUser, startMode: StartMode): CheckerUser =>
 {
-  return { ...user, startCommand: [PYTHON_PATH, '-I', PROBES_PATH, mode, ...user.startCommand] };
+  return { ...user, startCommand: [PYTHON_PATH, '-I', PROBES_PATH, startMode, ...user.startCommand] };
 };
 
 const holdNoSocketFromOutside = async (user: CheckerUser): Promise<void> =>
@@ -243,9 +242,7 @@ const holdNoSocketFromOutside = async (user: CheckerUser): Promise<void> =>
   const probes: Record<string, Probe> = { 'the open sockets': ['list_inherited_sockets'] };
 
   assert.deepEqual(await loadProverOutcomes({ user: userWithSocket, probes: probes }), { 'the open sockets': '' });
-  assert.deepEqual(await loadRootOutcomes(probes, ['start-with-socket', PYTHON_PATH, '-I', PROBES_PATH]), {
-    'the open sockets': '50',
-  });
+  assert.deepEqual(await loadRootOutcomes(probes, 'start-with-socket'), { 'the open sockets': '50' });
 
   await holdRefusals(user, {
     'a descriptor another process sends': {
