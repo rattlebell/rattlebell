@@ -10,7 +10,7 @@ import { buildResultDocument } from './result-document.ts';
 
 const provenance: CheckProvenance = {
   ...specIntegrities,
-  proofSystem: { name: 'cargo-rattle', methodVersion: 2 },
+  proofSystem: { name: 'cargo-rattle', methodVersion: 3 },
   bellVersion: versionSchema.parse('0.9.0'),
 };
 
