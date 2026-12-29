@@ -26,8 +26,9 @@ The package shown as `@scope/name` is the crate `scope__name`. The command line 
 Add an organization on the page `/account/organizations`. GitHub names the organizations you own, and you pick from them. Its scope is the login of the organization, in lower case with each hyphen as an underscore.
 
 - Every owner manages the packages and the trusted publishers of the scope together with the others and publishes under it.
-- The owners see each other by their GitHub login, and each can remove another one. A removed owner no longer publishes under the scope, and can add the organization again while GitHub confirms them as an owner.
-- A check at GitHub stands for 24 hours. After that, the website leads you to GitHub and back before you add an organization or a trusted publisher, or remove another owner.
+- The owners see each other by their GitHub login, and each can remove another one. A removed owner no longer publishes under the scope. The registry also forgets the check at GitHub of that account, so GitHub has to confirm it as an owner anew before it adds the organization again.
+- The trusted publishers a removed owner added to packages of the scope are removed with it. A trusted publisher added before the registry recorded who added it is removed at the first removal of an owner of its scope, whoever added it. A remaining owner adds again the ones the scope still needs; see [Trusted publishing](/docs/trusted-publishing#when-an-owner-is-removed).
+- A check at GitHub stands for 24 hours. After that, the website leads you to GitHub and back before you add an organization or a trusted publisher, or remove another owner. Removing a trusted publisher needs a check that stands too.
 - When a check at GitHub no longer names you as an owner, you no longer manage the scope on the website. Its trusted publishers keep working, and you can still publish under it with `bell publish` until another owner removes you. So remove an owner who left the organization.
 - The scope belongs to the organization by its id at GitHub, not by its login. It stays with a renamed organization, and an organization that takes over the old login does not get it.
 - A scope claimed before the registry kept that id has none until the account that claimed it checks with GitHub once. Until then, another owner may be refused with `name-taken`.

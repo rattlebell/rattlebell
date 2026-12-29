@@ -37,7 +37,7 @@ The page `/account/packages` leads to the same form for one of your packages, wi
 
 Each package answers on its own, so one that is refused holds back no other. Adding the same repository, workflow, and environment again refreshes the names of the trusted publisher; it stays one publisher.
 
-The list shows each trusted publisher with the repository as GitHub spelled it when the publisher was added. Removing one asks once before it removes. A removed trusted publisher publishes nothing more, not even with a token it was issued before.
+The list shows each trusted publisher with the repository as GitHub spelled it when the publisher was added. Removing one asks once before it removes, and needs a check of your organizations that is at most 24 hours old, the same as adding one. A removed trusted publisher publishes nothing more, not even with a token it was issued before.
 
 ## What a job must match
 
@@ -49,6 +49,12 @@ The registry compares the OIDC token of a job with each trusted publisher of the
 - the environment, without regard to case, when the trusted publisher names one. A trusted publisher without an environment accepts a job in any environment or in none.
 
 The ids make sure that a repository created again under a deleted name does not inherit the trust. The names make sure that a rename on GitHub breaks it. A job that matches no trusted publisher of the package is refused with `no-trusted-publisher`.
+
+## When an owner is removed
+
+A trusted publisher stands only as long as the account that added it holds the scope it acts for. When an owner is [removed from the scope of an organization](/docs/package-names#the-scope-of-an-organization), the trusted publishers that account added to packages of the scope are removed with it. A job that matches only such a trusted publisher is refused at publish time, also with a token it was issued before.
+
+A trusted publisher added before the registry recorded who added it is removed at the first removal of an owner of its scope, whoever added it. A remaining owner adds again the trusted publishers the scope still needs.
 
 ## After a rename
 

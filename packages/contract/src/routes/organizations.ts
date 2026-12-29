@@ -58,9 +58,10 @@ export const organizationsRoutes = {
     accepts: ['session'],
     request: z.object({}),
     response: z.object({
-      // The end of the last check that GitHub answered; null before the first.
+      // The end of the last check that GitHub answered; null before the first, and again once another owner removed the
+      // account from a scope.
       checkedAt: z.iso.datetime().nullable(),
-      // true before the first check and once the last one is older than ORGANIZATION_CHECK_LIFETIME_HOURS. The routes
+      // true while there is no check and once the last one is older than ORGANIZATION_CHECK_LIFETIME_HOURS. The routes
       // that need a fresh check then refuse with organization-check-due.
       isCheckDue: z.boolean(),
       organizations: z.array(accountOrganizationSchema),
@@ -78,8 +79,10 @@ export const organizationsRoutes = {
       results: buildAccountBatchResultsSchema({ itemShape: { scope: scopeSchema }, addedShape: {} }),
     }),
   },
-  // Ends the right of another owner to manage the scope and to publish under it, until GitHub confirms them again and
-  // they add the organization anew. It refuses with organization-check-due while the check of the caller is due.
+  // Ends the right of another owner to manage the scope and to publish under it, and removes the trusted publishers
+  // they added to its packages, with those from before the registry recorded who added one. Their stored check goes
+  // too, so GitHub has to confirm them anew before they add the organization again. It refuses with
+  // organization-check-due while the check of the caller is due.
   removeScopeOwner: {
     kind: 'json',
     method: 'DELETE',
