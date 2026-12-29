@@ -136,6 +136,7 @@ const dispatchCommand = async (params: {
   commandEntries: CommandEntry[];
   install: BellInstall;
   buildContext: BuildCommandContext;
+  getWorkingFolder: (() => string) | undefined;
   report: ReportCommandEvent;
   askPerson: AskPerson | null;
   programTerminal: ProgramTerminal | null;
@@ -226,6 +227,14 @@ const dispatchCommand = async (params: {
     };
   }
 
+  // A shell may ask for names on every Tab. Completing them needs no compiler, registry or login.
+  if (entry.executeInFolder !== undefined && params.getWorkingFolder !== undefined)
+  {
+    const result = await entry.executeInFolder(commandArguments.value.input, { cwd: params.getWorkingFolder() });
+
+    return toCommandOutcome(result, null);
+  }
+
   const context = await params.buildContext({
     env: params.env,
     registryUrl: registryUrl.value,
@@ -265,6 +274,8 @@ export const runBell = async (params: {
   animationSeed: number;
   install: BellInstall;
   buildContext: BuildCommandContext;
+  // Where the caller can give the folder without building the whole context.
+  getWorkingFolder?: () => string;
   updateNotice: UpdateNoticeSources;
 }): Promise<number> =>
 {
@@ -317,6 +328,7 @@ export const runBell = async (params: {
     commandEntries: params.commandEntries,
     install: params.install,
     buildContext: params.buildContext,
+    getWorkingFolder: params.getWorkingFolder,
     report: renderer.renderEvent,
     askPerson: askPerson,
     programTerminal: globals.json
@@ -506,6 +518,7 @@ export const runBellProcess = async (copy: BellCopy, startRequest: typeof fetch)
     animationSeed: Math.random(),
     install: copy.install,
     buildContext: (params) => buildProcessContext(params, startRequest),
+    getWorkingFolder: () => process.cwd(),
     updateNotice: updateNotice,
   });
 };

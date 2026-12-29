@@ -42,11 +42,13 @@ vi.mock('./toolchain/proof-system.ts', async (importOriginal) =>
   return importOriginal();
 });
 
-it('loads the project schemas, stores and registry client only when a command runs', async () =>
+it('loads the project schemas, stores and registry client only when a command needs them', async () =>
 {
+  const cwd = await createTemporaryFolder();
   const params = {
     commandEntries: commands,
     buildContext: buildProcessContext,
+    getWorkingFolder: () => cwd,
     env: { RATTLEBELL_HOME: await createTemporaryFolder() },
   };
 
@@ -62,6 +64,12 @@ it('loads the project schemas, stores and registry client only when a command ru
 
   expect(run.exitStatus).toBe(0);
   expect(run.stdout).toContain('--arguments mutate');
+  expect([...loaded]).toEqual([]);
+
+  const names = await runSpecBell({ ...params, argv: ['completion', '--list', 'scripts'] });
+
+  expect(names).toEqual({ exitStatus: 0, stdout: '', stderr: '' });
+  expect(loaded).toEqual(new Set(['manifest schema']));
 
   // A command that uses both project files. Leave out the name so it stops before reading the current folder.
   expect((await runSpecBell({ ...params, argv: ['why', '--offline'] })).exitStatus).toBe(1);

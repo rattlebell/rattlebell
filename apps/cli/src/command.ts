@@ -202,9 +202,11 @@ type CommandInput<TDescription extends CommandDescription> =
   }
   & (TDescription extends { programArgumentsStart: string; } ? { programArguments: string[]; } : unknown);
 
-export type CommandImplementation<TDescription extends CommandDescription, TResult> = {
+export type FolderContext = Pick<CommandContext, 'cwd'>;
+
+export type CommandImplementation<TDescription extends CommandDescription, TResult, TContext = CommandContext> = {
   // Returns the result as data and never writes to the terminal.
-  run: (input: CommandInput<TDescription>, context: CommandContext) => Promise<BellResult<TResult>>;
+  run: (input: CommandInput<TDescription>, context: TContext) => Promise<BellResult<TResult>>;
   // What a human or an agent reads for the result, in one form or the other; none for a result without a text.
   blocks: (result: TResult, reader: OutputReader) => Block[];
   // The status bell exits with for the result; a command without it exits with 0 on a success.
@@ -214,7 +216,11 @@ export type CommandImplementation<TDescription extends CommandDescription, TResu
 };
 
 // The implementation of the command the catalogue describes under TName.
-export type Command<TName extends CommandName, TResult> = CommandImplementation<CommandCatalogue[TName], TResult>;
+export type Command<TName extends CommandName, TResult, TContext = CommandContext> = CommandImplementation<
+  CommandCatalogue[TName],
+  TResult,
+  TContext
+>;
 
 export type CommandOutput = {
   result: unknown;
@@ -249,11 +255,15 @@ type CommandOutcomeFailure = {
 // How a run of bell ended, whether a command ran or not.
 export type CommandOutcome = CommandOutcomeSuccess | CommandOutcomeFailure;
 
-// A command with its types erased, so one list holds all of them.
-export type CommandEntry<TName extends string = string> = {
+type Execute<TContext> = (input: ParsedCommandInput, context: TContext) => Promise<BellResult<CommandOutput>>;
+
+// A command with its input and result types erased, so one list holds all of them.
+export type CommandEntry<TName extends string = string, TContext = CommandContext> = {
   name: TName;
   description: CommandDescription;
-  execute: (input: ParsedCommandInput, context: CommandContext) => Promise<BellResult<CommandOutput>>;
+  execute: Execute<TContext>;
+  // The same implementation, for a command that needs only the folder its caller is in.
+  executeInFolder?: Execute<FolderContext>;
 };
 
 // What the helpers below read of a command, which an entry and a description of the catalogue both give.
@@ -330,15 +340,20 @@ export const refuseArguments = (commandName: CommandName, message: string): Bell
   };
 };
 
-export const toCommandEntry = <TName extends string, TDescription extends CommandDescription, TResult>(params: {
+export const toCommandEntry = <
+  TName extends string,
+  TDescription extends CommandDescription,
+  TResult,
+  TContext = CommandContext,
+>(params: {
   name: TName;
   description: TDescription;
-  implementation: CommandImplementation<NoInfer<TDescription>, TResult>;
-}): CommandEntry<TName> =>
+  implementation: CommandImplementation<NoInfer<TDescription>, TResult, TContext>;
+}): CommandEntry<TName, TContext> =>
 {
   const execute = async (
     parsedInput: ParsedCommandInput,
-    context: CommandContext,
+    context: TContext,
   ): Promise<BellResult<CommandOutput>> =>
   {
     // command-line.ts parsed the input with params.description, the description TDescription stands for.

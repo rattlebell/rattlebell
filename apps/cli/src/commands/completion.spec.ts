@@ -12,6 +12,7 @@ import type { CompletionResult } from './completion.ts';
 
 import { formatCompletionScript } from '../lib/completion-scripts.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { runSpecBell } from '../testing/bell-run.ts';
 import { buildRecordingSpecContext } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -30,6 +31,36 @@ const runCompletion = (
 
 describe('completionCommand', () =>
 {
+  it('can print the script and complete names with the working folder alone', async () =>
+  {
+    const cwd = await createTemporaryFolder();
+    await writeFile(
+      join(cwd, 'rattlebell.json'),
+      JSON.stringify({
+        name: 'project',
+        description: 'A project.',
+        version: '0.1.0',
+        license: 'MIT',
+        scripts: { verify: 'bell check' },
+        dependencies: { acme__file_path: '^1.0.0' },
+      }),
+    );
+
+    const run = (...args: string[]) =>
+      runSpecBell({
+        argv: ['completion', ...args],
+        commandEntries: commands,
+        getWorkingFolder: () => cwd,
+        buildContext: () => Promise.reject(new Error('Shell completion opened the full command context.')),
+      });
+
+    expect(await run('--list', 'scripts')).toEqual({ exitStatus: 0, stdout: 'verify\n', stderr: '' });
+    expect(await run('--list', 'packages')).toEqual({ exitStatus: 0, stdout: '@acme/file_path\n', stderr: '' });
+    expect((await run('fish')).stdout).toContain('--arguments mutate');
+    expect((await run('--list', 'unknown')).exitStatus).toBe(1);
+    expect((await run('--list', 'scripts', '--registry', 'no-url')).exitStatus).toBe(1);
+  });
+
   it('prints the script of the shell for the table it reads when it runs', async () =>
   {
     let table: CommandEntry[] = [];
