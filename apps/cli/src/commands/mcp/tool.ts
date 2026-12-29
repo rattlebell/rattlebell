@@ -3,7 +3,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import { z } from 'zod';
 
 import type { CommandContext } from '../../command.ts';
-import type { AnswerFields, AnswerPlan } from './answer.ts';
+import type { AnswerFields, AnswerList, AnswerPlan } from './answer.ts';
 
 // What a client tells its person before a call; the names are those of the protocol.
 type ToolAnnotations = {
@@ -37,11 +37,15 @@ export type Tool = {
 
 type FieldNames<TFields> = TFields extends unknown ? Extract<keyof TFields, string> : never;
 
-type ListOf<TResult> = {
+type ListOfKnownFields<TResult> = {
   [TKey in FieldNames<TResult>]: TResult[TKey] extends (infer TEntry)[]
-    ? Omit<AnswerPlan['list'] & object, 'key' | 'trustedKeys'> & { key: TKey; trustedKeys: FieldNames<TEntry>[]; }
+    ? Omit<AnswerList, 'key' | 'trustedKeys'> & { key: TKey; trustedKeys: FieldNames<TEntry>[]; }
     : never;
 }[FieldNames<TResult>];
+
+// Any list for a result of unknown fields: the compiler first checks a plan before it read run, whose result then has
+// the type AnswerFields, and holds the plan against the fields of the result after that.
+type ListOf<TResult> = string extends keyof TResult ? AnswerList : ListOfKnownFields<TResult>;
 
 // The plan of a tool, whose keys are fields of its result.
 type ToolPlan<TResult> = {
@@ -66,7 +70,8 @@ export const defineTool = <TFields extends z.ZodRawShape, TResult extends Answer
   annotations: ToolAnnotations;
   input: TFields;
   takesTurn: boolean;
-  plan: ToolPlan<TResult>;
+  // The result of run alone decides its type.
+  plan: ToolPlan<NoInfer<TResult>>;
   run: (input: z.output<z.ZodObject<TFields>>, context: CommandContext) => Promise<BellResult<TResult>>;
 }): Tool =>
 {

@@ -388,7 +388,7 @@ describe('loadSourceTexts', () =>
     });
   });
 
-  it('says that a file cannot be read, with its path and the system code', async () =>
+  it('says that a file cannot be read, with its path in the message alone and the system code', async () =>
   {
     const folders = getToolFolders(await createTemporaryFolder(), join);
     const filePath = join(folders.projectFolderPath, 'acme__shout', 'src', 'lib.rt');
@@ -398,6 +398,8 @@ describe('loadSourceTexts', () =>
       error: {
         code: 'file-system-failed',
         message: `rattlebell could not read the source file ${filePath}: the file system answered ENOENT.`,
+        fix:
+          'Find why the file system answered ENOENT for the path the message names, such as missing permissions. Fix that cause, then run the same command again.',
       },
     });
   });
