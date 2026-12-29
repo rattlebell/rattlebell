@@ -1,6 +1,5 @@
 // Notes a SIGINT this process receives while the work runs, in place of ending by it, and answers the work whether one
-// came. A child that runs meanwhile still gets it. It listens by itself, because forwardProcessSignals hands no signal
-// on on Windows, where Ctrl+C reaches this process as a SIGINT too.
+// came. A child that runs meanwhile still gets it.
 export const runNotingInterrupt = async <TResult>(
   runWork: (isInterrupted: () => boolean) => Promise<TResult>,
 ): Promise<TResult> =>
@@ -11,6 +10,7 @@ export const runNotingInterrupt = async <TResult>(
     interrupted = true;
   };
 
+  // Not through forwardProcessSignals, which drops each signal on Windows, where Ctrl+C is a SIGINT here too.
   process.on('SIGINT', noteInterrupt);
 
   try
