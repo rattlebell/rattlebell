@@ -9,12 +9,18 @@ import type {
   VersionDeprecation,
   VersionYank,
 } from '@rattlebell/contract/package-document';
+import type { SpecPackageVersionParams, SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
 import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { getDirectDependencies, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import {
+  buildSpecAcceptedCheck,
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+} from '@rattlebell/contract/package-document.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import {
   findNewestSatisfyingVersion,
@@ -35,7 +41,6 @@ import type { PackageStore } from '../lib/store.ts';
 import type { LockedVersionReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
 import type { LocalPackage, PassedOverPackage, ReleaseAgeHold } from '../resolve/resolve.ts';
-import type { SpecPackageVersionParams, SpecPlatform } from './package-documents.ts';
 
 import { buildNotStoredError, formatDocumentText } from '../lib/offline.ts';
 import { createPackageStore } from '../lib/store.ts';
@@ -44,12 +49,7 @@ import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
 import { specListedRelease, specLockedRelease } from './compiler-release.ts';
 import { specOfflineRun } from './offline-run.ts';
-import {
-  buildSpecAcceptedCheck,
-  buildSpecIntegrity,
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
-} from './package-documents.ts';
+import { buildSpecIntegrity } from './package-documents.ts';
 
 type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links';
 

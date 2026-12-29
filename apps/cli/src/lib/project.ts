@@ -12,7 +12,7 @@ import {
   MANIFEST_FILE_NAME,
   projectManifestSchema,
 } from '@rattlebell/contract/manifest';
-import { isVersionSatisfying } from '@rattlebell/contract/versions';
+import { buildCaretRange, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { JsonFileSchema } from '../resolve/json-text.ts';
 import type { LocalPackage } from '../resolve/resolve.ts';
@@ -239,7 +239,9 @@ const buildPathVersionUnsatisfiedError = (params: {
       `${params.dependingManifestPath} depends on "${params.dependencyName}" ${params.range} at ${params.folderPath}, but the package there is version ${params.foundVersion}.`,
     fix: `Set the version in ${
       join(params.folderPath, MANIFEST_FILE_NAME)
-    } to one that ${params.range} takes, or change the "version" of "${params.dependencyName}" in ${params.dependingManifestPath} to a range that takes ${params.foundVersion}, such as "^${params.foundVersion}", then run the command again.`,
+    } to one that ${params.range} takes, or change the "version" of "${params.dependencyName}" in ${params.dependingManifestPath} to a range that takes ${params.foundVersion}, such as "${
+      buildCaretRange(params.foundVersion)
+    }", then run the command again.`,
   };
 };
 

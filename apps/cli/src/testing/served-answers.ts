@@ -1,13 +1,13 @@
 import type { ImportedToolchain, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 
-import type { SpecPackageVersionParams } from './package-documents.ts';
+import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
 
 import { buildBytesAnswer, buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
 import { buildCompilerArchivePath } from '@rattlebell/contract/registry-layout';
 
 import { specBuildBytes, specMacBuildBytes, specProofKitBytes } from './compiler-release.ts';
-import { buildSpecPackageDocumentFromVersions, buildSpecPackageVersion } from './package-documents.ts';
+import { buildSpecPackageDocumentFromVersions, buildSpecPackageVersion } from '@rattlebell/contract/package-document.fixtures';
 import { buildSpecCrateManifest } from './project-crates.ts';
 import { serveSpecTarball } from './tarballs.ts';
 

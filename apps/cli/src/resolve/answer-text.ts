@@ -1,10 +1,10 @@
 import type { ListedCheckAnswer, SourcePlace, UnprovedGoal } from '@rattlebell/contract/checks';
 import type { BreakingValues, DetailedAnswer, KnownFact, OpenGoal } from '@rattlebell/proof-system/proof-system';
 
+import { removeUnseenCharacters, toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { formatCount } from '../lib/format-count.ts';
-import { removeUnseenCharacters, toOneLine } from './foreign-text.ts';
 
 type CauseOf<TState extends ListedCheckAnswer['state']> = NonNullable<
   Extract<ListedCheckAnswer, { state: TState; }>['cause']

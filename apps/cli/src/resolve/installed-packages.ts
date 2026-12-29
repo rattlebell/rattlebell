@@ -3,11 +3,11 @@ import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfi
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { formatPackageDisplayName, listSortedPackageEntries } from '@rattlebell/contract/names';
+import { formatVersionList } from '@rattlebell/resolver/version-refusals';
 
 import type { LinkedFolder } from '../lib/links.ts';
 
 import { formatLockedPackage } from '../lib/locked-packages.ts';
-import { formatVersionList } from './version-refusals.ts';
 
 export const formatInstallFix = (params: {
   installCommandLine: string;

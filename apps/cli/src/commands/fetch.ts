@@ -16,7 +16,7 @@ import { findProjectFolderPath } from '../lib/project.ts';
 import { buildStatus, buildStatusRow, parseProse } from '../output/blocks.ts';
 import { buildPackagesRow, listInstallAttentionBlocks } from '../output/install-report.ts';
 import { listToolchainRows } from '../output/toolchain-rows.ts';
-import { findWaivingList } from '../resolve/version-refusals.ts';
+import { findWaivingList } from '@rattlebell/resolver/version-refusals';
 import { fetchProjectToolchain } from '../toolchain/project-fetch.ts';
 import { loadFrozenInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';

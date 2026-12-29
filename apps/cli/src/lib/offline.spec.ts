@@ -8,7 +8,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import type { LoadDocument } from '../resolve/resolve.ts';
 
 import { getSpecError } from '../testing/bell-result.ts';
-import { buildSpecPackageDocumentFromVersions } from '../testing/package-documents.ts';
+import { buildSpecPackageDocumentFromVersions } from '@rattlebell/contract/package-document.fixtures';
 import {
   buildNotStoredError,
   collectMissingDocuments,

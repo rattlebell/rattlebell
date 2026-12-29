@@ -5,9 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
 import { integrityToHexDigest, versionSchema } from '@rattlebell/contract/versions';
+import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
@@ -19,7 +22,6 @@ import { buildNotStoredError, TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import { createProgramApprovals } from '../lib/program-approvals.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createOtherWaySearch } from '../resolve/published-program.ts';
-import { buildProjectlessContext } from '../resolve/version-refusals.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecPerson,
@@ -30,7 +32,6 @@ import {
 } from '../testing/command-context.ts';
 import { specListedMacBuild, specLockedMacBuild } from '../testing/compiler-release.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
-import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import {
   answerBytes,
   answerRedirect,
@@ -41,7 +42,6 @@ import {
   setUpSpecPublishedPackage,
   SPEC_DOCUMENT_PATH,
   SPEC_YOUNG_FIELDS,
-  startSpecRegistry,
 } from '../testing/published-programs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
@@ -84,10 +84,9 @@ const bring = async (context: CommandContext, options: BringOptions = {}): Promi
   const loaded = await loadPublishedPackage({
     context: context,
     machine: machine,
-    candidateContext: buildProjectlessContext({
+    candidateContext: buildCandidateContext({
       now: context.now(),
       young: { kind: options.isYoungTaken === true ? 'take' : 'wait' },
-      ageMetVersions: {},
     }),
     loadDocument: buildRunDocumentLoader(context),
     name: packageNameSchema.parse('acme__http'),

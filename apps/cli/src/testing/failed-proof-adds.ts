@@ -1,12 +1,12 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import { checkRunSchema } from '@rattlebell/contract/checks';
+import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 
 import type { AddResult } from '../commands/add.ts';
 
 import { buildSpecPerson } from './command-context.ts';
 import { buildSpecCommandContext } from './dependency-commands.ts';
-import { specCompiler } from './package-documents.ts';
 import { runSpecAdd } from './project-adds.ts';
 
 type FailedProofRun = {

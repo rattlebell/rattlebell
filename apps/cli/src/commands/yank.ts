@@ -3,6 +3,7 @@ import type { YankedVersion } from '@rattlebell/contract/package-document';
 import type { z } from 'zod';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { publishRoutes } from '@rattlebell/contract/routes/publish';
 
@@ -12,7 +13,6 @@ import { runLoggedInCommand } from '../lib/logged-in-command.ts';
 import { formatNoticeTextFix, parseOptionRequest } from '../lib/option-request.ts';
 import { formatPackageArgument, parsePackageVersionArgument } from '../lib/package-arguments.ts';
 import { buildAside, buildStatus } from '../output/blocks.ts';
-import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 
 export type YankResult = YankedVersion;
 

@@ -5,6 +5,7 @@ import type { advisoriesRoutes } from '@rattlebell/contract/routes/advisories';
 import type { Version } from '@rattlebell/contract/versions';
 import type { z } from 'zod';
 
+import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { AskPerson, PersonQuestion } from '../command.ts';
@@ -13,7 +14,6 @@ import type { Block } from '../output/blocks.ts';
 import { formatReachedVersions } from '../lib/reached-versions.ts';
 import { buildAdvisoryFieldBlocks } from '../output/advisory-text.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
-import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 import { confirmStep, isYesAnswer } from './unconfirmed-step.ts';
 
 export type AdvisoryFiling = z.output<typeof advisoriesRoutes.fileAdvisory.request>;

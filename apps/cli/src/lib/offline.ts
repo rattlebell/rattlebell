@@ -6,7 +6,7 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import type { LoadDocument } from '../resolve/resolve.ts';
 
 import { isEnvironmentFlagSet, isEnvironmentSwitchOff } from './environment-switch.ts';
-import { formatRelativeTime } from './format-relative-time.ts';
+import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
 
 export const OFFLINE_SWITCH = 'RATTLEBELL_OFFLINE';
 

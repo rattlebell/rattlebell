@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedPackage } from '@rattlebell/contract/lockfile';
 import type { VersionYank } from '@rattlebell/contract/package-document';
+import type { CombinationRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { PassedOverPackage } from '../resolve/resolve.ts';
-import type { CombinationRefusal } from '../resolve/version-refusals.ts';
 import type { InstallCommandResult } from './install.ts';
+
+import { specDeprecation } from '@rattlebell/contract/package-document.fixtures';
 
 import '../testing/dependency-command-mocks.ts';
 
@@ -39,7 +41,7 @@ import {
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { installingCommands, specTwoDependenciesManifest } from '../testing/installing-commands.ts';
-import { buildSpecIntegrity, specDeprecation } from '../testing/package-documents.ts';
+import { buildSpecIntegrity } from '../testing/package-documents.ts';
 import { installCommand } from './install.ts';
 
 vi.mock('../resolve/resolve.ts', async () =>

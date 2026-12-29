@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -35,7 +36,6 @@ import {
   stopAfterSpecRecord,
 } from '../testing/kept-programs.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
-import { buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   buildSpecContentAboveIo,

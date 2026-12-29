@@ -22,6 +22,7 @@ import {
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { formatUnprovedVersion } from '@rattlebell/resolver/version-refusals';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { formatCount } from '../lib/format-count.ts';
@@ -45,7 +46,7 @@ import {
   NO_TOOLCHAIN_LISTED_TEXT,
   toLockedToolchain,
 } from '../resolve/toolchain-lock.ts';
-import { formatUnprovedVersion } from '../resolve/version-refusals.ts';
+import { formatUnprovedVersion } from '@rattlebell/resolver/version-refusals';
 import {
   buildProofKitNotLockedError,
   findLockedRelease,

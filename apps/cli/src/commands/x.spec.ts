@@ -8,6 +8,7 @@ import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
+import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
@@ -24,7 +25,6 @@ import {
 } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
-import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   answerSpecPackage,

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ImportedToolchain } from './listed-toolchains.ts';
 
 import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from './compilers.fixtures.ts';
+import { compilerPinSchema } from './compilers.ts';
 import {
   buildSpecImportedToolchain,
   buildSpecIntegrity,
@@ -13,10 +14,13 @@ import {
   specBuiltToolchain,
 } from './listed-toolchains.fixtures.ts';
 import {
+  findImportedToolchain,
   findNewestInstallableToolchain,
+  findPinnedToolchain,
   getCompilerArchives,
   getRebuildState,
   getToolchainIntegrities,
+  isToolchainOfPin,
   listProofKitArchives,
   toolchainListSchema,
 } from './listed-toolchains.ts';
@@ -144,6 +148,62 @@ describe('getToolchainIntegrities', () =>
       proofKitIntegrity: SPEC_PROOF_KIT_ARCHIVE.integrity,
     });
     expect(getToolchainIntegrities(toolchainWithoutKit)).toEqual({ ...integrities, proofKitIntegrity: null });
+  });
+});
+
+describe('isToolchainOfPin', () =>
+{
+  it.each([
+    { title: 'the release the pin names', toolchain: toolchainWithoutKit, version: '0.1.0-preview.2', matches: true },
+    { title: 'another release', toolchain: importedToolchain, version: '0.1.0-preview.2', matches: false },
+    { title: 'the release for a Mac', toolchain: macToolchain, version: '0.1.0-preview.9', matches: false },
+  ])('answers $matches for $title', (testCase) =>
+  {
+    const pin = compilerPinSchema.parse(`rattle-foundation@${testCase.version}`);
+
+    expect(isToolchainOfPin(testCase.toolchain, pin)).toBe(testCase.matches);
+  });
+});
+
+describe('findPinnedToolchain', () =>
+{
+  const pin = compilerPinSchema.parse('rattle-foundation@0.1.0-preview.2');
+
+  it('takes the first of two commits of the version the pin names', () =>
+  {
+    const otherCommit = {
+      ...toolchainWithoutKit,
+      compiler: buildSpecFoundationCompiler('0.1.0-preview.2', 'a'.repeat(40)),
+    };
+
+    expect(findPinnedToolchain([importedToolchain, toolchainWithoutKit, otherCommit], pin)).toBe(toolchainWithoutKit);
+  });
+
+  it('finds none where the registry lists the release only as one it built itself, or not at all', () =>
+  {
+    const built = { ...specBuiltToolchain, compiler: toolchainWithoutKit.compiler };
+
+    expect(findPinnedToolchain([built, importedToolchain], pin)).toBeNull();
+    expect(findPinnedToolchain([], pin)).toBeNull();
+  });
+});
+
+describe('findImportedToolchain', () =>
+{
+  it('finds the imported toolchain of the very compiler alone', () =>
+  {
+    expect(findImportedToolchain([toolchainWithoutKit, importedToolchain], importedToolchain.compiler))
+      .toBe(importedToolchain);
+    expect(findImportedToolchain([macToolchain, importedToolchain], macToolchain.compiler)).toBe(macToolchain);
+    expect(findImportedToolchain([importedToolchain], toolchainWithoutKit.compiler)).toBeNull();
+  });
+
+  it('finds none where the registry built the compiler itself, or lists none at all', () =>
+  {
+    const built = { ...specBuiltToolchain, compiler: toolchainWithoutKit.compiler };
+
+    expect(findImportedToolchain([built], toolchainWithoutKit.compiler)).toBeNull();
+    expect(findImportedToolchain([], toolchainWithoutKit.compiler)).toBeNull();
   });
 });
 

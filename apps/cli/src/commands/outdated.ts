@@ -5,6 +5,12 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
+import type {
+  CandidateRefusal,
+  CombinationRefusal,
+  ReleaseAgeWait,
+  VersionRefusalNotAccepted,
+} from '@rattlebell/resolver/version-refusals';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -13,17 +19,18 @@ import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/
 import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 import { findNewestResolvableVersion } from '@rattlebell/contract/package-document';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
+import {
+  findBindingAcceptanceRefusal,
+  findPlatformRefusal,
+  findReleaseAgeWait,
+  formatVersionRefusal,
+  isCombinationRefusal,
+} from '@rattlebell/resolver/version-refusals';
 
 import type { Command } from '../command.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 import type { AnsweredLockedVersion, DeprecatedVersion } from '../resolve/locked-versions.ts';
 import type { PassedOverPackage } from '../resolve/resolve.ts';
-import type {
-  CandidateRefusal,
-  CombinationRefusal,
-  ReleaseAgeWait,
-  VersionRefusalNotAccepted,
-} from '../resolve/version-refusals.ts';
 
 import { formatCount } from '../lib/format-count.ts';
 import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
@@ -33,13 +40,6 @@ import { loadLocalPackages } from '../lib/project.ts';
 import { buildNext, buildNote, buildStatus, parseAsideProse, shouldShowDetail } from '../output/blocks.ts';
 import { listDeprecatedBlocks } from '../output/install-report.ts';
 import { listDeprecatedVersions } from '../resolve/locked-versions.ts';
-import {
-  findBindingAcceptanceRefusal,
-  findPlatformRefusal,
-  findReleaseAgeWait,
-  formatVersionRefusal,
-  isCombinationRefusal,
-} from '../resolve/version-refusals.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions, planResolvedInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';

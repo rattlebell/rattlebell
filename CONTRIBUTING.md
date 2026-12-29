@@ -38,6 +38,15 @@ pnpm --filter rattlebell run check:binary
 
 The archive lands in `apps/cli/dist-binary`. The executable holds the Node.js that runs the build, which has to come from nodejs.org or be built like it: one that loads Node.js as a shared library, as Homebrew ships it, cannot carry the program. On Windows, `signtool` of the Windows SDK has to be in the `PATH`.
 
+To build the extension for VS Code and start a window of VS Code with it:
+
+```sh
+pnpm --filter rattlebell-vscode run build
+code --extensionDevelopmentPath="$PWD/apps/vscode"
+```
+
+`pnpm --filter rattlebell-vscode run package` packs it into `apps/vscode/dist/rattlebell-vscode.vsix`, and `pnpm --filter rattlebell-vscode run test:start` then tests that file in a real VS Code, which it downloads.
+
 ## What is where
 
 The repository is a pnpm workspace.
@@ -47,8 +56,9 @@ The repository is a pnpm workspace.
 | `apps/cli`               | the command `bell`, published to npm as `rattlebell`              |
 | `apps/checker`           | the platform checker: proves one published version                |
 | `apps/kit-publisher`     | the hourly job that publishes the proof kits as GitHub releases   |
+| `apps/vscode`            | the extension for VS Code: helps to edit `rattlebell.json`        |
 | `packages/contract`      | the formats that cross a boundary, and the client of the registry |
-| `packages/resolver`      | the search for dependency versions, for `bell` and the registry   |
+| `packages/resolver`      | the search for dependency versions, and what a range takes        |
 | `packages/proof-system`  | the way to prove, build, test, format, and read a project         |
 | `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
 | `packages/child-process` | the runner of a child process, for every app                      |
@@ -71,6 +81,7 @@ flowchart LR
   cli["apps/cli<br>the command bell"]
   checker["apps/checker"]
   kitPublisher["apps/kit-publisher"]
+  vscode["apps/vscode"]
   resolver["packages/resolver"]
   proofSystem["packages/proof-system"]
   registry(["the registry"])
@@ -79,10 +90,13 @@ flowchart LR
   cli --> resolver
   cli --> proofSystem
   checker --> proofSystem
+  vscode --> resolver
+  vscode -- starts --> cli
   proofSystem -- starts --> cargoRattle
   cli -- HTTP --> registry
   checker -- HTTP --> registry
   kitPublisher -- HTTP --> registry
+  vscode -- HTTP --> registry
 ```
 
 - **`packages/contract` is the ground.** Every app and every package but `child-process` imports it: the schema of `rattlebell.json` and `rattlebell.lock`, the routes of the registry with their client, the error codes, and the catalogue of the commands. What two programs have to agree on stands there once.

@@ -2,31 +2,33 @@ import type { ServedProgram } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
+import type { CandidateContext, YoungVersion } from '@rattlebell/resolver/version-refusals';
 
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
+import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildWebVersionFolderPath } from '@rattlebell/contract/web-paths';
+import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
+import { formatRefusedVersion, formatVersionList, projectlessRoot } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
 import type { Fact } from '../output/blocks.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { FindOtherWay, ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { CandidateContext, YoungVersion } from '../resolve/version-refusals.ts';
 import type { CompilerCommandText, ProgramRouteKind } from '../toolchain/host.ts';
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
-import { formatRelativeTime } from '../lib/format-relative-time.ts';
+import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
 import { findNotStoredError, nameEachMissingDocument } from '../lib/offline.ts';
 import { buildAside, buildFactTable, buildNote, buildStatus } from '../output/blocks.ts';
-import { toOneLine } from '../resolve/foreign-text.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
 import { findProgramSupply, getSupplyTarget } from '../resolve/published-program.ts';
 import { buildMacToolchainNotListedError, findMacBuildToolchain } from '../resolve/toolchain-lock.ts';
-import { formatRefusedVersion, formatVersionList, projectlessRoot } from '../resolve/version-refusals.ts';
+import { formatRefusedVersion, formatVersionList, projectlessRoot } from '@rattlebell/resolver/version-refusals';
 import { COMPILER_IMAGE_TEXT } from '../toolchain/docker/faults.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
 import { prepareProgramRoute } from '../toolchain/program-run.ts';

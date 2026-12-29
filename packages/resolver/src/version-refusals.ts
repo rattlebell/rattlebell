@@ -5,10 +5,11 @@ import type { ManifestDependencyLists, ProjectManifest, WaivingListName } from '
 import type { PackageName, Scope } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
-import type { MissingCombination } from '@rattlebell/resolver/search';
 
 import { formatCompilerText } from '@rattlebell/contract/compilers';
+import { quoteForeignLine, toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
+import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
 import { findDependencyList, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   findOwnEntry,
@@ -23,9 +24,9 @@ import {
 } from '@rattlebell/contract/package-document';
 import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
-import { formatRelativeTime } from '../lib/format-relative-time.ts';
-import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
-import { quoteForeignLine, toVersionNoticeLine } from './foreign-text.ts';
+import type { MissingCombination } from './search.ts';
+
+import { formatRelativeTime } from './format-relative-time.ts';
 
 type VersionRefusalYanked = {
   kind: 'yanked';
@@ -193,17 +194,19 @@ export const projectlessRoot: SearchRoot = {
   ...defaultReleaseAgeSettings,
 };
 
-export const buildProjectlessContext = (
-  params: Pick<CandidateContext, 'now' | 'young' | 'ageMetVersions'>,
+// An omitted field takes the value for a package that no project asks for. By default, a version that is too young is not
+// taken.
+export const buildCandidateContext = (
+  params: Pick<CandidateContext, 'now'> & Partial<CandidateContext>,
 ): CandidateContext =>
 {
   return {
     root: projectlessRoot,
     compiler: null,
-    now: params.now,
-    young: params.young,
-    ageMetVersions: params.ageMetVersions,
+    young: { kind: 'wait' },
+    ageMetVersions: {},
     locked: null,
+    ...params,
   };
 };
 

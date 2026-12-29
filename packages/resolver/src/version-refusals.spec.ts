@@ -1,19 +1,19 @@
 import type { PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
+import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
 
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
-import { describe, expect, it } from 'vitest';
-
-import type { SpecPlatform } from '../testing/package-documents.ts';
-import type { CandidateRefusal, RefusedVersion, VersionRefusalNotAccepted } from './version-refusals.ts';
-
 import {
   buildSpecPackageVersion,
   specAcceptedElsewhere,
-  specAcceptedElsewhereRefusal,
   specCompiler,
-} from '../testing/package-documents.ts';
+} from '@rattlebell/contract/package-document.fixtures';
+import { versionSchema } from '@rattlebell/contract/versions';
+import { describe, expect, it } from 'vitest';
+
+import type { CandidateRefusal, RefusedVersion, VersionRefusalNotAccepted } from './version-refusals.ts';
+
+import { specAcceptedElsewhereRefusal } from './version-refusals.fixtures.ts';
 import {
   formatRefusedVersion,
   formatUnprovedVersion,
@@ -36,13 +36,7 @@ const buildRefusedVersion = (state: NotAcceptedState): RefusedVersion<VersionRef
 
 const buildFilePathVersion = (version: string, platform: SpecPlatform): PackageVersion =>
 {
-  return buildSpecPackageVersion({
-    name: 'file_path',
-    version: version,
-    integrity: `sha256-${'A'.repeat(43)}=`,
-    publishedAt: '2026-01-01T00:00:00.000Z',
-    platform: platform,
-  });
+  return buildSpecPackageVersion({ name: 'file_path', version: version, platform: platform });
 };
 
 // What the registry says of version 1.5.0 of file_path for it to read as each state in a project of specCompiler.

@@ -3,6 +3,7 @@ import { readdir, rm, writeFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
+import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
 
 import type { CommandContext } from '../command.ts';
 import type { UpdateGlobalResult } from './update-global.ts';
@@ -22,7 +23,6 @@ import {
   updateSpecPrograms,
 } from '../testing/kept-programs.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
-import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import {
   answerBytes,
   answerRedirect,

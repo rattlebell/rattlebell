@@ -11,7 +11,7 @@ import { formatCount } from '../lib/format-count.ts';
 import { formatDuration } from '../lib/format-duration.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { formatSourceMessage, formatSourcePlace, formatTrust, splitForeignLines } from '../resolve/answer-text.ts';
-import { quoteForeignText, toOneLine } from '../resolve/foreign-text.ts';
+import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
 import { buildAside, buildNote, buildStatus, parseAsideProse, parseProse } from './blocks.ts';
 import { countAnswers } from './proof-report.ts';
 
