@@ -1,3 +1,4 @@
+import type { ReadableFunction } from '@rattlebell/contract/capabilities';
 import type {
   CheckAnswer,
   CheckProvenance,
@@ -414,6 +415,21 @@ type FunctionsOutcomeLoaded = {
 
 export type FunctionsOutcome = FunctionsOutcomeLoaded | ProjectRunUnanswered;
 
+// What a function of any crate of a project may do, as its source says it. It says nothing about whether that is proved.
+export type CrateFunction = ReadableFunction & {
+  crateName: PackageName;
+};
+
+type CrateFunctionsOutcomeLoaded = {
+  kind: 'loaded';
+  // Of every crate of the project, in its order, and in the order of the source within one.
+  functions: CrateFunction[];
+  // As the one of ProofOutcome, so a proof with the same one proved the sources these functions stand in.
+  proofInputDigest: Integrity;
+};
+
+export type CrateFunctionsOutcome = CrateFunctionsOutcomeLoaded | ProjectRunUnanswered;
+
 export type SourceText = {
   language: SourceLanguage;
   // As the file holds it, so also what is no UTF-8.
@@ -468,6 +484,8 @@ export type ProofSystem = {
   loadContracts: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
   // Every function of the root package and its programs, with where its body stands, and none of a dependency.
   loadFunctions: (run: ProjectRun) => Promise<BellResult<FunctionsOutcome>>;
+  // Every function of every crate of the project, public or private, with what it may do.
+  loadCrateFunctions: (run: ProjectRun) => Promise<BellResult<CrateFunctionsOutcome>>;
   // Answers one per source, in their order, and changes no file but those of the work folder. A toolchain with its proof
   // kit lays out more sources than one without.
   formatSources: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
