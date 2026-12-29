@@ -1160,17 +1160,33 @@ const openSpecCallContext = async (): Promise<SpecCallContext> =>
 
 describe('buildProcessContext', () =>
 {
-  it('carries the token of RATTLEBELL_TOKEN, the global fetch, the version of bell and the port to a person', async () =>
+  it('carries the token of RATTLEBELL_TOKEN, the version of bell and the port to a person', async () =>
   {
     const askPerson: AskPerson = () => Promise.resolve('');
     const context = await loadSpecProcessContext({ askPerson: askPerson });
 
     expect(context.token).toBe('bell_ci_environment');
-    expect(context.fetch).toBe(fetch);
     expect(context.askPerson).toBe(askPerson);
     expect(context.bellVersion).toBe(
       await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')),
     );
+  });
+
+  it('uses the global fetch with a deadline for registry reads and passes writes straight through', async () =>
+  {
+    const start = vi.fn<typeof fetch>(() => Promise.resolve(new Response()));
+    vi.stubGlobal('fetch', start);
+    onTestFinished(() =>
+    {
+      vi.unstubAllGlobals();
+    });
+    const context = await loadSpecProcessContext({});
+
+    await context.fetch('https://r.test/file');
+    await context.fetch('https://r.test/upload', { method: 'PUT' });
+
+    expect(start.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(start.mock.calls[1]).toEqual(['https://r.test/upload', { method: 'PUT' }]);
   });
 
   it('keeps both stores at absolute paths for a relative RATTLEBELL_HOME', async () =>
