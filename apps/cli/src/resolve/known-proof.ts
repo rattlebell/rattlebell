@@ -1,3 +1,4 @@
+import type { PackageName } from '@rattlebell/contract/names';
 import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import { z } from 'zod';
@@ -22,7 +23,7 @@ export const knownProofSchema = z.object({
 
 export type KnownProof = z.infer<typeof knownProofSchema>;
 
-export const listAcceptedNames = (packages: CrateAnswer[]): string[] =>
+export const listAcceptedNames = (packages: CrateAnswer[]): PackageName[] =>
 {
   return packages.filter((crate) => crate.answer.state === 'accepted').map((crate) => crate.name);
 };
