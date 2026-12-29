@@ -36,7 +36,7 @@ import {
   TOOLCHAIN_LIST_TEXT,
 } from '../lib/offline.ts';
 import { downloadMissingTarballs, findMissingTarballTexts } from '../lib/package-downloads.ts';
-import { loadProjectFiles, loadProjectFilesToMove, updateProjectFilesAndThen } from '../lib/project-files.ts';
+import { loadProjectFiles, loadProjectFilesForInstall, updateProjectFilesAndThen } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNext, buildStatusRow } from '../output/blocks.ts';
@@ -806,8 +806,12 @@ export const installCommand: Command<'install', InstallCommandResult> = {
     const installed = await installProject({
       context: context,
       projectFolderPath: projectFolderPath.value,
-      // Only the flag itself or a yes replaces a file from before bell 0.9.0, never an environment without CI.
-      loadFiles: lockfileOption === false || confirmedMove !== null ? loadProjectFilesToMove : loadProjectFiles,
+      loadFiles: (folderPath) =>
+        loadProjectFilesForInstall(folderPath, {
+          // Only the flag itself or a yes replaces a file from before bell 0.9.0.
+          mayMove: lockfileOption === false || confirmedMove !== null,
+          mayMerge: !isFrozen,
+        }),
       // The one of the question, so the install writes the pin the person read there.
       loadToolchains: loadToolchains,
       buildDraft: (manifest) => manifest,
@@ -830,6 +834,14 @@ export const installCommand: Command<'install', InstallCommandResult> = {
     }
 
     const { manifest, previous, result } = installed.value;
+
+    if (previous.conflictText !== undefined)
+    {
+      context.report({
+        kind: 'notice',
+        text: 'Resolved the merge conflict in rattlebell.lock. Review it before committing.',
+      });
+    }
 
     return { success: true, value: { ...result, move: buildInstallMove(previous.move, manifest.rattle) } };
   },

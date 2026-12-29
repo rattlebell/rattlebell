@@ -55,7 +55,7 @@ type FileText =
   | JsonFileOutcomeUnreadable
   | { kind: 'text'; text: string; };
 
-const loadFileText = async (filePath: string): Promise<FileText> =>
+export const loadFileText = async (filePath: string): Promise<FileText> =>
 {
   try
   {

@@ -20,7 +20,7 @@ import type { LocalPackage } from '../resolve/resolve.ts';
 import type { FoundJsonFileOutcome, JsonFileOutcome } from './json-file.ts';
 
 import { findLockedMacToolchain, findLockedToolchain, formatToolchainText } from '../resolve/toolchain-lock.ts';
-import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
+import { loadFileText, parseJsonFileText, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
 import { collectNamesReachableFromManifest } from './locked-packages.ts';
 
 const LOCKFILE_FROZEN_FIX =
@@ -64,13 +64,25 @@ const findOtherFormatError = (wording: LockfileWording, json: unknown): BellErro
   return { ...error, fix: wording.otherFormatFix };
 };
 
-export const loadLockfileOutcome = (projectFolderPath: string): Promise<JsonFileOutcome<LockfileFormat2>> =>
+type LockfileOutcome = JsonFileOutcome<LockfileFormat2> & {
+  // Only for a local file with conflict markers. Keep the same read for both sides of the merge.
+  conflictText?: string;
+};
+
+export const loadLockfileOutcome = async (projectFolderPath: string): Promise<LockfileOutcome> =>
 {
-  return loadJsonFile({
-    filePath: join(projectFolderPath, LOCKFILE_FILE_NAME),
-    schema: lockfileFormat2Schema,
-    kind: 'project',
-  });
+  const file = await loadFileText(join(projectFolderPath, LOCKFILE_FILE_NAME));
+
+  if (file.kind !== 'text')
+  {
+    return file;
+  }
+
+  const outcome = parseJsonFileText(file.text, lockfileFormat2Schema, 'project');
+
+  return outcome.kind === 'not-json' && /^\uFEFF?<<<<<<<(?: |$)/mu.test(file.text)
+    ? { ...outcome, conflictText: file.text }
+    : outcome;
 };
 
 // A lockfile of another format is an error that says what to do.
@@ -105,9 +117,22 @@ export const foundLockfileOutcomeToResult = (
 // Null for a project without a lockfile.
 export const lockfileOutcomeToResult = (
   projectFolderPath: string,
-  outcome: JsonFileOutcome<LockfileFormat2>,
+  outcome: LockfileOutcome,
 ): BellResult<LockfileFormat2 | null> =>
 {
+  if (outcome.conflictText !== undefined)
+  {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-lockfile',
+        message: `${join(projectFolderPath, LOCKFILE_FILE_NAME)} holds a merge conflict.`,
+        fix:
+          `Resolve any conflict in ${MANIFEST_FILE_NAME} first, then run \`bell install --no-frozen-lockfile\` outside CI and review ${LOCKFILE_FILE_NAME}.`,
+      },
+    };
+  }
+
   return outcome.kind === 'absent'
     ? { success: true, value: null }
     : foundLockfileOutcomeToResult(buildProjectLockfileWording(projectFolderPath), outcome);
