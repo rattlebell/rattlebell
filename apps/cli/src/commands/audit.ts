@@ -3,6 +3,8 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { Version } from '@rattlebell/contract/versions';
+import type { ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
 
 import { advisorySeverities, compareSeverities } from '@rattlebell/contract/advisories';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -13,6 +15,7 @@ import type { Command, CommandContext } from '../command.ts';
 import type { DependencyChainLink } from '../lib/dependency-chains.ts';
 import type { Block, RichText, Span } from '../output/blocks.ts';
 import type { FindingGroup, GroupedFindings } from '../output/finding-blocks.ts';
+import type { FixStep, HeldFix } from '../resolve/held-fix.ts';
 import type {
   AdvisoryReport,
   LockedVersionFinding,
@@ -39,11 +42,28 @@ import {
   listUncheckedBlocks,
 } from '../output/install-report.ts';
 import { buildPackageText } from '../output/locked-package.ts';
+import { formatFixStep } from '../resolve/held-fix.ts';
 import { buildAdvisoryReport, listLockedVersionFindings } from '../resolve/locked-versions.ts';
-import { emptyAuditFix, installAdvisoryFix, listAuditFixBlocks } from './audit-fix.ts';
+import { emptyAuditFix, installAdvisoryFix, listAuditFixBlocks, loadAdvisoryFix } from './audit-fix.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
+import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
-type AuditFinding = LockedVersionFinding & {
+type AdvisoryFinding = Extract<LockedVersionFinding, { kind: 'advisory'; }>;
+
+// When a version no advisory reaches installs, and how to take it before.
+type FixedReleaseAge = {
+  version: Version;
+  wait: ReleaseAgeWait;
+  // Those of the held fix.
+  steps: FixStep[];
+};
+
+type AgedAdvisoryFinding = AdvisoryFinding & {
+  // null unless the minimum release age alone holds the fix of the package back, and where no fix could be planned.
+  fixedReleaseAge: FixedReleaseAge | null;
+};
+
+type AuditFinding = (AgedAdvisoryFinding | Exclude<LockedVersionFinding, AdvisoryFinding>) & {
   // The shortest chain from a direct dependency of the project to the package, the first bell why lists; empty when no
   // dependency leads to it any more.
   chain: DependencyChainLink[];
@@ -137,7 +157,6 @@ const formatCommandSteps = (commands: string[]): string =>
   return commands.map((command) => `\`${command}\``).join(', then ');
 };
 
-// When a fixed version that is only too young installs, and how to take it before.
 const listReleaseAgeLines = (finding: AuditFinding): RichText[] =>
 {
   if (finding.kind !== 'advisory' || finding.fixedReleaseAge === null)
@@ -145,13 +164,11 @@ const listReleaseAgeLines = (finding: AuditFinding): RichText[] =>
     return [];
   }
 
-  const { takingCommands, wait } = finding.fixedReleaseAge;
-  const takingText = takingCommands.length === 0
-    ? `${formatCommandSteps(finding.fixCommands)} names how to take it now`
-    : `To take it now, run ${formatCommandSteps(takingCommands)}`;
+  const { version, wait, steps } = finding.fixedReleaseAge;
+  const stepsText = steps.map(formatFixStep).join(' ');
 
   return [
-    parseAsideProse(`${finding.advisory.fixed} installs from ${formatReleaseAgeEnd(wait)}. ${takingText}`),
+    parseAsideProse(`${version} installs from ${formatReleaseAgeEnd(wait)}. To take it now: ${stepsText}`),
   ];
 };
 
@@ -210,11 +227,9 @@ const loadGraphAudit = async (params: {
     versions: listLockedRegistryVersions(params.lockfile),
   });
   const found = listLockedVersionFindings({
-    packages: params.lockfile.packages,
     locked: locked,
     root: params.manifest,
     compiler: params.lockfile.toolchain?.compiler ?? null,
-    now: params.context.now(),
     registry: registry,
   });
 
@@ -223,6 +238,30 @@ const loadGraphAudit = async (params: {
     advisories: buildAdvisoryReport(locked, registry),
     isUnanswered: locked.length > 0 && found.unchecked.length === locked.length,
   };
+};
+
+const findFixedReleaseAge = (heldFixes: HeldFix[], name: PackageName): FixedReleaseAge | null =>
+{
+  const held = heldFixes.find((candidate) => candidate.name === name);
+
+  return held === undefined || held.reason.kind !== 'too-young'
+    ? null
+    : { version: held.reason.version, wait: held.reason.releaseAge.wait, steps: held.steps };
+};
+
+const buildAuditFinding = (params: {
+  finding: LockedVersionFinding;
+  heldFixes: HeldFix[];
+  chain: DependencyChainLink[];
+}): AuditFinding =>
+{
+  return params.finding.kind === 'advisory'
+    ? {
+      ...params.finding,
+      fixedReleaseAge: findFixedReleaseAge(params.heldFixes, params.finding.name),
+      chain: params.chain,
+    }
+    : { ...params.finding, chain: params.chain };
 };
 
 // Without the option every advisory counts, so the least severe one does.
@@ -279,38 +318,81 @@ export const auditCommand: Command<'audit', AuditResult> = {
       return audited;
     }
 
-    const buildResult = (audit: GraphAudit, auditedLockfile: LockfileFormat2, fix: AuditFix | null): AuditResult =>
+    const buildResult = (params: {
+      audit: GraphAudit;
+      // The one of the audit.
+      lockfile: LockfileFormat2;
+      heldFixes: HeldFix[];
+      fix: AuditFix | null;
+    }): AuditResult =>
     {
-      const chains = collectShortestChains(project.manifest, auditedLockfile.packages);
+      const chains = collectShortestChains(project.manifest, params.lockfile.packages);
 
       return {
         projectName: project.manifest.name,
-        findings: audit.findings.map((finding): AuditFinding =>
+        findings: params.audit.findings.map((finding) =>
         {
-          return { ...finding, chain: chains.get(finding.name) ?? [] };
+          return buildAuditFinding({
+            finding: finding,
+            heldFixes: params.heldFixes,
+            chain: chains.get(finding.name) ?? [],
+          });
         }),
-        unchecked: audit.unchecked,
-        unservedAdvisories: audit.advisories.unserved,
+        unchecked: params.audit.unchecked,
+        unservedAdvisories: params.audit.advisories.unserved,
         failingSeverity: failingSeverity.value,
-        fix: fix,
+        fix: params.fix,
       };
     };
 
     const { affected } = audited.value.advisories;
 
-    if (!input.options.fix || affected.length === 0)
+    if (affected.length === 0)
     {
       return {
         success: true,
-        value: buildResult(audited.value, lockfile, input.options.fix ? emptyAuditFix : null),
+        value: buildResult({
+          audit: audited.value,
+          lockfile: lockfile,
+          heldFixes: [],
+          fix: input.options.fix ? emptyAuditFix : null,
+        }),
       };
     }
 
-    const fixed = await installAdvisoryFix({
+    const loadToolchains = buildRunToolchainLoader(context);
+    const loaded = await loadAdvisoryFix({
       context: context,
       files: files.value,
       affected: affected,
       loadDocument: runLoadDocument,
+      loadToolchains: loadToolchains,
+    });
+
+    if (!input.options.fix)
+    {
+      // The audit answers from the lockfile alone, so a plan that needs more and does not load costs only the wait.
+      return {
+        success: true,
+        value: buildResult({
+          audit: audited.value,
+          lockfile: lockfile,
+          heldFixes: loaded.success ? loaded.value.plan.held : [],
+          fix: null,
+        }),
+      };
+    }
+
+    if (!loaded.success)
+    {
+      return loaded;
+    }
+
+    const fixed = await installAdvisoryFix({
+      context: context,
+      loaded: loaded.value,
+      loadDocument: runLoadDocument,
+      loadToolchains: loadToolchains,
     });
 
     if (!fixed.success)
@@ -326,7 +408,10 @@ export const auditCommand: Command<'audit', AuditResult> = {
       lockfile: fixedLockfile,
     });
 
-    return { success: true, value: buildResult(left, fixedLockfile, fix) };
+    return {
+      success: true,
+      value: buildResult({ audit: left, lockfile: fixedLockfile, heldFixes: fix.held, fix: fix }),
+    };
   },
   blocks: (result) =>
   {

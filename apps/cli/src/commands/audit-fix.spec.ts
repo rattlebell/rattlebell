@@ -55,6 +55,17 @@ const heldHttp: HeldFix = {
   steps: [{ kind: 'command', command: 'bell add http@^2.0.0' }, { kind: 'command', command: 'bell audit --fix' }],
 };
 
+const youngWait = { comesOfAgeAt: '2026-01-02T18:00:00.000Z', remainingMs: 42 * 60 * 60 * 1000 };
+
+const youngHttp: HeldFix = {
+  ...heldHttp,
+  reason: {
+    kind: 'too-young',
+    version: toSpecVersion('1.4.2'),
+    releaseAge: { wait: youngWait, entries: ['http'] },
+  },
+};
+
 const planSpecFix = (fix: Partial<AdvisoryFix>): void =>
 {
   planAdvisoryFix.mockImplementation((params) =>
@@ -277,15 +288,22 @@ warning  Not fixed: 1 package
       advisories: { '1.0.0': [advisory] },
     });
     publishSpecPackage('json', ['1.2.0', '1.4.2'], { advisories: { '1.2.0': [advisory] } });
-    planSpecFix({ lockfile: buildSpecLockedHttpWithJson('1.4.2'), resolved: [affectedJson], held: [heldHttp] });
+    planSpecFix({ lockfile: buildSpecLockedHttpWithJson('1.4.2'), resolved: [affectedJson], held: [youngHttp] });
 
     const audited = getSpecValue(await runFix());
     const [noticeText] = listSpecNoticeTexts(specWorld.events);
 
     expect(noticeText).toContain('\nwarning  Not fixed: 1 package\n  http 1.0.0: ');
     expect(noticeText).toContain('`bell add http@^2.0.0`');
-    expect(audited.findings).toMatchObject([{ kind: 'advisory', name: 'http' }]);
+    expect(audited.findings).toMatchObject([
+      {
+        kind: 'advisory',
+        name: 'http',
+        fixedReleaseAge: { version: '1.4.2', wait: youngWait, steps: youngHttp.steps },
+      },
+    ]);
     expect(auditCommand.exitStatus?.(audited)).toBe(2);
+    expect(planAdvisoryFix).toHaveBeenCalledTimes(1);
   });
 
   it('fixes an advisory below --severity too', async () =>

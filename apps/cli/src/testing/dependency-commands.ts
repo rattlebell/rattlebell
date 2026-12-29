@@ -74,6 +74,8 @@ type SpecWorld = {
   // Whether the lockfile on the disk has the format before 0.9.0, until a command writes it.
   hasOldLockfile: boolean;
   locals: Record<PackageName, LocalPackage>;
+  // The answer of loadLocalPackages instead of the locals.
+  localsFailure: BellError | null;
   resolutionError: BellError | null;
   // What the fake resolver answers as passed over, since the rule has its home in resolve/resolve.ts.
   resolutionPassedOver: PassedOverPackage[];
@@ -169,6 +171,7 @@ const buildEmptySpecWorld = (): SpecWorld =>
     lockfile: null,
     hasOldLockfile: false,
     locals: {},
+    localsFailure: null,
     resolutionError: null,
     resolutionPassedOver: [],
     resolutionReleaseAgeHold: null,
@@ -509,7 +512,11 @@ export const fakeProjectModule: typeof ProjectModule = {
   },
   loadLocalPackages: () =>
   {
-    return Promise.resolve({ success: true, value: specWorld.locals });
+    return Promise.resolve(
+      specWorld.localsFailure === null
+        ? { success: true, value: specWorld.locals }
+        : { success: false, error: specWorld.localsFailure },
+    );
   },
   saveManifest: (params) =>
   {

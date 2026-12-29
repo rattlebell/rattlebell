@@ -105,7 +105,7 @@ A version can stand in two groups, such as one that is yanked and waived. Each f
   Fix: bell audit --fix
 ```
 
-Where the fixed version is only younger than the [minimum release age](/docs/dependencies#minimum-release-age), one more line says when it installs and, for a package `rattlebell.json` lists, which call of `bell add --allow-young` takes it now.
+Where the [minimum release age](/docs/dependencies#minimum-release-age) alone keeps [--fix](#bell-audit---fix) from a version no advisory reaches, one more line says from when that version installs and how to take it now: with a call of `bell add --allow-young`, or, for a package `rattlebell.json` does not list, with an entry in `minimumReleaseAgeExclude`.
 
 A registry can send [no word on advisories](/docs/advisories#a-registry-without-advisories). The audit then names the packages it heard nothing about, and its exit status stays as it is.
 
@@ -121,7 +121,7 @@ A registry can send [no word on advisories](/docs/advisories#a-registry-without-
 
 A `bell update` that keeps a yanked version still exits with 0, so run `bell audit` again to see whether the version moved. The form of `bell add` that changes a range is `bell add <name>@<range>`.
 
-Without `--fix`, the command needs only `rattlebell.json` and `rattlebell.lock`, resolves nothing, and changes nothing, so it also answers for a lockfile that a frozen install refuses. Its exit status tells a script what it found:
+Without `--fix`, the command changes nothing and needs only `rattlebell.json` and `rattlebell.lock`, so it also answers for a lockfile that a frozen install refuses. Only the line about a version that is too young needs what a fix needs, such as the manifests of the path dependencies, and is left out without them. Its exit status tells a script what it found:
 
 | Status | Meaning                                                                                                                           |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------- |

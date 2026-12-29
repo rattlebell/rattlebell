@@ -32,7 +32,7 @@ import { buildChangeTable, listChangeBlocks } from '../output/package-changes.ts
 import { planAdvisoryFix } from '../resolve/advisory-fix.ts';
 import { listHeldFixTexts } from '../resolve/held-fix.ts';
 import { installProject, planResolvedInstall } from './install.ts';
-import { buildRunToolchainLoader, loadProjectToolchainEntry } from './toolchain-entry.ts';
+import { loadProjectToolchainEntry } from './toolchain-entry.ts';
 import { buildChangedProjectError, reviewStep } from './unconfirmed-step.ts';
 
 export type AuditFix = {
@@ -139,15 +139,18 @@ const buildChangedPlanError = (change: string, fixCommand: string): BellError =>
   });
 };
 
-type LoadedAdvisoryFix = {
+export type LoadedAdvisoryFix = {
   planned: PlannedProject;
   plan: AdvisoryFix;
 };
 
-const loadAdvisoryFix = async (params: {
+// Asks nothing, reports no notice, and writes nothing.
+export const loadAdvisoryFix = async (params: {
   context: CommandContext;
   files: InstalledProjectFiles;
+  // Of the advisory report of the lockfile.
   affected: AffectedVersion[];
+  // The one of the run, which read the document of each locked package.
   loadDocument: LoadDocument;
   loadToolchains: LoadToolchains;
 }): Promise<BellResult<LoadedAdvisoryFix>> =>
@@ -196,31 +199,22 @@ const loadAdvisoryFix = async (params: {
 // can move.
 export const installAdvisoryFix = async (params: {
   context: CommandContext;
-  files: InstalledProjectFiles;
-  // Of the advisory report of the lockfile.
-  affected: AffectedVersion[];
-  // The one of the run, which read the document of each locked package.
+  loaded: LoadedAdvisoryFix;
+  // Those the plan was loaded with.
   loadDocument: LoadDocument;
+  loadToolchains: LoadToolchains;
 }): Promise<BellResult<InstalledAdvisoryFix>> =>
 {
-  const loadToolchains = buildRunToolchainLoader(params.context);
-  const loaded = await loadAdvisoryFix({ ...params, loadToolchains: loadToolchains });
-
-  if (!loaded.success)
-  {
-    return loaded;
-  }
-
-  const { plan, planned } = loaded.value;
+  const { plan, planned } = params.loaded;
   const fix: AuditFix = {
-    changes: listPackageChanges(params.files.lockfile, plan.lockfile.packages),
+    changes: listPackageChanges(planned.files.lockfile, plan.lockfile.packages),
     resolved: plan.resolved,
     held: plan.held,
   };
 
   if (fix.changes.length === 0)
   {
-    return { success: true, value: { fix: fix, lockfile: params.files.lockfile } };
+    return { success: true, value: { fix: fix, lockfile: planned.files.lockfile } };
   }
 
   const fixCommand = formatAdvisoryFixCommand(findRegistryOption(params.context));
@@ -238,9 +232,9 @@ export const installAdvisoryFix = async (params: {
 
   const installed = await installProject({
     context: params.context,
-    projectFolderPath: params.files.project.folderPath,
+    projectFolderPath: planned.files.project.folderPath,
     loadDocument: params.loadDocument,
-    loadToolchains: loadToolchains,
+    loadToolchains: params.loadToolchains,
     buildDraft: (manifest) => manifest,
     planInstall: (inputs) =>
     {
@@ -255,7 +249,7 @@ export const installAdvisoryFix = async (params: {
       return planResolvedInstall({
         context: params.context,
         loadDocument: params.loadDocument,
-        loadToolchains: loadToolchains,
+        loadToolchains: params.loadToolchains,
         manifest: inputs.draft,
         lockfile: plan.lockfile,
         locals: inputs.locals,

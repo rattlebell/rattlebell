@@ -1,19 +1,20 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { LockedPackage } from '@rattlebell/contract/lockfile';
+import type { SpecProjectManifestFields } from '@rattlebell/contract/manifest.fixtures';
 import type { VersionYank } from '@rattlebell/contract/package-document';
 
-import {
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
-  buildSpecVersionAdvisory,
-} from '@rattlebell/contract/package-document.fixtures';
+import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures';
+import { buildSpecAcceptedCheck, buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.fixtures';
 
 import '../testing/dependency-command-mocks.ts';
 
+import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type { AuditResult } from './audit.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -26,7 +27,7 @@ import {
   specWorld,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { buildSpecIntegrity } from '../testing/package-documents.ts';
+import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import { auditCommand } from './audit.ts';
 import { whyCommand } from './why.ts';
 
@@ -96,27 +97,46 @@ const setUpMixedProject = (): void =>
   });
 };
 
-// json 1.2.0 below http, with 1.4.2 published 30 hours before the time of the spec.
-const setUpYoungFix = (dependencies: Record<string, string>): void =>
+type AgedProject = {
+  project: SpecProjectManifestFields;
+  // The versions of each package of the registry, by name.
+  packages: Record<string, SpecAgedVersion[]>;
+  locked: Record<string, LockedPackage>;
+};
+
+const setUpAgedProject = (params: AgedProject): void =>
 {
-  publishSpecPackage('http', ['1.0.0'], { dependencies: { '1.0.0': { json: '^1.0.0' } } });
-  specWorld.documents.push(buildSpecPackageDocumentFromVersions({
-    name: 'json',
-    versions: [
-      buildSpecPackageVersion({
-        name: 'json',
-        version: '1.2.0',
-        integrity: buildSpecIntegrity('json', '1.2.0'),
-        publishedAt: '2025-01-01T00:00:00.000Z',
-        advisories: [advisory],
-      }),
-      buildSpecPackageVersion({ name: 'json', version: '1.4.2', publishedAt: '2025-12-30T18:00:00.000Z' }),
-    ],
-  }));
-  specWorld.manifest = buildSpecManifest(dependencies);
-  specWorld.lockfile = buildSpecLockfile({
-    http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
-    json: buildLockedRegistryPackage('json', '1.2.0'),
+  specWorld.documents = Object.entries(params.packages).map(([name, versions]) =>
+  {
+    return buildSpecAgedPackageDocument({ name: name, now: buildSpecCommandContext().now(), versions: versions });
+  });
+  specWorld.manifest = buildSpecProjectManifest('app', params.project);
+  specWorld.lockfile = buildSpecLockfile(params.locked);
+};
+
+const affectedJson: SpecAgedVersion = { version: '1.2.0', advisories: [advisory] };
+const youngJson: SpecAgedVersion = { version: '1.4.2', hoursAgo: 30 };
+// Until youngJson is older than the 72 hours of the minimum release age.
+const youngJsonWait = { comesOfAgeAt: '2026-01-02T18:00:00.000Z', remainingMs: 42 * 60 * 60 * 1000 };
+
+const lockedJson = { json: buildLockedRegistryPackage('json', '1.2.0') };
+const lockedHttpAndJson = { http: buildLockedRegistryPackage('http', '1.0.0', ['json']), ...lockedJson };
+
+// http 1.0.0, which the platform accepted with each of the combinations.
+const buildHttpAcceptedWith = (combinations: Record<string, string>[]): SpecAgedVersion[] =>
+{
+  return [{ version: '1.0.0', dependencies: { json: '^1.0.0' }, platform: [buildSpecAcceptedCheck(combinations)] }];
+};
+
+const setUpYoungFixBelowHttp = (dependencies: Record<string, string>): void =>
+{
+  setUpAgedProject({
+    project: { dependencies: dependencies },
+    packages: {
+      http: [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }],
+      json: [affectedJson, youngJson],
+    },
+    locked: lockedHttpAndJson,
   });
 };
 
@@ -200,20 +220,203 @@ describe('auditCommand of an advisory', () =>
     {
       title: 'the call that takes it now for a package the project lists',
       dependencies: { http: '^1.0.0', json: '^1.2.0' },
-      expected: 'To take it now, run `bell add --allow-young --registry https://r.test json@^1.2.0`',
+      expected: 'Run `bell add --allow-young --registry https://r.test json@^1.2.0`.',
     },
     {
-      title: 'the fix for a package below another one',
+      title: 'the entry of minimumReleaseAgeExclude for a package below another one',
       dependencies: { http: '^1.0.0' },
-      expected: '`bell audit --fix --registry https://r.test` names how to take it now',
+      expected: 'Add "json" to minimumReleaseAgeExclude in rattlebell.json.',
     },
   ])('says until when a fixed version is too young, and names $title', async ({ dependencies, expected }) =>
   {
-    setUpYoungFix(dependencies);
+    setUpYoungFixBelowHttp(dependencies);
 
     expect(drawSpecResult(auditCommand, getSpecValue(await runAudit())).plain).toContain(
-      `\n  1.4.2 installs from 2026-01-02T18:00:00.000Z, in 42 hours. ${expected}\n  Fix: `,
+      `\n  1.4.2 installs from 2026-01-02T18:00:00.000Z, in 42 hours. To take it now: ${expected} Run \`bell audit --fix --registry https://r.test\`.\n  Fix: \`bell audit --fix --registry https://r.test\`\n`,
     );
+  });
+
+  it.each<AgedProject & { title: string; }>([
+    {
+      title: 'the range of the project on a package the fixed version needs keeps it out',
+      project: { dependencies: { json: '^1.0.0', text: '^1.0.0' } },
+      packages: {
+        json: [
+          { ...affectedJson, dependencies: { text: '^1.0.0' } },
+          { ...youngJson, dependencies: { text: '^2.0.0' } },
+        ],
+        text: [{ version: '1.0.0' }, { version: '2.0.0' }],
+      },
+      locked: {
+        json: buildLockedRegistryPackage('json', '1.2.0', ['text']),
+        text: buildLockedRegistryPackage('text', '1.0.0'),
+      },
+    },
+    {
+      title: 'the platform accepted the fixed version only with one the project keeps out',
+      project: { dependencies: { json: '^1.0.0', text: '~1.0.0' } },
+      packages: {
+        json: [
+          { ...affectedJson, dependencies: { text: '^1.0.0' } },
+          {
+            ...youngJson,
+            dependencies: { text: '^1.0.0' },
+            platform: [buildSpecAcceptedCheck([{ text: '1.1.0' }])],
+          },
+        ],
+        text: [{ version: '1.0.0' }, { version: '1.1.0' }],
+      },
+      locked: {
+        json: buildLockedRegistryPackage('json', '1.2.0', ['text']),
+        text: buildLockedRegistryPackage('text', '1.0.0'),
+      },
+    },
+    {
+      title: 'another advisory reaches the fixed version, and none is newer',
+      project: { dependencies: { json: '^1.0.0' } },
+      packages: { json: [affectedJson, { ...youngJson, advisories: [mediumAdvisory] }] },
+      locked: lockedJson,
+    },
+    {
+      title: 'an override of the project keeps the fixed version out',
+      project: { dependencies: { json: '^1.0.0' }, overrides: { json: '1.2.0' } },
+      packages: { json: [affectedJson, youngJson] },
+      locked: lockedJson,
+    },
+    {
+      title: 'the range of a locked package keeps the fixed version out',
+      project: { dependencies: { http: '^1.0.0' } },
+      packages: {
+        http: [{ version: '1.0.0', dependencies: { json: '~1.2.0' } }],
+        json: [affectedJson, youngJson],
+      },
+      locked: lockedHttpAndJson,
+    },
+    {
+      title: 'the platform accepted a locked package with the locked version alone',
+      project: { dependencies: { http: '^1.0.0' } },
+      packages: { http: buildHttpAcceptedWith([{ json: '1.2.0' }]), json: [affectedJson, youngJson] },
+      locked: lockedHttpAndJson,
+    },
+  ])('names no wait where $title', async (example) =>
+  {
+    setUpAgedProject(example);
+
+    expect(getSpecValue(await runAudit()).findings).toMatchObject([
+      { kind: 'advisory', name: 'json', fixedReleaseAge: null },
+    ]);
+  });
+
+  it.each<AgedProject & { title: string; wait: { comesOfAgeAt: string; remainingMs: number; }; }>([
+    {
+      title: 'the fixed version brings in a package the platform accepted the one above with',
+      project: { dependencies: { http: '^1.0.0', json: '^1.0.0' } },
+      packages: {
+        http: buildHttpAcceptedWith([{ json: '1.2.0' }, { json: '1.4.2', text: '1.0.0' }]),
+        json: [affectedJson, { ...youngJson, dependencies: { text: '^1.0.0' } }],
+        text: [{ version: '1.0.0' }],
+      },
+      locked: lockedHttpAndJson,
+      wait: youngJsonWait,
+    },
+    {
+      title: 'the fixed version moves a locked package to the one the platform accepted',
+      project: { dependencies: { http: '^1.0.0', json: '^1.0.0', text: '^1.0.0' } },
+      packages: {
+        http: buildHttpAcceptedWith([{ json: '1.2.0' }, { json: '1.4.2', text: '1.1.0' }]),
+        json: [affectedJson, { ...youngJson, dependencies: { text: '^1.0.0' } }],
+        text: [{ version: '1.0.0' }, { version: '1.1.0' }],
+      },
+      locked: { ...lockedHttpAndJson, text: buildLockedRegistryPackage('text', '1.0.0') },
+      wait: youngJsonWait,
+    },
+    {
+      title: 'another advisory reaches the fixed version, and a newer one is free of any',
+      project: { dependencies: { json: '^1.0.0' } },
+      packages: {
+        json: [affectedJson, { ...youngJson, advisories: [mediumAdvisory] }, { version: '1.5.0', hoursAgo: 24 }],
+      },
+      locked: lockedJson,
+      wait: { comesOfAgeAt: '2026-01-03T00:00:00.000Z', remainingMs: 48 * 60 * 60 * 1000 },
+    },
+    {
+      title: 'an override of the project holds in place of a range that keeps the fixed version out',
+      project: { dependencies: { http: '^1.0.0' }, overrides: { json: '^1.0.0' } },
+      packages: {
+        http: [{ version: '1.0.0', dependencies: { json: '~1.2.0' } }],
+        json: [affectedJson, youngJson],
+      },
+      locked: lockedHttpAndJson,
+      wait: youngJsonWait,
+    },
+    {
+      title: 'unsafeDependencies waives what the platform accepted the package above with',
+      project: { unsafeDependencies: { http: '^1.0.0' } },
+      packages: { http: buildHttpAcceptedWith([{ json: '1.2.0' }]), json: [affectedJson, youngJson] },
+      locked: lockedHttpAndJson,
+      wait: youngJsonWait,
+    },
+    {
+      title: 'a fix takes an older version meanwhile',
+      project: { dependencies: { json: '^1.0.0' } },
+      packages: { json: [{ version: '1.1.0' }, affectedJson, youngJson] },
+      locked: lockedJson,
+      wait: youngJsonWait,
+    },
+  ])('names the wait where $title', async ({ wait, ...project }) =>
+  {
+    setUpAgedProject(project);
+
+    const { findings } = getSpecValue(await runAudit());
+
+    // A waived package above gives a finding of its own.
+    expect(findings.filter((finding) => finding.kind === 'advisory')).toMatchObject([
+      { name: 'json', fixedReleaseAge: { wait: wait } },
+    ]);
+  });
+
+  it.each<AgedProject & { title: string; localsFailure: BellError | null; }>([
+    {
+      title: 'a document only the search asks for',
+      project: { dependencies: { json: '^1.0.0' } },
+      packages: { json: [affectedJson, { ...youngJson, dependencies: { bytes: '^1.0.0' } }] },
+      locked: lockedJson,
+      localsFailure: null,
+    },
+    {
+      title: 'the manifest of a path dependency',
+      project: { dependencies: { json: '^1.0.0', tools: { path: '../tools' } } },
+      packages: { json: [affectedJson, youngJson] },
+      locked: { ...lockedJson, tools: { source: 'path', path: '../tools', dependencies: [] } },
+      localsFailure: { code: 'manifest-not-found', message: 'No rattlebell.json in /work/tools.', fix: 'Restore it.' },
+    },
+  ])('answers without the wait where $title is missing', async ({ localsFailure, ...project }) =>
+  {
+    setUpAgedProject(project);
+    specWorld.localsFailure = localsFailure;
+
+    const audited = getSpecValue(await runAudit());
+
+    expect(audited).toMatchObject({
+      findings: [{ kind: 'advisory', name: 'json', fixedReleaseAge: null }],
+      unchecked: [],
+      fix: null,
+    });
+    expect(getExitStatus(audited)).toBe(2);
+    expect(getSpecError(await runAuditFix()).code).toBe(localsFailure?.code ?? 'not-found');
+  });
+
+  it('reports no notice and writes nothing where a fix stands', async () =>
+  {
+    publishSpecPackage('json', ['1.2.0', '1.4.2'], { advisories: { '1.2.0': [advisory] } });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile(lockedJson);
+
+    const audited = getSpecValue(await runAudit());
+
+    expect(audited).toMatchObject({ findings: [{ kind: 'advisory', name: 'json', fixedReleaseAge: null }], fix: null });
+    expect(listSpecNoticeTexts(specWorld.events)).toEqual([]);
+    expect(specWorld.writes).toEqual([]);
   });
 
   it('tells a registry that sends no advisories from one that knows none, without a status', async () =>
@@ -342,10 +545,11 @@ Nothing in the locked graph is known to be bad
 
   it('lifts no minimum release age, and says until when it holds the fixed version back', async () =>
   {
-    setUpYoungFix({ http: '^1.0.0', json: '^1.2.0' });
+    setUpYoungFixBelowHttp({ http: '^1.0.0', json: '^1.2.0' });
 
     const held = getSpecValue(await runAuditFix());
 
+    expect(held.findings).toMatchObject([{ name: 'json', fixedReleaseAge: { wait: youngJsonWait } }]);
     expect(specWorld.writes).toEqual([]);
     expect(getExitStatus(held)).toBe(2);
     expect(drawSpecResult(auditCommand, held).plain).toContain(`warning  Not fixed: 1 package
