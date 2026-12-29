@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: rattlebell.rattlebell
+PackageVersion: 0.14.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: bell.exe
+    PortableCommandAlias: bell
+ArchiveBinariesDependOnPath: true
+Commands:
+  - bell
+  - b
+  - rattlebell
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/rattlebell/rattlebell/releases/download/cli-v0.14.0/bell-windows-x64.zip
+    InstallerSha256: E6098FAA83CE460A3EB441171BE121E60273270AF8306862E0785B3E45A98E7F
+ManifestType: installer
+ManifestVersion: 1.28.0

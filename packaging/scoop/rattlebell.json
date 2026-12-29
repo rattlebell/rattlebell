@@ -1,0 +1,31 @@
+{
+  "version": "0.14.0",
+  "description": "The package manager of the language Rattle.",
+  "homepage": "https://rattlebell.com",
+  "license": "Apache-2.0",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/rattlebell/rattlebell/releases/download/cli-v0.14.0/bell-windows-x64.zip",
+      "hash": "e6098faa83ce460a3eb441171be121e60273270af8306862e0785b3e45a98e7f"
+    }
+  },
+  "bin": [
+    "bell.exe",
+    "b.cmd",
+    "rattlebell.cmd"
+  ],
+  "checkver": {
+    "url": "https://github.com/rattlebell/rattlebell/releases/latest",
+    "regex": "/releases/tag/cli-v([\\w.-]+)"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/rattlebell/rattlebell/releases/download/cli-v$version/bell-windows-x64.zip"
+      }
+    },
+    "hash": {
+      "url": "$baseurl/SHA256SUMS"
+    }
+  }
+}
