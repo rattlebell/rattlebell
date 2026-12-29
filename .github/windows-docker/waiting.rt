@@ -1,0 +1,5 @@
+#[unconfined]
+fn main() {
+    println!("ready");
+    std::thread::sleep(std::time::Duration::from_secs(600));
+}
