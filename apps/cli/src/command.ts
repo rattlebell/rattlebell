@@ -111,7 +111,7 @@ export type ProgramTerminal = ProgramStreams & {
 export type ProtocolConnection = {
   input: Readable;
   output: Writable;
-  // Aborts at the first signal that asks bell to end; a second one ends it at once.
+  // Aborts at the first signal that asks bell to end; the same one again ends it at once.
   stopSignal: AbortSignal;
 };
 
