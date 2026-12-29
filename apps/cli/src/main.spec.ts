@@ -4,6 +4,7 @@ import { PassThrough } from 'node:stream';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { buildSpecPackageDocumentFromVersions } from '@rattlebell/contract/package-document.fixtures';
 import type { CommandDescription } from '@rattlebell/contract/commands';
 import type { Version } from '@rattlebell/contract/versions';
 
@@ -38,7 +39,6 @@ import { runSpecBell, startSpecBell } from './testing/bell-run.ts';
 import { buildSpecCommandContextFromFetch } from './testing/command-context.ts';
 import { specLockedRelease } from './testing/compiler-release.ts';
 import { buildIdleCommandEntry } from './testing/idle-command.ts';
-import { buildSpecPackageDocumentFromVersions } from './testing/package-documents.ts';
 import { createTemporaryFolder } from './testing/temporary-folder.ts';
 import { buildHeadlessTerminalOutput, buildRecordedTerminalOutput } from './testing/terminal-output.ts';
 import { buildFakeUpdateNoticeSources } from './testing/update-notice-sources.ts';

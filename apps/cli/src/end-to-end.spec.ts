@@ -9,13 +9,14 @@ import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import { readProcessEnvironment } from './lib/process-environment.ts';
 import { specBellCommand } from './testing/bell-process.ts';
 import { specListedRelease } from './testing/compiler-release.ts';
 import { buildSpecCrateManifest } from './testing/project-crates.ts';
-import { answerBytes, answerSpecPackage, startSpecRegistry } from './testing/published-programs.ts';
+import { answerBytes, answerSpecPackage } from './testing/published-programs.ts';
 import { buildSpecTarball } from './testing/tarballs.ts';
 import { createTemporaryFolder } from './testing/temporary-folder.ts';
 

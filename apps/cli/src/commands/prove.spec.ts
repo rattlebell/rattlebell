@@ -113,7 +113,7 @@ describe('proveCommand', () =>
     const crates = buildCrateAnswers(specAcceptedAnswer, goalsOpenAnswer);
     const project = await setUpSpecCompilerProject({
       proofSystem: createSpecProofSystem({
-        proveProject: () =>
+        proveProjectInDetail: () =>
         {
           return Promise.resolve({ success: true, value: { crates: crates, proofInputDigest: proofInputDigest } });
         },

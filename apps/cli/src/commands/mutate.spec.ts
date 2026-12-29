@@ -41,7 +41,7 @@ describe('mutateCommand', () =>
   {
     const outcomesMeanwhile: unknown[] = [];
     const prover = createSpecMutationProver({
-      loadContracts: async () =>
+      loadFunctions: async () =>
       {
         outcomesMeanwhile.push(await mutateCommand.run(MUTATE, project.context));
 

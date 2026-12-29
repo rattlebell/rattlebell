@@ -8,7 +8,7 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
-import { formatTrust, formatAnswerDescription } from '../resolve/answer-text.ts';
+import { formatTrust } from '../resolve/answer-text.ts';
 import { isUnreachedPackage } from '../resolve/package-answers.ts';
 import { buildAside, buildNote, buildStatus, buildStatusRow, listBarParts } from './blocks.ts';
 
