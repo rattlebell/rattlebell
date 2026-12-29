@@ -1,5 +1,6 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { ProofProjectUnread } from '@rattlebell/proof-system/proof-crate';
 import type { CrateAnswer, ProofOutcome, ProofRun, ProvedProgram } from '@rattlebell/proof-system/proof-system';
 
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
@@ -10,7 +11,7 @@ import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { programNameSchema } from '@rattlebell/contract/names';
-import { loadProofCrate, loadProofPrograms } from '@rattlebell/proof-system/proof-crate';
+import { loadProofProject } from '@rattlebell/proof-system/proof-crate';
 import { buildSpecInternalCrate, buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -230,26 +231,25 @@ describe('proveJob', () =>
     });
   });
 
-  it('answers no verdict where the system does not let it read a crate, and starts no proof', async () =>
+  it.each<{ part: ProofProjectUnread['part']; reason: string; }>([
+    {
+      part: 'internal-crates',
+      reason: 'the internal crates of the tarball of acme__parser 1.4.0 could not be read: EIO',
+    },
+    { part: 'programs', reason: 'the programs of acme__parser 1.4.0 could not be read: EIO' },
+  ])('answers no verdict where the system does not let it read the $part, and starts no proof', async (testCase) =>
   {
     const parser = buildCheckedPackage({ name: parserName, version: parserVersion, dependencies: {} });
-    const readError = Object.assign(new Error('The disk failed.'), { code: 'EIO' });
 
-    vi.mocked(loadProofCrate).mockRejectedValueOnce(readError);
+    vi.mocked(loadProofProject).mockImplementationOnce((params) =>
+    {
+      return Promise.resolve({ kind: 'unread', source: params.root, part: testCase.part, code: 'EIO' });
+    });
 
-    const crateProof = await proveSpecPackages({ packages: [parser] });
+    const proof = await proveSpecPackages({ packages: [parser] });
 
-    vi.mocked(loadProofPrograms).mockRejectedValueOnce(readError);
-
-    const programsProof = await proveSpecPackages({ packages: [parser] });
-
-    expect(crateProof.answer).toEqual(
-      buildExpectedNoVerdict('the internal crates of the tarball of acme__parser 1.4.0 could not be read: EIO'),
-    );
-    expect(programsProof.answer).toEqual(
-      buildExpectedNoVerdict('the programs of acme__parser 1.4.0 could not be read: EIO'),
-    );
-    expect([...crateProof.runs, ...programsProof.runs]).toEqual([]);
+    expect(proof.answer).toEqual(buildExpectedNoVerdict(testCase.reason));
+    expect(proof.runs).toEqual([]);
   });
 
   it('names the timeout of the check for a proof that ran out of its own', async () =>

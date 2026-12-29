@@ -4,8 +4,9 @@ import { Readable } from 'node:stream';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { ProgramName } from '@rattlebell/contract/names';
-import type { ProofProjectResult } from '@rattlebell/proof-system/proof-project';
-import type { BuiltProgram, ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
+import type { ProofCrateSource } from '@rattlebell/proof-system/proof-crate';
+import type { ProofProjectFault } from '@rattlebell/proof-system/proof-project';
+import type { BuiltProgram, ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compilerTargetTexts } from '@rattlebell/contract/compilers';
@@ -13,7 +14,8 @@ import { collectEachResult } from '@rattlebell/contract/errors';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { dependencyRules } from '@rattlebell/proof-system/package-rules';
-import { buildProofProject, listProgramNames } from '@rattlebell/proof-system/proof-project';
+import { loadProofProject } from '@rattlebell/proof-system/proof-crate';
+import { listProgramNames } from '@rattlebell/proof-system/proof-project';
 
 import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
@@ -23,11 +25,11 @@ import type { CompilerCommandText, CompilerRouteNative } from './host.ts';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { attemptFileSystemCall } from '../lib/file-system.ts';
-import { loadPackageCrate, loadPackagePrograms } from '../lib/installed-crates.ts';
 import { TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import { downloadMissingTarballs, findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { loadInstalledManifest } from '../lib/project.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
+import { buildUnreadProjectError } from '../resolve/proof-project.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildPrograms } from './project-build.ts';
 import { openToolchainRun } from './project-run.ts';
@@ -83,7 +85,7 @@ const buildSourceMismatchError = (params: PublishedBuildParams, fault: string): 
   };
 };
 
-const formatProjectFault = (fault: Exclude<ProofProjectResult, { kind: 'built'; }>): string =>
+const formatProjectFault = (fault: ProofProjectFault): string =>
 {
   switch (fault.kind)
   {
@@ -101,7 +103,7 @@ const formatProjectFault = (fault: Exclude<ProofProjectResult, { kind: 'built'; 
 const loadStoredPackage = async (
   params: PublishedBuildParams,
   version: LockedRegistryVersion,
-): Promise<BellResult<ProofCrate>> =>
+): Promise<BellResult<ProofCrateSource>> =>
 {
   const folderPath = params.context.store.getPackageFolderPath(version);
   const manifest = await loadInstalledManifest(folderPath);
@@ -129,7 +131,10 @@ const loadStoredPackage = async (
     return { success: false, error: buildSourceMismatchError(params, fault) };
   }
 
-  return loadPackageCrate({ manifest: manifest.value, folderPath: folderPath, rules: dependencyRules });
+  return {
+    success: true,
+    value: { manifest: manifest.value, folderPath: folderPath, rules: dependencyRules },
+  };
 };
 
 // The crates of the build, each in its folder of the package store.
@@ -155,22 +160,19 @@ const loadPublishedProject = async (
     return root;
   }
 
-  const programs = await loadPackagePrograms(root.value, dependencyRules);
+  const loaded = await loadProofProject({ root: root.value, dependencies: dependencies.value });
 
-  if (!programs.success)
+  if (loaded.kind === 'built')
   {
-    return programs;
+    return { success: true, value: loaded.project };
   }
 
-  const built = buildProofProject({
-    root: root.value,
-    programs: programs.value,
-    dependencies: dependencies.value,
-  });
-
-  return built.kind === 'built'
-    ? { success: true, value: built.project }
-    : { success: false, error: buildSourceMismatchError(params, formatProjectFault(built)) };
+  return {
+    success: false,
+    error: loaded.kind === 'unread'
+      ? buildUnreadProjectError(loaded)
+      : buildSourceMismatchError(params, formatProjectFault(loaded)),
+  };
 };
 
 const findMissingProgramError = (params: PublishedBuildParams, project: ProofProject): BellError | null =>

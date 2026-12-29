@@ -1,13 +1,19 @@
 import type { PackageRules } from './package/rules.ts';
+import type { ProofCrateSource } from './proof-crate.ts';
 import type { ProofCrate } from './proof-system.ts';
 
-import { describe, expect, it } from 'vitest';
+import { rm } from 'node:fs/promises';
 
-import { checkedRules, projectRules } from './package/rules.ts';
+import { describe, expect, it, vi } from 'vitest';
+
+import { loadProgramFolders } from './package/programs.ts';
+import { checkedRules, dependencyRules, projectRules } from './package/rules.ts';
 import { buildSpecManifest } from './project-manifest.fixtures.ts';
-import { buildSpecInternalCrate, buildSpecProgram } from './proof-crate.fixtures.ts';
-import { loadProofCrate, loadProofPrograms } from './proof-crate.ts';
+import { buildSpecCrate, buildSpecInternalCrate, buildSpecProgram } from './proof-crate.fixtures.ts';
+import { loadProofCrate, loadProofPrograms, loadProofProject } from './proof-crate.ts';
 import { createSpecPackage, createSpecPackageWithTexts } from './spec-package.fixtures.ts';
+
+vi.mock('./package/programs.ts', { spy: true });
 
 const loadSpecCrate = (folderPath: string, rules: PackageRules = projectRules): Promise<ProofCrate> =>
 {
@@ -148,5 +154,159 @@ describe('loadProofPrograms', () =>
         '"bins/watch.rt" belongs to no program, since each one is a folder, such as bins/serve with src/main.rt',
       ],
     });
+  });
+});
+
+const createSpecSource = async (params: {
+  name: string;
+  dependencyNames?: string[];
+  rules?: PackageRules;
+  texts?: Record<string, string>;
+}): Promise<ProofCrateSource> =>
+{
+  return {
+    manifest: buildSpecManifest(params.name, {
+      dependencies: Object.fromEntries((params.dependencyNames ?? []).map((name) => [name, '^1.0.0'])),
+    }),
+    folderPath: await createSpecPackageWithTexts({ 'src/lib.rt': '', ...params.texts }),
+    rules: params.rules ?? projectRules,
+  };
+};
+
+describe('loadProofProject', () =>
+{
+  it('orders each package after its dependencies, with its internal crates, and takes the programs of the root alone', async () =>
+  {
+    const base = await createSpecSource({
+      name: 'acme__base',
+      texts: { 'crates/bits/src/lib.rt': '', 'bins/draw/src/main.rt': '' },
+    });
+    const json = await createSpecSource({ name: 'acme__json', dependencyNames: ['acme__base'] });
+    const http = await createSpecSource({
+      name: 'acme__http',
+      dependencyNames: ['acme__json'],
+      texts: { 'crates/codec/src/lib.rt': '', 'bins/serve/src/main.rt': `use ${CODEC};\n` },
+    });
+
+    expect(await loadProofProject({ root: http, dependencies: [json, base] })).toEqual({
+      kind: 'built',
+      project: {
+        crates: [
+          buildSpecCrate('acme__base', {
+            folderPath: base.folderPath,
+            internalCrates: { found: [buildSpecInternalCrate('acme__base___bits')], faults: [] },
+          }),
+          buildSpecCrate('acme__json', { folderPath: json.folderPath, dependencyNames: ['acme__base'] }),
+          buildSpecCrate('acme__http', {
+            folderPath: http.folderPath,
+            dependencyNames: ['acme__json'],
+            internalCrates: { found: [buildSpecInternalCrate(CODEC)], faults: [] },
+          }),
+        ],
+        programs: { found: [buildSpecProgram('serve', [CODEC])], faults: [] },
+      },
+    });
+  });
+
+  it('holds each package, and the programs of the root, to the rules of its source', async () =>
+  {
+    const folderName = 'c'.repeat(60);
+    const texts = { [`crates/${folderName}/src/lib.rt`]: '', 'bins/serve/rattlebell.json': '{}' };
+    const base = await createSpecSource({ name: 'acme__base', rules: dependencyRules, texts: texts });
+    const buildRoot = (rules: PackageRules): Promise<ProofCrateSource> =>
+    {
+      return createSpecSource({ name: 'acme__http', dependencyNames: ['acme__base'], rules: rules, texts: texts });
+    };
+
+    expect(await loadProofProject({ root: await buildRoot(projectRules), dependencies: [base] })).toMatchObject({
+      project: {
+        crates: [
+          { internalCrates: { found: [{ name: `acme__base___${folderName}` }], faults: [] } },
+          { internalCrates: { found: [], faults: [expect.stringContaining('at most 64 are allowed')] } },
+        ],
+        programs: { found: [], faults: [] },
+      },
+    });
+    expect(await loadProofProject({ root: await buildRoot(checkedRules), dependencies: [base] })).toMatchObject({
+      project: { programs: { found: [], faults: [expect.stringContaining('"bins/serve" holds a rattlebell.json')] } },
+    });
+  });
+
+  it.each([
+    {
+      title: 'a dependency without its package',
+      rootDependencyNames: ['acme__base'],
+      baseDependencyNames: ['acme__gone'],
+      fault: { kind: 'package-missing', name: 'acme__gone', dependentName: 'acme__base' },
+    },
+    {
+      title: 'a cycle',
+      rootDependencyNames: ['acme__base'],
+      baseDependencyNames: ['acme__http'],
+      fault: { kind: 'cycle', names: ['acme__http', 'acme__base', 'acme__http'] },
+    },
+    {
+      title: 'a package nothing depends on',
+      rootDependencyNames: [],
+      baseDependencyNames: [],
+      fault: { kind: 'package-unreached', name: 'acme__base' },
+    },
+  ])('passes on $title', async (testCase) =>
+  {
+    const result = await loadProofProject({
+      root: await createSpecSource({ name: 'acme__http', dependencyNames: testCase.rootDependencyNames }),
+      dependencies: [await createSpecSource({ name: 'acme__base', dependencyNames: testCase.baseDependencyNames })],
+    });
+
+    expect(result).toEqual(testCase.fault);
+  });
+
+  it('names the first package whose internal crates the system does not let it read, the dependencies first', async () =>
+  {
+    const root = await createSpecSource({ name: 'acme__http', dependencyNames: ['acme__base'] });
+    const base = await createSpecSource({ name: 'acme__base' });
+
+    await rm(root.folderPath, { recursive: true });
+
+    expect(await loadProofProject({ root: root, dependencies: [base] })).toEqual({
+      kind: 'unread',
+      source: root,
+      part: 'internal-crates',
+      code: 'ENOENT',
+    });
+
+    await rm(base.folderPath, { recursive: true });
+
+    expect(await loadProofProject({ root: root, dependencies: [base] })).toEqual({
+      kind: 'unread',
+      source: base,
+      part: 'internal-crates',
+      code: 'ENOENT',
+    });
+  });
+
+  it('names the root whose programs the system does not let it read', async () =>
+  {
+    const root = await createSpecSource({ name: 'acme__http' });
+
+    vi.mocked(loadProgramFolders).mockRejectedValueOnce(
+      Object.assign(new Error('The disk failed.'), { code: 'EIO' }),
+    );
+
+    expect(await loadProofProject({ root: root, dependencies: [] })).toEqual({
+      kind: 'unread',
+      source: root,
+      part: 'programs',
+      code: 'EIO',
+    });
+  });
+
+  it('throws an error without a code of the system, which is a bug', async () =>
+  {
+    const root = await createSpecSource({ name: 'acme__http' });
+
+    vi.mocked(loadProgramFolders).mockRejectedValueOnce(new Error('A bug.'));
+
+    await expect(loadProofProject({ root: root, dependencies: [] })).rejects.toThrow('A bug.');
   });
 });

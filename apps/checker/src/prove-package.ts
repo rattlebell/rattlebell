@@ -1,14 +1,9 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { ToolHost } from '@rattlebell/proof-system/cargo-rattle';
-import type { ProofProjectResult } from '@rattlebell/proof-system/proof-project';
-import type {
-  CrateAnswer,
-  ProjectProver,
-  ProofCrate,
-  ProofSystem,
-  ProvedProgram,
-} from '@rattlebell/proof-system/proof-system';
+import type { ProofCrateSource, ProofProjectUnread } from '@rattlebell/proof-system/proof-crate';
+import type { ProofProjectFault } from '@rattlebell/proof-system/proof-project';
+import type { CrateAnswer, ProjectProver, ProofSystem, ProvedProgram } from '@rattlebell/proof-system/proof-system';
 
 import type { ProverJob, ProverReport } from './prover-job.ts';
 
@@ -25,8 +20,7 @@ import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { createCargoRattle, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
 import { checkedRules } from '@rattlebell/proof-system/package-rules';
-import { loadProofCrate, loadProofPrograms } from '@rattlebell/proof-system/proof-crate';
-import { buildProofProject } from '@rattlebell/proof-system/proof-project';
+import { loadProofProject } from '@rattlebell/proof-system/proof-crate';
 
 import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, proverJobSchema } from './prover-job.ts';
 
@@ -35,12 +29,17 @@ const PYTHON_PATH = '/usr/bin/python3';
 
 type JobPackage = ProverJob['packages'][number];
 
-const loadUnpackedCrate = async (
+const formatTarball = (version: Pick<JobPackage, 'name' | 'version'>): string =>
+{
+  return `the tarball of ${version.name} ${version.version}`;
+};
+
+const loadUnpackedSource = async (
   jobPackage: JobPackage,
   workFolderPath: string,
-): Promise<Result<ProofCrate, string>> =>
+): Promise<Result<ProofCrateSource, string>> =>
 {
-  const tarballText = `the tarball of ${jobPackage.name} ${jobPackage.version}`;
+  const tarballText = formatTarball(jobPackage);
   const packageFolderPath = join(workFolderPath, 'packages', jobPackage.name);
   const unpacked = await unpackArchive({
     stream: createReadStream(jobPackage.tarballFilePath),
@@ -79,20 +78,31 @@ const loadUnpackedCrate = async (
     return { success: false, error: `${tarballText} holds ${manifest.data.name} ${manifest.data.version}` };
   }
 
-  const crate = await attemptSystemCall(() =>
-  {
-    return loadProofCrate({ manifest: manifest.data, folderPath: packageFolderPath, rules: checkedRules });
-  });
-
-  return crate.success
-    ? crate
-    : { success: false, error: `the internal crates of ${tarballText} could not be read: ${crate.error.code}` };
+  return {
+    success: true,
+    value: { manifest: manifest.data, folderPath: packageFolderPath, rules: checkedRules },
+  };
 };
 
-const formatProjectFault = (fault: Exclude<ProofProjectResult, { kind: 'built'; }>): string =>
+const formatUnreadPart = (unread: ProofProjectUnread): string =>
+{
+  const { manifest } = unread.source;
+
+  switch (unread.part)
+  {
+    case 'internal-crates':
+      return `the internal crates of ${formatTarball(manifest)}`;
+    case 'programs':
+      return `the programs of ${manifest.name} ${manifest.version}`;
+  }
+};
+
+const formatProjectFault = (fault: ProofProjectFault | ProofProjectUnread): string =>
 {
   switch (fault.kind)
   {
+    case 'unread':
+      return `${formatUnreadPart(fault)} could not be read: ${fault.code}`;
     case 'package-missing':
       return `${fault.dependentName} depends on ${fault.name}, which the check does not name`;
     case 'cycle':
@@ -189,37 +199,27 @@ export const proveJob = async (params: {
   reportLine: (line: string) => void;
 }): Promise<ProverReport> =>
 {
-  const crates = await collectEachResult(params.job.packages, (jobPackage) =>
+  const sources = await collectEachResult(params.job.packages, (jobPackage) =>
   {
-    return loadUnpackedCrate(jobPackage, params.job.workFolderPath);
+    return loadUnpackedSource(jobPackage, params.job.workFolderPath);
   });
 
-  if (!crates.success)
+  if (!sources.success)
   {
-    return buildNoVerdictReport(crates.error);
+    return buildNoVerdictReport(sources.error);
   }
 
-  const root = crates.value.find((crate) => crate.name === params.job.rootName);
+  const { root: [root] = [], dependencies = [] } = Object.groupBy(sources.value, (source) =>
+  {
+    return source.manifest.name === params.job.rootName ? 'root' : 'dependencies';
+  });
 
   if (root === undefined)
   {
     throw new Error(`The job names no package ${params.job.rootName}, its root.`);
   }
 
-  const programs = await attemptSystemCall(() => loadProofPrograms(root, checkedRules));
-
-  if (!programs.success)
-  {
-    return buildNoVerdictReport(
-      `the programs of ${root.name} ${root.version} could not be read: ${programs.error.code}`,
-    );
-  }
-
-  const built = buildProofProject({
-    root: root,
-    programs: programs.value,
-    dependencies: crates.value.filter((crate) => crate !== root),
-  });
+  const built = await loadProofProject({ root: root, dependencies: dependencies });
 
   if (built.kind !== 'built')
   {

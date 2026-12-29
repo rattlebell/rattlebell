@@ -1,7 +1,8 @@
 import type { PackageName } from '@rattlebell/contract/names';
 
+import type { ProofCrateSource } from '../proof-crate.ts';
 import type { PackageManifest } from '../proof-project.ts';
-import type { ProofCrate, ProofProject } from '../proof-system.ts';
+import type { ProofProject } from '../proof-system.ts';
 
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,8 +15,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { projectRules } from '../package/rules.ts';
 import { loadPackageSources } from '../package/sources.ts';
 import { buildSpecManifest } from '../project-manifest.fixtures.ts';
-import { loadProofCrate, loadProofPrograms } from '../proof-crate.ts';
-import { buildProofProject } from '../proof-project.ts';
+import { loadProofProject } from '../proof-crate.ts';
 import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '../proofs-root.ts';
 import { INTERNAL_CRATES_FOLDER_NAME, PROGRAMS_FOLDER_NAME } from '../source-folders.ts';
 
@@ -715,7 +715,7 @@ export const loadPackageFolder = async (folderPath: string): Promise<SamplePacka
 // Writes each package into a folder of its own below the one given; the last package is the root of the project.
 export const writeSampleProject = async (folderPath: string, samplePackages: SamplePackage[]): Promise<ProofProject> =>
 {
-  const crates: ProofCrate[] = [];
+  const sources: ProofCrateSource[] = [];
 
   for (const samplePackage of samplePackages)
   {
@@ -725,27 +725,17 @@ export const writeSampleProject = async (folderPath: string, samplePackages: Sam
     await mkdir(packageFolderPath, { recursive: true });
     await writeFolderFiles(packageFolderPath, samplePackage.files);
 
-    crates.push(
-      await loadProofCrate({
-        manifest: samplePackage.manifest,
-        folderPath: packageFolderPath,
-        rules: projectRules,
-      }),
-    );
+    sources.push({ manifest: samplePackage.manifest, folderPath: packageFolderPath, rules: projectRules });
   }
 
-  const root = crates.at(-1);
+  const root = sources.at(-1);
 
   if (root === undefined)
   {
     throw new Error('A sample project holds no package.');
   }
 
-  const result = buildProofProject({
-    root: root,
-    programs: await loadProofPrograms(root, projectRules),
-    dependencies: crates.slice(0, -1),
-  });
+  const result = await loadProofProject({ root: root, dependencies: sources.slice(0, -1) });
 
   if (result.kind !== 'built')
   {

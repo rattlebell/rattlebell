@@ -2,7 +2,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { PackagePrograms, ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
 
-import type { InstalledCrates } from '../lib/installed-crates.ts';
+import type { InstalledPackages } from '../lib/installed-crates.ts';
 import type { DependencyPrograms, RunCallRest } from './run-choice.ts';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
@@ -11,7 +11,6 @@ import {
   formatPackageDisplayName,
   formatPackageDisplayNames,
   formatPackageVersionDisplayName,
-  listSortedPackageEntries,
 } from '@rattlebell/contract/names';
 import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
 import { getRootCrate, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
@@ -48,23 +47,24 @@ type ProgramCall = {
 // Refuses a crate whose folder bears the name of another package, since a project for the compiler goes by the names in
 // the folders and would take the one for the other. Null where the lockfile and each folder agree.
 export const findCrateNameError = (params: {
-  installed: Pick<InstalledCrates, 'project' | 'crates'>;
+  installed: Pick<InstalledPackages, 'project' | 'lockedPackages'>;
   // The command a fix runs after the install.
   rerunCommandLine: string;
 }): BellError | null =>
 {
-  const renamed = listSortedPackageEntries(params.installed.crates).find(([name, crate]) => crate.name !== name);
+  const renamed = params.installed.lockedPackages.find(({ lockedName, source }) =>
+  {
+    return source.manifest.name !== lockedName;
+  });
 
   if (renamed === undefined)
   {
     return null;
   }
 
-  const [lockedName, crate] = renamed;
-
   return buildNotInstalledError({
     message:
-      `${LOCKFILE_FILE_NAME} holds the crate ${lockedName}, and the ${MANIFEST_FILE_NAME} in its folder names it ${crate.name}.`,
+      `${LOCKFILE_FILE_NAME} holds the crate ${renamed.lockedName}, and the ${MANIFEST_FILE_NAME} in its folder names it ${renamed.source.manifest.name}.`,
     projectFolderPath: params.installed.project.folderPath,
     rerunCommandLine: params.rerunCommandLine,
   });

@@ -45,7 +45,7 @@ type ProofProjectPackageUnreached = {
   name: PackageName;
 };
 
-type ProofProjectFault = ProofProjectPackageMissing | CrateCycle<PackageName> | ProofProjectPackageUnreached;
+export type ProofProjectFault = ProofProjectPackageMissing | CrateCycle<PackageName> | ProofProjectPackageUnreached;
 
 // A fault is a value, so each caller words its own error.
 export type ProofProjectResult = ProofProjectBuilt | ProofProjectFault;

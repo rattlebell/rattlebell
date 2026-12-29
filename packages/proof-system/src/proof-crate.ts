@@ -4,7 +4,7 @@ import type { InternalCrateName, PackageName } from '@rattlebell/contract/names'
 import type { CrateCycle } from './crate/graph.ts';
 import type { CrateUse } from './crate/uses.ts';
 import type { PackageRules } from './package/rules.ts';
-import type { PackageManifest } from './proof-project.ts';
+import type { PackageManifest, ProofProjectResult } from './proof-project.ts';
 import type { CrateFolder, PackagePrograms, ProofCrate, ProofInternalCrate, ProofProgram } from './proof-system.ts';
 
 import { readFile } from 'node:fs/promises';
@@ -12,17 +12,20 @@ import { join, posix } from 'node:path';
 
 import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { collectEachResult } from '@rattlebell/contract/errors';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
+import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import { orderByUses } from './crate/graph.ts';
 import { readCrateUses } from './crate/uses.ts';
 import { loadInternalCrateFolders } from './internal-crates.ts';
 import { loadProgramFolders } from './package/programs.ts';
 import { findSourceFolderFilePaths } from './package/sources.ts';
-import { readManifestCrate, SAME_FOLDER_PATH } from './proof-project.ts';
+import { buildProofProject, readManifestCrate, SAME_FOLDER_PATH } from './proof-project.ts';
 import { isCrateSourcePath } from './source-folders.ts';
 
-// Loads a package as a proof or a build takes it. An error of the file system is thrown as it is.
+// Loads a package, and a project of them, as a proof or a build takes it. An error of the file system is thrown as it is,
+// but for the one a project ends with.
 
 type PlacedCrateUse = CrateUse & {
   // Relative to the package.
@@ -99,6 +102,14 @@ export type ProofCrateSource = {
   // Absolute.
   folderPath: string;
   rules: PackageRules;
+};
+
+export type ProofProjectUnread = {
+  kind: 'unread';
+  source: ProofCrateSource;
+  part: 'internal-crates' | 'programs';
+  // Of the system, such as EACCES.
+  code: string;
 };
 
 export const loadProofCrate = async (params: ProofCrateSource): Promise<ProofCrate> =>
@@ -192,4 +203,57 @@ export const loadProofPrograms = async (crate: ProofCrate, rules: PackageRules):
   }
 
   return { found: programs, faults: folders.faults };
+};
+
+const attemptSourceRead = async <T>(params: {
+  source: ProofCrateSource;
+  part: ProofProjectUnread['part'];
+  read: () => Promise<T>;
+}): Promise<Result<T, ProofProjectUnread>> =>
+{
+  const outcome = await attemptSystemCall(params.read);
+
+  return outcome.success
+    ? outcome
+    : {
+      success: false,
+      error: { kind: 'unread', source: params.source, part: params.part, code: outcome.error.code },
+    };
+};
+
+const attemptProofCrate = (source: ProofCrateSource): Promise<Result<ProofCrate, ProofProjectUnread>> =>
+{
+  return attemptSourceRead({ source: source, part: 'internal-crates', read: () => loadProofCrate(source) });
+};
+
+// The packages of a project, whose manifests the caller read before, up to the first one the file system does not let it
+// read. The dependencies are every package below the root.
+export const loadProofProject = async (params: {
+  root: ProofCrateSource;
+  dependencies: ProofCrateSource[];
+}): Promise<ProofProjectResult | ProofProjectUnread> =>
+{
+  const dependencies = await collectEachResult(params.dependencies, attemptProofCrate);
+
+  if (!dependencies.success)
+  {
+    return dependencies.error;
+  }
+
+  const root = await attemptProofCrate(params.root);
+
+  if (!root.success)
+  {
+    return root.error;
+  }
+
+  const programs = await attemptSourceRead({
+    source: params.root,
+    part: 'programs',
+    read: () => loadProofPrograms(root.value, params.root.rules),
+  });
+
+  return programs.success
+    ? buildProofProject({ root: root.value, programs: programs.value, dependencies: dependencies.value })
+    : programs.error;
 };

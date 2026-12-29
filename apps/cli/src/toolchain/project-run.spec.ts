@@ -8,11 +8,15 @@ import type { CommandContext } from '../command.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 import type { PythonProbe } from './host.ts';
 
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+import { loadProofProject } from '@rattlebell/proof-system/proof-crate';
+import { buildSpecInternalCrate, buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { buildNamedRunCommand } from '../resolve/build-command.ts';
+import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecPerson,
@@ -27,17 +31,26 @@ import { SPEC_COMPILER_TEXT, specLockedMacBuild, specLockedRelease } from '../te
 import { createSpecDocker } from '../testing/docker.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
 import {
+  buildSpecManifestCrate,
   specAppLockfile,
   specAppMacLockfile,
   specAppManifest,
+  specGeometryManifest,
   specPulledAppLockfile,
 } from '../testing/project-crates.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
 import { SPEC_TOOLCHAIN_LIST_ROUTE } from '../testing/served-answers.ts';
-import { openBuildRun, openFormatRun, openProofRun, openStoredBuildRun } from './project-run.ts';
+import {
+  loadInstalledRunProject,
+  openBuildRun,
+  openFormatRun,
+  openProofRun,
+  openStoredBuildRun,
+} from './project-run.ts';
 
 type SpecBuildRun = ReturnType<typeof openBuildRun>;
 
+vi.mock('@rattlebell/proof-system/proof-crate', { spy: true });
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
@@ -97,6 +110,99 @@ const createStoppedDocker = async (): Promise<{ env: Record<string, string>; }> 
 
   return { env: { PATH: `${dockerFolderPath}:${openFolderPath}:/usr/bin:/bin` } };
 };
+
+describe('loadInstalledRunProject', () =>
+{
+  it('loads the internal crates of the project and of each locked package behind its link, and the programs of the project alone', async () =>
+  {
+    const { projectFolderPath } = await setUp();
+    const linkFolderPath = buildCrateLinkFolderPath(projectFolderPath, specGeometryManifest.name);
+
+    await writeFolderFiles(projectFolderPath, {
+      'src/main.rt': 'use app___codec::decode;\n',
+      'crates/codec/src/lib.rt': 'use app___text::trim;\n',
+      'crates/text/src/lib.rt': '',
+      'bins/serve/src/main.rt': 'use app___text::trim;\n',
+    });
+    await writeFolderFiles(linkFolderPath, {
+      'src/lib.rt': 'use geometry___codec::decode;\n',
+      'crates/codec/src/lib.rt': '',
+      'bins/draw/src/main.rt': '',
+    });
+
+    const { proofProject } = getSpecValue(await loadInstalledRunProject(projectFolderPath, 'bell build'));
+
+    expect(proofProject).toEqual({
+      crates: [
+        {
+          ...buildSpecManifestCrate(specGeometryManifest, linkFolderPath),
+          usedCrateNames: ['geometry___codec'],
+          internalCrates: { found: [buildSpecInternalCrate('geometry___codec')], faults: [] },
+        },
+        {
+          ...buildSpecManifestCrate(specAppManifest, projectFolderPath),
+          usedCrateNames: ['app___codec'],
+          internalCrates: {
+            found: [buildSpecInternalCrate('app___text'), buildSpecInternalCrate('app___codec', ['app___text'])],
+            faults: [],
+          },
+        },
+      ],
+      programs: { found: [buildSpecProgram('serve', ['app___text'])], faults: [] },
+    });
+  });
+
+  it('answers a fault below crates/ with its crate, as no error, and takes a longer name from another package', async () =>
+  {
+    const { projectFolderPath } = await setUp();
+    const folderName = 'c'.repeat(60);
+
+    await writeFolderFiles(projectFolderPath, { [`crates/${folderName}/src/lib.rt`]: '' });
+    await writeFolderFiles(buildCrateLinkFolderPath(projectFolderPath, specGeometryManifest.name), {
+      [`crates/${folderName}/src/lib.rt`]: '',
+      'crates/codec/lib.rt': '',
+    });
+
+    const { proofProject } = getSpecValue(await loadInstalledRunProject(projectFolderPath, 'bell build'));
+
+    expect(proofProject.crates.map((crate) => crate.internalCrates)).toEqual([
+      {
+        found: [buildSpecInternalCrate(`geometry___${folderName}`)],
+        faults: [expect.stringContaining('"crates/codec" holds no regular file at src/lib.rt')],
+      },
+      { found: [], faults: [expect.stringContaining('which has 66 characters, and at most 64 are allowed')] },
+    ]);
+  });
+
+  it('names a package without its manifest before it reads any source', async () =>
+  {
+    const { projectFolderPath } = await setUp({ crateManifests: {} });
+
+    vi.mocked(loadProofProject).mockClear();
+
+    expect(getSpecError(await loadInstalledRunProject(projectFolderPath, 'bell build')).code).toBe('not-installed');
+    expect(loadProofProject).not.toHaveBeenCalled();
+  });
+
+  it('answers an error of the file system with the folder of the package', async () =>
+  {
+    const { projectFolderPath } = await setUp();
+
+    vi.mocked(loadProofProject).mockImplementationOnce((params) =>
+    {
+      const [source = params.root] = params.dependencies;
+
+      return Promise.resolve({ kind: 'unread', source: source, part: 'internal-crates', code: 'EIO' });
+    });
+
+    expect(getSpecError(await loadInstalledRunProject(projectFolderPath, 'bell build'))).toMatchObject({
+      code: 'file-system-failed',
+      message: `rattlebell could not read the internal crates of ${
+        buildCrateLinkFolderPath(projectFolderPath, specGeometryManifest.name)
+      }: the file system answered EIO.`,
+    });
+  });
+});
 
 describe('openProofRun', () =>
 {
