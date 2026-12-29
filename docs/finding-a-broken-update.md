@@ -19,7 +19,7 @@ Without git, or outside a repository, name a file. When `--good` leads to no loc
 
 The sources of the project stay as they are now, and only the versions of the packages move. So `bell bisect` answers one question: which update broke the project as it stands?
 
-It changes no file of the project and nothing in git, and it does not run the way back itself. It copies the sources at its start, so you can go on to edit while it runs.
+It changes no file of the project and nothing in git, and it does not run the way back itself. It copies the sources right before the first proof, once the line with the [number of proofs](#how-long-it-takes) stands. Leave the project as it is until then; from then on, you can edit it while the command runs.
 
 ## Read the output
 
@@ -79,7 +79,9 @@ Instead of going back, you can stay at the new version and mend the proof of the
 3. **That package alone.** One proof with this package alone at its current version tells whether it breaks the project by itself. When it does not, it fails only together with another one, and the search looks for that one too.
 4. **The version.** It halves the versions of the package between the earlier and the current one.
 
-Packages that only fit together move together, and the output then names them together. Where no versions fit together for a step, `bell` leaves the step out and never forces it. No set of versions is proved twice.
+Packages that only fit together count as one package here. Between their earlier and their current versions, `bell` looks for sets of their versions that fit, each as near to the one before as it finds, and halves these sets. The output names the packages whose version differs between the last set that proves and the first that does not: one where a set tells it apart, else several together.
+
+Where no versions fit together for a step, `bell` leaves the step out and never forces it. No set of versions is proved twice.
 
 ## How long it takes
 
@@ -96,7 +98,7 @@ This is the largest number of proofs where one package is at fault, by how many 
 | 20                  | 8                  | 9         | 11        | 12         |
 | 50                  | 9                  | 10        | 12        | 13         |
 
-The package with the most versions between counts, and packages that only fit together count as one. It takes more proofs where several packages fail only together, or where a proof gives no answer.
+The package with the most versions between counts. Packages that only fit together count as one, with the sets of their versions that `bell` tries between. It takes more proofs where several packages fail only together, or where a proof gives no answer.
 
 Before the first proof, `bell bisect` says this number for your project:
 
@@ -115,15 +117,15 @@ Ctrl-C ends the run and shows the sets of versions it had tried by then. Before 
 
 `bell bisect` takes what [bell install](/docs/platform-checks#what-an-install-takes) takes: versions the platform accepted, held to their integrity and past the [minimum release age](/docs/dependencies#minimum-release-age), with the exceptions `rattlebell.json` lists. As for an install, a version that one of the two lockfiles holds stays available when it was yanked.
 
-- **An earlier version that cannot be taken any more**, such as one that was unpublished or that the platform refused since: the package starts at the first version after it that can, and the output names both with the reason.
-- **A version between** that cannot be taken, such as a yanked one: it is left out. When it lies between the last version that proves and the first that does not, the output names it, since the fault can have come with it.
+- **An earlier version that cannot be taken any more**, such as one that was unpublished or that the platform refused since: the package starts at the first version after it that can, and the output names both with the reason. A package that only the earlier lockfile holds starts at any version that fits instead, and the output names it too.
+- **A version between** that cannot be taken, such as a yanked one: it is left out. So is a version of packages that only fit together where `bell` finds no versions of the others that fit beside it. When such a version lies between the last version that proves and the first that does not, the output names it with the reason, since the fault can have come with it.
 
 A proof that ends [undecided or uncheckable](/docs/checking#the-four-answers) is no verdict, and neither is a download that failed. `bell bisect` steps over such a set of versions, and says so when that leaves the answer open. A timeout is never a finding.
 
 ## What it cannot tell
 
 - **Whether another update is broken too.** The search stops at the first package it finds and does not judge every other one without it. When `bell check` still refuses the project after the way back, one more `bell bisect` finds the next.
-- **Which of several packages is at fault, where they only fit together.** No proof can hold one of them without the others.
+- **Which of several packages is at fault, where no proof tells them apart.** Packages that only fit together can have to move in one step, and then no proof holds the new version of one without that of the others.
 - **Whether a test or a program broke.** It judges the proof alone.
 - **Which commit of your project broke it.** It searches no commits. When the project is refused with the earlier versions too, the change lies in the project itself, and the output says so.
 

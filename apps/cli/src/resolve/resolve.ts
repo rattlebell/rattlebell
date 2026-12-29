@@ -1214,7 +1214,12 @@ type ProjectGraphSearchGaveUp = {
   kind: 'gave-up';
 };
 
-export type ProjectGraphSearch = ProjectGraphSearchFound | ProjectGraphSearchNoGraph | ProjectGraphSearchGaveUp;
+export type ProjectGraphSearchUnsuccessful = ProjectGraphSearchNoGraph | ProjectGraphSearchGaveUp;
+
+export type ProjectGraphSearch = ProjectGraphSearchFound | ProjectGraphSearchUnsuccessful;
+
+// Drops and orders the candidates of a name, which come in the order an install tries them.
+type ArrangeVersions = (versions: PackageVersion[], name: PackageName) => PackageVersion[];
 
 export const searchProjectGraph = async (
   params: Omit<ResolutionInputs, 'young' | 'released' | 'registry'> & {
@@ -1224,8 +1229,7 @@ export const searchProjectGraph = async (
     targets: Set<PackageName>;
     // The names every range on is lifted from.
     liftedNames: Set<PackageName>;
-    // Drops and orders the candidates of a name, which come in the order an install tries them.
-    arrangeVersions: (versions: PackageVersion[], name: PackageName) => PackageVersion[];
+    arrangeVersions: ArrangeVersions;
     // Counted down by this search, beside the bound it has of its own.
     budget: SearchBudget;
   },
@@ -1292,6 +1296,28 @@ export const searchProjectGraph = async (
       return { success: true, value: { kind: 'found', graph: graph } };
     }
   }
+};
+
+// Takes only what bell install takes: a young version waits, and no lock is released and no range lifted.
+export const searchWaitingGraph = async (
+  params: Pick<ResolutionInputs, 'root' | 'compiler' | 'locals' | 'loadDocument' | 'now' | 'locked'> & {
+    arrangeVersions: ArrangeVersions;
+  },
+): Promise<BellResult<ProjectGraphSearch>> =>
+{
+  return await searchProjectGraph({
+    root: params.root,
+    compiler: params.compiler,
+    locals: params.locals,
+    loadDocument: params.loadDocument,
+    now: params.now,
+    locked: params.locked,
+    young: { kind: 'wait' },
+    targets: new Set(),
+    liftedNames: new Set(),
+    arrangeVersions: params.arrangeVersions,
+    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
+  });
 };
 
 // Takes no version the platform has not accepted for the compiler of the project, and none outside the graphs it was

@@ -8,16 +8,17 @@ import { versionSchema } from '@rattlebell/contract/versions';
 
 import type {
   BisectOutcome,
+  BisectOutcomeFound,
   BisectResult,
-  BisectStateRecord,
   Culprit,
   CulpritComparison,
   CulpritPackage,
 } from '../resolve/bisect/bisect-result.ts';
-import type { LaterStart, LeftOutReason, LeftOutVersion } from '../resolve/bisect/changes.ts';
+import type { LeftOutReason, LeftOutVersion, ReplacedStart } from '../resolve/bisect/changes.ts';
+import type { BisectStateRecord } from '../resolve/bisect/found-culprits.ts';
 import type { Restore } from '../resolve/bisect/restore.ts';
 
-import { buildProvedRecord } from '../resolve/bisect/bisect-result.ts';
+import { buildProvedRecord } from '../resolve/bisect/found-culprits.ts';
 import { buildSpecCrateAnswer, buildSpecGoalsAnswer, specOpenGoal } from '../testing/proof-system.ts';
 
 export const toSpecPackageName = (name: string): PackageName =>
@@ -103,10 +104,10 @@ export const buildSpecLeftOut = (name: string, version: string, reason: LeftOutR
   return { name: toSpecPackageName(name), version: toSpecVersion(version), reason: reason };
 };
 
-export const buildSpecLaterStart = (
+export const buildSpecReplacedStart = (
   [name, earlierVersion, startVersion]: [name: string, earlierVersion: string, startVersion: string],
-  refusal: LaterStart['refusal'],
-): LaterStart =>
+  refusal: ReplacedStart['refusal'],
+): ReplacedStart =>
 {
   return {
     name: toSpecPackageName(name),
@@ -139,22 +140,22 @@ export const specWideRestore: Restore = {
 };
 
 export const buildSpecFoundOutcome = (
-  culprits: Extract<BisectOutcome, { kind: 'found'; }>['culprits'],
-  changes: Partial<Pick<Extract<BisectOutcome, { kind: 'found'; }>, 'openPartners' | 'restore'>> = {},
-): BisectOutcome =>
+  culprits: BisectOutcomeFound['culprits'],
+  changes: Partial<Pick<BisectOutcomeFound, 'openPartners' | 'restore'>> = {},
+): BisectOutcomeFound =>
 {
   return { kind: 'found', culprits: culprits, openPartners: [], restore: specRestore, ...changes };
 };
 
 export const buildSpecBisectResult = (
   outcome: BisectOutcome,
-  changes: Partial<Pick<BisectResult, 'states' | 'laterStarts'>> = {},
+  changes: Partial<Pick<BisectResult, 'states' | 'replacedStarts'>> = {},
 ): BisectResult =>
 {
   return {
     compiler: specCompiler,
     earlier: { kind: 'commit', commit: '0123456789abcdef0123456789abcdef01234567' },
-    laterStarts: [],
+    replacedStarts: [],
     states: [],
     outcome: outcome,
     ...changes,
