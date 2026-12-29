@@ -1,5 +1,6 @@
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ManifestDependencyLists, ProjectManifest, WaivingListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type {
@@ -22,18 +23,21 @@ import type {
 } from '@rattlebell/resolver/version-refusals';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
+import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import {
   findOwnEntry,
   formatPackageDisplayName,
   formatPackageDisplayNames,
+  listPackageEntries,
   listPackageNames,
 } from '@rattlebell/contract/names';
 import { findPublishedDeprecation, listCountingCombinations } from '@rattlebell/contract/package-document';
+import { isVersionSatisfying } from '@rattlebell/contract/versions';
 import { findContradictedCombinations } from '@rattlebell/resolver/search';
 import {
   buildCandidateContext,
   findAcceptanceRefusal,
-  findCandidateRefusal,
+  findCombinedVersionRefusal,
   findListedVersion,
   findUnavailableVersionRefusal,
   findWaivingList,
@@ -122,6 +126,8 @@ export type AdvisoryReport = {
   affected: AffectedVersion[];
   // The packages whose document says nothing of advisories, so one that reaches them would not show.
   unserved: PackageName[];
+  // The command that moves the affected packages, null where there are none.
+  fixCommand: string | null;
 };
 
 export type LockedVersionReport = {
@@ -428,17 +434,21 @@ const listReachingAdvisories = (
   });
 };
 
-export const buildAdvisoryReport = (locked: AnsweredLockedVersion[]): AdvisoryReport =>
+// The registry is the value of --registry the command of the fix needs, null for none.
+export const buildAdvisoryReport = (locked: AnsweredLockedVersion[], registry: string | null): AdvisoryReport =>
 {
   const versions = locked.map((answered) =>
   {
     return { name: answered.name, version: answered.version, listed: findAnsweredVersion(answered) };
   });
 
+  const affected = versions.flatMap(listReachingAdvisories);
+
   return {
-    affected: versions.flatMap(listReachingAdvisories),
+    affected: affected,
     unserved: versions.filter(({ listed }) => listed !== null && listed.advisories === undefined)
       .map(({ name }) => name),
+    fixCommand: affected.length === 0 ? null : formatAdvisoryFixCommand(registry),
   };
 };
 
@@ -464,6 +474,8 @@ export const buildLockedVersionReport = (params: {
   root: ManifestDependencyLists;
   // The one the lockfile holds, whose answer counts first; null for a project without a pin.
   compiler: CompilerIdentity | null;
+  // The value of --registry a fix command needs, null for none.
+  registry: string | null;
 }): BellResult<LockedVersionReport> =>
 {
   const [unanswered] = listUnansweredPackages({ root: params.root, locked: params.locked });
@@ -493,7 +505,7 @@ export const buildLockedVersionReport = (params: {
     value: {
       yanks: { yanked: listYankedVersions(versions.judged), unchecked: versions.unchecked },
       deprecated: listDeprecatedVersions(params.locked),
-      advisories: buildAdvisoryReport(params.locked),
+      advisories: buildAdvisoryReport(params.locked, params.registry),
       platform: { unsafe: unsafe },
     },
   };
@@ -547,9 +559,51 @@ const buildFixCommands = (params: {
   return [updateCommand];
 };
 
-// null also for a fixed version something else holds back, since the end of the wait would not let it in.
+// Whether the ranges on the package are known to admit the version. false also where a locked package depends on it and
+// nobody read its range: that of a path dependency, or of a package whose document did not load.
+const isVersionKnownToFit = (params: {
+  root: ProjectManifest;
+  packages: LockfileFormat2['packages'];
+  locked: AnsweredLockedVersion[];
+  name: PackageName;
+  version: Version;
+}): boolean =>
+{
+  const override = findOwnEntry(params.root.overrides, params.name);
+
+  if (override !== null)
+  {
+    return isVersionSatisfying(params.version, override);
+  }
+
+  const declared = findOwnEntry(getDirectDependencies(params.root), params.name);
+
+  if (declared !== null && (typeof declared !== 'string' || !isVersionSatisfying(params.version, declared)))
+  {
+    return false;
+  }
+
+  return listPackageEntries(params.packages).every(([dependentName, entry]) =>
+  {
+    if (!entry.dependencies.includes(params.name))
+    {
+      return true;
+    }
+
+    const dependent = params.locked.find((answered) => answered.name === dependentName);
+    const listed = dependent === undefined ? null : findAnsweredVersion(dependent);
+    const range = listed === null ? null : findOwnEntry(listed.dependencies, params.name);
+
+    return range !== null && isVersionSatisfying(params.version, range);
+  });
+};
+
+// null also for a fixed version something else holds back or keeps out, since the end of the wait would not let it in,
+// and for one another advisory reaches, which no command here may recommend.
 const findFixedReleaseAge = (params: {
   root: ProjectManifest;
+  packages: LockfileFormat2['packages'];
+  locked: AnsweredLockedVersion[];
   compiler: CompilerIdentity | null;
   now: Date;
   registry: string | null;
@@ -557,18 +611,16 @@ const findFixedReleaseAge = (params: {
   affected: AffectedVersion;
 }): FixedReleaseAge | null =>
 {
-  const { name, advisory } = params.affected;
-  const fixed = advisory.fixed === null ? null : findListedVersion(params.document, advisory.fixed);
-
-  if (fixed === null || findUnavailableVersionRefusal(fixed) !== null)
+  if (params.affected.advisory.fixed === null)
   {
     return null;
   }
 
-  const refusal = findCandidateRefusal({
+  const refusal = findCombinedVersionRefusal({
     context: buildCandidateContext({ root: params.root, compiler: params.compiler, now: params.now }),
-    name: name,
-    version: fixed,
+    name: params.affected.name,
+    document: params.document,
+    version: params.affected.advisory.fixed,
   });
 
   if (refusal?.kind !== 'too-young' || refusal.acceptanceRefusal !== null)
@@ -576,9 +628,23 @@ const findFixedReleaseAge = (params: {
     return null;
   }
 
+  const furtherAdvisories = findListedVersion(params.document, params.affected.advisory.fixed)?.advisories ?? [];
+  const isFitting = isVersionKnownToFit({
+    root: params.root,
+    packages: params.packages,
+    locked: params.locked,
+    name: params.affected.name,
+    version: params.affected.advisory.fixed,
+  });
+
+  if (furtherAdvisories.length > 0 || !isFitting)
+  {
+    return null;
+  }
+
   const takingCommands = listTakingCommands({
     manifest: params.root,
-    versions: [{ name: name, version: fixed.version }],
+    versions: [{ name: params.affected.name, version: params.affected.advisory.fixed }],
     options: { 'allow-young': true },
     registry: params.registry,
   });
@@ -591,6 +657,8 @@ const findFixedReleaseAge = (params: {
 
 const listLockedVersionFacts = (params: {
   root: ProjectManifest;
+  packages: LockfileFormat2['packages'];
+  locked: AnsweredLockedVersion[];
   compiler: CompilerIdentity | null;
   now: Date;
   registry: string | null;
@@ -605,6 +673,8 @@ const listLockedVersionFacts = (params: {
       ...affected,
       fixedReleaseAge: findFixedReleaseAge({
         root: params.root,
+        packages: params.packages,
+        locked: params.locked,
         compiler: params.compiler,
         now: params.now,
         registry: params.registry,
@@ -641,6 +711,9 @@ const listLockedVersionFacts = (params: {
 // Everything known to be bad of the locked versions, in the order of the lockfile. Unlike the report of an install, it
 // stops at nothing, so it also answers for a lockfile an install refuses.
 export const listLockedVersionFindings = (params: {
+  // Of the lockfile, those from a path among them.
+  packages: LockfileFormat2['packages'];
+  // Each of them from the registry, with its document.
   locked: AnsweredLockedVersion[];
   root: ProjectManifest;
   // The one the lockfile holds, whose answer counts first; null for a project without a pin.
@@ -655,6 +728,8 @@ export const listLockedVersionFindings = (params: {
   {
     return listLockedVersionFacts({
       root: params.root,
+      packages: params.packages,
+      locked: params.locked,
       compiler: params.compiler,
       now: params.now,
       registry: params.registry,

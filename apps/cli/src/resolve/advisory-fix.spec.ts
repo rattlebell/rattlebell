@@ -171,6 +171,7 @@ const loadPlan = async (fixture: FixFixture): Promise<BellResult<AdvisoryFix>> =
         return { ...locked, document: await loadDocument(locked.name) };
       }),
     ),
+    fixture.registry ?? null,
   );
 
   return await planAdvisoryFix({

@@ -64,6 +64,18 @@ const setUpRenderer = (
   return { renderer: renderer, recorded: recorded };
 };
 
+const blockNotice: CommandEvent = {
+  kind: 'block-notice',
+  blocks: [
+    buildStatus({
+      state: 'attention',
+      title: '1 package moves',
+      body: [{ kind: 'table', header: null, rows: [['json', '1.2.0 → 1.4.2\x1b[2J']] }],
+    }),
+    buildNote('yaml stays'),
+  ],
+};
+
 const deviceCode: CommandEvent = {
   kind: 'device-code',
   userCode: 'ABCD-1234',
@@ -143,6 +155,7 @@ fix    Check the name with \`bell search\`.
 
   it.each<{ event: CommandEvent; line: string; }>([
     { event: { kind: 'notice', text: 'The token is stored.' }, line: 'The token is stored.\n' },
+    { event: blockNotice, line: 'warning  1 package moves\n  json  1.2.0 → 1.4.2\nyaml stays\n' },
     { event: deviceCode, line: 'Open https://rattlebell.com/device and enter the code ABCD-1234.\n' },
     {
       event: { kind: 'activity', label: 'Downloading', progress: { done: 2, total: 5 } },
@@ -169,6 +182,7 @@ fix    Check the name with \`bell search\`.
     {
       renderer.renderEvent({ kind: 'compiler-output', stream: 'stderr', line: line });
     });
+    renderer.renderEvent(blockNotice);
     renderer.renderEvent(deviceCode);
 
     expect(recorded.stderr.join('')).toBe(`
@@ -177,6 +191,12 @@ fix    Check the name with \`bell search\`.
 
   warning: unused
     --> src/main.rt
+
+  ▲ 1 package moves
+
+    json   1.2.0 → 1.4.2
+
+  yaml stays
 
   ▲ Approve this login in the browser
     https://rattlebell.com/device
@@ -293,6 +313,10 @@ describe('createJsonRenderer', () =>
     {
       event: { kind: 'compiler-output', stream: 'stderr', line: 'compiled core' },
       line: '{"kind":"compiler-output","stream":"stderr","line":"compiled core"}\n',
+    },
+    {
+      event: blockNotice,
+      line: '{"kind":"notice","text":"warning  1 package moves\\n  json  1.2.0 → 1.4.2\\nyaml stays"}\n',
     },
   ])('writes the $event.kind event as one JSON line on stderr', (example) =>
   {

@@ -17,7 +17,7 @@ import { createKeptPrograms } from '../lib/kept-programs.ts';
 import { createProgramApprovals } from '../lib/program-approvals.ts';
 import { createProgramStore } from '../lib/program-store.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { drawSpecPerson } from './drawn-output.ts';
+import { drawSpecPerson, drawSpecPlain } from './drawn-output.ts';
 
 export const SPEC_REGISTRY_URL = 'https://r.test';
 
@@ -240,9 +240,18 @@ export const buildFakeRegistrySpecContext = (
   return { context: context, reportedEvents: reportedEvents };
 };
 
+// The text of each notice, one of blocks as a pipe, CI, or --json reads it.
 export const listSpecNoticeTexts = (events: CommandEvent[]): string[] =>
 {
-  return events.flatMap((event) => event.kind === 'notice' ? [event.text] : []);
+  return events.flatMap((event) =>
+  {
+    if (event.kind === 'block-notice')
+    {
+      return [drawSpecPlain(() => event.blocks).trimEnd()];
+    }
+
+    return event.kind === 'notice' ? [event.text] : [];
+  });
 };
 
 export const listSpecProgramLines = (events: CommandEvent[]): string[] =>

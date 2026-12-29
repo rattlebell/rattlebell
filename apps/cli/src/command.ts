@@ -31,6 +31,13 @@ type CommandEventNotice = {
   text: string;
 };
 
+// A notice of more than sentences, such as the plan of a step. --json writes it as a notice whose text is the plain
+// drawing, so a script reads one kind.
+type CommandEventBlockNotice = {
+  kind: 'block-notice';
+  blocks: Block[];
+};
+
 type CommandEventDeviceCode = {
   kind: 'device-code';
   userCode: string;
@@ -63,6 +70,7 @@ type CommandEventProgramOutput = {
 // terminal alone writes them.
 export type CommandEvent =
   | CommandEventNotice
+  | CommandEventBlockNotice
   | CommandEventDeviceCode
   | CommandEventActivity
   | CommandEventCompilerOutput

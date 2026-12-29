@@ -117,7 +117,7 @@ export const emptyCrateLinkChanges = buildEmptyCrateLinkChanges();
 export const emptyLockedVersionReport: LockedVersionReport = {
   yanks: { yanked: [], unchecked: [] },
   deprecated: [],
-  advisories: { affected: [], unserved: [] },
+  advisories: { affected: [], unserved: [], fixCommand: null },
   platform: { unsafe: [] },
 };
 

@@ -791,10 +791,10 @@ Change the pin of the project to ${SPEC_PIN}? [y/N]`,
 
     expect(getSpecValue(await runInstall(world, { positionals: [SPEC_PIN] }))).toMatchObject(GEOMETRY_UNPROVED);
     expect(listSpecNoticeTexts(world.events)).toEqual([
-      `rattlebell.lock locks packages that are not known to be proved with ${SPEC_COMPILER_TEXT}:
+      `warning  2 locked packages are not known to be proved with ${SPEC_COMPILER_TEXT}
   geometry 1.0.0 (unpublished)
   shapes (unknown, because its document did not load)
-The next \`bell install\` moves them to versions proved with it and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that was refused with it, unless its range holds another version, and on one of failedProofDependencies that the platform cannot check with it.`,
+  The next \`bell install\` moves them to versions proved with it and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that was refused with it, unless its range holds another version, and on one of failedProofDependencies that the platform cannot check with it.`,
     ]);
     expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: SPEC_PIN });
   });

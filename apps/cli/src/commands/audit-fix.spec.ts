@@ -78,8 +78,8 @@ const runFix = (params: {
   );
 };
 
-const NOTICE = `\`bell audit --fix\` moves 1 package
-  json 1.2.0 → 1.4.2
+const NOTICE = `warning  \`bell audit --fix\` moves 1 package
+  json  1.2.0 → 1.4.2
   Resolves RATTLEBELL-2026-0001 of json 1.2.0`;
 
 describe('auditCommand with --fix', () =>
@@ -282,7 +282,7 @@ warning  Not fixed: 1 package
     const audited = getSpecValue(await runFix());
     const [noticeText] = listSpecNoticeTexts(specWorld.events);
 
-    expect(noticeText).toContain('\nNot fixed: 1 package\n  http 1.0.0: ');
+    expect(noticeText).toContain('\nwarning  Not fixed: 1 package\n  http 1.0.0: ');
     expect(noticeText).toContain('`bell add http@^2.0.0`');
     expect(audited.findings).toMatchObject([{ kind: 'advisory', name: 'http' }]);
     expect(auditCommand.exitStatus?.(audited)).toBe(2);

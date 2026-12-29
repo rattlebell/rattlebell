@@ -10,13 +10,11 @@ import type { Command } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
 import type { InstallReport } from './install.ts';
 
-import { formatNumber } from '../lib/format-number.ts';
 import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
 import { findAbsentPackagesError, parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { buildStatusRow } from '../output/blocks.ts';
-import { buildLockfileRow, formatLockfileState, listInstallAttentionBlocks } from '../output/install-report.ts';
-import { buildChangeTable } from '../output/package-changes.ts';
+import { listInstallAttentionBlocks } from '../output/install-report.ts';
+import { listChangeBlocks } from '../output/package-changes.ts';
 import { installProject } from './install.ts';
 
 export type UpdateResult = InstallReport & {
@@ -137,18 +135,8 @@ export const updateCommand: Command<'update', UpdateResult> = {
   },
   blocks: (result) =>
   {
-    const changesText = result.changes.length === 0 ? 'none moved' : `${formatNumber(result.changes.length)} changed`;
-
     return [
-      {
-        kind: 'status',
-        rows: [
-          buildStatusRow({ state: 'done', title: 'Packages', detail: changesText }),
-          buildLockfileRow(formatLockfileState(result.lockfileChanged)),
-        ],
-        body: [],
-      },
-      buildChangeTable(result.changes),
+      ...listChangeBlocks(result.changes, result.lockfileChanged),
       ...listInstallAttentionBlocks(result),
     ];
   },
