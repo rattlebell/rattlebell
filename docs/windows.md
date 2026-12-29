@@ -89,7 +89,7 @@ memory=8GB
 
 ## A clock that is wrong
 
-After a sleep of the machine, the clock in WSL2 can be behind. WSL2 sets it right by itself: a clock set 400 days behind was right again after a second. A command that is faster ends with `registry-unreachable`, and the message says that a certificate is not valid by the clock of the machine. Run it again. Where `date` goes on showing a wrong time, start WSL2 anew from PowerShell:
+After a sleep of the machine, the clock in WSL2 can be behind. WSL2 sets it right by itself: a clock set 400 days behind was right again after a second. A command that runs before then ends with `registry-unreachable`, and the message says that a certificate is not valid by the clock of the machine. Run it again. Where `date` goes on showing a wrong time, start WSL2 anew from PowerShell:
 
 ```powershell
 wsl --shutdown
