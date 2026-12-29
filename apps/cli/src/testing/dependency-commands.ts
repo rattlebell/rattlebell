@@ -550,7 +550,9 @@ export const fakeLockfileModule: typeof LockfileModule = {
   },
   loadLockfile: (projectFolderPath) =>
   {
-    return Promise.resolve(actualLockfileModule.lockfileOutcomeToResult(projectFolderPath, readSpecLockfile()));
+    const wording = actualLockfileModule.buildProjectLockfileWording(projectFolderPath);
+
+    return Promise.resolve(actualLockfileModule.lockfileOutcomeToResult(wording, readSpecLockfile()));
   },
   saveLockfile: (params) =>
   {

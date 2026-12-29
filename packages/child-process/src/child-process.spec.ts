@@ -10,6 +10,7 @@ import {
   buildChildProcessEnv,
   CHILD_PROCESS_TIMEOUT_MAX_SECONDS,
   formatChildProcessOutcome,
+  gatherChildProcess,
   hasSucceeded,
   parseTimeoutSeconds,
   runChildProcess,
@@ -253,6 +254,48 @@ process.exitCode = 3;`,
 
     expect(run.outcome).toEqual({ kind: 'timed-out', exitCode: null });
     expect(Date.now() - startedAt).toBeLessThan(5000);
+  });
+});
+
+describe('gatherChildProcess', () =>
+{
+  it('answers the lines of each stream beside an end that is no success', async () =>
+  {
+    const gathered = await gatherChildProcess({
+      command: [
+        process.execPath,
+        '-e',
+        `console.log('one');
+console.error('warning');
+console.log('two');
+process.exitCode = 3;`,
+      ],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      timeout: null,
+    });
+
+    expect(gathered).toEqual({
+      outcome: { kind: 'exited', exitCode: 3 },
+      outputLines: ['one', 'two'],
+      errorLines: ['warning'],
+    });
+  });
+
+  it('answers no line for a program that never started', async () =>
+  {
+    const gathered = await gatherChildProcess({
+      command: ['/nowhere/missing-executable'],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      timeout: null,
+    });
+
+    expect(gathered).toEqual({
+      outcome: { kind: 'not-started', errorCode: 'ENOENT' },
+      outputLines: [],
+      errorLines: [],
+    });
   });
 });
 

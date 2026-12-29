@@ -184,6 +184,14 @@ These codes come from [bell mutate](/docs/mutating):
 
 A change that survives, or that the proof cannot decide, is a result of `bell mutate`, not an error; see [Mutating](/docs/mutating#exit-status).
 
+## Bisect errors
+
+This code comes from `bell bisect`, which compares the project with an earlier `rattlebell.lock`:
+
+- `earlier-lockfile-not-found`: `--good` leads to no earlier lockfile. Neither a file nor a commit has the name, the machine has no `git` on the `PATH`, the project is in no git repository, the commit holds no `rattlebell.lock` in the folder of the project, or `git` ended with a fault of its own, which the message quotes. The fix is to name another commit, or the path of a lockfile, which `--good` takes too and which needs no `git`.
+
+An earlier lockfile that is damaged or has a format this `bell` does not read ends with `invalid-lockfile`, and the fix is to name another commit or file.
+
 ## Format errors
 
 This code comes from [bell fmt](/docs/formatting):
