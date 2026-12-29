@@ -54,7 +54,7 @@ const runPack = async (params: {
 
 describe('bell pack', () =>
 {
-  it('names files from build and dependency folders and a nested package even where git ignores them', async () =>
+  it('names files from build and dependency folders it packs, and a nested package it leaves out', async () =>
   {
     const folderPath = await createProjectFolder(manifestFields);
 
@@ -69,14 +69,16 @@ describe('bell pack', () =>
     const run = await runPack({ cwd: folderPath, overwrite: false });
     const packed = getSpecValue(run.outcome);
 
-    expect(packed.entryPaths).toContain('example/rattlebell.json');
+    expect(packed.entryPaths).not.toContain('example/src/lib.rt');
     expect(packed.entryPaths).toContain('node_modules/tool/README.md');
     expect(packed.entryPaths).toContain('target/debug/generated.rs');
-    const [notice] = run.reportedEvents;
-    expect(run.reportedEvents).toHaveLength(1);
-    expect(notice?.kind === 'notice' ? notice.text : null).toContain(
-      'node_modules/tool/README.md, target/debug/generated.rs, example/rattlebell.json',
-    );
+    expect(run.reportedEvents).toEqual([
+      {
+        kind: 'notice',
+        text: expect.stringContaining('node_modules/tool/README.md, target/debug/generated.rs. The list') as string,
+      },
+      { kind: 'notice', text: expect.stringContaining('packed without "example"') as string },
+    ]);
     expect(run.requestedUrls).toEqual([]);
   });
 

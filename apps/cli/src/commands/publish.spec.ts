@@ -90,6 +90,7 @@ const packedArchive: PackedArchive = {
   integrity: integrity,
   manifest: publishedManifestSchema.parse({ ...manifestFields, dependencies: { text_case: '^1.0.0' } }),
   entryPaths: entryPaths,
+  nestedPackagePaths: [],
 };
 
 type RecordedRequest = {
@@ -335,10 +336,10 @@ describe('publishCommand', () =>
     expect(run.log).toEqual([]);
   });
 
-  it('names one nested manifest beside the full list of a dry run', async () =>
+  it('names one file below target/ beside the full list of a dry run', async () =>
   {
-    const nested = Array.from({ length: 50 }, (_, index) => `example-${index}/rattlebell.json`);
-    const paths = [...entryPaths, ...nested];
+    const generated = Array.from({ length: 50 }, (_, index) => `target/debug/generated-${index}.rs`);
+    const paths = [...entryPaths, ...generated];
     vi.mocked(packPackageFolder).mockResolvedValue({ success: true, value: { ...packedArchive, entryPaths: paths } });
     const run = buildSpecRun({ token: null });
 
@@ -348,21 +349,21 @@ describe('publishCommand', () =>
       event: {
         kind: 'notice',
         text:
-          'The package includes example-0/rattlebell.json. The list in .gitignore does not apply to a package. To leave files out, move them outside the package folder. Run `bell publish --dry-run` to see every file.',
+          'The package includes target/debug/generated-0.rs. The list in .gitignore does not apply to a package. To leave files out, move them outside the package folder. Run `bell publish --dry-run` to see every file.',
       },
     }]);
   });
 
-  it('gives the notice once before the first request even where the same file fits twice', async () =>
+  it('gives the notice before the first request', async () =>
   {
-    const paths = [...entryPaths, 'target/rattlebell.json'];
+    const paths = [...entryPaths, 'target/generated.rs'];
     vi.mocked(packPackageFolder).mockResolvedValue({ success: true, value: { ...packedArchive, entryPaths: paths } });
     const run = buildSpecRun({ token: TOKEN });
 
     expect(await runPublish(run, false)).toMatchObject({ success: true });
     const [first] = run.log;
     expect(first?.kind === 'event' && first.event.kind === 'notice' ? first.event.text : null).toContain(
-      'includes target/rattlebell.json.',
+      'includes target/generated.rs.',
     );
     expect(run.log[1]?.kind).toBe('request');
   });
@@ -706,6 +707,31 @@ describe('publishCommand', () =>
           kind: 'notice',
           text:
             'rattlebell.json lists @acme/glob, left_pad in unsafeDependencies; the package carries them as dependencies, so a project that installs it needs a version the platform accepted or its own entry in unsafeDependencies.',
+        },
+      },
+    ]);
+  });
+
+  it('tells after the pack which folders it left out as packages of their own', async () =>
+  {
+    const run = buildSpecRun({ token: null });
+
+    vi.mocked(packPackageFolder).mockResolvedValue({
+      success: true,
+      value: { ...packedArchive, nestedPackagePaths: ['samples/demo', 'src/a\u009B2J'] },
+    });
+
+    expect(await runPublish(run, true)).toMatchObject({
+      success: true,
+      value: { isDryRun: true, integrity: integrity },
+    });
+    expect(run.log).toEqual([
+      {
+        kind: 'event',
+        event: {
+          kind: 'notice',
+          text: String
+            .raw`The package is packed without "samples/demo", "src/a\u009b2J", since a folder with a rattlebell.json of its own is another package, which is published from there.`,
         },
       },
     ]);

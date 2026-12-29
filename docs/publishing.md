@@ -103,7 +103,9 @@ A published package carries only the files the allowlist takes:
 
 Its [programs](/docs/manifest#programs) below `bins/` travel as sources, like the rest. It carries no binary, no script, and no symlink, and no `Rattle.json`.
 
-The allowlist applies in subfolders too, even to files Git ignores. For example, a package with `target/` in `.gitignore` still carries `target/debug/generated.rs`. When the archive includes files from `node_modules/` or `target/` at the package root, or another `rattlebell.json` below the root, `bell pack` and `bell publish` name an example of each. The notice does not stop a publish. Check the full list with `bell publish --dry-run` and move any files you want to leave out before you publish.
+The allowlist applies in subfolders too, even to files Git ignores. For example, a package with `target/` in `.gitignore` still carries `target/debug/generated.rs`. When the archive includes files from `node_modules/` or `target/` at the package root, `bell pack` and `bell publish` name an example of each. The notice does not stop a publish. Check the full list with `bell publish --dry-run` and move any files you want to leave out before you publish.
+
+A folder with a `rattlebell.json` of its own is another package, at any depth. The package carries nothing of it, and `bell pack` and `bell publish` name each such folder they left out. Publish it from its own folder. A build and a proof on your machine still read one below `src/`, `specs/`, `lemmas/`, or `proofs/`, so keep it out of these folders: the published version lacks its files.
 
 `rattlebell.json` is packed without `overrides`, which only your project reads: a project that depends on the package resolves the ranges the package declares. See [Dependencies](/docs/dependencies). It is packed without the pin [rattle](/docs/manifest#rattle) too, since the project that installs the package picks the compiler, and without the [scripts](/docs/manifest#scripts), which only your project runs.
 
