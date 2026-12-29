@@ -313,8 +313,13 @@ type TestTargetFile = {
   name: TestFileName;
 };
 
-// Where tests of the root stand: in its library, in one of its programs, or in one file of tests/.
-export type TestTarget = TestTargetLibrary | TestTargetProgram | TestTargetFile;
+type TestTargetDocumentation = {
+  kind: 'documentation';
+};
+
+// The compiler runs the examples of a library and the test functions in separate commands.
+export type TestFunctionTarget = TestTargetLibrary | TestTargetProgram | TestTargetFile;
+export type TestTarget = TestFunctionTarget | TestTargetDocumentation;
 
 export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & {
   // Of the root.
@@ -335,20 +340,14 @@ export type TestFailure = SourceError & {
   printedText: string;
 };
 
-type TestAnswerTargetDocumentation = {
-  kind: 'documentation';
-};
-
-export type TestAnswerTarget = TestTarget | TestAnswerTargetDocumentation;
-
 type TestAnswerPassed = {
-  target: TestAnswerTarget;
+  target: TestTarget;
   name: string;
   outcome: 'passed';
 };
 
 type TestAnswerLeftOut = {
-  target: TestAnswerTarget;
+  target: TestTarget;
   name: string;
   outcome: 'left-out';
   // Why it did not run although its source does not leave it out, a sentence without its full stop; null for one its
@@ -357,7 +356,7 @@ type TestAnswerLeftOut = {
 };
 
 type TestAnswerFailed = {
-  target: TestAnswerTarget;
+  target: TestTarget;
   name: string;
   outcome: 'failed';
   failure: TestFailure;

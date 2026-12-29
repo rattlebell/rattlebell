@@ -659,8 +659,7 @@ type TestCommand = {
   readAnswers: (end: ToolRunEndFinished, outputLines: string[]) => Result<TestAnswer[] | null, string>;
 };
 
-// The functions of the targets first. The examples in the docs of the library belong to none of the targets, and the
-// tool answers them in text alone.
+// When the run asks for both, test the functions first. The tool answers the examples in text alone.
 const listTestCommands = (params: {
   toolProject: ToolProject;
   run: TestRun;
@@ -668,28 +667,7 @@ const listTestCommands = (params: {
   projectFolderPath: ToolPath;
 }): TestCommand[] =>
 {
-  const targets = listToolTestTargets(params.toolProject, params.run.target);
   const filterArguments = params.run.nameFilter === null ? [] : [params.run.nameFilter];
-  const targetOptions = params.run.target === null ? [] : listTargetOptions(targets);
-  const functionCommand: TestCommand = {
-    options: [...filterArguments, ...targetOptions, '--no-fail-fast', '--json', '--no-doc'],
-    trailingArguments: params.run.includesIgnored ? ['--include-ignored'] : [],
-    readAnswers: (end, outputLines) =>
-    {
-      return readTestReport({
-        toolProject: params.toolProject,
-        targets: targets,
-        end: end,
-        lastOutputLine: outputLines.at(-1) ?? null,
-      });
-    },
-  };
-
-  if (params.run.target !== null || params.toolProject.rootCrate.kind === 'program')
-  {
-    return [functionCommand];
-  }
-
   const documentationCommand: TestCommand = {
     options: ['--doc', ...filterArguments],
     trailingArguments: [],
@@ -705,7 +683,35 @@ const listTestCommands = (params: {
     },
   };
 
-  return [functionCommand, documentationCommand];
+  if (params.run.target?.kind === 'documentation')
+  {
+    if (params.toolProject.rootCrate.kind === 'program')
+    {
+      throw new Error('The project has no library with examples to test.');
+    }
+
+    return [documentationCommand];
+  }
+
+  const targets = listToolTestTargets(params.toolProject, params.run.target);
+  const targetOptions = params.run.target === null ? [] : listTargetOptions(targets);
+  const functionCommand: TestCommand = {
+    options: [...filterArguments, ...targetOptions, '--no-fail-fast', '--json', '--no-doc'],
+    trailingArguments: params.run.includesIgnored ? ['--include-ignored'] : [],
+    readAnswers: (end, outputLines) =>
+    {
+      return readTestReport({
+        toolProject: params.toolProject,
+        targets: targets,
+        end: end,
+        lastOutputLine: outputLines.at(-1) ?? null,
+      });
+    },
+  };
+
+  return params.run.target === null && params.toolProject.rootCrate.kind === 'library'
+    ? [functionCommand, documentationCommand]
+    : [functionCommand];
 };
 
 type TestAnswersFound = {

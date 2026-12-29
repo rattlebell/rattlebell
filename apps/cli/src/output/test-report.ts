@@ -1,5 +1,5 @@
 import type { PackageName } from '@rattlebell/contract/names';
-import type { TestAnswer, TestAnswerTarget, TestFailure } from '@rattlebell/proof-system/proof-system';
+import type { TestAnswer, TestFailure, TestTarget } from '@rattlebell/proof-system/proof-system';
 
 import type { TestResult } from '../commands/test.ts';
 import type { Block, OutputReader, RichText } from './blocks.ts';
@@ -37,7 +37,7 @@ const printedTextBound: TextBound = {
   cutLines: (lines) => lines.slice(-SHOWN_LINE_MAX_COUNT),
 };
 
-const formatTarget = (target: TestAnswerTarget): string =>
+const formatTarget = (target: TestTarget): string =>
 {
   switch (target.kind)
   {
@@ -181,6 +181,11 @@ const formatNoTestTitle = (report: TestResult): string =>
   if (report.target === null)
   {
     return 'The project has no test yet';
+  }
+
+  if (report.target.kind === 'documentation')
+  {
+    return 'The library has no example in its docs yet';
   }
 
   const targetText = formatTarget(report.target);

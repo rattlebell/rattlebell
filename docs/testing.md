@@ -39,7 +39,7 @@ So take both. A test runs in moments, needs no proof kit, and tells you early th
 ## bell test
 
 ```sh
-bell test [--lib | --bin <program> | --test <file>] [--include-ignored] [--fail-on-empty] [<name>]
+bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored] [--fail-on-empty] [<name>]
 ```
 
 Run it in a project after `bell install`. It needs the pinned toolchain, which it downloads when the store lacks it, and never its [proof kit](/docs/toolchains#proof-kits). It runs where [the compiler runs](/docs/building#where-the-compiler-runs), directly or in Docker.
@@ -67,13 +67,16 @@ A mistake in the sources ends the command with [build-failed](/docs/errors) and 
 ```sh
 bell test rounds
 bell test --lib
+bell test --doc
+bell test --doc larger_half
 bell test --bin serve
 bell test --test volume
 ```
 
 - **A name** keeps the tests whose name holds that text, wherever it stands in it: `rounds` runs `tests::rounds_an_odd_number_up`.
-- **`--lib`** keeps the tests of the library, **`--bin`** those of one program, by the name [bell run](/docs/running#several-programs) knows it by, and **`--test`** those of one file of `tests/`, named without its ending. A call takes one of the three, and a name beside it. Each leaves the examples in the docs out.
-- **`--include-ignored`** also runs the tests marked `#[ignore]`, which are left out otherwise, such as one that takes an hour. An example in the docs marked `ignore` stays left out.
+- **`--lib`** keeps the tests of the library, **`--bin`** those of one program, by the name [bell run](/docs/running#several-programs) knows it by, and **`--test`** those of one file of `tests/`, named without its ending. Each leaves the examples in the docs out.
+- **`--doc`** runs only the examples in the docs of the library. You can give it a name to narrow the selection, just as with `--lib`, `--bin`, or `--test`. Choose one of those four targets per call. A program has no library examples.
+- **`--include-ignored`** also runs the tests marked `#[ignore]`, which are left out otherwise, such as one that takes an hour. An example in the docs marked `ignore` stays left out, so `--doc` takes no `--include-ignored`.
 
 `bell` hands nothing on to the program that runs the tests: a call such as `bell test -- --nocapture` ends with `invalid-request`. What a failed test printed stands in the output without it.
 
@@ -136,7 +139,7 @@ A test may run as long as it likes: `bell test` sets no limit, and Ctrl-C stops 
 With `--json`, the result holds:
 
 - `name`: the name of the project;
-- `target` and `nameFilter`: what the call chose, each `null` for everything. A target has a `kind`, `library`, `program`, or `test-file`, and the last two a `name`;
+- `target` and `nameFilter`: what the call chose, each `null` for everything. A target has a `kind`, `library`, `documentation`, `program`, or `test-file`, and the last two a `name`;
 - `durationMs`: how long the run took, in milliseconds;
 - `counts`: how many tests `passed`, `failed`, and were `leftOut`;
 - `tests`: an entry for each test, with its `target`, its `name`, and its `outcome`, `passed`, `left-out`, or `failed`. An example in the docs has the target kind `documentation`. One left out also holds a `reason`, `null` where its source marks it `#[ignore]`. A failed one holds its `failure`: the `crateName`, the `message`, the `place` or `null`, and in `printedText` what else it printed;

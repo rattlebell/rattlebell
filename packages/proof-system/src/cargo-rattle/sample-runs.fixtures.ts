@@ -18,7 +18,6 @@ import type {
   SourceError,
   SourcesRejected,
   TestAnswer,
-  TestAnswerTarget,
   TestFailure,
   TestRun,
   TestTarget,
@@ -1137,12 +1136,12 @@ const buildTestsRejectedSample = (params: {
   };
 };
 
-const libraryTarget: TestAnswerTarget = { kind: 'library' };
-const documentationTarget: TestAnswerTarget = { kind: 'documentation' };
+const libraryTarget: TestTarget = { kind: 'library' };
+const documentationTarget: TestTarget = { kind: 'documentation' };
 const appTarget: TestTarget = { kind: 'program', name: programNameSchema.parse('app') };
 
 const buildTestFailed = (
-  target: TestAnswerTarget,
+  target: TestTarget,
   name: string,
   failure: Partial<TestFailure> & Pick<TestFailure, 'message' | 'printedText'>,
 ): TestAnswer =>

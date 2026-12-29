@@ -5,7 +5,15 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { ContainerFolders } from './cargo-rattle/tool-places.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
-import type { BuildMode, BuildRun, ProofOutcome, ProofRun, ProofSystem, TestRun, TestTarget } from './proof-system.ts';
+import type {
+  BuildMode,
+  BuildRun,
+  ProofOutcome,
+  ProofRun,
+  ProofSystem,
+  TestFunctionTarget,
+  TestRun,
+} from './proof-system.ts';
 
 import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -739,6 +747,21 @@ describe('testProject', () =>
     expect(watched.timeouts).toEqual([null, null]);
   });
 
+  it('runs only the examples when the call selects the docs, passing on the name filter', async () =>
+  {
+    const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
+    const watched = watchTests();
+    const result = await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      target: { kind: 'documentation' },
+      nameFilter: 'loud',
+    });
+
+    expect(result).toMatchObject({ success: true, value: { kind: 'tested', tests: [] } });
+    expect(watched.commands).toEqual([['test', '--doc', 'loud']]);
+    expect(watched.timeouts).toEqual([null]);
+  });
+
   it('hands on the filter to both commands, and the ignored tests to the functions alone', async () =>
   {
     const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
@@ -752,7 +775,7 @@ describe('testProject', () =>
     ]);
   });
 
-  it.each<{ target: TestTarget; options: string[]; }>([
+  it.each<{ target: TestFunctionTarget; options: string[]; }>([
     { target: { kind: 'library' }, options: ['--lib'] },
     { target: { kind: 'program', name: programNameSchema.parse('2048') }, options: ['--bin', 'program'] },
     {

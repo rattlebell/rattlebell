@@ -9,7 +9,7 @@ import { refuseArguments } from '../command.ts';
 import { chooseNamed } from './name-choice.ts';
 
 type TargetOptionLibrary = {
-  name: '--lib';
+  name: '--lib' | '--doc';
 };
 
 type TargetOptionNamed = {
@@ -28,13 +28,18 @@ type TestCall = {
 };
 
 type TestCallInput = {
-  options: { lib: boolean; bin: string | null; test: string | null; };
+  options: { 'lib': boolean; 'doc': boolean; 'bin': string | null; 'test': string | null; 'include-ignored': boolean; };
   positionals: string[];
 };
 
 const listTargetOptions = (options: TestCallInput['options']): TargetOption[] =>
 {
   const targetOptions: TargetOption[] = options.lib ? [{ name: '--lib' }] : [];
+
+  if (options.doc)
+  {
+    targetOptions.push({ name: '--doc' });
+  }
 
   if (options.bin !== null)
   {
@@ -69,7 +74,15 @@ export const parseTestCall = (input: TestCallInput): BellResult<TestCall> =>
   {
     const namesText = [targetOption, ...otherTargetOptions].map((option) => option.name).join(' and ');
 
-    return refuseArguments('test', `bell test takes one of --lib, --bin, and --test, but got: ${namesText}.`);
+    return refuseArguments('test', `bell test takes one of --lib, --doc, --bin, and --test, but got: ${namesText}.`);
+  }
+
+  if (input.options.doc && input.options['include-ignored'])
+  {
+    return refuseArguments(
+      'test',
+      'bell test --doc takes no --include-ignored. An example marked ignore always stays out.',
+    );
   }
 
   const [nameFilter = null, ...otherNames] = input.positionals;
@@ -92,17 +105,17 @@ const buildUnknownTargetError = (message: string, fix: string): BellResult<never
   return { success: false, error: { code: 'invalid-request', message: message, fix: fix } };
 };
 
-const chooseLibrary = (project: ProofProject): BellResult<TestTarget> =>
+const chooseLibrary = (project: ProofProject, option: TargetOptionLibrary['name']): BellResult<TestTarget> =>
 {
   const rootCrate = getRootCrate(project);
 
   return rootCrate.kind === 'library'
-    ? { success: true, value: { kind: 'library' } }
+    ? { success: true, value: { kind: option === '--lib' ? 'library' : 'documentation' } }
     : buildUnknownTargetError(
       `${formatPackageDisplayName(rootCrate.name)} is a program, so it has no library to test.`,
       `Run \`bell test --bin ${
         getRootProgramName(rootCrate.name)
-      }\` for the tests of the program, or leave out \`--lib\` to run every test.`,
+      }\` for the tests of the program, or leave out \`${option}\` to run every test.`,
     );
 };
 
@@ -174,7 +187,8 @@ export const chooseTestTarget = (params: {
   switch (params.targetOption.name)
   {
     case '--lib':
-      return chooseLibrary(params.project);
+    case '--doc':
+      return chooseLibrary(params.project, params.targetOption.name);
     case '--bin':
       return chooseTestedProgram(params.project, params.targetOption.text);
     case '--test':
