@@ -148,3 +148,5 @@ OSV has a fixed list of ecosystems, and none of them is Rattle. So three things 
 Another registry, or an older one, may take no advisories. There, the commands of `bell advisory` end with `not-implemented`, and those that write change nothing.
 
 The documents of its packages say nothing of advisories either, and neither does a document the store saved before its registry sent them, which a run with [--offline](/docs/offline) reads. `bell audit` then names the packages it has no word on. That is not the same as a registry that knows no advisory for them: one that reaches such a package would not show. It leaves the exit status as it is.
+
+A document that `bell` 0.14.0 saved is the exception: that version saved an empty list also where the registry sent none, so with `--offline` it reads as one without an advisory. The next run with a network loads the document again.
