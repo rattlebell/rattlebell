@@ -16,7 +16,7 @@ import {
 
 import type { Command } from '../command.ts';
 
-import { loadProject, saveManifest } from '../lib/project.ts';
+import { findProjectFolderPath, loadManifest, runWithProjectWrite, saveManifest } from '../lib/project.ts';
 import { buildNext, buildStatus } from '../output/blocks.ts';
 
 export type VersionResult = {
@@ -161,6 +161,49 @@ const resolveNextVersion = (params: {
   }
 };
 
+const saveVersion = async (folderPath: string, target: VersionTarget): Promise<BellResult<VersionResult>> =>
+{
+  const manifest = await loadManifest(folderPath);
+
+  if (!manifest.success)
+  {
+    return manifest;
+  }
+
+  const manifestPath = join(folderPath, MANIFEST_FILE_NAME);
+  const previousVersion = manifest.value.version;
+  const version = resolveNextVersion({
+    target: target,
+    previousVersion: previousVersion,
+    manifestPath: manifestPath,
+  });
+
+  if (!version.success)
+  {
+    return version;
+  }
+
+  const saved = await saveManifest({
+    folderPath: folderPath,
+    manifest: { ...manifest.value, version: version.value },
+  });
+
+  if (!saved.success)
+  {
+    return saved;
+  }
+
+  return {
+    success: true,
+    value: {
+      manifestPath: manifestPath,
+      name: manifest.value.name,
+      previousVersion: previousVersion,
+      version: version.value,
+    },
+  };
+};
+
 export const versionCommand: Command<'version', VersionResult> = {
   run: async (input, context) =>
   {
@@ -178,45 +221,11 @@ export const versionCommand: Command<'version', VersionResult> = {
       return target;
     }
 
-    const project = await loadProject(context.cwd);
+    const folder = await findProjectFolderPath(context.cwd);
 
-    if (!project.success)
-    {
-      return project;
-    }
-
-    const manifestPath = join(project.value.folderPath, MANIFEST_FILE_NAME);
-    const previousVersion = project.value.manifest.version;
-    const version = resolveNextVersion({
-      target: target.value,
-      previousVersion: previousVersion,
-      manifestPath: manifestPath,
-    });
-
-    if (!version.success)
-    {
-      return version;
-    }
-
-    const saved = await saveManifest({
-      folderPath: project.value.folderPath,
-      manifest: { ...project.value.manifest, version: version.value },
-    });
-
-    if (!saved.success)
-    {
-      return saved;
-    }
-
-    return {
-      success: true,
-      value: {
-        manifestPath: manifestPath,
-        name: project.value.manifest.name,
-        previousVersion: previousVersion,
-        version: version.value,
-      },
-    };
+    return folder.success
+      ? runWithProjectWrite(folder.value, () => saveVersion(folder.value, target.value))
+      : folder;
   },
   blocks: (result) =>
   {

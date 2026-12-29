@@ -118,7 +118,7 @@ These codes come from `bell add -g`, `bell update -g`, and `bell remove -g`:
 
 This code comes from each command that keeps a [work folder](/docs/building#where-it-keeps-its-files) for the project:
 
-- `project-busy`: another run works in the folder this command needs. The store lets one run at a time into each folder; the second one ends and leaves the work of the first alone. A program `bell run` started keeps no build waiting. The message names the process of the other run, or says that it runs on another host or in another container. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
+- `project-busy`: another run works in the folder this command needs. When another command writes the manifest, the lockfile or the package links, `bell` waits up to three seconds for it to finish and checks the files again before it writes. For a build, the store lets one run at a time into each folder. The second one ends and leaves the work of the first alone. A program `bell run` started keeps no build waiting. The message names the process of the other run, or says that it runs on another host or in another container. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
 
 ## Store errors
 

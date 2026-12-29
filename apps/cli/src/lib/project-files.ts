@@ -13,7 +13,14 @@ import type { Project } from './project.ts';
 import { buildNotInstalledError } from '../resolve/installed-packages.ts';
 import { planProjectMove } from '../resolve/project-move.ts';
 import { loadLockfile, loadLockfileOutcome, lockfileOutcomeToResult, saveLockfile } from './lockfile.ts';
-import { loadManifest, loadManifestOutcome, loadProject, projectOutcomeToResult, saveManifest } from './project.ts';
+import {
+  loadManifest,
+  loadManifestOutcome,
+  loadProject,
+  projectOutcomeToResult,
+  runWithProjectWrite,
+  saveManifest,
+} from './project.ts';
 
 export type ProjectFiles = {
   project: Project;
@@ -141,69 +148,116 @@ type ProjectFilesUpdate<TInputs, TPlan> = {
   lockfileChanged: boolean;
 };
 
-// For a command that waits for a registry or a download between its read and its write of these files. An edit made
-// meanwhile starts a new preparation, also after a failed one, so neither a plan nor a refusal of files that no longer
-// stand reaches the caller. Each file is written only when the plan changes it.
-export const updateProjectFiles = async <
-  TInputs extends ProjectFiles,
-  TPlan extends ProjectFilesPlan,
->(params: {
+type UpdateParams<TInputs, TPlan> = {
   loadInputs: () => Promise<BellResult<TInputs>>;
   prepareUpdate: (inputs: TInputs) => Promise<BellResult<TPlan>>;
-}): Promise<BellResult<ProjectFilesUpdate<TInputs, TPlan>>> =>
-{
-  let inputs = await params.loadInputs();
+};
 
+// The manifest first, then the lockfile. Only a file the plan changes is written.
+const saveProjectFiles = async (previous: ProjectFiles, plan: ProjectFilesPlan): Promise<BellResult<boolean>> =>
+{
+  const { project, lockfile } = previous;
+
+  if (!isDeepStrictEqual(plan.manifest, project.manifest))
+  {
+    const saved = await saveManifest({ folderPath: project.folderPath, manifest: plan.manifest });
+
+    if (!saved.success)
+    {
+      return saved;
+    }
+  }
+
+  const lockfileChanged = !isDeepStrictEqual(plan.lockfile, lockfile);
+
+  if (lockfileChanged)
+  {
+    const saved = await saveLockfile({ projectFolderPath: project.folderPath, lockfile: plan.lockfile });
+
+    if (!saved.success)
+    {
+      return saved;
+    }
+  }
+
+  return { success: true, value: lockfileChanged };
+};
+
+// The last read, both writes and the links of an install share a claim. A change during preparation starts it over,
+// also for a refusal, so neither a plan nor an error about files that no longer stand reaches the caller.
+export const updateProjectFilesAndThen = async <
+  TInputs extends ProjectFiles,
+  TPlan extends ProjectFilesPlan,
+  T,
+>(
+  params: UpdateParams<TInputs, TPlan> & {
+    finish: (update: ProjectFilesUpdate<TInputs, TPlan>) => Promise<BellResult<T>>;
+  },
+): Promise<BellResult<T>> =>
+{
   for (;;)
   {
+    const inputs = await params.loadInputs();
+
     if (!inputs.success)
     {
       return inputs;
     }
 
-    const plan = await params.prepareUpdate(inputs.value);
-    const currentInputs = await params.loadInputs();
-
-    if (!currentInputs.success || !isDeepStrictEqual(currentInputs.value, inputs.value))
+    const previous = inputs.value;
+    const plan = await params.prepareUpdate(previous);
+    // null means to prepare again, once the claim has been given back.
+    const apply = async (): Promise<BellResult<{ result: T; } | null>> =>
     {
-      inputs = currentInputs;
-      continue;
-    }
+      const current = await params.loadInputs();
 
-    if (!plan.success)
-    {
-      return plan;
-    }
-
-    const { project, lockfile } = inputs.value;
-    const lockfileChanged = !isDeepStrictEqual(plan.value.lockfile, lockfile);
-
-    if (!isDeepStrictEqual(plan.value.manifest, project.manifest))
-    {
-      const savedManifest = await saveManifest({ folderPath: project.folderPath, manifest: plan.value.manifest });
-
-      if (!savedManifest.success)
+      if (!current.success)
       {
-        return savedManifest;
+        return current;
       }
-    }
 
-    if (lockfileChanged)
-    {
-      const savedLockfile = await saveLockfile({
-        projectFolderPath: project.folderPath,
-        lockfile: plan.value.lockfile,
-      });
-
-      if (!savedLockfile.success)
+      if (!isDeepStrictEqual(current.value, previous))
       {
-        return savedLockfile;
+        return { success: true, value: null };
       }
-    }
 
-    return {
-      success: true,
-      value: { previous: inputs.value, plan: plan.value, lockfileChanged: lockfileChanged },
+      if (!plan.success)
+      {
+        return plan;
+      }
+
+      const saved = await saveProjectFiles(previous, plan.value);
+
+      if (!saved.success)
+      {
+        return saved;
+      }
+
+      const finished = await params.finish({ previous: previous, plan: plan.value, lockfileChanged: saved.value });
+
+      return finished.success ? { success: true, value: { result: finished.value } } : finished;
     };
+    // A refusal needs no write permission on the project.
+    const applied = plan.success ? await runWithProjectWrite(previous.project.folderPath, apply) : await apply();
+
+    if (!applied.success)
+    {
+      return applied;
+    }
+
+    if (applied.value !== null)
+    {
+      return { success: true, value: applied.value.result };
+    }
   }
+};
+
+export const updateProjectFiles = <TInputs extends ProjectFiles, TPlan extends ProjectFilesPlan>(
+  params: UpdateParams<TInputs, TPlan>,
+): Promise<BellResult<ProjectFilesUpdate<TInputs, TPlan>>> =>
+{
+  return updateProjectFilesAndThen({
+    ...params,
+    finish: (update) => Promise.resolve({ success: true, value: update }),
+  });
 };

@@ -36,7 +36,7 @@ import {
   TOOLCHAIN_LIST_TEXT,
 } from '../lib/offline.ts';
 import { downloadMissingTarballs, findMissingTarballTexts } from '../lib/package-downloads.ts';
-import { loadProjectFiles, loadProjectFilesToMove, updateProjectFiles } from '../lib/project-files.ts';
+import { loadProjectFiles, loadProjectFilesToMove, updateProjectFilesAndThen } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNext, buildStatusRow } from '../output/blocks.ts';
@@ -542,7 +542,7 @@ export const installReviewedProject = async <TReview>(
   // Over every preparation, since a later one finds in the store what an earlier one brought there.
   const downloadedVersions: LockedRegistryVersion[] = [];
 
-  const updated = await updateProjectFiles({
+  const updated = await updateProjectFilesAndThen({
     loadInputs: () =>
     {
       return loadInstallInputs({
@@ -634,6 +634,30 @@ export const installReviewedProject = async <TReview>(
 
       return { success: true, value: { ...plan.value, report: report.value, review: review.value } };
     },
+    finish: async (update) =>
+    {
+      const { previous, plan } = update;
+      const lostMacToolchain = formatLostMacToolchain(previous.lockfile, plan.lockfile);
+
+      if (lostMacToolchain !== null)
+      {
+        params.context.report({ kind: 'notice', text: lostMacToolchain });
+      }
+
+      params.context.report({ kind: 'activity', label: 'Linking packages', progress: null });
+
+      const targetFolderPaths = buildTargetFolderPaths({
+        lockfile: plan.lockfile,
+        projectFolderPath: params.projectFolderPath,
+        getPackageFolderPath: params.context.store.getPackageFolderPath,
+      });
+      const linked = await saveCrateLinks({
+        projectFolderPath: params.projectFolderPath,
+        targetFolderPaths: targetFolderPaths,
+      });
+
+      return linked.success ? { success: true, value: { ...update, links: linked.value } } : linked;
+    },
   });
 
   if (!updated.success)
@@ -641,31 +665,7 @@ export const installReviewedProject = async <TReview>(
     return updated;
   }
 
-  const { previous, plan, lockfileChanged } = updated.value;
-  const lostMacToolchain = formatLostMacToolchain(previous.lockfile, plan.lockfile);
-
-  if (lostMacToolchain !== null)
-  {
-    params.context.report({ kind: 'notice', text: lostMacToolchain });
-  }
-
-  params.context.report({ kind: 'activity', label: 'Linking packages', progress: null });
-
-  const targetFolderPaths = buildTargetFolderPaths({
-    lockfile: plan.lockfile,
-    projectFolderPath: params.projectFolderPath,
-    getPackageFolderPath: params.context.store.getPackageFolderPath,
-  });
-  const linked = await saveCrateLinks({
-    projectFolderPath: params.projectFolderPath,
-    targetFolderPaths: targetFolderPaths,
-  });
-
-  if (!linked.success)
-  {
-    return linked;
-  }
-
+  const { previous, plan, lockfileChanged, links } = updated.value;
   const installedDownloads = listLockedRegistryVersions(plan.lockfile).filter((locked) =>
   {
     return downloadedVersions.some((downloaded) => isDeepStrictEqual(downloaded, locked));
@@ -693,7 +693,7 @@ export const installReviewedProject = async <TReview>(
         packages: plan.lockfile.packages,
         lockfileChanged: lockfileChanged,
         downloaded: installedDownloads.map((locked) => locked.name),
-        links: linked.value,
+        links: links,
         ...report,
       },
       report: report,
