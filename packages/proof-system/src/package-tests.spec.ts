@@ -21,8 +21,13 @@ describe('loadPackageTestFiles', () =>
       'tests/goals.antt',
       'tests/.draft.rt',
       'tests/.drafts/main.rt',
+      'tests/fixture/rattlebell.json',
+      'tests/fixture/main.rt',
       'bins/serve/src/main.rt',
       'bins/serve/tests/serve.rt',
+      'crates/codec/src/tests/frame.rt',
+      'crates/wire/rattlebell.json',
+      'crates/wire/tests/frame.rt',
     ]);
 
     expect(await loadPackageTestFiles(folderPath)).toEqual({ found: ['Upper-Case', 'large', 'volume'], faults: [] });
@@ -54,6 +59,12 @@ describe('loadPackageTestFiles', () =>
       title: 'a folder with two root files',
       paths: ['tests/large/main.rt', 'tests/large/main.rs'],
       fault: 'the folder "tests/large" holds main.rt and main.rs, and a test program has one root file',
+    },
+    {
+      title: 'the folder in an internal crate',
+      paths: ['crates/codec/tests/frame.rt'],
+      fault:
+        'no test run takes the folder "crates/codec/tests", since the test files of a package stand in its own folder tests',
     },
   ])('names $title as a fault', async (testCase) =>
   {

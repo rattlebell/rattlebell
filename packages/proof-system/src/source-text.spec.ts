@@ -6,7 +6,7 @@ describe('listCodeTokens', () =>
 {
   it('reads every character into one token, with its place', () =>
   {
-    const text = 'fn f() ensures { a } { \'x\' } // end\n/* open';
+    const text = "fn f() ensures { a } { 'x' } // end\n/* open";
     const tokens = listCodeTokens(text);
 
     expect(tokens.map((token) => token.text).join('')).toBe(text);
@@ -42,7 +42,7 @@ describe('blankCommentsAndTexts', () =>
     ['a /* x /* name */ y\nname */ b', 'a  \n  b'],
     ['a("x\\"name", b\'n\', \'\\\'\', r"\\", name)', 'a( ,  ,  ,  , name)'],
     ['r#"name"# r##"name"#"## name', '    name'],
-    ['\'name: loop { break \'name; }', ' : loop { break  ; }'],
+    ["'name: loop { break 'name; }", ' : loop { break  ; }'],
     ['r#name $name', 'r#name $name'],
     // In the logic of a clause the rules are those of AnTT.
     ['fn f() ensures { name -- name }\n} {}', 'fn f() ensures { name  \n} {}'],
@@ -55,7 +55,7 @@ describe('blankCommentsAndTexts', () =>
 
   it.each([
     ['-- name\nuse name', ' \nuse name'],
-    ['a--name «--name» n\' b\'x\' "-- \\" name', 'a--name «--name» n\'    '],
+    ["a--name «--name» n' b'x' \"-- \\\" name", "a--name «--name» n'    "],
     // Two hyphens hide no end of a block, and a text ends with its line.
     ['{- name -- -} name "name\nname', '  name  \nname'],
     ['{- name {- -}\nname', ' \n '],

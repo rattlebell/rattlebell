@@ -32,7 +32,14 @@ describe('orderByUses', () =>
 {
   it('puts each crate behind those it uses, once, and leaves out what no start reaches', () =>
   {
-    const uses = { app: ['left', 'right'], left: ['base'], right: ['base', 'left'], base: [], lone: [], other: ['base'] };
+    const uses = {
+      app: ['left', 'right'],
+      left: ['base'],
+      right: ['base', 'left'],
+      base: [],
+      lone: [],
+      other: ['base'],
+    };
 
     expect(orderSpecCrates(uses, ['app', 'other'])).toEqual({
       success: true,
@@ -46,7 +53,10 @@ describe('orderByUses', () =>
       success: false,
       error: { kind: 'cycle', names: ['a', 'b', 'c', 'a'] },
     });
-    expect(orderSpecCrates({ a: ['a'] }, ['a'])).toEqual({ success: false, error: { kind: 'cycle', names: ['a', 'a'] } });
+    expect(orderSpecCrates({ a: ['a'] }, ['a'])).toEqual({
+      success: false,
+      error: { kind: 'cycle', names: ['a', 'a'] },
+    });
   });
 
   it('ends at the first fault on its way, a missing crate or a cycle', () =>
