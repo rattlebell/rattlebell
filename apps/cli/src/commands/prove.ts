@@ -23,7 +23,7 @@ import {
   listUnreachedBlocks,
 } from '../output/proof-report.ts';
 import { countUnprovedGoals, describeProofAnswer, formatTrust } from '../resolve/answer-text.ts';
-import { runInKeptProofFolder } from '../toolchain/project-run.ts';
+import { runProofKitCommand } from '../toolchain/project-run.ts';
 
 export type ProveResult = {
   // One per package of the project, each after the packages it depends on, the project itself last.
@@ -210,7 +210,7 @@ const proveInWorkFolder = async (params: {
 export const proveCommand: Command<'prove', ProveResult> = {
   run: async (input, context) =>
   {
-    return runInKeptProofFolder({
+    return runProofKitCommand({
       context: context,
       name: 'prove',
       run: (opened, proofRun) =>
