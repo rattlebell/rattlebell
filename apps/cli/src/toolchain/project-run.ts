@@ -68,13 +68,13 @@ import { firstTestingCompilerVersion } from './proof-system.ts';
 
 export const CAPABILITIES_COMMAND_TEXT = 'bell capabilities';
 
-type RunParams = {
+// Once the check answers true, neither a copy of the toolchain nor a program of the run starts. Left out by a command that
+// an interrupt simply ends.
+type RunParams = Pick<ProjectRun, 'isInterrupted'> & {
   context: CommandContext;
   commandText: CompilerCommandText;
   // A run without a bound on its opening leaves it out.
   openingBound?: OpeningBound;
-  // Once it answers true, no copy of the toolchain starts. Left out by a command that an interrupt simply ends.
-  isInterrupted?: (() => boolean) | undefined;
 };
 
 type TargetedRunParams = RunParams & {
@@ -90,7 +90,7 @@ type PinnedRunParams = TargetedRunParams & {
 export type ToolchainRun<TToolchain extends InstalledToolchain> = {
   proofSystem: ProofSystem;
   // The fields every run of the command shares.
-  run: Pick<ProjectRun, 'reportLine'> & { toolchain: TToolchain; };
+  run: Pick<ProjectRun, 'reportLine' | 'isInterrupted'> & { toolchain: TToolchain; };
 };
 
 // What a command calls the proof system with, beside the work folder and the timeout, which are its own.
@@ -431,6 +431,7 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
       run: {
         toolchain: loaded.value.toolchain,
         reportLine: output.reportLine,
+        isInterrupted: params.isInterrupted,
       },
     },
   };

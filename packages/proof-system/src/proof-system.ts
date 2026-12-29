@@ -94,7 +94,7 @@ export type ProjectRun = {
   // does not, so a program may leave it out; the proof system answers false for each line it does not know.
   reportLine: (line: string, isRoutine: boolean) => void;
   // Once it answers true, the proof system starts no further program. Left out by a caller that an interrupt simply ends.
-  isInterrupted?: () => boolean;
+  isInterrupted?: (() => boolean) | undefined;
 };
 
 // The part of a run that says which folders of this machine it works on.
