@@ -7,7 +7,7 @@ import type { InstalledToolchain, ProofCrate } from '@rattlebell/proof-system/pr
 
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
-import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildContractsDocument } from '@rattlebell/proof-system/contracts-document';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
@@ -22,14 +22,14 @@ import type { CompilerRun } from './project-run.ts';
 
 import { createFolder } from '../lib/file-system.ts';
 import { formatNumber } from '../lib/format-number.ts';
-import { findNotStoredError, nameEachMissingDocument } from '../lib/offline.ts';
-import { runInNewWorkFolder } from '../lib/work-folder.ts';
-import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
+import { findNotStoredError } from '../lib/offline.ts';
+import { runInStoreWorkFolder } from '../lib/work-folder.ts';
+import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildNoToolchainListedError, findVersionToolchain } from '../resolve/toolchain-lock.ts';
 import { buildProjectSourcesTexts, buildUnansweredRunError } from './project-build.ts';
 import { openBuildRun, openLockedToolchain, runProjectCommand, toBuildKey } from './project-run.ts';
 import { installBuildToolchain } from './project-toolchain.ts';
-import { findMissingBuildTexts, loadPublishedProject } from './published-project.ts';
+import { findMissingBuildTexts, loadPublishedProject, resolveReportedPackage } from './published-project.ts';
 
 type LoadedContractsServed = {
   origin: 'registry';
@@ -49,16 +49,23 @@ type ContractsParams = {
   commandText: CompilerCommandText;
 };
 
+// How a person goes on without the contracts of the version. The caller alone knows who chose it, and which calls take
+// another one.
+export type VersionFixes = {
+  // A sentence, for a version bell cannot take.
+  notTaken: string;
+  // A sentence without its full stop, for a source at fault; the way to that source is joined to it.
+  sourceAtFault: string;
+};
+
 type VersionContractsParams = ContractsParams & {
   name: PackageName;
   version: Version;
+  fixes: VersionFixes;
   // Both built once per run of a command, so what they load is read once.
   loadDocument: LoadDocument;
   loadToolchains: LoadToolchains;
 };
-
-// A dot name, which no package name can take, so it never meets a folder of the package store.
-const WORK_FOLDER_PREFIX = '.contracts-build-';
 
 const formatCrate = (crate: ProofCrate): string =>
 {
@@ -120,26 +127,6 @@ const buildDocument = async (
   };
 };
 
-const resolveVersion = async (params: VersionContractsParams): Promise<BellResult<ResolvedPackage>> =>
-{
-  const packageText = formatPackageDisplayName(params.name);
-
-  params.context.report({ kind: 'activity', label: `Resolving ${packageText}`, progress: null });
-
-  return nameEachMissingDocument(params.loadDocument, (loadDocument) =>
-  {
-    return resolvePublishedPackage({
-      name: params.name,
-      version: params.version,
-      otherVersionFix:
-        `Name another version of ${packageText}, one the platform proved; \`bell info ${packageText}\` shows the check of each.`,
-      loadDocument: loadDocument,
-      // Reading contracts installs nothing and runs nothing of the package.
-      context: buildCandidateContext({ now: params.context.now(), young: { kind: 'take' }, yanked: 'take' }),
-    });
-  });
-};
-
 const chooseToolchain = async (
   params: VersionContractsParams,
   resolved: ResolvedPackage,
@@ -166,7 +153,7 @@ const chooseToolchain = async (
 };
 
 // The user cannot mend the source of others. Its archive is unpacked once anything of it can be at fault.
-const formatVersionSourceFix = (params: ContractsParams, resolved: ResolvedPackage): string =>
+const formatVersionSourceFix = (params: VersionContractsParams, resolved: ResolvedPackage): string =>
 {
   const folderPath = params.context.store.getPackageFolderPath({
     name: resolved.name,
@@ -174,13 +161,11 @@ const formatVersionSourceFix = (params: ContractsParams, resolved: ResolvedPacka
     integrity: resolved.version.integrity,
   });
 
-  return `Run \`${params.commandText}\` with another version of ${
-    formatPackageDisplayName(resolved.name)
-  }, or read the contracts in the source of this one, which is unpacked at ${folderPath}.`;
+  return `${params.fixes.sourceAtFault}, or read the contracts in the source of this one, which is unpacked at ${folderPath}.`;
 };
 
 const openVersionRun = async (
-  params: ContractsParams,
+  params: VersionContractsParams,
   resolved: ResolvedPackage,
   toolchain: LockedCompilerToolchain,
 ): Promise<BellResult<CompilerRun<InstalledToolchain>>> =>
@@ -233,7 +218,15 @@ const openVersionRun = async (
 // the user.
 export const loadVersionContracts = async (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
 {
-  const resolved = await resolveVersion(params);
+  const resolved = await resolveReportedPackage({
+    report: params.context.report,
+    name: params.name,
+    version: params.version,
+    otherVersionFix: params.fixes.notTaken,
+    loadDocument: params.loadDocument,
+    // Reading contracts installs nothing and runs nothing of the package.
+    context: buildCandidateContext({ now: params.context.now(), young: { kind: 'take' }, yanked: 'take' }),
+  });
 
   if (!resolved.success)
   {
@@ -255,9 +248,9 @@ export const loadVersionContracts = async (params: VersionContractsParams): Prom
   }
 
   const sourceFix = formatVersionSourceFix(params, resolved.value);
-  const document = await runInNewWorkFolder({
-    parentFolderPath: params.context.store.rootFolderPath,
-    prefix: WORK_FOLDER_PREFIX,
+  const document = await runInStoreWorkFolder({
+    store: params.context.store,
+    jobName: 'contracts-build',
     run: (workFolderPath) =>
     {
       return buildDocument({
@@ -269,8 +262,6 @@ export const loadVersionContracts = async (params: VersionContractsParams): Prom
         tooLargeFix: sourceFix,
       });
     },
-    // It harms nothing, and the sweep of a later build takes it.
-    reportLeftover: () => null,
   });
 
   return document.success
@@ -284,7 +275,7 @@ export const loadProjectContracts = async (params: ContractsParams): Promise<Bel
   const document = await runProjectCommand({
     context: params.context,
     commandText: params.commandText,
-    workFolder: { name: 'contracts', holderText: params.commandText },
+    workFolderName: 'contracts',
     open: (runParams) => openBuildRun({ ...runParams, target: PROVING_COMPILER_TARGET }),
     run: (opened, workFolderPath) =>
     {

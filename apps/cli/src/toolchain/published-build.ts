@@ -19,7 +19,7 @@ import type { CompilerCommandText, CompilerRouteNative } from './host.ts';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { attemptFileSystemCall } from '../lib/file-system.ts';
-import { runInNewWorkFolder } from '../lib/work-folder.ts';
+import { runInStoreWorkFolder } from '../lib/work-folder.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildPrograms } from './project-build.ts';
 import { openToolchainRun } from './project-run.ts';
@@ -42,9 +42,6 @@ type PublishedBuildParams = {
   // The one of the command, so its text names the call of the person.
   findOtherWay: FindOtherWay;
 };
-
-// A dot name, which no package name can take, so it never meets a folder of the package store.
-const WORK_FOLDER_PREFIX = '.program-build-';
 
 // The user cannot mend the source of others. Where the registry serves no file either, another version is the one way
 // left.
@@ -175,9 +172,9 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
     return toolchainRun;
   }
 
-  return runInNewWorkFolder({
-    parentFolderPath: params.context.store.rootFolderPath,
-    prefix: WORK_FOLDER_PREFIX,
+  return runInStoreWorkFolder({
+    store: params.context.store,
+    jobName: 'program-build',
     run: async (workFolderPath) =>
     {
       params.context.report({
@@ -200,7 +197,5 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
 
       return built.success ? addNamedPrograms(params, built.value.programs) : built;
     },
-    // It harms nothing, and the sweep of a later build takes it.
-    reportLeftover: () => null,
   });
 };

@@ -10,16 +10,39 @@ import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type { ResolvedPackage } from '../resolve/published-package.ts';
+import type { PublishedPackageRequest, ResolvedPackage } from '../resolve/published-package.ts';
 import type { CompilerCommandText } from './host.ts';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { loadFolderPrograms } from '../lib/crate-manifests.ts';
-import { TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
+import { nameEachMissingDocument, TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import { downloadMissingTarballs, findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { loadInstalledManifest } from '../lib/project.ts';
-import { formatResolvedPackage } from '../resolve/published-package.ts';
+import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
 import { findMissingArchiveTexts } from './project-toolchain.ts';
+
+// Reads the documents of the registry alone. Offline, the error names every document that is not stored.
+export const resolveReportedPackage = async (
+  params: PublishedPackageRequest & { report: CommandContext['report']; },
+): Promise<BellResult<ResolvedPackage>> =>
+{
+  params.report({
+    kind: 'activity',
+    label: `Resolving ${formatPackageDisplayName(params.name)}`,
+    progress: null,
+  });
+
+  return nameEachMissingDocument(params.loadDocument, (loadDocument) =>
+  {
+    return resolvePublishedPackage({
+      name: params.name,
+      version: params.version,
+      otherVersionFix: params.otherVersionFix,
+      loadDocument: loadDocument,
+      context: params.context,
+    });
+  });
+};
 
 type PublishedProjectParams = {
   context: Pick<CommandContext, 'registry' | 'store' | 'report'>;

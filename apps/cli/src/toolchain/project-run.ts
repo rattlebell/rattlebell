@@ -726,7 +726,7 @@ export const openFormatRun = async (params: RunParams): Promise<BellResult<Opene
 // Opens the run of a command on the installed project, then lends it the work folder the command keeps for the project.
 export const runProjectCommand = async <TOpened extends OpenedBuildRun, T>(
   params: RunParams & {
-    workFolder: ProjectWorkFolder;
+    workFolderName: ProjectWorkFolder['name'];
     open: (params: RunParams) => Promise<BellResult<TOpened>>;
     run: (opened: TOpened, workFolderPath: string) => Promise<BellResult<T>>;
   },
@@ -741,7 +741,7 @@ export const runProjectCommand = async <TOpened extends OpenedBuildRun, T>(
 
   return params.context.store.runInProjectWorkFolder({
     projectFolderPath: opened.value.project.folderPath,
-    workFolder: params.workFolder,
+    workFolder: { name: params.workFolderName, holderText: params.commandText },
     commandText: params.commandText,
     run: (workFolderPath) => params.run(opened.value, workFolderPath),
   });

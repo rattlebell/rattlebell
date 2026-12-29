@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ContractChangeTier } from './contract-change.ts';
 
-import { findVersionRaise } from './version-raise.ts';
+import { findVersionRaise, isRaiseCertain } from './version-raise.ts';
 
 const findRaise = (
   published: string,
@@ -89,5 +89,35 @@ describe('findVersionRaise', () =>
   ])('from %s with a change of the tier %s, says of %s that it is enough: %s', (published, tier, next, isReached) =>
   {
     expect(findRaise(published, [tier], next).least.isReached).toBe(isReached);
+  });
+
+  it('says of 0.0.3 after 0.0.3-rc.1 that it is enough but where the unknown change breaks callers', () =>
+  {
+    const raise = findRaise('0.0.3-rc.1', ['unknown'], '0.0.3');
+
+    expect([raise.least.isReached, raise.most.isReached]).toEqual([true, false]);
+  });
+});
+
+describe('isRaiseCertain', () =>
+{
+  it.each<[string, ContractChangeTier[], string, string, boolean]>([
+    ['1.2.3', ['breaking', 'unknown'], 'major 2.0.0', 'major 2.0.0', true],
+    ['1.2.3', ['unknown'], 'patch 1.2.4', 'major 2.0.0', false],
+    ['0.0.3', ['unknown'], 'patch 0.0.4', 'patch 0.0.4', true],
+    // One level, two versions.
+    ['0.0.3-rc.1', ['unknown'], 'patch 0.0.3', 'patch 0.0.4', false],
+    ['1.3.0-rc.1', ['unknown'], 'patch 1.3.0', 'major 2.0.0', false],
+    ['2.0.0-rc.1', ['unknown', 'added'], 'major 2.0.0', 'major 3.0.0', false],
+    // Neither version exists, and the levels still differ.
+    [`${VERSION_PART_MAX}.${VERSION_PART_MAX}.${VERSION_PART_MAX}`, ['unknown'], 'patch none', 'major none', false],
+    [`${VERSION_PART_MAX}.${VERSION_PART_MAX}.${VERSION_PART_MAX}`, ['weaker'], 'major none', 'major none', true],
+  ])('of %s with the changes %j, from %s to %s, says %s', (published, tiers, least, most, isCertain) =>
+  {
+    const raise = findRaise(published, tiers);
+
+    expect(formatTarget(raise.least)).toBe(least);
+    expect(formatTarget(raise.most)).toBe(most);
+    expect(isRaiseCertain(raise)).toBe(isCertain);
   });
 });

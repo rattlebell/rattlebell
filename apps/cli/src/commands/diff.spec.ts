@@ -1,45 +1,42 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
+import type { BellError } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
 
 import type { CommandContext } from '../command.ts';
+import type { VersionRaise } from '../resolve/contracts/version-raise.ts';
 import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { DiffResult } from './diff.ts';
 
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
-import {
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
-  specCompiler,
-} from '@rattlebell/contract/package-document.fixtures';
+import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import { saveManifest } from '../lib/project.ts';
 import { buildSpecClause, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { createSpecMachine } from '../testing/locked-project.ts';
+import { createSpecMachine, createSpecProjectFolder } from '../testing/locked-project.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { createSpecProofSystem } from '../testing/proof-system.ts';
-import { buildSpecDocumentRoute, serveSpecArchives, serveSpecToolchainList } from '../testing/served-answers.ts';
+import { SPEC_YANK } from '../testing/published-programs.ts';
+import {
+  buildSpecDocumentRoute,
+  serveSpecArchives,
+  serveSpecToolchainList,
+  serveSpecVersions,
+} from '../testing/served-answers.ts';
 import { serveSpecTarball } from '../testing/tarballs.ts';
-import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { diffCommand } from './diff.ts';
 import { installCommand } from './install.ts';
 
 const SHAPES_ROUTE = buildSpecDocumentRoute('acme__shapes');
-
-const YANKED_FIELDS = { yank: { yankedAt: '2025-12-31T00:00:00.000Z', message: 'It leaks.' } };
 
 const scale = buildSpecFunction('acme__shapes::scale');
 const guardedScale = buildSpecFunction('acme__shapes::scale', { clauses: [buildSpecClause('requires', 'n > 0')] });
@@ -48,29 +45,26 @@ const otherScale = buildSpecFunction('acme__shapes::scale', { clauses: [buildSpe
 const area = buildSpecFunction('acme__shapes::area');
 
 // What the compiler of the spec reads in each version of acme__shapes.
-type SpecContracts = Record<string, OfferedFunction[]>;
+type SpecContracts = Record<string, OfferedFunction[] | 'rejected'>;
 
 const buildSpecShapesManifest = (version: string): ProjectManifest =>
 {
   return buildSpecCrateManifest({ name: 'acme__shapes', version: version, root: 'src/lib.rt', rattle: SPEC_PIN });
 };
 
-const serveSpecShapes = (versions: Record<string, Pick<SpecPackageVersionParams, 'yank'>>): void =>
+const serveSpecShapes = (versions: Record<string, Pick<SpecPackageVersionParams, 'platform' | 'yank'>>): void =>
 {
-  const document = buildSpecPackageDocumentFromVersions({
-    name: 'acme__shapes',
-    versions: Object.entries(versions).map(([version, fields]) =>
-    {
-      const served = serveSpecTarball({
-        manifest: buildSpecShapesManifest(version),
-        files: { 'src/lib.rt': `// ${version}\n` },
-      });
+  const servedVersions = Object.entries(versions).map(([version, fields]) =>
+  {
+    const served = serveSpecTarball({
+      manifest: buildSpecShapesManifest(version),
+      files: { 'src/lib.rt': `// ${version}\n` },
+    });
 
-      return buildSpecPackageVersion({ publishedAt: '2025-01-01T00:00:00.000Z', ...fields, ...served });
-    }),
+    return { ...fields, ...served };
   });
 
-  fakeRegistry.answerRoute(SHAPES_ROUTE, [buildJsonAnswer(200, document)]);
+  serveSpecVersions(servedVersions);
 };
 
 type SpecDiffMachine = {
@@ -81,21 +75,29 @@ type SpecDiffMachine = {
 
 const createSpecDiffMachine = async (contracts: SpecContracts, cwd: string): Promise<SpecDiffMachine> =>
 {
-  const machine = await createSpecMachine({ cwd: cwd });
   const proofSystem = createSpecProofSystem({
     loadContracts: (run) =>
     {
       const functions = contracts[run.project.crates.at(-1)?.version ?? ''];
 
-      return functions === undefined
-        ? Promise.reject(new Error('The spec states no contracts for this version.'))
-        : Promise.resolve({ success: true, value: { kind: 'loaded', functions: functions, types: [] } });
+      if (functions === undefined)
+      {
+        return Promise.reject(new Error('The spec states no contracts for this version.'));
+      }
+
+      return Promise.resolve({
+        success: true,
+        value: functions === 'rejected'
+          ? {
+            kind: 'sources-rejected',
+            errors: [{ crateName: toSpecName('acme__shapes'), message: 'expected `;`', place: null }],
+          }
+          : { kind: 'loaded', functions: functions, types: [] },
+      });
     },
   });
-  const context = {
-    ...machine.buildContext({ isOffline: false }),
-    buildProofSystem: proofSystem.buildProofSystem,
-  };
+  const machine = await createSpecMachine({ cwd: cwd, proofSystem: proofSystem });
+  const context = machine.buildContext({ isOffline: false });
 
   return {
     context: context,
@@ -104,20 +106,17 @@ const createSpecDiffMachine = async (contracts: SpecContracts, cwd: string): Pro
   };
 };
 
-const createSpecProjectFolder = async (manifest: ProjectManifest): Promise<string> =>
-{
-  const folderPath = await createTemporaryFolder();
-
-  await mkdir(join(folderPath, 'src'));
-  await writeFile(join(folderPath, 'src', 'lib.rt'), 'pub fn scale() {}\n');
-  getSpecValue(await saveManifest({ folderPath: folderPath, manifest: manifest }));
-
-  return folderPath;
-};
-
 const parseResult = (run: SpecBellRun): unknown =>
 {
   return (JSON.parse(run.stdout) as { result: unknown; }).result;
+};
+
+const parseError = (run: SpecBellRun): BellError =>
+{
+  expect(run.exitStatus).toBe(1);
+
+  // What bell writes under --json for an error.
+  return (JSON.parse(run.stdout) as { error: BellError; }).error;
 };
 
 beforeEach(() =>
@@ -161,7 +160,7 @@ describe('bell diff of two published versions', () =>
 
   it('takes the newest version that is not yanked for the later one', async () =>
   {
-    serveSpecShapes({ '1.0.0': {}, '1.1.0': {}, '1.2.0': YANKED_FIELDS });
+    serveSpecShapes({ '1.0.0': {}, '1.1.0': {}, '1.2.0': { yank: SPEC_YANK } });
     const machine = await createSpecDiffMachine({ '1.0.0': [scale], '1.1.0': [scale] }, '/nowhere');
 
     const run = await machine.runDiff(['@acme/shapes@1.0.0', '--json']);
@@ -171,7 +170,7 @@ describe('bell diff of two published versions', () =>
 
   it('asks for the later version where none counts as the newest, and still compares a yanked one', async () =>
   {
-    serveSpecShapes({ '1.0.0': YANKED_FIELDS, '1.1.0': YANKED_FIELDS });
+    serveSpecShapes({ '1.0.0': { yank: SPEC_YANK }, '1.1.0': { yank: SPEC_YANK } });
     const machine = await createSpecDiffMachine({ '1.0.0': [scale], '1.1.0': [scale] }, '/nowhere');
 
     const refusedRun = await machine.runDiff(['@acme/shapes@1.0.0', '--json']);
@@ -187,6 +186,51 @@ describe('bell diff of two published versions', () =>
     expect(run.exitStatus).toBe(0);
   });
 
+  it.each<{ title: string; pending: string; fix: string; }>([
+    {
+      title: 'the version the person named',
+      pending: '1.0.0',
+      fix:
+        'Name another version of @acme/shapes, one the platform proved; `bell info @acme/shapes` shows the check of each.',
+    },
+    {
+      title: 'the newest one, which the person did not name',
+      pending: '1.1.0',
+      fix:
+        'Name the later version too, one the platform proved, as `bell diff @acme/shapes@1.0.0 @acme/shapes@<version>` does; `bell info @acme/shapes` shows the check of each.',
+    },
+  ])('says how to go on where the platform did not accept $title', async (testCase) =>
+  {
+    serveSpecShapes({ '1.0.0': {}, '1.1.0': {}, [testCase.pending]: { platform: 'pending' } });
+    const machine = await createSpecDiffMachine({ '1.0.0': [scale], '1.1.0': [scale] }, '/nowhere');
+
+    expect(parseError(await machine.runDiff(['@acme/shapes@1.0.0', '--json'])))
+      .toMatchObject({ code: 'version-not-accepted', fix: testCase.fix });
+  });
+
+  it.each([
+    {
+      title: 'the version the person named',
+      rejected: '1.0.0',
+      way: 'Run `bell diff` with another version of @acme/shapes',
+    },
+    {
+      title: 'the newest one',
+      rejected: '1.1.0',
+      way: 'Name another later version, as `bell diff @acme/shapes@1.0.0 @acme/shapes@<version>` does',
+    },
+  ])('says how to go on where the compiler rejects the source of $title', async (testCase) =>
+  {
+    serveSpecShapes({ '1.0.0': {}, '1.1.0': {} });
+    const contracts: SpecContracts = { '1.0.0': [scale], '1.1.0': [scale], [testCase.rejected]: 'rejected' };
+    const machine = await createSpecDiffMachine(contracts, '/nowhere');
+
+    const error = parseError(await machine.runDiff(['@acme/shapes@1.0.0', '--json']));
+
+    expect(error.code).toBe('build-failed');
+    expect(error.fix).toContain(`${testCase.way}, or read the contracts in the source of this one`);
+  });
+
   it('refuses a version without its package, and downloads nothing for it', async () =>
   {
     const machine = await createSpecDiffMachine({}, '/nowhere');
@@ -200,35 +244,63 @@ describe('bell diff of two published versions', () =>
 
 describe('bell diff of a project', () =>
 {
-  const runInstalledDiff = async (params: { projectVersion: string; contracts: SpecContracts; }): Promise<unknown> =>
+  const runInstalledDiff = async (params: {
+    projectVersion: string;
+    contracts: SpecContracts;
+  }): Promise<SpecBellRun> =>
   {
     const folderPath = await createSpecProjectFolder(buildSpecShapesManifest(params.projectVersion));
     const machine = await createSpecDiffMachine(params.contracts, folderPath);
 
     getSpecValue(await installCommand.run({ options: { 'frozen-lockfile': null }, positionals: [] }, machine.context));
 
-    const run = await machine.runDiff(['--json']);
-
-    expect(run.exitStatus).toBe(0);
-
-    return parseResult(run);
+    return machine.runDiff(['--json']);
   };
 
   it('compares it with its newest published version, and names the raise its changes ask for', async () =>
   {
     serveSpecShapes({ '1.0.0': {}, '1.1.0': {} });
 
-    expect(await runInstalledDiff({ projectVersion: '1.1.1', contracts: { '1.1.0': [scale], '1.1.1': [] } }))
-      .toMatchObject({
-        kind: 'compared',
-        before: { version: '1.1.0', origin: 'version-build' },
-        after: { version: '1.1.1', origin: 'project-build' },
-        changes: [{ tier: 'breaking', path: 'acme__shapes::scale' }],
-        versionRaise: {
-          least: { level: 'major', version: '2.0.0', isReached: false },
-          most: { level: 'major', version: '2.0.0', isReached: false },
-        },
-      });
+    const run = await runInstalledDiff({ projectVersion: '1.1.1', contracts: { '1.1.0': [scale], '1.1.1': [] } });
+
+    expect(run.exitStatus).toBe(0);
+    expect(parseResult(run)).toMatchObject({
+      kind: 'compared',
+      before: { version: '1.1.0', origin: 'version-build' },
+      after: { version: '1.1.1', origin: 'project-build' },
+      changes: [{ tier: 'breaking', path: 'acme__shapes::scale' }],
+      versionRaise: {
+        least: { level: 'major', version: '2.0.0', isReached: false },
+        most: { level: 'major', version: '2.0.0', isReached: false },
+      },
+    });
+  });
+
+  it('says to wait where the platform did not accept the newest version yet, since no call names another one', async () =>
+  {
+    serveSpecShapes({ '1.0.0': {}, '1.1.0': { platform: 'pending' } });
+
+    const error = parseError(await runInstalledDiff({ projectVersion: '1.1.1', contracts: { '1.1.1': [scale] } }));
+
+    expect(error.code).toBe('version-not-accepted');
+    expect(error.fix).not.toContain('Name another version');
+    expect(error.fix).toBe(
+      'Run `bell diff` again once the platform accepted @acme/shapes 1.1.0 or a newer version, together with the packages below it; `bell info @acme/shapes` shows the check of each. Until then, `bell diff @acme/shapes@<version> @acme/shapes@<version>` compares two published versions.',
+    );
+  });
+
+  it('names what helps where the compiler rejects the source of the newest version', async () =>
+  {
+    serveSpecShapes({ '1.1.0': {} });
+
+    const error = parseError(
+      await runInstalledDiff({ projectVersion: '1.1.1', contracts: { '1.1.0': 'rejected', '1.1.1': [scale] } }),
+    );
+
+    expect(error.code).toBe('build-failed');
+    expect(error.fix).toMatch(
+      /^Compare two other published versions, as `bell diff @acme\/shapes@<version> @acme\/shapes@<version>` does, or read the contracts in the source of this one, which is unpacked at \/\S+\.$/u,
+    );
   });
 
   it('answers the fault of the project before it downloads the published version', async () =>
@@ -253,7 +325,7 @@ describe('bell diff of a project', () =>
   {
     if (testCase.isPublished)
     {
-      serveSpecShapes({ '1.0.0': YANKED_FIELDS });
+      serveSpecShapes({ '1.0.0': { yank: SPEC_YANK } });
     }
     else
     {
@@ -277,8 +349,6 @@ describe('bell diff of a project', () =>
 
 describe('the output of diffCommand', () =>
 {
-  type VersionRaise = NonNullable<Extract<DiffResult, { kind: 'compared'; }>['versionRaise']>;
-
   const patch = { level: 'patch', version: versionSchema.parse('1.0.1'), isReached: false } as const;
   const major = { level: 'major', version: versionSchema.parse('2.0.0'), isReached: false } as const;
 
@@ -318,6 +388,26 @@ describe('the output of diffCommand', () =>
       text:
         'The next version takes a patch raise, to 1.0.1, but where an unknown change breaks callers, a major raise, to 2.0.0\n',
       commands: ['b version 1.0.1', 'b version 2.0.0'],
+    },
+    {
+      title: 'two raises of one level where a change is unknown',
+      raise: {
+        least: { ...patch, version: versionSchema.parse('0.0.3') },
+        most: { ...patch, version: versionSchema.parse('0.0.4') },
+      },
+      text:
+        'The next version takes a patch raise, to 0.0.3, but where an unknown change breaks callers, a patch raise, to 0.0.4\n',
+      commands: ['b version 0.0.3', 'b version 0.0.4'],
+    },
+    {
+      title: 'the raise of the same level an unknown change can still ask for',
+      raise: {
+        least: { ...patch, isReached: true },
+        most: { ...patch, version: versionSchema.parse('1.0.2') },
+      },
+      text:
+        'Version 1.0.0 is raised far enough, but where an unknown change breaks callers, it takes a patch raise, to 1.0.2\n',
+      commands: ['b version 1.0.2'],
     },
     {
       title: 'the raise an unknown change can still ask for',

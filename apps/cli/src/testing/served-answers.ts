@@ -9,6 +9,8 @@ import {
 } from '@rattlebell/contract/package-document.fixtures';
 import { buildCompilerArchivePath } from '@rattlebell/contract/registry-layout';
 
+import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
+
 import { specBuildBytes, specMacBuildBytes, specProofKitBytes } from './compiler-release.ts';
 import { buildSpecCrateManifest } from './project-crates.ts';
 import { serveSpecTarball } from './tarballs.ts';
@@ -20,31 +22,40 @@ export const buildSpecDocumentRoute = (name: string): string =>
   return `GET /api/v1/packages/${name}/document`;
 };
 
+// Puts the document of a package with these versions on the fakeRegistry, in the place of what it served for the
+// package. Each is old enough for an install where it states no other time.
+export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<SpecPackageVersionParams>)[]): void =>
+{
+  const [firstVersion] = versions;
+
+  if (firstVersion === undefined)
+  {
+    throw new Error('The spec serves a package without a version.');
+  }
+
+  const document = buildSpecPackageDocumentFromVersions({
+    name: firstVersion.name,
+    versions: versions.map((version) =>
+    {
+      return buildSpecPackageVersion({ publishedAt: '2025-01-01T00:00:00.000Z', ...version });
+    }),
+  });
+
+  fakeRegistry.answerRoute(buildSpecDocumentRoute(firstVersion.name), [buildJsonAnswer(200, document)]);
+};
+
 // Puts one version of a library on the fakeRegistry, in the place of what it served for the package.
 export const serveSpecPackage = (
   name: string,
   fields: Partial<Pick<SpecPackageVersionParams, 'version' | 'platform' | 'yank'>> = {},
 ): void =>
 {
-  const version = fields.version ?? '1.0.0';
-  const { integrity } = serveSpecTarball({
-    manifest: buildSpecCrateManifest({ name: name, version: version, root: 'src/lib.rt' }),
+  const served = serveSpecTarball({
+    manifest: buildSpecCrateManifest({ name: name, version: fields.version ?? '1.0.0', root: 'src/lib.rt' }),
     files: { 'src/lib.rt': 'pub fn read() {}\n' },
   });
-  const document = buildSpecPackageDocumentFromVersions({
-    name: name,
-    versions: [
-      buildSpecPackageVersion({
-        ...fields,
-        name: name,
-        version: version,
-        integrity: integrity,
-        publishedAt: '2025-01-01T00:00:00.000Z',
-      }),
-    ],
-  });
 
-  fakeRegistry.answerRoute(buildSpecDocumentRoute(name), [buildJsonAnswer(200, document)]);
+  serveSpecVersions([{ ...fields, ...served }]);
 };
 
 // Puts the archives of a release of compiler-release.ts on the fakeRegistry.

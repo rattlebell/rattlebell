@@ -12,14 +12,14 @@ import type { Block, NextStep } from '../output/blocks.ts';
 import type { ContractsComparison } from '../resolve/contracts/contract-change.ts';
 import type { RaiseTarget, VersionRaise } from '../resolve/contracts/version-raise.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { LoadedContracts } from '../toolchain/contracts-documents.ts';
+import type { LoadedContracts, VersionFixes } from '../toolchain/contracts-documents.ts';
 
 import { formatPackageArgument, parseVersionPairArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildNext, buildNote } from '../output/blocks.ts';
 import { getContractChangesExitStatus, listContractChangeBlocks } from '../output/contract-changes.ts';
 import { compareContracts } from '../resolve/contracts/compare-contracts.ts';
-import { findVersionRaise } from '../resolve/contracts/version-raise.ts';
+import { findVersionRaise, isRaiseCertain } from '../resolve/contracts/version-raise.ts';
 import { loadProjectContracts, loadVersionContracts } from '../toolchain/contracts-documents.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
@@ -52,12 +52,76 @@ type DiffResultNoPublishedVersion = {
 
 export type DiffResult = DiffResultCompared | DiffResultNoPublishedVersion;
 
+type PublishedSide = {
+  version: Version;
+  // Those that suit who chose the version, the person or bell.
+  fixes: VersionFixes;
+};
+
 type ComparedPair = {
   kind: 'pair';
   name: PackageName;
-  before: Version;
+  before: PublishedSide;
   // null for the project as it stands.
-  after: Version | null;
+  after: PublishedSide | null;
+};
+
+const formatCheckHint = (name: PackageName): string =>
+{
+  return `\`bell info ${formatPackageDisplayName(name)}\` shows the check of each`;
+};
+
+const buildNamedSide = (name: PackageName, version: Version): PublishedSide =>
+{
+  const nameText = formatPackageDisplayName(name);
+
+  return {
+    version: version,
+    fixes: {
+      notTaken: `Name another version of ${nameText}, one the platform proved; ${formatCheckHint(name)}.`,
+      sourceAtFault: `Run \`${COMMAND_TEXT}\` with another version of ${nameText}`,
+    },
+  };
+};
+
+// The call that names the later version too, where the person named the earlier one alone.
+const formatPairCall = (name: PackageName, before: Version): string =>
+{
+  return `${COMMAND_TEXT} ${formatPackageArgument(name, before)} ${formatPackageDisplayName(name)}@<version>`;
+};
+
+const buildNewestLaterSide = (params: { name: PackageName; before: Version; newest: Version; }): PublishedSide =>
+{
+  const callText = `\`${formatPairCall(params.name, params.before)}\``;
+
+  return {
+    version: params.newest,
+    fixes: {
+      notTaken: `Name the later version too, one the platform proved, as ${callText} does; ${
+        formatCheckHint(params.name)
+      }.`,
+      sourceAtFault: `Name another later version, as ${callText} does`,
+    },
+  };
+};
+
+// No call compares the project with another version than the newest one.
+const buildProjectBaseSide = (name: PackageName, newest: Version): PublishedSide =>
+{
+  const nameText = formatPackageDisplayName(name);
+  const callText = `\`${COMMAND_TEXT} ${nameText}@<version> ${nameText}@<version>\``;
+
+  return {
+    version: newest,
+    fixes: {
+      notTaken: `Run \`${COMMAND_TEXT}\` again once the platform accepted ${
+        formatPackageVersionDisplayName(name, newest)
+      } or a newer version, together with the packages below it; ${
+        formatCheckHint(name)
+      }. Until then, ${callText} compares two published versions.`,
+      sourceAtFault: `Compare two other published versions, as ${callText} does`,
+    },
+  };
 };
 
 const loadNewestVersion = async (loadDocument: LoadDocument, name: PackageName): Promise<BellResult<Version | null>> =>
@@ -82,9 +146,17 @@ const loadPublishedPair = async (
   }
 
   const { name, before, after } = argument.value;
-  const newest = after === null
-    ? await loadNewestVersion(loadDocument, name)
-    : { success: true as const, value: after };
+  const beforeSide = buildNamedSide(name, before);
+
+  if (after !== null)
+  {
+    return {
+      success: true,
+      value: { kind: 'pair', name: name, before: beforeSide, after: buildNamedSide(name, after) },
+    };
+  }
+
+  const newest = await loadNewestVersion(loadDocument, name);
 
   if (!newest.success)
   {
@@ -94,19 +166,28 @@ const loadPublishedPair = async (
   if (newest.value === null)
   {
     const nameText = formatPackageDisplayName(name);
-    const callText = `${COMMAND_TEXT} ${formatPackageArgument(name, before)} ${nameText}@<version>`;
 
     return {
       success: false,
       error: {
         code: 'version-unsatisfied',
         message: `Each version of ${nameText} is yanked or unpublished, so none counts as the newest one.`,
-        fix: `Name the later version too, as \`${callText}\` does. \`bell info ${nameText}\` lists the yanked ones.`,
+        fix: `Name the later version too, as \`${
+          formatPairCall(name, before)
+        }\` does. \`bell info ${nameText}\` lists the yanked ones.`,
       },
     };
   }
 
-  return { success: true, value: { kind: 'pair', name: name, before: before, after: newest.value } };
+  return {
+    success: true,
+    value: {
+      kind: 'pair',
+      name: name,
+      before: beforeSide,
+      after: buildNewestLaterSide({ name: name, before: before, newest: newest.value }),
+    },
+  };
 };
 
 const loadProjectPair = async (
@@ -139,7 +220,9 @@ const loadProjectPair = async (
 
   return {
     success: true,
-    value: newest.value === null ? unpublished : { kind: 'pair', name: name, before: newest.value, after: null },
+    value: newest.value === null
+      ? unpublished
+      : { kind: 'pair', name: name, before: buildProjectBaseSide(name, newest.value), after: null },
   };
 };
 
@@ -164,7 +247,7 @@ const formatVersionRaise = (raise: VersionRaise, version: Version): string =>
     return `Version ${version} is raised far enough for these changes`;
   }
 
-  if (least.level === most.level)
+  if (isRaiseCertain(raise))
   {
     return `The next version takes ${formatRaise(most)}`;
   }
@@ -178,7 +261,7 @@ const formatVersionRaise = (raise: VersionRaise, version: Version): string =>
 
 const listVersionRaiseBlocks = (raise: VersionRaise, version: Version): Block[] =>
 {
-  const targets = raise.least.level === raise.most.level ? [raise.most] : [raise.least, raise.most];
+  const targets = isRaiseCertain(raise) ? [raise.most] : [raise.least, raise.most];
   const steps = targets.flatMap((target): NextStep[] =>
   {
     return target.isReached || target.version === null
@@ -213,13 +296,14 @@ export const diffCommand: Command<'diff', DiffResult> = {
     }
 
     const { name } = pair.value;
-    const loadVersion = (version: Version): Promise<BellResult<LoadedContracts>> =>
+    const loadSide = (side: PublishedSide): Promise<BellResult<LoadedContracts>> =>
     {
       return loadVersionContracts({
         context: context,
         commandText: COMMAND_TEXT,
         name: name,
-        version: version,
+        version: side.version,
+        fixes: side.fixes,
         loadDocument: loadDocument,
         loadToolchains: loadToolchains,
       });
@@ -228,14 +312,14 @@ export const diffCommand: Command<'diff', DiffResult> = {
     // project comes first, since its faults are the ones its author can mend.
     const after = pair.value.after === null
       ? await loadProjectContracts({ context: context, commandText: COMMAND_TEXT })
-      : await loadVersion(pair.value.after);
+      : await loadSide(pair.value.after);
 
     if (!after.success)
     {
       return after;
     }
 
-    const before = await loadVersion(pair.value.before);
+    const before = await loadSide(pair.value.before);
 
     if (!before.success)
     {

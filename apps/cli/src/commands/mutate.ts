@@ -241,7 +241,7 @@ export const mutateCommand: Command<'mutate', MutateResult> = {
     return runProjectCommand({
       context: context,
       commandText: MUTATE_COMMAND_TEXT,
-      workFolder: { name: 'mutate', holderText: MUTATE_COMMAND_TEXT },
+      workFolderName: 'mutate',
       open: openProofRun,
       run: (opened, workFolderPath) =>
       {
