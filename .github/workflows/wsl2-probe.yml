@@ -1,0 +1,115 @@
+name: WSL2 probe
+
+# Finds out what bell does in Ubuntu under WSL2 on a runner of GitHub. It runs on its own branch alone and lands nowhere.
+on:
+  push:
+    branches:
+      - checkpoint/*/chore/wsl2-probe
+      - chore/wsl2-probe
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wsl2-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, distribution: Ubuntu-24.04, part: project, memory: '' }
+          - { os: windows-2025, distribution: Ubuntu-24.04, part: windows, memory: '' }
+          - { os: windows-2025, distribution: Ubuntu-24.04, part: memory, memory: 4GB }
+          - { os: windows-2025, distribution: Ubuntu-24.04, part: memory, memory: 2GB }
+          - { os: windows-2025, distribution: Ubuntu-22.04, part: python, memory: '' }
+          - { os: windows-2022, distribution: Ubuntu-24.04, part: facts, memory: '' }
+    name: ${{ matrix.part }} ${{ matrix.memory }} ${{ matrix.distribution }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      WSL_UTF8: '1'
+      DISTRIBUTION: ${{ matrix.distribution }}
+      PART: ${{ matrix.part }}
+      MEMORY: ${{ matrix.memory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Facts of the machine
+        continue-on-error: true
+        run: |
+          Get-CimInstance Win32_Processor | Format-List Name, NumberOfLogicalProcessors, VirtualizationFirmwareEnabled
+          Get-CimInstance Win32_ComputerSystem | Format-List Model, TotalPhysicalMemory, HypervisorPresent
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption, BuildNumber
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Free, Root
+          wsl --version
+          wsl --status
+          exit 0
+      - name: Set the memory of WSL2
+        if: matrix.memory != ''
+        run: |
+          Set-Content -LiteralPath "$HOME\.wslconfig" -Value "[wsl2]`nmemory=$env:MEMORY"
+          Get-Content "$HOME\.wslconfig"
+      - name: Install the distribution
+        run: |
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          wsl --install $env:DISTRIBUTION --no-launch --web-download
+          "install exit $LASTEXITCODE after $($watch.Elapsed.TotalSeconds) s"
+          wsl --distribution $env:DISTRIBUTION --user root -- true
+          if ($LASTEXITCODE -ne 0) {
+            wsl --distribution $env:DISTRIBUTION --user root -- true
+          }
+          "first start exit $LASTEXITCODE after $($watch.Elapsed.TotalSeconds) s"
+          wsl --list --verbose
+          wsl --distribution $env:DISTRIBUTION --user root -- useradd --create-home --shell /bin/bash tester
+          exit $LASTEXITCODE
+      - name: Put a bell of npm on the PATH of Windows
+        if: matrix.part == 'windows'
+        run: |
+          npm install --global rattlebell
+          where.exe bell
+      - name: Check out with the line ends of Windows
+        if: matrix.part == 'project'
+        run: |
+          New-Item -ItemType Directory -Path C:\probe | Out-Null
+          Copy-Item -Recurse .github\wsl2-probe\twice C:\probe\source
+          Set-Location C:\probe\source
+          git init --quiet
+          git config core.autocrlf false
+          git add --all
+          git -c user.name=probe -c user.email=probe@example.com commit --quiet --message probe
+          git config --system --get core.autocrlf
+          git clone --quiet C:\probe\source C:\probe\with-crlf
+          git -C C:\probe\with-crlf ls-files --eol
+          exit 0
+      - name: Run the probe
+        run: |
+          $folder = (wsl --distribution $env:DISTRIBUTION -- wslpath -a ($PWD.Path -replace '\\', '/')).Trim()
+          wsl --distribution $env:DISTRIBUTION --user tester --cd '~' -- bash --login "$folder/.github/wsl2-probe/$env:PART.sh" "$folder"
+          "probe exit $LASTEXITCODE"
+          exit 0
+      - name: Run the bell of Windows in the same folder
+        if: matrix.part == 'windows'
+        run: |
+          Set-Location C:\shared\twice
+          Get-ChildItem -Recurse -Force .rattlebell | Format-Table Mode, LinkType, Target, FullName -Wrap
+          bell ls
+          "ls exit $LASTEXITCODE"
+          bell install
+          "install exit $LASTEXITCODE"
+          Get-ChildItem -Recurse -Force .rattlebell | Format-Table Mode, LinkType, Target, FullName -Wrap
+          wsl --distribution $env:DISTRIBUTION --user tester --cd C:\shared\twice -- bash --login -c 'ls -la .rattlebell/crates; ~/.local/bin/bell build; echo "build exit $?"; ~/.local/bin/bell install; echo "install exit $?"; ~/.local/bin/bell build; echo "build exit $?"'
+          exit 0
+      - name: Set the clock of WSL2 back
+        if: matrix.part == 'windows'
+        run: |
+          foreach ($days in 1, 400) {
+            wsl --distribution $env:DISTRIBUTION --user root -- bash -c "date --set=`"`$(date --date='$days days ago')`"; runuser -u tester -- /home/tester/.local/bin/bell toolchain ls; echo exit `$?; runuser -u tester -- curl -sS -o /dev/null https://rattlebell.com; hwclock --hctosys; date"
+          }
+          exit 0
