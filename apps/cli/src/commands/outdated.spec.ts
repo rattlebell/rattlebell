@@ -232,7 +232,10 @@ json             direct      1.0.0   1.2.0   2.0.0
     setUpMixedProject();
 
     const outdated = getSpecValue(await runOutdated([]));
-    const updated = await updateCommand.run({ options: { latest: false }, positionals: [] }, buildSpecCommandContext());
+    const updated = await updateCommand.run(
+      { options: { 'latest': false, 'dry-run': false }, positionals: [] },
+      buildSpecCommandContext(),
+    );
     const updatedPackages = specWorld.savedLockfiles[0]?.packages ?? {};
 
     expect(updated.success).toBe(true);

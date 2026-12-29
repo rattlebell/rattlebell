@@ -45,7 +45,7 @@ A change of the pin can hold back a version the lockfile holds. The next install
 ## bell update
 
 ```sh
-bell update [--latest] [<name>...]
+bell update [--latest] [--dry-run] [<name>...]
 ```
 
 `bell update` moves the named packages, or every package when you name none, to the newest version their ranges admit, writes [rattlebell.lock](/docs/lockfile), and links the project. Without `--latest` it stays inside the ranges of `rattlebell.json`, its [overrides](/docs/dependencies) included, and never edits that file, and it skips yanked versions, versions younger than the minimum release age, and versions the platform has not accepted for [the Rattle that counts](#the-rattle-that-counts) unless the project lists the package in `unsafeDependencies`, as an install does; see [Platform checks](/docs/platform-checks#what-an-install-takes). It skips a version the platform refused for a package of `unsafeDependencies` too, and a package of `failedProofDependencies` stays at its one version. It takes the newest graph whose versions the platform accepted together, so a package can stay below its newest version; see [Why an install takes an older version](/docs/platform-checks#why-an-install-takes-an-older-version). What a newer version no longer promises, [bell diff](/docs/comparing-contracts) shows. When `bell check` refuses the project after an update, [bell bisect](/docs/finding-a-broken-update) finds the package that broke it.
@@ -55,6 +55,19 @@ The dependencies a newer version needs move with it. Where the locked range of a
 `bell update` takes the newest versions, whether an advisory reaches them or not, and warns of those one reaches; [bell audit --fix](#bell-audit---fix) moves only what it has to, to versions no advisory reaches.
 
 Before it writes the lockfile, `bell update` also reads what the changed packages may do to your machine, where the toolchain is on it, and warns when one gained a capability, such as IO. It refuses nothing. See [Capabilities](/docs/capabilities#the-warning-of-a-gained-capability).
+
+### Preview an update
+
+Use `--dry-run` to see which packages would move, appear or disappear and whether the lockfile would change. Combine it with `--latest` to see the proposed ranges in `rattlebell.json` as well.
+
+```sh
+bell update --dry-run
+bell update --latest --dry-run json
+```
+
+The preview resolves the whole graph with the same rules as an update. It can fetch and cache registry documents. It leaves project files and links alone, downloads no package archives and skips the capability review that needs them. With [`--offline`](/docs/offline) it can preview a version from a saved document even if the package itself is missing from the store.
+
+Run the same command without `--dry-run` to apply the update. It resolves again, so a change to the project or the registry can change the result.
 
 ### Move past a range
 
