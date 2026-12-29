@@ -5,22 +5,21 @@ import type {
   BuildMode,
   BuildOutcome,
   BuildRun,
-  ContractClause,
   ContractsOutcome,
-  ContractType,
   CrateAnswer,
   DetailedAnswer,
   DetailedProofOutcome,
-  FunctionContract,
   FunctionCounts,
   InstalledProofToolchain,
   ProofOutcome,
   ProofRun,
+  ProofSystem,
   SourceError,
   SourcesRejected,
 } from '../proof-system.ts';
 import type { ProgramIntegrities, RecordedTool } from './recorded-runs.fixtures.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
+import type { StartTool } from './tool-run.ts';
 
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -47,8 +46,6 @@ import {
   greetingPackage,
   greetingTextPackage,
   greetingWithoutTextPackage,
-  shapesName,
-  shapesPackage,
   shoutName,
   shoutPackage,
   shoutWithLeftOutFilesPackage,
@@ -73,7 +70,7 @@ export type SampleRun = {
   buildExpected: (workFolderPath: string, programIntegrities: ProgramIntegrities) => BellResult<SampleOutcome>;
 };
 
-const RUN_TIMEOUT_SECONDS = 300;
+export const RUN_TIMEOUT_SECONDS = 300;
 
 const buildProofSample = (params: {
   title: string;
@@ -848,143 +845,8 @@ help: install one (Debian and Ubuntu: \`apt install gcc\`; Fedora: \`dnf install
   }),
 ];
 
-const sideType: ContractType = { written: 'Side', resolved: 'u32' };
-
-const positiveWidthClause: ContractClause = {
-  keyword: 'ensures',
-  name: 'positive',
-  text: 'result ≥ 1',
-  isAboutRawMemory: false,
-  place: { path: 'src/lib.rt', line: 5, column: 9 },
-};
-
-const buildFunctionContract = (
-  contract:
-    & Pick<FunctionContract, 'crateName' | 'path' | 'place' | 'signature' | 'resultType'>
-    & Partial<FunctionContract>,
-): FunctionContract =>
-{
-  return {
-    parameters: [],
-    clauses: [],
-    isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
-    isAssumed: false,
-    isExported: true,
-    ...contract,
-  };
-};
-
-const shapesFunctions: FunctionContract[] = [
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::Shape::width',
-    place: { path: 'src/lib.rt', line: 4, column: 5 },
-    signature: 'fn width(&self) -> Side',
-    parameters: [{ name: 'self', passing: 'shared', type: { written: null, resolved: '&Self' } }],
-    resultType: sideType,
-    clauses: [positiveWidthClause],
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::impl-Shape-for-Square::width',
-    place: { path: 'src/lib.rt', line: 13, column: 5 },
-    signature: 'fn width(&self) -> Side',
-    parameters: [{ name: 'self', passing: 'shared', type: { written: null, resolved: '&acme__shapes::Square' } }],
-    resultType: sideType,
-    clauses: [positiveWidthClause],
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::half',
-    place: { path: 'src/lib.rt', line: 18, column: 1 },
-    signature: 'pub fn half(length: Side, (_, _): (bool, bool)) -> Side',
-    parameters: [
-      { name: 'length', passing: 'value', type: sideType },
-      { name: null, passing: 'value', type: { written: '(bool, bool)', resolved: '(bool, bool)' } },
-    ],
-    resultType: sideType,
-    clauses: [
-      {
-        keyword: 'requires',
-        name: null,
-        text: 'length ≤ 100',
-        isAboutRawMemory: false,
-        place: { path: 'src/lib.rt', line: 20, column: 5 },
-      },
-      {
-        keyword: 'ensures',
-        name: null,
-        text: 'result ≤ length',
-        isAboutRawMemory: false,
-        place: { path: 'src/lib.rt', line: 21, column: 5 },
-      },
-    ],
-    isTotal: true,
-    isPanicFree: true,
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::clear',
-    place: { path: 'src/lib.rt', line: 26, column: 1 },
-    signature: 'fn clear(sides: &mut [Side])',
-    parameters: [{ name: 'sides', passing: 'mutable', type: { written: '&mut [Side]', resolved: '&mut [u32]' } }],
-    resultType: { written: null, resolved: '()' },
-    isExported: false,
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::getpid',
-    place: { path: 'src/lib.rt', line: 29, column: 5 },
-    signature: 'safe fn getpid() -> i32',
-    resultType: { written: 'i32', resolved: 'i32' },
-    isAssumed: true,
-    isExported: false,
-  }),
-];
-
-const greetingMainFunctions: FunctionContract[] = [
-  buildFunctionContract({
-    crateName: greetingName,
-    path: 'acme__greeting::greeting_volume',
-    place: { path: 'src/lib.rt', line: 1, column: 1 },
-    signature: 'pub fn greeting_volume() -> u8',
-    resultType: { written: 'u8', resolved: 'u8' },
-  }),
-  buildFunctionContract({
-    crateName: greetingName,
-    path: 'acme__greeting::main',
-    place: { path: 'src/lib.rt', line: 5, column: 1 },
-    signature: 'fn main()',
-    // The exit code, which the tool names for a main function that writes no type.
-    resultType: { written: null, resolved: 'u8' },
-    isExported: false,
-  }),
-];
-
+// The runs that list contracts stand in contracts-samples.fixtures.ts, each with a recorded document.
 const contractsRuns: SampleRun[] = [
-  buildProjectSample({
-    title: 'reads the contract of each function of the sources, in their order',
-    recordingName: 'contracts-loaded',
-    packages: [shapesPackage],
-    method: 'loadContracts',
-    expected: { success: true, value: { kind: 'loaded', functions: shapesFunctions } },
-  }),
-  buildProjectSample({
-    title: 'reads no function the compiler writes into a crate with a main function',
-    recordingName: 'contracts-of-main-loaded',
-    packages: [
-      buildGreetingPackage(`pub fn greeting_volume() -> u8 {
-    1
-}
-
-fn main() {}
-`),
-    ],
-    method: 'loadContracts',
-    expected: { success: true, value: { kind: 'loaded', functions: greetingMainFunctions } },
-  }),
   buildProjectSample({
     title: 'names the errors of sources whose contracts the compiler cannot read',
     recordingName: 'contracts-rejected',
@@ -1056,6 +918,20 @@ export const createSampleRun = async (params: {
   };
 };
 
+export const createSampleProofSystem = (params: {
+  workFolderPath: string;
+  pythonPath: string;
+  startTool: StartTool;
+}): ProofSystem =>
+{
+  return createCargoRattle({
+    pythonPath: params.pythonPath,
+    // No program stands there, so no run rests on one of the machine, such as a C compiler.
+    pathVariable: join(params.workFolderPath, 'no-programs'),
+    startTool: params.startTool,
+  });
+};
+
 export type SampleRunResult = {
   result: BellResult<SampleOutcome>;
   expected: BellResult<SampleOutcome>;
@@ -1074,13 +950,12 @@ export const runSample = async (params: {
     buildMode: params.sampleRun.buildMode ?? 'development',
     timeoutSeconds: params.sampleRun.timeoutSeconds,
   });
-  const cargoRattle = createCargoRattle({
+  const proofSystem = createSampleProofSystem({
+    workFolderPath: run.workFolderPath,
     pythonPath: params.pythonPath,
-    // No program stands there, so no run rests on one of the machine, such as a C compiler.
-    pathVariable: join(run.workFolderPath, 'no-programs'),
     startTool: params.tool.startTool,
   });
-  const result = await cargoRattle[params.sampleRun.method](run);
+  const result = await proofSystem[params.sampleRun.method](run);
 
   return {
     result: result,

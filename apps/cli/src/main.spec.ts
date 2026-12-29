@@ -33,6 +33,7 @@ import { getSpecValue } from './testing/bell-result.ts';
 import { runSpecBell, startSpecBell } from './testing/bell-run.ts';
 import { buildSpecCommandContextFromFetch } from './testing/command-context.ts';
 import { specLockedRelease } from './testing/compiler-release.ts';
+import { buildIdleCommandEntry } from './testing/idle-command.ts';
 import { buildHeadlessTerminalOutput, buildRecordedTerminalOutput } from './testing/terminal-output.ts';
 import { buildFakeUpdateNoticeSources } from './testing/update-notice-sources.ts';
 
@@ -96,14 +97,6 @@ const pingDescription = {
   guide: { title: 'Greeting', slug: 'greeting' },
   note: null,
 } as const satisfies CommandDescription;
-
-const pingImplementation: CommandImplementation<typeof pingDescription, null> = {
-  run: () =>
-  {
-    return Promise.resolve({ success: true, value: null });
-  },
-  blocks: () => [],
-};
 
 const waitDescription = {
   group: 'project',
@@ -219,7 +212,7 @@ const playImplementation: CommandImplementation<typeof playDescription, PlayResu
 
 const specCommandEntries: CommandEntry[] = [
   toCommandEntry({ name: 'greet', description: greetDescription, implementation: greetImplementation }),
-  toCommandEntry({ name: 'ping', description: pingDescription, implementation: pingImplementation }),
+  buildIdleCommandEntry('ping', pingDescription),
   toCommandEntry({ name: 'team greet', description: teamGreetDescription, implementation: greetImplementation }),
   toCommandEntry({ name: 'wait', description: waitDescription, implementation: waitImplementation }),
   toCommandEntry({ name: 'grade', description: gradeDescription, implementation: gradeImplementation }),

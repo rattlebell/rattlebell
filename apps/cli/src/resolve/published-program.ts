@@ -22,14 +22,23 @@ type ProgramMachineRuns = {
   targets: [CompilerTarget, ...CompilerTarget[]];
 };
 
-type ProgramMachineRunsNone = {
-  kind: 'runs-none';
-  // A clause without its full stop, such as "this machine is x86-64 Linux without AVX2".
+type ProgramMachineBuildsOnly = {
+  kind: 'builds-only';
+  // Why it runs no published program, a clause without its full stop, such as "this machine is Linux on arm64".
   reason: string;
 };
 
-// Which published programs the machine of bell runs.
-export type ProgramMachine = ProgramMachineRuns | ProgramMachineRunsNone;
+type ProgramMachineNeither = {
+  kind: 'neither';
+  // A clause as the one of ProgramMachineBuildsOnly.
+  reason: string;
+  // The whole fix for a program with a served file, which names machines that run it.
+  runElsewhereFix: string;
+};
+
+// What the machine of bell does with a published program: it runs the file of a target and can build one from the source,
+// it can only build one, or neither.
+export type ProgramMachine = ProgramMachineRuns | ProgramMachineBuildsOnly | ProgramMachineNeither;
 
 const BUILT_TARGET = 'aarch64-darwin' satisfies CompilerTarget;
 
@@ -170,19 +179,35 @@ export const choosePublishedProgram = (params: {
   });
 };
 
-// The other way of `bell x` before the one without bell.
-const formatBuildFix = (sourceUrl: string, otherWay: OtherWay | null): string =>
+const formatOwnBuildFix = (machineKind: ProgramMachine['kind'], sourceUrl: string): string =>
 {
-  const buildFix = `Build the program from its source at ${sourceUrl} to run it on this machine.`;
+  switch (machineKind)
+  {
+    case 'runs':
+    case 'builds-only':
+      return `Build the program from its source at ${sourceUrl} to run it on this machine.`;
+    case 'neither':
+      return `Build the program from its source at ${sourceUrl} on a machine that runs the Rattle compiler: macOS or Linux, where x86-64 Linux needs AVX2.`;
+  }
+};
 
-  switch (otherWay?.kind)
+// The other way of `bell x` before the one without bell.
+const formatBuildFix = (params: {
+  machineKind: ProgramMachine['kind'];
+  sourceUrl: string;
+  otherWay: OtherWay | null;
+}): string =>
+{
+  const ownBuildFix = formatOwnBuildFix(params.machineKind, params.sourceUrl);
+
+  switch (params.otherWay?.kind)
   {
     case undefined:
-      return buildFix;
+      return ownBuildFix;
     case 'proved':
-      return `${otherWay.text} ${buildFix}`;
+      return `${params.otherWay.text} ${ownBuildFix}`;
     case 'built':
-      return `${otherWay.text} The source is at ${sourceUrl} to read.`;
+      return `${params.otherWay.text} The source is at ${params.sourceUrl} to read.`;
   }
 };
 
@@ -209,8 +234,7 @@ const buildMachineTargetMissingError = (params: {
   machineTarget: CompilerTarget;
   targets: CompilerTarget[];
   commandText: string;
-  sourceUrl: string;
-  otherWay: OtherWay | null;
+  buildFix: string;
 }): BellError =>
 {
   return {
@@ -218,7 +242,7 @@ const buildMachineTargetMissingError = (params: {
     message: `${params.packageText} has no program ${params.name} for ${
       compilerTargetTexts[params.machineTarget]
     }, the target ${params.commandText} takes on this machine. It has one for ${params.targets.join(', ')}.`,
-    fix: formatBuildFix(params.sourceUrl, params.otherWay),
+    fix: params.buildFix,
   };
 };
 
@@ -242,6 +266,7 @@ const buildOtherTargetError = (params: {
 const buildWithheldError = (params: {
   programText: string;
   cause: WithheldProgram['cause'];
+  buildFix: string;
   sourceUrl: string;
   otherWay: OtherWay | null;
 }): BellError =>
@@ -254,7 +279,7 @@ const buildWithheldError = (params: {
         message: `The registry does not pass on ${params.programText}, because the license of ${
           formatPackageVersionDisplayName(params.cause.name, params.cause.version)
         }, ${quoteForeignText(params.cause.license)}, is not an open one.`,
-        fix: formatBuildFix(params.sourceUrl, params.otherWay),
+        fix: params.buildFix,
       };
     case 'license-text-missing':
       return {
@@ -262,7 +287,7 @@ const buildWithheldError = (params: {
         message: `The registry does not pass on ${params.programText}, because ${
           formatPackageVersionDisplayName(params.cause.name, params.cause.version)
         } carries no text of its license.`,
-        fix: formatBuildFix(params.sourceUrl, params.otherWay),
+        fix: params.buildFix,
       };
     case 'blocked':
       return {
@@ -274,7 +299,7 @@ const buildWithheldError = (params: {
       return {
         code: 'program-not-found',
         message: `The registry holds no file of ${params.programText}, for example because it was too large to keep.`,
-        fix: formatBuildFix(params.sourceUrl, params.otherWay),
+        fix: params.buildFix,
       };
     case undefined:
       return {
@@ -409,18 +434,25 @@ export const findProgramSupply = (params: {
     throw new Error(`The program set of ${packageText} holds no program ${params.name}.`);
   }
 
+  const formatFixAfter = (otherWay: OtherWay | null): string =>
+  {
+    return formatBuildFix({ machineKind: params.machine.kind, sourceUrl: params.sourceUrl, otherWay: otherWay });
+  };
   const refuseWithheld = (
     cause: WithheldProgram['cause'],
     failedTarget: CompilerTarget | null,
   ): BellResult<ProgramSupply> =>
   {
+    const otherWay = params.findOtherWay([params.name], failedTarget);
+
     return {
       success: false,
       error: buildWithheldError({
         programText: programText,
         cause: cause,
+        buildFix: formatFixAfter(otherWay),
         sourceUrl: params.sourceUrl,
-        otherWay: params.findOtherWay([params.name], failedTarget),
+        otherWay: otherWay,
       }),
     };
   };
@@ -453,14 +485,16 @@ export const findProgramSupply = (params: {
     };
   }
 
-  if (params.machine.kind === 'runs-none')
+  if (params.machine.kind !== 'runs')
   {
     return {
       success: false,
       error: {
         code: 'host-unsupported',
         message: `${params.commandText} cannot run ${programText} here: ${params.machine.reason}.`,
-        fix: formatBuildFix(params.sourceUrl, params.findOtherWay([params.name], null)),
+        fix: params.machine.kind === 'neither'
+          ? params.machine.runElsewhereFix
+          : formatFixAfter(params.findOtherWay([params.name], null)),
       },
     };
   }
@@ -480,8 +514,7 @@ export const findProgramSupply = (params: {
         machineTarget: ownTarget,
         targets: targets,
         commandText: params.commandText,
-        sourceUrl: params.sourceUrl,
-        otherWay: params.findOtherWay([params.name], ownTarget),
+        buildFix: formatFixAfter(params.findOtherWay([params.name], ownTarget)),
       }),
     };
   }

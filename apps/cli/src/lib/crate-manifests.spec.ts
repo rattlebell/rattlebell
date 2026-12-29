@@ -6,8 +6,10 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import { SPEC_ANTHROPIC_COMMIT } from '@rattlebell/contract/compilers.fixtures';
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
+import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
+import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { linkSpecPackages } from '../testing/linked-packages.ts';
 import {
@@ -67,7 +69,10 @@ const installSpecProject = async (params: {
     }
   }
 
-  return { projectFolderPath: projectFolderPath, linkPath: join(projectFolderPath, '.rattlebell/crates/geometry') };
+  return {
+    projectFolderPath: projectFolderPath,
+    linkPath: buildCrateLinkFolderPath(projectFolderPath, packageNameSchema.parse('geometry')),
+  };
 };
 
 const geometryTexts = { geometry: JSON.stringify(geometryManifest) };

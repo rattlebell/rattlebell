@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, symlink } from 'node:fs/promises';
+import { link, mkdir, symlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { Readable } from 'node:stream';
 
@@ -81,12 +81,22 @@ const extractArchiveFile = (params: {
   });
 };
 
-// The folder of each link exists, because its target stands in it.
-const createSiblingLinks = async (links: ArchiveEntrySiblingLink[], targetFolderPath: string): Promise<void> =>
+// The folder of each link exists, because its target stands in it. Windows lets most users make no symbolic link, so
+// there each link is a hard link, also for a user who may make one.
+const createSiblingLinks = async (siblingLinks: ArchiveEntrySiblingLink[], targetFolderPath: string): Promise<void> =>
 {
-  for (const link of links)
+  for (const siblingLink of siblingLinks)
   {
-    await symlink(basename(link.targetPath), join(targetFolderPath, link.path));
+    const linkPath = join(targetFolderPath, siblingLink.path);
+
+    if (process.platform === 'win32')
+    {
+      await link(join(targetFolderPath, siblingLink.targetPath), linkPath);
+    }
+    else
+    {
+      await symlink(basename(siblingLink.targetPath), linkPath);
+    }
   }
 };
 
