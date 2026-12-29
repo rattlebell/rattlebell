@@ -2,8 +2,14 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
+import { commandCatalogue } from '@rattlebell/contract/commands';
+import { findOwnEntry } from '@rattlebell/contract/names';
+
 import type { PackageArgument } from '../../lib/package-arguments.ts';
 import type { ProjectFiles } from '../../lib/project-files.ts';
+
+import { findRegistryVersion } from '../../lib/locked-packages.ts';
+import { parsePackageArgument } from '../../lib/package-arguments.ts';
 
 export type DocsArguments = {
   // null for a call that names none.
@@ -29,11 +35,62 @@ export type DocsSubject = DocsSubjectInstalled | DocsSubjectPublished;
 
 export const parseDocsArguments = (positionals: string[]): BellResult<DocsArguments> =>
 {
-  throw new Error(`Nothing reads ${positionals.length} arguments yet.`);
+  const { usage } = commandCatalogue.docs;
+  const [first, path, ...rest] = positionals;
+
+  if (rest.length > 0)
+  {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: `The command takes at most a package and a path, and got ${positionals.length} arguments: ${
+          positionals.join(' ')
+        }; the usage is \`${usage}\`.`,
+        fix: `Run \`${usage}\` with one package and one path at most, such as \`bell docs @acme/http codec::decode\`.`,
+      },
+    };
+  }
+
+  if (first === undefined)
+  {
+    return { success: true, value: { package: null, path: null } };
+  }
+
+  // No name of a package holds the separator of a path.
+  if (path === undefined && first.includes('::'))
+  {
+    return { success: true, value: { package: null, path: first } };
+  }
+
+  const argument = parsePackageArgument([first], usage);
+
+  return argument.success
+    ? { success: true, value: { package: argument.value, path: path ?? null } }
+    : argument;
 };
 
 // The files are null outside a project.
 export const findDocsSubject = (argument: PackageArgument | null, files: ProjectFiles | null): DocsSubject =>
 {
-  throw new Error(`Nothing finds ${argument?.name ?? files?.project.folderPath ?? 'a subject'} yet.`);
+  if (argument === null)
+  {
+    return { kind: 'installed', name: null };
+  }
+
+  if (argument.version !== null)
+  {
+    return { kind: 'published', name: argument.name, version: argument.version };
+  }
+
+  if (files?.project.manifest.name === argument.name)
+  {
+    return { kind: 'installed', name: null };
+  }
+
+  const locked = findOwnEntry(files?.lockfile?.packages ?? {}, argument.name);
+
+  return locked?.source === 'path'
+    ? { kind: 'installed', name: argument.name }
+    : { kind: 'published', name: argument.name, version: findRegistryVersion(locked) };
 };

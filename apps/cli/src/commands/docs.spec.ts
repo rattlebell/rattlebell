@@ -1,0 +1,262 @@
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import type { SpecBellRun } from '../testing/bell-run.ts';
+import type { SpecMachine } from '../testing/locked-project.ts';
+
+import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
+
+import { runSpecBellInContext } from '../testing/command-run.ts';
+import { buildSpecContractsDocument, buildSpecContractsRoute } from '../testing/contracts.ts';
+import {
+  createSpecCheckout,
+  createSpecMachine,
+  installSpecCheckout,
+  serveSpecLockedApp,
+} from '../testing/locked-project.ts';
+import { serveSpecPackage } from '../testing/served-answers.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+
+const httpDocument = buildSpecContractsDocument({ name: 'acme__http', version: '1.0.0' });
+
+const serveContracts = (name: string, version: string): void =>
+{
+  const document = buildSpecContractsDocument({ name: name, version: version });
+
+  fakeRegistry.answerRoute(buildSpecContractsRoute(name, version), [
+    buildJsonAnswer(200, { state: 'available', ...document }),
+  ]);
+};
+
+const runDocs = (machine: SpecMachine, argv: string[]): Promise<SpecBellRun> =>
+{
+  return runSpecBellInContext(machine.buildContext({ isOffline: false }), ['docs', ...argv]);
+};
+
+const runJsonDocs = async (machine: SpecMachine, argv: string[]): Promise<unknown> =>
+{
+  return JSON.parse((await runDocs(machine, ['--json', ...argv])).stdout);
+};
+
+// The app of serveSpecLockedApp with its packages installed.
+const createInstalledMachine = async (): Promise<SpecMachine> =>
+{
+  serveSpecLockedApp();
+
+  const checkout = await createSpecCheckout();
+
+  await installSpecCheckout(checkout);
+  fakeRegistry.requests.splice(0);
+
+  return checkout.machine;
+};
+
+type SpecReader = {
+  folderPath: string;
+  machine: SpecMachine;
+};
+
+// Outside a project, beside a registry that holds the contracts of @acme/http 1.0.0.
+const createReader = async (): Promise<SpecReader> =>
+{
+  const folderPath = await createTemporaryFolder();
+
+  serveSpecPackage('acme__http');
+  serveContracts('acme__http', '1.0.0');
+
+  return { folderPath: folderPath, machine: await createSpecMachine({ cwd: folderPath }) };
+};
+
+beforeEach(() =>
+{
+  fakeRegistry.reset();
+});
+
+describe('bell docs', () =>
+{
+  it.each([
+    { title: 'without an argument', argv: [], path: null },
+    { title: 'by its own name', argv: ['app'], path: null },
+    { title: 'with a path alone', argv: ['acme__http::read'], path: 'acme__http::read' },
+  ])('answers the document of the project $title, and asks for no published package', async ({ argv, path }) =>
+  {
+    const machine = await createInstalledMachine();
+
+    expect(await runJsonDocs(machine, argv)).toEqual({
+      ok: true,
+      result: {
+        origin: 'built',
+        path: path,
+        document: buildSpecContractsDocument({ name: 'app', version: '1.0.0' }),
+        file: null,
+      },
+    });
+    expect(fakeRegistry.requests.filter((request) => request.path.startsWith('/api/v1/packages/'))).toEqual([]);
+  });
+
+  it('takes the locked version of a package, also beside a newer one', async () =>
+  {
+    const machine = await createInstalledMachine();
+
+    serveSpecPackage('geometry', { version: '1.1.0' });
+    serveContracts('geometry', '1.0.0');
+    serveContracts('geometry', '1.1.0');
+
+    expect(await runJsonDocs(machine, ['geometry'])).toMatchObject({
+      result: { origin: 'registry', document: { name: 'geometry', version: '1.0.0' } },
+    });
+    expect(await runJsonDocs(machine, ['geometry@1.1.0'])).toMatchObject({
+      result: { origin: 'registry', document: { name: 'geometry', version: '1.1.0' } },
+    });
+  });
+
+  it('takes the newest version outside a project', async () =>
+  {
+    const { machine } = await createReader();
+
+    expect(await runJsonDocs(machine, ['@acme/http'])).toEqual({
+      ok: true,
+      result: { origin: 'registry', path: null, document: httpDocument, file: null },
+    });
+  });
+
+  it('ends with the error of a broken manifest, since it decides the version', async () =>
+  {
+    const { folderPath, machine } = await createReader();
+
+    await writeFile(join(folderPath, 'rattlebell.json'), '{');
+
+    expect(await runJsonDocs(machine, ['@acme/http'])).toMatchObject({ error: { code: 'invalid-manifest' } });
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('ends with the error of every project command without an argument outside a project', async () =>
+  {
+    const { machine } = await createReader();
+
+    expect(await runJsonDocs(machine, [])).toMatchObject({ error: { code: 'manifest-not-found' } });
+  });
+
+  it('answers what narrowed the document beside it', async () =>
+  {
+    const { machine } = await createReader();
+
+    expect(await runJsonDocs(machine, ['@acme/http', 'read'])).toEqual({
+      ok: true,
+      result: { origin: 'registry', path: 'read', document: httpDocument, file: null },
+    });
+  });
+
+  it.each([
+    {
+      title: 'names the closest path',
+      path: 'acme__http::raed',
+      fix: 'Name the closest one, "acme__http::read", or leave out the path to see all the package offers.',
+    },
+    {
+      title: 'says what a path names where none is close',
+      path: 'something_else_entirely',
+      fix:
+        'Name a function, a type, or a module by its path or a part of it, or leave out the path to see all the package offers.',
+    },
+  ])('$title for a path that matches nothing', async ({ path, fix }) =>
+  {
+    const { machine } = await createReader();
+
+    expect(await runJsonDocs(machine, ['@acme/http', path])).toEqual({
+      ok: false,
+      error: {
+        code: 'function-not-found',
+        message: `@acme/http 1.0.0 offers no function, type, or module "${path}".`,
+        fix: fix,
+      },
+    });
+  });
+
+  it.each([
+    {
+      title: 'an unknown format',
+      argv: ['@acme/http', '--format', 'pdf'],
+      message: '--format takes markdown or html, and got "pdf".',
+    },
+    {
+      title: '--overwrite without --format',
+      argv: ['@acme/http', '--overwrite'],
+      message: '--overwrite replaces the file that --format writes, and the call holds no --format.',
+    },
+    {
+      title: 'a third argument',
+      argv: ['@acme/http', 'read', 'write'],
+      message:
+        'The command takes at most a package and a path, and got 3 arguments: @acme/http read write; the usage is `bell docs [<name>[@<version>]] [<path>] [--format <format>] [--overwrite]`.',
+    },
+  ])('refuses $title before it loads anything', async ({ argv, message }) =>
+  {
+    const { machine } = await createReader();
+
+    expect(await runJsonDocs(machine, argv)).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-request', message: message },
+    });
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('shows the title and the signatures in the terminal, and writes no file', async () =>
+  {
+    const { folderPath, machine } = await createReader();
+
+    const run = await runDocs(machine, ['@acme/http']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toContain('@acme/http 1.0.0');
+    expect(run.stdout).toContain('pub fn read()');
+    expect(await readdir(folderPath)).toEqual([]);
+  });
+});
+
+describe('bell docs --format', () =>
+{
+  it.each([
+    { format: 'markdown', fileName: 'acme__http-1.0.0.md', heldText: 'pub fn read()' },
+    { format: 'html', fileName: 'acme__http-1.0.0.html', heldText: '@acme/http 1.0.0' },
+  ])('writes $fileName into the current folder, and names it in place of the document', async (testCase) =>
+  {
+    const { folderPath, machine } = await createReader();
+
+    const run = await runDocs(machine, ['@acme/http', '--format', testCase.format]);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toContain(testCase.fileName);
+    expect(run.stdout).not.toContain('pub fn read()');
+    expect(await readdir(folderPath)).toEqual([testCase.fileName]);
+    expect(await readFile(join(folderPath, testCase.fileName), 'utf8')).toContain(testCase.heldText);
+  });
+
+  it('keeps a file that stands there, and replaces it with --overwrite', async () =>
+  {
+    const { folderPath, machine } = await createReader();
+    const filePath = join(folderPath, 'acme__http-1.0.0.md');
+    const argv = ['@acme/http', '--format', 'markdown'];
+
+    await writeFile(filePath, 'kept');
+
+    expect(await runJsonDocs(machine, argv)).toEqual({
+      ok: false,
+      error: {
+        code: 'docs-exists',
+        message: `${filePath} already exists, and bell docs never replaces a file unasked.`,
+        fix:
+          `Delete or move ${filePath}, then run the command again. To replace the file, add --overwrite to the command.`,
+      },
+    });
+    expect(await readFile(filePath, 'utf8')).toBe('kept');
+
+    expect(await runJsonDocs(machine, [...argv, '--overwrite'])).toMatchObject({
+      ok: true,
+      result: { file: filePath },
+    });
+    expect(await readFile(filePath, 'utf8')).toContain('pub fn read()');
+  });
+});

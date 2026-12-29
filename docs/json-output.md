@@ -655,6 +655,73 @@ The result of [bell mutate](/docs/mutating) holds:
 }
 ```
 
+## What a package offers
+
+The result of [bell docs](/docs/documenting) holds the document under `document`, and beside it what the document does not say of itself:
+
+- `origin`: `registry` for the document of the registry, `built` for one built on this machine. In a built one every function has empty `findings`, since [nobody was asked](/docs/documenting#where-the-document-comes-from).
+- `path`: the path of the call, `null` without one. `document` then holds only what the path names, with everything below it.
+- `file`: the absolute path of the file `--format` wrote, `null` without the option.
+
+```json
+{
+  "origin": "registry",
+  "path": "half",
+  "document": {
+    "formatVersion": 1,
+    "name": "acme__shapes",
+    "version": "1.2.0",
+    "compiler": {
+      "distribution": "rattle-foundation",
+      "version": "0.1.0-preview.3",
+      "commit": "5e4eded2ac5599c3f13a62d70219694c4853e85e",
+      "target": "x86_64-linux"
+    },
+    "functions": [
+      {
+        "path": "acme__shapes::half",
+        "place": { "path": "src/lib.rt", "line": 53, "column": 1 },
+        "docComment": "Half of a length, rounded down.",
+        "generics": [],
+        "compilerPath": "acme__shapes::half",
+        "name": "half",
+        "owner": null,
+        "signature": "pub fn half(length: u32) -> u32",
+        "bounds": [],
+        "parameters": [
+          { "name": "length", "passing": "value", "type": { "written": "u32", "resolved": "u32" } }
+        ],
+        "resultType": { "written": "u32", "resolved": "u32" },
+        "clauses": [
+          {
+            "keyword": "ensures",
+            "name": null,
+            "text": "result ≤ length",
+            "isAboutRawMemory": false,
+            "place": { "path": "src/lib.rt", "line": 54, "column": 5 }
+          }
+        ],
+        "isComplete": true,
+        "isTotal": true,
+        "isPanicFree": true,
+        "isUnconfined": false,
+        "isAssumed": false,
+        "findings": [{ "claim": "terminates", "state": "proved" }]
+      }
+    ],
+    "types": []
+  },
+  "file": null
+}
+```
+
+- `functions`: each function the package offers. `path` is for a person; `compilerPath` is its own for each function.
+- `clauses`: the contract, those inherited from a trait included. Where `isComplete` is `false`, one of these could not be read, so `clauses` is not the whole contract.
+- `isTotal` and `isPanicFree`: what the source says of the function, not what Rattle proved.
+- `isUnconfined`: the function may do any IO, and no clause says which. `isAssumed`: a proof takes its contract on trust, since its body is of another language.
+- `findings`: what Rattle proved or refuted, each with the `claim`, a dimension of the [score](/docs/package-scores), and the `state`, `proved` or `refuted`. A refuted one also has a `counterexample`, with the `values` for which the claim fails, or `null`.
+- `types`: the structs and the enums, each with its `kind`, its `path`, and its public `fields` or its `variants`. [What it does not list](/docs/documenting#what-it-does-not-list) says which can be missing.
+
 ## Exit status
 
 | Status | Outcome     |

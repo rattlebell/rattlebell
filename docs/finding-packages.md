@@ -72,6 +72,8 @@ The versions stand in the order of their numbers, the lowest first. A version pu
 
 An unpublished version keeps its line, because its number stays taken; see [Unpublishing](/docs/unpublishing).
 
+To see the functions a package offers, with their contracts, run `bell docs <name>`; see [Documenting](/docs/documenting).
+
 ## The website
 
 The search stands in the header of every page and suggests packages while you type. Enter lists the closest matches on the page [/packages](/packages), 20 to a page, as described under [how a package matches](#how-a-package-matches).

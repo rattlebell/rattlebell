@@ -10,6 +10,7 @@ vi.mock('../lib/project-files.ts', { spy: true });
 const compilingCommandLines = [
   'bell build --release',
   'bell check',
+  'bell docs',
   'bell prove',
   'bell lint',
   'bell run',

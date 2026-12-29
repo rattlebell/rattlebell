@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
@@ -9,7 +9,7 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
-import { createFileWhole, replaceFileWhole } from '../lib/file-system.ts';
+import { saveNewFile } from '../lib/new-file.ts';
 import { buildNote, buildStatus, shouldShowDetail } from '../output/blocks.ts';
 import { listArchiveLines } from '../output/packed-archive.ts';
 import { packPublishableProject } from './publish.ts';
@@ -34,32 +34,6 @@ const buildTarballExistsError = (filePath: string): BellError =>
   };
 };
 
-const placeTarball = async (params: {
-  filePath: string;
-  bytes: Uint8Array;
-  overwrite: boolean;
-}): Promise<BellResult<null>> =>
-{
-  if (params.overwrite)
-  {
-    return replaceFileWhole({ filePath: params.filePath, content: params.bytes });
-  }
-
-  const created = await createFileWhole({ filePath: params.filePath, content: params.bytes });
-
-  if (!created.success)
-  {
-    return created;
-  }
-
-  if (created.value === 'exists')
-  {
-    return { success: false, error: buildTarballExistsError(params.filePath) };
-  }
-
-  return { success: true, value: null };
-};
-
 export const packCommand: Command<'pack', PackResult> = {
   run: async (input, context) =>
   {
@@ -75,10 +49,11 @@ export const packCommand: Command<'pack', PackResult> = {
     const fileName = formatArchiveFileName(name, version);
     const filePath = join(context.cwd, fileName);
 
-    const placed = await placeTarball({
+    const placed = await saveNewFile({
       filePath: filePath,
-      bytes: packed.value.bytes,
-      overwrite: input.options.overwrite,
+      content: packed.value.bytes,
+      isReplacing: input.options.overwrite,
+      buildExistsError: () => buildTarballExistsError(filePath),
     });
 
     if (!placed.success)
