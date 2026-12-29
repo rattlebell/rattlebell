@@ -13,6 +13,7 @@ import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '@rattlebell/proof-
 
 import { loadEntryStats } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { reportIgnoredLogic } from '../lib/ignored-logic.ts';
 import { rememberProof } from '../lib/known-proof.ts';
 import { createPackageFile, findLinkedSourcePath } from '../lib/package-files.ts';
 import { buildAside, buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
@@ -64,30 +65,20 @@ const createDefaultTacticProofs = async (
   }
 };
 
-type ProofsRoot = {
-  // Nothing is written through a link, so an option that writes the root helps only where none stands in the way.
-  isLinked: boolean;
-};
-
 // Reports a link in the way of the proofs, and writes their root where the option asks for it.
 const prepareProofsRoot = async (params: {
   projectFolderPath: string;
   isDefaultTacticWanted: boolean;
   report: ReportCommandEvent;
-}): Promise<BellResult<ProofsRoot>> =>
+}): Promise<BellResult<string | null>> =>
 {
   const linkedPath = params.isDefaultTacticWanted
     ? await createDefaultTacticProofs(params.projectFolderPath, params.report)
     : await findLinkedSourcePath(params.projectFolderPath, PROOFS_ROOT_PATH);
 
-  if (!linkedPath.success)
+  if (!linkedPath.success || linkedPath.value === null)
   {
     return linkedPath;
-  }
-
-  if (linkedPath.value === null)
-  {
-    return { success: true, value: { isLinked: false } };
   }
 
   params.report({
@@ -96,7 +87,7 @@ const prepareProofsRoot = async (params: {
       `${linkedPath.value} is a link, and bell reads no link, so no proof it leads to counts. Put the files themselves in its place.`,
   });
 
-  return { success: true, value: { isLinked: true } };
+  return linkedPath;
 };
 
 const isProofsRootMissing = async (projectFolderPath: string): Promise<boolean> =>
@@ -177,16 +168,18 @@ const proveInWorkFolder = async (params: {
   report: ReportCommandEvent;
 }): Promise<BellResult<ProveResult>> =>
 {
-  const proofsRoot = await prepareProofsRoot({
+  const linkedPath = await prepareProofsRoot({
     projectFolderPath: params.opened.project.folderPath,
     isDefaultTacticWanted: params.isDefaultTacticWanted,
     report: params.report,
   });
 
-  if (!proofsRoot.success)
+  if (!linkedPath.success)
   {
-    return proofsRoot;
+    return linkedPath;
   }
+
+  await reportIgnoredLogic({ project: params.proofRun.project, report: params.report, reportedLink: linkedPath.value });
 
   params.report({ kind: 'activity', label: 'Trying the goals of the project', progress: null });
 
@@ -210,7 +203,7 @@ const proveInWorkFolder = async (params: {
   const hasOpenRootGoal = rootCrate !== undefined && countUnprovedGoals(rootCrate.answer) > 0;
 
   if (
-    hasOpenRootGoal && !proofsRoot.value.isLinked && await isProofsRootMissing(params.opened.project.folderPath)
+    hasOpenRootGoal && linkedPath.value === null && await isProofsRootMissing(params.opened.project.folderPath)
   )
   {
     params.report({

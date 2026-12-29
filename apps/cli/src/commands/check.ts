@@ -7,6 +7,7 @@ import type { Command } from '../command.ts';
 import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/child-process';
 
 import { formatCount } from '../lib/format-count.ts';
+import { reportIgnoredLogic } from '../lib/ignored-logic.ts';
 import { rememberProof } from '../lib/known-proof.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
@@ -54,6 +55,8 @@ export const checkCommand: Command<'check', CheckResult> = {
     }
 
     const { project, proofSystem, run } = opened.value;
+
+    await reportIgnoredLogic({ project: run.project, report: context.report, reportedLink: null });
 
     context.report({
       kind: 'activity',
