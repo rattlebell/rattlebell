@@ -156,18 +156,26 @@ type LockedVersionFactAdvisory = AffectedVersion & {
   kind: 'advisory';
 };
 
-type LockedVersionFact =
-  | LockedVersionFactAdvisory
+type LockedVersionFactBesideAdvisory =
   | LockedVersionFactYanked
   | LockedVersionFactUnavailable
   | LockedVersionFactNotAccepted
   | LockedVersionFactWaived;
 
-// One fact about one locked version, so a version that is yanked and waived gives two.
-export type LockedVersionFinding = LockedVersionFact & {
+type LockedVersionFact = LockedVersionFactAdvisory | LockedVersionFactBesideAdvisory;
+
+type FindingFix = {
   // In the order to run them.
   fixCommands: string[];
 };
+
+export type LockedVersionFindingAdvisory = LockedVersionFactAdvisory & FindingFix;
+
+// Of every other kind.
+export type LockedVersionFindingBesideAdvisory = LockedVersionFactBesideAdvisory & FindingFix;
+
+// One fact about one locked version, so a version that is yanked and waived gives two.
+export type LockedVersionFinding = LockedVersionFindingAdvisory | LockedVersionFindingBesideAdvisory;
 
 export type LockedVersionFindings = {
   findings: LockedVersionFinding[];

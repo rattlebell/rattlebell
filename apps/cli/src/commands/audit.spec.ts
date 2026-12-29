@@ -396,6 +396,8 @@ describe('auditCommand of an advisory', () =>
     specWorld.localsFailure = localsFailure;
 
     const audited = getSpecValue(await runAudit());
+    const noticeTexts = listSpecNoticeTexts(specWorld.events);
+    const fixError = getSpecError(await runAuditFix());
 
     expect(audited).toMatchObject({
       findings: [{ kind: 'advisory', name: 'json', fixedReleaseAge: null }],
@@ -403,7 +405,10 @@ describe('auditCommand of an advisory', () =>
       fix: null,
     });
     expect(getExitStatus(audited)).toBe(2);
-    expect(getSpecError(await runAuditFix()).code).toBe(localsFailure?.code ?? 'not-found');
+    expect(fixError.code).toBe(localsFailure?.code ?? 'not-found');
+    expect(noticeTexts).toEqual([
+      `The audit could not plan a fix, so it does not say when a version no advisory reaches installs. ${fixError.message}`,
+    ]);
   });
 
   it('reports no notice and writes nothing where a fix stands', async () =>
