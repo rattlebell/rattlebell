@@ -8,6 +8,7 @@ import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
+  buildSpecVersionAdvisory,
   specAcceptedElsewhere,
   specCompiler,
   specDeprecation,
@@ -139,6 +140,29 @@ describe('addCommand', () =>
     expect(drawSpecResult(addCommand, getSpecValue(added)).person).toContain(`
   ▲ Deprecated: 1 package
     yaml 0.3.0, succeeded by @acme/fetch: No longer maintained.
+`);
+  });
+
+  it('adds a version an advisory reaches, and reports it in its result and to its reader', async () =>
+  {
+    const advisory = buildSpecVersionAdvisory({ fixed: null });
+
+    publishSpecPackage('yaml', ['0.3.0'], { advisories: { '0.3.0': [advisory] } });
+
+    const added = await runAdd(['yaml']);
+
+    expect(added).toMatchObject({
+      success: true,
+      value: {
+        added: [{ name: 'yaml', range: '^0.3.0' }],
+        install: {
+          advisories: { affected: [{ name: 'yaml', version: '0.3.0', advisory: advisory }], unserved: [] },
+        },
+      },
+    });
+    expect(drawSpecResult(addCommand, getSpecValue(added)).plain).toContain(`
+warning  Reached by a security advisory: 1 package
+  yaml 0.3.0: RATTLEBELL-2026-0001 (high), no version fixes it yet: A crafted path escapes the folder it is joined to.
 `);
   });
 

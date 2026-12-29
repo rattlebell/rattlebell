@@ -5,7 +5,7 @@ import type { VersionYank } from '@rattlebell/contract/package-document';
 
 import type { UpdateResult } from './update.ts';
 
-import { specDeprecation } from '@rattlebell/contract/package-document.fixtures';
+import { buildSpecVersionAdvisory, specDeprecation } from '@rattlebell/contract/package-document.fixtures';
 import {
   buildContradictingDependencies,
   buildContradictingRootRanges,
@@ -360,6 +360,28 @@ json  1.0.0 → 1.2.0
 warning  Deprecated: 1 package
   json 1.2.0, succeeded by @acme/fetch: No longer maintained.
   A deprecated version still installs as before
+`);
+  });
+
+  it('moves a package to a version an advisory reaches, and reports it in the result and to its reader', async () =>
+  {
+    const advisory = buildSpecVersionAdvisory();
+
+    publishSpecPackage('json', ['1.0.0', '1.2.0'], { advisories: { '1.2.0': [advisory] } });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
+
+    const updated = getSpecValue(await runUpdate([]));
+
+    expect(updated).toEqual({
+      ...emptyInstallReport,
+      changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
+      lockfileChanged: true,
+      advisories: { affected: [{ name: 'json', version: '1.2.0', advisory: advisory }], unserved: [] },
+    });
+    expect(drawSpecResult(updateCommand, updated).plain).toContain(`
+warning  Reached by a security advisory: 1 package
+  json 1.2.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it is joined to.
 `);
   });
 

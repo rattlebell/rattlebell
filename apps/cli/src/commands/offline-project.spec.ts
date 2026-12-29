@@ -10,6 +10,7 @@ import type { SpecCheckout } from '../testing/locked-project.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
+import { buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.fixtures';
 
 import { COMPILERS_FOLDER_NAME } from '../lib/compiler-store.ts';
 import { deleteFolderTree } from '../lib/file-system.ts';
@@ -142,7 +143,7 @@ describe('a project without a network after bell fetch', () =>
     const installed = await checkout.runWithoutNetwork(['install', '--frozen-lockfile', '--offline']);
 
     expectSuccess(installed);
-    expect(installed.stdout).toContain('Could not check 1 package for a yank or the platform checks');
+    expect(installed.stdout).toContain('Could not check 1 package for a yank, an advisory, or the platform checks');
     expect(installed.stdout).toContain('does not hold the document of geometry.');
   });
 
@@ -258,6 +259,21 @@ describe('a project without a network after bell fetch', () =>
     expectSuccess(installed);
     expect(installed.stdout).toContain('Yanked, but still locked: 1 package');
     expect(installed.stdout).toContain('Loses a corner.');
+    expect(cutNetwork).not.toHaveBeenCalled();
+  });
+
+  it('audits by the advisories the saved document holds, and says how old the answer is', async () =>
+  {
+    const checkout = await createRunnableSpecCheckout();
+
+    serveSpecPackage('geometry', { advisories: [buildSpecVersionAdvisory({ fixed: null })] });
+    expectSuccess(await checkout.runOnline(['fetch']));
+
+    const audited = await checkout.runWithoutNetwork(['audit', '--offline']);
+
+    expect(audited.exitStatus).toBe(2);
+    expect(audited.stdout).toContain('Reached by a security advisory: 1 package');
+    expect(audited.stderr).toContain('Offline: what the registry said comes from the store, as of ');
     expect(cutNetwork).not.toHaveBeenCalled();
   });
 
