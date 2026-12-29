@@ -73,7 +73,8 @@ type HeldFixReasonNoGraph = {
   hasGivenUp: boolean;
 };
 
-// Why no version without an advisory took the place of a locked one.
+// Why no version without an advisory took the place of a locked one. The fields keep their names, those of the entries of
+// rangeChanges and requirements included, because scripts read them from the --json result.
 export type HeldFixReason =
   | HeldFixReasonTooYoung
   | HeldFixReasonOutOfRange
@@ -114,13 +115,6 @@ type FixStepParams = {
   reason: HeldFixReason;
   // Whether the graph of the reason gives the package a young version, its own or one below it.
   needsYoungVersion: boolean;
-};
-
-// What the project changes so that a graph with the version stands.
-type ProjectChanges = {
-  version: Version;
-  rangeChanges: ProjectRangeChange[];
-  releaseAge: HeldFixAge | null;
 };
 
 const isRootRangeChange = (change: ProjectRangeChange): boolean =>
@@ -164,7 +158,10 @@ const findTakingCommand = (params: {
 };
 
 // The edits first, so the call after them resolves a project that holds all of them.
-const listProjectChangeSteps = (params: FixStepParams, changes: ProjectChanges): FixStep[] =>
+const listProjectChangeSteps = (
+  params: FixStepParams,
+  changes: Omit<HeldFixReasonOutOfRange, 'kind'>,
+): FixStep[] =>
 {
   const rootVersions = changes.rangeChanges.filter(isRootRangeChange).map((change) => change.accepted);
   const youngCommand = changes.releaseAge !== null && params.needsYoungVersion

@@ -9,7 +9,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
 import type { SpecPackageCheck } from '@rattlebell/contract/package-document.fixtures';
 import type { SearchBudget } from '@rattlebell/resolver/search';
-import type { CandidateRefusal, YoungVersionRule } from '@rattlebell/resolver/version-refusals';
+import type { CandidateRefusal, YoungVersionRule, YoungVersionSearchRule } from '@rattlebell/resolver/version-refusals';
 
 import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type {
@@ -2011,7 +2011,7 @@ describe('searchProjectGraph', () =>
     documents: PackageDocument[];
     locked?: Record<string, { version: string; }>;
     locals?: Record<string, LocalPackage>;
-    young?: 'wait' | 'take';
+    young?: YoungVersionSearchRule;
     targets?: string[];
     liftedNames?: string[];
     budget?: SearchBudget;
@@ -2026,7 +2026,7 @@ describe('searchProjectGraph', () =>
       loadDocument: buildRegistry(fixture.documents).loadDocument,
       now: NOW,
       locked: fixture.locked === undefined ? null : buildLockfile(fixture.locked),
-      young: fixture.young ?? 'wait',
+      young: fixture.young ?? { kind: 'wait' },
       targets: new Set((fixture.targets ?? []).map((name) => packageNameSchema.parse(name))),
       liftedNames: new Set((fixture.liftedNames ?? []).map((name) => packageNameSchema.parse(name))),
       arrangeVersions: (versions) => versions,
@@ -2075,7 +2075,7 @@ describe('searchProjectGraph', () =>
       loadDocument: buildRegistry([twoMajorsDocument]).loadDocument,
       now: NOW,
       locked: null,
-      young: 'wait' as const,
+      young: { kind: 'wait' as const },
       targets: new Set<PackageName>(),
       liftedNames: new Set<PackageName>(),
       budget: { versionTriesLeft: 1000 },
@@ -2153,7 +2153,7 @@ describe('searchProjectGraph', () =>
         buildPackageDocument('yaml', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 1 }]),
       ],
     };
-    const graph = await getGraph({ ...fixture, young: 'take' });
+    const graph = await getGraph({ ...fixture, young: { kind: 'take' } });
 
     expect(getSpecValue(await loadGraph(fixture))).toBeNull();
     expect(graph.lockfile.packages).toMatchObject({ json: { version: '1.0.0' }, yaml: { version: '1.0.0' } });

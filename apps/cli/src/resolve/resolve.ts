@@ -27,6 +27,7 @@ import type {
   YoungVersion,
   YoungVersionRule,
   YoungVersions,
+  YoungVersionSearchRule,
 } from '@rattlebell/resolver/version-refusals';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -111,7 +112,7 @@ export type LocalPackage = {
   path: string;
 };
 
-type ResolutionInputs = {
+export type ResolutionInputs = {
   root: ProjectManifest;
   // The one the project locks for its pin; null for a project without a pin.
   compiler: CompilerIdentity | null;
@@ -1148,7 +1149,7 @@ const loadLiftingOverrides = async (
 export const searchProjectGraph = async (
   params: Omit<ResolutionInputs, 'young' | 'released' | 'registry'> & {
     // Whether a version that is too young is taken where the graph needs it.
-    young: 'wait' | 'take';
+    young: YoungVersionSearchRule;
     // The names that leave their locks, decided before every other one.
     targets: Set<PackageName>;
     // The names every range on is lifted from.
@@ -1185,7 +1186,7 @@ export const searchProjectGraph = async (
     {
       ...context,
       root: { ...context.root, overrides: { ...context.root.overrides, ...liftingOverrides.value } },
-      young: { kind: params.young },
+      young: params.young,
     },
     (candidates, name) =>
     {
@@ -1193,7 +1194,7 @@ export const searchProjectGraph = async (
       const arranged = params.arrangeVersions([...candidatesByVersion.keys()], name)
         .flatMap((version) => candidatesByVersion.get(version) ?? []);
 
-      return params.young === 'take'
+      return params.young.kind === 'take'
         ? buildOldEnoughFirstArrangement(context, params.targets)(arranged, name)
         : arranged;
     },

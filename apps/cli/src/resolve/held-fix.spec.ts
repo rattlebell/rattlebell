@@ -11,9 +11,9 @@ import { buildSpecManifest } from '../testing/dependency-commands.ts';
 import { listFixSteps, listHeldFixTexts } from './held-fix.ts';
 import { buildHeldBackWaiver } from './resolution-errors.ts';
 
-const JSON_NAME = packageNameSchema.parse('acme__json');
-const HTTP_NAME = packageNameSchema.parse('http');
-const FIXED_VERSION = versionSchema.parse('2.0.0');
+const jsonName = packageNameSchema.parse('acme__json');
+const httpName = packageNameSchema.parse('http');
+const fixedVersion = versionSchema.parse('2.0.0');
 
 const releaseAge: HeldFixAge = {
   wait: { comesOfAgeAt: '2026-06-02T00:00:00.000Z', remainingMs: 86_400_000 },
@@ -21,36 +21,36 @@ const releaseAge: HeldFixAge = {
 };
 
 const httpRequirement: RangeRequirement = {
-  name: JSON_NAME,
+  name: jsonName,
   range: rangeSchema.parse('^1.0.0'),
   overriddenRange: null,
-  requester: { kind: 'registry', name: HTTP_NAME, version: versionSchema.parse('1.0.0') },
+  requester: { kind: 'registry', name: httpName, version: versionSchema.parse('1.0.0') },
 };
 
 const declaredReason: HeldFixReason = {
   kind: 'out-of-range',
-  version: FIXED_VERSION,
+  version: fixedVersion,
   rangeChanges: [{
     kind: 'declared',
     requirement: {
-      name: JSON_NAME,
+      name: jsonName,
       declaredRange: rangeSchema.parse('^1.0.0'),
       requester: { kind: 'root', name: packageNameSchema.parse('app') },
     },
-    accepted: { name: JSON_NAME, version: FIXED_VERSION },
+    accepted: { name: jsonName, version: fixedVersion },
   }],
   releaseAge: null,
 };
 
 const buildNotAcceptedReason = (requirements: RangeRequirement[]): HeldFixReason =>
 {
-  const pending = { version: FIXED_VERSION, reason: { kind: 'not-accepted' as const, state: 'pending' as const } };
+  const pending = { version: fixedVersion, reason: { kind: 'not-accepted' as const, state: 'pending' as const } };
 
   return {
     kind: 'not-accepted',
     versions: [pending],
     waiver: buildHeldBackWaiver(
-      { name: JSON_NAME, unaccepted: [pending], commandRange: rangeSchema.parse('^2.0.0') },
+      { name: jsonName, unaccepted: [pending], commandRange: rangeSchema.parse('^2.0.0') },
       { young: { kind: 'wait' }, registry: null },
     ),
     requirements: requirements,
@@ -59,13 +59,13 @@ const buildNotAcceptedReason = (requirements: RangeRequirement[]): HeldFixReason
 
 const buildFailedProofReason = (): HeldFixReason =>
 {
-  const refused = { version: FIXED_VERSION, reason: { kind: 'not-accepted' as const, state: 'refused' as const } };
+  const refused = { version: fixedVersion, reason: { kind: 'not-accepted' as const, state: 'refused' as const } };
 
   return {
     kind: 'not-accepted',
     versions: [refused],
     waiver: buildHeldBackWaiver(
-      { name: JSON_NAME, unaccepted: [refused], commandRange: null },
+      { name: jsonName, unaccepted: [refused], commandRange: null },
       { young: { kind: 'wait' }, registry: null },
     ),
     requirements: [],
@@ -75,14 +75,14 @@ const buildFailedProofReason = (): HeldFixReason =>
 const listTexts = (reason: HeldFixReason, held: Partial<HeldFix> = {}): string[] =>
 {
   return listHeldFixTexts({
-    name: JSON_NAME,
+    name: jsonName,
     lockedVersion: versionSchema.parse('1.2.0'),
     tookVersion: null,
     reason: reason,
     steps: listFixSteps({
       manifest: buildSpecManifest({ acme__json: '^1.0.0' }),
       registry: null,
-      name: JSON_NAME,
+      name: jsonName,
       reason: reason,
       needsYoungVersion: true,
     }),
@@ -90,7 +90,7 @@ const listTexts = (reason: HeldFixReason, held: Partial<HeldFix> = {}): string[]
   });
 };
 
-const waiverWarning =
+const WAIVER_WARNING =
   'Do not add @acme/json to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted for this project.';
 
 describe('listHeldFixTexts', () =>
@@ -125,7 +125,7 @@ describe('listHeldFixTexts', () =>
     },
     {
       title: 'kept-out',
-      reason: { kind: 'kept-out', version: FIXED_VERSION, requirements: [httpRequirement] },
+      reason: { kind: 'kept-out', version: fixedVersion, requirements: [httpRequirement] },
       texts: [
         'Stays locked, because the range ^1.0.0 from http 1.0.0 keeps out 2.0.0, which no advisory reaches.',
         'Depend on another version of http, whose range on @acme/json the accepted version 2.0.0 satisfies, or ask its maintainers to publish one.',
@@ -144,7 +144,7 @@ describe('listHeldFixTexts', () =>
       reason: buildNotAcceptedReason([]),
       texts: [
         'Stays locked, because every version without an advisory that this project could take is held back: 2.0.0 (its check at the platform still runs).',
-        `To build with @acme/json anyway, add it to unsafeDependencies: \`bell add @acme/json@^2.0.0 --unsafe\`. ${waiverWarning}`,
+        `To build with @acme/json anyway, add it to unsafeDependencies: \`bell add @acme/json@^2.0.0 --unsafe\`. ${WAIVER_WARNING}`,
       ],
     },
     {
@@ -152,7 +152,7 @@ describe('listHeldFixTexts', () =>
       reason: buildNotAcceptedReason([httpRequirement]),
       texts: [
         'Stays locked, because every version without an advisory that this project could take is held back: 2.0.0 (its check at the platform still runs).',
-        `To build with @acme/json anyway, add it to unsafeDependencies: \`bell add @acme/json@^2.0.0 --unsafe\`. That is not enough: the range ^1.0.0 from http 1.0.0 keeps out that version as well, and the command does not change this. ${waiverWarning}`,
+        `To build with @acme/json anyway, add it to unsafeDependencies: \`bell add @acme/json@^2.0.0 --unsafe\`. That is not enough: the range ^1.0.0 from http 1.0.0 keeps out that version as well, and the command does not change this. ${WAIVER_WARNING}`,
       ],
     },
     {
@@ -170,14 +170,14 @@ describe('listHeldFixTexts', () =>
     },
     {
       title: 'no-graph',
-      reason: { kind: 'no-graph', version: FIXED_VERSION, hasGivenUp: false },
+      reason: { kind: 'no-graph', version: fixedVersion, hasGivenUp: false },
       texts: [
         'Stays locked, because no versions were found that fit together with 2.0.0, which no advisory reaches.',
       ],
     },
     {
       title: 'no-graph of a search that gave up',
-      reason: { kind: 'no-graph', version: FIXED_VERSION, hasGivenUp: true },
+      reason: { kind: 'no-graph', version: fixedVersion, hasGivenUp: true },
       texts: [
         'Stays locked, because the search for versions that fit together with 2.0.0, which no advisory reaches, gave up; it found none, and it did not prove that there are none.',
       ],
@@ -207,7 +207,7 @@ describe('listFixSteps', () =>
     const steps = listFixSteps({
       manifest: buildSpecManifest({ acme__json: '^1.0.0' }),
       registry: 'https://r.test',
-      name: JSON_NAME,
+      name: jsonName,
       reason: { ...declaredReason, releaseAge: { ...releaseAge, entries: ['http'] } },
       needsYoungVersion: false,
     });
@@ -224,7 +224,7 @@ describe('listFixSteps', () =>
     const steps = listFixSteps({
       manifest: buildSpecManifest({}, { failedProofDependencies: { acme__json: '1.2.0' } }),
       registry: null,
-      name: JSON_NAME,
+      name: jsonName,
       reason: declaredReason,
       needsYoungVersion: false,
     });
