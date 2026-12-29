@@ -10,10 +10,10 @@ export const buildContradictingRootRanges = (packageCount: number): Record<strin
 };
 
 // Packages of which no two take the same version, each with one version fewer than there are packages, so no graph holds
-// them all. By name, then version, newest first, then the ranges of that version.
-export const buildContradictingDependencies = (
+// them all. By name, the versions of each, newest first.
+export const buildContradictingVersions = (
   packageCount: number,
-): Record<string, Record<string, Record<string, string>>> =>
+): Record<string, { version: string; dependencies: Record<string, string>; }[]> =>
 {
   const names = buildContradictingNames(packageCount);
   const versions = Array.from({ length: packageCount - 1 }, (_, i) => `${packageCount - 1 - i}.0.0`);
@@ -21,27 +21,14 @@ export const buildContradictingDependencies = (
   return Object.fromEntries(names.map((name) =>
   {
     const otherNames = names.filter((otherName) => otherName !== name);
-    const rangesByVersion = versions.map((version) =>
+    const releases = versions.map((version) =>
     {
-      return [version, Object.fromEntries(otherNames.map((otherName) => [otherName, `<${version} || >${version}`]))];
+      return {
+        version: version,
+        dependencies: Object.fromEntries(otherNames.map((otherName) => [otherName, `<${version} || >${version}`])),
+      };
     });
 
-    return [name, Object.fromEntries(rangesByVersion)];
+    return [name, releases];
   }));
-};
-
-// The same packages, each as the list of its versions.
-export const buildContradictingVersions = (
-  packageCount: number,
-): Record<string, { version: string; dependencies: Record<string, string>; }[]> =>
-{
-  return Object.fromEntries(
-    Object.entries(buildContradictingDependencies(packageCount)).map(([name, versions]) =>
-    {
-      return [
-        name,
-        Object.entries(versions).map(([version, dependencies]) => ({ version: version, dependencies: dependencies })),
-      ];
-    }),
-  );
 };

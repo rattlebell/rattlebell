@@ -188,7 +188,12 @@ type RunChildProcessParams = {
 // leads a process group of its own, so each signal but those for the child alone reaches the processes it started and
 // kept in the group: every forwarded signal bell receives while the child runs, and on the timeout SIGINT, then SIGKILL
 // once the grace passed or the run settles with its output still open.
-export const runChildProcess = (params: RunChildProcessParams): Promise<ChildProcessOutcome> =>
+const runReportingOutput = (
+  params: RunChildProcessParams & {
+    // Gets the bytes of stdout as they come, which may break within a character.
+    onOutputChunk?: (chunk: Buffer) => void;
+  },
+): Promise<ChildProcessOutcome> =>
 {
   const [executablePath, ...childArguments] = params.command;
 
@@ -361,6 +366,14 @@ export const runChildProcess = (params: RunChildProcessParams): Promise<ChildPro
     reportStreamLines(child.stdout, 'stdout');
     reportStreamLines(child.stderr, 'stderr');
 
+    child.stdout.on('data', (chunk: Buffer) =>
+    {
+      if (!settled)
+      {
+        params.onOutputChunk?.(chunk);
+      }
+    });
+
     child.on('error', (error: NodeJS.ErrnoException) =>
     {
       // An error of a child that runs, such as a signal it may not get, is not its end.
@@ -400,27 +413,44 @@ export const runChildProcess = (params: RunChildProcessParams): Promise<ChildPro
   });
 };
 
+export const runChildProcess = (params: RunChildProcessParams): Promise<ChildProcessOutcome> =>
+{
+  return runReportingOutput(params);
+};
+
 export type GatheredChildProcess = {
   outcome: ChildProcessOutcome;
-  // Of stdout.
+  // What the program wrote on stdout, unchanged.
+  outputText: string;
+  // Of stdout; U+2028 and U+2029 end a line too.
   outputLines: string[];
   // Of stderr.
   errorLines: string[];
 };
 
-// For a program that answers in a few lines.
+// For a program whose output fits into memory.
 export const gatherChildProcess = async (
   params: Omit<RunChildProcessParams, 'onLine'>,
 ): Promise<GatheredChildProcess> =>
 {
+  const outputChunks: Buffer[] = [];
   const lines: Record<'stdout' | 'stderr', string[]> = { stdout: [], stderr: [] };
-  const outcome = await runChildProcess({
+  const outcome = await runReportingOutput({
     ...params,
     onLine: (stream, line) =>
     {
       lines[stream].push(line);
     },
+    onOutputChunk: (chunk) =>
+    {
+      outputChunks.push(chunk);
+    },
   });
 
-  return { outcome: outcome, outputLines: lines.stdout, errorLines: lines.stderr };
+  return {
+    outcome: outcome,
+    outputText: Buffer.concat(outputChunks).toString('utf8'),
+    outputLines: lines.stdout,
+    errorLines: lines.stderr,
+  };
 };

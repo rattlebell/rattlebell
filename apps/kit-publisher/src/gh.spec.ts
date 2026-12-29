@@ -21,13 +21,13 @@ const createSpecGhRunner = async (script: string | null): Promise<RunGh> =>
 
 describe('createGhRunner', () =>
 {
-  it('hands each argument over as it is and answers stdout alone, on one line', async () =>
+  it('hands each argument over as it is and answers stdout alone, unchanged', async () =>
   {
     const runGh = await createSpecGhRunner('echo note >&2; for argument in "$@"; do echo "[$argument]"; done');
 
     expect(await runGh(['release', 'a title; with $HOME'])).toEqual({
       success: true,
-      value: '[release] [a title; with $HOME]',
+      value: '[release]\n[a title; with $HOME]\n',
     });
   });
 
@@ -36,7 +36,7 @@ describe('createGhRunner', () =>
     const runGh = await createSpecGhRunner('echo "$HOME $GH_TOKEN ${VITEST:-unset}"');
 
     expect(process.env['VITEST']).toBeDefined();
-    expect(await runGh([])).toEqual({ success: true, value: '/home/spec token-of-the-spec unset' });
+    expect(await runGh([])).toEqual({ success: true, value: '/home/spec token-of-the-spec unset\n' });
   });
 
   it('answers the end of gh and its stderr as the failure on another exit code than 0', async () =>

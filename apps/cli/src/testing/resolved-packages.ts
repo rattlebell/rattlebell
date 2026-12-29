@@ -12,7 +12,7 @@ import type { PackageStore } from '../lib/store.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 
 import { buildSpecCrateManifest } from './project-crates.ts';
-import { serveSpecTarball } from './tarballs.ts';
+import { buildSpecTarball, serveSpecTarball } from './tarballs.ts';
 
 // Serves the tarball of version 1.0.0 of a package, and answers it as the registry lists it.
 export const serveSpecVersion = (params: {
@@ -27,7 +27,7 @@ export const serveSpecVersion = (params: {
     ...(params.programNames ?? []).map((name) => `bins/${name}/src/main.rt`),
   ];
 
-  return serveSpecTarball({
+  const tarball = buildSpecTarball({
     manifest: buildSpecCrateManifest({
       name: params.name,
       root: params.rootFilePath,
@@ -35,6 +35,8 @@ export const serveSpecVersion = (params: {
     }),
     files: Object.fromEntries(sourcePaths.map((path) => [path, `// ${params.name}\n`])),
   });
+
+  return serveSpecTarball(tarball);
 };
 
 // The registry serves the programs named http and admin of every package here.
@@ -78,13 +80,13 @@ export const serveSpecHttp = (): ResolvedPackage =>
   return buildSpecResolvedPackage(http, [json, text]);
 };
 
-// The saved answers of the registry, and the record of each project an install links.
-const keptFolderNames = ['.registry', '.projects'];
+// The name of a work folder is a dot, its job, a hyphen, and its owner; a folder the store keeps is one word behind the
+// dot.
+const workFolderNamePattern = /^\.[a-z]+-/u;
 
-// What a run left in the package store beside the packages and what the store keeps.
 export const listLeftWorkFolders = async (store: PackageStore): Promise<string[]> =>
 {
   const names = await readdir(store.rootFolderPath);
 
-  return names.filter((name) => name.startsWith('.') && !keptFolderNames.includes(name));
+  return names.filter((name) => workFolderNamePattern.test(name));
 };

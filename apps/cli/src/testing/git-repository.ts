@@ -3,16 +3,13 @@ import { realpath } from 'node:fs/promises';
 
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 
+import { readProcessEnvironment } from '../lib/process-environment.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
 
 // Git takes its repository from a variable such as GIT_DIR before the folder it runs in, so a spec passes on none of the
 // git variables of its own process, and sets the identity of no person and no configuration of the machine.
 export const specGitEnvironment: Record<string, string> = {
-  ...Object.fromEntries(
-    Object.entries(process.env).flatMap(([name, value]) =>
-      value === undefined || name.startsWith('GIT_') ? [] : [[name, value]]
-    ),
-  ),
+  ...Object.fromEntries(Object.entries(readProcessEnvironment()).filter(([name]) => !name.startsWith('GIT_'))),
   // Git knows this name on Windows too, and refuses the one Node.js has for the null device there.
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',

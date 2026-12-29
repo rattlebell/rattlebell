@@ -41,9 +41,19 @@ describe('loadCommittedFile', () =>
       expect(await loadSpecFile({ folderPath: repositoryPath, commitName: commitName })).toEqual({
         kind: 'found',
         commit: first,
-        text: 'first\nline',
+        text: 'first\nline\n',
       });
     }
+  });
+
+  it('answers the text of the commit unchanged, whatever ends its lines', async () =>
+  {
+    const repositoryPath = await createSpecRepository();
+    const text = 'one\r\ntwo\u2028three\u2029four\n\nfive';
+
+    await createSpecCommit(repositoryPath, { 'file.txt': text });
+
+    expect(await loadSpecFile({ folderPath: repositoryPath, commitName: 'HEAD' })).toMatchObject({ text: text });
   });
 
   it('reads the file of the folder, not the one of the repository', async () =>
