@@ -79,6 +79,7 @@ export type CompilerCommandText =
   | 'bell test'
   | 'bell fmt'
   | 'bell lint'
+  | 'bell docs'
   | PublishedProgramCommandText;
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;

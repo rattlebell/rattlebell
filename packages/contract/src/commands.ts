@@ -156,6 +156,12 @@ export type CompletionShell = (typeof COMPLETION_SHELLS)[number];
 // Such as "bash, zsh, or fish".
 export const completionShellChoices = formatChoices(COMPLETION_SHELLS);
 
+export const DOCS_FORMATS = ['markdown', 'html'] as const;
+
+export type DocsFormat = (typeof DOCS_FORMATS)[number];
+
+export const docsFormatChoices = formatChoices(DOCS_FORMATS);
+
 // One form of an option as the help and the reference list it, such as `--registry <url>` with what it does.
 export type CommandOptionRow = {
   flag: string;
@@ -250,6 +256,7 @@ const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies Co
 const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
 const mutatingGuide = { title: 'Mutating', slug: 'mutating' } as const satisfies CommandGuide;
 const lintingGuide = { title: 'Linting', slug: 'linting' } as const satisfies CommandGuide;
+const documentingGuide = { title: 'Documenting', slug: 'documenting' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
@@ -427,6 +434,30 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: dependenciesGuide,
     note: null,
+  },
+  docs: {
+    group: 'packages',
+    alias: null,
+    summary: 'Show what the project or a package offers: each function with its contract and its documentation.',
+    usage: 'bell docs [<name>[@<version>]] [<path>] [--format <format>] [--overwrite]',
+    options: {
+      format: {
+        type: 'string',
+        default: null,
+        valueName: 'format',
+        description:
+          `Write a file into the current folder and show nothing of it here: ${docsFormatChoices}. It is named like the crate and its version, and the HTML opens in a browser without a server and without the network.`,
+      },
+      overwrite: {
+        type: 'boolean',
+        default: false,
+        description: 'Replace a file of the same name in the folder. It goes with --format.',
+      },
+    },
+    allowPositionals: true,
+    guide: documentingGuide,
+    note:
+      'Without a name it shows the project. A name alone takes the version the project has installed, else the newest one. A path narrows the output to a function, a type, or a module, such as codec::decode; one that holds :: needs no name before it and is then a path in the project. It asks the registry first and compiles a version on this machine only where the registry holds no contracts of it. It proves nothing.',
   },
   x: {
     group: 'packages',

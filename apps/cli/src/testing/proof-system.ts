@@ -11,6 +11,7 @@ import type {
   BuildOutcome,
   BuildRun,
   BuiltProgram,
+  ContractsOutcome,
   CrateAnswer,
   DetailedAnswer,
   FormatAnswer,
@@ -117,6 +118,7 @@ export type SpecProofSystem = {
   // Of both kinds of proof.
   proofRuns: ProofRun[];
   buildRuns: BuildRun[];
+  // Of loadContracts and loadFunctions alike.
   contractsRuns: ProjectRun[];
   testRuns: TestRun[];
   formatRuns: FormatRun[];
@@ -139,6 +141,7 @@ type SpecProofSystemAnswers = {
   proveProject?: (run: ProofRun) => Promise<BellResult<SpecProof & { findings?: ProofFindings; }>>;
   proveProjectInDetail?: (run: ProofRun) => Promise<BellResult<SpecDetailedProof>>;
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
+  loadContracts?: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
   loadFunctions?: (run: ProjectRun) => Promise<BellResult<FunctionsOutcome>>;
   testProject?: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
@@ -203,7 +206,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     },
     buildProject: answerRecorded(buildRuns, answers.buildProject),
     testProject: answerRecorded(testRuns, answers.testProject),
-    loadContracts: refuseSpecRun,
+    loadContracts: answerRecorded(contractsRuns, answers.loadContracts),
     loadFunctions: answerRecorded(contractsRuns, answers.loadFunctions),
     formatSources: answerRecorded(formatRuns, answers.formatSources),
     lintProject: answerRecorded(lintRuns, answers.lintProject),

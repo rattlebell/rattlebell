@@ -7,9 +7,8 @@ import type { LockedArchives } from '../lib/compiler-store.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { RichText, StatusRow } from '../output/blocks.ts';
 import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
-import type { PinnableToolchain } from '../resolve/toolchain-lock.ts';
+import type { LoadToolchains, PinnableToolchain } from '../resolve/toolchain-lock.ts';
 import type { StoreInstallResult } from '../toolchain/project-toolchain.ts';
-import type { LoadToolchains } from './toolchain-entry.ts';
 
 import { isDeepStrictEqual } from 'node:util';
 

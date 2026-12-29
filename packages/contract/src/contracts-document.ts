@@ -22,6 +22,8 @@ export const typeUseSchema = z.object({
   resolved: foreignLineSchema,
 });
 
+export type TypeUse = z.infer<typeof typeUseSchema>;
+
 export const genericSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('type'), name: foreignLineSchema }),
   z.object({ kind: z.literal('const'), name: foreignLineSchema, type: foreignLineSchema }),

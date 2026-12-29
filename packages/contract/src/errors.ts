@@ -80,6 +80,7 @@ export const bellErrorStatus = {
   'registry-mismatch': null,
   'kept-programs-busy': null,
   'tarball-exists': null,
+  'docs-exists': null,
   'not-in-graph': null,
   'confirmation-required': null,
   // For a request that must not simply run again, unlike one that ends with registry-unreachable.
