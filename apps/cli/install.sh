@@ -194,9 +194,15 @@ remove_other_versions() {
 
 report_install() {
   say "Installed bell $version as $bin_folder/bell."
+  found="$(command -v bell || true)"
+
+  # The PATH may spell the folder in another way, such as with a doubled slash or through a link.
+  if [ -n "$found" ] && [ "$(cd "$(dirname "$found")" && pwd -P)" = "$(cd "$bin_folder" && pwd -P)" ]; then
+    return
+  fi
 
   case ":$PATH:" in
-    *":$bin_folder:"* | *":$bin_folder/:"*) ;;
+    *":$bin_folder:"*) ;;
     *)
       say "$bin_folder is not in your PATH. Add this line to the startup file of your shell:"
       say "  export PATH=$(quote_for_shell "$bin_folder"):\"\$PATH\""
@@ -204,12 +210,9 @@ report_install() {
   esac
 
   # Under WSL2 it can be a bell of Windows, whose folders the PATH holds too.
-  found="$(command -v bell || true)"
-
-  case "$found" in
-    '' | "$bin_folder/bell" | "$bin_folder//bell") ;;
-    *) say "Your PATH finds another bell first: $found" ;;
-  esac
+  if [ -n "$found" ]; then
+    say "Your PATH finds another bell first: $found"
+  fi
 }
 
 main() {

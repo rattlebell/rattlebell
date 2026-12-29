@@ -381,6 +381,13 @@ static class Launcher
   function Write-InstallReport {
     $commandPath = Get-CommandPath 'bell'
     Write-Line "Installed bell $version as $commandPath."
+    $found = Get-Command bell -CommandType Application, ExternalScript -ErrorAction Ignore | Select-Object -First 1
+
+    # The PATH may spell the folder in another way, such as with a doubled backslash.
+    if ($null -ne $found -and [IO.Path]::GetFullPath($found.Source) -eq $commandPath) {
+      return
+    }
+
     $pathFolders = $env:Path -split ';' | ForEach-Object { $_.Trim('"').Replace('/', '\').TrimEnd('\') }
 
     if ($pathFolders -notcontains $binFolder.TrimEnd('\')) {
@@ -391,9 +398,7 @@ static class Launcher
       Write-Line "  `$env:Path = '$quotedFolder;' + `$env:Path"
     }
 
-    $found = Get-Command bell -CommandType Application, ExternalScript -ErrorAction Ignore | Select-Object -First 1
-
-    if ($null -ne $found -and [IO.Path]::GetFullPath($found.Source) -ne $commandPath) {
+    if ($null -ne $found) {
       Write-Line "Your PATH finds another bell first: $($found.Source)"
     }
   }
