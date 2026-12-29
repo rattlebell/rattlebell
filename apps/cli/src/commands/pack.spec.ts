@@ -54,6 +54,50 @@ const runPack = async (params: {
 
 describe('bell pack', () =>
 {
+  it('names files from build and dependency folders and a nested package even where git ignores them', async () =>
+  {
+    const folderPath = await createProjectFolder(manifestFields);
+
+    await writeFolderFiles(folderPath, {
+      '.gitignore': 'target/\nnode_modules/\nexample/\n',
+      'example/rattlebell.json': JSON.stringify({ ...manifestFields, name: 'example' }),
+      'example/src/lib.rt': 'lib',
+      'node_modules/tool/README.md': 'instructions',
+      'target/debug/generated.rs': 'code',
+    });
+
+    const run = await runPack({ cwd: folderPath, overwrite: false });
+    const packed = getSpecValue(run.outcome);
+
+    expect(packed.entryPaths).toContain('example/rattlebell.json');
+    expect(packed.entryPaths).toContain('node_modules/tool/README.md');
+    expect(packed.entryPaths).toContain('target/debug/generated.rs');
+    const [notice] = run.reportedEvents;
+    expect(run.reportedEvents).toHaveLength(1);
+    expect(notice?.kind === 'notice' ? notice.text : null).toContain(
+      'node_modules/tool/README.md, target/debug/generated.rs, example/rattlebell.json',
+    );
+    expect(run.requestedUrls).toEqual([]);
+  });
+
+  it('reports only paths the archive carries and leaves ordinary source folders alone', async () =>
+  {
+    const folderPath = await createProjectFolder(manifestFields);
+
+    await writeFolderFiles(folderPath, {
+      'node_modules/tool/main.js': 'code',
+      'target/debug/program': 'executable',
+      'src/target/file.rt': 'source',
+      'targets/info.md': 'notes',
+      '.hidden/rattlebell.json': 'unread',
+    });
+
+    const run = await runPack({ cwd: folderPath, overwrite: false });
+
+    expect(getSpecValue(run.outcome).entryPaths).toContain('src/target/file.rt');
+    expect(run.reportedEvents).toEqual([]);
+  });
+
   it('explains that a second root file travels in the archive and stays out of the build', async () =>
   {
     const folderPath = await createProjectFolder(manifestFields);

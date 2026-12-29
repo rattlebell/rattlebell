@@ -335,6 +335,38 @@ describe('publishCommand', () =>
     expect(run.log).toEqual([]);
   });
 
+  it('names one nested manifest beside the full list of a dry run', async () =>
+  {
+    const nested = Array.from({ length: 50 }, (_, index) => `example-${index}/rattlebell.json`);
+    const paths = [...entryPaths, ...nested];
+    vi.mocked(packPackageFolder).mockResolvedValue({ success: true, value: { ...packedArchive, entryPaths: paths } });
+    const run = buildSpecRun({ token: null });
+
+    expect(await runPublish(run, true)).toMatchObject({ success: true, value: { entryPaths: paths } });
+    expect(run.log).toEqual([{
+      kind: 'event',
+      event: {
+        kind: 'notice',
+        text:
+          'The package includes example-0/rattlebell.json. The list in .gitignore does not apply to a package. To leave files out, move them outside the package folder. Run `bell publish --dry-run` to see every file.',
+      },
+    }]);
+  });
+
+  it('gives the notice once before the first request even where the same file fits twice', async () =>
+  {
+    const paths = [...entryPaths, 'target/rattlebell.json'];
+    vi.mocked(packPackageFolder).mockResolvedValue({ success: true, value: { ...packedArchive, entryPaths: paths } });
+    const run = buildSpecRun({ token: TOKEN });
+
+    expect(await runPublish(run, false)).toMatchObject({ success: true });
+    const [first] = run.log;
+    expect(first?.kind === 'event' && first.event.kind === 'notice' ? first.event.text : null).toContain(
+      'includes target/rattlebell.json.',
+    );
+    expect(run.log[1]?.kind).toBe('request');
+  });
+
   describe('--wait', () =>
   {
     afterEach(() =>
