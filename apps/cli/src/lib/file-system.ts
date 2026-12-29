@@ -59,8 +59,9 @@ export const attemptFileSystemCall = async <T>(params: {
     error: {
       code: 'file-system-failed',
       message: `rattlebell could not ${params.action} ${params.path}: the file system answered ${systemCode}.`,
+      // Without the action and the path, which can name a file of a package.
       fix:
-        `Find why the file system answered ${systemCode} when rattlebell tried to ${params.action} ${params.path}, such as missing permissions, a full disk, or a read-only volume. Fix that cause, then run the same bell command again.`,
+        `Find why the file system answered ${systemCode} for the path the message names, such as missing permissions, a full disk, or a read-only volume. Fix that cause, then run the same bell command again.`,
     },
   };
 };

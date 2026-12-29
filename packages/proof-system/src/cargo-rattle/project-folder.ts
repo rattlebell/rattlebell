@@ -263,7 +263,7 @@ const buildReadError = (params: {
     code: 'file-system-failed',
     message:
       `rattlebell could not read ${params.subject} ${params.path}: the file system answered ${params.systemCode}.`,
-    // Without the path, which the author of a package may have chosen: an agent follows a fix as it stands.
+    // Without the path, which the author of a package may have chosen.
     fix:
       `Find why the file system answered ${params.systemCode} for the path the message names, such as missing permissions. Fix that cause, then run the same command again.`,
   };

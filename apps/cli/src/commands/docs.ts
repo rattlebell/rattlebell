@@ -181,7 +181,7 @@ const narrowToPath = (document: ContractsDocument, path: string): BellResult<Con
     formatPackageVersionDisplayName(document.name, document.version)
   } offers no function, type, or module ${quoteForeignText(path)}.`;
 
-  // The author of the package chose the closest path, and an agent follows a fix as it stands, so the message holds it.
+  // The author of the package chose the closest path, so the message holds it.
   return {
     success: false,
     error: {

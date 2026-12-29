@@ -424,7 +424,7 @@ export const packageArchiveRules: ArchiveRules = {
   {
     switch (refusal.kind)
     {
-      // Without the path, which a stranger chose where bell unpacks a package: an agent follows a fix as it stands.
+      // Without the path, which a stranger chose where bell unpacks a package.
       case 'entry-refused':
         return `Rename the file or the folder the message names to a plain relative path whose file name the archive allows (${packableFileNamesText}), replace a link by a regular file, or remove it from the package folder, then pack and publish the package again.`;
       case 'too-many-entries':

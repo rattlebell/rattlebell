@@ -103,7 +103,9 @@ describe('attemptFileSystemCall', () =>
     expect(error.code).toBe('file-system-failed');
     expect(error.message).toContain(filePath);
     expect(error.message).toContain('ENOENT');
-    expect(error.fix).toContain(filePath);
+    // An agent follows the fix, and the author of a package may have named the file.
+    expect(error.fix).toContain('for the path the message names');
+    expect(error.fix).not.toContain(filePath);
   });
 
   it('rethrows an error without an errno code', async () =>
