@@ -4,12 +4,14 @@ import { hostname } from 'node:os';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { gatherChildProcess, hasSucceeded } from '@rattlebell/child-process/child-process';
+
 import { attemptFileSystemCall, getSystemErrorCode, loadLinkTarget } from './file-system.ts';
 
 // The process that made an entry of a store, which the name of the entry carries, so a later process tells the entry of
 // a living one from that of a dead.
 export type EntryOwner = {
-  // The hash of the host name and the pid namespace, as buildOwnerHash builds it.
+  // The hash of the host and the pid namespace, as buildOwnerHash builds it.
   ownerHash: string;
   pid: number;
   startMs: number;
@@ -24,11 +26,30 @@ const FOREIGN_ENTRY_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // The link names the pid namespace on Linux, such as `pid:[4026531836]`; macOS has no /proc.
 const PID_NAMESPACE_LINK_PATH = '/proc/self/ns/pid';
 
-// Two processes on one host name may run in distinct pid namespaces, such as containers that share the network of the
-// host, where one pid names distinct processes; so the hash covers both.
-export const buildOwnerHash = (hostName: string, pidNamespace: string): string =>
+// A Mac can take another host name on another network. Its platform UUID stays the same. Use the system program
+// once per process, with a bound, and keep the host name where the machine gives no id.
+const readMacRegistry = async (): Promise<string> =>
 {
-  return createHash('sha256').update(`${hostName}\n${pidNamespace}`).digest('hex').slice(0, 12);
+  const registry = await gatherChildProcess({
+    command: ['/usr/sbin/ioreg', '-r', '-d', '1', '-c', 'IOPlatformExpertDevice'],
+    folderPath: '/',
+    env: { LC_ALL: 'C' },
+    timeout: { afterMs: 1000, graceMs: 100 },
+  });
+
+  return hasSucceeded(registry.outcome) ? registry.outputText : '';
+};
+
+const platformIdPattern = /"IOPlatformUUID"\s*=\s*"(?<id>[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})"/iu;
+
+// Two processes on one host may run in distinct pid namespaces, such as containers that share its network.
+// Only the hash goes into a name on disk.
+export const buildOwnerHash = (hostName: string, pidNamespace: string, macRegistry = ''): string =>
+{
+  const id = platformIdPattern.exec(macRegistry)?.groups?.['id']?.toLowerCase();
+  const host = id === undefined || /^[0-]+$/u.test(id) || /^[f-]+$/u.test(id) ? hostName : `mac:${id}`;
+
+  return createHash('sha256').update(`${host}\n${pidNamespace}`).digest('hex').slice(0, 12);
 };
 
 // The empty text where the system has no pid namespace link.
@@ -53,10 +74,12 @@ const loadEntryOwnerOnce = async (): Promise<BellResult<EntryOwner>> =>
     return pidNamespace;
   }
 
+  const macRegistry = process.platform === 'darwin' ? await readMacRegistry() : '';
+
   return {
     success: true,
     value: {
-      ownerHash: buildOwnerHash(hostname(), pidNamespace.value),
+      ownerHash: buildOwnerHash(hostname(), pidNamespace.value, macRegistry),
       pid: process.pid,
       startMs: Math.round(performance.timeOrigin),
     },
