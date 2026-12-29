@@ -757,13 +757,13 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
   const moveVersionToRemains = async (params: {
     name: PackageName;
     folderPath: string;
-    mode: number;
+    stats: Stats;
   }): Promise<BellResult<string>> =>
   {
     const remainsFolderPath = join(rootFolderPath, params.name, buildRemainsFolderName());
     const moved = await moveStoreFolderAside({
       folderPath: params.folderPath,
-      mode: params.mode,
+      stats: params.stats,
       asideFolderPath: remainsFolderPath,
     });
 
@@ -779,7 +779,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
   const vacateStoredEntryPlace = async (params: {
     entry: StoredEntry;
     folderPath: string;
-    mode: number;
+    stats: Stats;
   }): Promise<BellResult<string>> =>
   {
     switch (params.entry.kind)
@@ -794,7 +794,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
           return readingsDeleted;
         }
 
-        return moveVersionToRemains({ name: params.entry.name, folderPath: params.folderPath, mode: params.mode });
+        return moveVersionToRemains({ name: params.entry.name, folderPath: params.folderPath, stats: params.stats });
       }
       case 'remains':
       {
@@ -808,7 +808,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     const folderPath = getStoredEntryFolderPath(entry);
     const remainsFolderPath = await withStoredFolder(folderPath, (stats) =>
     {
-      return vacateStoredEntryPlace({ entry: entry, folderPath: folderPath, mode: stats.mode });
+      return vacateStoredEntryPlace({ entry: entry, folderPath: folderPath, stats: stats });
     });
 
     if (!remainsFolderPath.success)
