@@ -9,7 +9,12 @@ import { compareVersions } from '@rattlebell/contract/versions';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { toSpecVersion } from './dependency-commands.ts';
-import { createSpecProofSystem, specAcceptedAnswer, specOpenGoal } from './proof-system.ts';
+import {
+  buildSpecLoadedCrateFunctions,
+  createSpecProofSystem,
+  specAcceptedAnswer,
+  specOpenGoal,
+} from './proof-system.ts';
 
 // Of each package of a proof, the project among them.
 export type SpecVersions = Record<string, Version>;
@@ -69,5 +74,7 @@ export const createSpecVersionProver = (params: {
     {
       return Promise.resolve(params.loadContracts?.(getRootCrate(run.project).version) ?? specEmptyContracts);
     },
+    // What bell add and bell update ask before they write the lockfile.
+    loadCrateFunctions: () => Promise.resolve({ success: true, value: buildSpecLoadedCrateFunctions([]) }),
   });
 };

@@ -13,7 +13,7 @@ import type { BisectEnd, BisectEndFound, BisectState, FoundChange, StateAnswer }
 
 import { INTERRUPTED_EXIT_STATUS } from '../../lib/interrupted-exit-status.ts';
 import { describeCheckAnswer } from '../answer-text.ts';
-import { isUnreachedPackage } from '../package-answers.ts';
+import { listReachedPackages } from '../package-answers.ts';
 import { listVersionsBetween } from './changes.ts';
 import { isSameState } from './search.ts';
 
@@ -178,7 +178,7 @@ const formatMissingVerdict = (record: BisectStateRecord): string =>
     return record.reason;
   }
 
-  const crate = record.unproved.find((unproved) => !isUnreachedPackage(unproved)) ?? record.unproved[0];
+  const [crate] = listReachedPackages(record.unproved);
 
   if (crate === undefined)
   {

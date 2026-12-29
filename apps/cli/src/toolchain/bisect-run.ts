@@ -311,8 +311,6 @@ const proveState = async (params: {
   const outcome = await runInNewWorkFolder({
     parentFolderPath: run.workFolderPath,
     prefix: 'proof-',
-    // It goes with the folder around it.
-    reportLeftover: () => null,
     run: (workFolderPath) =>
     {
       return run.opened.proofSystem.proveProject({

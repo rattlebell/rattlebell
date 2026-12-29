@@ -36,7 +36,7 @@ import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from '../resolv
 import { listMutants, orderMutants, plantMutants } from '../resolve/mutation/mutants.ts';
 import { buildMutateResult } from '../resolve/mutation/mutate-result.ts';
 import { getTryBound } from '../resolve/mutation/try-bound.ts';
-import { isEveryPackageAccepted, isTimedOutPackage, isUnreachedPackage } from '../resolve/package-answers.ts';
+import { isEveryPackageAccepted, isTimedOutPackage, listReachedPackages } from '../resolve/package-answers.ts';
 import { buildProjectSourcesTexts, buildRejectedSourcesError } from './project-build.ts';
 
 export const MUTATE_COMMAND_TEXT = 'bell mutate';
@@ -252,7 +252,7 @@ const findUnprovedFault = (run: MutationRun, packages: CrateAnswer[]): BellError
   }
 
   const unproved = packages.filter((crate) => crate.answer.state !== 'accepted');
-  const crate = unproved.find((candidate) => !isUnreachedPackage(candidate)) ?? unproved[0];
+  const [crate] = listReachedPackages(unproved);
   const causeText = crate === undefined
     ? ''
     : `: ${formatPackageVersionDisplayName(crate.name, crate.version)}: ${formatProofAnswerClause(crate.answer)}`;
