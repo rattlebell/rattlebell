@@ -40,6 +40,7 @@ import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from './lib/progr
 import { findProgramName, PROGRAM_NAME } from './lib/program-name.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from './lib/program-store.ts';
 import { openRegistryAccess } from './lib/registry-access.ts';
+import { buildRegistryFetch } from './lib/registry-fetch.ts';
 import { parseRegistryUrl } from './lib/registry.ts';
 import { quoteShellArgument } from './lib/shell-arguments.ts';
 import { catchFirstStopSignal } from './lib/stop-signal.ts';
@@ -495,7 +496,7 @@ const buildProtocolHost = (settings: RunSettings): ProtocolHost =>
         cwd: call.folderPath,
         token: null,
         credentials: callCredentials,
-        fetch: buildEndingFetch(fetch, call.signal),
+        fetch: buildEndingFetch(buildRegistryFetch(fetch, callSettings.registryUrl), call.signal),
         report: (event) =>
         {
           call.report(toDocumentedEvent(event));
@@ -534,7 +535,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       cwd: process.cwd(),
       token: token.value,
       credentials: credentials,
-      fetch: fetch,
+      fetch: buildRegistryFetch(fetch, settings.registryUrl),
       report: params.report,
       reportsRoutineLines: params.reportsRoutineLines,
       loadStdin: loadProcessStdin,
