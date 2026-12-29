@@ -257,9 +257,9 @@ export const packagesRoutes = {
     request: versionIdentitySchema,
     response: contractsDocumentReadingSchema,
   },
-  // What a published version may do, read with the compiler and one combination of the check that findCountingCheck of
-  // package-document.ts gives without a pin, for an accepted version one of its acceptedCombinations. not-found for each
-  // version listVersionFiles answers it for.
+  // What a published version may do, read with the compiler of the check findCountingCheck of package-document.ts gives
+  // without a pin, and with one of its acceptedCombinations or, where it has none, such as a refused one, with the
+  // dependencies of its run. not-found for each version listVersionFiles answers it for.
   getVersionCapabilities: {
     kind: 'json',
     method: 'GET',

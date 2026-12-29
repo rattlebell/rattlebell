@@ -148,8 +148,8 @@ const findFunctions = (reading: CapabilityReading | null, capability: Capability
 };
 
 export type ReadPackage = {
-  // null for a package nobody read. A reading kept under another CAPABILITY_READING_RULE_VERSION is none: it cannot name
-  // a capability that rule did not know, which would then read as absent.
+  // null for a package nobody read. Pass null for a reading kept under another CAPABILITY_READING_RULE_VERSION too: it
+  // cannot name a capability added since, which would then read as absent.
   reading: CapabilityReading | null;
   // Whether a proof accepted the very sources of the reading, with its compiler and the versions below.
   isProved: boolean;
