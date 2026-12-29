@@ -514,6 +514,7 @@ const readSpecManifest = (): JsonFileOutcome<ProjectManifest> =>
 
 export const fakeProjectModule: typeof ProjectModule = {
   ...actualProjectModule,
+  runWithProjectWrite: (_folderPath, run) => run(),
   loadManifestOutcome: () =>
   {
     return Promise.resolve(readSpecManifest());

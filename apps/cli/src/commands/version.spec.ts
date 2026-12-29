@@ -83,6 +83,18 @@ describe('bell version', () =>
     expect(run.requestedUrls).toEqual([]);
   });
 
+  it('counts each of two raises that start together', async () =>
+  {
+    const project = await createSpecProject();
+    const raise = () => runSpecVersion({ cwd: project.folderPath, positionals: ['patch'] });
+    const runs = await Promise.all([raise(), raise()]);
+
+    expect(runs.map((run) => run.outcome.success && run.outcome.value.version).toSorted()).toEqual(['1.2.4', '1.2.5']);
+    expect(await readFile(project.manifestPath, 'utf8')).toBe(
+      formatSpecManifestText({ ...specManifestFields, version: '1.2.5' }),
+    );
+  });
+
   it('raises the manifest of the nearest folder above the current one', async () =>
   {
     const project = await createSpecProject();

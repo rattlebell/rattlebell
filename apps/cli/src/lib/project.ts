@@ -20,12 +20,25 @@ import type { FoundJsonFileOutcome, JsonFileOutcome } from './json-file.ts';
 
 import { unpinnedManifestSchema } from '../resolve/project-move.ts';
 import { findInNearestFolder } from './file-system.ts';
+import { runInClaimedFolder } from './folder-claim.ts';
 import { createJsonFile, loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
 
 export type Project = {
   // The folder of rattlebell.json, which holds rattlebell.lock and .rattlebell/ too.
   folderPath: string;
   manifest: ProjectManifest;
+};
+
+// The claim stands beside .rattlebell in the project itself, even before the first install creates that folder.
+// Two commands with different stores must see each other. Keep downloads and questions outside this short write.
+export const runWithProjectWrite = <T>(folderPath: string, run: () => Promise<BellResult<T>>): Promise<BellResult<T>> =>
+{
+  return runInClaimedFolder({
+    folderPath: join(folderPath, '.rattlebell'),
+    held: { code: 'project-busy', holderClause: 'Another bell changes this project', rerunText: 'the same command' },
+    waitMs: 3000,
+    run: run,
+  });
 };
 
 type ManifestField = keyof typeof projectManifestSchema.shape;

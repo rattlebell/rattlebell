@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { setTimeout as waitFor } from 'node:timers/promises';
 
 import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/errors';
 
@@ -126,7 +127,7 @@ const findOtherHolder = async (params: {
   return { success: true, value: null };
 };
 
-// Claims the folder, which stands, for this call alone, also against another one of this process. The own claim is
+// Claims the folder for this call alone, also against another one of this process. The own claim is
 // written before the others are read, so of two calls at least one sees the other. Both may see each other and both be
 // held off, which is safe, and nobody ever deletes the claim of a living owner, so no takeover can race.
 const claimFolder = async (folderPath: string): Promise<BellResult<FolderClaim>> =>
@@ -171,13 +172,23 @@ const claimFolder = async (folderPath: string): Promise<BellResult<FolderClaim>>
 // Holds the folder for this run alone and gives it back whatever the run answers or throws. The run never starts while
 // another holder lives.
 export const runInClaimedFolder = async <T>(params: {
-  // Stands already.
+  // Its parent stands already. Only the name, not the folder itself, is needed for the claim.
   folderPath: string;
   held: HeldFolderTexts;
+  // Only for short writes. A build or a prompt gives a second caller an answer at once.
+  waitMs?: number;
   run: () => Promise<BellResult<T>>;
 }): Promise<BellResult<T>> =>
 {
-  const claim = await claimFolder(params.folderPath);
+  const until = performance.now() + (params.waitMs ?? 0);
+  let claim = await claimFolder(params.folderPath);
+
+  while (claim.success && claim.value.kind === 'held' && performance.now() < until)
+  {
+    // Two writers can both see the other. Give them different chances to go first next time.
+    await waitFor(20 + Math.floor(Math.random() * 40));
+    claim = await claimFolder(params.folderPath);
+  }
 
   if (!claim.success)
   {

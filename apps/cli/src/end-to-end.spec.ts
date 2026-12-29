@@ -78,6 +78,32 @@ describe('bell as a process of its own', { timeout: CASE_TIMEOUT_MS }, () =>
     expect(await loadInstalledSource(project, 'algebra')).toBe('// algebra 1.0.0\n');
   });
 
+  it('keeps both additions when two processes change the project together', async () =>
+  {
+    const project = await setUpSpecProject();
+
+    const additions = await Promise.all([
+      project.runBell(['add', 'algebra@^1.0.0']),
+      project.runBell(['add', 'geometry@^2.0.0']),
+    ]);
+
+    for (const added of additions)
+    {
+      expect(added).toMatchObject({ exitStatus: 0, outcome: { ok: true } });
+    }
+
+    expect(await loadWrittenManifest(project)).toHaveProperty('dependencies', {
+      algebra: '^1.0.0',
+      geometry: '^2.0.0',
+    });
+    expect(await loadInstalledSource(project, 'algebra')).toBe('// algebra 1.0.0\n');
+    expect(await loadInstalledSource(project, 'geometry')).toBe('// geometry 2.0.0\n');
+    expect(await project.runBell(['install', '--frozen-lockfile'])).toMatchObject({
+      exitStatus: 0,
+      outcome: { result: { lockfileChanged: false, links: { added: [], replaced: [], removed: [] } } },
+    });
+  });
+
   it('installs what the manifest names, and changes nothing the second time', async () =>
   {
     const project = await setUpSpecProject({ dependencies: { geometry: '^1.0.0' } });

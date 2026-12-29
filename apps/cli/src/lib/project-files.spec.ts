@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -17,12 +17,14 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import { buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { runInClaimedFolder } from './folder-claim.ts';
 import {
   findNearestProjectFiles,
   loadInstalledProjectFiles,
   loadProjectFiles,
   loadProjectFilesToMove,
   updateProjectFiles,
+  updateProjectFilesAndThen,
 } from './project-files.ts';
 
 const manifest = buildSpecCrateManifest({ name: 'app', dependencies: { json: '^1.0.0' } });
@@ -261,6 +263,71 @@ describe('updateProjectFiles', () =>
       project: { manifest: plan.manifest },
       lockfile: plan.lockfile,
     });
+  });
+
+  it('keeps both changes when two commands prepare from the same files', async () =>
+  {
+    const folderPath = await createSpecProjectFolder(toHandFormattedText(lockfile));
+    const bothReady = Promise.withResolvers<void>();
+    let preparations = 0;
+
+    const change = (field: 'description' | 'license', value: string) =>
+    {
+      return updateProjectFiles({
+        loadInputs: () => loadProjectFiles(folderPath),
+        prepareUpdate: async (inputs): Promise<BellResult<ProjectFilesPlan>> =>
+        {
+          preparations += 1;
+
+          if (preparations === 2)
+          {
+            bothReady.resolve();
+          }
+
+          await bothReady.promise;
+
+          return {
+            success: true,
+            value: { manifest: { ...inputs.project.manifest, [field]: value }, lockfile: lockfile },
+          };
+        },
+      });
+    };
+
+    const results = await Promise.all([change('description', 'A new description.'), change('license', 'ISC')]);
+
+    expect(results.map((result) => result.success)).toEqual([true, true]);
+    expect(preparations).toBe(3);
+    expect(getSpecValue(await loadProjectFiles(folderPath)).project.manifest).toMatchObject({
+      description: 'A new description.',
+      license: 'ISC',
+    });
+  });
+
+  it('keeps the claim while linking and gives it back even when linking fails', async () =>
+  {
+    const folderPath = await createSpecProjectFolder(toHandFormattedText(lockfile));
+    const updated = await updateProjectFilesAndThen({
+      loadInputs: () => loadProjectFiles(folderPath),
+      prepareUpdate: () => Promise.resolve({ success: true, value: { manifest: manifest, lockfile: changedLockfile } }),
+      finish: async () =>
+      {
+        expect(getSpecValue(await loadProjectFiles(folderPath)).lockfile).toEqual(changedLockfile);
+        const other = await runInClaimedFolder({
+          folderPath: join(folderPath, '.rattlebell'),
+          held: { code: 'project-busy', holderClause: 'Another bell changes this project', rerunText: 'the command' },
+          waitMs: 1,
+          run: () => Promise.resolve({ success: true, value: null }),
+        });
+
+        expect(getSpecError(other).code).toBe('project-busy');
+
+        return { success: false, error: { code: 'file-system-failed', message: 'No room.', fix: 'Free space.' } };
+      },
+    });
+
+    expect(getSpecError(updated).code).toBe('file-system-failed');
+    expect((await readdir(folderPath)).toSorted()).toEqual(['rattlebell.json', 'rattlebell.lock']);
   });
 
   it('prepares again for an edit made during a preparation that failed', async () =>
