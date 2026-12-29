@@ -95,6 +95,8 @@ export const orderCandidates = (params: {
       return tierOrder;
     }
 
+    // An advisory moves no candidate, as a deprecation moves none: a newer version it does not reach stands first
+    // anyway, and an older one is the business of an advisory fix, which says that it goes back.
     return compareVersions(right.version, left.version);
   });
 };
