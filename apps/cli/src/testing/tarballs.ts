@@ -56,23 +56,12 @@ export const buildSpecReleaseTarball = (name: string, release: SpecRelease): Spe
   });
 };
 
-const serveBuiltTarball = (tarball: SpecTarball): LockedRegistryVersion =>
+// Serves the tarball from the fakeRegistry, in the place of one it served for the same version.
+export const serveSpecTarball = (tarball: SpecTarball): LockedRegistryVersion =>
 {
   const { version, bytes } = tarball;
 
   fakeRegistry.answerRoute(`GET ${buildTarballPath(version.name, version.version)}`, [buildBytesAnswer(200, bytes)]);
 
   return version;
-};
-
-// Serves the tarball from the fakeRegistry, in the place of one it served for the same version.
-export const serveSpecTarball = (source: SpecTarballSource): LockedRegistryVersion =>
-{
-  return serveBuiltTarball(buildSpecTarball(source));
-};
-
-// The same for the tarball of a release.
-export const serveSpecReleaseTarball = (name: string, release: SpecRelease): LockedRegistryVersion =>
-{
-  return serveBuiltTarball(buildSpecReleaseTarball(name, release));
 };

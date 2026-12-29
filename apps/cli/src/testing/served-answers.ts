@@ -14,7 +14,7 @@ import type { SpecRelease } from './tarballs.ts';
 
 import { specBuildBytes, specMacBuildBytes, specProofKitBytes } from './compiler-release.ts';
 import { serveSpecContracts } from './contracts.ts';
-import { serveSpecReleaseTarball } from './tarballs.ts';
+import { buildSpecReleaseTarball, serveSpecTarball } from './tarballs.ts';
 
 export const SPEC_TOOLCHAIN_LIST_ROUTE = 'GET /api/v1/toolchain-list';
 
@@ -54,7 +54,7 @@ export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<Spe
 // and the tarball of each.
 export const serveSpecReleases = (name: string, releases: SpecRelease[]): LockedRegistryVersion[] =>
 {
-  const served = releases.map((release) => serveSpecReleaseTarball(name, release));
+  const served = releases.map((release) => serveSpecTarball(buildSpecReleaseTarball(name, release)));
 
   serveSpecVersions(served.map((version, i) => ({ ...releases[i], ...version })));
 

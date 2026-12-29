@@ -7,8 +7,8 @@ import type { UpdateResult } from './update.ts';
 
 import { buildSpecVersionAdvisory, specDeprecation } from '@rattlebell/contract/package-document.fixtures';
 import {
-  buildContradictingDependencies,
   buildContradictingRootRanges,
+  buildContradictingVersions,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
 
 import '../testing/dependency-command-mocks.ts';
@@ -559,8 +559,10 @@ warning  Reached by a security advisory: 1 package
 
   it('passes on a search that gave up and writes nothing', async () =>
   {
-    Object.entries(buildContradictingDependencies(20)).forEach(([name, dependencies]) =>
+    Object.entries(buildContradictingVersions(20)).forEach(([name, versions]) =>
     {
+      const dependencies = Object.fromEntries(versions.map((version) => [version.version, version.dependencies]));
+
       publishSpecPackage(name, Object.keys(dependencies), { dependencies: dependencies });
     });
     specWorld.manifest = buildSpecManifest(buildContradictingRootRanges(20));

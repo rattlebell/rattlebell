@@ -5,12 +5,11 @@ import { promisify } from 'node:util';
 
 import { describe, expect, it } from 'vitest';
 
-import { WORKFLOW_TEXT } from '../scaffold/workflow.ts';
+import { specWorkflowCommands } from '../scaffold/workflow-commands.fixtures.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 
 // Holds a new project against the real registry and the real compiler: bell check, the format of its sources, and the
-// commands of its workflow. It takes 3.3 GB of toolchain, so it runs only where RATTLEBELL_END_TO_END=1 is set; CONTRIBUTING.md says how.
-const isEndToEndRun = process.env['RATTLEBELL_END_TO_END'] === '1';
+// commands of its workflow.
 
 // The first one may download the toolchain.
 const PROJECT_TIMEOUT_MS = 20 * 60 * 1000;
@@ -34,36 +33,18 @@ const runBell = async (params: {
   return stdout;
 };
 
-// A publish of a tag would publish, so a publish stays only as a dry run.
-const isPublishWithoutDryRun = (argv: string[]): boolean => argv.includes('publish') && !argv.includes('--dry-run');
-
-// The bell commands of the workflow, in order, that CI runs.
-const workflowCommands = WORKFLOW_TEXT.split('\n')
-  .map((line) => line.trim())
-  .filter((line) => line.startsWith('run: bell '))
-  .map((line) => line.slice('run: bell '.length).split(' '))
-  .filter((argv) => !isPublishWithoutDryRun(argv));
-
 const expectProjectPasses = async (projectFolderPath: string): Promise<void> =>
 {
   await runBell({ folderPath: projectFolderPath, argv: ['check'], isCi: false });
   await runBell({ folderPath: projectFolderPath, argv: ['fmt', '--check'], isCi: false });
 
-  for (const argv of workflowCommands)
+  for (const argv of specWorkflowCommands)
   {
     await runBell({ folderPath: projectFolderPath, argv: argv, isCi: true });
   }
 };
 
-describe('the commands of the workflow', () =>
-{
-  it('finds the bell commands that the workflow runs', () =>
-  {
-    expect(workflowCommands).not.toHaveLength(0);
-  });
-});
-
-describe.runIf(isEndToEndRun)('a new project with the real toolchain', () =>
+describe('a new project with the real toolchain', () =>
 {
   it('passes bell check and its workflow after bell new', { timeout: PROJECT_TIMEOUT_MS }, async () =>
   {

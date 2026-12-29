@@ -9,8 +9,7 @@ import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext } from '../testing/command-context.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
-import { buildSpecCrateManifest } from '../testing/project-crates.ts';
-import { serveSpecTarball } from '../testing/tarballs.ts';
+import { buildSpecReleaseTarball, serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { downloadMissingTarballs, findMissingTarballTexts } from './package-downloads.ts';
 import { createPackageStore } from './store.ts';
@@ -18,7 +17,7 @@ import { createPackageStore } from './store.ts';
 // Serves a tarball whose bytes depend on the source, and answers its version as a caller asks for it.
 const serveSpecLibrary = (name: string, source: string): LockedRegistryVersion =>
 {
-  return serveSpecTarball({ manifest: buildSpecCrateManifest({ name: name }), files: { 'src/lib.rt': source } });
+  return serveSpecTarball(buildSpecReleaseTarball(name, { version: '1.0.0', files: { 'src/lib.rt': source } }));
 };
 
 const createSpecRun = async (): Promise<FakeRegistrySpecContext> =>
