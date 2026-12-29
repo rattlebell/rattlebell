@@ -195,6 +195,116 @@ describe('drawPersonBlocks', () =>
 `);
   });
 
+  it('keeps a table that fits when just an extra detail has to move below it', () =>
+  {
+    const table: Block = {
+      kind: 'table',
+      header: ['Version', 'State', 'Platform check'],
+      rows: [
+        ['1.2.0', 'published', 'accepted', 'yanked after a change to the API'],
+        ['1.3.0', 'published', 'accepted'],
+      ],
+    };
+
+    expect(drawBlocks([table], 46)).toBe(`
+  Version   State       Platform check
+  1.2.0     published   accepted
+    yanked after a change to the API
+  1.3.0     published   accepted
+`);
+  });
+
+  it('keeps short facts aligned beside one long value and leaves a URL intact', () =>
+  {
+    const table: Block = {
+      kind: 'table',
+      header: null,
+      rows: [['Owner', 'acme'], ['Repository', 'https://github.com/acme/file_path'], ['Newest', '1.3.0']],
+    };
+
+    expect(drawBlocks([table], 40)).toBe(`
+  Owner        acme
+  Repository
+    https://github.com/acme/file_path
+  Newest       1.3.0
+`);
+  });
+
+  it('keeps the name of each column with its value when the columns no longer fit', () =>
+  {
+    const table: Block = {
+      kind: 'table',
+      header: ['Package', 'Version', 'Score', 'Stars', 'Description'],
+      rows: [
+        ['@acme/file-watcher', '1.2.3', '8.6', '1,024', 'Reads and watches paths'],
+        ['小路', '0.9.9', '-', '2', 'Lists files', [{ role: 'broken', text: 'a problem with the release' }]],
+      ],
+    };
+    const text = drawBlocks([table], 40);
+
+    expect(text).toBe(`
+  Package       @acme/file-watcher
+  Version       1.2.3
+  Score         8.6
+  Stars         1,024
+  Description   Reads and watches paths
+
+  Package       小路
+  Version       0.9.9
+  Score         -
+  Stars         2
+  Description   Lists files
+    a problem with the release
+`);
+    const colored = drawPersonBlocks([table], { columns: 40, hasColors: true, programName: 'b' });
+
+    expect(stripVTControlCharacters(colored)).toBe(text);
+    expect(colored).not.toBe(text);
+    expect(drawBlocks([table], 0)).toMatch(/Package +Version +Score +Stars +Description/u);
+  });
+
+  it('keeps a table without headings in order and a command in one piece', () =>
+  {
+    const table: Block = {
+      kind: 'table',
+      header: null,
+      rows: [
+        ['@acme/parser', '1.0.0', 'Reads the files in the folder'],
+        ['@acme/checker', '1.0.1', [{ role: 'command', words: 'check --offline' }]],
+      ],
+    };
+
+    expect(drawBlocks([table], 27)).toBe(`
+  @acme/parser
+    1.0.0
+    Reads the files in the
+    folder
+
+  @acme/checker
+    1.0.1
+    b check --offline
+`);
+  });
+
+  it('puts a wide value below its heading if it fits there alone', () =>
+  {
+    const table: Block = {
+      kind: 'table',
+      header: ['Package', 'State', 'Platform check'],
+      rows: [['漢字漢字漢字漢字漢字', 'published', 'accepted']],
+    };
+
+    for (let columns = 25; columns <= 70; columns += 1)
+    {
+      const text = drawBlocks([table], columns);
+
+      expect(text).toContain('漢字漢字漢字漢字漢字');
+      expect(text).toContain('published');
+      expect(text).toContain('accepted');
+      expect(text.split('\n').every((line) => measureTextColumns(line) < columns)).toBe(true);
+    }
+  });
+
   it('draws a tree with its branches', () =>
   {
     const tree: Block = {

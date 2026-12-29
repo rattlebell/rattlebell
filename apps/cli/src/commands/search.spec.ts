@@ -390,6 +390,19 @@ Similar names:
     }
   });
 
+  it('shows the same facts in a narrow terminal and leaves the table of a pipe unchanged', () =>
+  {
+    const result = buildSearchResult({ packages: [{ ...fileListing, scoreTenths: 874, starCount: 1234 }] });
+    const narrow = drawSpecResult(searchCommand, result, { columns: 40 });
+
+    expect(narrow.person).toContain(`  Package       @acme/file_path
+  Version       1.2.3
+  Score         87.4
+  Stars         1,234
+  Description   Paths of files.`);
+    expect(narrow.plain).toBe(drawSpecResult(searchCommand, result).plain);
+  });
+
   it('shows only the columns the registry sends, including for similar names', () =>
   {
     const result = buildSearchResult({

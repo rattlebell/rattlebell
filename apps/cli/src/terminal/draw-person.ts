@@ -212,17 +212,61 @@ const layOutRow = (cells: { line: Line; width: number; }[], lastLines: Line[]): 
   });
 };
 
-const layOutTable = (rows: RichText[][], width: number, view: PersonView): Line[] =>
+// Where even the start of the row leaves no room for the rest, keep each entry together.
+// Some tables have no headings, others have an extra note after the last named column.
+const stackTableRows = (rows: Line[][], headings: Line[], width: number): Line[] =>
 {
-  const cellLines = rows.map((row) => row.map((cell) => toLines(cell, view).flat()));
-  const columnCount = Math.max(0, ...rows.map((row) => row.length));
-  // The last column of the table needs no width, since nothing stands right of it.
-  const columnWidths = Array.from({ length: Math.max(0, columnCount - 1) }, (_, column) =>
-  {
-    return Math.max(0, ...cellLines.map((cells) => measureLine(cells[column] ?? [])));
-  });
+  const labelWidth = Math.max(0, ...headings.map(measureLine));
+  const remaining = width - labelWidth - COLUMN_GAP.length;
 
-  return cellLines.flatMap((cells) =>
+  return rows.flatMap((cells, index) =>
+  {
+    const entry = cells.flatMap((cell, column) =>
+    {
+      const label = headings[column];
+
+      if (label === undefined)
+      {
+        return column === 0 ? wrapLine(cell, width) : indentLines(wrapLine(cell, width - INDENT.length));
+      }
+
+      const lines = wrapLine(cell, Math.max(LINE_MIN_WIDTH, remaining));
+
+      if (lines.every((line) => measureLine(line) <= remaining))
+      {
+        return layOutRow([{ line: label, width: labelWidth }], lines);
+      }
+
+      return [...wrapLine(label, width), ...indentLines(wrapLine(cell, width - INDENT.length))];
+    });
+
+    return index === 0 ? entry : [[], ...entry];
+  });
+};
+
+const layOutTable = (table: Extract<Block, { kind: 'table'; }>, width: number, view: PersonView): Line[] =>
+{
+  const headings = table.header?.map((name) => toLines([{ role: 'aside', text: name }], view).flat()) ?? [];
+  const rows = table.rows.map((row) => row.map((cell) => toLines(cell, view).flat()));
+  const cellLines = headings.length === 0 ? rows : [headings, ...rows];
+  const columnCount = cellLines.reduce((count, row) => Math.max(count, row.length), 0);
+  const columnWidths: number[] = [];
+
+  for (const cells of cellLines)
+  {
+    for (const [column, cell] of cells.entries())
+    {
+      // The final column needs no padding. A shorter row can end in a column others pad.
+      if (column < columnCount - 1)
+      {
+        columnWidths[column] = Math.max(columnWidths[column] ?? 0, measureLine(cell));
+      }
+    }
+  }
+
+  const lines: Line[] = [];
+
+  for (const cells of cellLines)
   {
     const lastCell = cells.at(-1) ?? [];
     const startCells = cells.slice(0, -1).map((line, column) =>
@@ -230,9 +274,31 @@ const layOutTable = (rows: RichText[][], width: number, view: PersonView): Line[
       return { line: line, width: columnWidths[column] ?? 0 };
     });
     const startWidth = startCells.reduce((total, cell) => total + cell.width + COLUMN_GAP.length, 0);
+    const remaining = width - startWidth;
+    const lastLines = wrapLine(lastCell, Math.max(LINE_MIN_WIDTH, remaining));
 
-    return layOutRow(startCells, wrapLine(lastCell, Math.max(LINE_MIN_WIDTH, width - startWidth)));
-  });
+    if (startCells.length === 0 || lastLines.every((line) => measureLine(line) <= remaining))
+    {
+      lines.push(...layOutRow(startCells, lastLines));
+      continue;
+    }
+
+    // A long value after a label, or a note behind the named columns, can stand on its own
+    // line without making the whole table change shape.
+    const lastStart = startCells.at(-1);
+    const isDetail = headings.length === 0 ? columnCount === 2 : startCells.length === headings.length;
+
+    if (isDetail && lastStart !== undefined && startWidth - COLUMN_GAP.length <= width)
+    {
+      lines.push(...layOutRow(startCells.slice(0, -1), [lastStart.line]));
+      lines.push(...indentLines(wrapLine(lastCell, width - INDENT.length)));
+      continue;
+    }
+
+    return rows.length === 0 ? stackTableRows(cellLines, [], width) : stackTableRows(rows, headings, width);
+  }
+
+  return lines;
 };
 
 const drawDetailedLine = (line: DetailedLine, width: number, view: PersonView): Line[] =>
@@ -424,11 +490,7 @@ const drawBlock = (block: Block, width: number, view: PersonView): Line[] =>
         ...indentLines(drawBlocks(block.body, width - INDENT.length, view)),
       ];
     case 'table':
-    {
-      const header = block.header?.map((name): RichText => [{ role: 'aside', text: name }]);
-
-      return layOutTable(header === undefined ? block.rows : [header, ...block.rows], width, view);
-    }
+      return layOutTable(block, width, view);
     case 'bar':
       return drawBar(block, width, view);
     case 'tree':
