@@ -82,15 +82,17 @@ Without a pin it ends with `toolchain-not-pinned`, whose fix is `bell toolchain 
 
 ## Where the compiler runs
 
-The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for every command that runs the toolchain of a project: `bell build`, `bell run`, `bell test`, `bell check`, `bell prove`, `bell lint`, `bell mutate`, [bell diff](/docs/comparing-contracts), and [bell fmt](/docs/formatting), which runs its formatters:
+The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for every command that runs the toolchain of a project: `bell build`, `bell run`, `bell test`, `bell check`, `bell prove`, `bell lint`, `bell mutate`, [bell diff](/docs/comparing-contracts), [bell capabilities](/docs/capabilities), and [bell fmt](/docs/formatting), which runs its formatters:
 
 - On x86-64 Linux with AVX2 and a `python3` of version 3.11 or later on the `PATH`, they run directly, with the rights of your user.
 - On x86-64 Linux with AVX2 and without such a Python, they run in Docker, and a line says so. Where Docker does not answer either, the command ends with `host-unsupported` and names both ways.
 - On macOS, on Linux on any other processor, and on Windows on x86-64, they run in Docker; see [On Windows](#on-windows) for what differs there.
 - On x86-64 Linux without AVX2, the command ends with `host-unsupported`. A container shares the processor of the machine, so it brings no AVX2.
-- On Windows on ARM, the command ends with `host-unsupported` too. Linux in WSL2 may run it, but nobody has tested that yet. The commands that manage packages need no compiler and work there all the same.
+- On Windows on ARM, the command ends with `host-unsupported` too. Linux in WSL2 may run it, but nobody has tested that yet. The commands that manage packages, all but `bell capabilities`, need no compiler and work there all the same.
 
 On a Mac with Apple silicon, `bell build` and `bell run` can take a compiler for the Mac instead; see [Build natively on a Mac](#build-natively-on-a-mac).
+
+`bell add` and `bell update` run the compiler in the same places to [read what the changed packages may do](/docs/capabilities#the-warning-of-bell-add-and-bell-update). They download no toolchain and no image for it, and where the compiler cannot run, they say so and go on.
 
 `bell` itself always runs on your machine, on every route.
 
@@ -113,7 +115,7 @@ Without `--target`, a program `bell build` leaves is one for x86-64 Linux on eve
 
 On Windows on x86-64, `bell` needs Docker Desktop with its WSL2 engine, set to Linux containers. An engine for Windows containers ends the command with `docker-not-running`, and the fix names the switch.
 
-What was run: the commands of a new project, `bell prove`, `bell lint`, `bell mutate`, `bell run`, also with a program that listens on a port, and `bell x`, on Windows Server with a Linux engine of Docker in WSL2. What was not run: Docker Desktop itself, `bell diff`, a program at an interactive terminal, a path of more than 260 characters, and a link in the project folder.
+What was run: the commands of a new project, `bell prove`, `bell lint`, `bell mutate`, `bell run`, also with a program that listens on a port, and `bell x`, on Windows Server with a Linux engine of Docker in WSL2. What was not run: Docker Desktop itself, `bell diff`, `bell capabilities`, a program at an interactive terminal, a path of more than 260 characters, and a link in the project folder.
 
 - **The user.** The container runs as `nonroot`, the user 65532 of the image. The files it writes belong to you all the same.
 - **The toolchain.** `bell` copies it into a volume of Docker before its first use, since a folder of Windows is slow for the many small files of a toolchain: with both folders mounted from Windows, a proof took more than ten times as long. The build part and the whole toolchain with its proof kit, about 3.3 GB, [stand in a folder each](/docs/toolchains#the-store), and each folder is copied once, or anew after it was deleted from the store and installed again.

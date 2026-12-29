@@ -535,6 +535,98 @@ An entry of `requirements` is one range that keeps the version out:
 
 An entry of `rangeChanges` is one range the project has to change. `accepted` holds the `name` and the `version` it has to let in. Its `kind` is `override` for an entry of `overrides` in `rattlebell.json`, or `declared` for a range in a manifest. A `declared` one holds the `requirement`, with the `name`, the `declaredRange`, and the `requester` as above.
 
+## What a package may do
+
+The result of [bell capabilities](/docs/capabilities) holds:
+
+- `projectName`: the name of the project.
+- `packages`: the project first, then every package it depends on, sorted by name. Each entry has its `name`, its `version`, and its `source`: `project` for the project itself, `registry`, or `path` for a path dependency.
+- `unread`: each package the compiler did not read, with its `name` and the `error`. Its capabilities are unknown.
+- `unchecked`: each package whose document did not load, with its `name` and the `error` of that load, so nobody knows whether the registry accepted it.
+
+Each entry of `packages` lists its own capabilities in `own`, and those of the packages below it in `throughDependencies`. Both always hold one object for each `capability`, in this order: `any-io`, `contract-io`, and `foreign-code`; see [The three capabilities](/docs/capabilities#the-three-capabilities). Its `state` says what else it holds:
+
+- `present`: in `own` the `functions`, each with its `path`, as the compiler names it, and its `place`. In `throughDependencies` the names of the `packages` that have the capability.
+- `absent`: nothing else.
+- `unknown`: in `own` the `reason`, which is `not-read`, `foreign-code`, `incomplete-contract`, or `not-proved`, the first of them that holds. In `throughDependencies` the names of the `packages` it is unknown for.
+
+```json
+{
+  "projectName": "app",
+  "packages": [
+    {
+      "name": "app",
+      "version": "0.1.0",
+      "source": "project",
+      "own": [
+        {
+          "capability": "any-io",
+          "state": "present",
+          "functions": [{ "path": "app::main", "place": { "path": "src/main.rt", "line": 3, "column": 1 } }]
+        },
+        { "capability": "contract-io", "state": "unknown", "reason": "not-proved" },
+        { "capability": "foreign-code", "state": "absent" }
+      ],
+      "throughDependencies": [
+        { "capability": "any-io", "state": "unknown", "packages": ["json"] },
+        { "capability": "contract-io", "state": "unknown", "packages": ["json"] },
+        { "capability": "foreign-code", "state": "absent" }
+      ]
+    },
+    {
+      "name": "json",
+      "version": "1.4.0",
+      "source": "registry",
+      "own": [
+        { "capability": "any-io", "state": "unknown", "reason": "not-proved" },
+        { "capability": "contract-io", "state": "unknown", "reason": "not-proved" },
+        { "capability": "foreign-code", "state": "absent" }
+      ],
+      "throughDependencies": [
+        { "capability": "any-io", "state": "absent" },
+        { "capability": "contract-io", "state": "absent" },
+        { "capability": "foreign-code", "state": "absent" }
+      ]
+    }
+  ],
+  "unread": [],
+  "unchecked": []
+}
+```
+
+### Gained capabilities
+
+The results of `bell add` and of `bell update` hold `capabilities`, what the command [read of the changed packages](/docs/capabilities#the-warning-of-bell-add-and-bell-update):
+
+- `gained`: each package that gained a capability, with its `name`, its `version`, and its `gains`, at least one. `previousVersion` is the version from before, and `null` for a package the project did not hold or held from a path; `isNew` is `true` only for one it did not hold.
+- `unread`: each package the compiler did not read, with its `name` and the `error`. Nobody knows whether it gained a capability, so it never stands in `gained`. The command succeeds all the same.
+
+A gain names its `capability`, and its `state` is `present` with the `functions`, or `unknown` with a `reason`, `incomplete-contract` or `not-proved`. `before` is the state from before, `absent` or `unknown`; a gain to `unknown` always comes from `absent`.
+
+```json
+{
+  "capabilities": {
+    "gained": [
+      {
+        "name": "json",
+        "previousVersion": "1.4.0",
+        "version": "1.5.0",
+        "isNew": false,
+        "gains": [
+          {
+            "capability": "any-io",
+            "state": "present",
+            "functions": [{ "path": "json::fetch", "place": { "path": "src/net.rt", "line": 3, "column": 1 } }],
+            "before": "absent"
+          }
+        ]
+      }
+    ],
+    "unread": []
+  }
+}
+```
+
 ## What a fetch loaded
 
 The result of [bell fetch](/docs/offline#bell-fetch) holds:
