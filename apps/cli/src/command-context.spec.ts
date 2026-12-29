@@ -7,6 +7,20 @@ import { createTemporaryFolder } from './testing/temporary-folder.ts';
 
 const loaded = vi.hoisted(() => new Set<string>());
 
+vi.mock('@rattlebell/contract/lockfile', async (importOriginal) =>
+{
+  loaded.add('lockfile schema');
+
+  return importOriginal();
+});
+
+vi.mock('@rattlebell/contract/manifest', async (importOriginal) =>
+{
+  loaded.add('manifest schema');
+
+  return importOriginal();
+});
+
 vi.mock('@rattlebell/contract/client', async (importOriginal) =>
 {
   loaded.add('registry client');
@@ -28,7 +42,7 @@ vi.mock('./toolchain/proof-system.ts', async (importOriginal) =>
   return importOriginal();
 });
 
-it('loads the stores and the registry client only for an invocation that reaches a command', async () =>
+it('loads the project schemas, stores and registry client only when a command runs', async () =>
 {
   const params = {
     commandEntries: commands,
@@ -48,5 +62,10 @@ it('loads the stores and the registry client only for an invocation that reaches
 
   expect(run.exitStatus).toBe(0);
   expect(run.stdout).toContain('--arguments mutate');
-  expect(loaded).toEqual(new Set(['registry client', 'compiler store', 'proof system']));
+
+  // A command that uses both project files. Leave out the name so it stops before reading the current folder.
+  expect((await runSpecBell({ ...params, argv: ['why', '--offline'] })).exitStatus).toBe(1);
+  expect(loaded).toEqual(
+    new Set(['registry client', 'compiler store', 'proof system', 'lockfile schema', 'manifest schema']),
+  );
 });
