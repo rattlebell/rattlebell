@@ -557,11 +557,27 @@ Nothing in the locked graph is known to be bad
     expect(held.findings).toMatchObject([{ name: 'json', fixedReleaseAge: { wait: youngJsonWait } }]);
     expect(specWorld.writes).toEqual([]);
     expect(getExitStatus(held)).toBe(2);
-    expect(drawSpecResult(auditCommand, held).plain).toContain(`warning  Not fixed: 1 package
+    expect(drawSpecResult(auditCommand, held).plain).toBe(`Packages  none moved
+Lockfile  unchanged
+warning  Not fixed: 1 package
   json 1.2.0: Stays locked, because the minimum release age keeps out 1.4.2, which no advisory reaches, until 2026-01-02T18:00:00.000Z, in 42 hours.
   Run \`bell add --allow-young --registry https://r.test json@^1.2.0\`.
   Run \`bell audit --fix --registry https://r.test\`.
+Reached by a security advisory: 1 package
+  json 1.2.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it is joined to.
+  Path: app → json 1.2.0
 `);
+  });
+
+  it('keeps the command of a finding that is no advisory', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0'], { yanks: { '1.0.0': yank }, advisories: { '1.0.0': [advisory] } });
+    lockDirectJson();
+
+    const { plain } = drawSpecResult(auditCommand, getSpecValue(await runAuditFix()));
+
+    expect(plain).toContain('\n  Path: app → json 1.0.0\n  Fix: `bell update --registry https://r.test json`\n');
+    expect(plain).not.toContain('Fix: `bell audit --fix');
   });
 });
 
