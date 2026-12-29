@@ -2,8 +2,10 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { PackageRules } from '@rattlebell/proof-system/package-rules';
+import type { ProofCrateSource } from '@rattlebell/proof-system/proof-crate';
 import type { CrateFolder, PackageEntries, PackagePrograms, ProofCrate } from '@rattlebell/proof-system/proof-system';
 
+import { collectEachResult } from '@rattlebell/contract/errors';
 import { listSortedPackageEntries } from '@rattlebell/contract/names';
 import { loadProgramFolders } from '@rattlebell/proof-system/package-programs';
 import { dependencyRules, projectRules } from '@rattlebell/proof-system/package-rules';
@@ -28,7 +30,7 @@ export type InstalledCrates = InstalledProjectFiles & {
   programs: PackagePrograms;
 };
 
-export const loadPackageCrate = (params: Parameters<typeof loadProofCrate>[0]): Promise<BellResult<ProofCrate>> =>
+export const loadPackageCrate = (params: ProofCrateSource): Promise<BellResult<ProofCrate>> =>
 {
   return attemptFileSystemCall({
     action: 'read the internal crates of',
@@ -63,15 +65,32 @@ export const loadFolderPrograms = (
   });
 };
 
+// In the order of the names, up to the first failure.
+const loadEachPackage = async <TFrom, TLoaded>(
+  packages: Record<PackageName, TFrom>,
+  loadPackage: (name: PackageName, from: TFrom) => Promise<BellResult<TLoaded>>,
+): Promise<BellResult<Record<PackageName, TLoaded>>> =>
+{
+  const entries = await collectEachResult(
+    listSortedPackageEntries(packages),
+    async ([name, from]): Promise<BellResult<[PackageName, TLoaded]>> =>
+    {
+      const loaded = await loadPackage(name, from);
+
+      return loaded.success ? { success: true, value: [name, loaded.value] } : loaded;
+    },
+  );
+
+  return entries.success ? { success: true, value: Object.fromEntries(entries.value) } : entries;
+};
+
 // The manifest of each crate the lockfile locks, read through its link in the project.
-const loadCrateManifests = async (
+const loadCrateManifests = (
   files: InstalledProjectFiles,
   rerunCommandLine: string,
 ): Promise<BellResult<Record<PackageName, ProjectManifest>>> =>
 {
-  const manifests: Record<PackageName, ProjectManifest> = {};
-
-  for (const [name, lockedPackage] of listSortedPackageEntries(files.lockfile.packages))
+  return loadEachPackage(files.lockfile.packages, async (name, lockedPackage) =>
   {
     const linkFolderPath = buildCrateLinkFolderPath(files.project.folderPath, name);
     const manifest = lockedPackage.source === 'registry'
@@ -90,41 +109,23 @@ const loadCrateManifests = async (
       };
     }
 
-    if (!manifest.success)
-    {
-      return manifest;
-    }
-
-    manifests[name] = manifest.value;
-  }
-
-  return { success: true, value: manifests };
+    return manifest;
+  });
 };
 
-const loadLockedCrates = async (
+const loadLockedCrates = (
   projectFolderPath: string,
   manifests: Record<PackageName, ProjectManifest>,
 ): Promise<BellResult<Record<PackageName, ProofCrate>>> =>
 {
-  const crates: Record<PackageName, ProofCrate> = {};
-
-  for (const [name, manifest] of listSortedPackageEntries(manifests))
+  return loadEachPackage(manifests, (name, manifest) =>
   {
-    const crate = await loadPackageCrate({
+    return loadPackageCrate({
       manifest: manifest,
       folderPath: buildCrateLinkFolderPath(projectFolderPath, name),
       rules: dependencyRules,
     });
-
-    if (!crate.success)
-    {
-      return crate;
-    }
-
-    crates[name] = crate.value;
-  }
-
-  return { success: true, value: crates };
+  });
 };
 
 // The files, the crate, and the programs of the nearest project upward and each crate its lockfile locks, read through

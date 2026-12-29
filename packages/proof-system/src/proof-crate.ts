@@ -106,12 +106,14 @@ const toInternalCrate = (crate: ScannedInternalCrate): ProofInternalCrate =>
   };
 };
 
-export const loadProofCrate = async (params: {
+export type ProofCrateSource = {
   manifest: PackageManifest;
   // Absolute.
   folderPath: string;
   rules: PackageRules;
-}): Promise<ProofCrate> =>
+};
+
+export const loadProofCrate = async (params: ProofCrateSource): Promise<ProofCrate> =>
 {
   const manifestCrate = readManifestCrate(params.manifest);
   const folders = await loadInternalCrateFolders({
