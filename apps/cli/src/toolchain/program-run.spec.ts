@@ -35,6 +35,7 @@ const containerRoute: ProgramRoute = {
   kind: 'container',
   user: { userId: 501, groupId: 20 },
   imagePull: 'missing',
+  hostSystem: 'posix',
 };
 
 const prepareSpecRoute = async (params: {

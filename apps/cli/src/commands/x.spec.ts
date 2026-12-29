@@ -22,6 +22,7 @@ import {
   SPEC_INTEL_MAC_HOST,
   SPEC_MAC_HOST,
   SPEC_SUPPORTED_HOST,
+  SPEC_WINDOWS_HOST,
 } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
@@ -523,10 +524,11 @@ const DOCKER_WITHOUT_IMAGE_SCRIPT = '[ "$1" = run ] && exit 5; exit 1';
 describe('bell x on a machine that needs Docker', () =>
 {
   it.each([
-    { title: 'a Mac with Apple silicon', host: SPEC_CONTAINER_HOST },
-    { title: 'a Mac with an Intel processor', host: SPEC_INTEL_MAC_HOST },
-    { title: 'Linux on arm64', host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' } },
-  ])('runs the proved file in Docker on $title, and refuses it once it changed', async ({ host }) =>
+    { title: 'a Mac with Apple silicon', host: SPEC_CONTAINER_HOST, containerFilePath: null },
+    { title: 'a Mac with an Intel processor', host: SPEC_INTEL_MAC_HOST, containerFilePath: null },
+    { title: 'Linux on arm64', host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' }, containerFilePath: null },
+    { title: 'Windows on x86-64', host: SPEC_WINDOWS_HOST, containerFilePath: '/rattlebell/program/http' },
+  ])('runs the proved file in Docker on $title, and refuses it once it changed', async ({ host, containerFilePath }) =>
   {
     const published = await setUpSpecDockerPackage({
       files: [httpFile],
@@ -542,7 +544,9 @@ describe('bell x on a machine that needs Docker', () =>
       ok: true,
       result: { target: 'x86_64-linux', route: 'container', origin: 'proved', path: filePath, exitStatus: 5 },
     });
-    expect(await readFile(published.callsPath, 'utf8')).toContain(` ${filePath} notes.txt\n`);
+    expect(await readFile(published.callsPath, 'utf8')).toContain(
+      ` ${containerFilePath ?? filePath} notes.txt\n`,
+    );
     expect(run.events.filter((event) => event.kind === 'notice')).toEqual([]);
 
     await chmod(filePath, 0o755);

@@ -155,8 +155,7 @@ describe('createProgramStore', () =>
     expect(getSpecError(await store.loadProgram(PROGRAM)).code).toBe('integrity-mismatch');
   });
 
-  // Windows renames onto no file without the write right. bell stores no program there, since none is built for it.
-  it.skipIf(process.platform === 'win32')('answers the path to both of two adds at once', async () =>
+  it('answers the path to both of two adds at once', async () =>
   {
     const { store, rootFolderPath, programFilePath } = await createStoreFixture();
 

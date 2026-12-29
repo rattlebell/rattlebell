@@ -18,11 +18,12 @@ import {
 } from './host.ts';
 
 const WINDOWS_COMPILER_FIX =
-  'Run `bell check` on macOS or on Linux. Linux in WSL2 on this machine may run it too, which nobody has tested yet.';
+  'Run `bell check` on macOS, on Linux, or on Windows on x86-64. Linux in WSL2 on this machine may run it too, which nobody has tested yet.';
 const OTHER_COMPILER_FIX = 'Run `bell check` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.';
 const PROGRAM_MACHINE_FIX = 'Run the command on x86-64 Linux with AVX2 or on a Mac with Apple silicon.';
 
 const USER = { userId: 1000, groupId: 1000 };
+const NONROOT_USER = { userId: 65_532, groupId: 65_532 };
 const foundPython: PythonProbe = { kind: 'found', executablePath: '/opt/python/bin/python3.13' };
 const tooOldPython = { kind: 'too-old', versionText: '3.10.12' } as const;
 const missingPython = { kind: 'missing' } as const;
@@ -65,7 +66,13 @@ describe('hostToCompilerRoute', () =>
 
     expect(route).toEqual({
       success: true,
-      value: { kind: 'container', user: USER, imagePull: 'missing', pythonFault: python },
+      value: {
+        kind: 'container',
+        user: USER,
+        imagePull: 'missing',
+        toolchainPlace: 'folder',
+        pythonFault: python,
+      },
     });
   });
 
@@ -83,12 +90,37 @@ describe('hostToCompilerRoute', () =>
 
     expect(route).toEqual({
       success: true,
-      value: { kind: 'container', user: USER, imagePull: 'missing', pythonFault: null },
+      value: {
+        kind: 'container',
+        user: USER,
+        imagePull: 'missing',
+        toolchainPlace: 'folder',
+        pythonFault: null,
+      },
+    });
+  });
+
+  it.each([null, USER])('routes Windows on x86-64 to the container with a volume, as nonroot and not as %j', (user) =>
+  {
+    const route = hostToCompilerRoute({
+      host: { platform: 'win32', arch: 'x64', user: user },
+      python: null,
+      commandText: 'bell check',
+    });
+
+    expect(route).toEqual({
+      success: true,
+      value: {
+        kind: 'container',
+        user: NONROOT_USER,
+        imagePull: 'missing',
+        toolchainPlace: 'volume',
+        pythonFault: null,
+      },
     });
   });
 
   it.each([
-    { platform: 'win32', arch: 'x64', user: USER, machine: 'win32/x64', fix: WINDOWS_COMPILER_FIX },
     { platform: 'win32', arch: 'arm64', user: USER, machine: 'win32/arm64', fix: WINDOWS_COMPILER_FIX },
     { platform: 'darwin', arch: 'arm64', user: null, machine: 'darwin/arm64', fix: OTHER_COMPILER_FIX },
     { platform: 'linux', arch: 'arm64', user: null, machine: 'linux/arm64', fix: OTHER_COMPILER_FIX },
@@ -120,20 +152,20 @@ describe('findMacHostFault', () =>
     expect(findMacHostFault({ platform: 'darwin', arch: 'arm64' }, commandText)).toBeNull();
   });
 
-  it('sends any other machine to the build for x86-64 Linux', () =>
+  it.each(['linux', 'win32'])('sends any other machine to the build for x86-64 Linux, such as %s/x64', (platform) =>
   {
-    expect(findMacHostFault({ platform: 'linux', arch: 'x64' }, commandText)).toEqual({
+    expect(findMacHostFault({ platform: platform, arch: 'x64' }, commandText)).toEqual({
       code: 'host-unsupported',
       message:
-        'bell build --target aarch64-darwin runs on a Mac with Apple silicon alone, and this machine is linux/x64.',
+        `bell build --target aarch64-darwin runs on a Mac with Apple silicon alone, and this machine is ${platform}/x64.`,
       fix: 'Leave out --target to build for x86-64 Linux, or run the command on a Mac with Apple silicon.',
     });
   });
 
-  it('names no build on Windows itself, and WSL2 for the build without --target alone', () =>
+  it('names no build on Windows on ARM itself, and WSL2 for the build without --target alone', () =>
   {
-    expect(findMacHostFault({ platform: 'win32', arch: 'x64' }, commandText)?.fix).toBe(
-      'Run the command on a Mac with Apple silicon, which nothing else replaces. Without --target it builds for x86-64 Linux, but on macOS or on Linux alone. Linux in WSL2 on this machine may run it too, which nobody has tested yet.',
+    expect(findMacHostFault({ platform: 'win32', arch: 'arm64' }, commandText)?.fix).toBe(
+      'Run the command on a Mac with Apple silicon, which nothing else replaces. Without --target it builds for x86-64 Linux, but on macOS, on Linux, or on Windows on x86-64 alone. Linux in WSL2 on this machine may run it too, which nobody has tested yet.',
     );
   });
 
@@ -250,6 +282,11 @@ describe('findNativeProgramMachine', () =>
       reason:
         'this is a Mac with an Intel processor, or one with Apple silicon whose `bell` runs on a Node.js for Intel in place of one for arm64',
     },
+    {
+      platform: 'win32',
+      arch: 'x64',
+      reason: 'this machine is Windows, and no published program is one for Windows',
+    },
   ])('only builds on $platform/$arch and says why it runs none', (testCase) =>
   {
     expect(findNativeProgramMachine(testCase, null)).toEqual({ kind: 'builds-only', reason: testCase.reason });
@@ -258,35 +295,27 @@ describe('findNativeProgramMachine', () =>
   it.each([
     {
       platform: 'win32',
-      arch: 'x64',
-      reason: 'this machine is Windows, for which there are no published programs',
-      fix: `${PROGRAM_MACHINE_FIX} Linux in WSL2 on this machine may run it too, which nobody has tested yet.`,
-    },
-    {
-      platform: 'win32',
       arch: 'arm64',
-      reason: 'this machine is Windows, for which there are no published programs',
-      fix: PROGRAM_MACHINE_FIX,
+      reason: 'this machine is Windows, and no published program is one for Windows',
     },
     {
       platform: 'freebsd',
       arch: 'x64',
       reason: 'this machine is freebsd/x64, for which there are no published programs',
-      fix: PROGRAM_MACHINE_FIX,
     },
   ])('neither runs nor builds one on $platform/$arch, and names machines that run it', (testCase) =>
   {
     expect(findNativeProgramMachine(testCase, null)).toEqual({
       kind: 'neither',
       reason: testCase.reason,
-      runElsewhereFix: testCase.fix,
+      runElsewhereFix: PROGRAM_MACHINE_FIX,
     });
   });
 });
 
 describe('findProgramMachine and targetToProgramRoute', () =>
 {
-  const containerRoute = { kind: 'container', user: USER, imagePull: 'missing' };
+  const containerRoute = { kind: 'container', user: USER, imagePull: 'missing', hostSystem: 'posix' };
 
   it.each([
     {
@@ -311,6 +340,13 @@ describe('findProgramMachine and targetToProgramRoute', () =>
       routes: [containerRoute],
     },
     {
+      title: 'the proved file in Docker on Windows on x86-64',
+      host: { platform: 'win32', arch: 'x64', user: null },
+      cpuInfoText: null,
+      targets: ['x86_64-linux'],
+      routes: [{ ...containerRoute, user: NONROOT_USER, hostSystem: 'windows' }],
+    },
+    {
       title: 'the proved file without Docker on x86-64 Linux',
       host: { platform: 'linux', arch: 'x64', user: USER },
       cpuInfoText: SPEC_AVX2_CPU_INFO_TEXT,
@@ -332,7 +368,7 @@ describe('findProgramMachine and targetToProgramRoute', () =>
       host: { platform: 'linux', arch: 'x64', user: USER },
       kind: 'neither',
     },
-    { title: 'Windows', host: { platform: 'win32', arch: 'x64', user: USER }, kind: 'neither' },
+    { title: 'Windows on ARM', host: { platform: 'win32', arch: 'arm64', user: USER }, kind: 'neither' },
     {
       title: 'Linux of another processor without user ids',
       host: { platform: 'linux', arch: 'arm64', user: null },

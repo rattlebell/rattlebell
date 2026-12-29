@@ -41,7 +41,8 @@ import { buildDependencyProofProject, buildInstalledProofProject } from '../reso
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { compilerImage } from './compiler-image.ts';
 import { buildImageMissingError, COMPILER_IMAGE_TEXT } from './docker/faults.ts';
-import { loadDockerImageState, prepareDocker } from './docker/start.ts';
+import { loadDockerImageState, prepareDocker, toDockerCall } from './docker/start.ts';
+import { prepareToolchainVolume } from './docker/toolchain-volume.ts';
 import {
   buildPythonUnusableError,
   compilerRouteToProgramRoute,
@@ -350,6 +351,34 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
   }
 
   const output = createCompilerOutput(params.context);
+  const volumeFault = params.route.kind === 'container' && params.route.toolchainPlace === 'volume'
+    ? await prepareToolchainVolume({
+      ...toDockerCall({
+        context: params.context,
+        commandText: params.commandText,
+        // Not the folder of the toolchain, whose path is longer than Windows takes for the one a process runs in.
+        folderPath: params.context.cwd,
+      }),
+      toolchainFolderPath: loaded.value.toolchain.folderPath,
+      image: compilerImage.reference,
+      imagePull: params.route.imagePull,
+      reportCopy: () =>
+      {
+        params.context.report({
+          kind: 'activity',
+          label: 'Copying the toolchain into a Docker volume, once for this toolchain',
+          progress: null,
+        });
+      },
+      onLine: (_, line) => output.reportLine(line, false),
+    })
+    : null;
+
+  if (volumeFault !== null)
+  {
+    return { success: false, error: volumeFault };
+  }
+
   const proofSystem = params.context.buildProofSystem({ route: params.route, commandText: params.commandText });
 
   return {

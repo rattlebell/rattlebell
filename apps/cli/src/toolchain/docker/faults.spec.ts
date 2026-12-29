@@ -9,32 +9,51 @@ import {
   buildImageMissingError,
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
+  dockerTaskOutcomeToError,
   findIllegalInstructionError,
   findUnansweredRunError,
   imageProbeOutcomeToState,
-  imagePullOutcomeToError,
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
 
 describe('dockerProbeOutcomeToError', () =>
 {
-  it('returns null when docker version exits with 0', () =>
+  it.each([[['linux']], [[]]])('returns null when docker version exits with 0 and writes %j', (outputLines) =>
   {
     expect(dockerProbeOutcomeToError({
       outcome: { kind: 'exited', exitCode: 0 },
+      outputLines: outputLines,
       commandText: 'bell check',
       platform: 'linux',
     })).toBeNull();
   });
 
+  it('names the switch to Linux containers for an engine that runs those of Windows', () =>
+  {
+    expect(dockerProbeOutcomeToError({
+      outcome: { kind: 'exited', exitCode: 0 },
+      outputLines: ['windows'],
+      commandText: 'bell check',
+      platform: 'win32',
+    })).toEqual({
+      code: 'docker-not-running',
+      message:
+        '`bell check` needs an engine of Docker for Linux containers, and the one that answers is for Windows containers.',
+      fix:
+        'Switch Docker to Linux containers, with the entry "Switch to Linux containers..." in the menu of the Docker Desktop icon in the taskbar or with `docker desktop engine use linux`, then run `bell check` again.',
+    });
+  });
+
   it.each([
     { platform: 'darwin', product: 'Docker Desktop' },
     { platform: 'linux', product: 'Docker Engine' },
+    { platform: 'win32', product: 'Docker Desktop with its WSL2 engine' },
   ])('answers docker-not-found on $platform with $product when docker is not on the PATH', (testCase) =>
   {
     expect(dockerProbeOutcomeToError({
       outcome: { kind: 'not-started', errorCode: 'ENOENT' },
+      outputLines: [],
       commandText: 'bell check',
       platform: testCase.platform,
     })).toEqual({
@@ -53,6 +72,7 @@ describe('dockerProbeOutcomeToError', () =>
   {
     expect(dockerProbeOutcomeToError({
       outcome: testCase.outcome,
+      outputLines: [],
       commandText: 'bell check',
       platform: 'darwin',
     })).toEqual({
@@ -62,17 +82,27 @@ describe('dockerProbeOutcomeToError', () =>
     });
   });
 
-  it('names the engine and the group docker on Linux alone', () =>
+  it.each([
+    {
+      platform: 'linux',
+      fix:
+        'Start the Docker engine and wait until `docker version` shows a Server. If Docker reports a permission denied on its socket, add the user to the group docker. Then run `bell check` again.',
+    },
+    {
+      platform: 'win32',
+      fix:
+        'Start Docker Desktop with its WSL2 engine and wait until `docker version` shows a Server. Then run `bell check` again.',
+    },
+  ])('names what to start on $platform, and the group docker on Linux alone', (testCase) =>
   {
     expect(
       dockerProbeOutcomeToError({
         outcome: { kind: 'exited', exitCode: 1 },
+        outputLines: [],
         commandText: 'bell check',
-        platform: 'linux',
+        platform: testCase.platform,
       })?.fix,
-    ).toBe(
-      'Start the Docker engine and wait until `docker version` shows a Server. If Docker reports a permission denied on its socket, add the user to the group docker. Then run `bell check` again.',
-    );
+    ).toBe(testCase.fix);
   });
 });
 
@@ -116,15 +146,21 @@ describe('buildImageMissingError', () =>
   });
 });
 
-describe('imagePullOutcomeToError', () =>
+describe('dockerTaskOutcomeToError', () =>
 {
+  const specPull = {
+    task: 'image-pull',
+    dockerCommandText: 'docker pull',
+    commandText: 'bell fetch',
+    platform: 'linux',
+  } as const;
+
   it('returns null when docker pull exits with 0, whatever it wrote', () =>
   {
-    expect(imagePullOutcomeToError({
+    expect(dockerTaskOutcomeToError({
+      ...specPull,
       outcome: { kind: 'exited', exitCode: 0 },
       errorLines: ['a warning'],
-      commandText: 'bell fetch',
-      platform: 'linux',
     })).toBeNull();
   });
 
@@ -137,11 +173,10 @@ describe('imagePullOutcomeToError', () =>
     { title: 'alone where Docker wrote none', errorLines: [], end: '' },
   ])('names the failed download $title', ({ errorLines, end }) =>
   {
-    expect(imagePullOutcomeToError({
+    expect(dockerTaskOutcomeToError({
+      ...specPull,
       outcome: { kind: 'exited', exitCode: 1 },
       errorLines: errorLines,
-      commandText: 'bell fetch',
-      platform: 'linux',
     })).toEqual({
       code: 'docker-run-failed',
       message:
@@ -154,11 +189,10 @@ describe('imagePullOutcomeToError', () =>
   it('answers docker-not-found where no docker is on the PATH', () =>
   {
     expect(
-      imagePullOutcomeToError({
+      dockerTaskOutcomeToError({
+        ...specPull,
         outcome: { kind: 'not-started', errorCode: 'ENOENT' },
         errorLines: [],
-        commandText: 'bell fetch',
-        platform: 'linux',
       })?.code,
     ).toBe('docker-not-found');
   });
@@ -373,6 +407,13 @@ describe('findUnansweredRunError', () =>
     });
   });
 
+  it('names a folder on a drive on Windows, where Docker may refuse the one of a network share', () =>
+  {
+    expect(findUnansweredRunError({ exitCode: 125, commandText: 'bell x', platform: 'win32' })?.fix).toBe(
+      'Read the Docker output bell x reported before this error, fix its cause, then run `bell x` again. Where Docker refuses to mount a folder, such as one of a network share, take one on a drive of this machine in its place; RATTLEBELL_HOME names the folder of bell itself.',
+    );
+  });
+
   it.each([
     {
       platform: 'darwin',
@@ -444,6 +485,23 @@ describe('findIllegalInstructionError', () =>
       message:
         `In the container, ${testCase.subject} stopped on an instruction the emulated x86-64 CPU lacks, most likely AVX2.`,
       fix: testCase.fix,
+    });
+  });
+
+  it('names the processor and no emulation on Windows', () =>
+  {
+    expect(findIllegalInstructionError({
+      subject: 'the program',
+      end: { kind: 'exited', exitCode: 132 },
+      hasIllegalInstructionBelow: false,
+      commandText: 'bell x',
+      platform: 'win32',
+    })).toEqual({
+      code: 'host-unsupported',
+      message:
+        'In the container, the program stopped on an instruction the processor of this machine lacks, most likely AVX2.',
+      fix:
+        'Run `bell x` on a machine whose x86-64 processor has AVX2: a container shares the processor of this one, so no setting of Docker helps.',
     });
   });
 });
