@@ -196,7 +196,7 @@ describe.runIf(isEndToEndRun)('bell bisect with the real toolchain', () =>
       outcome: {
         ok: true,
         result: {
-          laterStarts: [],
+          replacedStarts: [],
           outcome: {
             kind: 'found',
             culprits: [{
