@@ -46,7 +46,7 @@ bell check
 bell publish
 ```
 
-Every command with its options is listed in [Commands](/docs/commands).
+For a program you want others to run with `bell x`, follow [Publish a command](/docs/publishing#publish-a-command). Every command with its options is listed in [Commands](/docs/commands).
 
 ## For AI agents
 
