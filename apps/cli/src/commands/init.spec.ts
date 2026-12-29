@@ -451,7 +451,7 @@ warning  Left out until you decide: 1 dependency
 
   it.each([
     { positionals: [], problem: 'holds no project file' },
-    { positionals: ['lib/Rattle.json'], problem: 'lib/Rattle.json' },
+    { positionals: ['lib/Rattle.json'], problem: join('lib/Rattle.json') },
   ])('answers foreign-manifest-not-found for --from $positionals', async ({ positionals, problem }) =>
   {
     const folderPath = await createSpecProjectFolder('my_thing');
