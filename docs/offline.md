@@ -96,6 +96,7 @@ A command that has no use without the registry ends with `network-required` and 
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | `bell install`, `bell add`, `bell remove`, `bell update`     | Resolve from the saved documents and link the packages of the store.                                  |
 | `bell outdated`, `bell info`, `bell toolchain ls`            | Answer from the saved documents and the saved list. `bell info` leaves out the weekly downloads.      |
+| `bell toolchain ls --local`                                  | Reads stored builds, proof kits and unfinished downloads directly. No saved list is needed.           |
 | `bell audit`                                                 | Answers from the saved documents, says their age, and lists a package without one as not checked.     |
 | `bell audit --fix`                                           | Plans from the saved documents and links the packages of the store.                                   |
 | `bell capabilities`                                          | Takes the toolchain and the image of the machine, and the state of each version as it was saved.      |

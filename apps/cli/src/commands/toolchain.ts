@@ -3,6 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
 import type { Command, CommandContext, PersonQuestion } from '../command.ts';
+import type { StoredToolchainFolder } from '../lib/compiler-folders.ts';
 import type { LockedArchives } from '../lib/compiler-store.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { RichText, StatusRow } from '../output/blocks.ts';
@@ -17,12 +18,14 @@ import {
   formatCompilerText,
   parseCompilerPin,
   PROVING_COMPILER_TARGET,
+  sortCompilersNewestFirst,
 } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { formatUnprovedVersion } from '@rattlebell/resolver/version-refusals';
 
+import { listStoredToolchainFolders } from '../lib/compiler-folders.ts';
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
@@ -31,12 +34,13 @@ import { loadLockfile } from '../lib/lockfile.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { findNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadManifest } from '../lib/project.ts';
-import { buildNote, buildStatus, buildStatusRow, parseAsideProse } from '../output/blocks.ts';
+import { buildNote, buildStatus, buildStatusRow, parseAsideProse, shouldShowDetail } from '../output/blocks.ts';
 import { listToolchainRows } from '../output/toolchain-rows.ts';
 import { formatTargetOption, parseTargetOption } from '../resolve/build-target.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import {
   addListedProofKit,
+  findCompilerPin,
   findLockedMacToolchain,
   findLockedToolchain,
   formatLostMacToolchain,
@@ -94,10 +98,17 @@ const listedPartStateLabels = {
   'installed': 'installed',
 } as const satisfies Record<ListedPartState, string>;
 
-export type ToolchainLsResult = {
+export type RegistryToolchains = {
   // Newest first.
   toolchains: ToolchainLsEntry[];
 };
+
+type LocalToolchains = {
+  // One per archive, even for two builds of the same pin.
+  folders: (StoredToolchainFolder & { pin: CompilerPin | null; })[];
+};
+
+export type ToolchainLsResult = RegistryToolchains | LocalToolchains;
 
 const parsePinArgument = (positionals: string[]): BellResult<CompilerPin | null> =>
 {
@@ -781,8 +792,25 @@ const loadLsEntry = async (params: {
 };
 
 export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
-  run: async (_, context) =>
+  run: async (input, context) =>
   {
+    if (input.options.local)
+    {
+      const local = await listStoredToolchainFolders(context.compilers.rootFolderPath);
+
+      if (!local.success)
+      {
+        return local;
+      }
+
+      const folders = sortCompilersNewestFirst(local.value).map((folder) =>
+      {
+        return { ...folder, pin: findCompilerPin(folder.compiler) };
+      });
+
+      return { success: true, value: { folders: folders } };
+    }
+
     const project = await loadProjectToolchain(context.cwd);
     const list = await context.registry.toolchains.getToolchainList({});
 
@@ -799,8 +827,33 @@ export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
 
     return { success: true, value: { toolchains: entries } };
   },
-  blocks: (result) =>
+  blocks: (result, reader) =>
   {
+    if ('folders' in result)
+    {
+      if (result.folders.length === 0)
+      {
+        return [buildNote('No stored toolchain')];
+      }
+
+      const showPath = shouldShowDetail(reader);
+
+      return [{
+        kind: 'table',
+        header: ['Toolchain', 'Target', 'Part', 'State', ...(showPath ? ['Folder'] : [])],
+        rows: result.folders.map((folder) =>
+        {
+          return [
+            folder.pin ?? formatCompilerText(folder.compiler),
+            folder.compiler.target,
+            folder.part === 'build' ? 'build' : 'proof kit',
+            folder.isPartial ? 'incomplete' : 'installed',
+            ...(showPath ? [folder.folderPath] : []),
+          ];
+        }),
+      }];
+    }
+
     if (result.toolchains.length === 0)
     {
       return [buildNote(NO_TOOLCHAIN_LISTED_TEXT)];

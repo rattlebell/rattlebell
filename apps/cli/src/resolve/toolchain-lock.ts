@@ -39,7 +39,7 @@ export const findLockedToolchain = (
 };
 
 // null for a compiler of a distribution no project can pin.
-const findCompilerPin = (compiler: CompilerIdentity): CompilerPin | null =>
+export const findCompilerPin = (compiler: CompilerIdentity): CompilerPin | null =>
 {
   return compiler.distribution === DEFAULT_COMPILER_DISTRIBUTION
     ? formatCompilerPin({ distribution: compiler.distribution, name: compiler.version })
