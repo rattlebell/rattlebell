@@ -22,14 +22,13 @@ import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { quoteForeignText } from '@rattlebell/contract/foreign-text';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { copyPackageFiles, findPackageFilePaths } from '@rattlebell/proof-system/package-sources';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { startCountedActivity } from '../lib/counted-activity.ts';
-import { attemptFileSystemCall, createFolder, deleteFolder, replaceFileWhole } from '../lib/file-system.ts';
+import { createFolder, deleteFolder, replaceFileWhole } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { toProjectRelativePath } from '../lib/project.ts';
-import { loadSourceFiles } from '../lib/source-files.ts';
+import { copySourceFiles, loadSourceFiles } from '../lib/source-files.ts';
 import { startTimeBound, toWholeSeconds } from '../lib/time-bound.ts';
 import { formatProofAnswerClause } from '../resolve/answer-text.ts';
 import { parseFunctionSelector, selectFunctions } from '../resolve/mutation/function-selection.ts';
@@ -37,7 +36,7 @@ import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from '../resolv
 import { listMutants, orderMutants, plantMutants } from '../resolve/mutation/mutants.ts';
 import { buildMutateResult } from '../resolve/mutation/mutate-result.ts';
 import { getTryBound } from '../resolve/mutation/try-bound.ts';
-import { isEveryPackageAccepted, isTimedOutPackage, isUnreachedPackage } from '../resolve/package-answers.ts';
+import { isEveryPackageAccepted, isTimedOutPackage, listReachedPackages } from '../resolve/package-answers.ts';
 import { buildProjectSourcesTexts, buildRejectedSourcesError } from './project-build.ts';
 
 export const MUTATE_COMMAND_TEXT = 'bell mutate';
@@ -109,18 +108,7 @@ const copyProject = async (params: MutationParams): Promise<BellResult<CopiedPro
   const project = params.opened.run.project;
   const rootCrate = getRootCrate(project);
   const { sourcesFolderPath } = folders.value;
-  const copied = await attemptFileSystemCall({
-    action: 'copy the sources of',
-    path: rootCrate.folderPath,
-    call: async () =>
-    {
-      await copyPackageFiles({
-        fromFolderPath: rootCrate.folderPath,
-        toFolderPath: sourcesFolderPath,
-        filePaths: await findPackageFilePaths(rootCrate.folderPath),
-      });
-    },
-  });
+  const copied = await copySourceFiles({ fromFolderPath: rootCrate.folderPath, toFolderPath: sourcesFolderPath });
 
   if (!copied.success)
   {
@@ -264,7 +252,7 @@ const findUnprovedFault = (run: MutationRun, packages: CrateAnswer[]): BellError
   }
 
   const unproved = packages.filter((crate) => crate.answer.state !== 'accepted');
-  const crate = unproved.find((candidate) => !isUnreachedPackage(candidate)) ?? unproved[0];
+  const [crate] = listReachedPackages(unproved);
   const causeText = crate === undefined
     ? ''
     : `: ${formatPackageVersionDisplayName(crate.name, crate.version)}: ${formatProofAnswerClause(crate.answer)}`;

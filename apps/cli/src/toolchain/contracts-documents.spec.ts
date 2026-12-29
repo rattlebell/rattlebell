@@ -11,6 +11,7 @@ import type { SpecPackageVersionParams } from '@rattlebell/contract/package-docu
 import type { ContractsOutcome } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
+import type { VersionsComparison } from '../resolve/contracts/contract-change.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { VersionFixes } from '../resolve/version-fixes.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
@@ -18,7 +19,7 @@ import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-syst
 import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { foreignLineSchema, foreignTextSchema } from '@rattlebell/contract/foreign-text';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
-import { buildSpecAcceptedCheck } from '@rattlebell/contract/package-document.fixtures';
+import { buildSpecAcceptedCheck, specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { buildNotStoredError } from '../lib/offline.ts';
@@ -29,8 +30,8 @@ import {
   SPEC_COMPILER_TEXT,
   specListedMacBuild,
   specListedRelease,
+  specListedTestingRelease,
   specLockedRelease,
-  specLockedTestingRelease,
 } from '../testing/compiler-release.ts';
 import { buildSpecContractsDocument, buildSpecContractsRoute, serveSpecContracts } from '../testing/contracts.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
@@ -57,18 +58,11 @@ import {
   serveSpecToolchainList,
   serveSpecVersions,
 } from '../testing/served-answers.ts';
-import { loadProjectContracts, loadVersionContracts } from './contracts-documents.ts';
+import { specEmptyContracts } from '../testing/version-prover.ts';
+import { loadContractsComparison, loadProjectContracts, loadVersionContracts } from './contracts-documents.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
-
-const newerListedRelease: ImportedToolchain = {
-  ...specListedRelease,
-  compiler: specLockedTestingRelease.compiler,
-  compilerIntegrity: specLockedTestingRelease.compilerIntegrity,
-};
-
-const emptyContracts: ContractsOutcome = { kind: 'loaded', functions: [], types: [] };
 
 const answerContracts = (outcome: ContractsOutcome): SpecProofSystem =>
 {
@@ -106,7 +100,6 @@ const serveSpecPublished = (fields: SpecPublishedFields): void =>
     programNames: fields.programNames ?? [],
   });
 
-  serveSpecContracts(httpIdentity, null);
   serveSpecVersions([{ ...fields.jsonFields, ...json }]);
   serveSpecVersions([{
     dependencies: { json: '^1.0.0' },
@@ -132,7 +125,7 @@ const createSpecContractsMachine = async (params: {
     cwd: '/nowhere',
     host: params.host,
     env: params.env,
-    proofSystem: params.proofSystem ?? answerContracts(emptyContracts),
+    proofSystem: params.proofSystem ?? answerContracts(specEmptyContracts),
   });
 
   return { context: buildContext({ isOffline: false }), proofSystem: proofSystem };
@@ -147,10 +140,15 @@ const specFixes: VersionFixes = { notTaken: 'Take the other way.', sourceAtFault
 
 const loadSpecVersion = (
   context: CommandContext,
-  options: { version?: string; toolchains?: BellResult<ListedToolchain[]>; } = {},
+  options: {
+    version?: string;
+    toolchains?: BellResult<ListedToolchain[]>;
+    isInterrupted?: () => boolean;
+  } = {},
 ): Promise<BellResult<LoadedContracts>> =>
 {
   return loadVersionContracts({
+    isInterrupted: options.isInterrupted ?? (() => false),
     context: context,
     commandText: 'bell diff',
     name: toSpecName('acme__http'),
@@ -282,6 +280,17 @@ describe('loadVersionContracts of a build on this machine', () =>
     expect(await listLeftWorkFolders(machine.context.store)).toEqual([]);
   });
 
+  it('hands the interrupt check of the caller to the proof system', async () =>
+  {
+    serveSpecPublished({});
+    serveSpecToolchain(specListedRelease);
+    const machine = await createSpecContractsMachine();
+
+    getSpecValue(await loadSpecVersion(machine.context, { isInterrupted: () => true }));
+
+    expect(machine.proofSystem.contractsRuns.map((run) => run.isInterrupted?.())).toEqual([true]);
+  });
+
   it('downloads nothing again for a second call, also offline', async () =>
   {
     serveSpecPublished({});
@@ -300,16 +309,16 @@ describe('loadVersionContracts of a build on this machine', () =>
   it('takes the newest toolchain where the registry lists none of that compiler, and names it', async () =>
   {
     serveSpecPublished({});
-    serveSpecToolchain(newerListedRelease);
+    serveSpecToolchain(specListedTestingRelease);
     const machine = await createSpecContractsMachine();
 
     const loaded = getSpecValue(
       await loadSpecVersion(machine.context, {
-        toolchains: { success: true, value: [specListedMacBuild, newerListedRelease] },
+        toolchains: { success: true, value: [specListedMacBuild, specListedTestingRelease] },
       }),
     );
 
-    expect(loaded.document.compiler).toEqual(newerListedRelease.compiler);
+    expect(loaded.document.compiler).toEqual(specListedTestingRelease.compiler);
   });
 
   it.each<{ title: string; fields: SpecPublishedFields; }>([
@@ -497,6 +506,62 @@ describe('loadVersionContracts of a build on this machine', () =>
   });
 });
 
+describe('loadContractsComparison', () =>
+{
+  type SpecSide = 'before' | 'after';
+
+  const loadSpecComparison = async (
+    failingSide: SpecSide | null,
+  ): Promise<{ outcome: BellResult<VersionsComparison>; loadedSides: SpecSide[]; }> =>
+  {
+    const loadedSides: SpecSide[] = [];
+    const loadSide = (side: SpecSide, contracts: LoadedContracts): Promise<BellResult<LoadedContracts>> =>
+    {
+      loadedSides.push(side);
+
+      return Promise.resolve(
+        side === failingSide
+          ? { success: false, error: { code: 'build-failed', message: `No ${side}.`, fix: 'Mend it.' } }
+          : { success: true, value: contracts },
+      );
+    };
+    const beforeDocument = buildSpecContractsDocument({ name: 'json', version: '1.0.0' });
+    const afterDocument = buildSpecContractsDocument({ name: 'json', version: '1.1.0' });
+
+    const outcome = await loadContractsComparison({
+      loadBefore: () => loadSide('before', { origin: 'registry', document: beforeDocument }),
+      loadAfter: () => loadSide('after', { origin: 'project-build', document: afterDocument }),
+    });
+
+    return { outcome: outcome, loadedSides: loadedSides };
+  };
+
+  it('loads the later side first, and names both versions beside what changed', async () =>
+  {
+    const { outcome, loadedSides } = await loadSpecComparison(null);
+
+    expect(loadedSides).toEqual(['after', 'before']);
+    expect(getSpecValue(outcome)).toEqual({
+      before: { version: '1.0.0', compiler: specCompiler, origin: 'registry' },
+      after: { version: '1.1.0', compiler: specCompiler, origin: 'project-build' },
+      changes: [],
+      unchangedFunctionCount: 1,
+      unchangedTypeCount: 0,
+    });
+  });
+
+  it.each<{ failingSide: SpecSide; loadedSides: SpecSide[]; }>([
+    { failingSide: 'after', loadedSides: ['after'] },
+    { failingSide: 'before', loadedSides: ['after', 'before'] },
+  ])('passes on the error of the side $failingSide', async (testCase) =>
+  {
+    const { outcome, loadedSides } = await loadSpecComparison(testCase.failingSide);
+
+    expect(getSpecError(outcome).message).toBe(`No ${testCase.failingSide}.`);
+    expect(loadedSides).toEqual(testCase.loadedSides);
+  });
+});
+
 // null for the project itself.
 const loadSpecProject = (
   context: CommandContext,
@@ -515,7 +580,7 @@ describe('loadProjectContracts', () =>
 {
   it('builds the document of the project in its kept work folder, with the toolchain it pins', async () =>
   {
-    const proofSystem = answerContracts(emptyContracts);
+    const proofSystem = answerContracts(specEmptyContracts);
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
 
     const loaded = getSpecValue(await loadSpecProject(project.context));
@@ -532,7 +597,7 @@ describe('loadProjectContracts', () =>
   it('refuses a project without a pin', async () =>
   {
     const project = await setUpSpecCompilerProject({
-      proofSystem: answerContracts(emptyContracts),
+      proofSystem: answerContracts(specEmptyContracts),
       projectManifest: { ...specAppManifest, rattle: null },
     });
 
@@ -593,7 +658,7 @@ describe('loadProjectContracts', () =>
 
         const second = await loadSpecProject(context);
 
-        return second.success ? { success: true, value: emptyContracts } : second;
+        return second.success ? { success: true, value: specEmptyContracts } : second;
       },
     });
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
@@ -639,7 +704,7 @@ describe('loadProjectContracts of a crate below the project', () =>
     { title: 'a package below a dependency', name: 'numbers', version: '1.0.0', below: [] },
   ])('reads $title through its link, with the toolchain the project pins', async (testCase) =>
   {
-    const proofSystem = answerContracts(emptyContracts);
+    const proofSystem = answerContracts(specEmptyContracts);
     const project = await setUpSpecDependencies(proofSystem);
     const name = toSpecName(testCase.name);
 
@@ -671,7 +736,7 @@ describe('loadProjectContracts of a crate below the project', () =>
   it('answers not-installed after a pull that moved the version', async () =>
   {
     const project = await setUpSpecCompilerProject({
-      proofSystem: answerContracts(emptyContracts),
+      proofSystem: answerContracts(specEmptyContracts),
       installedLockfile: specPulledAppLockfile,
     });
 

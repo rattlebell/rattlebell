@@ -15,11 +15,10 @@ import { getFindingsExitStatus } from '../output/finding-blocks.ts';
 import {
   buildProvedBlock,
   buildUnprovedBlock,
-  listPackageLines,
+  listCheckedPackageBlocks,
   listPackageRowStates,
-  listPersonPackageBlocks,
 } from '../output/proof-report.ts';
-import { countUnprovedGoals, describeCheckAnswer } from '../resolve/answer-text.ts';
+import { countUnprovedGoals } from '../resolve/answer-text.ts';
 import { isEveryPackageAccepted } from '../resolve/package-answers.ts';
 import { openProofRun } from '../toolchain/project-run.ts';
 
@@ -111,23 +110,13 @@ export const checkCommand: Command<'check', CheckResult> = {
       ? buildProvedBlock({ packages: packages, state: 'verdict', title: 'Every contract holds' })
       : buildUnprovedBlock(packages, []);
 
-    const testNote = buildNote(parseAsideProse('`bell check` runs no test, `bell test` does'));
-
-    if (reader.form === 'plain')
-    {
-      return [summary, ...listPackageLines(packages, describeCheckAnswer), testNote];
-    }
-
     const hasOpenGoal = packages.some((crate) => countUnprovedGoals(crate.answer) > 0);
 
     return [
       summary,
-      ...listPersonPackageBlocks({
-        packages: packages,
-        describeAnswer: describeCheckAnswer,
-        isVerbose: reader.isVerbose,
-      }),
-      testNote,
+      ...listCheckedPackageBlocks(packages, reader),
+      buildNote(parseAsideProse('`bell check` runs no test, `bell test` does')),
+      // Drawn for a person alone.
       ...(hasOpenGoal ? [buildNext({ command: 'prove', text: 'work on the open goals' })] : []),
     ];
   },

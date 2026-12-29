@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ContractChange, ContractsComparison } from '../resolve/contracts/contract-change.ts';
+import type { ContractChange, VersionsComparison } from '../resolve/contracts/contract-change.ts';
 import type { OutputReader } from './blocks.ts';
 
 import { specCompiler, specOtherCompiler } from '@rattlebell/contract/package-document.fixtures';
+import { versionSchema } from '@rattlebell/contract/versions';
 
 import { drawSpecPerson, drawSpecPlain } from '../testing/drawn-output.ts';
 import { getContractChangesExitStatus, listContractChangeBlocks } from './contract-changes.ts';
 
-const buildSpecComparison = (changes: ContractChange[]): ContractsComparison =>
+const buildSpecComparison = (changes: ContractChange[], afterCompiler = specCompiler): VersionsComparison =>
 {
-  return { changes: changes, unchangedFunctionCount: 12, unchangedTypeCount: 1 };
+  return {
+    changes: changes,
+    unchangedFunctionCount: 12,
+    unchangedTypeCount: 1,
+    before: { version: versionSchema.parse('1.0.0'), compiler: specCompiler, origin: 'version-build' },
+    after: { version: versionSchema.parse('1.1.0'), compiler: afterCompiler, origin: 'version-build' },
+  };
 };
 
 const buildSpecBlocks = (changes: ContractChange[], afterCompiler = specCompiler) =>
@@ -18,11 +25,8 @@ const buildSpecBlocks = (changes: ContractChange[], afterCompiler = specCompiler
   return (reader: OutputReader) =>
   {
     return listContractChangeBlocks({
-      comparison: buildSpecComparison(changes),
-      sides: {
-        before: { text: '1.0.0', compiler: specCompiler },
-        after: { text: '@acme/slots 1.1.0', compiler: afterCompiler },
-      },
+      comparison: buildSpecComparison(changes, afterCompiler),
+      sides: { before: '1.0.0', after: '@acme/slots 1.1.0' },
       reader: reader,
     });
   };

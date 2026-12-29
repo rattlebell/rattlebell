@@ -20,7 +20,7 @@ import { listPackageEntries, packageNameSchema } from '@rattlebell/contract/name
 import { dependencyCombinationSchema } from '@rattlebell/contract/platform-checks';
 import { isVersionSatisfying, rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 
-import { buildContradictingDependencies, buildContradictingRootRanges } from './contradicting-packages.fixtures.ts';
+import { buildContradictingRootRanges, buildContradictingVersions } from './contradicting-packages.fixtures.ts';
 import { buildUnresolvableReason, findContradictedCombinations, searchDependencies } from './search.ts';
 
 const root = { kind: 'root', name: packageNameSchema.parse('project') } as const;
@@ -77,9 +77,9 @@ const searchContradictingPackages = async (
   budget: SearchBudget,
 ): Promise<SearchOutcome<SearchCandidate, never>> =>
 {
-  const packages = Object.entries(buildContradictingDependencies(packageCount)).map(([name, versions]) =>
+  const packages = Object.entries(buildContradictingVersions(packageCount)).map(([name, versions]) =>
   {
-    const candidates = Object.entries(versions).map(([version, ranges]) => buildCandidate(version, ranges));
+    const candidates = versions.map(({ version, dependencies }) => buildCandidate(version, dependencies));
 
     return [name, candidates] as const;
   });
@@ -428,7 +428,7 @@ describe('searchDependencies on packages that contradict each other', () =>
 
     expect(outcome.kind).toBe('gave-up');
     expect(outcome.kind === 'gave-up' ? new Set(outcome.conflictingNames) : null)
-      .toEqual(new Set(Object.keys(buildContradictingDependencies(20))));
+      .toEqual(new Set(Object.keys(buildContradictingVersions(20))));
   }, 30_000);
 
   it('uses up a shared budget to its last try, which ends the next search too', async () =>

@@ -13,6 +13,8 @@ export type SpecRegistry = {
   url: string;
   // In the order they came.
   requests: SpecRequest[];
+  // Adds the answers to those of the registry, in the place of one it had for a path.
+  publish: (added: Record<string, RequestListener>) => void;
 };
 
 export const answerJson = (status: number, text: string): RequestListener =>
@@ -47,16 +49,28 @@ const answerUnknownPath = answerJson(
 );
 
 // A registry on this machine that answers each path, its query included, and records every request.
-export const startSpecRegistry = async (answers: Record<string, RequestListener>): Promise<SpecRegistry> =>
+export const startSpecRegistry = async (
+  firstAnswers: Record<string, RequestListener>,
+  // Of every other path.
+  answerOtherPath: RequestListener = answerUnknownPath,
+): Promise<SpecRegistry> =>
 {
+  const answers = { ...firstAnswers };
   const requests: SpecRequest[] = [];
   const url = await startLoopbackServer((request, response) =>
   {
     const path = request.url ?? '';
 
     requests.push({ path: path, authorization: request.headers.authorization ?? null });
-    (answers[path] ?? answerUnknownPath)(request, response);
+    (answers[path] ?? answerOtherPath)(request, response);
   });
 
-  return { url: new URL(url).origin, requests: requests };
+  return {
+    url: new URL(url).origin,
+    requests: requests,
+    publish: (added) =>
+    {
+      Object.assign(answers, added);
+    },
+  };
 };

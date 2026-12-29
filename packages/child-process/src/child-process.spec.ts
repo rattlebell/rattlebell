@@ -10,6 +10,7 @@ import {
   buildChildProcessEnv,
   CHILD_PROCESS_TIMEOUT_MAX_SECONDS,
   formatChildProcessOutcome,
+  gatherChildProcess,
   hasSucceeded,
   parseTimeoutSeconds,
   runChildProcess,
@@ -63,6 +64,14 @@ const runSpecSource = (params: SpecRunOptions & { source: string; }): Promise<Sp
 {
   return runSpecCommand({ ...params, command: [process.execPath, '-e', params.source] });
 };
+
+// Writes its argument one byte at a time, each in a part of its own.
+const writeSlowlySource = `(async () => {
+  for (const byte of Buffer.from(process.argv[1])) {
+    process.stdout.write(Buffer.of(byte));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+})();`;
 
 // A killed process stays a zombie until its parent reaps it, which the init of a container may do a second or more
 // later, though it ended. Where no /proc lists the state of a process, the check reads the signal alone.
@@ -203,6 +212,17 @@ process.exitCode = 3;`,
     expect(run.lines.filter((line) => line.stream === 'stderr')).toEqual([{ stream: 'stderr', line: 'warning' }]);
   });
 
+  it('reports whole lines of an output that comes in parts, the last one without a line end too', async () =>
+  {
+    const run = await runSpecCommand({
+      command: [process.execPath, '-e', writeSlowlySource, 'one\r\ntwo\rthree\n\n€'],
+      folderPath: await createTemporaryFolder(),
+      timeout: null,
+    });
+
+    expect(run.lines.map((line) => line.line)).toEqual(['one', 'two', 'three', '', '€']);
+  });
+
   it('passes the env given and no other variable', async () =>
   {
     const run = await runSpecSource({
@@ -253,6 +273,81 @@ process.exitCode = 3;`,
 
     expect(run.outcome).toEqual({ kind: 'timed-out', exitCode: null });
     expect(Date.now() - startedAt).toBeLessThan(5000);
+  });
+});
+
+describe('gatherChildProcess', () =>
+{
+  it('answers the lines of each stream beside an end that is no success', async () =>
+  {
+    const gathered = await gatherChildProcess({
+      command: [
+        process.execPath,
+        '-e',
+        `console.log('one');
+console.error('warning');
+console.log('two');
+process.exitCode = 3;`,
+      ],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      timeout: null,
+    });
+
+    expect(gathered).toEqual({
+      outcome: { kind: 'exited', exitCode: 3 },
+      outputText: 'one\ntwo\n',
+      outputLines: ['one', 'two'],
+      errorLines: ['warning'],
+    });
+  });
+
+  it('answers the output unchanged beside its lines, with a character and a line end split between two parts', async () =>
+  {
+    const text = 'one\r\ntwo\rthree\n\n€';
+    const gathered = await gatherChildProcess({
+      command: [process.execPath, '-e', writeSlowlySource, text],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      timeout: null,
+    });
+
+    expect(gathered).toEqual({
+      outcome: { kind: 'exited', exitCode: 0 },
+      outputText: text,
+      outputLines: ['one', 'two', 'three', '', '€'],
+      errorLines: [],
+    });
+  });
+
+  it('answers the output unchanged also with a separator that ends a line on some versions of Node.js alone', async () =>
+  {
+    const text = 'one\u2028two\u2029three\n';
+    const gathered = await gatherChildProcess({
+      command: [process.execPath, '-e', writeSlowlySource, text],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      timeout: null,
+    });
+
+    expect(gathered.outputText).toBe(text);
+  });
+
+  it('answers no line for a program that never started', async () =>
+  {
+    const gathered = await gatherChildProcess({
+      command: ['/nowhere/missing-executable'],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      timeout: null,
+    });
+
+    expect(gathered).toEqual({
+      outcome: { kind: 'not-started', errorCode: 'ENOENT' },
+      outputText: '',
+      outputLines: [],
+      errorLines: [],
+    });
   });
 });
 

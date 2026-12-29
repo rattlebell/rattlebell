@@ -17,7 +17,7 @@ import { listPackageEntries, listSortedPackageNames } from '@rattlebell/contract
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { LocalPackage } from '../resolve/resolve.ts';
-import type { JsonFileOutcome } from './json-file.ts';
+import type { FoundJsonFileOutcome, JsonFileOutcome } from './json-file.ts';
 
 import { findLockedMacToolchain, findLockedToolchain, formatToolchainText } from '../resolve/toolchain-lock.ts';
 import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
@@ -26,14 +26,42 @@ import { collectNamesReachableFromManifest } from './locked-packages.ts';
 const LOCKFILE_FROZEN_FIX =
   `Run \`bell install --no-frozen-lockfile\` outside CI to write ${LOCKFILE_FILE_NAME} from the manifests, then commit the new ${LOCKFILE_FILE_NAME}.`;
 
-const buildInvalidLockfileError = (filePath: string, fault: string): BellError =>
+// What an error says of a lockfile it refuses.
+export type LockfileWording = {
+  // What the message calls the lockfile, such as its path.
+  lockfileText: string;
+  damagedFix: string;
+  // For a lockfile of another format; null takes the fix findLockfileFormatError has for the format.
+  otherFormatFix: string | null;
+};
+
+const buildProjectLockfileWording = (projectFolderPath: string): LockfileWording =>
 {
+  const filePath = join(projectFolderPath, LOCKFILE_FILE_NAME);
+
   return {
-    code: 'invalid-lockfile',
-    message: `${filePath} ${fault}.`,
-    fix:
+    lockfileText: filePath,
+    damagedFix:
       `${filePath} is damaged. Restore it from version control, such as with \`git checkout -- ${LOCKFILE_FILE_NAME}\` in the folder of the project, or delete ${filePath} and run \`bell install --no-frozen-lockfile\` outside CI, then commit the new ${LOCKFILE_FILE_NAME}.`,
+    otherFormatFix: null,
   };
+};
+
+const buildDamagedLockfileError = (wording: LockfileWording, fault: string): BellError =>
+{
+  return { code: 'invalid-lockfile', message: `${wording.lockfileText} ${fault}.`, fix: wording.damagedFix };
+};
+
+const findOtherFormatError = (wording: LockfileWording, json: unknown): BellError | null =>
+{
+  const error = findLockfileFormatError({ json: json, filePath: wording.lockfileText });
+
+  if (error === null || wording.otherFormatFix === null)
+  {
+    return error;
+  }
+
+  return { ...error, fix: wording.otherFormatFix };
 };
 
 export const loadLockfileOutcome = (projectFolderPath: string): Promise<JsonFileOutcome<LockfileFormat2>> =>
@@ -41,37 +69,44 @@ export const loadLockfileOutcome = (projectFolderPath: string): Promise<JsonFile
   return loadJsonFile({ filePath: join(projectFolderPath, LOCKFILE_FILE_NAME), schema: lockfileFormat2Schema });
 };
 
-// Null for a project without a lockfile; one of another format is an error that says what to run.
-export const lockfileOutcomeToResult = (
-  projectFolderPath: string,
-  outcome: JsonFileOutcome<LockfileFormat2>,
-): BellResult<LockfileFormat2 | null> =>
+// A lockfile of another format is an error that says what to do.
+export const foundLockfileOutcomeToResult = (
+  wording: LockfileWording,
+  outcome: FoundJsonFileOutcome<LockfileFormat2>,
+): BellResult<LockfileFormat2> =>
 {
-  const filePath = join(projectFolderPath, LOCKFILE_FILE_NAME);
-
   switch (outcome.kind)
   {
-    case 'absent':
-      return { success: true, value: null };
     case 'parsed':
       return { success: true, value: outcome.value };
     case 'unreadable':
       return {
         success: false,
-        error: buildInvalidLockfileError(filePath, `cannot be read: ${outcome.systemCode}`),
+        error: buildDamagedLockfileError(wording, `cannot be read: ${outcome.systemCode}`),
       };
     case 'not-json':
       return {
         success: false,
-        error: buildInvalidLockfileError(filePath, `is not JSON: ${outcome.syntaxError}`),
+        error: buildDamagedLockfileError(wording, `is not JSON: ${outcome.syntaxError}`),
       };
     case 'invalid':
       return {
         success: false,
-        error: findLockfileFormatError({ json: outcome.json, filePath: filePath })
-          ?? buildInvalidLockfileError(filePath, `does not match the lockfile format: ${outcome.issueList}`),
+        error: findOtherFormatError(wording, outcome.json)
+          ?? buildDamagedLockfileError(wording, `does not match the lockfile format: ${outcome.issueList}`),
       };
   }
+};
+
+// Null for a project without a lockfile.
+export const lockfileOutcomeToResult = (
+  projectFolderPath: string,
+  outcome: JsonFileOutcome<LockfileFormat2>,
+): BellResult<LockfileFormat2 | null> =>
+{
+  return outcome.kind === 'absent'
+    ? { success: true, value: null }
+    : foundLockfileOutcomeToResult(buildProjectLockfileWording(projectFolderPath), outcome);
 };
 
 export const loadLockfile = async (projectFolderPath: string): Promise<BellResult<LockfileFormat2 | null>> =>

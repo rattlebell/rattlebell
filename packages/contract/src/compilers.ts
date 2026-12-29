@@ -347,13 +347,19 @@ export const isCompilerOfRelease = (compiler: CompilerIdentity, release: Compile
 
 const SHORT_COMMIT_LENGTH = 7;
 
+// Of any repository, for a person.
+export const formatShortCommit = (commit: string): string =>
+{
+  return commit.slice(0, SHORT_COMMIT_LENGTH);
+};
+
 // For a person: `Rattle Foundation 0.1.0-preview.3`, or `Anthropic 0123456` without a version. It names no target and
 // is no key.
 export const formatCompilerText = (compiler: CompilerIdentity): string =>
 {
   const distributionText = compilerDistributions[compiler.distribution].displayName;
 
-  return `${distributionText} ${compiler.version ?? compiler.commit.slice(0, SHORT_COMMIT_LENGTH)}`;
+  return `${distributionText} ${compiler.version ?? formatShortCommit(compiler.commit)}`;
 };
 
 const compareCompilersNewestFirst = (left: CompilerIdentity, right: CompilerIdentity): number =>

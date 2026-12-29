@@ -24,11 +24,13 @@ type JsonFileOutcomeUnreadable = {
   systemCode: string;
 };
 
-export type JsonFileOutcome<TValue> =
-  | JsonFileOutcomeAbsent
+// Of a file that stands, whatever it holds.
+export type FoundJsonFileOutcome<TValue> =
   | JsonFileOutcomeUnreadable
   | JsonTextOutcomeNotJson
   | JsonValueOutcome<TValue>;
+
+export type JsonFileOutcome<TValue> = JsonFileOutcomeAbsent | FoundJsonFileOutcome<TValue>;
 
 export const buildUnreadableFileError = (params: {
   filePath: string;
@@ -71,6 +73,17 @@ const loadFileText = async (filePath: string): Promise<FileText> =>
   }
 };
 
+// The text of a JSON file, wherever it was read.
+export const parseJsonFileText = <TValue>(
+  text: string,
+  schema: JsonFileSchema<TValue>,
+): JsonTextOutcomeNotJson | JsonValueOutcome<TValue> =>
+{
+  const json = parseJsonText(text);
+
+  return json.kind === 'not-json' ? json : parseJsonValue(json.value, schema);
+};
+
 export const loadJsonFile = async <TValue>(params: {
   filePath: string;
   schema: JsonFileSchema<TValue>;
@@ -78,19 +91,7 @@ export const loadJsonFile = async <TValue>(params: {
 {
   const fileText = await loadFileText(params.filePath);
 
-  if (fileText.kind !== 'text')
-  {
-    return fileText;
-  }
-
-  const json = parseJsonText(fileText.text);
-
-  if (json.kind === 'not-json')
-  {
-    return json;
-  }
-
-  return parseJsonValue(json.value, params.schema);
+  return fileText.kind === 'text' ? parseJsonFileText(fileText.text, params.schema) : fileText;
 };
 
 // By code unit, so every machine writes the same bytes.

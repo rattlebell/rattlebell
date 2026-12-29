@@ -7,10 +7,8 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { ReleaseAgeHold } from './resolve.ts';
 
 import { overridesSchema } from '@rattlebell/contract/manifest';
-import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
 
-import { buildSpecManifest } from '../testing/dependency-commands.ts';
+import { buildSpecManifest, listSpecPackagesAtVersions } from '../testing/dependency-commands.ts';
 import { buildReleaseAgeExclusion, formatReleaseAgeExclusion, listTakingCommands } from './release-age-exclusion.ts';
 
 const provedTooYoung: VersionRefusalTooYoung = {
@@ -33,17 +31,14 @@ type HoldFixture = {
 
 const buildHold = (fixture: HoldFixture): ReleaseAgeHold =>
 {
-  const versions = Object.entries(fixture.versions).map(([name, version]) =>
-  {
-    return { name: packageNameSchema.parse(name), version: versionSchema.parse(version) };
-  });
-  const [first, ...further] = Object.entries({ ...fixture.versions, ...fixture.below })
-    .filter(([name]) => fixture.old?.includes(name) !== true)
-    .map(([name, version]) =>
+  const versions = listSpecPackagesAtVersions(fixture.versions);
+  const [first, ...further] = listSpecPackagesAtVersions({ ...fixture.versions, ...fixture.below })
+    .filter(({ name }) => fixture.old?.includes(name) !== true)
+    .map(({ name, version }) =>
     {
       return {
-        name: packageNameSchema.parse(name),
-        version: versionSchema.parse(version),
+        name: name,
+        version: version,
         publishedAt: '2026-05-31T19:00:00.000Z',
         reason: provedTooYoung,
       };
@@ -72,10 +67,7 @@ describe('listTakingCommands', () =>
   {
     return listTakingCommands({
       manifest: manifest,
-      versions: Object.entries(versions).map(([name, version]) =>
-      {
-        return { name: packageNameSchema.parse(name), version: versionSchema.parse(version) };
-      }),
+      versions: listSpecPackagesAtVersions(versions),
       options: {},
       registry: null,
     });
@@ -127,7 +119,7 @@ describe('listTakingCommands', () =>
   {
     expect(listTakingCommands({
       manifest: buildSpecManifest({ json: '^1.0.0' }),
-      versions: [{ name: packageNameSchema.parse('json'), version: versionSchema.parse('1.1.0') }],
+      versions: listSpecPackagesAtVersions({ json: '1.1.0' }),
       options: { 'allow-young': true },
       registry: 'https://r.test',
     })).toEqual(['bell add --allow-young --registry https://r.test json@^1.0.0']);

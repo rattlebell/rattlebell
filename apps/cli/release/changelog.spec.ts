@@ -1,10 +1,8 @@
-import { execFileSync } from 'node:child_process';
-
 import { describe, expect, it } from 'vitest';
 
 import type { ChangelogEntry, MergedPullRequest } from './changelog.ts';
 
-import { createTemporaryFolder } from '../src/testing/temporary-folder.ts';
+import { createSpecRepository, runSpecGit } from '../src/testing/git-repository.ts';
 import {
   findChangelogSection,
   findNamedPullRequestNumbers,
@@ -43,38 +41,18 @@ const buildEntries = (pullRequests: SpecPullRequest[]): ChangelogEntry[] =>
   return findUnreleasedEntries({ changelog: '', mergedPullRequests: buildMergedPullRequests(pullRequests) });
 };
 
-// Git takes its repository from a variable such as GIT_DIR before the folder it runs in, so the spec passes on none
-// of the git variables of its own process, and sets the identity of no person and no configuration of the machine.
-const gitEnvironment = {
-  ...Object.fromEntries(Object.entries(process.env).filter((entry) => !entry[0].startsWith('GIT_'))),
-  // Git knows this name on Windows too, and refuses the one Node.js has for the null device there.
-  GIT_CONFIG_GLOBAL: '/dev/null',
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_AUTHOR_NAME: 'spec',
-  GIT_AUTHOR_EMAIL: 'spec@example.invalid',
-  GIT_COMMITTER_NAME: 'spec',
-  GIT_COMMITTER_EMAIL: 'spec@example.invalid',
-};
-
-const runGit = (repositoryFolder: string, gitArguments: string[]): string =>
-{
-  return execFileSync('git', gitArguments, { cwd: repositoryFolder, encoding: 'utf8', env: gitEnvironment });
-};
-
 describe('mergeLogArguments', () =>
 {
   it('reads the merges of origin/main, also on a branch that stands behind it', async () =>
   {
-    const repositoryFolder = await createTemporaryFolder();
+    const repositoryFolder = await createSpecRepository();
 
-    runGit(repositoryFolder, ['init', '--quiet']);
-    runGit(repositoryFolder, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
-    runGit(repositoryFolder, ['commit', '--quiet', '--allow-empty', '--message', 'chore(repo): start']);
-    runGit(repositoryFolder, ['branch', 'release/next']);
-    runGit(repositoryFolder, ['checkout', '--quiet', '-b', 'feat/bell-check']);
-    runGit(repositoryFolder, ['commit', '--quiet', '--allow-empty', '--message', 'feat(cli): plan the check']);
-    runGit(repositoryFolder, ['checkout', '--quiet', 'main']);
-    runGit(repositoryFolder, [
+    runSpecGit(repositoryFolder, ['commit', '--quiet', '--allow-empty', '--message', 'chore(repo): start']);
+    runSpecGit(repositoryFolder, ['branch', 'release/next']);
+    runSpecGit(repositoryFolder, ['checkout', '--quiet', '-b', 'feat/bell-check']);
+    runSpecGit(repositoryFolder, ['commit', '--quiet', '--allow-empty', '--message', 'feat(cli): plan the check']);
+    runSpecGit(repositoryFolder, ['checkout', '--quiet', 'main']);
+    runSpecGit(repositoryFolder, [
       'merge',
       '--quiet',
       '--no-ff',
@@ -84,10 +62,10 @@ describe('mergeLogArguments', () =>
       'feat(cli): add bell check',
       'feat/bell-check',
     ]);
-    runGit(repositoryFolder, ['update-ref', 'refs/remotes/origin/main', 'main']);
-    runGit(repositoryFolder, ['checkout', '--quiet', 'release/next']);
+    runSpecGit(repositoryFolder, ['update-ref', 'refs/remotes/origin/main', 'main']);
+    runSpecGit(repositoryFolder, ['checkout', '--quiet', 'release/next']);
 
-    expect(parseMergeLog(runGit(repositoryFolder, mergeLogArguments))).toEqual([
+    expect(parseMergeLog(runSpecGit(repositoryFolder, mergeLogArguments))).toEqual([
       { number: 9, title: 'feat(cli): add bell check' },
     ]);
   });

@@ -1,5 +1,3 @@
-import type { CompilerIdentity } from '@rattlebell/contract/compilers';
-
 import { formatCompilerText, isSameCompiler } from '@rattlebell/contract/compilers';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
 
@@ -12,6 +10,7 @@ import type {
   PromiseName,
   PromiseStep,
   TypePartKind,
+  VersionsComparison,
 } from '../resolve/contracts/contract-change.ts';
 import type { Block, DetailedLine, OutputReader, RichText } from './blocks.ts';
 import type { FindingGroup } from './finding-blocks.ts';
@@ -148,39 +147,31 @@ const buildChangeLine = (change: ContractChange): DetailedLine =>
   return { text: `${subjectText}: ${text}${causeText}`, details: details };
 };
 
-type ComparedSide = {
-  // As a sentence names it, such as `@acme/http 1.1.0` or `The project`.
-  text: string;
-  compiler: CompilerIdentity;
-};
-
+// The two versions as a sentence names them, such as `@acme/http 1.1.0` or `The project`.
 type ComparedSides = {
-  before: ComparedSide;
-  after: ComparedSide;
+  before: string;
+  after: string;
 };
 
 const formatHeadline = (worstTier: ContractChangeTier | null, sides: ComparedSides): string =>
 {
-  const beforeText = sides.before.text;
-  const afterText = sides.after.text;
-
   switch (worstTier)
   {
     case 'breaking':
-      return `${afterText} breaks callers of ${beforeText}`;
+      return `${sides.after} breaks callers of ${sides.before}`;
     case 'weaker':
-      return `${afterText} promises less than ${beforeText}, or asks for more`;
+      return `${sides.after} promises less than ${sides.before}, or asks for more`;
     case 'unknown':
-      return `${afterText} changes contracts of ${beforeText}, and their texts do not tell what a caller loses`;
+      return `${sides.after} changes contracts of ${sides.before}, and their texts do not tell what a caller loses`;
     case 'note':
     case 'added':
-      return `${afterText} weakens no contract of ${beforeText}`;
+      return `${sides.after} weakens no contract of ${sides.before}`;
     case null:
-      return `${afterText} changes no contract of ${beforeText}`;
+      return `${sides.after} changes no contract of ${sides.before}`;
   }
 };
 
-const buildSummaryBlock = (comparison: ContractsComparison, sides: ComparedSides): Block =>
+const buildSummaryBlock = (comparison: VersionsComparison, sides: ComparedSides): Block =>
 {
   // The changes stand by tier, the worst first.
   const worstTier = comparison.changes[0]?.tier ?? null;
@@ -188,11 +179,11 @@ const buildSummaryBlock = (comparison: ContractsComparison, sides: ComparedSides
   const typesText = formatCount(comparison.unchangedTypeCount, 'type', 'types');
   const lines: RichText[] = [`Unchanged: ${functionsText}, ${typesText}`];
 
-  if (!isSameCompiler(sides.before.compiler, sides.after.compiler))
+  if (!isSameCompiler(comparison.before.compiler, comparison.after.compiler))
   {
-    const beforeText = formatCompilerText(sides.before.compiler);
+    const beforeText = formatCompilerText(comparison.before.compiler);
 
-    lines.push(buildAside(`Read by ${beforeText} before, and by ${formatCompilerText(sides.after.compiler)} now`));
+    lines.push(buildAside(`Read by ${beforeText} before, and by ${formatCompilerText(comparison.after.compiler)} now`));
   }
 
   return buildStatus({
@@ -204,7 +195,7 @@ const buildSummaryBlock = (comparison: ContractsComparison, sides: ComparedSides
 
 // What changed for a caller, what it can no longer rely on first, and then what the comparison cannot tell.
 export const listContractChangeBlocks = (params: {
-  comparison: ContractsComparison;
+  comparison: VersionsComparison;
   sides: ComparedSides;
   reader: OutputReader;
 }): Block[] =>

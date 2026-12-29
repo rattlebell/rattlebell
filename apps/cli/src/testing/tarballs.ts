@@ -1,10 +1,13 @@
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
 
 import { packPackageFiles } from '@rattlebell/archive/archive.fixtures';
 import { buildBytesAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
+
+import { buildSpecCrateManifest } from './project-crates.ts';
 
 type SpecTarballSource = {
   manifest: ProjectManifest;
@@ -28,10 +31,35 @@ export const buildSpecTarball = (source: SpecTarballSource): SpecTarball =>
   };
 };
 
-// Serves the tarball from the fakeRegistry, in the place of one it served for the same version.
-export const serveSpecTarball = (source: SpecTarballSource): LockedRegistryVersion =>
+export type SpecRelease =
+  & Pick<
+    SpecPackageVersionParams,
+    'version' | 'state' | 'dependencies' | 'platform' | 'yank' | 'advisories'
+  >
+  & {
+    // Those its manifest names and the registry does not list.
+    unlistedDependencies?: Record<string, string>;
+    // Beside the manifest; left out, a library whose source names its version.
+    files?: Record<string, string>;
+  };
+
+export const buildSpecReleaseTarball = (name: string, release: SpecRelease): SpecTarball =>
 {
-  const { version, bytes } = buildSpecTarball(source);
+  return buildSpecTarball({
+    manifest: buildSpecCrateManifest({
+      name: name,
+      version: release.version,
+      root: 'src/lib.rt',
+      dependencies: { ...release.dependencies, ...release.unlistedDependencies },
+    }),
+    files: release.files ?? { 'src/lib.rt': `// ${name} ${release.version}\n` },
+  });
+};
+
+// Serves the tarball from the fakeRegistry, in the place of one it served for the same version.
+export const serveSpecTarball = (tarball: SpecTarball): LockedRegistryVersion =>
+{
+  const { version, bytes } = tarball;
 
   fakeRegistry.answerRoute(`GET ${buildTarballPath(version.name, version.version)}`, [buildBytesAnswer(200, bytes)]);
 

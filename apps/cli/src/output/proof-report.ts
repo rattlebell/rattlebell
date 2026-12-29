@@ -2,13 +2,13 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { AnswerDescription } from '../resolve/answer-text.ts';
-import type { BarPart, Block, RichText, StatusState } from './blocks.ts';
+import type { BarPart, Block, OutputReader, RichText, StatusState } from './blocks.ts';
 
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
-import { formatTrust } from '../resolve/answer-text.ts';
+import { describeCheckAnswer, formatTrust } from '../resolve/answer-text.ts';
 import { isUnreachedPackage } from '../resolve/package-answers.ts';
 import { buildAside, buildNote, buildStatus, buildStatusRow, listBarParts } from './blocks.ts';
 
@@ -23,6 +23,11 @@ const answerLooks: Record<CheckAnswer['state'], { label: string; role: BarPart['
   uncheckable: { label: 'uncheckable', role: 'aside', rowState: 'attention' },
 };
 
+export const getAnswerRowState = (state: CheckAnswer['state']): StatusState =>
+{
+  return answerLooks[state].rowState;
+};
+
 const formatPackageName = (crate: CrateAnswer): string =>
 {
   return formatPackageVersionDisplayName(crate.name, crate.version);
@@ -35,7 +40,7 @@ export const countAnswers = (packages: CrateAnswer[], state: CheckAnswer['state'
 
 export const listPackageRowStates = (packages: CrateAnswer[]): StatusState[] =>
 {
-  return packages.map((crate) => answerLooks[crate.answer.state].rowState);
+  return packages.map((crate) => getAnswerRowState(crate.answer.state));
 };
 
 const listAnswerParts = (packages: CrateAnswer[]): BarPart[] =>
@@ -92,7 +97,7 @@ export const listPackageLines = (packages: CrateAnswer[], describeAnswer: Descri
     }
 
     return buildStatus({
-      state: answerLooks[crate.answer.state].rowState,
+      state: getAnswerRowState(crate.answer.state),
       title: `${packageText}:`,
       lines: description.goalLines,
     });
@@ -149,7 +154,7 @@ export const listPersonPackageBlocks = (params: {
       const description = params.describeAnswer(crate.answer);
 
       return buildStatusRow({
-        state: answerLooks[crate.answer.state].rowState,
+        state: getAnswerRowState(crate.answer.state),
         title: formatPackageName(crate),
         detail: description.clause,
         lines: description.goalLines,
@@ -162,4 +167,16 @@ export const listPersonPackageBlocks = (params: {
     // With --verbose it stands beside the name of the package.
     ...(params.isVerbose ? [] : listTrustBlocks(params.packages)),
   ];
+};
+
+// The answers of a check of a project, as its reader takes them.
+export const listCheckedPackageBlocks = (packages: CrateAnswer[], reader: OutputReader): Block[] =>
+{
+  return reader.form === 'plain'
+    ? listPackageLines(packages, describeCheckAnswer)
+    : listPersonPackageBlocks({
+      packages: packages,
+      describeAnswer: describeCheckAnswer,
+      isVerbose: reader.isVerbose,
+    });
 };

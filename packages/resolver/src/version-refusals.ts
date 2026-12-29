@@ -183,6 +183,9 @@ export type CandidateContext = {
   // Whose age counts as met, because this machine keeps them already; empty for a project.
   ageMetVersions: DependencyCombination;
   locked: LockfileFormat2 | null;
+  // Beside those of locked, whose yank a lock lifts, such as that of an earlier lockfile; empty for a project of one
+  // lockfile.
+  yankLiftedVersions: DependencyCombination;
 };
 
 // Those of a project that sets none, and of a command outside a project.
@@ -213,6 +216,7 @@ export const buildCandidateContext = (
     yanked: 'refuse',
     ageMetVersions: {},
     locked: null,
+    yankLiftedVersions: {},
     ...params,
   };
 };
@@ -572,7 +576,7 @@ export const listPublishedVersions = (document: PackageDocument): PackageVersion
   return document.versions.filter((version) => version.state === 'published');
 };
 
-// The lock lifts only the yank of its own version, the context that of every version. A version its entry in the root
+// A lock lifts only the yank of its own version, the context that of every version. A version its entry in the root
 // lifts stays a candidate, where its platform tier orders it.
 export const findCandidateRefusal = (params: {
   context: CandidateContext;
@@ -581,7 +585,9 @@ export const findCandidateRefusal = (params: {
 }): CandidateRefusal | null =>
 {
   const lockedVersion = findLockedRegistryPackage(params.context.locked, params.name)?.version;
-  const isYankLifted = params.context.yanked === 'take' || params.version.version === lockedVersion;
+  const isYankLifted = params.context.yanked === 'take'
+    || params.version.version === lockedVersion
+    || params.version.version === findOwnEntry(params.context.yankLiftedVersions, params.name);
   const judged = isYankLifted ? { ...params.version, yank: null } : params.version;
 
   if (!isVersionResolvable(judged))

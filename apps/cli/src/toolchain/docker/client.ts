@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import type {
   ChildProcessEnd,
   ChildProcessLineReporter,
-  ChildProcessOutcome,
   ChildProcessTimeout,
+  GatheredChildProcess,
 } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
@@ -12,7 +12,7 @@ import type { CompilerCommandText } from '../host.ts';
 import type { DockerImageState } from './faults.ts';
 import type { DockerMount, DockerMountTarget, DockerMountVolume, DockerRun } from './run.ts';
 
-import { hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
+import { gatherChildProcess, hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
 import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
 import { collectEachResult } from '@rattlebell/contract/errors';
 
@@ -61,33 +61,18 @@ export type DockerCommand = {
   arguments: string[];
 };
 
-type DockerCommandEnd = {
-  outcome: ChildProcessOutcome;
-  // What the docker client wrote on stdout.
-  outputLines: string[];
-  // What it wrote on stderr.
-  errorLines: string[];
-};
-
 // For a command of docker that answers in a few lines.
-export const runDockerCommand = async (
+export const runDockerCommand = (
   params: DockerClientPlace & { timeout: ChildProcessTimeout | null; },
   command: DockerCommand,
-): Promise<DockerCommandEnd> =>
+): Promise<GatheredChildProcess> =>
 {
-  const lines: Record<'stdout' | 'stderr', string[]> = { stdout: [], stderr: [] };
-  const outcome = await runChildProcess({
+  return gatherChildProcess({
     command: ['docker', ...command.name.split(' '), ...command.arguments],
     folderPath: params.folderPath,
     env: params.env,
-    onLine: (stream, line) =>
-    {
-      lines[stream].push(line);
-    },
     timeout: params.timeout,
   });
-
-  return { outcome: outcome, outputLines: lines.stdout, errorLines: lines.stderr };
 };
 
 const toProbeTimeout = (timeoutMs: number): ChildProcessTimeout =>

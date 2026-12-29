@@ -18,7 +18,7 @@ import { buildStatus, buildStatusRow, parseProse } from '../output/blocks.ts';
 import { buildPackagesRow, listInstallAttentionBlocks } from '../output/install-report.ts';
 import { listToolchainRows } from '../output/toolchain-rows.ts';
 import { fetchProjectToolchain } from '../toolchain/project-fetch.ts';
-import { loadFrozenInstall } from './install.ts';
+import { buildRunDocumentLoader, loadFrozenInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
 export type FetchResult = BroughtPackages & LockedVersionReport & {
@@ -107,7 +107,11 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
       return projectFolderPath;
     }
 
-    const frozen = await loadFrozenInstall(context, projectFolderPath.value);
+    const frozen = await loadFrozenInstall({
+      context: context,
+      projectFolderPath: projectFolderPath.value,
+      loadDocument: buildRunDocumentLoader(context),
+    });
 
     if (!frozen.success)
     {

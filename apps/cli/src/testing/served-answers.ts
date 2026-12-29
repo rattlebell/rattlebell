@@ -10,10 +10,11 @@ import {
 import { buildCompilerArchivePath } from '@rattlebell/contract/registry-layout';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
+import type { SpecRelease } from './tarballs.ts';
 
 import { specBuildBytes, specMacBuildBytes, specProofKitBytes } from './compiler-release.ts';
-import { buildSpecCrateManifest } from './project-crates.ts';
-import { serveSpecTarball } from './tarballs.ts';
+import { serveSpecContracts } from './contracts.ts';
+import { buildSpecReleaseTarball, serveSpecTarball } from './tarballs.ts';
 
 export const SPEC_TOOLCHAIN_LIST_ROUTE = 'GET /api/v1/toolchain-list';
 
@@ -23,7 +24,7 @@ export const buildSpecDocumentRoute = (name: string): string =>
 };
 
 // Puts the document of a package with these versions on the fakeRegistry, in the place of what it served for the
-// package. Each is old enough for an install where it states no other time.
+// package. Each is old enough for an install where it states no other time, and the registry holds the contracts of none.
 export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<SpecPackageVersionParams>)[]): void =>
 {
   const [firstVersion] = versions;
@@ -31,6 +32,11 @@ export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<Spe
   if (firstVersion === undefined)
   {
     throw new Error('The spec serves a package without a version.');
+  }
+
+  for (const version of versions)
+  {
+    serveSpecContracts(version, null);
   }
 
   const document = buildSpecPackageDocumentFromVersions({
@@ -44,18 +50,24 @@ export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<Spe
   fakeRegistry.answerRoute(buildSpecDocumentRoute(firstVersion.name), [buildJsonAnswer(200, document)]);
 };
 
-// Puts one version of a library on the fakeRegistry, in the place of what it served for the package.
+// Puts a library with these releases on the fakeRegistry, in the place of what it served for the package: its document,
+// and the tarball of each.
+export const serveSpecReleases = (name: string, releases: SpecRelease[]): LockedRegistryVersion[] =>
+{
+  const served = releases.map((release) => serveSpecTarball(buildSpecReleaseTarball(name, release)));
+
+  serveSpecVersions(served.map((version, i) => ({ ...releases[i], ...version })));
+
+  return served;
+};
+
+// Such a library in one version, whose source is the same in each.
 export const serveSpecPackage = (
   name: string,
-  fields: Partial<Pick<SpecPackageVersionParams, 'version' | 'platform' | 'yank' | 'advisories'>> = {},
+  fields: Partial<Pick<SpecRelease, 'version' | 'platform' | 'yank' | 'advisories'>> = {},
 ): void =>
 {
-  const served = serveSpecTarball({
-    manifest: buildSpecCrateManifest({ name: name, version: fields.version ?? '1.0.0', root: 'src/lib.rt' }),
-    files: { 'src/lib.rt': 'pub fn read() {}\n' },
-  });
-
-  serveSpecVersions([{ ...fields, ...served }]);
+  serveSpecReleases(name, [{ version: '1.0.0', ...fields, files: { 'src/lib.rt': 'pub fn read() {}\n' } }]);
 };
 
 // Puts the archives of a release of compiler-release.ts on the fakeRegistry.

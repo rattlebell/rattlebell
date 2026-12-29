@@ -11,6 +11,14 @@ export const isUnreachedPackage = (crate: CrateAnswer): boolean =>
   return crate.answer.state === 'undecided' && crate.answer.cause.kind === 'not-reached';
 };
 
+// The packages that say why a run ended as it did: those it reached, or all of them where it reached none.
+export const listReachedPackages = (packages: CrateAnswer[]): CrateAnswer[] =>
+{
+  const reached = packages.filter((crate) => !isUnreachedPackage(crate));
+
+  return reached.length === 0 ? packages : reached;
+};
+
 export const isTimedOutPackage = (crate: CrateAnswer): boolean =>
 {
   return crate.answer.state === 'undecided' && crate.answer.cause.kind === 'timed-out';

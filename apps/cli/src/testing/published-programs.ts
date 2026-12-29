@@ -18,15 +18,18 @@ import {
   buildSpecProgramCheck,
   buildSpecServedProgram,
 } from '@rattlebell/contract/package-document.fixtures';
+import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { SpecDocker } from './docker.ts';
+import type { SpecRelease } from './tarballs.ts';
 
 import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
 import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from '../lib/program-approvals.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
 import { createSpecDocker } from './docker.ts';
+import { buildSpecReleaseTarball } from './tarballs.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
 
 export const SPEC_DOCUMENT_PATH = '/api/v1/packages/acme__http/document';
@@ -87,6 +90,26 @@ export const answerSpecPackage = (name: string, versions: SpecOtherVersion[]): R
   });
 
   return { [`/api/v1/packages/${name}/document`]: answerDocument(name, packageVersions) };
+};
+
+// The answers of the registry for a library with these releases: its document, and the tarball of each.
+export const answerSpecReleases = (name: string, releases: SpecRelease[]): Record<string, RequestListener> =>
+{
+  const published = releases.map((release) =>
+  {
+    const tarball = buildSpecReleaseTarball(name, release);
+
+    return {
+      version: { ...release, integrity: tarball.version.integrity },
+      tarballPath: buildTarballPath(tarball.version.name, tarball.version.version),
+      tarballAnswer: answerBytes(tarball.bytes),
+    };
+  });
+
+  return {
+    ...answerSpecPackage(name, published.map((release) => release.version)),
+    ...Object.fromEntries(published.map((release) => [release.tarballPath, release.tarballAnswer])),
+  };
 };
 
 type SpecPublishedContent = {
@@ -161,9 +184,7 @@ type SpecPackageSetUp = SpecPublishedContent & {
 // The registry with @acme/http 1.2.0 and a bell with an empty home that takes programs from it.
 export const setUpSpecPublishedPackage = async (params: SpecPackageSetUp): Promise<SpecPublishedPackage> =>
 {
-  // startSpecRegistry looks each path up anew at a request.
-  const answers = answerPublishedContent(params);
-  const registry = await startSpecRegistry(answers);
+  const registry = await startSpecRegistry(answerPublishedContent(params));
   const homeFolderPath = await createTemporaryFolder();
   const programsFolderPath = join(homeFolderPath, PROGRAMS_FOLDER_NAME);
   const workingFolderPath = join(homeFolderPath, 'work');
@@ -193,7 +214,7 @@ export const setUpSpecPublishedPackage = async (params: SpecPackageSetUp): Promi
     programsFolderPath: programsFolderPath,
     republish: (content) =>
     {
-      Object.assign(answers, answerPublishedContent(content));
+      registry.publish(answerPublishedContent(content));
     },
   };
 };

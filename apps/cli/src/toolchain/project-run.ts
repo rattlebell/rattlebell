@@ -11,8 +11,9 @@ import type {
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
-import type { LockedArchives, LockedBuild } from '../lib/compiler-store.ts';
+import type { LockedArchives, LockedBuild, LockedRelease } from '../lib/compiler-store.ts';
 import type { InstalledCrates } from '../lib/crate-manifests.ts';
+import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
@@ -35,6 +36,7 @@ import { compareVersions } from '@rattlebell/contract/versions';
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { findNotStoredError } from '../lib/offline.ts';
+import { findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { formatTargetOption } from '../resolve/build-target.ts';
 import { formatInstallFix } from '../resolve/installed-packages.ts';
@@ -66,7 +68,9 @@ import { firstTestingCompilerVersion } from './proof-system.ts';
 
 export const CAPABILITIES_COMMAND_TEXT = 'bell capabilities';
 
-type RunParams = {
+// Once the check answers true, neither a copy of the toolchain nor a program of the run starts. Left out by a command that
+// an interrupt simply ends.
+type RunParams = Pick<ProjectRun, 'isInterrupted'> & {
   context: CommandContext;
   commandText: CompilerCommandText;
   // A run without a bound on its opening leaves it out.
@@ -86,7 +90,7 @@ type PinnedRunParams = TargetedRunParams & {
 export type ToolchainRun<TToolchain extends InstalledToolchain> = {
   proofSystem: ProofSystem;
   // The fields every run of the command shares.
-  run: Pick<ProjectRun, 'reportLine'> & { toolchain: TToolchain; };
+  run: Pick<ProjectRun, 'reportLine' | 'isInterrupted'> & { toolchain: TToolchain; };
 };
 
 // What a command calls the proof system with, beside the work folder and the timeout, which are its own.
@@ -273,6 +277,8 @@ type CompilerOutput = {
   reportLine: ProjectRun['reportLine'];
   // Reports the lines held back until now.
   reportHeldLines: () => void;
+  // Forgets them, so none stands beside the failure of a later run.
+  dropHeldLines: () => void;
 };
 
 const createCompilerOutput = (context: CommandContext): CompilerOutput =>
@@ -299,20 +305,31 @@ const createCompilerOutput = (context: CommandContext): CompilerOutput =>
     {
       heldLines.splice(0).forEach(reportOutputLine);
     },
+    dropHeldLines: () =>
+    {
+      heldLines.splice(0);
+    },
   };
 };
 
-// The proof system, which reports what was held back of a run before it answers that the run failed. An error in the
-// sources is no such failure: it is an outcome, and names its places itself.
-const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () => void): ProofSystem =>
+// The proof system, which settles what was held back of a run before it answers: a run that failed reports the lines, and
+// one with an outcome drops them. An error in the sources is such an outcome, and names its places itself.
+const settleHeldLinesAfterRun = (
+  proofSystem: ProofSystem,
+  output: Pick<CompilerOutput, 'reportHeldLines' | 'dropHeldLines'>,
+): ProofSystem =>
 {
   const awaitRun = async <T>(run: Promise<BellResult<T>>): Promise<BellResult<T>> =>
   {
     const outcome = await run;
 
-    if (!outcome.success)
+    if (outcome.success)
     {
-      reportHeldLines();
+      output.dropHeldLines();
+    }
+    else
+    {
+      output.reportHeldLines();
     }
 
     return outcome;
@@ -358,6 +375,7 @@ const prepareToolchainPlace = async (
     image: compilerImage.reference,
     imagePull: params.route.imagePull,
     openingBound: params.openingBound ?? null,
+    isInterrupted: params.isInterrupted ?? null,
     reportCopy: () =>
     {
       params.context.report({
@@ -409,10 +427,11 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
   return {
     success: true,
     value: {
-      proofSystem: reportHeldLinesOnFailure(proofSystem, output.reportHeldLines),
+      proofSystem: settleHeldLinesAfterRun(proofSystem, output),
       run: {
         toolchain: loaded.value.toolchain,
         reportLine: output.reportLine,
+        isInterrupted: params.isInterrupted,
       },
     },
   };
@@ -742,7 +761,8 @@ export const openStoredToolchain = async (params: {
       }
     },
   };
-  const pinned = await openPinnedToolchain(params.files, {
+
+  return openPinnedToolchain(params.files, {
     context: quietContext,
     commandText: CAPABILITIES_COMMAND_TEXT,
     openingBound: {
@@ -768,10 +788,6 @@ export const openStoredToolchain = async (params: {
     },
     loadToolchain: installBuildToolchain,
   });
-
-  return pinned.success
-    ? { success: true, value: { proofSystem: pinned.value.proofSystem, run: pinned.value.run } }
-    : pinned;
 };
 
 // The opened run with a crate below the project as the root of what it compiles.
@@ -798,16 +814,17 @@ export const openStoredDependencyRun = async (
     : opened;
 };
 
+const proofSteps: Omit<RunSteps<LockedRelease, InstalledProofToolchain>, keyof RunParams> = {
+  target: PROVING_COMPILER_TARGET,
+  firstCompilerVersion: null,
+  toKey: toLockedRelease,
+  refuseAbsent: null,
+  loadToolchain: installProofToolchain,
+};
+
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>
 {
-  return openRun({
-    ...params,
-    target: PROVING_COMPILER_TARGET,
-    firstCompilerVersion: null,
-    toKey: toLockedRelease,
-    refuseAbsent: null,
-    loadToolchain: installProofToolchain,
-  });
+  return openRun({ ...params, ...proofSteps });
 };
 
 // For a command that reads no installed package, so a stale install stops nothing.
@@ -833,11 +850,40 @@ export const openFormatRun = async (params: RunParams): Promise<BellResult<Opene
   });
 
   return pinned.success
-    ? {
-      success: true,
-      value: { proofSystem: pinned.value.proofSystem, run: pinned.value.run, project: files.value.project },
-    }
+    ? { success: true, value: { ...pinned.value, project: files.value.project } }
     : pinned;
+};
+
+// For a command that proves the project with other versions than the installed ones, so it reads no installed package.
+// Offline, the error names each of the versions the package store lacks beside the missing parts of the toolchain.
+export const openLockedProofRun = async (
+  params: RunParams & {
+    files: InstalledProjectFiles;
+    // Each once.
+    versions: LockedRegistryVersion[];
+  },
+): Promise<BellResult<ToolchainRun<InstalledProofToolchain>>> =>
+{
+  const locked = findPinnedToolchain(params.files, { ...params, ...proofSteps });
+
+  if (!locked.success)
+  {
+    return locked;
+  }
+
+  return openLockedToolchain({
+    ...params,
+    ...proofSteps,
+    locked: locked.value,
+    folderPath: params.files.project.folderPath,
+    findMissingFileTexts: async (key) =>
+    {
+      const tarballTexts = await findMissingTarballTexts(params.context.store, params.versions);
+      const archiveTexts = await findMissingArchiveTexts(params.context.compilers, key);
+
+      return [...tarballTexts, ...archiveTexts];
+    },
+  });
 };
 
 // Opens the run of a command on the installed project, then lends it the work folder the command keeps for the project.

@@ -1,3 +1,4 @@
+import type { DependencyCombination } from '@rattlebell/contract/checks';
 import type { PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
 import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
 
@@ -11,10 +12,14 @@ import {
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
+import type { SpecAnsweredVersion } from './range-judgment.fixtures.ts';
 import type { CandidateRefusal, RefusedVersion, VersionRefusalNotAccepted } from './version-refusals.ts';
 
+import { buildSpecAnsweredVersion, SPEC_NOW } from './range-judgment.fixtures.ts';
 import { specAcceptedElsewhereRefusal } from './version-refusals.fixtures.ts';
 import {
+  buildCandidateContext,
+  findCandidateRefusal,
   formatRefusedVersion,
   formatUnprovedVersion,
   getHelpingList,
@@ -96,6 +101,45 @@ describe('isVersionWaived', () =>
     });
 
     expect(waivedStates).toEqual(example.waivedStates);
+  });
+});
+
+describe('findCandidateRefusal', () =>
+{
+  const name = packageNameSchema.parse('file_path');
+  const context = buildCandidateContext({
+    root: projectManifestSchema.parse({ name: 'app', version: '1.0.0', description: 'An app.', license: 'MIT' }),
+    compiler: specCompiler,
+    now: SPEC_NOW,
+  });
+  const findRefusalKind = (
+    answered: Partial<SpecAnsweredVersion>,
+    yankLiftedVersions?: DependencyCombination,
+  ): string | null =>
+  {
+    const refusal = findCandidateRefusal({
+      context: yankLiftedVersions === undefined ? context : { ...context, yankLiftedVersions: yankLiftedVersions },
+      name: name,
+      version: buildSpecAnsweredVersion('file_path', { version: '1.5.0', yankedFor: 'Broken.', ...answered }),
+    });
+
+    return refusal?.kind ?? null;
+  };
+
+  it('takes a yanked version whose yank a further lock lifts, and no other one', () =>
+  {
+    expect(findRefusalKind({}, { [name]: versionSchema.parse('1.5.0') })).toBeNull();
+    expect(findRefusalKind({}, { [name]: versionSchema.parse('1.4.0') })).toBe('yanked');
+    expect(findRefusalKind({}, { [packageNameSchema.parse('json')]: versionSchema.parse('1.5.0') })).toBe('yanked');
+    expect(findRefusalKind({})).toBe('yanked');
+  });
+
+  it.each<{ kind: string; answered: Partial<SpecAnsweredVersion>; }>([
+    { kind: 'not-accepted', answered: { platform: 'refused' } },
+    { kind: 'too-young', answered: { isYoung: true } },
+  ])('refuses such a version that is $kind', ({ kind, answered }) =>
+  {
+    expect(findRefusalKind(answered, { [name]: versionSchema.parse('1.5.0') })).toBe(kind);
   });
 });
 

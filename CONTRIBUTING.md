@@ -153,13 +153,13 @@ Then run the specs again without `--update`, since one document has to hold for 
 
 To add a release, first give it an entry on top of the table `recordedCompilerIntegrities` in `src/cargo-rattle/recorded-runs.fixtures.ts`, then record every case against it. The run without an entry fails, and its message names the hash.
 
-One spec creates projects with `bell new` and `bell init`, then runs `bell check` and the commands of their workflow on them, against the real registry and the real compiler. CI runs it on every pull request. To run it yourself:
+The specs named `*.end-to-end.spec.ts` in `apps/cli` run `bell` against the real compiler, with the toolchain of the real registry; the comment at the top of each says what it does. `pnpm test` leaves them out, and CI runs them on every pull request. To run them yourself:
 
 ```sh
-RATTLEBELL_END_TO_END=1 pnpm --filter rattlebell exec vitest run src/commands/new-project.end-to-end.spec.ts
+pnpm --filter rattlebell run test:real-toolchain
 ```
 
-It needs a machine that [runs the compiler](https://rattlebell.com/docs/building#where-the-compiler-runs) and takes about 3.3 GB of toolchain, which it downloads into `RATTLEBELL_HOME`, by default `~/.rattlebell`, where that folder lacks it. It publishes nothing.
+They need a machine that [runs the compiler](https://rattlebell.com/docs/building#where-the-compiler-runs) and take about 3.3 GB of toolchain, which the first run downloads into `RATTLEBELL_HOME`, by default `~/.rattlebell`, where that folder lacks it. They publish nothing.
 
 ## Changing the manifest
 
@@ -189,7 +189,7 @@ A case that promises something else than before takes a new name. The cases of t
 
 ```sh
 docker build --platform linux/amd64 --file apps/checker/Dockerfile --tag rattlebell-checker:ci .
-docker run --rm --network none --volume "$PWD:/workspace:ro" --entrypoint /usr/bin/tini rattlebell-checker:ci -- node /workspace/apps/checker/isolation/run-image-cases.ts
+pnpm --filter @rattlebell/checker run test:image
 ```
 
 ## Changing the plugin for Claude Code

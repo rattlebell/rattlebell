@@ -1,35 +1,38 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdvisorySeverity } from '@rattlebell/contract/advisories';
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { SpecProjectManifestFields } from '@rattlebell/contract/manifest.fixtures';
-import type { PackageName } from '@rattlebell/contract/names';
-import type { PackageDocument } from '@rattlebell/contract/package-document';
 
 import type { SpecAgedVersion } from '../testing/package-documents.ts';
+import type { SpecLockedToolchains } from '../testing/resolver-world.ts';
 import type { AdvisoryFix } from './advisory-fix.ts';
-import type { LoadDocument, LocalPackage } from './resolve.ts';
 
-import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures';
-import { listPackageNames, packageNameSchema } from '@rattlebell/contract/names';
 import { buildSpecAcceptedCheck, buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.fixtures';
 import {
-  buildContradictingDependencies,
   buildContradictingRootRanges,
+  buildContradictingVersions,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
+import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
 
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
-import { buildSpecAgedPackageDocument, buildSpecIntegrity } from '../testing/package-documents.ts';
+import { toSpecName } from '../testing/dependency-commands.ts';
+import {
+  buildSpecDocumentLoader,
+  buildSpecDocuments,
+  buildSpecLocals,
+  buildSpecVersionsLockfile,
+  getSpecLockedVersions,
+  listSpecPublishedVersions,
+  specDocumentError,
+} from '../testing/resolver-world.ts';
 import { planAdvisoryFix } from './advisory-fix.ts';
 import { listHeldFixTexts } from './held-fix.ts';
 import { buildAdvisoryReport } from './locked-versions.ts';
 import { resolveDependencies } from './resolve.ts';
-
-const NOW = new Date('2026-06-01T00:00:00.000Z');
 
 type FixFixture = {
   project: SpecProjectManifestFields;
@@ -38,16 +41,10 @@ type FixFixture = {
   locked: Record<string, string>;
   // The dependencies of each path dependency, by name.
   locals?: Record<string, Record<string, string>>;
-  toolchains?: Pick<LockfileFormat2, 'toolchain' | 'macToolchain'>;
+  toolchains?: SpecLockedToolchains;
   registry?: string;
   // A package whose document does not load.
   failingName?: string;
-};
-
-const documentError: BellError = {
-  code: 'registry-unreachable',
-  message: 'The registry did not answer.',
-  fix: 'Run the command again.',
 };
 
 const buildAffected = (
@@ -75,18 +72,7 @@ const buildHttpVersion = (version: string): SpecAgedVersion =>
 };
 
 // Too many packages that contradict each other for a search to prove that no graph holds them.
-const buildContradictingPackages = (): FixFixture['packages'] =>
-{
-  return Object.fromEntries(
-    Object.entries(buildContradictingDependencies(13)).map(([name, versions]) =>
-    {
-      return [
-        name,
-        Object.entries(versions).map(([version, dependencies]) => ({ version: version, dependencies: dependencies })),
-      ];
-    }),
-  );
-};
+const contradictingPackages = buildContradictingVersions(13);
 
 // The locked http admits only an older json without an advisory, and the newer http a newer one.
 const buildBelowHttpFixture = (
@@ -107,70 +93,17 @@ const buildBelowHttpFixture = (
   };
 };
 
-const buildDocuments = (packages: FixFixture['packages']): PackageDocument[] =>
-{
-  return Object.entries(packages).map(([name, versions]) =>
-  {
-    return buildSpecAgedPackageDocument({ name: name, now: NOW, versions: versions });
-  });
-};
-
-const buildLockfile = (fixture: FixFixture, documents: PackageDocument[]): LockfileFormat2 =>
-{
-  const registryEntries = Object.entries(fixture.locked).map(([name, version]): [string, object] =>
-  {
-    const locked = documents.find((document) => document.name === name)
-      ?.versions.find((candidate) => candidate.version === version);
-
-    return [name, {
-      source: 'registry',
-      version: version,
-      integrity: buildSpecIntegrity(name, version),
-      dependencies: listPackageNames(locked?.dependencies ?? {}),
-    }];
-  });
-  const pathEntries = Object.entries(fixture.locals ?? {}).map(([name, dependencies]): [string, object] =>
-  {
-    return [name, { source: 'path', path: `../${name}`, dependencies: Object.keys(dependencies) }];
-  });
-
-  return lockfileFormat2Schema.parse({
-    formatVersion: fixture.toolchains?.macToolchain === undefined ? 2 : 3,
-    ...fixture.toolchains,
-    packages: Object.fromEntries([...registryEntries, ...pathEntries]),
-  });
-};
-
-const buildLocals = (locals: FixFixture['locals'] = {}): Record<PackageName, LocalPackage> =>
-{
-  return Object.fromEntries(
-    Object.entries(locals).map(([name, dependencies]) =>
-    {
-      return [
-        packageNameSchema.parse(name),
-        { manifest: buildSpecProjectManifest(name, { dependencies: dependencies }), path: `../${name}` },
-      ];
-    }),
-  );
-};
-
-const buildDocumentLoader = (fixture: FixFixture, documents: PackageDocument[]): LoadDocument =>
-{
-  return (name) =>
-  {
-    const document = name === fixture.failingName ? undefined : documents.find((candidate) => candidate.name === name);
-
-    return Promise.resolve(
-      document === undefined ? { success: false, error: documentError } : { success: true, value: document },
-    );
-  };
-};
-
 const loadPlan = async (fixture: FixFixture): Promise<BellResult<AdvisoryFix>> =>
 {
-  const documents = buildDocuments(fixture.packages);
-  const lockfile = buildLockfile(fixture, documents);
-  const loadDocument = buildDocumentLoader(fixture, documents);
+  const documents = buildSpecDocuments(fixture.packages);
+  const locals = buildSpecLocals(fixture.locals);
+  const lockfile = buildSpecVersionsLockfile({
+    versions: fixture.locked,
+    published: listSpecPublishedVersions(documents),
+    locals: locals,
+    toolchains: fixture.toolchains ?? {},
+  });
+  const loadDocument = buildSpecDocumentLoader(documents.filter(({ name }) => name !== fixture.failingName));
   const report = buildAdvisoryReport(
     await Promise.all(
       listLockedRegistryVersions(lockfile).map(async (locked) =>
@@ -184,23 +117,13 @@ const loadPlan = async (fixture: FixFixture): Promise<BellResult<AdvisoryFix>> =
   return await planAdvisoryFix({
     root: buildSpecProjectManifest('app', fixture.project),
     compiler: null,
-    locals: buildLocals(fixture.locals),
+    locals: locals,
     loadDocument: loadDocument,
-    now: NOW,
+    now: SPEC_NOW,
     lockfile: lockfile,
     affected: report.affected,
     registry: fixture.registry ?? null,
   });
-};
-
-const getVersions = ({ lockfile }: { lockfile: LockfileFormat2; }): Record<string, string | null> =>
-{
-  return Object.fromEntries(
-    Object.entries(lockfile.packages).map(([name, locked]) =>
-    {
-      return [name, locked.source === 'registry' ? locked.version : null];
-    }),
-  );
 };
 
 const getResolvedTexts = (fix: AdvisoryFix): string[] =>
@@ -251,7 +174,7 @@ describe('planAdvisoryFix', () =>
       locked: { json: '1.2.0', yaml: '1.0.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ json: '1.4.2', yaml: '1.0.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ json: '1.4.2', yaml: '1.0.0' });
     expect(getResolvedTexts(fix)).toEqual(['json 1.2.0 RATTLEBELL-2026-0001']);
     expect(fix.held).toEqual([]);
   });
@@ -282,7 +205,7 @@ describe('planAdvisoryFix', () =>
       locked: { json: '1.0.0', text: '1.0.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ json: '1.2.0', text: '1.0.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ json: '1.2.0', text: '1.0.0' });
   });
 
   it('moves a second package to its nearest version only where the fix needs it', async () =>
@@ -300,7 +223,7 @@ describe('planAdvisoryFix', () =>
       locked: { json: '1.0.0', text: '1.0.0', yaml: '1.0.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ json: '1.1.0', text: '1.1.0', yaml: '1.0.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ json: '1.1.0', text: '1.1.0', yaml: '1.0.0' });
   });
 
   it('brings in no new affected version, neither of a locked package nor of a new one', async () =>
@@ -318,7 +241,7 @@ describe('planAdvisoryFix', () =>
       locked: { json: '1.0.0', text: '1.0.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ bytes: '1.0.0', json: '1.1.0', text: '1.2.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ bytes: '1.0.0', json: '1.1.0', text: '1.2.0' });
   });
 
   it('takes the accepted versions of a waived package before a nearer one the platform has not accepted', async () =>
@@ -331,7 +254,7 @@ describe('planAdvisoryFix', () =>
       locked: { json: '1.0.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ json: '1.0.2' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ json: '1.0.2' });
   });
 
   it('moves a second package whose lock is too young by itself, as an install does', async () =>
@@ -346,7 +269,7 @@ describe('planAdvisoryFix', () =>
       locked: { json: '1.0.0', text: '1.1.0', yaml: '1.1.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ json: '1.1.0', text: '1.0.0', yaml: '1.1.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ json: '1.1.0', text: '1.0.0', yaml: '1.1.0' });
   });
 
   it('takes an older version where no newer one stands, and says which newer one is held', async () =>
@@ -359,7 +282,7 @@ describe('planAdvisoryFix', () =>
       locked: { json: '1.2.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ json: '1.1.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ json: '1.1.0' });
     expect(getResolvedTexts(fix)).toEqual(['json 1.2.0 RATTLEBELL-2026-0001']);
     expect(fix.held).toMatchObject([{
       name: 'json',
@@ -374,7 +297,7 @@ describe('planAdvisoryFix', () =>
   {
     const fix = await plan(buildBelowHttpFixture());
 
-    expect(getVersions(fix)).toEqual({ http: '1.1.0', json: '1.4.2' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ http: '1.1.0', json: '1.4.2' });
     expect(fix.held).toEqual([]);
   });
 
@@ -387,7 +310,7 @@ describe('planAdvisoryFix', () =>
       locked: { ...belowHttp.locked, xml: '1.1.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ http: '1.1.0', json: '1.4.2', xml: '1.0.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ http: '1.1.0', json: '1.4.2', xml: '1.0.0' });
     expect(fix.held).toMatchObject([{ name: 'xml', tookVersion: '1.0.0', reason: { kind: 'none-published' } }]);
   });
 
@@ -395,10 +318,10 @@ describe('planAdvisoryFix', () =>
   {
     const fix = await plan(buildBelowHttpFixture({
       newHttpDependencies: buildContradictingRootRanges(13),
-      packages: buildContradictingPackages(),
+      packages: contradictingPackages,
     }));
 
-    expect(getVersions(fix)).toEqual({ http: '1.0.0', json: '1.2.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ http: '1.0.0', json: '1.2.0' });
     expect(fix.held).toMatchObject([{
       name: 'json',
       tookVersion: '1.2.0',
@@ -438,7 +361,7 @@ describe('planAdvisoryFix', () =>
       locked: { http: '1.0.0', json: '1.0.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ http: '1.1.0', json: '1.1.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ http: '1.1.0', json: '1.1.0' });
     expect(fix.held).toEqual([]);
   });
 
@@ -467,8 +390,10 @@ describe('planAdvisoryFix', () =>
     const alphaFirst = await plan(buildFixture('critical', 'medium'));
     const betaFirst = await plan(buildFixture('medium', 'critical'));
 
-    expect(getVersions(alphaFirst)).toEqual({ alpha: '1.1.0', beta: '1.0.0', gamma: '1.1.0', text: '1.1.0' });
-    expect(getVersions(betaFirst)).toEqual({ alpha: '1.0.0', beta: '1.1.0', gamma: '1.1.0', text: '1.2.0' });
+    expect(getSpecLockedVersions(alphaFirst.lockfile))
+      .toEqual({ alpha: '1.1.0', beta: '1.0.0', gamma: '1.1.0', text: '1.1.0' });
+    expect(getSpecLockedVersions(betaFirst.lockfile))
+      .toEqual({ alpha: '1.0.0', beta: '1.1.0', gamma: '1.1.0', text: '1.2.0' });
     expect(alphaFirst.held).toMatchObject([{
       name: 'beta',
       tookVersion: null,
@@ -496,7 +421,7 @@ describe('planAdvisoryFix', () =>
       locked: { http: '1.0.0', json: '1.0.0', text: '1.0.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ http: '1.0.0', json: '1.1.0', text: '1.2.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ http: '1.0.0', json: '1.1.0', text: '1.2.0' });
     expect(getResolvedTexts(fix)).toEqual(['json 1.0.0 RATTLEBELL-2026-0001', 'json 1.0.0 RATTLEBELL-2026-0002']);
   });
 
@@ -506,7 +431,7 @@ describe('planAdvisoryFix', () =>
       project: { dependencies: { json: '^1.0.0' } },
       packages: { json: [buildAffected('1.0.0'), { version: '1.1.0' }] },
       locked: { json: '1.0.0' },
-      toolchains: { toolchain: specLockedRelease, macToolchain: specLockedMacBuild },
+      toolchains: { formatVersion: 3, toolchain: specLockedRelease, macToolchain: specLockedMacBuild },
     });
 
     expect(fix.lockfile).toMatchObject({
@@ -528,7 +453,7 @@ describe('planAdvisoryFix', () =>
       }),
     );
 
-    expect(error).toEqual(documentError);
+    expect(error).toEqual(specDocumentError);
   });
 });
 
@@ -543,7 +468,7 @@ describe('planAdvisoryFix on a package it holds', () =>
       registry: 'https://r.test',
     });
 
-    expect(getVersions(fix)).toEqual({ json: '1.0.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ json: '1.0.0' });
     expect(fix.resolved).toEqual([]);
     expect(fix.held).toEqual([{
       name: 'json',
@@ -735,20 +660,20 @@ describe('planAdvisoryFix on a package it holds', () =>
         root: buildSpecProjectManifest('app', project),
         compiler: null,
         locals: {},
-        loadDocument: buildDocumentLoader(movedBackFixture, buildDocuments(movedBackFixture.packages)),
-        now: NOW,
+        loadDocument: buildSpecDocumentLoader(buildSpecDocuments(movedBackFixture.packages)),
+        now: SPEC_NOW,
         young: { kind: 'wait' },
         locked: fix.lockfile,
-        released: new Set([packageNameSchema.parse('json')]),
+        released: new Set([toSpecName('json')]),
         registry: null,
       }),
     );
 
-    expect(getVersions(updated)).toEqual({ json: '1.5.0' });
+    expect(getSpecLockedVersions(updated.lockfile)).toEqual({ json: '1.5.0' });
 
     const fixAfterUpdate = await plan({ ...movedBackFixture, project: project, locked: { json: '1.5.0' } });
 
-    expect(getVersions(fixAfterUpdate)).toEqual({ json: '1.4.2' });
+    expect(getSpecLockedVersions(fixAfterUpdate.lockfile)).toEqual({ json: '1.4.2' });
   });
 
   it('names the call whose entry covers the scope of the young version, also where it takes another one', async () =>
@@ -783,7 +708,7 @@ describe('planAdvisoryFix on a package it holds', () =>
       locked: { json: '1.0.0', text: '1.0.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ json: '1.0.0', text: '1.0.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ json: '1.0.0', text: '1.0.0' });
     expect(fix.held).toMatchObject([{
       name: 'json',
       reason: { kind: 'too-young', version: '1.1.0', releaseAge: { entries: ['text'] } },
@@ -1193,12 +1118,12 @@ describe('planAdvisoryFix on a package it holds', () =>
           { version: '1.1.0', dependencies: buildContradictingRootRanges(13) },
         ],
         yaml: [buildAffected('1.0.0', { severity: 'low' }), { version: '1.1.0', hoursAgo: 1 }],
-        ...buildContradictingPackages(),
+        ...contradictingPackages,
       },
       locked: { http: '1.0.0', json: '1.0.0', yaml: '1.0.0' },
     });
 
-    expect(getVersions(fix)).toEqual({ http: '1.1.0', json: '1.0.0', yaml: '1.0.0' });
+    expect(getSpecLockedVersions(fix.lockfile)).toEqual({ http: '1.1.0', json: '1.0.0', yaml: '1.0.0' });
     expect(fix.held).toMatchObject([
       { name: 'json', reason: { kind: 'no-graph', version: '1.1.0', hasGivenUp: true }, steps: [] },
       { name: 'yaml', reason: { kind: 'too-young', version: '1.1.0' } },

@@ -8,8 +8,8 @@ import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext } from '../testing/command-context.ts';
-import { buildSpecCrateManifest } from '../testing/project-crates.ts';
-import { serveSpecTarball } from '../testing/tarballs.ts';
+import { specOfflineRun } from '../testing/offline-run.ts';
+import { buildSpecReleaseTarball, serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { downloadMissingTarballs, findMissingTarballTexts } from './package-downloads.ts';
 import { createPackageStore } from './store.ts';
@@ -17,7 +17,7 @@ import { createPackageStore } from './store.ts';
 // Serves a tarball whose bytes depend on the source, and answers its version as a caller asks for it.
 const serveSpecLibrary = (name: string, source: string): LockedRegistryVersion =>
 {
-  return serveSpecTarball({ manifest: buildSpecCrateManifest({ name: name }), files: { 'src/lib.rt': source } });
+  return serveSpecTarball(buildSpecReleaseTarball(name, { version: '1.0.0', files: { 'src/lib.rt': source } }));
 };
 
 const createSpecRun = async (): Promise<FakeRegistrySpecContext> =>
@@ -94,6 +94,28 @@ describe('downloadMissingTarballs', () =>
 
     expect(getSpecValue(await downloadMissingTarballs({ context: context, versions: [asked] }))).toEqual([asked]);
     expect(await context.store.has(asked)).toBe(true);
+  });
+
+  it('names each version the store lacks in one error offline, and sends no request', async () =>
+  {
+    const { context, reportedEvents } = await createSpecRun();
+    const offlineContext = { ...context, offline: specOfflineRun };
+    const json = serveSpecLibrary('json', 'pub fn read() {}\n');
+    const http = serveSpecLibrary('http', 'pub fn get() {}\n');
+    const yaml = serveSpecLibrary('yaml', 'pub fn load() {}\n');
+    getSpecValue(await downloadMissingTarballs({ context: context, versions: [json] }));
+    fakeRegistry.requests.splice(0);
+    reportedEvents.splice(0);
+
+    const error = getSpecError(
+      await downloadMissingTarballs({ context: offlineContext, versions: [json, http, yaml] }),
+    );
+
+    expect(error.code).toBe('not-stored');
+    expect(error.message).toContain('does not hold the tarball of http@1.0.0 and the tarball of yaml@1.0.0.');
+    expect(getSpecValue(await downloadMissingTarballs({ context: offlineContext, versions: [json] }))).toEqual([]);
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(reportedEvents).toEqual([]);
   });
 
   it('answers the failure of a download', async () =>

@@ -6,6 +6,7 @@
     "terminal-picture",
     "build.ts",
     "build-binary.ts",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "vitest.real-toolchain.config.ts"
   ]
 }

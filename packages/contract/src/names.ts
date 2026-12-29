@@ -158,6 +158,11 @@ export const packageNameSchema = z.string()
 
 export type PackageName = z.infer<typeof packageNameSchema>;
 
+export type PackageAtVersion = {
+  name: PackageName;
+  version: Version;
+};
+
 // The program of a package whose root is one: http for acme__http.
 export const getRootProgramName = (packageName: PackageName): ProgramName =>
 {

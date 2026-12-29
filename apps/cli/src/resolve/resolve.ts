@@ -3,7 +3,7 @@ import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { Overrides, ProjectManifest } from '@rattlebell/contract/manifest';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageAtVersion, PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
 import type {
@@ -98,7 +98,7 @@ export type Resolution = {
 // What the project would take newly without its minimum release age.
 export type ReleaseAgeHold = {
   // The proved versions above the ones it took, by name, never empty.
-  versions: { name: PackageName; version: Version; }[];
+  versions: PackageAtVersion[];
   // What that graph holds that is too young, so an exclusion of each name lets it stand.
   youngVersions: YoungVersions;
   // The names of versions that bell add --allow-young moves off their locks when one call names all of them.
@@ -1039,6 +1039,7 @@ const buildProjectContext = (params: ResolutionInputs, fixed: FixedGraph): Proje
     young: params.young,
     yanked: 'refuse',
     ageMetVersions: {},
+    yankLiftedVersions: {},
     locked: params.locked,
     released: params.released,
     fixedNames: new Set([params.root.name, ...fixed.paths.keys()]),
@@ -1199,7 +1200,28 @@ const loadLiftingOverrides = async (
   return { success: true, value: overrides };
 };
 
-// null when no graph stands or the budget ran out, which the caller tells apart by what is left of the budget.
+type ProjectGraphSearchFound = {
+  kind: 'found';
+  graph: ProjectGraph;
+};
+
+// No graph stands.
+type ProjectGraphSearchNoGraph = {
+  kind: 'no-graph';
+};
+
+// The search ran out of tries, so a graph may still exist.
+type ProjectGraphSearchGaveUp = {
+  kind: 'gave-up';
+};
+
+export type ProjectGraphSearchUnsuccessful = ProjectGraphSearchNoGraph | ProjectGraphSearchGaveUp;
+
+export type ProjectGraphSearch = ProjectGraphSearchFound | ProjectGraphSearchUnsuccessful;
+
+// Drops and orders the candidates of a name, which come in the order an install tries them.
+type ArrangeVersions = (versions: PackageVersion[], name: PackageName) => PackageVersion[];
+
 export const searchProjectGraph = async (
   params: Omit<ResolutionInputs, 'young' | 'released' | 'registry'> & {
     // Whether a version that is too young is taken where the graph needs it.
@@ -1208,12 +1230,13 @@ export const searchProjectGraph = async (
     targets: Set<PackageName>;
     // The names every range on is lifted from.
     liftedNames: Set<PackageName>;
-    // Drops and orders the candidates of a name, which come in the order an install tries them.
-    arrangeVersions: (versions: PackageVersion[], name: PackageName) => PackageVersion[];
+    // Left out for a project of one lockfile.
+    yankLiftedVersions?: CandidateContext['yankLiftedVersions'];
+    arrangeVersions: ArrangeVersions;
     // Counted down by this search, beside the bound it has of its own.
     budget: SearchBudget;
   },
-): Promise<BellResult<ProjectGraph | null>> =>
+): Promise<BellResult<ProjectGraphSearch>> =>
 {
   const fixed = buildFixedGraph({ root: params.root, locals: params.locals });
 
@@ -1229,6 +1252,7 @@ export const searchProjectGraph = async (
       { ...params, young: { kind: 'wait' }, released: params.targets, registry: null },
       fixed.value,
     ),
+    yankLiftedVersions: params.yankLiftedVersions ?? {},
     budget: params.budget,
   };
   const liftingOverrides = await loadLiftingOverrides(params.loadDocument, params.liftedNames);
@@ -1261,19 +1285,46 @@ export const searchProjectGraph = async (
     case 'aborted':
       return { success: false, error: outcome.error };
     case 'conflict':
+      return { success: true, value: { kind: 'no-graph' } };
     case 'gave-up':
-      return { success: true, value: null };
+      return { success: true, value: { kind: 'gave-up' } };
     case 'resolved':
-      return {
-        success: true,
-        value: {
-          lockfile: buildResolvedLockfile({ root: params.root, fixed: fixed.value, decisions: outcome.decisions }),
-          requirements: outcome.requirements,
-          rangeChanges: listGraphChanges(context, outcome.decisions),
-          youngVersions: listYoungDecisions(context, outcome.decisions),
-        },
+    {
+      const graph: ProjectGraph = {
+        lockfile: buildResolvedLockfile({ root: params.root, fixed: fixed.value, decisions: outcome.decisions }),
+        requirements: outcome.requirements,
+        rangeChanges: listGraphChanges(context, outcome.decisions),
+        youngVersions: listYoungDecisions(context, outcome.decisions),
       };
+
+      return { success: true, value: { kind: 'found', graph: graph } };
+    }
   }
+};
+
+// Takes only what bell install takes: a young version waits, and no lock is released and no range lifted.
+export const searchInstallableGraph = async (
+  params: Pick<ResolutionInputs, 'root' | 'compiler' | 'locals' | 'loadDocument' | 'now' | 'locked'> & {
+    // As for searchProjectGraph.
+    yankLiftedVersions?: CandidateContext['yankLiftedVersions'];
+    arrangeVersions: ArrangeVersions;
+  },
+): Promise<BellResult<ProjectGraphSearch>> =>
+{
+  return await searchProjectGraph({
+    root: params.root,
+    compiler: params.compiler,
+    locals: params.locals,
+    loadDocument: params.loadDocument,
+    now: params.now,
+    locked: params.locked,
+    young: { kind: 'wait' },
+    targets: new Set(),
+    liftedNames: new Set(),
+    yankLiftedVersions: params.yankLiftedVersions ?? {},
+    arrangeVersions: params.arrangeVersions,
+    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
+  });
 };
 
 // Takes no version the platform has not accepted for the compiler of the project, and none outside the graphs it was

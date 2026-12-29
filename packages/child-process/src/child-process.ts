@@ -170,12 +170,7 @@ export const buildChildProcessEnv = (env: Record<string, string>): Record<string
 // process of its user afterwards.
 const SETTLE_AFTER_EXIT_MS = 1000;
 
-// Settles once the process exited and either both line readers closed or SETTLE_AFTER_EXIT_MS passed, so no line is
-// reported after the outcome and a process that left the group cannot hold the run open. Except on Windows, the child
-// leads a process group of its own, so each signal but those for the child alone reaches the processes it started and
-// kept in the group: every forwarded signal bell receives while the child runs, and on the timeout SIGINT, then SIGKILL
-// once the grace passed or the run settles with its output still open.
-export const runChildProcess = (params: {
+type RunChildProcessParams = {
   command: string[];
   folderPath: string;
   env: Record<string, string>;
@@ -186,7 +181,19 @@ export const runChildProcess = (params: {
   forwardedSignals?: NodeJS.Signals[];
   // Those it passes on to the child alone, and not to what the child started; left out, none.
   childOnlySignals?: NodeJS.Signals[];
-}): Promise<ChildProcessOutcome> =>
+};
+
+// Settles once the process exited and either both line readers closed or SETTLE_AFTER_EXIT_MS passed, so no line is
+// reported after the outcome and a process that left the group cannot hold the run open. Except on Windows, the child
+// leads a process group of its own, so each signal but those for the child alone reaches the processes it started and
+// kept in the group: every forwarded signal bell receives while the child runs, and on the timeout SIGINT, then SIGKILL
+// once the grace passed or the run settles with its output still open.
+const runReportingOutput = (
+  params: RunChildProcessParams & {
+    // Gets the bytes of stdout as they come, which may break within a character.
+    onOutputChunk?: (chunk: Buffer) => void;
+  },
+): Promise<ChildProcessOutcome> =>
 {
   const [executablePath, ...childArguments] = params.command;
 
@@ -359,6 +366,14 @@ export const runChildProcess = (params: {
     reportStreamLines(child.stdout, 'stdout');
     reportStreamLines(child.stderr, 'stderr');
 
+    child.stdout.on('data', (chunk: Buffer) =>
+    {
+      if (!settled)
+      {
+        params.onOutputChunk?.(chunk);
+      }
+    });
+
     child.on('error', (error: NodeJS.ErrnoException) =>
     {
       // An error of a child that runs, such as a signal it may not get, is not its end.
@@ -396,4 +411,46 @@ export const runChildProcess = (params: {
       }
     });
   });
+};
+
+export const runChildProcess = (params: RunChildProcessParams): Promise<ChildProcessOutcome> =>
+{
+  return runReportingOutput(params);
+};
+
+export type GatheredChildProcess = {
+  outcome: ChildProcessOutcome;
+  // What the program wrote on stdout, unchanged.
+  outputText: string;
+  // Of stdout; the version of Node.js decides whether U+2028 and U+2029 end a line too.
+  outputLines: string[];
+  // Of stderr.
+  errorLines: string[];
+};
+
+// For a program whose output fits into memory.
+export const gatherChildProcess = async (
+  params: Omit<RunChildProcessParams, 'onLine'>,
+): Promise<GatheredChildProcess> =>
+{
+  const outputChunks: Buffer[] = [];
+  const lines: Record<'stdout' | 'stderr', string[]> = { stdout: [], stderr: [] };
+  const outcome = await runReportingOutput({
+    ...params,
+    onLine: (stream, line) =>
+    {
+      lines[stream].push(line);
+    },
+    onOutputChunk: (chunk) =>
+    {
+      outputChunks.push(chunk);
+    },
+  });
+
+  return {
+    outcome: outcome,
+    outputText: Buffer.concat(outputChunks).toString('utf8'),
+    outputLines: lines.stdout,
+    errorLines: lines.stderr,
+  };
 };

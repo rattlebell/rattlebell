@@ -1,9 +1,8 @@
 import type { ContractsDocument } from '@rattlebell/contract/contracts-document';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
-import type { PackageName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
-import type { InstalledToolchain, ProofCrate } from '@rattlebell/proof-system/proof-system';
+import type { PackageAtVersion, PackageName } from '@rattlebell/contract/names';
+import type { InstalledToolchain, ProjectRun, ProofCrate } from '@rattlebell/proof-system/proof-system';
 
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
@@ -16,6 +15,7 @@ import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
+import type { ComparedVersion, VersionsComparison } from '../resolve/contracts/contract-change.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
@@ -29,6 +29,7 @@ import { createFolder } from '../lib/file-system.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
+import { compareContracts } from '../resolve/contracts/compare-contracts.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildNoToolchainListedError, findVersionToolchain } from '../resolve/toolchain-lock.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
@@ -37,17 +38,12 @@ import { openBuildRun, openLockedToolchain, rootRunAtCrate, runProjectCommand, t
 import { installBuildToolchain } from './project-toolchain.ts';
 import { findMissingBuildTexts, loadPublishedProject, resolveReportedPackage } from './published-project.ts';
 
-type PublishedVersion = {
-  name: PackageName;
-  version: Version;
-};
-
 type ContractsParams = {
   context: CommandContext;
   commandText: CompilerCommandText;
 };
 
-type VersionContractsParams = ContractsParams & PublishedVersion & {
+type VersionContractsParams = ContractsParams & PackageAtVersion & Pick<ProjectRun, 'isInterrupted'> & {
   fixes: VersionFixes;
   // Both built once per run of a command, so what they load is read once.
   loadDocument: LoadDocument;
@@ -186,6 +182,7 @@ const openVersionRun = async (
   const opened = await openLockedToolchain({
     context: params.context,
     commandText: params.commandText,
+    isInterrupted: params.isInterrupted,
     target: PROVING_COMPILER_TARGET,
     locked: params.toolchain,
     folderPath: store.rootFolderPath,
@@ -220,7 +217,7 @@ const openVersionRun = async (
 
 // null offline, and where the registry has none, which a registry without the route says too.
 export const loadServedContracts = async (
-  params: PublishedVersion & { context: CommandContext; },
+  params: PackageAtVersion & { context: CommandContext; },
 ): Promise<BellResult<LoadedContracts | null>> =>
 {
   if (params.context.offline !== null)
@@ -371,4 +368,40 @@ export const loadProjectContracts = async (
   return document.success
     ? { success: true, value: { origin: 'project-build', document: document.value } }
     : document;
+};
+
+const toComparedVersion = ({ document, origin }: LoadedContracts): ComparedVersion =>
+{
+  return { version: document.version, compiler: document.compiler, origin: origin };
+};
+
+// One after the other, since the second one finds the toolchain and the packages the first one downloaded. The later one
+// comes first, since it can be the project at hand, whose faults are the ones its author can mend.
+export const loadContractsComparison = async (params: {
+  loadBefore: () => Promise<BellResult<LoadedContracts>>;
+  loadAfter: () => Promise<BellResult<LoadedContracts>>;
+}): Promise<BellResult<VersionsComparison>> =>
+{
+  const after = await params.loadAfter();
+
+  if (!after.success)
+  {
+    return after;
+  }
+
+  const before = await params.loadBefore();
+
+  if (!before.success)
+  {
+    return before;
+  }
+
+  return {
+    success: true,
+    value: {
+      before: toComparedVersion(before.value),
+      after: toComparedVersion(after.value),
+      ...compareContracts(before.value.document, after.value.document),
+    },
+  };
 };
