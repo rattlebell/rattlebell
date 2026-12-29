@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { EntryOwner } from './entry-owner.ts';
+import type { PackageStore } from './store.ts';
 
 import { buildOwnedNamePrefix, isEntryAbandoned, loadCurrentEntryOwner, parseEntryOwner } from './entry-owner.ts';
 import { attemptFileSystemCall, createFolder, deleteFolder } from './file-system.ts';
@@ -101,4 +102,21 @@ export const runInNewWorkFolder = async <T>(params: {
       params.reportLeftover(deleted.error);
     }
   }
+};
+
+// Runs a job on files of no folder of the user, in a new work folder of the package store.
+export const runInStoreWorkFolder = async <T>(params: {
+  store: Pick<PackageStore, 'rootFolderPath'>;
+  jobName: 'format' | 'program-build' | 'contracts-build';
+  run: (workFolderPath: string) => Promise<BellResult<T>>;
+}): Promise<BellResult<T>> =>
+{
+  return runInNewWorkFolder({
+    parentFolderPath: params.store.rootFolderPath,
+    // A dot name, which no package name can take, so it never meets a folder of the package store.
+    prefix: `.${params.jobName}-`,
+    run: params.run,
+    // It harms nothing, and the sweep of a later run of the job takes it.
+    reportLeftover: () => null,
+  });
 };

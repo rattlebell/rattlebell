@@ -10,7 +10,7 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { DEAD_PID } from '../testing/dead-process.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildOwnerHash, loadCurrentPidNamespace } from './entry-owner.ts';
-import { runInNewWorkFolder } from './work-folder.ts';
+import { runInNewWorkFolder, runInStoreWorkFolder } from './work-folder.ts';
 
 const PID_NAMESPACE = getSpecValue(await loadCurrentPidNamespace());
 const WORK_FOLDER_HOST = buildOwnerHash(hostname(), PID_NAMESPACE);
@@ -135,5 +135,30 @@ describe('runInNewWorkFolder', () =>
     );
 
     expect((await readdir(parentFolderPath)).toSorted()).toEqual(keptFolderNames.toSorted());
+  });
+});
+
+describe('runInStoreWorkFolder', () =>
+{
+  it.each<{ jobName: Parameters<typeof runInStoreWorkFolder>[0]['jobName']; prefix: string; }>([
+    { jobName: 'format', prefix: '.format-' },
+    { jobName: 'program-build', prefix: '.program-build-' },
+    { jobName: 'contracts-build', prefix: '.contracts-build-' },
+  ])('runs the job $jobName in a folder of the store named $prefix…, and leaves none', async (testCase) =>
+  {
+    const storeFolderPath = await createTemporaryFolder();
+    // As a killed run of an older bell left it.
+    await mkdir(join(storeFolderPath, `${testCase.prefix}${WORK_FOLDER_HOST}-${DEAD_PID}-1-aaaaaa`));
+
+    const names = await runInStoreWorkFolder({
+      store: { rootFolderPath: storeFolderPath },
+      jobName: testCase.jobName,
+      run: async () => ({ success: true, value: await readdir(storeFolderPath) }),
+    });
+
+    expect(getSpecValue(names)).toEqual([
+      expect.stringContaining(`${testCase.prefix}${WORK_FOLDER_HOST}-${process.pid}-`),
+    ]);
+    expect(await readdir(storeFolderPath)).toEqual([]);
   });
 });

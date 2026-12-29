@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,29 +8,18 @@ import type { SpecPackageVersionParams } from '@rattlebell/contract/package-docu
 import type { ContractsOutcome } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
-import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
-import type { LoadedContracts } from './contracts-documents.ts';
+import type { LoadedContracts, VersionFixes } from './contracts-documents.ts';
 
-import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { foreignLineSchema, foreignTextSchema } from '@rattlebell/contract/foreign-text';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
-import {
-  buildSpecAcceptedCheck,
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
-} from '@rattlebell/contract/package-document.fixtures';
+import { buildSpecAcceptedCheck } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import { createCompilerStore } from '../lib/compiler-store.ts';
 import { buildNotStoredError } from '../lib/offline.ts';
-import { createPackageStore, STORE_FOLDER_NAME } from '../lib/store.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import {
-  buildFakeRegistrySpecContext,
-  SPEC_CONTAINER_HOST,
-  SPEC_UNSUPPORTED_HOST,
-} from '../testing/command-context.ts';
+import { SPEC_CONTAINER_HOST, SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
 import {
   SPEC_COMPILER_TEXT,
   specListedMacBuild,
@@ -40,21 +29,22 @@ import {
 } from '../testing/compiler-release.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
 import { createSpecDocker } from '../testing/docker.ts';
+import { createSpecMachine } from '../testing/locked-project.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
 import { specAppManifest } from '../testing/project-crates.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import { SPEC_YANK, SPEC_YOUNG_FIELDS } from '../testing/published-programs.ts';
 import { listLeftWorkFolders, serveSpecVersion } from '../testing/resolved-packages.ts';
-import { buildSpecDocumentRoute, serveSpecArchives, serveSpecToolchainList } from '../testing/served-answers.ts';
-import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import {
+  buildSpecDocumentRoute,
+  serveSpecArchives,
+  serveSpecToolchainList,
+  serveSpecVersions,
+} from '../testing/served-answers.ts';
 import { loadProjectContracts, loadVersionContracts } from './contracts-documents.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
-
-// Published three hours before the time of the spec context.
-const YOUNG_FIELDS = { publishedAt: '2025-12-31T21:00:00.000Z' };
-
-const YANKED_FIELDS = { yank: { yankedAt: '2025-12-31T00:00:00.000Z', message: 'It leaks.' } };
 
 const newerListedRelease: ImportedToolchain = {
   ...specListedRelease,
@@ -78,19 +68,6 @@ const rejectedOutcome: ContractsOutcome = {
   }],
 };
 
-const serveSpecDocument = (
-  version: LockedRegistryVersion,
-  fields: Partial<SpecPackageVersionParams>,
-): void =>
-{
-  const document = buildSpecPackageDocumentFromVersions({
-    name: version.name,
-    versions: [buildSpecPackageVersion({ publishedAt: '2025-01-01T00:00:00.000Z', ...fields, ...version })],
-  });
-
-  fakeRegistry.answerRoute(buildSpecDocumentRoute(version.name), [buildJsonAnswer(200, document)]);
-};
-
 type SpecPublishedFields = {
   httpFields?: Partial<SpecPackageVersionParams>;
   jsonFields?: Partial<SpecPackageVersionParams>;
@@ -106,43 +83,43 @@ const serveSpecPublished = (fields: SpecPublishedFields): void =>
     dependencies: { json: '^1.0.0' },
   });
 
-  serveSpecDocument(json, fields.jsonFields ?? {});
-  serveSpecDocument(http, {
+  serveSpecVersions([{ ...fields.jsonFields, ...json }]);
+  serveSpecVersions([{
     dependencies: { json: '^1.0.0' },
     platform: [buildSpecAcceptedCheck([{ json: '1.0.0' }])],
     ...fields.httpFields,
-  });
+    ...http,
+  }]);
 };
 
-type SpecMachine = {
+type SpecContractsMachine = {
   context: CommandContext;
   proofSystem: SpecProofSystem;
 };
 
-// A machine whose stores are empty, below a home folder that holds no folder of them yet.
-const createSpecMachine = async (params: {
+// A machine that installed nothing yet and stands in no project.
+const createSpecContractsMachine = async (params: {
   proofSystem?: SpecProofSystem;
   host?: CommandContext['host'];
   env?: Record<string, string>;
-} = {}): Promise<SpecMachine> =>
+} = {}): Promise<SpecContractsMachine> =>
 {
-  const homeFolderPath = await createTemporaryFolder();
-  const proofSystem = params.proofSystem ?? answerContracts(emptyContracts);
-  const { context } = buildFakeRegistrySpecContext({
-    env: params.env ?? {},
+  const { proofSystem, buildContext } = await createSpecMachine({
+    cwd: '/nowhere',
     host: params.host,
-    store: createPackageStore(join(homeFolderPath, STORE_FOLDER_NAME)),
-    compilers: createCompilerStore(join(homeFolderPath, 'compilers')),
-    buildProofSystem: proofSystem.buildProofSystem,
+    env: params.env,
+    proofSystem: params.proofSystem ?? answerContracts(emptyContracts),
   });
 
-  return { context: context, proofSystem: proofSystem };
+  return { context: buildContext({ isOffline: false }), proofSystem: proofSystem };
 };
 
 const toOfflineContext = (context: CommandContext): CommandContext =>
 {
   return { ...context, offline: specOfflineRun };
 };
+
+const specFixes: VersionFixes = { notTaken: 'Take the other way.', sourceAtFault: 'Leave the source' };
 
 const loadSpecVersion = (
   context: CommandContext,
@@ -154,6 +131,7 @@ const loadSpecVersion = (
     commandText: 'bell diff',
     name: toSpecName('acme__http'),
     version: versionSchema.parse(options.version ?? '1.0.0'),
+    fixes: specFixes,
     loadDocument: (name) => context.registry.packages.getPackageDocument({ name: name }),
     loadToolchains: () => Promise.resolve(options.toolchains ?? { success: true, value: [specListedRelease] }),
   });
@@ -181,7 +159,7 @@ describe('loadVersionContracts', () =>
   {
     serveSpecPublished({});
     serveSpecToolchain(specListedRelease);
-    const machine = await createSpecMachine();
+    const machine = await createSpecContractsMachine();
 
     const loaded = getSpecValue(await loadSpecVersion(machine.context));
 
@@ -214,7 +192,7 @@ describe('loadVersionContracts', () =>
   {
     serveSpecPublished({});
     serveSpecToolchain(specListedRelease);
-    const machine = await createSpecMachine();
+    const machine = await createSpecContractsMachine();
     const first = getSpecValue(await loadSpecVersion(machine.context));
     const downloadPaths = listDownloadPaths();
 
@@ -229,7 +207,7 @@ describe('loadVersionContracts', () =>
   {
     serveSpecPublished({});
     serveSpecToolchain(newerListedRelease);
-    const machine = await createSpecMachine();
+    const machine = await createSpecContractsMachine();
 
     const loaded = getSpecValue(
       await loadSpecVersion(machine.context, {
@@ -241,14 +219,14 @@ describe('loadVersionContracts', () =>
   });
 
   it.each<{ title: string; fields: SpecPublishedFields; }>([
-    { title: 'yanked', fields: { httpFields: YANKED_FIELDS } },
-    { title: 'younger than the minimum release age', fields: { httpFields: YOUNG_FIELDS } },
-    { title: 'above a yanked and young one', fields: { jsonFields: { ...YANKED_FIELDS, ...YOUNG_FIELDS } } },
+    { title: 'yanked', fields: { httpFields: { yank: SPEC_YANK } } },
+    { title: 'younger than the minimum release age', fields: { httpFields: SPEC_YOUNG_FIELDS } },
+    { title: 'above a yanked and young one', fields: { jsonFields: { yank: SPEC_YANK, ...SPEC_YOUNG_FIELDS } } },
   ])('takes a version that is $title', async (testCase) =>
   {
     serveSpecPublished(testCase.fields);
     serveSpecToolchain(specListedRelease);
-    const machine = await createSpecMachine();
+    const machine = await createSpecContractsMachine();
 
     expect(getSpecValue(await loadSpecVersion(machine.context)).origin).toBe('version-build');
   });
@@ -256,23 +234,19 @@ describe('loadVersionContracts', () =>
   it('refuses a version the registry does not list and one the platform did not accept, before a download', async () =>
   {
     serveSpecPublished({ httpFields: { platform: 'pending' } });
-    const machine = await createSpecMachine();
-    const fix =
-      'Name another version of @acme/http, one the platform proved; `bell info @acme/http` shows the check of each.';
+    const machine = await createSpecContractsMachine();
 
     expect(getSpecError(await loadSpecVersion(machine.context, { version: '1.2.0' })))
-      .toMatchObject({ code: 'version-unsatisfied', fix: fix });
-    expect(getSpecError(await loadSpecVersion(machine.context))).toMatchObject({
-      code: 'version-not-accepted',
-      fix: fix,
-    });
+      .toMatchObject({ code: 'version-unsatisfied', fix: 'Take the other way.' });
+    expect(getSpecError(await loadSpecVersion(machine.context)))
+      .toMatchObject({ code: 'version-not-accepted', fix: 'Take the other way.' });
     expect(listDownloadPaths()).toEqual([]);
   });
 
   it('refuses where no set of the packages below fits', async () =>
   {
     serveSpecPublished({ jsonFields: { platform: 'refused' } });
-    const machine = await createSpecMachine();
+    const machine = await createSpecContractsMachine();
 
     expect(getSpecError(await loadSpecVersion(machine.context)).code).toBe('resolution-conflict');
   });
@@ -280,7 +254,7 @@ describe('loadVersionContracts', () =>
   it('passes on an error of the registry', async () =>
   {
     fakeRegistry.answerRoute(buildSpecDocumentRoute('acme__http'), [UNREACHABLE_ANSWER]);
-    const machine = await createSpecMachine();
+    const machine = await createSpecContractsMachine();
 
     expect(getSpecError(await loadSpecVersion(machine.context)).code).toBe('registry-unreachable');
   });
@@ -288,7 +262,7 @@ describe('loadVersionContracts', () =>
   it('answers toolchain-not-found where the registry lists none bell installs', async () =>
   {
     serveSpecPublished({});
-    const machine = await createSpecMachine();
+    const machine = await createSpecContractsMachine();
 
     expect(
       getSpecError(
@@ -304,7 +278,7 @@ describe('loadVersionContracts', () =>
   it('downloads nothing on a machine that cannot run the compiler', async () =>
   {
     serveSpecPublished({});
-    const machine = await createSpecMachine({ host: SPEC_UNSUPPORTED_HOST });
+    const machine = await createSpecContractsMachine({ host: SPEC_UNSUPPORTED_HOST });
 
     expect(getSpecError(await loadSpecVersion(machine.context)).code).toBe('host-unsupported');
     expect(listDownloadPaths()).toEqual([]);
@@ -315,7 +289,7 @@ describe('loadVersionContracts', () =>
     serveSpecPublished({});
     serveSpecToolchain(specListedRelease);
     const docker = await createSpecDocker('exit 0');
-    const machine = await createSpecMachine({
+    const machine = await createSpecContractsMachine({
       host: SPEC_CONTAINER_HOST,
       env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
     });
@@ -329,7 +303,7 @@ describe('loadVersionContracts', () =>
   {
     serveSpecPublished({});
     const docker = await createSpecDocker('exit 1');
-    const machine = await createSpecMachine({
+    const machine = await createSpecContractsMachine({
       host: SPEC_CONTAINER_HOST,
       env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
     });
@@ -347,7 +321,7 @@ describe('loadVersionContracts', () =>
   it('names the list of the toolchains beside the tarballs where it is not stored either', async () =>
   {
     serveSpecPublished({});
-    const machine = await createSpecMachine();
+    const machine = await createSpecContractsMachine();
 
     const error = getSpecError(
       await loadSpecVersion(toOfflineContext(machine.context), {
@@ -360,18 +334,18 @@ describe('loadVersionContracts', () =>
     );
   });
 
-  it('sends the user to another version or to the source where that one does not fit the registry', async () =>
+  it('sends the user the way of the caller or to the source where that one does not fit the registry', async () =>
   {
     serveSpecPublished({
       httpFields: { dependencies: {}, platform: [buildSpecAcceptedCheck([{}])] },
     });
     serveSpecToolchain(specListedRelease);
-    const machine = await createSpecMachine();
+    const machine = await createSpecContractsMachine();
 
     const error = getSpecError(await loadSpecVersion(machine.context));
 
     expect(error.code).toBe('manifest-mismatch');
-    expect(error.fix).toContain('Run `bell diff` with another version of @acme/http, or read the contracts');
+    expect(error.fix).toContain('Leave the source, or read the contracts in the source of this one');
     expect(machine.proofSystem.contractsRuns).toEqual([]);
   });
 
@@ -379,7 +353,7 @@ describe('loadVersionContracts', () =>
   {
     serveSpecPublished({});
     serveSpecToolchain(specListedRelease);
-    const machine = await createSpecMachine({ proofSystem: answerContracts(rejectedOutcome) });
+    const machine = await createSpecContractsMachine({ proofSystem: answerContracts(rejectedOutcome) });
 
     const error = getSpecError(await loadSpecVersion(machine.context));
 
@@ -387,7 +361,7 @@ describe('loadVersionContracts', () =>
     expect(error.message).toContain('The compiler rejects the source of @acme/http 1.0.0 or of a package below it:');
     expect(error.message).toContain('json src/');
     expect(error.message).not.toMatch(/[\u001b\u202e]/u);
-    expect(error.fix).toContain('another version of @acme/http');
+    expect(error.fix).toContain('Leave the source, or read the contracts in the source of this one');
     expect(await listLeftWorkFolders(machine.context.store)).toEqual([]);
   });
 });

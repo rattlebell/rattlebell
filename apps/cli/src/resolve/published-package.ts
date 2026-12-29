@@ -69,7 +69,7 @@ export type ResolvedPackage = {
   youngVersions: YoungVersion[];
 };
 
-type PublishedPackageRequest = {
+export type PublishedPackageRequest = {
   name: PackageName;
   // null takes the newest one an install would take.
   version: Version | null;

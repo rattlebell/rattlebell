@@ -25,6 +25,13 @@ export type VersionRaise = {
   most: RaiseTarget;
 };
 
+// Whether both readings of the unknown changes ask for the same. The levels alone do not tell: from 0.0.3-rc.1 on, both
+// raise the patch, one to 0.0.3 and the other to 0.0.4.
+export const isRaiseCertain = ({ least, most }: VersionRaise): boolean =>
+{
+  return least.level === most.level && least.version === most.version;
+};
+
 type AskedRaise = 'refused-by-range' | 'admitted-by-range' | 'patch';
 
 const listAskedRaises = (tier: ContractChangeTier): Record<'least' | 'most', AskedRaise> =>
