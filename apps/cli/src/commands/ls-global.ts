@@ -8,10 +8,12 @@ import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@ratt
 
 import type { Command, CommandContext } from '../command.ts';
 import type { KeptCommand, KeptPackageRecord } from '../lib/kept-programs.ts';
+import type { ProgramExport } from '../lib/program-transfer.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 import type { CommandState, StoredProgramState } from '../resolve/kept-programs.ts';
 
 import { loadCommandPlaceState } from '../lib/command-links.ts';
+import { exportKeptPackages } from '../lib/program-transfer.ts';
 import { buildNote, buildStatus, parseProse } from '../output/blocks.ts';
 import { findCommandState, formatKeptUpdateCall } from '../resolve/kept-programs.ts';
 import { buildFailedPackageBlock, listCommandCells, nothingKeptBlock } from './kept-command-blocks.ts';
@@ -183,19 +185,32 @@ export const buildKeptPackageBlock = (listed: ListedKeptPackage): Block =>
   });
 };
 
-export const lsGlobalCommand: Command<'ls -g', LsGlobalResult> = {
-  run: async (_, context) =>
+export const lsGlobalCommand: Command<'ls -g', LsGlobalResult | ProgramExport> = {
+  run: async (input, context) =>
   {
-    const records = await context.keptPrograms.loadKeptPackages();
+    const records = await context.keptPrograms.loadKeptPackages(input.options.export ? 'export' : undefined);
 
     if (!records.success)
     {
       return records;
     }
 
+    if (input.options.export)
+    {
+      return exportKeptPackages(records.value);
+    }
+
     const packages = await listKeptPackages(context, records.value);
 
     return { success: true, value: { commandFolder: context.commandFolderPath, packages: packages } };
   },
-  blocks: (result) => result.packages.length === 0 ? [nothingKeptBlock] : result.packages.map(buildKeptPackageBlock),
+  blocks: (result) =>
+  {
+    if ('formatVersion' in result)
+    {
+      return [{ kind: 'verbatim', text: `${JSON.stringify(result, null, 2)}\n` }];
+    }
+
+    return result.packages.length === 0 ? [nothingKeptBlock] : result.packages.map(buildKeptPackageBlock);
+  },
 };

@@ -30,7 +30,19 @@ const newHttpFile = buildSpecVersionFile('http', '1.3.0');
 
 const listPrograms = async (context: CommandContext): Promise<LsGlobalResult> =>
 {
-  return getSpecValue(await lsGlobalCommand.run({ options: { global: true }, positionals: [] }, context));
+  const result = getSpecValue(
+    await lsGlobalCommand.run({
+      options: { global: true, export: false },
+      positionals: [],
+    }, context),
+  );
+
+  if ('formatVersion' in result)
+  {
+    throw new Error('Expected a listing');
+  }
+
+  return result;
 };
 
 const listStates = (result: LsGlobalResult): CommandState[] =>

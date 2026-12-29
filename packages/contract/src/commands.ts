@@ -1109,10 +1109,16 @@ export const commandCatalogue = {
     group: 'machine',
     alias: 'install -g',
     summary: 'Keep the programs of a published package as commands of your user.',
-    usage: 'bell add -g [--allow-young] [--bin <program>] [--yes] <name>[@<version>]',
+    usage: 'bell add -g [--allow-young] [--yes] ([--bin <program>] <name>[@<version>] | --from <file>)',
     options: {
       ...machineFormOptions,
       ...youngProgramOptions,
+      from: {
+        type: 'string',
+        default: null,
+        valueName: 'file',
+        description: 'Restore versions and program choices from a file of bell ls -g --export.',
+      },
       bin: {
         type: 'string',
         default: null,
@@ -1136,8 +1142,15 @@ export const commandCatalogue = {
     group: 'machine',
     alias: null,
     summary: 'List the kept packages with their versions and the commands of each.',
-    usage: 'bell ls -g',
-    options: machineFormOptions,
+    usage: 'bell ls -g [--export]',
+    options: {
+      ...machineFormOptions,
+      export: {
+        type: 'boolean',
+        default: false,
+        description: 'Write a portable JSON list for bell add -g --from, without paths or approvals.',
+      },
+    },
     allowPositionals: false,
     guide: publishedProgramsGuide,
     note: 'It asks no registry.',

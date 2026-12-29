@@ -90,10 +90,11 @@ Five commands work on what is kept. They read and change no project:
 
 ```sh
 bell add -g [--allow-young] [--bin <program>] [--yes] <name>[@<version>]
+bell add -g [--allow-young] [--yes] --from <file>
 bell outdated -g [<name>...]
 bell update -g [--dry-run] [--yes] [<name>...]
 bell remove -g <name>...
-bell ls -g
+bell ls -g [--export]
 ```
 
 `--global` is the long form of `-g`, and `bell install -g` is the same command as `bell add -g`.
@@ -120,6 +121,28 @@ The version stays until you move it, also when a newer one is out or its owner y
 Where nothing is left to do, it says so, asks nothing, and downloads nothing.
 
 A version you kept with `--allow-young` stays while it is young: a later `bell add -g` or `bell update -g` without the option neither fails for its age nor moves it back. That holds for the kept version and the versions below it alone, so a newer young version still needs the option. `bell add -g --allow-young <name>` moves no kept package either; the notice about a newer young version names the call that does, with the version.
+
+### Take your commands to another machine
+
+On the old machine, save the list of packages, their versions and your choices of programs.
+
+```sh
+bell ls -g --export > programs.json
+```
+
+Check that the command succeeded before you copy the file. The export reads the records offline. A broken record stops the export. The file names the registries, including private ones. It carries no tokens, approvals, paths or executable files.
+
+On the new machine, read the file before you use it, then run
+
+```sh
+bell add -g --from programs.json
+```
+
+Bell checks the whole file first. It asks for permission on this machine as for a single package. `--yes` answers for **all** the packages in this run. The usual [release age](#a-version-younger-than-72-hours) applies. Bell only contacts the registry you selected. For a list from several registries, run the command again with `--registry <url>` for each one.
+
+Each package keeps its exact version and its selection of programs. The versions below it can change. Bell points out a different combination or a different proved file. A local build on a Mac still needs its toolchain and has no comparable proved file.
+
+A package already kept with a different version, registry or selection stays as it is. A failure leaves the other packages free to finish and sets the exit status to 1. Run the same command again after a fix. A complete matching package needs no download, and a missing link can be repaired.
 
 ### Where the commands stand
 

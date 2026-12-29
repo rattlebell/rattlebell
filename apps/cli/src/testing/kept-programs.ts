@@ -38,7 +38,7 @@ export const buildSpecProgramPlatform = (
   return [buildSpecProgramCheck([{ dependencies: {}, programs: files.map((file) => file.program) }])];
 };
 
-export const addSpecPrograms = (params: {
+export const addSpecPrograms = async (params: {
   context: CommandContext;
   // As a person types the package.
   argument: string;
@@ -48,15 +48,28 @@ export const addSpecPrograms = (params: {
   yes?: boolean;
 }): Promise<BellResult<AddGlobalResult>> =>
 {
-  return addGlobalCommand.run({
+  const result = await addGlobalCommand.run({
     options: {
       'global': true,
       'allow-young': params.allowYoung ?? false,
+      'from': null,
       'bin': params.bin ?? null,
       'yes': params.yes ?? true,
     },
     positionals: [params.argument],
   }, params.context);
+
+  if (!result.success)
+  {
+    return result;
+  }
+
+  if ('packages' in result.value)
+  {
+    throw new Error('Expected the result of adding one package');
+  }
+
+  return { success: true, value: result.value };
 };
 
 export const updateSpecPrograms = (params: {

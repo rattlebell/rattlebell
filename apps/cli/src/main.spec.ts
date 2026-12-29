@@ -940,7 +940,8 @@ Options:
       const run = await runShippedCommand(argv);
 
       expect(run.exitStatus).toBe(0);
-      expect(run.stdout).toContain(`Usage: bell add -g [--allow-young] [--bin <program>] [--yes] <name>[@<version>]
+      expect(run.stdout).toContain(
+        `Usage: bell add -g [--allow-young] [--yes] ([--bin <program>] <name>[@<version>] | --from <file>)
 Alias: bell install -g
 
 Keep the programs of a published package as commands of your user.
@@ -948,7 +949,9 @@ Keep the programs of a published package as commands of your user.
 Options:
   -g, --global     Work on the commands of your user, not on the project. Default: false.
   --allow-young    Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule. Default: false.
-  --bin <program>  `);
+  --from <file>    Restore versions and program choices from a file of bell ls -g --export.
+  --bin <program>  `,
+      );
     },
   );
 

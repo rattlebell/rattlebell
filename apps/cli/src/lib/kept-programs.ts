@@ -14,7 +14,7 @@ import { createFolder, deleteEntry, listFolderEntries, loadEntryStats } from './
 import { runInClaimedFolder } from './folder-claim.ts';
 import { buildUnreadableFileError, loadJsonFile, saveJsonFileInPrivateFolder } from './json-file.ts';
 
-const requestedProgramsSchema = z.discriminatedUnion('kind', [
+export const requestedProgramsSchema = z.discriminatedUnion('kind', [
   // Also a program that only a later version brings.
   z.object({ kind: z.literal('every') }),
   z.object({ kind: z.literal('named'), names: z.array(programNameSchema).min(1) }),
@@ -63,8 +63,8 @@ export type KeptPackageChanges = {
 
 // One record per package, whichever registry it comes from, since a command has one name.
 export type KeptPrograms = {
-  // Sorted by package name. A broken record stands beside the others. Pruning also refuses an uncertain listing.
-  loadKeptPackages: (purpose?: 'prune') => Promise<BellResult<KeptPackageRecord[]>>;
+  // Sorted by package name. Pruning and exporting both need a complete listing.
+  loadKeptPackages: (purpose?: 'prune' | 'export') => Promise<BellResult<KeptPackageRecord[]>>;
   // Ends with kept-programs-busy, and never starts the run, while another bell holds the records.
   runExclusively: <T>(run: (changes: KeptPackageChanges) => Promise<BellResult<T>>) => Promise<BellResult<T>>;
 };
@@ -112,10 +112,14 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
   };
 
   // Null for a package without a record.
-  const loadKeptPackage = async (name: PackageName): Promise<BellResult<KeptPackage | null>> =>
+  const loadKeptPackage = async (name: PackageName, exporting: boolean): Promise<BellResult<KeptPackage | null>> =>
   {
     const filePath = getRecordFilePath(name);
-    const outcome = await loadJsonFile({ filePath: filePath, schema: keptPackageSchema });
+    const outcome = await loadJsonFile({
+      filePath: filePath,
+      schema: keptPackageSchema,
+      kind: exporting ? 'project' : 'other',
+    });
 
     switch (outcome.kind)
     {
@@ -155,22 +159,24 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
     }
   };
 
-  // A dangling record link would read as absent. Never treat it, or an unfamiliar record, as permission to prune.
-  const uncertainRecord = (path: string): BellResult<never> =>
+  // A dangling record link would read as absent. A prune or an export cannot skip a record.
+  const uncertainRecord = (path: string, purpose: 'prune' | 'export'): BellResult<never> =>
   {
     return {
       success: false,
       error: {
         code: 'file-system-failed',
         message: `Cannot tell which programs to keep from ${path}.`,
-        fix: 'Check the kept program records and their command links before pruning again.',
+        fix: purpose === 'prune'
+          ? 'Check the kept program records and their command links before pruning again.'
+          : 'Check the kept program records before exporting again.',
       },
     };
   };
 
-  const loadKeptPackages = async (purpose?: 'prune'): Promise<BellResult<KeptPackageRecord[]>> =>
+  const loadKeptPackages: KeptPrograms['loadKeptPackages'] = async (purpose) =>
   {
-    if (purpose === 'prune')
+    if (purpose !== undefined)
     {
       const folder = await loadEntryStats(folderPath);
 
@@ -181,7 +187,7 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
 
       if (folder.value !== null && !folder.value.isDirectory())
       {
-        return uncertainRecord(folderPath);
+        return uncertainRecord(folderPath, purpose);
       }
     }
 
@@ -192,13 +198,13 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
       return entries;
     }
 
-    if (purpose === 'prune')
+    if (purpose !== undefined)
     {
       for (const entry of entries.value)
       {
         if (entry.name.endsWith(RECORD_FILE_EXTENSION) && (!entry.isFile() || parseRecordFileName(entry.name) === null))
         {
-          return uncertainRecord(join(folderPath, entry.name));
+          return uncertainRecord(join(folderPath, entry.name), purpose);
         }
       }
     }
@@ -208,7 +214,7 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
 
     for (const name of names.toSorted(compareCodeUnits))
     {
-      const keptPackage = await loadKeptPackage(name);
+      const keptPackage = await loadKeptPackage(name, purpose === 'export');
 
       if (!keptPackage.success)
       {
@@ -219,9 +225,9 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
       {
         records.push({ name: name, keptPackage: { success: true, value: keptPackage.value } });
       }
-      else if (purpose === 'prune')
+      else if (purpose !== undefined)
       {
-        return uncertainRecord(getRecordFilePath(name));
+        return uncertainRecord(getRecordFilePath(name), purpose);
       }
     }
 

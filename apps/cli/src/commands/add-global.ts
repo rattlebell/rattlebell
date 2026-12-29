@@ -19,7 +19,9 @@ import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { TakenYoungVersion } from './published-program.ts';
+import type { RestoreResult } from './restore-global.ts';
 
+import { refuseArguments } from '../command.ts';
 import { isCommandFolderOnPath } from '../lib/command-links.ts';
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { findRegistryOption } from '../lib/registry.ts';
@@ -31,6 +33,7 @@ import { buildRunDocumentLoader } from './install.ts';
 import { buildKeptPackageContext, keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import { buildCommandTable, buildFolderNotOnPathBlock, listRemovedLines } from './kept-command-blocks.ts';
 import { listTakenYoungVersions } from './published-program.ts';
+import { buildRestoreBlocks, restorePrograms } from './restore-global.ts';
 
 const COMMAND_TEXT = 'bell add -g';
 
@@ -287,9 +290,24 @@ const outcomeTitles: Record<AddGlobalResult['outcome'], (packageText: string) =>
   unchanged: (packageText) => `The commands of ${packageText} stand already`,
 };
 
-export const addGlobalCommand: Command<'add -g', AddGlobalResult> = {
+export const addGlobalCommand: Command<'add -g', AddGlobalResult | RestoreResult> = {
   run: async (input, context) =>
   {
+    if (input.options.from !== null)
+    {
+      if (input.positionals.length > 0 || input.options.bin !== null || input.options.from === '')
+      {
+        return refuseArguments('add -g', 'Give --from a file without a package name or --bin.');
+      }
+
+      return restorePrograms({
+        context: context,
+        from: input.options.from,
+        isConfirmed: input.options.yes,
+        isYoungTaken: input.options['allow-young'],
+      });
+    }
+
     const argument = parseAddArgument(input.positionals);
 
     if (!argument.success)
@@ -309,6 +327,11 @@ export const addGlobalCommand: Command<'add -g', AddGlobalResult> = {
   },
   blocks: (result) =>
   {
+    if ('packages' in result)
+    {
+      return buildRestoreBlocks(result);
+    }
+
     // A command from before a change of RATTLEBELL_BIN_DIR stands in the folder of then.
     const isFolderUsed = result.commands.some((command) => dirname(command.path) === result.commandFolder);
 
@@ -322,4 +345,5 @@ export const addGlobalCommand: Command<'add -g', AddGlobalResult> = {
       ...(isFolderUsed && !result.isCommandFolderOnPath ? [buildFolderNotOnPathBlock(result.commandFolder)] : []),
     ];
   },
+  exitStatus: (result) => 'packages' in result && result.packages.some((entry) => entry.outcome === 'failed') ? 1 : 0,
 };

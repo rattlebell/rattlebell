@@ -790,6 +790,21 @@ The result of `bell ls -g` holds the `commandFolder` and in `packages` an entry 
 - `kept`: with the `version`, the `registryUrl`, and the `commands`, each of which also holds its `state`: `linked`, `outdated`, `missing`, or `replaced`; see [Published programs](/docs/published-programs#keep-a-program-as-a-command).
 - `broken`: with the `error` that says why `bell` cannot read its record of the package, or what stands at the place of a command.
 
+### Export and restore of kept programs
+
+`bell ls -g --export` writes JSON directly. With `--json` the same object stands in `result`. [The restore](/docs/published-programs#take-your-commands-to-another-machine) reads either form.
+
+The export holds `formatVersion` 1 and `packages` in name order. Each package holds its `name`, `version`, `registryUrl`, and the following fields.
+
+- `requestedPrograms` has `kind` `every` or `named`. A named selection also holds the requested `names`.
+- `dependencies` maps each package below it to its version at the time the commands were kept.
+- `programs` holds the `name`, `origin` and `integrity` of each command.
+
+`bell add -g --from <file>` returns `commandFolder`, `isCommandFolderOnPath` and `packages` in file order. Each package has a `name`, `version` and `outcome`.
+
+- `added`, `repaired` and `unchanged` hold the `commands` as for `bell add -g`. The boolean `dependenciesChanged` compares the versions below the package with the export. `changedProvedFiles` lists command names whose files are proved on both machines and have different hashes.
+- `failed` holds the `error` for that package. One such failure sets the exit status to 1 with `ok` still true. A failure to read the export ends the whole call with `ok` false.
+
 ## The result of bell doctor
 
 The result of [bell doctor](/docs/install-the-cli#look-for-problems-with-bell-doctor) holds `isHealthy`, the `bellVersion`, the `machine` with its `platform` and `arch` as Node.js names them, and three parts. `isHealthy` is `false` when the `state` of a part is `problem`. A part that could not be used or read then holds the `error`, in the shape of [every error](/docs/errors#the-shape-of-an-error).
