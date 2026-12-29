@@ -1,7 +1,7 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -12,7 +12,7 @@ import type { AskPerson, CommandContext, CommandEvent } from '../command.ts';
 import type { CompilerStore } from '../lib/compiler-store.ts';
 import type { OfflineRun } from '../lib/offline.ts';
 import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
-import type { ToolchainInstallResult } from './toolchain.ts';
+import type { RegistryToolchains, ToolchainInstallResult } from './toolchain.ts';
 
 import { buildBytesAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
@@ -942,9 +942,78 @@ describe('toolchainInstallCommand offline', () =>
 
 describe('toolchainLsCommand', () =>
 {
-  const runLs = async (world: SpecWorld): ReturnType<typeof toolchainLsCommand.run> =>
+  const runLocal = async (world: SpecWorld): ReturnType<typeof toolchainLsCommand.run> =>
   {
-    return toolchainLsCommand.run({ options: {}, positionals: [] }, buildSpecContext(world));
+    return toolchainLsCommand.run({ options: { local: true }, positionals: [] }, buildSpecContext(world));
+  };
+
+  it('lists the local builds and proof kits without asking which the registry still lists', async () =>
+  {
+    const world = await setUpSpecWorld();
+    getSpecValue(await runInstall(world, { positionals: [OLDER_PIN], isProofKitWanted: true }));
+    serveSpecToolchainList([NEWEST_MAC, NEWEST]);
+    getSpecValue(await runInstall(world, { target: MAC_TARGET }));
+    fakeRegistry.reset();
+
+    const result = getSpecValue(await runLocal(world));
+    const common = { pin: OLDER_PIN, compiler: OLDER.compiler, isPartial: false };
+    const build = world.compilers.getFolderPath(toLockedBuild(OLDER_LOCKED));
+    const kit = world.compilers.getFolderPath(OLDER_LOCKED);
+    const mac = world.compilers.getFolderPath(specLockedMacBuild);
+
+    expect(listRequestPaths()).toEqual([]);
+    expect(result).toEqual({
+      folders: [
+        { pin: SPEC_PIN, compiler: NEWEST_MAC.compiler, part: 'build', isPartial: false, folderPath: mac },
+        { ...common, part: 'build', folderPath: build },
+        { ...common, part: 'proof-kit', folderPath: kit },
+      ],
+    });
+    const shown = drawSpecResult(toolchainLsCommand, result);
+
+    expect(shown.person).toContain(OLDER_PIN);
+    expect(shown.person).toContain(MAC_TARGET);
+    expect(shown.person).toContain('proof kit');
+    expect(shown.plain).toContain(kit);
+    expect(await world.compilers.has(OLDER_LOCKED)).toBe(true);
+  });
+
+  it('shows an incomplete download separately and leaves out work folders', async () =>
+  {
+    const world = await setUpSpecWorld();
+    const path = world.compilers.getFolderPath(toLockedBuild(NEWEST_LOCKED));
+    const folder = join(dirname(path), `.partial-${basename(path)}`);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, 'archive'), 'prefix');
+    await mkdir(join(dirname(path), '.unpack-build'));
+
+    const result = getSpecValue(await runLocal(world));
+
+    expect(result).toEqual({
+      folders: [{ pin: SPEC_PIN, compiler: NEWEST.compiler, part: 'build', isPartial: true, folderPath: folder }],
+    });
+    expect(drawSpecResult(toolchainLsCommand, result).person).toContain('incomplete');
+    expect(await readFile(join(folder, 'archive'), 'utf8')).toBe('prefix');
+    expect(listRequestPaths()).toEqual([]);
+  });
+
+  it('says when there are no local toolchains without a saved list', async () =>
+  {
+    const world = await setUpSpecWorld();
+    const result = getSpecValue(await runLocal(world));
+
+    expect(result).toEqual({ folders: [] });
+    expect(drawSpecResult(toolchainLsCommand, result).plain).toContain('No stored toolchain');
+    expect(listRequestPaths()).toEqual([]);
+  });
+
+  const runLs = async (world: SpecWorld): Promise<RegistryToolchains> =>
+  {
+    const result = getSpecValue(
+      await toolchainLsCommand.run({ options: { local: false }, positionals: [] }, buildSpecContext(world)),
+    );
+    assert('toolchains' in result);
+    return result;
   };
 
   it('lists each release a project can pin with what the store holds of it', async () =>
@@ -953,7 +1022,7 @@ describe('toolchainLsCommand', () =>
     await runInstall(world, { isProofKitWanted: true });
     serveSpecToolchainList([specBuiltToolchain, NEWEST, OLDER]);
 
-    const result = getSpecValue(await runLs(world));
+    const result = await runLs(world);
 
     expect(result).toEqual({
       toolchains: [
@@ -993,7 +1062,7 @@ ${OLDER_PIN}  installed      installed      pinned by this project
     const world = await setUpSpecWorld();
     serveSpecToolchainList([removeProofKit(NEWEST)]);
 
-    const result = getSpecValue(await runLs(world));
+    const result = await runLs(world);
 
     expect(result.toolchains).toMatchObject([{ proofKit: 'none', pinned: null }]);
     expect(drawSpecResult(toolchainLsCommand, result).plain).toBe(
@@ -1010,7 +1079,7 @@ ${SPEC_PIN}  not installed  none
     getSpecValue(await runInstall(world, { target: MAC_TARGET }));
     serveSpecToolchainList([NEWEST_MAC, NEWEST, OLDER]);
 
-    const result = getSpecValue(await runLs(world));
+    const result = await runLs(world);
 
     expect(result.toolchains).toMatchObject([
       { pin: SPEC_PIN, installed: false, macToolchain: 'installed' },
@@ -1029,7 +1098,7 @@ ${OLDER_PIN}  not installed  not installed  none
     const world = await setUpSpecWorld();
     serveSpecToolchainList([]);
 
-    expect(drawSpecResult(toolchainLsCommand, getSpecValue(await runLs(world)))).toEqual({
+    expect(drawSpecResult(toolchainLsCommand, await runLs(world))).toEqual({
       person: '\n  The registry lists no toolchain that bell can install yet.\n',
       plain: 'The registry lists no toolchain that bell can install yet.\n',
     });
@@ -1045,7 +1114,7 @@ ${OLDER_PIN}  not installed  not installed  none
     const manifest = buildSpecCrateManifest({ name: 'app', rattle: SPEC_PIN });
     await writeFile(join(world.folderPath, MANIFEST_FILE_NAME), JSON.stringify({ ...manifest, ...testCase.fields }));
 
-    expect(getSpecValue(await runLs(world)).toolchains).toMatchObject([
+    expect((await runLs(world)).toolchains).toMatchObject([
       { pin: SPEC_PIN, pinned: false },
       { pin: OLDER_PIN, pinned: false },
     ]);
@@ -1056,7 +1125,7 @@ ${OLDER_PIN}  not installed  not installed  none
     const world = await setUpProject({ pin: SPEC_PIN });
     await writeFile(join(world.folderPath, LOCKFILE_FILE_NAME), JSON.stringify({ formatVersion: 1, packages: {} }));
 
-    expect(getSpecValue(await runLs(world)).toolchains).toMatchObject([
+    expect((await runLs(world)).toolchains).toMatchObject([
       { pin: SPEC_PIN, pinned: true },
       { pin: OLDER_PIN, pinned: false },
     ]);
@@ -1072,7 +1141,7 @@ ${OLDER_PIN}  not installed  not installed  none
     await runInstall(world);
     serveSpecToolchainList([otherCommit, NEWEST]);
 
-    expect(getSpecValue(await runLs(world)).toolchains).toEqual([
+    expect((await runLs(world)).toolchains).toEqual([
       {
         pin: SPEC_PIN,
         compiler: NEWEST.compiler,
@@ -1085,7 +1154,7 @@ ${OLDER_PIN}  not installed  not installed  none
 
     await writeLockfile(world, null);
 
-    expect(getSpecValue(await runLs(world)).toolchains).toEqual([
+    expect((await runLs(world)).toolchains).toEqual([
       {
         pin: SPEC_PIN,
         compiler: otherCommit.compiler,

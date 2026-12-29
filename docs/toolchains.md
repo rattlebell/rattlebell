@@ -93,7 +93,7 @@ The command reads both project files again right before it writes them, so an ed
 ## bell toolchain ls
 
 ```sh
-bell toolchain ls
+bell toolchain ls [--local]
 ```
 
 `bell toolchain ls` lists the toolchains you can pin, the newest first, each pin once, with what the store holds of it and the one the project pins. It works in every folder, also in a project whose pin or lockfile `bell` cannot read:
@@ -110,6 +110,8 @@ The state of the proof kit is one of:
 - `installed`: the store holds it.
 
 Once the registry lists a toolchain [for a Mac](#toolchains-for-a-mac), a column `For a Mac` shows its state in the same words.
+
+To see what is on this machine, even without a saved list from the registry, run `bell toolchain ls --local --offline`. It reads the [store](#the-store) directly and shows one row per build or proof kit, including older copies of a release that was packed again. A row marked `incomplete` is an unfinished download. Use `--verbose` to see the folder paths in a terminal.
 
 ## bell toolchain remove
 

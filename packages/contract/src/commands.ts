@@ -890,8 +890,14 @@ export const commandCatalogue = {
     alias: null,
     summary:
       'List the Rattle toolchains of the registry, newest first, which are installed, and the state of their proof kits.',
-    usage: 'bell toolchain ls',
-    options: {},
+    usage: 'bell toolchain ls [--local]',
+    options: {
+      local: {
+        type: 'boolean',
+        default: false,
+        description: 'List stored builds, proof kits and incomplete downloads without a registry list.',
+      },
+    },
     allowPositionals: false,
     guide: toolchainsGuide,
     note: null,

@@ -468,6 +468,8 @@ Beside them it names the `toolchain` it installed as the lockfile holds it, with
 
 Each entry of `toolchains` in the result of `bell toolchain ls` holds the `pin`, the `compiler`, `installed`, the state of the `proofKit` as `none`, `not-installed`, or `installed`, the state of the `macToolchain`, the one of the same release [for a Mac](/docs/toolchains#toolchains-for-a-mac), in the same words, and `pinned`, which is `null` outside a project.
 
+With [`bell toolchain ls --local`](/docs/toolchains#bell-toolchain-ls), the result holds `folders`, one entry per stored archive. Each names its `compiler` including the target, its `pin` (`null` for a compiler a project cannot pin), its `part` (`build` or `proof-kit`) and its `folderPath`. An unfinished download has `isPartial` set to `true`.
+
 ## Removing a toolchain
 
 [bell toolchain remove](/docs/toolchains#bell-toolchain-remove) returns the `pin` and `target`, whether the call asked for `onlyProofKit` and whether it `isDryRun`. Its `folders` list names each removed folder by its `folderPath` and `part`, either `build` or `proof-kit`. A dry run lists the same folders and leaves them in place. The list is empty when there was nothing to remove.

@@ -3,10 +3,10 @@ import type { CompilerPin, CompilerTarget } from '@rattlebell/contract/compilers
 import { parseCompilerPin } from '@rattlebell/contract/compilers';
 
 import type { Command } from '../command.ts';
-import type { ToolchainFolder } from '../lib/compiler-removal.ts';
+import type { ToolchainFolder } from '../lib/compiler-folders.ts';
 
 import { refuseArguments } from '../command.ts';
-import { removeStoredToolchain } from '../lib/compiler-removal.ts';
+import { removeStoredToolchain } from '../lib/compiler-folders.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { buildStatus } from '../output/blocks.ts';
 import { parseTargetOption } from '../resolve/build-target.ts';
