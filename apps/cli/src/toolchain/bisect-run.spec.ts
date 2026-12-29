@@ -31,6 +31,7 @@ import { buildSpecClause, buildSpecFunction } from '../resolve/contracts/contrac
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specListedRelease, specLockedRelease } from '../testing/compiler-release.ts';
+import { buildSpecContractsDocument, serveSpecContracts } from '../testing/contracts.ts';
 import { toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
 import { loadSpecFolderContents } from '../testing/folder-contents.ts';
 import { createSpecMachine } from '../testing/locked-project.ts';
@@ -808,6 +809,33 @@ describe('bisectProject', () =>
     });
     expect(proofSystem.contractsRuns.map((run) => getRootCrate(run.project).version)).toEqual(['2.1.0']);
     await expectNoWorkFolder(project);
+  });
+
+  it('asks the registry for no second document where an interrupt comes after the first', async () =>
+  {
+    const project = await createSpecBisectProject(proveBroken(isGeometryBroken));
+
+    const outcome = getFoundOutcome(getSpecValue(
+      await project.run(geometryAlone, {
+        onEvent: (event) =>
+        {
+          if (event.kind === 'activity' && event.label.startsWith('Asking the registry for the contracts of '))
+          {
+            serveSpecContracts(
+              { name: 'geometry', version: '2.1.0' },
+              buildSpecContractsDocument({ name: 'geometry', version: '2.1.0' }),
+            );
+            interruptProcess();
+          }
+        },
+      }),
+    ));
+
+    expect(outcome.culprits[0].packages[0].comparison).toEqual({ kind: 'not-compared', reason: INTERRUPTED_REASON });
+    expect(fakeRegistry.requests.map(({ path }) => path).filter((path) => path.endsWith('/contracts'))).toEqual([
+      '/api/v1/packages/geometry/versions/2.1.0/contracts',
+    ]);
+    expect(project.proofSystem.contractsRuns).toEqual([]);
   });
 
   it('starts nothing more where an interrupt comes while it looks for the way back', async () =>

@@ -53,7 +53,6 @@ const buildSpecShapesManifest = (version: string): ProjectManifest =>
   return buildSpecCrateManifest({ name: 'acme__shapes', version: version, root: 'src/lib.rt', rattle: SPEC_PIN });
 };
 
-// The registry holds the contracts of none of them.
 const serveSpecShapes = (versions: Record<string, Pick<SpecPackageVersionParams, 'platform' | 'yank'>>): void =>
 {
   const servedVersions = Object.entries(versions).map(([version, fields]) =>
@@ -62,8 +61,6 @@ const serveSpecShapes = (versions: Record<string, Pick<SpecPackageVersionParams,
       manifest: buildSpecShapesManifest(version),
       files: { 'src/lib.rt': `// ${version}\n` },
     });
-
-    serveSpecContracts({ name: 'acme__shapes', version: version }, null);
 
     return { ...fields, ...served };
   });
@@ -157,7 +154,7 @@ describe('bell diff of two published versions', () =>
 
     const run = await machine.runDiff(['@acme/shapes@1.0.0', '@acme/shapes@1.1.0', '--json']);
 
-    expect(parseResult(run)).toMatchObject({
+    expect(getSpecRunResult<DiffResult>(run)).toMatchObject({
       before: { version: '1.0.0', origin: 'registry' },
       after: { version: '1.1.0', origin: 'version-build' },
       changes: [{ tier: 'added', path: 'acme__shapes::area' }],

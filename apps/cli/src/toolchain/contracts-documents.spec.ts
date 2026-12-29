@@ -106,7 +106,6 @@ const serveSpecPublished = (fields: SpecPublishedFields): void =>
     programNames: fields.programNames ?? [],
   });
 
-  serveSpecContracts(httpIdentity, null);
   serveSpecVersions([{ ...fields.jsonFields, ...json }]);
   serveSpecVersions([{
     dependencies: { json: '^1.0.0' },
@@ -711,7 +710,7 @@ describe('loadProjectContracts of a crate below the project', () =>
     { title: 'a package below a dependency', name: 'numbers', version: '1.0.0', below: [] },
   ])('reads $title through its link, with the toolchain the project pins', async (testCase) =>
   {
-    const proofSystem = answerContracts(emptyContracts);
+    const proofSystem = answerContracts(specEmptyContracts);
     const project = await setUpSpecDependencies(proofSystem);
     const name = toSpecName(testCase.name);
 
@@ -743,7 +742,7 @@ describe('loadProjectContracts of a crate below the project', () =>
   it('answers not-installed after a pull that moved the version', async () =>
   {
     const project = await setUpSpecCompilerProject({
-      proofSystem: answerContracts(emptyContracts),
+      proofSystem: answerContracts(specEmptyContracts),
       installedLockfile: specPulledAppLockfile,
     });
 

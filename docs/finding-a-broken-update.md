@@ -63,7 +63,7 @@ bell bisect --good HEAD~1
 
 1. The first lines name the first version that breaks the proof and the last one that does not.
 2. **Not proved with** lists the open goals, as `bell check` [shows them](/docs/checking#the-four-answers). Here `morning_volume` promises 2, one more than the volume of `greeting`.
-3. **What changed** compares the two versions as [bell diff](/docs/comparing-contracts#read-the-output) does. Here `greeting_volume` promised exactly 1, and now only a volume below 3, so `town_crier` can no longer rely on it.
+3. **What changed** compares the two versions as [bell diff](/docs/comparing-contracts#read-the-output) does, with the contracts [from the same places](/docs/comparing-contracts#where-the-contracts-come-from). Here `greeting_volume` promised exactly 1, and now only a volume below 3, so `town_crier` can no longer rely on it.
 4. **Next** is the way back: one call of `bell add` that pins the last version that proves.
 
 Where the project does not list the package itself, the call makes it a direct dependency, and the output says so. It also lists what else the call moves. Where no call brings the project back, such as for a last good version that is [yanked](/docs/unpublishing#yanking), the output says why.
