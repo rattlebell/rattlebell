@@ -1316,11 +1316,18 @@ export const commandCatalogue = {
     group: 'machine',
     alias: null,
     summary: 'Look for problems of this machine that stop bell or a kept program.',
-    usage: 'bell doctor',
-    options: {},
+    usage: 'bell doctor [--project]',
+    options: {
+      project: {
+        type: 'boolean',
+        default: false,
+        description: 'Also check what this machine holds for the nearest project to work offline.',
+      },
+    },
     allowPositionals: false,
     guide: installTheCliGuide,
-    note: 'It works offline, reads no project, and changes nothing. It exits with 1 when it finds a problem.',
+    note:
+      'It works offline, reads a project only with --project, and changes nothing. It exits with 1 when it finds a problem.',
   },
   completion: {
     group: 'machine',

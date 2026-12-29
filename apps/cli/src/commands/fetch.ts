@@ -1,4 +1,4 @@
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -6,7 +6,7 @@ import { findWaivingList } from '@rattlebell/resolver/version-refusals';
 
 import type { Command } from '../command.ts';
 import type { Block, StatusRow } from '../output/blocks.ts';
-import type { LockedVersionReport } from '../resolve/locked-versions.ts';
+import type { LockedVersionReport, UnansweredPackage } from '../resolve/locked-versions.ts';
 import type { ProjectToolchainFetch } from '../toolchain/project-fetch.ts';
 import type { BroughtPackages, FrozenInstall } from './install.ts';
 
@@ -32,20 +32,15 @@ const nothingFetched = { toolchain: null, macToolchain: null, image: null };
 
 // Also of a package the project waives, which an install takes without its document, because a later resolution needs
 // it. That the registry does not know such a package is an answer, which the store holds too.
-const findDocumentError = (frozen: FrozenInstall): BellError | null =>
+export const listUnansweredFetchDocuments = (frozen: FrozenInstall): UnansweredPackage[] =>
 {
-  for (const { document, name } of frozen.answered)
+  return frozen.answered.flatMap(({ document, name }) =>
   {
-    const isAnswered = document.success
-      || (document.error.code === 'not-found' && findWaivingList(frozen.plan.manifest, name) !== null);
-
-    if (!isAnswered)
-    {
-      return document.error;
-    }
-  }
-
-  return null;
+    return document.success
+        || (document.error.code === 'not-found' && findWaivingList(frozen.plan.manifest, name) !== null)
+      ? []
+      : [{ name: name, error: document.error }];
+  });
 };
 
 const listImageRows = (image: FetchResult['image']): StatusRow[] =>
@@ -118,11 +113,11 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
       return frozen;
     }
 
-    const documentError = findDocumentError(frozen.value);
+    const [unanswered] = listUnansweredFetchDocuments(frozen.value);
 
-    if (documentError !== null)
+    if (unanswered !== undefined)
     {
-      return { success: false, error: documentError };
+      return { success: false, error: unanswered.error };
     }
 
     const { plan, report } = frozen.value;

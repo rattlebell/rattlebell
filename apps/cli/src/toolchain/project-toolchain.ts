@@ -3,6 +3,7 @@ import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type {
   CompilerArchive,
+  CompilerArchiveKind,
   ImportedToolchain,
   ListedArchive,
   ListedToolchain,
@@ -285,8 +286,10 @@ export const toLockedRelease = (toolchain: LockedCompilerToolchain): BellResult<
     : { success: true, value: release };
 };
 
-// What an error calls each archive of the key the store lacks, for a run that downloads none.
-export const findMissingArchiveTexts = async (compilers: CompilerStore, key: LockedArchives): Promise<string[]> =>
+export const findMissingArchiveKinds = async (
+  compilers: CompilerStore,
+  key: LockedArchives,
+): Promise<CompilerArchiveKind[]> =>
 {
   // The folder of a release holds its build part too.
   if (await compilers.has(key))
@@ -294,16 +297,18 @@ export const findMissingArchiveTexts = async (compilers: CompilerStore, key: Loc
     return [];
   }
 
-  const buildText = formatArchiveText('build', key.compiler);
-
   if (key.proofKitIntegrity === null)
   {
-    return [buildText];
+    return ['build'];
   }
 
-  const proofKitText = formatArchiveText('proof-kit', key.compiler);
+  return await compilers.has(toLockedBuild(key)) ? ['proof-kit'] : ['build', 'proof-kit'];
+};
 
-  return await compilers.has(toLockedBuild(key)) ? [proofKitText] : [buildText, proofKitText];
+// What an error calls each archive of the key the store lacks, for a run that downloads none.
+export const findMissingArchiveTexts = async (compilers: CompilerStore, key: LockedArchives): Promise<string[]> =>
+{
+  return (await findMissingArchiveKinds(compilers, key)).map((kind) => formatArchiveText(kind, key.compiler));
 };
 
 // Enough to build a project. What the store holds is taken without a request, here and in installProofToolchain: its
