@@ -342,12 +342,79 @@ describe('bell info', () =>
     expect(run.outcome).toMatchObject({ success: true, value: { tooYoung: [] } });
   });
 
-  it('passes on not-found of the document, whatever the downloads answer', async () =>
+  it('adds similar names to the fix of a missing package, searching by name alone', async () =>
   {
     const error = { code: 'not-found', message: 'No package acme__file_path.', fix: 'Check the name.' };
-    const run = await runInfo(['@acme/file_path'], [Response.json(error, { status: 404 }), Response.json(downloads)]);
+    const listing = {
+      name: 'acme__file_paths',
+      owner: 'acme',
+      description: 'Paths of files.',
+      latestVersion: '1.2.3',
+      latestVersionCheckState: 'accepted',
+      starCount: 0,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      weeklyDownloads: 42,
+    };
+    const run = await runInfo([exact], [
+      Response.json(error, { status: 404 }),
+      Response.json(error, { status: 404 }),
+      Response.json({
+        packages: [{ ...listing, name: 'other' }],
+        similarPackages: [listing, { ...listing, name: 'acme__file_path' }, listing, { ...listing, name: 'file_path' }],
+        nextCursor: null,
+      }),
+    ]);
+
+    expect(getSpecError(run.outcome)).toEqual({
+      ...error,
+      fix: 'Check the name. Did you mean @acme/file_paths or file_path?',
+    });
+    expect(run.requestedUrls).toEqual([
+      DOCUMENT_URL,
+      DOWNLOADS_URL,
+      'https://r.test/api/v1/package-search?query=acme__file_path',
+    ]);
+  });
+
+  it.each([
+    ['no similar name', Response.json({ packages: [], similarPackages: [], nextCursor: null })],
+    [
+      'an older registry',
+      Response.json({ code: 'not-found', message: 'No route.', fix: 'Check the URL.' }, { status: 404 }),
+    ],
+    ['an invalid answer', Response.json({})],
+  ])('keeps the original error with %s from the search', async (_title, answer) =>
+  {
+    const error = { code: 'not-found', message: 'No package acme__file_path.', fix: 'Check the name.' };
+    const run = await runInfo(['@acme/file_path'], [
+      Response.json(error, { status: 404 }),
+      Response.json(downloads),
+      answer,
+    ]);
 
     expect(run.outcome).toEqual({ success: false, error: error });
+    expect(run.requestedUrls).toHaveLength(3);
+  });
+
+  it('skips the search offline or when the registry refused the request', async () =>
+  {
+    for (const offline of [true, false])
+    {
+      const error = offline
+        ? { code: 'not-found', message: 'No package.', fix: 'Check the name.' }
+        : { code: 'unauthenticated', message: 'No access.', fix: 'Log in.' };
+      const spec = buildRecordingSpecContext({
+        cwd: '/project',
+        answers: [Response.json(error, { status: offline ? 404 : 401 }), Response.json(downloads)],
+      });
+      const outcome = await infoCommand.run({ options: {}, positionals: [exact] }, {
+        ...spec.context,
+        offline: offline ? { getOldestLoadTime: () => null } : null,
+      });
+
+      expect(getSpecError(outcome)).toEqual(error);
+      expect(spec.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
+    }
   });
 
   it('refuses a name parsePackageDisplayName refuses as invalid-package-name, and calls no route', async () =>

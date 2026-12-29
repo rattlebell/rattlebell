@@ -1,4 +1,5 @@
 import type { CheckRun, PackageCheck, ProgramSet } from '@rattlebell/contract/checks';
+import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
@@ -16,7 +17,8 @@ import {
   sortCompilersNewestFirst,
 } from '@rattlebell/contract/compilers';
 import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
-import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
+import { formatChoices } from '@rattlebell/contract/format-choices';
+import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS, SIMILAR_PACKAGE_MAX_COUNT } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import {
   findCountingCheck,
@@ -36,9 +38,11 @@ import {
 import type { Command, CommandContext } from '../command.ts';
 import type { Block, OutputReader, RichText } from '../output/blocks.ts';
 
+import { buildEndingFetch } from '../lib/ending-fetch.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageArgument, formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
+import { buildRegistryClient } from '../lib/registry.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatIsoTime } from '../output/format-iso-time.ts';
 import { describeCheckAnswer } from '../resolve/answer-text.ts';
@@ -375,6 +379,39 @@ const listLatestCheckBlocks = (run: CheckRun | null): Block[] =>
   })];
 };
 
+// A search can also match descriptions and keywords. Only the similar names answer a spelling mistake.
+const loadPackageError = async (context: CommandContext, name: PackageName, error: BellError): Promise<BellError> =>
+{
+  if (error.code !== 'not-found' || context.offline !== null)
+  {
+    return error;
+  }
+
+  // The missing package is already known. Give a slow search only a short time to add a hint.
+  const client = buildRegistryClient({
+    registryUrl: context.registryUrl,
+    fetch: buildEndingFetch(context.fetch, AbortSignal.timeout(2000)),
+  }, context.token);
+  const found = await client.search.findPackages({ query: name, keyword: null });
+
+  if (!found.success)
+  {
+    return error;
+  }
+
+  const alternatives = new Set(found.value.similarPackages.map((listing) => listing.name));
+  alternatives.delete(name);
+
+  if (alternatives.size === 0)
+  {
+    return error;
+  }
+
+  const names = [...alternatives].slice(0, SIMILAR_PACKAGE_MAX_COUNT).map(formatPackageDisplayName);
+
+  return { ...error, fix: `${error.fix} Did you mean ${formatChoices(names)}?`.trimStart() };
+};
+
 export const infoCommand: Command<'info', InfoResult> = {
   run: async (input, context) =>
   {
@@ -393,7 +430,7 @@ export const infoCommand: Command<'info', InfoResult> = {
 
     if (!document.success)
     {
-      return document;
+      return { success: false, error: await loadPackageError(context, name, document.error) };
     }
 
     const selected = version === null ? null : findListedVersion(document.value, version);
