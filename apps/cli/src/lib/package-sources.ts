@@ -2,12 +2,61 @@ import { join } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { MANIFEST_ROOT_DEFAULT } from '@rattlebell/contract/manifest';
-import { crateRootFilePaths } from '@rattlebell/proof-system/proof-project';
+import { MANIFEST_FILE_NAME, MANIFEST_ROOT_DEFAULT } from '@rattlebell/contract/manifest';
+import { crateRootFilePaths, getCrateKind } from '@rattlebell/proof-system/proof-project';
 import { CODE_FOLDER_NAME } from '@rattlebell/proof-system/source-folders';
 
+import type { ReportCommandEvent } from '../command.ts';
+import type { Project } from './project.ts';
+
 import { loadFolderPrograms } from './crate-manifests.ts';
-import { listFolderEntries } from './file-system.ts';
+import { listFolderEntries, loadEntryStats } from './file-system.ts';
+
+// The archive can carry all four files, but the tools of Rattle take only the one named by the manifest.
+export const reportOtherRoots = (root: string, paths: string[], report: ReportCommandEvent): void =>
+{
+  if (!crateRootFilePaths.includes(root))
+  {
+    return;
+  }
+
+  const others = crateRootFilePaths.filter((path) => path !== root && paths.includes(path));
+
+  if (others.length > 0)
+  {
+    const programHint = others.some((path) => getCrateKind(path) === 'program')
+      ? ' For a separate program, use a path such as bins/serve/src/main.rt.'
+      : '';
+
+    report({
+      kind: 'notice',
+      text: `The root in ${MANIFEST_FILE_NAME} is ${root}. Builds and proofs skip ${
+        others.join(', ')
+      }. To use a different root, change the root field.${programHint}`,
+    });
+  }
+};
+
+// Leave errors of the source tree to the command that reads it. Never follow a linked src folder for a notice.
+export const reportProjectRoots = async (project: Project, report: ReportCommandEvent): Promise<void> =>
+{
+  const folder = join(project.folderPath, CODE_FOLDER_NAME);
+  const stats = await loadEntryStats(folder);
+
+  if (!stats.success || !stats.value?.isDirectory())
+  {
+    return;
+  }
+
+  const entries = await listFolderEntries(folder);
+
+  if (entries.success)
+  {
+    const paths = entries.value.filter((entry) => entry.isFile()).map((entry) => `${CODE_FOLDER_NAME}/${entry.name}`);
+
+    reportOtherRoots(project.manifest.root, paths, report);
+  }
+};
 
 // The root file the manifest of a folder with sources names: the one that stands there, else the default. Null for a
 // folder without sources, which has no code and nothing below bins/ that is a program or looks like one.

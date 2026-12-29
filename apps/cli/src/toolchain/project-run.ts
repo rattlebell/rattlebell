@@ -38,6 +38,7 @@ import { toLockedBuild } from '../lib/compiler-store.ts';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { findMissingTarballTexts } from '../lib/package-downloads.ts';
+import { reportProjectRoots } from '../lib/package-sources.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { formatTargetOption } from '../resolve/build-target.ts';
 import { formatInstallFix } from '../resolve/installed-packages.ts';
@@ -681,6 +682,9 @@ const openProjectRun = async <TToolchain extends UnpackedToolchain>(
   }
 
   const { installed, proofProject } = runProject.value;
+
+  await reportProjectRoots(installed.project, params.context.report);
+
   const opened = await open(installed);
 
   if (!opened.success)
