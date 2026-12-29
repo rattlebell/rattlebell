@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { declarationPlaceSchema } from './contracts-document.ts';
 import { foreignLineSchema } from './foreign-text.ts';
+import { packageNameSchema } from './names.ts';
 
 // What a package may do to the machine, as the compiler lists its functions. The compiler names nothing narrower than any
 // IO, and says nothing at all of the environment and of threads.
@@ -55,35 +56,45 @@ export type ReadableFunction = {
 };
 
 // Where several hold, the first of this order is the one named.
-export type UnknownCapabilityReason = 'not-read' | 'foreign-code' | 'incomplete-contract' | 'not-proved';
+export const unknownCapabilityReasonSchema = z.enum(['not-read', 'foreign-code', 'incomplete-contract', 'not-proved']);
 
-type CapabilityFindingPresent = {
-  capability: Capability;
-  state: 'present';
-  functions: CapabilityFunction[];
-};
+export type UnknownCapabilityReason = z.infer<typeof unknownCapabilityReasonSchema>;
 
-type CapabilityFindingAbsent = {
-  capability: Capability;
-  state: 'absent';
-};
+export const capabilityFindingPresentSchema = capabilityUseSchema.extend({ state: z.literal('present') });
 
-type CapabilityFindingUnknown = {
-  capability: Capability;
-  state: 'unknown';
-  reason: UnknownCapabilityReason;
-};
+type CapabilityFindingPresent = z.infer<typeof capabilityFindingPresentSchema>;
+
+export const capabilityFindingAbsentSchema = z.object({ capability: capabilitySchema, state: z.literal('absent') });
+
+type CapabilityFindingAbsent = z.infer<typeof capabilityFindingAbsentSchema>;
+
+export const capabilityFindingUnknownSchema = z.object({
+  capability: capabilitySchema,
+  state: z.literal('unknown'),
+  reason: unknownCapabilityReasonSchema,
+});
+
+type CapabilityFindingUnknown = z.infer<typeof capabilityFindingUnknownSchema>;
 
 export type CapabilityFinding = CapabilityFindingPresent | CapabilityFindingAbsent | CapabilityFindingUnknown;
 
-type InheritedCapabilityFound = {
-  capability: Capability;
-  state: 'present' | 'unknown';
-  // Those the state comes from, at least one.
-  packages: PackageName[];
-};
+export type StatedCapability = Pick<CapabilityFinding, 'capability' | 'state'>;
 
-export type InheritedCapability = InheritedCapabilityFound | CapabilityFindingAbsent;
+const inheritedFieldsSchema = z.object({
+  capability: capabilitySchema,
+  // Those the state comes from.
+  packages: z.array(packageNameSchema).min(1),
+});
+
+export const inheritedCapabilityPresentSchema = inheritedFieldsSchema.extend({ state: z.literal('present') });
+
+type InheritedCapabilityPresent = z.infer<typeof inheritedCapabilityPresentSchema>;
+
+export const inheritedCapabilityUnknownSchema = inheritedFieldsSchema.extend({ state: z.literal('unknown') });
+
+type InheritedCapabilityUnknown = z.infer<typeof inheritedCapabilityUnknownSchema>;
+
+export type InheritedCapability = InheritedCapabilityPresent | InheritedCapabilityUnknown | CapabilityFindingAbsent;
 
 type CapabilityGainPresent = CapabilityFindingPresent & {
   before: 'absent' | 'unknown';
@@ -136,9 +147,11 @@ const findFunctions = (reading: CapabilityReading | null, capability: Capability
   return reading?.uses.find((use) => use.capability === capability)?.functions ?? [];
 };
 
-type ReadPackage = {
-  // null for a package nobody read.
+export type ReadPackage = {
+  // null for a package nobody read. Pass null for a reading kept under another CAPABILITY_READING_RULE_VERSION too: it
+  // cannot name a capability added since, which would then read as absent.
   reading: CapabilityReading | null;
+  // Whether a proof accepted the very sources of the reading, with its compiler and the versions below.
   isProved: boolean;
 };
 
@@ -194,19 +207,27 @@ const findState = (findings: CapabilityFinding[], capability: Capability): Capab
   return findings.find((finding) => finding.capability === capability)?.state ?? null;
 };
 
+type PackageCapabilities = {
+  name: PackageName;
+  capabilities: CapabilityFinding[];
+};
+
+export const listPackagesInState = (packages: PackageCapabilities[], stated: StatedCapability): PackageName[] =>
+{
+  return packages
+    .filter((entry) => findState(entry.capabilities, stated.capability) === stated.state)
+    .map((entry) => entry.name);
+};
+
 // What a package gets through its dependencies, from the findings of every package below it. One that is present
 // somewhere outweighs one that is unknown elsewhere.
-export const computeInheritedCapabilities = (
-  below: { name: PackageName; capabilities: CapabilityFinding[]; }[],
-): InheritedCapability[] =>
+export const computeInheritedCapabilities = (below: PackageCapabilities[]): InheritedCapability[] =>
 {
   return capabilitySchema.options.map((capability): InheritedCapability =>
   {
     for (const state of ['present', 'unknown'] as const)
     {
-      const packages = below
-        .filter((entry) => findState(entry.capabilities, capability) === state)
-        .map((entry) => entry.name);
+      const packages = listPackagesInState(below, { capability: capability, state: state });
 
       if (packages.length > 0)
       {

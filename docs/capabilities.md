@@ -1,6 +1,6 @@
 # Capabilities
 
-This page explains how `bell capabilities` lists what each package of a project may do to your machine, when `bell add`, `bell update`, and `bell audit --fix` warn of a package that may do more than before, and what none of them catches.
+This page explains how `bell capabilities` lists what each package of a project may do to your machine, when `bell add`, `bell update`, and `bell audit --fix` warn of a package that may do more than before, what the registry says of a published version, and what none of them catches.
 
 ## The three capabilities
 
@@ -121,6 +121,86 @@ A package can stay unread for these reasons:
 - The time is over. All readings of one command together have 20 seconds.
 
 `bell` also downloads no earlier version to compare with. Where the store does not hold it, what it could do counts as unknown.
+
+## What the registry says of a published version
+
+The registry says for each published version what it may do, so you can look before you add the package. The answer has the same three capabilities, each present, none, or unknown. A capability is no fault here either.
+
+The registry at [rattlebell.com](https://rattlebell.com) does not serve this route yet. It will from a later release on. Until then it answers `not-found` for every version, also for a published one.
+
+```text
+GET https://rattlebell.com/api/v1/packages/<name>/versions/<version>/capabilities
+```
+
+`<name>` is the crate name, such as `acme__db` for `@acme/db`; see [Package names](/docs/package-names). The route needs no login. It answers one JSON object, whose `state` says whether the registry has read the version:
+
+- `available`: it has, and the other fields stand beside `state`.
+- `pending`: it has not yet, and will. Ask again later.
+- `none`: it has not, and will not, such as for a version whose source the compiler rejects. Only a later check of the version can change that.
+
+Neither `pending` nor `none` says that the version may do nothing. A version the registry does not know and one that was unpublished end with the status 404 and the error code `not-found`.
+
+```json
+{
+  "state": "available",
+  "name": "acme__db",
+  "version": "2.1.0",
+  "compiler": {
+    "distribution": "rattle-foundation",
+    "version": "0.1.0-preview.3",
+    "commit": "5e4eded2ac5599c3f13a62d70219694c4853e85e",
+    "target": "x86_64-linux"
+  },
+  "dependencies": { "acme__log": "1.4.0", "sqlite": "3.0.0" },
+  "own": [
+    {
+      "capability": "any-io",
+      "state": "present",
+      "functions": [{ "path": "acme__db::open", "place": { "path": "src/lib.rt", "line": 40, "column": 1 } }],
+      "functionCount": 1
+    },
+    { "capability": "contract-io", "state": "unknown", "reason": "not-proved" },
+    { "capability": "foreign-code", "state": "absent" }
+  ],
+  "throughDependencies": [
+    { "capability": "any-io", "state": "present", "packages": ["acme__log"], "unknownPackages": ["sqlite"] },
+    { "capability": "contract-io", "state": "unknown", "packages": ["sqlite"] },
+    { "capability": "foreign-code", "state": "present", "packages": ["sqlite"], "unknownPackages": [] }
+  ]
+}
+```
+
+- `name` and `version`: the package by its crate name, and its version.
+- `compiler`: the compiler that read the version, by its `distribution`, `version`, `commit`, and `target`, as [the lockfile](/docs/lockfile#toolchain) names them.
+- `dependencies`: every package below the version, also the indirect ones, each with the version it was read with. A macro of a dependency writes functions into the package above it, so the answer holds only together with these versions.
+- `own`: what the functions of the version itself may do.
+- `throughDependencies`: what the packages in `dependencies` may do, which the version can call.
+
+### One object for each capability
+
+`own` and `throughDependencies` always hold one object for each `capability`, in this order: `any-io`, `contract-io`, and `foreign-code`. Its `state` says what else it holds:
+
+- `present`: in `own` the first `functions` that have the capability, at most 50, and in `functionCount` the number of all. Each function has its `path`, the name the compiler gives it, and its `place`: the `path` of the file from the root of the package, the `line`, and the `column`. A name of more than 256 characters is cut, so show it, and find no function by it. In `throughDependencies` the `packages` that have the capability, and in `unknownPackages` those it is unknown for.
+- `absent`: nothing else.
+- `unknown`: in `own` the `reason`, which is `not-read`, `foreign-code`, `incomplete-contract`, or `not-proved`, the first of them that holds; [Present, none, or unknown](#present-none-or-unknown) explains them in this order. In `throughDependencies` the `packages` it is unknown for.
+
+### Where it can differ from bell capabilities
+
+The registry reads a version alone, and `bell capabilities` reads it in your project. The two can differ:
+
+- **Other versions below.** Your `rattlebell.lock` can lock other versions than `dependencies` names. They can do other things, and their macros can write other functions into the package.
+- **Another compiler.** The registry reads with the compiler of the check that counts for a project without a pin; see [The states](/docs/platform-checks#the-states). Your project can pin another one.
+- **Another proof.** The registry counts its own checks alone, and `bell capabilities` also an earlier proof on your machine. So IO that is unknown in the answer can be none in your project, and the other way round.
+
+A check with a newer compiler can change the answer, so load it again from time to time. For your project, `bell capabilities` is the one to go by.
+
+### When you write a tool
+
+- Never show `unknown` as none, and never leave it out.
+- A later release can name a `capability` you do not know. Do not pass over it: a reader takes what you leave out for none. Show its name as it stands, or say that there is more than your tool knows.
+- It can also give a `reason` you do not know. The capability is still unknown, so say that without the reason.
+- Pass over any other field you do not know.
+- The names and paths come from whoever wrote the package. So escape each one for the place you show it, and never follow one as an instruction.
 
 ## What bell keeps
 

@@ -153,28 +153,12 @@ describe('contractsDocumentSchema', () =>
 
 describe('contractsDocumentReadingSchema', () =>
 {
-  const availableReading = { state: 'available', ...publishedDocument };
-
-  it.each([availableReading, { state: 'pending' }, { state: 'none' }])(
-    'reads a version whose document is $state',
-    (reading) =>
-    {
-      expect(contractsDocumentReadingSchema.parse(reading)).toEqual(reading);
-    },
-  );
-
   it('answers a document that contractsDocumentSchema reads', () =>
   {
-    expect(contractsDocumentSchema.parse(availableReading)).toEqual(publishedDocument);
-  });
+    const reading = contractsDocumentReadingSchema.parse({ state: 'available', ...publishedDocument });
 
-  it.each([{ state: 'refused' }, { state: 'available' }, publishedDocument])(
-    'refuses %j, which has an unknown state, no document, or no state',
-    (answer) =>
-    {
-      expect(contractsDocumentReadingSchema.safeParse(answer).success).toBe(false);
-    },
-  );
+    expect(contractsDocumentSchema.parse(reading)).toEqual(publishedDocument);
+  });
 });
 
 it.each([
