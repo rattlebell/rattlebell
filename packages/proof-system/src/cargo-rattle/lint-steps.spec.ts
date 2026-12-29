@@ -1,6 +1,6 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { LintOutcomeLinted, RejectedSourceError, SourceLint, SourcesRejected } from '../proof-system.ts';
+import type { LintOutcomeLinted, SourceError, SourceLint, SourcesRejected } from '../proof-system.ts';
 import type { LintedCrate, LintRun } from './lint-steps.ts';
 
 import { describe, expect, it } from 'vitest';
@@ -190,7 +190,7 @@ describe('readStepLints', () =>
     expect(readLints(testCase)).toEqual({ success: true, value: { kind: 'linted', lints: [testCase.lint] } });
   });
 
-  it.each<{ title: string; subject: SourceLint['subject']; lines: string[]; error: RejectedSourceError; }>([
+  it.each<{ title: string; subject: SourceLint['subject']; lines: string[]; error: SourceError; }>([
     {
       title: 'the step over the contracts names an error of the sources',
       subject: 'contract',

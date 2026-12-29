@@ -3,7 +3,7 @@ import type { ProofCrate } from './proof-system.ts';
 
 import { describe, expect, it } from 'vitest';
 
-import { packedRules, projectRules } from './package/rules.ts';
+import { checkedRules, projectRules } from './package/rules.ts';
 import { buildSpecManifest } from './project-manifest.fixtures.ts';
 import { buildSpecInternalCrate, buildSpecProgram } from './proof-crate.fixtures.ts';
 import { loadProofCrate, loadProofPrograms } from './proof-crate.ts';
@@ -123,7 +123,7 @@ describe('loadProofCrate', () =>
     ]);
 
     expect((await loadSpecCrate(folderPath)).internalCrates.faults).toEqual([]);
-    expect((await loadSpecCrate(folderPath, packedRules)).internalCrates.faults).toEqual([
+    expect((await loadSpecCrate(folderPath, checkedRules)).internalCrates.faults).toEqual([
       'the package has 33 internal crates, and at most 32 are allowed',
     ]);
   });

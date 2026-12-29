@@ -7,7 +7,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
 import { loadInternalCrateFolders } from './internal-crates.ts';
-import { checkedRules, dependencyRules, packedRules, projectRules } from './package/rules.ts';
+import { checkedRules, dependencyRules, projectRules } from './package/rules.ts';
 import { createSpecPackage } from './spec-package.fixtures.ts';
 
 const loadSpecFolders = (
@@ -121,7 +121,6 @@ describe('loadInternalCrateFolders', () =>
     const folderPath = await createSpecPackage(['crates/codec/rattlebell.json', 'crates/codec/src/lib.rt']);
 
     expect(await loadSpecFolders(folderPath, projectRules)).toEqual({ found: [], faults: [] });
-    expect(await loadSpecFolders(folderPath, packedRules)).toEqual({ found: [], faults: [] });
     expect(await loadSpecFolders(folderPath, checkedRules)).toEqual({
       found: [],
       faults: [
@@ -147,19 +146,19 @@ describe('loadInternalCrateFolders', () =>
     };
 
     expect(await loadSpecFolders(folderPath, projectRules)).toEqual(refused);
-    expect(await loadSpecFolders(folderPath, packedRules)).toEqual(refused);
     expect(await loadSpecFolders(folderPath, dependencyRules)).toEqual(accepted);
     expect(await loadSpecFolders(folderPath, checkedRules)).toEqual(accepted);
   });
 
-  it('holds a package to 32 internal crates where it is packed or checked, and nowhere else', async () =>
+  it('holds a package to 32 internal crates where it is checked, and nowhere else', async () =>
   {
     const folderPath = await createSpecPackage(Array.from({ length: 33 }, (_, i) => `crates/part${i}/src/lib.rt`));
-    const refused = { found: [], faults: ['the package has 33 internal crates, and at most 32 are allowed'] };
 
     expect((await loadSpecFolders(folderPath, projectRules)).found).toHaveLength(33);
     expect((await loadSpecFolders(folderPath, dependencyRules)).found).toHaveLength(33);
-    expect(await loadSpecFolders(folderPath, packedRules)).toEqual(refused);
-    expect(await loadSpecFolders(folderPath, checkedRules)).toEqual(refused);
+    expect(await loadSpecFolders(folderPath, checkedRules)).toEqual({
+      found: [],
+      faults: ['the package has 33 internal crates, and at most 32 are allowed'],
+    });
   });
 });
