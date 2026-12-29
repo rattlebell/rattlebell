@@ -17,6 +17,7 @@ import type {
   OfflineAge,
   ProgramStreams,
   ProgramTerminal,
+  ProtocolHost,
   ReportCommandEvent,
 } from './command.ts';
 import type { BellInstall } from './lib/bell-install.ts';
@@ -40,6 +41,7 @@ import { createProgramStore, PROGRAMS_FOLDER_NAME } from './lib/program-store.ts
 import { openRegistryAccess } from './lib/registry-access.ts';
 import { parseRegistryUrl } from './lib/registry.ts';
 import { quoteShellArgument } from './lib/shell-arguments.ts';
+import { catchFirstStopSignal } from './lib/stop-signal.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
 import { buildNote } from './output/blocks.ts';
 import { buildCommandHelpBlocks, buildGeneralHelpBlocks } from './output/help.ts';
@@ -50,12 +52,14 @@ import {
   createTerminalRenderer,
   drawPlainBlocks,
   findPersonScreens,
+  toDocumentedEvent,
 } from './terminal/index.ts';
 import {
   findProcessScreens,
   findProcessTerminalInput,
   getProcessProgramStreams,
   loadProcessStdin,
+  openProcessStreams,
   processTerminalOutput,
 } from './terminal/process-terminal.ts';
 import { createRouteProofSystem } from './toolchain/proof-system.ts';
@@ -74,6 +78,8 @@ type BuildCommandContext = (params: {
   env: Record<string, string>;
   registryUrl: string;
   isOffline: boolean;
+  // Whether the streams of bell hold its events and its outcome as JSON.
+  isJson: boolean;
   report: ReportCommandEvent;
   reportsRoutineLines: boolean;
   askPerson: AskPerson | null;
@@ -196,6 +202,7 @@ const dispatchCommand = async (params: {
     env: params.env,
     registryUrl: registryUrl.value,
     isOffline: params.isOffline,
+    isJson: globals.json,
     report: params.report,
     reportsRoutineLines: globals.json || globals.verbose,
     askPerson: params.askPerson,
@@ -350,70 +357,157 @@ const findCommandFolderPath = (env: Record<string, string>): string =>
   return folderPath === '' ? join(homedir(), '.local', 'bin') : resolve(folderPath);
 };
 
-export const buildProcessContext: BuildCommandContext = async (params) =>
+const createProcessCredentials = (env: Record<string, string>): CredentialsStore =>
+{
+  return createCredentialsStore(join(findRattlebellHomePath(env), CREDENTIALS_FILE_NAME));
+};
+
+// What every command of one run of bell shares, whoever called it.
+type RunSettings = Pick<CommandContext, 'env' | 'registryUrl'> & { isOffline: boolean; };
+
+type CallerPorts = Pick<
+  CommandContext,
+  | 'cwd'
+  | 'token'
+  | 'fetch'
+  | 'report'
+  | 'reportsRoutineLines'
+  | 'loadStdin'
+  | 'askPerson'
+  | 'programTerminal'
+  | 'protocolHost'
+>;
+
+const buildFolderContext = (params: RunSettings & CallerPorts): CommandContext =>
 {
   const rattlebellHomePath = findRattlebellHomePath(params.env);
-  const credentials = createCredentialsStore(join(rattlebellHomePath, CREDENTIALS_FILE_NAME));
-  const token = await loadRegistryToken({ env: params.env, credentials: credentials, registryUrl: params.registryUrl });
+  const storeFolderPath = join(rattlebellHomePath, STORE_FOLDER_NAME);
+  const readClock = (): Date => new Date();
+
+  return {
+    cwd: params.cwd,
+    env: params.env,
+    bellVersion: runningVersion,
+    registryUrl: params.registryUrl,
+    token: params.token,
+    ...openRegistryAccess({
+      registryUrl: params.registryUrl,
+      token: params.token,
+      fetch: params.fetch,
+      now: readClock,
+      report: params.report,
+      storeFolderPath: storeFolderPath,
+      isOffline: params.isOffline,
+    }),
+    credentials: createProcessCredentials(params.env),
+    store: createPackageStore(storeFolderPath),
+    compilers: createCompilerStore(join(rattlebellHomePath, COMPILERS_FOLDER_NAME)),
+    programs: createProgramStore(join(rattlebellHomePath, PROGRAMS_FOLDER_NAME)),
+    approvals: createProgramApprovals(join(rattlebellHomePath, PROGRAM_APPROVALS_FILE_NAME)),
+    keptPrograms: createKeptPrograms(join(rattlebellHomePath, KEPT_PROGRAMS_FOLDER_NAME)),
+    commandFolderPath: findCommandFolderPath(params.env),
+    buildProofSystem: (run) =>
+    {
+      return createRouteProofSystem({
+        route: run.route,
+        commandText: run.commandText,
+        platform: process.platform,
+        folderPath: params.cwd,
+        env: params.env,
+      });
+    },
+    host: {
+      platform: process.platform,
+      arch: process.arch,
+      loadCpuInfoText: loadCpuInfoText,
+      loadPythonProbe: () => loadPythonProbe(params.env),
+      user: findProcessUser(),
+    },
+    now: readClock,
+    report: params.report,
+    reportsRoutineLines: params.reportsRoutineLines,
+    loadStdin: params.loadStdin,
+    askPerson: params.askPerson,
+    programTerminal: params.programTerminal,
+    protocolHost: params.protocolHost,
+  };
+};
+
+// The global fetch, whose requests end with the signal as well as with the one their caller gives.
+const buildEndingFetch = (signal: AbortSignal): typeof fetch =>
+{
+  return (input, init) =>
+  {
+    const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : null);
+    const signals = callerSignal === null ? [signal] : [signal, callerSignal];
+
+    return fetch(input, { ...init, signal: AbortSignal.any(signals) });
+  };
+};
+
+const refuseCallStdin = (): Promise<never> =>
+{
+  return Promise.reject(new Error('The stdin of bell belongs to the protocol, so no call of a client reads it.'));
+};
+
+const buildProtocolHost = (settings: RunSettings): ProtocolHost =>
+{
+  return {
+    openConnection: () =>
+    {
+      return { ...openProcessStreams(), stopSignal: catchFirstStopSignal() };
+    },
+    openCallContext: (call) =>
+    {
+      return buildFolderContext({
+        ...settings,
+        cwd: call.folderPath,
+        token: null,
+        fetch: buildEndingFetch(call.signal),
+        report: (event) =>
+        {
+          call.report(toDocumentedEvent(event));
+        },
+        // As under --json, since a program reads the lines here too.
+        reportsRoutineLines: true,
+        loadStdin: refuseCallStdin,
+        askPerson: null,
+        programTerminal: null,
+        protocolHost: null,
+      });
+    },
+  };
+};
+
+export const buildProcessContext: BuildCommandContext = async (params) =>
+{
+  const token = await loadRegistryToken({
+    env: params.env,
+    credentials: createProcessCredentials(params.env),
+    registryUrl: params.registryUrl,
+  });
 
   if (!token.success)
   {
     return token;
   }
 
-  const storeFolderPath = join(rattlebellHomePath, STORE_FOLDER_NAME);
-  const readClock = (): Date => new Date();
-  const cwd = process.cwd();
+  const settings: RunSettings = { env: params.env, registryUrl: params.registryUrl, isOffline: params.isOffline };
 
   return {
     success: true,
-    value: {
-      cwd: cwd,
-      env: params.env,
-      bellVersion: runningVersion,
-      registryUrl: params.registryUrl,
+    value: buildFolderContext({
+      ...settings,
+      cwd: process.cwd(),
       token: token.value,
-      ...openRegistryAccess({
-        registryUrl: params.registryUrl,
-        token: token.value,
-        fetch: fetch,
-        now: readClock,
-        report: params.report,
-        storeFolderPath: storeFolderPath,
-        isOffline: params.isOffline,
-      }),
-      credentials: credentials,
-      store: createPackageStore(storeFolderPath),
-      compilers: createCompilerStore(join(rattlebellHomePath, COMPILERS_FOLDER_NAME)),
-      programs: createProgramStore(join(rattlebellHomePath, PROGRAMS_FOLDER_NAME)),
-      approvals: createProgramApprovals(join(rattlebellHomePath, PROGRAM_APPROVALS_FILE_NAME)),
-      keptPrograms: createKeptPrograms(join(rattlebellHomePath, KEPT_PROGRAMS_FOLDER_NAME)),
-      commandFolderPath: findCommandFolderPath(params.env),
-      buildProofSystem: (run) =>
-      {
-        return createRouteProofSystem({
-          route: run.route,
-          commandText: run.commandText,
-          platform: process.platform,
-          folderPath: cwd,
-          env: params.env,
-        });
-      },
-      host: {
-        platform: process.platform,
-        arch: process.arch,
-        loadCpuInfoText: loadCpuInfoText,
-        loadPythonProbe: () => loadPythonProbe(params.env),
-        user: findProcessUser(),
-      },
-      now: readClock,
+      fetch: fetch,
       report: params.report,
       reportsRoutineLines: params.reportsRoutineLines,
       loadStdin: loadProcessStdin,
       askPerson: params.askPerson,
       programTerminal: params.programTerminal,
-      protocolHost: null,
-    },
+      protocolHost: params.isJson ? null : buildProtocolHost(settings),
+    }),
   };
 };
 
