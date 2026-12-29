@@ -251,7 +251,9 @@ const dispatchCommand = async (params: {
     return toCommandOutcome(context, null);
   }
 
-  const result = await entry.execute(commandArguments.value.input, context.value);
+  const result = await entry.execute(commandArguments.value.input, context.value).finally(
+    context.value.compilers.release,
+  );
 
   // Read once the command ended, since each saved answer it took counts.
   return toCommandOutcome(result, findOfflineAge(context.value));

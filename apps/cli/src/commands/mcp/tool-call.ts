@@ -112,7 +112,9 @@ export const answerToolCall = async (params: {
     {
       progress.report(runningActivity);
 
-      return runInterruptibly(params.signal, () => params.tool.run(params.input, context));
+      return runInterruptibly(params.signal, () => params.tool.run(params.input, context)).finally(
+        context.compilers.release,
+      );
     };
     const outcome = params.tool.takesTurn
       ? await params.queue.runInTurn({

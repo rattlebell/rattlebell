@@ -410,6 +410,13 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
   },
 ): Promise<BellResult<ToolchainRun<TToolchain>>> =>
 {
+  const held = await params.context.compilers.hold(params.key.compiler);
+
+  if (!held.success)
+  {
+    return held;
+  }
+
   const loaded = await params.loadToolchain({
     compilers: params.context.compilers,
     registry: params.context.registry,

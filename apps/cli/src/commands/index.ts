@@ -50,6 +50,7 @@ import { runCommand } from './run.ts';
 import { searchCommand } from './search.ts';
 import { storePruneCommand } from './store.ts';
 import { testCommand } from './test.ts';
+import { toolchainRemoveCommand } from './toolchain-remove.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
 import { treeCommand } from './tree.ts';
 import { undeprecateCommand } from './undeprecate.ts';
@@ -100,6 +101,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   mcp: bindCatalogueCommand('mcp', mcpCommand),
   'toolchain install': bindCatalogueCommand('toolchain install', toolchainInstallCommand),
   'toolchain ls': bindCatalogueCommand('toolchain ls', toolchainLsCommand),
+  'toolchain remove': bindCatalogueCommand('toolchain remove', toolchainRemoveCommand),
   'add -g': bindCatalogueCommand('add -g', addGlobalCommand),
   'ls -g': bindCatalogueCommand('ls -g', lsGlobalCommand),
   'outdated -g': bindCatalogueCommand('outdated -g', outdatedGlobalCommand),

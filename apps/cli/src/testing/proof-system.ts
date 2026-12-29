@@ -40,7 +40,7 @@ import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names
 import { versionSchema } from '@rattlebell/contract/versions';
 import { buildSpecCrateFunction } from '@rattlebell/proof-system/crate-function.fixtures';
 
-import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
+import { toLockedBuild } from '../lib/compiler-store.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from '../lib/store.ts';
 import { getSpecValue } from './bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
@@ -59,6 +59,7 @@ import {
   specAppManifest,
   specGeometryManifest,
 } from './project-crates.ts';
+import { createTemporaryCompilerStore } from './temporary-compiler-store.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
 
 const specCrateVersion = versionSchema.parse('1.0.0');
@@ -371,7 +372,7 @@ export const setUpSpecCompilerProject = async (params: {
 }): Promise<SpecCompilerProject> =>
 {
   const projectFolderPath = await createTemporaryFolder();
-  const compilers = createCompilerStore(await createTemporaryFolder());
+  const compilers = await createTemporaryCompilerStore();
   const reportedEvents: CommandEvent[] = [];
 
   if (params.fetch === undefined)
