@@ -19,6 +19,7 @@ import {
   SPEC_INTEL_MAC_HOST,
   SPEC_MAC_HOST,
   SPEC_SUPPORTED_HOST,
+  SPEC_WINDOWS_HOST,
 } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
@@ -211,6 +212,7 @@ describe('the commands bell add -g makes', () =>
   it.each([
     { title: 'Linux on arm64', host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' } },
     { title: 'a Mac with an Intel processor', host: SPEC_INTEL_MAC_HOST },
+    { title: 'Windows on x86-64', host: SPEC_WINDOWS_HOST },
   ])('makes no link on $title, and names the call that runs the program in Docker', async ({ host }) =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile], host: host });

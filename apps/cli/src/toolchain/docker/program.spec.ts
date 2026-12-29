@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { UnboundedProcessEnd } from '@rattlebell/child-process/foreground-process';
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import type { ContainerHostSystem } from '../host.ts';
 import type { RelayedPort } from './port-relay.ts';
 
 import { runForegroundProcess } from '@rattlebell/child-process/foreground-process';
@@ -16,7 +17,7 @@ import { getSpecError } from '../../testing/bell-result.ts';
 import { createSpecDocker } from '../../testing/docker.ts';
 import { listenOnSpecPort } from '../../testing/tcp.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
-import { listProgramVariableNames, planDockerProgram, runDockerProgram } from './program.ts';
+import { buildProgramView, planDockerProgram, runDockerProgram } from './program.ts';
 import { planDockerRun } from './run.ts';
 
 const SECRET = 'spec-secret-value';
@@ -26,6 +27,7 @@ const specProgram = {
   imagePull: 'missing' as const,
   pythonPath: '/usr/bin/python3',
   user: { userId: 501, groupId: 20 },
+  hostSystem: 'posix' as const,
   folderPath: '/work/app',
   programPath: '/work/app/.rattlebell/build/app',
   programArguments: ['a b', '--help'],
@@ -33,15 +35,18 @@ const specProgram = {
   stdin: 'terminal' as const,
 };
 
+const specContainer = { containerName: 'rattlebell-run-1', mounts: [], view: buildProgramView(specProgram) };
+
 describe('planDockerProgram', () =>
 {
   it('plans the whole command line, with the name of each variable and no value of one', () =>
   {
+    const { programPath } = specProgram;
     const command = planDockerRun(planDockerProgram(specProgram, {
-      containerName: 'rattlebell-run-1',
+      ...specContainer,
       mounts: [
-        { source: '/work/app', containerPath: '/work/app', isReadOnly: false },
-        { source: specProgram.programPath, containerPath: specProgram.programPath, isReadOnly: true },
+        { kind: 'bind', sourcePath: '/work/app', containerPath: '/work/app', isReadOnly: false },
+        { kind: 'bind', sourcePath: programPath, containerPath: programPath, isReadOnly: true },
       ],
     }));
 
@@ -103,9 +108,7 @@ describe('planDockerProgram', () =>
     { stdin: 'closed' as const, options: [] },
   ])('takes the options $options for a stdin that is $stdin', (testCase) =>
   {
-    const command = planDockerRun(
-      planDockerProgram({ ...specProgram, stdin: testCase.stdin }, { containerName: 'rattlebell-run-1', mounts: [] }),
-    );
+    const command = planDockerRun(planDockerProgram({ ...specProgram, stdin: testCase.stdin }, specContainer));
 
     expect(command.filter((argument) => argument === '--interactive' || argument === '--tty')).toEqual(
       testCase.options,
@@ -119,9 +122,9 @@ describe('planDockerProgram', () =>
     { folderPath: '/private/tmp', memoryFolderPaths: ['/tmp'] },
   ])('keeps $memoryFolderPaths in memory for a run in $folderPath, and HOME at /tmp', (testCase) =>
   {
-    const run = planDockerProgram({ ...specProgram, folderPath: testCase.folderPath }, {
-      containerName: 'rattlebell-run-1',
-      mounts: [],
+    const run = planDockerProgram(specProgram, {
+      ...specContainer,
+      view: buildProgramView({ ...specProgram, folderPath: testCase.folderPath }),
     });
 
     expect(run.reach.memoryFolderPaths).toEqual(testCase.memoryFolderPaths);
@@ -129,18 +132,53 @@ describe('planDockerProgram', () =>
   });
 });
 
-describe('listProgramVariableNames', () =>
+describe('buildProgramView', () =>
 {
-  it('leaves out the variables that describe this machine, and keeps every other', () =>
+  it('keeps the paths of a Mac and of Linux', () =>
+  {
+    expect(buildProgramView(specProgram)).toMatchObject({
+      folderPath: specProgram.folderPath,
+      programPath: specProgram.programPath,
+    });
+  });
+
+  it.each([
+    String.raw`D:\my work\app\.rattlebell\build\app`,
+    String.raw`\\wsl.localhost\Ubuntu\home\me\app`,
+  ])('gives the project and the program of Windows at %s places a container can hold', (programPath) =>
+  {
+    expect(
+      buildProgramView({ hostSystem: 'windows', folderPath: 'D:\\my work\\app', programPath: programPath, env: {} }),
+    ).toEqual({ folderPath: '/rattlebell/project', programPath: '/rattlebell/program/app', variableNames: [] });
+  });
+
+  it('leaves out the variables that describe a machine of Windows, whatever their case', () =>
+  {
+    const machineNames = [
+      ...['Path', 'PATHEXT', 'TEMP', 'tmp', 'USERPROFILE', 'USERNAME', 'USERDOMAIN', 'USERDOMAIN_ROAMINGPROFILE'],
+      ...['HOMEDRIVE', 'HOMEPATH', 'Home', 'COMPUTERNAME', 'LOGONSERVER', 'SESSIONNAME', 'SystemRoot', 'SystemDrive'],
+      ...['windir', 'ComSpec', 'APPDATA', 'LOCALAPPDATA', 'ALLUSERSPROFILE', 'ProgramData', 'ProgramFiles'],
+      ...['ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432'],
+      ...['PUBLIC', 'PSModulePath', 'OS', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OneDrive'],
+      ...['OneDriveConsumer', 'DriverData', '=C:', 'docker_host', 'SHELL'],
+    ];
+    const programNames = ['PORT', 'Database_Url', 'HOMEPAGE', 'USER_ID', 'OS_REGION', 'TEMPERATURE'];
+    const env = Object.fromEntries([...machineNames, ...programNames].map((name) => [name, 'value']));
+
+    expect(buildProgramView({ ...specProgram, hostSystem: 'windows', env: env }).variableNames).toEqual(programNames);
+  });
+
+  it('leaves out the variables that describe a machine of another system, and keeps every other', () =>
   {
     const machineNames = [
       ...['PATH', 'HOME', 'TMPDIR', 'SHELL', 'PWD', 'OLDPWD', 'SHLVL', 'USER', 'LOGNAME', '_'],
       ...['SSH_AUTH_SOCK', 'DOCKER_HOST', 'XPC_FLAGS', '__CFBundleIdentifier'],
     ];
-    const programNames = ['PORT', 'DATABASE_URL', 'HOMEPAGE', 'USER_ID', 'LANG'];
+    // The last two are names of a machine on Windows alone.
+    const programNames = ['PORT', 'DATABASE_URL', 'HOMEPAGE', 'USER_ID', 'LANG', 'path', 'TEMP'];
     const env = Object.fromEntries([...machineNames, ...programNames].map((name) => [name, 'value']));
 
-    expect(listProgramVariableNames(env)).toEqual(programNames);
+    expect(buildProgramView({ ...specProgram, env: env }).variableNames).toEqual(programNames);
   });
 });
 
@@ -149,7 +187,7 @@ type SpecDockerRun = {
   reportedPorts: RelayedPort[];
 };
 
-const runSpecProgram = async (path: string): Promise<SpecDockerRun> =>
+const runSpecProgram = async (path: string, hostSystem: ContainerHostSystem = 'posix'): Promise<SpecDockerRun> =>
 {
   const reportedPorts: RelayedPort[] = [];
   // Outside the folder of the run, as one of the program store.
@@ -157,6 +195,7 @@ const runSpecProgram = async (path: string): Promise<SpecDockerRun> =>
 
   const end = await runDockerProgram({
     ...specProgram,
+    hostSystem: hostSystem,
     programPath: join(programFolderPath, 'app'),
     folderPath: await createTemporaryFolder(),
     env: { DATABASE_PASSWORD: SECRET, PATH: path },
@@ -207,6 +246,20 @@ describe('runDockerProgram', () =>
     expect(calls).toMatch(
       /--mount type=bind,source=(\S+),target=\S+ --mount type=bind,source=(?!\1)(\S+)\/app,target=\S+\/app,readonly /u,
     );
+  });
+
+  it('mounts, runs in, and starts what it names in the container on Windows', async () =>
+  {
+    const docker = await createSpecDocker('[ "$1" = run ] && exit 0; exit 1');
+
+    await runSpecProgram(`${docker.folderPath}:/usr/bin:/bin`, 'windows');
+
+    const calls = await readFile(docker.callsPath, 'utf8');
+
+    expect(calls).toContain(' --workdir /rattlebell/project ');
+    expect(calls).toMatch(/ --mount type=bind,source=\S+,target=\/rattlebell\/project /u);
+    expect(calls).toMatch(/ --mount type=bind,source=\S+\/app,target=\/rattlebell\/program\/app,readonly /u);
+    expect(calls).toContain(' /rattlebell/program/app a b --help\n');
   });
 
   it.each([
