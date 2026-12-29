@@ -3,6 +3,8 @@ import type { ReadableFunction } from '@rattlebell/contract/capabilities';
 import { isIoClause } from '@rattlebell/contract/contracts-document';
 import { z } from 'zod';
 
+// A change of what readFunctionIo or isForeignCode answers raises CAPABILITY_READING_RULE_VERSION of the contract.
+
 export const crateLineSchema = z.object({
   reason: z.literal('crate'),
   crate: z.string(),
