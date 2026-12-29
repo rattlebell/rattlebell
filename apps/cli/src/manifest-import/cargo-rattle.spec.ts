@@ -179,6 +179,39 @@ checked = "2026-12-01"
     ]);
   });
 
+  it.each([
+    [
+      'a path and a url',
+      { packages: { lib: { version: '1.0.0', path: '../lib', url: 'https://github.com/acme/lib/a.zip' } } },
+      { kind: 'path', folder: { file: 'Rattle.json', path: '../lib' } },
+      'packages.lib.url',
+    ],
+    [
+      'a from and a url',
+      {
+        packages: { lib: { version: '1.0.0', url: 'https://github.com/acme/lib/a.zip' } },
+        requires: { lib: { version: '1.0.0', from: 'github.com/acme/lib' } },
+      },
+      { kind: 'github', owner: 'acme', origin: 'github.com/acme/lib' },
+      'packages.lib.url',
+    ],
+    [
+      'a path and a from',
+      {
+        packages: { lib: { version: '1.0.0', path: '../lib' } },
+        requires: { lib: { version: '1.0.0', from: 'github.com/acme/lib' } },
+      },
+      { kind: 'path', folder: { file: 'Rattle.json', path: '../lib' } },
+      'requires.lib.from',
+    ],
+  ])('takes the place of a package that names %s', (_, manifest, source, overruledKey) =>
+  {
+    const { dependencies, foreignKeys } = readRattleJson({ crates: { app: { deps: ['lib'] } }, ...manifest });
+
+    expect(dependencies).toEqual([{ crateName: 'lib', requirement: '1.0.0', range: '^1.0.0', source: source }]);
+    expect(foreignKeys.map((foreignKey) => foreignKey.key)).toEqual([overruledKey]);
+  });
+
   it('lists the settings and the lacked dependencies of a further crate in the current folder alone', () =>
   {
     const { foreignKeys, decisions } = readRattleJson({
