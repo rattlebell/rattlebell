@@ -119,7 +119,11 @@ They protect against a known weakness that the users of a package never hear of.
 
 The owner of a package files an advisory with `bell advisory file`. It says which versions have the weakness, how bad it is, and which version fixes it. Everyone can read it with `bell advisory ls` and `bell advisory info`, and it can be withdrawn but never deleted.
 
-An advisory keeps no version from being installed, and `bell audit` and the installs do not read advisories yet. To keep new installs off the affected versions, the owner yanks them too. The registry at rattlebell.com does not take advisories yet. See [Security advisories](/docs/advisories), also for how to report a weakness that is not public yet.
+An install of a project warns of each locked version an advisory reaches, and refuses none. [bell audit](/docs/installing#bell-audit) lists every such version of the lockfile and fails a job of CI on one, and [bell audit --fix](/docs/installing#bell-audit---fix) moves off them within the ranges of the project. To keep new installs off the affected versions, the owner yanks them too.
+
+An advisory does not lift the [minimum release age](#the-minimum-release-age) for the version that fixes it. Otherwise whoever took over an account could publish a malicious version, file an advisory that names it as the fix, and have it installed at once. So `bell audit --fix` leaves a version that is too young out and says so. To take it now, after you looked at it, run [bell add --allow-young](/docs/dependencies#take-a-young-version-now).
+
+See [Security advisories](/docs/advisories), also for how to report a weakness that is not public yet.
 
 ## Who owns a name
 
