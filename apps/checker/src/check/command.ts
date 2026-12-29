@@ -84,9 +84,9 @@ export const runCheckCommand = async (programCommand: string[]): Promise<number>
     programCommand: programCommand,
     toolchainsFolderPath: TOOLCHAINS_FOLDER_PATH,
     bellVersion: BELL_VERSION,
-    endCheckerProcesses: () =>
+    endCheckerProcesses: (onStderrLine) =>
     {
-      return endCheckerUserProcesses(checkerUser.value);
+      return endCheckerUserProcesses(checkerUser.value, onStderrLine);
     },
     now: readClock,
     log: log,

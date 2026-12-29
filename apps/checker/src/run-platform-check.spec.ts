@@ -156,6 +156,31 @@ describe('runPlatformCheck', () =>
     expect(run.prover).toBeNull();
   });
 
+  it('saves timed-out for a prover process its timeout stops', async () =>
+  {
+    // The 30 s of the hard stop and the 2 s the prover process needs to stop leave it 1 s.
+    const run = await runSpecCheck({ timeoutSeconds: 33, exitCode: null });
+
+    expect(run.prover).not.toBeNull();
+    expect(run.savedDocuments).toEqual([
+      buildSavedDocument({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 33 } }),
+    ]);
+  });
+
+  it('logs each line the end of the processes prints to stderr, which says why it did not start', async () =>
+  {
+    const run = await runSpecCheck({
+      onProcessesEnd: (_programsFolderPath, onStderrLine) =>
+      {
+        onStderrLine('a line of the end');
+
+        return Promise.resolve();
+      },
+    });
+
+    expect(run.logEntries).toContainEqual({ event: 'prover-stderr', facts: { line: 'a line of the end' } });
+  });
+
   it.each<{ title: string; run: Parameters<typeof runSpecCheck>[0]; reason: string; }>([
     {
       title: 'the prover process answers no verdict',
@@ -174,6 +199,17 @@ describe('runPlatformCheck', () =>
       title: 'the prover process fails, whatever it printed',
       run: { exitCode: 1 },
       reason: 'the prover process exited with the code 1',
+    },
+    {
+      title: 'neither the prover process nor the end of the processes starts',
+      run: { exitCode: 1, processesEnd: { kind: 'exited', exitCode: 1 } },
+      reason:
+        'the prover process exited with the code 1, and the end of the processes of the checker user exited with the code 1',
+    },
+    {
+      title: 'the prover process timed out and its processes may live on',
+      run: { timeoutSeconds: 33, exitCode: null, processesEnd: { kind: 'exited', exitCode: 1 } },
+      reason: 'the end of the processes of the checker user exited with the code 1',
     },
   ])('saves undecided with its reason, and logs that once, where $title', async (testCase) =>
   {
