@@ -323,7 +323,7 @@ const listWithheldPrograms = (entries: ListedProgram[]): WithheldProgram[] =>
 };
 
 // The targets bell can name to a person: those whose file is served, and the one this machine builds for.
-const listAvailableTargets = (entries: ListedProgram[], machineTargets: CompilerTarget[]): CompilerTarget[] =>
+export const listAvailableTargets = (entries: ListedProgram[], machineTargets: CompilerTarget[]): CompilerTarget[] =>
 {
   const withheld = listWithheldPrograms(entries);
 

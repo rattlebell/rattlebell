@@ -11,7 +11,10 @@ import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
+  buildSpecProgramCheck,
+  buildSpecServedProgram,
   buildSpecVersionAdvisory,
+  buildSpecWithheldProgram,
   specCompiler,
   specDeprecation,
   specOtherCompiler,
@@ -383,7 +386,7 @@ describe('bell info', () =>
 
 const drawInfo = (
   versions: PackageVersion[],
-  result: Partial<Pick<InfoResult, 'weeklyDownloads' | 'tooYoung'>> = {},
+  result: Partial<Pick<InfoResult, 'weeklyDownloads' | 'tooYoung' | 'versionDetail'>> = {},
 ): ReturnType<typeof drawSpecResult> =>
 {
   return drawSpecResult(infoCommand, {
@@ -400,6 +403,94 @@ const drawInfo = (
 
 describe('what bell info shows', () =>
 {
+  const tool = buildSpecServedProgram({ name: 'serve' });
+  const missing = buildSpecWithheldProgram({ name: 'migrate', cause: { kind: 'file-missing' } });
+  const blocked = buildSpecWithheldProgram({ name: 'halt', cause: { kind: 'blocked', message: 'Taken back.' } });
+  const programVersion = buildInfoVersion({
+    version: '1.0.0',
+    dependencies: { io: '^1.0.0' },
+    platform: [buildSpecProgramCheck([
+      { dependencies: { io: '1.0.0' }, programs: [tool, missing, blocked] },
+      { dependencies: { io: '1.1.0' }, programs: [tool] },
+    ])],
+  });
+
+  it('distinguishes proved programs, local builds and withheld files across accepted combinations', () =>
+  {
+    const drawn = drawInfo([programVersion]);
+
+    for (const text of [drawn.plain, drawn.person])
+    {
+      expect(text).toMatch(/Program +Target +Source +Combinations/u);
+      expect(text).toMatch(/serve +x86-64 Linux +proved file +2 of 2/u);
+      expect(text).toMatch(/serve +macOS on Apple silicon +local build +2 of 2/u);
+      expect(text).toMatch(/migrate +x86-64 Linux +withheld +1 of 2/u);
+      expect(text).toMatch(/migrate +macOS on Apple silicon +local build +1 of 2/u);
+      expect(text).toMatch(/halt +x86-64 Linux +blocked +1 of 2/u);
+      expect(text).not.toMatch(/halt +macOS/u);
+      expect(text.match(/serve +x86-64 Linux/gu)).toHaveLength(1);
+    }
+  });
+
+  it('only shows programs of the version in the heading, including an exact older version', () =>
+  {
+    const latest = buildInfoVersion({ version: '1.2.0' });
+    const exact = drawInfo([programVersion], { versionDetail: { version: programVersion.version, latestCheck: null } });
+
+    expect(drawInfo([programVersion, latest]).plain).not.toContain('serve');
+    expect(exact.plain).toContain('serve');
+    expect(drawInfo([latest]).plain).not.toContain('Program');
+  });
+
+  it('uses the check that counts for the version, even when an older check listed programs', () =>
+  {
+    const version = buildInfoVersion({
+      version: '2.0.0',
+      platform: [
+        buildSpecProgramCheck([{ dependencies: {}, programs: [tool] }], specOtherCompiler),
+        buildSpecProgramCheck([{ dependencies: {}, programs: [missing] }]),
+      ],
+    });
+
+    const { plain } = drawInfo([version]);
+    expect(plain).toContain('migrate');
+    expect(plain).not.toContain('serve');
+    expect(plain).not.toContain('Combinations');
+  });
+
+  it('offers no builds for unknown reasons for withholding a file, or where the registry blocked another target', () =>
+  {
+    const version = buildInfoVersion({
+      version: '2.0.0',
+      platform: [buildSpecProgramCheck([{
+        dependencies: {},
+        programs: [
+          buildSpecWithheldProgram({ name: 'unknown', cause: null }),
+          blocked,
+          buildSpecServedProgram({ name: 'halt', target: 'aarch64-darwin' }),
+        ],
+      }])],
+    });
+
+    const { plain } = drawInfo([version]);
+    expect(plain).toMatch(/unknown +x86-64 Linux +withheld/u);
+    expect(plain).toMatch(/halt +macOS on Apple silicon +blocked/u);
+    expect(plain).not.toContain('local build');
+    expect(plain).not.toContain('proved file');
+  });
+
+  it('does not present a yanked or unpublished version as a source of programs', () =>
+  {
+    const versionDetail = { version: programVersion.version, latestCheck: null };
+    const yank = { yankedAt: '2026-02-01T00:00:00.000Z', message: 'Use another version.' };
+
+    expect(drawInfo([{ ...programVersion, yank: yank }], { versionDetail: versionDetail }).plain).not.toContain(
+      'serve',
+    );
+    expect(drawInfo([{ ...programVersion, state: 'unpublished' }], { versionDetail: versionDetail }).plain).not
+      .toContain('serve');
+  });
+
   it('names the facts of the newest published version, before a table of every version', () =>
   {
     const versions = [

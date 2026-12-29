@@ -72,6 +72,14 @@ The versions stand in the order of their numbers, the lowest first. A version pu
 
 An unpublished version keeps its line, because its number stays taken; see [Unpublishing](/docs/unpublishing).
 
+### Programs of a package
+
+When the platform check for the version in the heading lists [programs](/docs/published-programs), `bell info` shows their names and targets. Ask for `bell info <name>@<version>` to see the programs of a different version. The table leaves out yanked and unpublished versions.
+
+A **proved file** comes from the registry. A **local build** needs a toolchain on the target machine. A **withheld** file is unavailable from the registry, though a local build may be possible on another target. A **blocked** program cannot be run with `bell x`.
+
+Where the check accepted several combinations of dependencies, the last column counts how many give that row. For example, `1 of 2` means the versions below the package can change which programs you get. This listing reads the package document without resolving dependencies or downloading any program.
+
 ### The check of one version
 
 ```sh

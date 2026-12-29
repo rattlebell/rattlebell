@@ -1,11 +1,14 @@
-import type { CheckRun, PackageCheck } from '@rattlebell/contract/checks';
+import type { CheckRun, PackageCheck, ProgramSet } from '@rattlebell/contract/checks';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 import type { ReleaseAgeSettings, ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
 
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import {
+  compilerTargetSchema,
+  compilerTargetTexts,
   DEFAULT_COMPILER_DISTRIBUTION,
   formatCompilerKey,
   formatCompilerText,
@@ -39,6 +42,7 @@ import { loadProject } from '../lib/project.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatIsoTime } from '../output/format-iso-time.ts';
 import { describeCheckAnswer } from '../resolve/answer-text.ts';
+import { listAvailableTargets } from '../resolve/published-program.ts';
 
 // Every version holds a list of advisories, as scripts read it since bell 0.14.0, also where the registry sent none.
 type InfoDocument = Omit<PackageDocument, 'versions'> & {
@@ -64,11 +68,17 @@ type YoungInfoVersion = ReleaseAgeWait & {
 
 const NO_VALUE_TEXT = 'none';
 
-// The repository and keywords of the version named, or of the newest published version that is not yanked.
-const listCurrentVersionRows = (result: InfoResult): string[][] =>
+// The version named, or the newest published version that is not yanked.
+const findShownVersion = (result: InfoResult): PackageVersion | null =>
 {
   const { versions } = result.document;
-  const current = result.versionDetail === undefined ? findNewestResolvableVersion(versions) : versions[0] ?? null;
+
+  return result.versionDetail === undefined ? findNewestResolvableVersion(versions) : versions[0] ?? null;
+};
+
+const listCurrentVersionRows = (result: InfoResult): string[][] =>
+{
+  const current = findShownVersion(result);
 
   if (current === null)
   {
@@ -100,6 +110,57 @@ const buildPackageTable = (result: InfoResult): Block =>
       ...downloadRows,
     ],
   };
+};
+
+// For one accepted combination, show the files and the local builds bell x knows about on any machine.
+const listProgramRows = (set: ProgramSet): string[][] =>
+{
+  const rows: string[][] = [];
+
+  for (const [name, entries] of Map.groupBy(set.programs, (program) => program.name))
+  {
+    const available = listAvailableTargets(entries, compilerTargetSchema.options);
+    const blocked = entries.some((entry) => entry.state === 'withheld' && entry.cause?.kind === 'blocked');
+
+    for (const target of compilerTargetSchema.options)
+    {
+      const entry = entries.find((candidate) => candidate.target === target);
+
+      if (available.includes(target))
+      {
+        rows.push([name, compilerTargetTexts[target], entry?.state === 'served' ? 'proved file' : 'local build']);
+      }
+      else if (entry !== undefined)
+      {
+        rows.push([name, compilerTargetTexts[target], blocked ? 'blocked' : 'withheld']);
+      }
+    }
+  }
+
+  return rows;
+};
+
+const listProgramBlocks = (version: PackageVersion | null): Block[] =>
+{
+  const check = version === null || !isVersionResolvable(version) ? null : findCountingCheck(version, null);
+
+  if (check?.state !== 'accepted' || check.programSets === undefined)
+  {
+    return [];
+  }
+
+  // A package can offer different programs with different versions below it. Count the combinations for each row.
+  const counts = Map.groupBy(check.programSets.flatMap(listProgramRows), (row) => row.join(' '));
+  const total = check.acceptedCombinations.length;
+  const header = ['Program', 'Target', 'Source', ...(total > 1 ? ['Combinations'] : [])];
+  const rows = [...counts].toSorted(([left], [right]) => compareCodeUnits(left, right)).flatMap(([, matches]) =>
+  {
+    const [row] = matches;
+
+    return row === undefined ? [] : [[...row, ...(total > 1 ? [`${matches.length} of ${total}`] : [])]];
+  });
+
+  return rows.length === 0 ? [] : [{ kind: 'table', header: header, rows: rows }];
 };
 
 // One deprecation often marks many versions, so its message stands here once and not in their rows.
@@ -382,6 +443,7 @@ export const infoCommand: Command<'info', InfoResult> = {
     return [
       buildNote(formatPackageDisplayName(result.document.name)),
       buildPackageTable(result),
+      ...listProgramBlocks(findShownVersion(result)),
       ...listDeprecationBlocks(result.document.versions, reader),
       buildVersionTable(result, reader),
       ...listLatestCheckBlocks(result.versionDetail?.latestCheck ?? null),
