@@ -79,6 +79,7 @@ export const membersRoutes = {
   listVersionFiles: buildMemberRoute(packagesRoutes.listVersionFiles),
   getVersionFile: buildMemberRoute(packagesRoutes.getVersionFile),
   getContractsDocument: buildMemberRoute(packagesRoutes.getContractsDocument),
+  getVersionCapabilities: buildMemberRoute(packagesRoutes.getVersionCapabilities),
   getCheckRun: buildMemberRoute(packagesRoutes.getCheckRun),
   // Where to download the tarball without a token until expiresAt.
   getVersionTarball: {

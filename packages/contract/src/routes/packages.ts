@@ -16,6 +16,7 @@ import {
   platformCheckSchema,
   platformCheckStateSchema,
 } from '../platform-checks.ts';
+import { versionCapabilitiesSchema } from '../version-capabilities.ts';
 import { versionIdentitySchema } from '../version-identity.ts';
 import { versionSchema } from '../versions.ts';
 import { downloadCountSchema } from './downloads.ts';
@@ -255,6 +256,18 @@ export const packagesRoutes = {
     accepts: [],
     request: versionIdentitySchema,
     response: contractsDocumentReadingSchema,
+  },
+  // What a published version may do to the machine, by itself and through the versions below it. The check that
+  // findCountingCheck of package-document.ts gives without a pin names the compiler, and the versions below are one
+  // combination of that check, for an accepted version one of its acceptedCombinations; not-found for each version
+  // listVersionFiles answers it for.
+  getVersionCapabilities: {
+    kind: 'json',
+    method: 'GET',
+    path: '/packages/:name/versions/:version/capabilities',
+    accepts: [],
+    request: versionIdentitySchema,
+    response: versionCapabilitiesSchema,
   },
   // The latest run of the check of a version with one compiler, which can differ from what the package document says of
   // it; not-found when the version has no check with that compiler.

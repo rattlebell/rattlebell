@@ -4,6 +4,7 @@ import { checkIdentitySchema, sourcePlaceSchema } from './checks.ts';
 import { foreignLineSchema, foreignTextSchema } from './foreign-text.ts';
 import { buildClosedSchema, buildKindMarkerSchema, buildKnownListSchema } from './known-values.ts';
 import { scoredDimensionSchema } from './package-scores.ts';
+import { buildVersionReadingSchema } from './version-reading.ts';
 
 // Which functions one version of a package offers to another package, and what their contracts promise. A program offers
 // none. It says what the sources state, never that it is proved: only the findings of the registry say that.
@@ -203,16 +204,7 @@ export const contractsDocumentSchema = documentFieldsSchema.extend({
 
 export type ContractsDocument = z.infer<typeof contractsDocumentSchema>;
 
-// What the registry answers for one version. Closed: a released client refuses the whole answer for a state it does not
-// know, so a new reason for a missing document adds a field, never a state.
-export const contractsDocumentReadingSchema = z.discriminatedUnion('state', [
-  // The fields of the document stand beside the state, so contractsDocumentSchema reads this answer too.
-  contractsDocumentSchema.extend({ state: z.literal('available') }),
-  // The registry has no document yet, and one is on its way.
-  z.object({ state: z.literal('pending') }),
-  // No document is on its way, such as for a version the platform refused. Only a later check of the version can bring
-  // one.
-  z.object({ state: z.literal('none') }),
-]);
+// What the registry answers for one version. No document is on its way for a version the platform refused, for one.
+export const contractsDocumentReadingSchema = buildVersionReadingSchema(contractsDocumentSchema.shape);
 
 export type ContractsDocumentReading = z.infer<typeof contractsDocumentReadingSchema>;

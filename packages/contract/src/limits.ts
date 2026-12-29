@@ -83,6 +83,10 @@ export const BUILT_CONTRACTS_DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
 // the bound of the built document by the room for every claim of every function, so the registry leaves out no finding:
 // where a counterexample would pass this bound, it writes null in its place.
 export const CONTRACTS_DOCUMENT_MAX_BYTES = 16 * 1024 * 1024;
+// The functions the answer of getVersionCapabilities names per capability, beside the number of all: a binding to a C
+// library can hold thousands of foreign ones. No schema enforces the bound, since a released client would refuse the whole
+// answer once it rises.
+export const VERSION_CAPABILITY_FUNCTION_MAX_COUNT = 50;
 // The combinations the registry lists per version and toolchain, the ones accepted last. A document of 20 versions with
 // 10 packages below each then takes 92 kB, 2.8 kB as gzip, against 16 kB and 1.7 kB without them. No schema enforces
 // the bound, since a released bell would refuse the whole document once it rises.
