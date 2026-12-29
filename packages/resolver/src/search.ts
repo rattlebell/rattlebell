@@ -657,7 +657,7 @@ const joinDistinctCauses = (
   return joined;
 };
 
-const listAgreeingCombinations = (
+export const listAgreeingCombinations = (
   combinations: DependencyCombination[],
   graph: VersionGraph,
 ): DependencyCombination[] =>
