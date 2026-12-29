@@ -134,14 +134,14 @@ const buildToolHost = (params: RouteProofSystemParams): ToolHost =>
       return {
         pythonPath: params.route.pythonPath,
         pathVariable: params.env['PATH'] ?? '',
-        folders: null,
+        containerFolders: null,
         startTool: startNativeTool,
       };
     case 'container':
       return {
         pythonPath: compilerImage.pythonPath,
         pathVariable: compilerImage.pathVariable,
-        folders: compilerContainerFolders,
+        containerFolders: compilerContainerFolders,
         startTool: buildContainerToolStart({ ...params, route: params.route }),
       };
   }

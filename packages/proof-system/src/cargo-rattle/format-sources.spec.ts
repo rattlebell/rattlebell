@@ -51,7 +51,7 @@ const buildSpecHost = (startTool: StartTool, containerFolders: ContainerFolders 
   return {
     pythonPath: '/usr/bin/python3',
     pathVariable: '/usr/bin:/bin',
-    folders: containerFolders,
+    containerFolders: containerFolders,
     startTool: startTool,
   };
 };

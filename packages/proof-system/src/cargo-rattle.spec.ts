@@ -52,7 +52,7 @@ const createSpecProofSystem = (startTool: StartTool, containerFolders: Container
   return createCargoRattle({
     pythonPath: PYTHON_PATH,
     pathVariable: '/usr/bin',
-    folders: containerFolders,
+    containerFolders: containerFolders,
     startTool: startTool,
   });
 };

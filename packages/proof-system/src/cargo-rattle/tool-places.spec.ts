@@ -8,13 +8,13 @@ describe('getToolPlaces', () =>
   it.each([
     {
       title: 'its folders of this machine where the tool runs on it',
-      folders: null,
+      containerFolders: null,
       toolchainFolderPath: '/toolchain',
       workFolderPath: '/work',
     },
     {
       title: 'the folders a container shows, whatever the ones of this machine are called',
-      folders: specContainerFolders,
+      containerFolders: specContainerFolders,
       toolchainFolderPath: '/in/toolchain',
       workFolderPath: '/in/work',
     },

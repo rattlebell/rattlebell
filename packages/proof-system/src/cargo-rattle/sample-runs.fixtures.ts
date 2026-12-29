@@ -1522,7 +1522,7 @@ export const createSampleProofSystem = (params: {
     pythonPath: params.pythonPath,
     // No program stands there, so no run rests on one of the machine, such as a C compiler.
     pathVariable: join(params.workFolderPath, 'no-programs'),
-    folders: null,
+    containerFolders: null,
     startTool: params.startTool,
   });
 };

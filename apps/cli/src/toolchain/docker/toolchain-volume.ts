@@ -38,8 +38,8 @@ export const buildToolchainVolumeNames = (toolchainFolderPath: string): Toolchai
   return { toolchain: name, whole: `${name}-whole` };
 };
 
-// Neither part tells a folder from the one made again at its path alone: Linux may give the inode again, and Windows
-// gives the birth time again within 15 seconds.
+// Neither part by itself tells a folder from one made again at the same path: Linux may give the inode again, and
+// Windows gives the birth time again within 15 seconds.
 const loadFolderIdentity = (folderPath: string): Promise<BellResult<string>> =>
 {
   return attemptFileSystemCall({
