@@ -20,7 +20,8 @@ export const watchedPaths: string[] = [
   'packages/child-process/src/child-process.ts',
 ];
 
-// Each file by its exact path, never by a pattern, which would exempt a file nobody has looked at.
+// Each file by its exact path, never by a pattern, which would exempt a file nobody has looked at. The specs of src are
+// the one exception, which isSourceSpec holds.
 export const watchExemptions: WatchExemption[] = [
   {
     reason: 'The cases of the runner hold its order, and the case of the image that runs it holds its drop.',
@@ -37,29 +38,12 @@ export const watchExemptions: WatchExemption[] = [
       'apps/checker/src/checker/log.ts',
       'apps/checker/src/error-cause.ts',
       'apps/checker/src/load-proving-toolchain.ts',
+      'apps/checker/src/member-package-source.ts',
+      'apps/checker/src/package-source.ts',
       'apps/checker/src/platform-check-storage.ts',
       'apps/checker/src/proving-toolchain.ts',
+      'apps/checker/src/public-package-source.ts',
       'apps/checker/src/stdout-log.ts',
-    ],
-  },
-  {
-    reason: 'The image holds no spec, so none changes what a proof ran in.',
-    paths: [
-      'apps/checker/src/aws-platform-check-storage.spec.ts',
-      'apps/checker/src/check/deadline.spec.ts',
-      'apps/checker/src/check/result-document.spec.ts',
-      'apps/checker/src/check/versions.spec.ts',
-      'apps/checker/src/checker/environment.spec.ts',
-      'apps/checker/src/checker/log.spec.ts',
-      'apps/checker/src/checker/user.spec.ts',
-      'apps/checker/src/error-cause.spec.ts',
-      'apps/checker/src/passwd-entry.spec.ts',
-      'apps/checker/src/prove-package.spec.ts',
-      'apps/checker/src/proved-program.spec.ts',
-      'apps/checker/src/prover-job.spec.ts',
-      'apps/checker/src/proving-toolchain.spec.ts',
-      'apps/checker/src/run-platform-check.spec.ts',
-      'apps/checker/src/toolchain-folder.spec.ts',
     ],
   },
   {
@@ -70,9 +54,16 @@ export const watchExemptions: WatchExemption[] = [
 
 const exemptPaths = watchExemptions.flatMap((exemption) => exemption.paths);
 
+// The image holds no spec of src, so none changes what a proof ran in.
+const isSourceSpec = (path: string): boolean =>
+{
+  return path.startsWith('apps/checker/src/') && path.endsWith('.spec.ts');
+};
+
 const isWatched = (path: string): boolean =>
 {
   return !exemptPaths.includes(path)
+    && !isSourceSpec(path)
     && watchedPaths.some((watched) => watched.endsWith('/') ? path.startsWith(watched) : path === watched);
 };
 

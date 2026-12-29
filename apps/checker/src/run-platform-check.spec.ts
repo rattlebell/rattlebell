@@ -1,10 +1,24 @@
 import { Readable } from 'node:stream';
 
+import {
+  answerBytes,
+  answerJson,
+  answerRedirect,
+  startSpecRegistry,
+} from '@rattlebell/child-process/spec-registry.fixtures';
 import { buildJsonAnswer, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { getToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { acceptedAnswer, checkIdentity, parserName, textName } from './checked-packages.fixtures.ts';
+import {
+  memberCheckPath,
+  parserDownloadPath,
+  runPrivateSpecCheck,
+  SPEC_READ_TOKEN,
+  SPEC_SIGNATURE,
+  SPEC_SOURCE_LINE,
+} from './private-check.fixtures.ts';
 import {
   buildReportedProgram,
   compilerKey,
@@ -328,5 +342,137 @@ describe('runPlatformCheck', () =>
 
     expect(run.end).toBe('result-not-saved');
     expect(run.logEntries.at(-1)).toEqual({ event: 'result-not-saved', facts: { reason: 'AccessDenied' } });
+  });
+});
+
+const buildPrivateLogText = (facts: object[]): string =>
+{
+  return facts.map((entry) =>
+  {
+    return `${JSON.stringify({ time: '2026-12-21T09:00:00.000Z', runId: 'run-7f3a', ...entry })}\n`;
+  }).join('');
+};
+
+const buildStepFacts = (step: string): object =>
+{
+  return { event: 'step-ended', step: step, durationMs: 0 };
+};
+
+describe('runPlatformCheck with a read token', () =>
+{
+  it('proves a private package over a private and a public one, and reads each where it stands', async () =>
+  {
+    const run = await runPrivateSpecCheck({});
+
+    expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
+    expect(run.prover?.job.packages.map((entry) => `${entry.name} ${entry.version}`)).toEqual([
+      'acme__grammar 0.3.0',
+      'core_text 2.0.1',
+      'acme__parser 1.4.0',
+    ]);
+    expect(run.bucketKeys).toContain('tarballs/core_text/2.0.1.tgz');
+    expect(run.bucketKeys.filter((key) => run.privateTarballKeys.includes(key))).toEqual([]);
+  });
+
+  it('sends the token to the member routes alone, and names no private package on a public one', async () =>
+  {
+    const run = await runPrivateSpecCheck({});
+    const memberRequests = run.registryRequests.filter((request) => request.path.startsWith('/api/v1/members/'));
+    const publicRequests = run.registryRequests.filter((request) => !memberRequests.includes(request));
+
+    expect(new Set(memberRequests.map((request) => request.authorization))).toEqual(
+      new Set([`Bearer ${SPEC_READ_TOKEN}`]),
+    );
+    expect(publicRequests).toEqual([
+      { path: '/api/v1/toolchain-list', authorization: null },
+      { path: '/api/v1/packages/core_text/document', authorization: null },
+    ]);
+    expect(run.storageRequests.map((request) => request.authorization)).toEqual([null, null]);
+  });
+
+  it('logs the run, its steps, their times, and its state, and nothing the prover process printed', async () =>
+  {
+    const run = await runPrivateSpecCheck({
+      stderrLine: `error at ${SPEC_SOURCE_LINE}`,
+      outputFields: { programs: [buildReportedProgram('serve', 'a server')] },
+      programTexts: { serve: 'other bytes' },
+    });
+
+    expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer, { unsavedPrograms: ['serve'] })]);
+    expect(run.logText).toBe(buildPrivateLogText([
+      buildStepFacts('toolchain'),
+      buildStepFacts('tarballs'),
+      buildStepFacts('proof'),
+      { event: 'check-answered', state: 'accepted' },
+      buildStepFacts('programs'),
+      { event: 'result-saved', state: 'accepted' },
+    ]));
+  });
+
+  it('keeps the reason of an undecided check, which can quote source, in the result document alone', async () =>
+  {
+    const reason = `the tool stopped at ${SPEC_SOURCE_LINE}`;
+    const run = await runPrivateSpecCheck({
+      answer: { state: 'undecided', cause: { kind: 'no-verdict', message: reason } },
+    });
+
+    expect(run.savedDocuments).toEqual([buildNoVerdictDocument(reason)]);
+    expect(run.logText).toBe(buildPrivateLogText([
+      buildStepFacts('toolchain'),
+      buildStepFacts('tarballs'),
+      buildStepFacts('proof'),
+      { event: 'check-answered', state: 'undecided' },
+      { event: 'result-saved', state: 'undecided' },
+    ]));
+  });
+
+  it('follows no redirect of a member route, so its host gets no request', async () =>
+  {
+    const otherHost = await startSpecRegistry({});
+    const run = await runPrivateSpecCheck({
+      registryAnswers: { [memberCheckPath]: answerRedirect(`${otherHost.url}/check`) },
+    });
+
+    expect(otherHost.requests).toEqual([]);
+    expect(run.savedDocuments).toEqual([
+      buildNoVerdictDocument('the registry answered the check with the error registry-unreachable'),
+    ]);
+  });
+
+  it('follows no redirect of a signed URL, and names it without its signature', async () =>
+  {
+    const otherHost = await startSpecRegistry({});
+    const run = await runPrivateSpecCheck({
+      storageAnswers: { [parserDownloadPath]: answerRedirect(`${otherHost.url}/tarball`) },
+    });
+
+    expect(otherHost.requests).toEqual([]);
+    expect(run.savedDocuments).toEqual([
+      buildNoVerdictDocument(
+        expect.stringMatching(
+          /^the tarball of acme__parser 1\.4\.0 could not be loaded: the download at http:\/\/127\.0\.0\.1:\d+\/acme__parser\.tgz got no answer, or one that sends it on to another address$/u,
+        ),
+      ),
+    ]);
+  });
+
+  it.each<{ title: string; run: Parameters<typeof runPrivateSpecCheck>[0]; }>([
+    { title: 'an accepted check', run: {} },
+    {
+      title: 'a check whose download is refused',
+      run: { storageAnswers: { [parserDownloadPath]: answerJson(403, '{}') } },
+    },
+    {
+      title: 'a check whose tarball is another one',
+      run: { storageAnswers: { [parserDownloadPath]: answerBytes(Buffer.from('another tarball')) } },
+    },
+  ])('puts neither the token nor a signature into the result document or the log of $title', async (testCase) =>
+  {
+    const run = await runPrivateSpecCheck(testCase.run);
+    const text = `${JSON.stringify(run.savedDocuments)}${run.logText}`;
+
+    expect(run.end).toBe('result-saved');
+    expect(text).not.toContain(SPEC_READ_TOKEN);
+    expect(text).not.toContain(SPEC_SIGNATURE);
   });
 });

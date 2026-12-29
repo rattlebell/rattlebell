@@ -39,7 +39,8 @@ describe('findWatchFaults', () =>
     'apps/checker/Dockerfile',
     'apps/checker/isolation/watched-files.ts',
     'apps/checker/src/a-new-file.ts',
-    'apps/checker/src/a-new-file.spec.ts',
+    'apps/checker/src/a-new-file.fixtures.ts',
+    'apps/checker/isolation/recipe.spec.ts',
     'packages/child-process/src/child-process.ts',
   ])('asks for a reason where %s changed and the recipe did not', (path) =>
   {
@@ -53,6 +54,8 @@ describe('findWatchFaults', () =>
     'apps/checker/Dockerfile.md',
     'apps/checker/build.ts',
     'apps/checker/isolation/still-valid.md',
+    'apps/checker/src/a-new-file.spec.ts',
+    'apps/checker/src/checker/a-new-file.spec.ts',
     'apps/checker/src/run-platform-check.ts',
     'packages/child-process/src/child-process.spec.ts',
   ])('asks for nothing where %s changed', (path) =>

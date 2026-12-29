@@ -1,6 +1,5 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { CheckedProgram, CheckProvenance } from '@rattlebell/contract/checks';
-import type { RegistryClient } from '@rattlebell/contract/client';
 import type { Result } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
@@ -10,6 +9,7 @@ import type { CheckedVersion } from './check/versions.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
 import type { CheckerLog } from './checker/log.ts';
 import type { CheckerUser } from './checker/user.ts';
+import type { PackageSource } from './package-source.ts';
 import type { PlatformCheckStorage } from './platform-check-storage.ts';
 import type { ProverJob, ProverReport } from './prover-job.ts';
 import type { ProvingToolchain } from './proving-toolchain.ts';
@@ -20,10 +20,9 @@ import { join } from 'node:path';
 import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
 import { createRegistryClient } from '@rattlebell/contract/client';
-import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { collectResults } from '@rattlebell/contract/errors';
 import { listPackageNames } from '@rattlebell/contract/names';
-import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
+import { buildCompilerArchiveKey } from '@rattlebell/contract/registry-layout';
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { cargoRattleIdentity } from '@rattlebell/proof-system/cargo-rattle';
@@ -33,8 +32,10 @@ import { buildResultDocument } from './check/result-document.ts';
 import { buildCheckCombination, listCheckedVersions } from './check/versions.ts';
 import { buildCheckerHomePaths, createCheckerFolders, runAsCheckerUser } from './checker/user.ts';
 import { loadProvingToolchain } from './load-proving-toolchain.ts';
+import { createMemberPackageSource } from './member-package-source.ts';
 import { loadProvedProgram } from './proved-program.ts';
 import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, decideProverReport } from './prover-job.ts';
+import { createPublicPackageSource } from './public-package-source.ts';
 import { prepareToolchainFolder } from './toolchain-folder.ts';
 
 export type PlatformCheckRunEnd = 'result-saved' | 'result-not-saved' | 'toolchain-not-listed';
@@ -60,7 +61,7 @@ type PlatformCheckRunParams = {
 type ListedCheck = {
   run: PlatformCheckRunParams;
   toolchain: ProvingToolchain;
-  registryClient: RegistryClient;
+  packageSource: PackageSource;
   deadlines: CheckDeadlines;
   // Aborts at the hard stop.
   signal: AbortSignal;
@@ -80,11 +81,7 @@ const measureStep = async <T>(run: PlatformCheckRunParams, step: CheckStep, call
 
 const loadCheckedVersions = async (check: ListedCheck): Promise<Result<CheckedVersion[], string>> =>
 {
-  const checkRun = await check.registryClient.packages.getCheckRun({
-    name: check.run.environment.name,
-    version: check.run.environment.version,
-    compiler: formatCompilerKey(check.run.environment.compiler),
-  });
+  const checkRun = await check.packageSource.loadCheckRun(check.run.environment);
 
   if (!checkRun.success)
   {
@@ -98,38 +95,26 @@ const loadCheckedVersions = async (check: ListedCheck): Promise<Result<CheckedVe
     return combination;
   }
 
-  const documents = collectResults(
-    await Promise.all(
-      listPackageNames(combination.value).map((name) =>
-      {
-        return check.registryClient.packages.getPackageDocument({ name: name });
-      }),
-    ),
+  const packages = collectResults(
+    await Promise.all(listPackageNames(combination.value).map((name) => check.packageSource.loadPackage(name))),
   );
 
-  if (!documents.success)
+  if (!packages.success)
   {
     return {
       success: false,
-      error: `the registry answered a package of the check with the error ${documents.error.code}`,
+      error: `the registry answered a package of the check with the error ${packages.error.code}`,
     };
   }
 
-  return listCheckedVersions({ combination: combination.value, documents: documents.value });
+  return listCheckedVersions({ combination: combination.value, packages: packages.value });
 };
 
 // The runner compares each tarball with its integrity and reads no entry of it.
-const spoolTarball = async (params: {
-  check: ListedCheck;
-  version: CheckedVersion;
-  tarballFilePath: string;
-}): Promise<string | null> =>
+const spoolTarball = async (version: CheckedVersion, tarballFilePath: string): Promise<string | null> =>
 {
-  const tarballText = `the tarball of ${params.version.name} ${params.version.version}`;
-  const loaded = await params.check.run.storage.loadRegistryObject(
-    buildTarballKey(params.version.name, params.version.version),
-    params.check.signal,
-  );
+  const tarballText = `the tarball of ${version.name} ${version.version}`;
+  const loaded = await version.loadTarball(version.version);
 
   if (!loaded.success)
   {
@@ -138,27 +123,26 @@ const spoolTarball = async (params: {
 
   const spooled = await spoolVerifiedArchive({
     stream: loaded.value,
-    archiveFilePath: params.tarballFilePath,
-    expectedIntegrity: params.version.integrity,
-    expectedSizeBytes: params.version.sizeBytes,
+    archiveFilePath: tarballFilePath,
+    expectedIntegrity: version.integrity,
+    expectedSizeBytes: version.sizeBytes,
     rules: packageArchiveRules,
   });
 
   return spooled.success ? null : `${tarballText} is not the listed one: ${spooled.error.message}`;
 };
 
-const spoolTarballs = async (params: {
-  check: ListedCheck;
-  versions: CheckedVersion[];
-  tarballsFolderPath: string;
-}): Promise<Result<ProverJob['packages'], string>> =>
+const spoolTarballs = async (
+  versions: CheckedVersion[],
+  tarballsFolderPath: string,
+): Promise<Result<ProverJob['packages'], string>> =>
 {
   const packages: ProverJob['packages'] = [];
 
-  for (const version of params.versions)
+  for (const version of versions)
   {
-    const tarballFilePath = join(params.tarballsFolderPath, `${version.name}.tgz`);
-    const fault = await spoolTarball({ check: params.check, version: version, tarballFilePath: tarballFilePath });
+    const tarballFilePath = join(tarballsFolderPath, `${version.name}.tgz`);
+    const fault = await spoolTarball(version, tarballFilePath);
 
     if (fault !== null)
     {
@@ -189,11 +173,7 @@ const prepareProverInput = async (params: {
   {
     await mkdir(paths.tarballsFolderPath);
 
-    const packages = await spoolTarballs({
-      check: params.check,
-      versions: params.versions,
-      tarballsFolderPath: paths.tarballsFolderPath,
-    });
+    const packages = await spoolTarballs(params.versions, paths.tarballsFolderPath);
 
     if (!packages.success)
     {
@@ -385,14 +365,28 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
     timeoutSeconds: params.environment.timeoutSeconds,
   });
   const signal = AbortSignal.timeout(Math.max(0, deadlines.hardStopMs - params.now()));
+  const fetchUntilHardStop: typeof fetch = (input, init) =>
+  {
+    return params.fetch(input, { ...init, signal: signal });
+  };
   const registryClient = createRegistryClient({
     baseUrl: params.environment.registryUrl,
-    fetch: (input, init) =>
-    {
-      return params.fetch(input, { ...init, signal: signal });
-    },
+    fetch: fetchUntilHardStop,
     token: null,
   });
+  const publicSource = createPublicPackageSource({
+    registryClient: registryClient,
+    storage: params.storage,
+    signal: signal,
+  });
+  const packageSource = params.environment.memberAccess === null
+    ? publicSource
+    : createMemberPackageSource({
+      registryUrl: params.environment.registryUrl,
+      fetch: fetchUntilHardStop,
+      memberAccess: params.environment.memberAccess,
+      publicSource: publicSource,
+    });
   const toolchain = await loadProvingToolchain(registryClient, params.environment.compiler);
 
   if (!toolchain.success)
@@ -405,7 +399,7 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
   const check: ListedCheck = {
     run: params,
     toolchain: toolchain.value,
-    registryClient: registryClient,
+    packageSource: packageSource,
     deadlines: deadlines,
     signal: signal,
   };

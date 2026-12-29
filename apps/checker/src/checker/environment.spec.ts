@@ -27,8 +27,30 @@ describe('parseCheckerEnvironment', () =>
         resultsBucketName: 'platform-check-results',
         resultFolder: 'runs/2026-12-21',
         awsRegion: 'eu-central-1',
+        memberAccess: null,
       },
     });
+  });
+
+  it.each(['made-up-read-token', 'Made.Up_~+/Token9=='])('takes the read token %s for the scope of the name', (token) =>
+  {
+    const env = { ...checkerEnvironmentVariables, PLATFORM_CHECK_READ_TOKEN: token };
+
+    expect(parseCheckerEnvironment(env)).toMatchObject({
+      success: true,
+      value: { memberAccess: { scope: 'acme', readToken: token } },
+    });
+  });
+
+  it('names the read token beside a name without a scope', () =>
+  {
+    const env = {
+      ...checkerEnvironmentVariables,
+      PLATFORM_CHECK_NAME: 'core_text',
+      PLATFORM_CHECK_READ_TOKEN: 'made-up-read-token',
+    };
+
+    expect(parseCheckerEnvironment(env)).toEqual({ success: false, variableNames: ['PLATFORM_CHECK_READ_TOKEN'] });
   });
 
   it.each(Object.keys(checkerEnvironmentVariables))('names %s when it is missing', (variableName) =>
@@ -58,6 +80,10 @@ describe('parseCheckerEnvironment', () =>
     { variableName: 'PLATFORM_CHECK_RESULT_FOLDER', value: '/runs' },
     { variableName: 'PLATFORM_CHECK_RESULT_FOLDER', value: 'runs//today' },
     { variableName: 'AWS_REGION', value: 'Frankfurt' },
+    { variableName: 'PLATFORM_CHECK_READ_TOKEN', value: '' },
+    { variableName: 'PLATFORM_CHECK_READ_TOKEN', value: 'made up' },
+    { variableName: 'PLATFORM_CHECK_READ_TOKEN', value: 'made-up\n' },
+    { variableName: 'PLATFORM_CHECK_READ_TOKEN', value: '=made-up' },
   ])('names $variableName for the malformed value "$value"', (testCase) =>
   {
     const env = { ...checkerEnvironmentVariables, [testCase.variableName]: testCase.value };

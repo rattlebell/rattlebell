@@ -7,6 +7,7 @@ import { formatCompilerKey } from '@rattlebell/contract/compilers';
 
 import { createAwsPlatformCheckStorage } from '../aws-platform-check-storage.ts';
 import { parseCheckerEnvironment } from '../checker/environment.ts';
+import { createPrivateCheckLog } from '../checker/log.ts';
 import { CHECKER_USER_NAME, endCheckerUserProcesses, findCheckerUser } from '../checker/user.ts';
 import { runPlatformCheck } from '../run-platform-check.ts';
 import { createStdoutLog, readClock } from '../stdout-log.ts';
@@ -42,7 +43,8 @@ export const runCheckCommand = async (programCommand: string[]): Promise<number>
     return 1;
   }
 
-  const log = createStdoutLog(environment.value.runId);
+  const stdoutLog = createStdoutLog(environment.value.runId);
+  const log = environment.value.memberAccess === null ? stdoutLog : createPrivateCheckLog(stdoutLog);
 
   log('run-started', {
     name: environment.value.name,

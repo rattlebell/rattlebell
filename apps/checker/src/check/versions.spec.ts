@@ -1,6 +1,8 @@
 import type { CheckRun, DependencyCombination } from '@rattlebell/contract/checks';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 
+import type { SourcedPackage } from '../package-source.ts';
+
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -37,6 +39,14 @@ const buildParserDocument = (textRange: string): PackageDocument =>
     integrity: buildSpecIntegrity('a'),
     sizeBytes: 100,
   });
+};
+
+const buildSourcedPackage = (document: PackageDocument): SourcedPackage =>
+{
+  return {
+    document: document,
+    loadTarball: () => Promise.resolve({ success: false, error: `the load of ${document.name}` }),
+  };
 };
 
 const textPackage = {
@@ -91,18 +101,30 @@ describe('buildCheckCombination', () =>
 
 describe('listCheckedVersions', () =>
 {
-  it('answers the listed integrity and size of each version', () =>
+  it('answers the listed integrity and size of each version, and the load of its own package', () =>
   {
-    const versions = listCheckedVersions({
-      combination: combination,
-      documents: [buildParserDocument('^2.0.0'), buildSpecPackageDocument(textPackage)],
-    });
+    const parser = buildSourcedPackage(buildParserDocument('^2.0.0'));
+    const text = buildSourcedPackage(buildSpecPackageDocument(textPackage));
+    const versions = listCheckedVersions({ combination: combination, packages: [parser, text] });
 
+    // A function equals itself alone, so each version holds the load of its own package.
     expect(versions).toEqual({
       success: true,
       value: [
-        { name: textName, version: textVersion, integrity: buildSpecIntegrity('t'), sizeBytes: 200 },
-        { name: parserName, version: parserVersion, integrity: buildSpecIntegrity('a'), sizeBytes: 100 },
+        {
+          name: textName,
+          version: textVersion,
+          integrity: buildSpecIntegrity('t'),
+          sizeBytes: 200,
+          loadTarball: text.loadTarball,
+        },
+        {
+          name: parserName,
+          version: parserVersion,
+          integrity: buildSpecIntegrity('a'),
+          sizeBytes: 100,
+          loadTarball: parser.loadTarball,
+        },
       ],
     });
   });
@@ -114,7 +136,7 @@ describe('listCheckedVersions', () =>
   {
     const versions = listCheckedVersions({
       combination: combination,
-      documents: [buildParserDocument('^2.0.0'), ...testCase.documents],
+      packages: [buildParserDocument('^2.0.0'), ...testCase.documents].map(buildSourcedPackage),
     });
 
     expect(versions).toEqual({
@@ -127,7 +149,7 @@ describe('listCheckedVersions', () =>
   {
     const versions = listCheckedVersions({
       combination: combination,
-      documents: [buildParserDocument('^3.0.0'), buildSpecPackageDocument(textPackage)],
+      packages: [buildParserDocument('^3.0.0'), buildSpecPackageDocument(textPackage)].map(buildSourcedPackage),
     });
 
     expect(versions).toEqual({
@@ -140,7 +162,7 @@ describe('listCheckedVersions', () =>
   {
     const versions = listCheckedVersions({
       combination: { [parserName]: parserVersion },
-      documents: [buildParserDocument('^2.0.0')],
+      packages: [buildSourcedPackage(buildParserDocument('^2.0.0'))],
     });
 
     expect(versions.success).toBe(true);

@@ -1,7 +1,9 @@
+import type { PackageName, Scope } from '@rattlebell/contract/names';
+
 import { parseTimeoutSeconds } from '@rattlebell/child-process/child-process';
 import { platformCheckResultFolderSchema } from '@rattlebell/contract/checks';
 import { compilerKeySchema, compilerKeyToIdentity } from '@rattlebell/contract/compilers';
-import { packageNameSchema } from '@rattlebell/contract/names';
+import { getPackageScope, packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
@@ -33,6 +35,28 @@ const bucketNameSchema = z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/u,
 
 const awsRegionSchema = z.string().regex(/^[a-z]{2}(?:-[a-z]+)+-\d+$/u, 'not an AWS region');
 
+// What the run reads the private packages of one scope with.
+export type MemberAccess = {
+  scope: Scope;
+  readToken: string;
+};
+
+// A name without a scope is never private, so a token beside one is a fault of the caller.
+const buildMemberAccess = (name: PackageName, readToken: string | null): MemberAccess | 'without-scope' | null =>
+{
+  if (readToken === null)
+  {
+    return null;
+  }
+
+  const scope = getPackageScope(name);
+
+  return scope === null ? 'without-scope' : { scope: scope, readToken: readToken };
+};
+
+// The bearer token of RFC 6750, so it stands in a header as it is.
+const readTokenSchema = z.string().regex(/^[A-Za-z0-9._~+/-]+=*$/u, 'not a bearer token');
+
 const checkerEnvironmentSchema = z.object({
   // Names the run in every log line and nowhere else.
   PLATFORM_CHECK_RUN_ID: z.string().min(1).max(RUN_ID_MAX_LENGTH),
@@ -46,8 +70,24 @@ const checkerEnvironmentSchema = z.object({
   PLATFORM_CHECK_RESULTS_BUCKET_NAME: bucketNameSchema,
   PLATFORM_CHECK_RESULT_FOLDER: platformCheckResultFolderSchema,
   AWS_REGION: awsRegionSchema,
-}).transform((env) =>
+  // Set for a check of a private package alone. An empty one is refused, since taking it for none would log the names
+  // of a private check.
+  PLATFORM_CHECK_READ_TOKEN: readTokenSchema.optional(),
+}).transform((env, context) =>
 {
+  const memberAccess = buildMemberAccess(env.PLATFORM_CHECK_NAME, env.PLATFORM_CHECK_READ_TOKEN ?? null);
+
+  if (memberAccess === 'without-scope')
+  {
+    context.addIssue({
+      code: 'custom',
+      path: ['PLATFORM_CHECK_READ_TOKEN'],
+      message: 'a read token beside a name without a scope',
+    });
+
+    return z.NEVER;
+  }
+
   return {
     runId: env.PLATFORM_CHECK_RUN_ID,
     name: env.PLATFORM_CHECK_NAME,
@@ -59,6 +99,8 @@ const checkerEnvironmentSchema = z.object({
     resultsBucketName: env.PLATFORM_CHECK_RESULTS_BUCKET_NAME,
     resultFolder: env.PLATFORM_CHECK_RESULT_FOLDER,
     awsRegion: env.AWS_REGION,
+    // null for a check of a public package.
+    memberAccess: memberAccess,
   };
 });
 
