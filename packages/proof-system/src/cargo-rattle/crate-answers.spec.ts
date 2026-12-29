@@ -3,8 +3,9 @@ import type { ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { FinishedProof } from './crate-answers.ts';
 import type { ToolRunEnd } from './diagnostic-lines.ts';
-import type { CrateFindings, ProveEnd } from './prove-report.ts';
+import type { CrateFinding, CrateFindingGoal, CrateFindings, ProveEnd } from './prove-report.ts';
 import type { SpecLine } from './spec-project.fixtures.ts';
+import type { UnsupportedSettingName } from './tool-project.ts';
 
 import { SPEC_COMPILER_INTEGRITY } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -13,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildSpecCrate } from '../proof-crate.fixtures.ts';
 import { findUnsupportedCrateAnswers, readProofAnswers } from './crate-answers.ts';
-import { buildProveReportReader, emptyCrateFindings } from './prove-report.ts';
+import { buildProveReportReader } from './prove-report.ts';
 import {
   buildSpecCheck,
   buildSpecToolRun,
@@ -25,22 +26,11 @@ import {
   specProgramProject,
   specProject,
   specProjectWithPrograms,
+  specProvedEnd,
 } from './spec-project.fixtures.ts';
 import { buildProofToolProject } from './tool-project.ts';
 
 const toolProject = buildProofToolProject(specProject);
-
-const provedEnd: ProveEnd = {
-  reason: 'prove-finished',
-  verdict: 'proved',
-  exit_status: 0,
-  goals: 0,
-  errors: 0,
-  message: null,
-  assumed: [],
-  assumed_may_lack: false,
-  alone: [],
-};
 
 const specVerdict = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 const specVerdictIntegrity = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
@@ -81,11 +71,14 @@ const buildSpecRun = (params: {
   unreadableCause?: string;
 }): FinishedProof =>
 {
-  const end = params.end === null ? null : { ...provedEnd, ...params.end };
   const foundCrates = Object.entries(params.findings ?? {}).map(([name, findings]) =>
   {
-    return [packageNameSchema.parse(name), { ...emptyCrateFindings, ...findings }] as const;
+    const crateFindings: CrateFindings = { entries: [], goalCount: 0, ...findings };
+
+    return [packageNameSchema.parse(name), crateFindings] as const;
   });
+  const foundGoalCount = foundCrates.reduce((sum, [, crateFindings]) => sum + crateFindings.goalCount, 0);
+  const end = params.end === null ? null : { ...specProvedEnd, goals: foundGoalCount, ...params.end };
 
   return {
     toolProject: toolProject,
@@ -93,7 +86,6 @@ const buildSpecRun = (params: {
     report: {
       findings: {
         crates: new Map(foundCrates),
-        goalLineCount: 0,
         errorLineCount: 0,
       },
       end: end,
@@ -128,13 +120,36 @@ const programsRecord = buildSpecRecord({
 
 const refusedEnd: Partial<ProveEnd> = { verdict: 'refused', exit_status: 101 };
 
+const specGoal: CrateFindingGoal = {
+  kind: 'goal',
+  message: 'returns : ⟦result ≡ 2⟧',
+  place: { path: 'src/lib.rt', line: 4, column: 5 },
+  declaration: 'volume',
+  isTimedOut: false,
+};
+
+const buildRejection = (message: string): CrateFinding =>
+{
+  return { kind: 'rejection', message: message, place: null };
+};
+
+const buildUnsupported = (settingName: UnsupportedSettingName): CrateFinding =>
+{
+  return { kind: 'unsupported-setting', message: 'not yet', place: null, settingName: settingName };
+};
+
+const buildForeignCall = (functionName: string): CrateFinding =>
+{
+  return { kind: 'foreign-call', message: 'it is foreign', place: null, foreignFunctionName: functionName };
+};
+
 // The answers to a project the tool refuses with the error lines.
 const readRefusedAnswers = (project: ProofProject, errorLines: SpecLine[]): CheckAnswer[] =>
 {
   const refusedProject = buildProofToolProject(project);
   const run = buildSpecToolRun({
     reader: buildProveReportReader(refusedProject),
-    lines: [...errorLines, { ...provedEnd, ...refusedEnd, errors: errorLines.length }],
+    lines: [...errorLines, { ...specProvedEnd, ...refusedEnd, errors: errorLines.length }],
     end: null,
   });
 
@@ -257,22 +272,20 @@ describe('readProofAnswers', () =>
 
   it('takes a rejection before the open goals of a crate, and those before its foreign functions', () =>
   {
-    const goals: CrateFindings['goals'] = [{
-      place: { path: 'src/lib.rt', line: 4, column: 5 },
-      functionName: 'volume',
-      message: 'returns : ⟦result ≡ 2⟧',
-    }];
     const answers = readSpecAnswers(buildSpecRun({
       end: refusedEnd,
       findings: {
         acme__base: {
-          rejection: { message: 'nothing named `missing` is in scope', place: null },
-          goals: goals,
+          entries: [
+            buildForeignCall('acme__base::getpid'),
+            specGoal,
+            buildRejection('nothing named `missing` is in scope'),
+            buildRejection('a later error'),
+          ],
           goalCount: 1,
-          foreignFunctionNames: ['acme__base::getpid'],
         },
-        acme__middle: { goals: goals, goalCount: 3, foreignFunctionNames: ['acme__middle::getpid'] },
-        acme__top: { foreignFunctionNames: ['acme__top::getpid', 'acme__top::getpid'] },
+        acme__middle: { entries: [buildForeignCall('acme__middle::getpid'), specGoal], goalCount: 3 },
+        acme__top: { entries: [buildForeignCall('acme__top::getpid'), buildForeignCall('acme__top::getpid')] },
       },
     }));
 
@@ -281,9 +294,26 @@ describe('readProofAnswers', () =>
         state: 'refused',
         cause: { kind: 'source-rejected', message: 'nothing named `missing` is in scope', place: null },
       },
-      { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: 3 } },
+      {
+        state: 'refused',
+        cause: {
+          kind: 'goals-unproved',
+          goals: [{ place: specGoal.place, functionName: 'volume', message: 'returns : ⟦result ≡ 2⟧' }],
+          goalCount: 3,
+        },
+      },
       { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: ['acme__top::getpid'] } },
     ]);
+  });
+
+  it('answers with as many goals as the contract takes', () =>
+  {
+    const [answer] = readSpecAnswers(buildSpecRun({
+      end: refusedEnd,
+      findings: { acme__base: { entries: Array.from({ length: 101 }, () => specGoal), goalCount: 101 } },
+    }));
+
+    expect(answer).toMatchObject({ cause: { goals: { length: 100 }, goalCount: 101 } });
   });
 
   it('says that the proofs do not support a crate before its foreign functions, and names it for the crate above it', () =>
@@ -291,14 +321,15 @@ describe('readProofAnswers', () =>
     const answers = readSpecAnswers(buildSpecRun({
       end: refusedEnd,
       findings: {
-        acme__base: {
-          rejection: { message: 'it does not parse', place: null },
-          unsupportedSettings: ['language-feature'],
-        },
+        acme__base: { entries: [buildUnsupported('language-feature'), buildRejection('it does not parse')] },
         acme__middle: {
-          unsupportedSettings: ['language-feature', 'global-allocator'],
-          foreignFunctionNames: ['acme__middle::getpid'],
-          undecidedCause: 'compiler bug: no such block',
+          entries: [
+            { kind: 'undecided', message: 'compiler bug: no such block', place: null },
+            buildForeignCall('acme__middle::getpid'),
+            buildUnsupported('language-feature'),
+            buildUnsupported('language-feature'),
+            buildUnsupported('global-allocator'),
+          ],
         },
       },
     }));
@@ -399,7 +430,9 @@ describe('readProofAnswers', () =>
   {
     const answers = readSpecAnswers(buildSpecRun({
       end: refusedEnd,
-      findings: { acme__middle: { lacksIncludedFile: true } },
+      findings: {
+        acme__middle: { entries: [{ kind: 'unread-include', message: 'it needs a UTF-8 file', place: null }] },
+      },
       check: testCase.check,
     }));
 
@@ -465,7 +498,7 @@ describe('readProofAnswers', () =>
   {
     const answers = readSpecAnswers(buildSpecRun({
       end: refusedEnd,
-      findings: { acme__base: { rejection: { message: 'it does not parse', place: null } } },
+      findings: { acme__base: { entries: [buildRejection('it does not parse')] } },
     }));
 
     const inherited: CheckAnswer = {

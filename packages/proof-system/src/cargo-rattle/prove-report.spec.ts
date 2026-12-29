@@ -5,7 +5,7 @@ import type { SpecLine } from './spec-project.fixtures.ts';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
-import { buildProveReportReader, emptyCrateFindings, lacksIncludedFile } from './prove-report.ts';
+import { buildProveReportReader, KEPT_GOAL_MAX_COUNT, lacksIncludedFile } from './prove-report.ts';
 import {
   compilerBugMessages,
   machineFaultMessages,
@@ -31,6 +31,7 @@ const goalLine = {
 };
 
 const errorLine = { ...specErrorLine, crate: 'acme__base' };
+const errorPlace = { path: 'src/lib.rt', line: 2, column: 1 };
 
 const finishedLine = {
   reason: 'prove-finished',
@@ -109,15 +110,36 @@ describe('buildProveReportReader', () =>
     );
   });
 
-  it('keeps the first goals of a crate up to the bound of the contract, and counts each', () =>
+  it('keeps the first goals of a crate up to its bound, each error behind them, and counts each goal', () =>
   {
-    const report = readSpecReport(Array.from({ length: 101 }, (_, i) => ({ ...goalLine, line: i + 1 })));
+    const goalLines = Array.from({ length: KEPT_GOAL_MAX_COUNT + 1 }, (_, i) => ({ ...goalLine, line: i + 1 }));
+    const report = readSpecReport([...goalLines, errorLine]);
     const findings = report.findings.crates.get(baseName);
 
-    expect(findings?.goals).toHaveLength(100);
-    expect(findings?.goals.at(-1)?.place.line).toBe(100);
-    expect(findings?.goalCount).toBe(101);
-    expect(report.findings.goalLineCount).toBe(101);
+    expect(findings?.entries).toHaveLength(KEPT_GOAL_MAX_COUNT + 1);
+    expect(findings?.entries.at(-2)?.place?.line).toBe(KEPT_GOAL_MAX_COUNT);
+    expect(findings?.entries.at(-1)?.kind).toBe('rejection');
+    expect(findings?.goalCount).toBe(KEPT_GOAL_MAX_COUNT + 1);
+  });
+
+  it.each([
+    { title: 'one the search found no proof of', fields: { status: 'open' }, isTimedOut: false },
+    { title: 'one the search gave up on at a limit', fields: { status: 'timed_out' }, isTimedOut: true },
+    { title: 'one of a tool that does not say how its proof ended', fields: {}, isTimedOut: false },
+  ])('names the function of a goal as the proofs do, for $title', (testCase) =>
+  {
+    const report = readSpecReport([{ ...goalLine, ...testCase.fields }]);
+
+    expect(report.findings.crates.get(baseName)).toEqual({
+      entries: [{
+        kind: 'goal',
+        message: 'returns : ⟦result ≡ 2⟧ where result = 1',
+        place: { path: 'src/lib.rt', line: 4, column: 5 },
+        declaration: 'volume',
+        isTimedOut: testCase.isTimedOut,
+      }],
+      goalCount: 1,
+    });
   });
 
   it('keeps what the tool says of a goal, and the facts it gives apart from what the author has to write', () =>
@@ -225,10 +247,10 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...errorLine, severity: 'warning' }]);
 
-    expect(report.findings).toEqual({ crates: new Map(), goalLineCount: 0, errorLineCount: 1 });
+    expect(report.findings).toEqual({ crates: new Map(), errorLineCount: 1 });
   });
 
-  it('keeps the first rejection of a crate, and a fault the compiler calls its own apart from it', () =>
+  it('keeps each error of a crate in the order the tool names them', () =>
   {
     const report = readSpecReport([
       { ...errorLine, message: 'compiler bug: no such block' },
@@ -237,11 +259,11 @@ describe('buildProveReportReader', () =>
     ]);
 
     expect(report.findings.crates.get(baseName)).toMatchObject({
-      undecidedCause: 'compiler bug: no such block',
-      rejection: {
-        message: 'nothing named `missing` is in scope',
-        place: { path: 'src/lib.rt', line: 2, column: 1 },
-      },
+      entries: [
+        { kind: 'undecided', message: 'compiler bug: no such block' },
+        { kind: 'rejection', message: 'nothing named `missing` is in scope' },
+        { kind: 'rejection', message: 'a later error' },
+      ],
     });
   });
 
@@ -256,7 +278,9 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...errorLine, message: message }]);
 
-    expect(report.findings.crates.get(baseName)).toEqual({ ...emptyCrateFindings, undecidedCause: message });
+    expect(report.findings.crates.get(baseName)?.entries).toEqual([
+      { kind: 'undecided', message: message, place: errorPlace },
+    ]);
   });
 
   it.each([
@@ -277,12 +301,11 @@ describe('buildProveReportReader', () =>
     "a function of `acme__base` is too large for the check of its MIR's types",
   ])('keeps valid code the proofs do not support apart from a rejection: %s', (message) =>
   {
-    const report = readSpecReport([{ ...errorLine, message: message }, { ...errorLine, message: message }]);
+    const report = readSpecReport([{ ...errorLine, message: message }]);
 
-    expect(report.findings.crates.get(baseName)).toEqual({
-      ...emptyCrateFindings,
-      unsupportedSettings: ['language-feature'],
-    });
+    expect(report.findings.crates.get(baseName)?.entries).toEqual([
+      { kind: 'unsupported-setting', message: message, place: errorPlace, settingName: 'language-feature' },
+    ]);
   });
 
   it.each([
@@ -308,10 +331,9 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...errorLine, message: message }]);
 
-    expect(report.findings.crates.get(baseName)).toEqual({
-      ...emptyCrateFindings,
-      rejection: { message: message, place: { path: 'src/lib.rt', line: 2, column: 1 } },
-    });
+    expect(report.findings.crates.get(baseName)?.entries).toEqual([
+      { kind: 'rejection', message: message, place: errorPlace },
+    ]);
   });
 
   it('keeps an included file the proof cannot read apart from a rejection', () =>
@@ -322,7 +344,7 @@ describe('buildProveReportReader', () =>
         "`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro",
     }]);
 
-    expect(report.findings.crates.get(baseName)).toMatchObject({ lacksIncludedFile: true, rejection: null });
+    expect(report.findings.crates.get(baseName)?.entries).toMatchObject([{ kind: 'unread-include' }]);
     expect(lacksIncludedFile(report)).toBe(true);
     expect(lacksIncludedFile(readSpecReport([errorLine]))).toBe(false);
   });
@@ -331,10 +353,9 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...errorLine, crate: 'proof_root', file: null, line: null, column: null }]);
 
-    expect(report.findings.crates.get(topName)?.rejection).toEqual({
-      message: 'nothing named `missing` is in scope',
-      place: null,
-    });
+    expect(report.findings.crates.get(topName)?.entries).toEqual([
+      { kind: 'rejection', message: 'nothing named `missing` is in scope', place: null },
+    ]);
   });
 
   it.each([
@@ -358,16 +379,26 @@ describe('buildProveReportReader', () =>
     },
   ])('holds a foreign function against $title', (testCase) =>
   {
+    const message =
+      `the program needs \`${testCase.functionName}\`, which is foreign or which its crate's theorem leaves out`;
     const report = readSpecReport([{
       ...errorLine,
       crate: 'proof_root',
-      message:
-        `the program needs \`${testCase.functionName}\`, which is foreign or which its crate's theorem leaves out`,
+      message: message,
+      file: null,
       rendered: testCase.rendered,
     }]);
 
     expect([...report.findings.crates]).toEqual([
-      [testCase.crateName, expect.objectContaining({ foreignFunctionNames: [testCase.functionName], rejection: null })],
+      [testCase.crateName, {
+        entries: [{
+          kind: 'foreign-call',
+          message: message,
+          place: null,
+          foreignFunctionName: testCase.functionName,
+        }],
+        goalCount: 0,
+      }],
     ]);
   });
 });

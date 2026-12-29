@@ -1,8 +1,8 @@
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { Dirent } from 'node:fs';
 
-import { readdir } from 'node:fs/promises';
-import { join, posix } from 'node:path';
+import { copyFile, mkdir, readdir } from 'node:fs/promises';
+import { dirname, join, posix } from 'node:path';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
@@ -115,6 +115,10 @@ export type PackageSource = {
   language: SourceLanguage;
 };
 
+export type SourceFile = PackageSource & {
+  content: Uint8Array;
+};
+
 // null for a file whose name starts with a dot, such as a draft, which a build and a pack leave out too.
 const findPackageSource = (filePath: string): PackageSource | null =>
 {
@@ -123,8 +127,9 @@ const findPackageSource = (filePath: string): PackageSource | null =>
   return language === null ? null : { path: filePath, language: language };
 };
 
-// The files of a package and of its programs in a language of Rattle, in the order of their paths.
-export const loadPackageSources = async (packageFolderPath: string): Promise<PackageSource[]> =>
+// The files of any kind in the source folders of a package and of its programs, in the order of their paths, each relative
+// to the package.
+export const findPackageFilePaths = async (packageFolderPath: string): Promise<string[]> =>
 {
   const filePaths = await findSourceFolderFilePaths(packageFolderPath);
   const programEntries = await loadFolderEntries(packageFolderPath, PROGRAMS_FOLDER_NAME);
@@ -139,8 +144,29 @@ export const loadPackageSources = async (packageFolderPath: string): Promise<Pac
     filePaths.push(...programFilePaths.map((filePath) => `${programFolderPath}/${filePath}`));
   }
 
-  return filePaths
-    .toSorted(compareCodeUnits)
-    .map(findPackageSource)
-    .filter((source) => source !== null);
+  return filePaths.toSorted(compareCodeUnits);
+};
+
+// Those of them in a language of Rattle.
+export const loadPackageSources = async (packageFolderPath: string): Promise<PackageSource[]> =>
+{
+  const filePaths = await findPackageFilePaths(packageFolderPath);
+
+  return filePaths.map(findPackageSource).filter((source) => source !== null);
+};
+
+// Copies the files at the paths, each to the same path below the other folder, and makes the folders they need.
+export const copyPackageFiles = async (params: {
+  fromFolderPath: string;
+  toFolderPath: string;
+  filePaths: string[];
+}): Promise<void> =>
+{
+  for (const filePath of params.filePaths)
+  {
+    const targetPath = join(params.toFolderPath, filePath);
+
+    await mkdir(dirname(targetPath), { recursive: true });
+    await copyFile(join(params.fromFolderPath, filePath), targetPath);
+  }
 };

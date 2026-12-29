@@ -6,14 +6,14 @@ import type { Integrity } from '@rattlebell/contract/versions';
 import type { ProofCrate } from '../proof-system.ts';
 import type { SourcePathPredicate, ToolProject } from './tool-project.ts';
 
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
-import { findFolderFilePaths, findSourceFolderFilePaths } from '../package-sources.ts';
+import { findSourceFolderFilePaths, findFolderFilePaths } from '../package-sources.ts';
 import { TESTS_FOLDER_NAME } from '../package-tests.ts';
 import { getRecipePath } from './proof-kit.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';

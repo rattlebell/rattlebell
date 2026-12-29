@@ -15,7 +15,6 @@ import type {
   FormatResult,
   FormatResultProject,
   FormatResultStdin,
-  SourceFile,
 } from '../resolve/format-outcome.ts';
 import type { OpenedFormatRun } from '../toolchain/project-run.ts';
 
@@ -25,17 +24,16 @@ import { join } from 'node:path';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
 import { findSourceLanguage, sourceExtensionChoices } from '@rattlebell/contract/source-language';
-import { loadPackageSources } from '@rattlebell/proof-system/package-sources';
 
 import { refuseArguments } from '../command.ts';
 import {
   ABSENT_SYSTEM_CODES,
-  attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   replaceFileKeepingAttributes,
 } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
+import { loadSourceFiles } from '../lib/source-files.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
 import { buildAside, buildNext, buildStatus, parseAsideProse } from '../output/blocks.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
@@ -133,28 +131,6 @@ const formatTexts = (params: {
 const hasProofKit = (opened: OpenedFormatRun): boolean =>
 {
   return opened.run.toolchain.integrities.proofKitIntegrity !== null;
-};
-
-const loadSourceFiles = async (projectFolderPath: string): Promise<BellResult<SourceFile[]>> =>
-{
-  const sources = await attemptFileSystemCall({
-    action: 'list the sources of',
-    path: projectFolderPath,
-    call: () => loadPackageSources(projectFolderPath),
-  });
-
-  if (!sources.success)
-  {
-    return sources;
-  }
-
-  return collectEachResult(sources.value, async (source): Promise<BellResult<SourceFile>> =>
-  {
-    const filePath = join(projectFolderPath, source.path);
-    const content = await attemptFileSystemCall({ action: 'read', path: filePath, call: () => readFile(filePath) });
-
-    return content.success ? { success: true, value: { ...source, content: content.value } } : content;
-  });
 };
 
 const saveFormattedFile = async (projectFolderPath: string, change: FileChange): Promise<BellResult<FileWrite>> =>

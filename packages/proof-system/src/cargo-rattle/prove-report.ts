@@ -1,7 +1,8 @@
 import type { SourcePlace } from '@rattlebell/contract/checks';
+import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { GoalDetails, OpenGoal, ProofPaste } from '../proof-system.ts';
+import type { GoalDetails, ProofPaste } from '../proof-system.ts';
 import type {
   ToolErrorLine,
   ToolLineEffect,
@@ -12,9 +13,8 @@ import type {
 } from './diagnostic-lines.ts';
 import type { ToolProject, UnsupportedSettingName } from './tool-project.ts';
 
-import { CHECK_GOAL_MAX_COUNT } from '@rattlebell/contract/limits';
 import { packagePathSchema } from '@rattlebell/contract/manifest';
-import { cutGoalMessage, cutMessage, toReportedName } from '@rattlebell/contract/reported-text';
+import { cutGoalMessage, cutMessage } from '@rattlebell/contract/reported-text';
 import { z } from 'zod';
 
 import {
@@ -67,6 +67,8 @@ const goalLineSchema = z.object({
   declaration: z.string(),
   name: z.string(),
   message: z.string(),
+  // How its proof ended. A text, since a newer tool can know more of them.
+  status: z.string().nullable().default(null),
   file: z.string(),
   ...toolPlaceShape,
   // Each of these is a hint alone, so one in an unknown form is left out and costs no answer.
@@ -78,6 +80,9 @@ const goalLineSchema = z.object({
 
 type GoalLine = z.output<typeof goalLineSchema>;
 
+// Of a goal the search for a proof gave up on at a limit, which says nothing about the code.
+const TIMED_OUT_GOAL_STATUS = 'timed_out';
+
 const proveFinishedLineSchema = z.object({
   reason: z.literal('prove-finished'),
   // A text, since a newer tool can know more verdicts.
@@ -86,6 +91,8 @@ const proveFinishedLineSchema = z.object({
   // How many lines name a goal, and how many an error or a warning.
   goals: z.number().int().nonnegative(),
   errors: z.number().int().nonnegative(),
+  // How many errors a step found, where it found more than the tool lists.
+  errors_found: z.number().int().nonnegative().nullable().default(null),
   message: z.string().nullable(),
   // The functions the proof takes on trust.
   assumed: z.array(z.string()).default([]),
@@ -99,29 +106,68 @@ export type ProveEnd = z.output<typeof proveFinishedLineSchema>;
 
 const proveLineSchema = z.discriminatedUnion('reason', [goalLineSchema, toolErrorLineSchema, proveFinishedLineSchema]);
 
-// What the tool holds against one crate.
+export type CrateFindingGoal = {
+  kind: 'goal';
+  message: string;
+  place: SourcePlace;
+  // The function it is of, as the proofs name it.
+  declaration: string;
+  isTimedOut: boolean;
+  details: GoalDetails;
+};
+
+type CrateFindingError = {
+  message: string;
+  // null for an error of the whole crate.
+  place: SourcePlace | null;
+};
+
+// An error that no other kind holds.
+type CrateFindingRejection = CrateFindingError & {
+  kind: 'rejection';
+};
+
+// A file the code includes and the proof cannot read. A proof sees the sources alone, so the file may still be there.
+type CrateFindingUnreadInclude = CrateFindingError & {
+  kind: 'unread-include';
+};
+
+// Valid code the proof does not take.
+type CrateFindingUnsupportedSetting = CrateFindingError & {
+  kind: 'unsupported-setting';
+  settingName: UnsupportedSettingName;
+};
+
+// A call of a function of another language.
+type CrateFindingForeignCall = CrateFindingError & {
+  kind: 'foreign-call';
+  foreignFunctionName: string;
+};
+
+// An error that rests on a bug or a limit of the compiler, or on a fault of the machine.
+type CrateFindingUndecided = CrateFindingError & {
+  kind: 'undecided';
+};
+
+// One thing the tool holds against a crate.
+export type CrateFinding =
+  | CrateFindingGoal
+  | CrateFindingRejection
+  | CrateFindingUnreadInclude
+  | CrateFindingUnsupportedSetting
+  | CrateFindingForeignCall
+  | CrateFindingUndecided;
+
 export type CrateFindings = {
-  // The first error that no field below holds.
-  rejection: { message: string; place: SourcePlace | null; } | null;
-  // Whether it cannot read a file the code includes. A proof sees the sources alone, so the file may still be there.
-  lacksIncludedFile: boolean;
-  // What of its valid code the proof does not take, each name once.
-  unsupportedSettings: UnsupportedSettingName[];
-  // The first error that leaves the crate undecided, since it rests on a bug or a limit of the compiler, or on a fault of
-  // the machine.
-  undecidedCause: string | null;
-  // The first ones, within the bound of the contract.
-  goals: OpenGoal[];
+  // In the order the tool names them. Of the goals, the first ones.
+  entries: CrateFinding[];
   goalCount: number;
-  // The functions of another language its errors name.
-  foreignFunctionNames: string[];
 };
 
 export type ProveFindings = {
   // Without the crates the tool holds nothing against.
   crates: Map<PackageName, CrateFindings>;
-  goalLineCount: number;
-  // The warnings among them, as the tool counts.
+  // With the warnings, as the tool counts.
   errorLineCount: number;
 };
 
@@ -129,25 +175,46 @@ export type ProveReport = ToolReport<ProveFindings, ProveEnd>;
 
 export type ProveReportRun = ToolReportRun<ProveFindings, ProveEnd>;
 
-export const emptyCrateFindings: CrateFindings = {
-  rejection: null,
-  lacksIncludedFile: false,
-  unsupportedSettings: [],
-  undecidedCause: null,
-  goals: [],
-  goalCount: 0,
-  foreignFunctionNames: [],
+// Of one crate, so an output of any length takes a bounded memory. The errors need no bound, since the tool lists at most
+// a hundred of a step.
+export const KEPT_GOAL_MAX_COUNT = 10_000;
+
+const addCrateFinding = (findings: CrateFindings, finding: CrateFinding): CrateFindings =>
+{
+  if (finding.kind !== 'goal')
+  {
+    return { ...findings, entries: [...findings.entries, finding] };
+  }
+
+  return {
+    entries: findings.goalCount < KEPT_GOAL_MAX_COUNT ? [...findings.entries, finding] : findings.entries,
+    goalCount: findings.goalCount + 1,
+  };
 };
 
-const buildChangedCrates = (params: {
-  crates: ProveFindings['crates'];
-  crateName: PackageName;
-  change: (findings: CrateFindings) => CrateFindings;
-}): ProveFindings['crates'] =>
-{
-  const findings = params.crates.get(params.crateName) ?? emptyCrateFindings;
+const emptyCrateFindings: CrateFindings = { entries: [], goalCount: 0 };
 
-  return new Map(params.crates).set(params.crateName, params.change(findings));
+type LocatedFinding = {
+  crateName: PackageName;
+  finding: CrateFinding;
+};
+
+const addToItsCrate = (crates: ProveFindings['crates'], located: LocatedFinding): ProveFindings['crates'] =>
+{
+  const findings = crates.get(located.crateName) ?? emptyCrateFindings;
+
+  return new Map(crates).set(located.crateName, addCrateFinding(findings, located.finding));
+};
+
+export const listFindingsOfKind = <TKind extends CrateFinding['kind']>(
+  findings: CrateFindings,
+  kind: TKind,
+): Extract<CrateFinding, { kind: TKind; }>[] =>
+{
+  return findings.entries.filter((finding): finding is Extract<CrateFinding, { kind: TKind; }> =>
+  {
+    return finding.kind === kind;
+  });
 };
 
 // The two texts by which the compiler refuses a proof for a function of another language. The conformance spec holds
@@ -327,58 +394,111 @@ const takeGoalLine = (params: {
     };
   }
 
-  const goal: OpenGoal = {
-    place: place,
-    functionName: toReportedName(params.line.declaration),
+  const goal: CrateFindingGoal = {
+    kind: 'goal',
     message: cutGoalMessage(`${params.line.name} : ${params.line.message}`),
-    ...readGoalDetails({ toolProject: params.toolProject, crateName: crateName.value, line: params.line }),
+    place: place,
+    declaration: params.line.declaration,
+    isTimedOut: params.line.status === TIMED_OUT_GOAL_STATUS,
+    details: readGoalDetails({ toolProject: params.toolProject, crateName: crateName.value, line: params.line }),
   };
-  const crates = buildChangedCrates({
-    crates: params.findings.crates,
-    crateName: crateName.value,
-    change: (findings) =>
-    {
-      return {
-        ...findings,
-        goals: findings.goalCount < CHECK_GOAL_MAX_COUNT ? [...findings.goals, goal] : findings.goals,
-        goalCount: findings.goalCount + 1,
-      };
-    },
-  });
 
   return {
     kind: 'found',
-    findings: { ...params.findings, goalLineCount: params.findings.goalLineCount + 1, crates: crates },
+    findings: {
+      ...params.findings,
+      crates: addToItsCrate(params.findings.crates, { crateName: crateName.value, finding: goal }),
+    },
   };
 };
 
-const addUnsupportedSetting = (findings: CrateFindings, settingName: UnsupportedSettingName): CrateFindings =>
+const classifySourceError = (sourceError: ToolSourceError): CrateFinding =>
 {
-  return { ...findings, unsupportedSettings: [...new Set([...findings.unsupportedSettings, settingName])] };
-};
-
-const addSourceError = (findings: CrateFindings, sourceError: ToolSourceError): CrateFindings =>
-{
-  const error = sourceError.error;
+  const { message, place } = sourceError.error;
+  const error: CrateFindingError = { message: cutMessage(message), place: place };
 
   if (!isProofRejection(sourceError))
   {
-    return { ...findings, undecidedCause: findings.undecidedCause ?? cutMessage(error.message) };
+    return { kind: 'undecided', ...error };
   }
 
-  if (error.message.startsWith(INCLUDE_REFUSED_PREFIX))
+  if (message.startsWith(INCLUDE_REFUSED_PREFIX))
   {
-    return { ...findings, lacksIncludedFile: true };
+    return { kind: 'unread-include', ...error };
   }
 
-  if (saysUnsupportedCode(error.message))
+  if (saysUnsupportedCode(message))
   {
-    return addUnsupportedSetting(findings, 'language-feature');
+    return { kind: 'unsupported-setting', ...error, settingName: 'language-feature' };
+  }
+
+  return { kind: 'rejection', ...error };
+};
+
+// An error whose crate its text says rather than its fields.
+const readErrorOfCrate = (params: {
+  toolProject: ToolProject;
+  crateName: PackageName;
+  line: ToolErrorLine;
+}): CrateFindingError =>
+{
+  return {
+    message: cutMessage(params.line.message),
+    place: findSourcePlace({
+      toolProject: params.toolProject,
+      crateName: params.crateName,
+      toolPlace: params.line,
+    }),
+  };
+};
+
+const readErrorFinding = (toolProject: ToolProject, line: ToolErrorLine): Result<LocatedFinding, string> =>
+{
+  const foreignFunctionName = findForeignFunctionName(line.message);
+
+  if (foreignFunctionName !== null)
+  {
+    const crateName = findForeignCallCrateName({
+      toolProject: toolProject,
+      line: line,
+      functionName: foreignFunctionName,
+    });
+    const error = readErrorOfCrate({ toolProject: toolProject, crateName: crateName, line: line });
+
+    return {
+      success: true,
+      value: {
+        crateName: crateName,
+        finding: { kind: 'foreign-call', ...error, foreignFunctionName: foreignFunctionName },
+      },
+    };
+  }
+
+  const allocatorCrateName = findAllocatorCrateName(toolProject, line.message);
+
+  if (allocatorCrateName !== null)
+  {
+    const error = readErrorOfCrate({ toolProject: toolProject, crateName: allocatorCrateName, line: line });
+
+    return {
+      success: true,
+      value: {
+        crateName: allocatorCrateName,
+        finding: { kind: 'unsupported-setting', ...error, settingName: 'global-allocator' },
+      },
+    };
+  }
+
+  const sourceError = readSourceError(toolProject, line);
+
+  if (!sourceError.success)
+  {
+    return sourceError;
   }
 
   return {
-    ...findings,
-    rejection: findings.rejection ?? { message: cutMessage(error.message), place: error.place },
+    success: true,
+    value: { crateName: sourceError.value.error.crateName, finding: classifySourceError(sourceError.value) },
   };
 };
 
@@ -395,65 +515,26 @@ const takeErrorLine = (params: {
     return { kind: 'found', findings: counted };
   }
 
-  const foreignFunctionName = findForeignFunctionName(params.line.message);
+  const located = readErrorFinding(params.toolProject, params.line);
 
-  if (foreignFunctionName !== null)
+  if (!located.success)
   {
-    const crates = buildChangedCrates({
-      crates: counted.crates,
-      crateName: findForeignCallCrateName({
-        toolProject: params.toolProject,
-        line: params.line,
-        functionName: foreignFunctionName,
-      }),
-      change: (findings) =>
-      {
-        return { ...findings, foreignFunctionNames: [...findings.foreignFunctionNames, foreignFunctionName] };
-      },
-    });
-
-    return { kind: 'found', findings: { ...counted, crates: crates } };
+    return { kind: 'unreadable', cause: located.error };
   }
 
-  const allocatorCrateName = findAllocatorCrateName(params.toolProject, params.line.message);
-
-  if (allocatorCrateName !== null)
-  {
-    const crates = buildChangedCrates({
-      crates: counted.crates,
-      crateName: allocatorCrateName,
-      change: (findings) => addUnsupportedSetting(findings, 'global-allocator'),
-    });
-
-    return { kind: 'found', findings: { ...counted, crates: crates } };
-  }
-
-  const sourceError = readSourceError(params.toolProject, params.line);
-
-  if (!sourceError.success)
-  {
-    return { kind: 'unreadable', cause: sourceError.error };
-  }
-
-  const crates = buildChangedCrates({
-    crates: counted.crates,
-    crateName: sourceError.value.error.crateName,
-    change: (findings) => addSourceError(findings, sourceError.value),
-  });
-
-  return { kind: 'found', findings: { ...counted, crates: crates } };
+  return { kind: 'found', findings: { ...counted, crates: addToItsCrate(counted.crates, located.value) } };
 };
 
 export const lacksIncludedFile = (report: ProveReport): boolean =>
 {
-  return report.findings.crates.values().some((findings) => findings.lacksIncludedFile);
+  return report.findings.crates.values().some((findings) => listFindingsOfKind(findings, 'unread-include').length > 0);
 };
 
 export const buildProveReportReader = (toolProject: ToolProject): ToolReportReader<ProveFindings, ProveEnd> =>
 {
   return buildReportReader({
     schema: proveLineSchema,
-    noFindings: { crates: new Map(), goalLineCount: 0, errorLineCount: 0 },
+    noFindings: { crates: new Map(), errorLineCount: 0 },
     readLine: (findings, line): ProveLineEffect =>
     {
       switch (line.reason)

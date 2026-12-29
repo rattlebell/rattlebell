@@ -75,6 +75,7 @@ export type CompilerCommandText =
   | 'bell fetch'
   | 'bell check'
   | 'bell prove'
+  | 'bell mutate'
   | 'bell test'
   | 'bell fmt'
   | 'bell lint'

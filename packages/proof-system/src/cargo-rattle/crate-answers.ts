@@ -3,24 +3,36 @@ import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import type { CrateAnswer, DetailedAnswer, ProofCrate, ProvedProgram, SourceError } from '../proof-system.ts';
+import type {
+  CrateAnswer,
+  DetailedAnswer,
+  OpenGoal,
+  ProofCrate,
+  ProofFindings,
+  ProvedProgram,
+  SourceError,
+} from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ProofRecord } from './proof-record.ts';
-import type { CrateFindings, ProveEnd, ProveReportRun } from './prove-report.ts';
+import type { CrateFindingGoal, CrateFindings, ProveEnd, ProveReportRun } from './prove-report.ts';
 import type { ToolProject, UnsupportedSettingName } from './tool-project.ts';
 
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { CHECK_GOAL_MAX_COUNT } from '@rattlebell/contract/limits';
 import {
   buildNoVerdictAnswer,
   buildTimedOutAnswer,
   cutMessage,
+  toReportedName,
   toReportedNames,
 } from '@rattlebell/contract/reported-text';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { readCheckErrors } from './check-report.ts';
 import { isProofRejection, readReportEnd } from './diagnostic-lines.ts';
+import { acceptedFindings, buildRefusedFindings, unknownFindings } from './proof-findings.ts';
+import { listFindingsOfKind } from './prove-report.ts';
 import { findAnsweringCrateName, listLinkedPrograms, listUnsupportedSettings } from './tool-project.ts';
 
 const buildUnsupportedAnswer = (settings: UnsupportedSettingName[]): CheckAnswer =>
@@ -159,6 +171,7 @@ type ProofJudgementProved = {
 
 type ProofJudgementRefused = {
   kind: 'refused';
+  end: ProveEnd;
 };
 
 type ProofJudgement = ProofJudgementUndecided | ProofJudgementProved | ProofJudgementRefused;
@@ -297,7 +310,9 @@ const judgeProof = (proof: FinishedProof): ProofJudgement =>
     return buildNoVerdictJudgement(`${endText} without a verdict: ${proof.lastErrorLine}`);
   }
 
-  if (end.goals !== findings.goalLineCount || end.errors !== findings.errorLineCount)
+  const foundGoalCount = findings.crates.values().reduce((sum, crateFindings) => sum + crateFindings.goalCount, 0);
+
+  if (end.goals !== foundGoalCount || end.errors !== findings.errorLineCount)
   {
     return buildNoVerdictJudgement('the output of cargo-rattle lacks some of the goals or errors it counts');
   }
@@ -311,7 +326,7 @@ const judgeProof = (proof: FinishedProof): ProofJudgement =>
     case 'refused':
       if (end.exit_status === REFUSED_EXIT_STATUS && findings.crates.size > 0)
       {
-        return { kind: 'refused' };
+        return { kind: 'refused', end: end };
       }
   }
 
@@ -390,6 +405,16 @@ const buildIncludeAnswer = (crateName: PackageName, check: CheckRun | null): Che
     : buildNoVerdictAnswer(undecidedError.error.message);
 };
 
+const toOpenGoal = (finding: CrateFindingGoal): OpenGoal =>
+{
+  return {
+    ...finding.details,
+    place: finding.place,
+    functionName: toReportedName(finding.declaration),
+    message: finding.message,
+  };
+};
+
 // What refuses the crate comes first, since it holds whatever else the proof does not take. The included file comes next,
 // since the check that reads it can still refuse the crate. What leaves the crate undecided comes last, since every other
 // cause is an answer already.
@@ -399,12 +424,16 @@ const buildOwnAnswer = (params: {
   check: CheckRun | null;
 }): DetailedAnswer =>
 {
-  const [firstGoal, ...otherGoals] = params.findings.goals;
+  const [rejection] = listFindingsOfKind(params.findings, 'rejection');
 
-  if (params.findings.rejection !== null)
+  if (rejection !== undefined)
   {
-    return buildSourceRejectedAnswer(params.findings.rejection);
+    return buildSourceRejectedAnswer(rejection);
   }
+
+  const [firstGoal, ...otherGoals] = listFindingsOfKind(params.findings, 'goal')
+    .slice(0, CHECK_GOAL_MAX_COUNT)
+    .map(toOpenGoal);
 
   if (firstGoal !== undefined)
   {
@@ -414,25 +443,30 @@ const buildOwnAnswer = (params: {
     };
   }
 
-  if (params.findings.lacksIncludedFile)
+  if (listFindingsOfKind(params.findings, 'unread-include').length > 0)
   {
     return buildIncludeAnswer(params.crateName, params.check);
   }
 
-  if (params.findings.unsupportedSettings.length > 0)
+  const unsupportedSettings = listFindingsOfKind(params.findings, 'unsupported-setting');
+
+  if (unsupportedSettings.length > 0)
   {
-    return buildUnsupportedAnswer(params.findings.unsupportedSettings);
+    return buildUnsupportedAnswer([...new Set(unsupportedSettings.map((finding) => finding.settingName))]);
   }
 
-  if (params.findings.foreignFunctionNames.length > 0)
+  const foreignCalls = listFindingsOfKind(params.findings, 'foreign-call');
+
+  if (foreignCalls.length > 0)
   {
-    return {
-      state: 'uncheckable',
-      cause: { kind: 'foreign-call', functionNames: toReportedNames(params.findings.foreignFunctionNames).names },
-    };
+    const functionNames = toReportedNames(foreignCalls.map((finding) => finding.foreignFunctionName)).names;
+
+    return { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: functionNames } };
   }
 
-  return buildNoVerdictAnswer(params.findings.undecidedCause ?? 'cargo-rattle names no cause');
+  const [undecided] = listFindingsOfKind(params.findings, 'undecided');
+
+  return buildNoVerdictAnswer(undecided?.message ?? 'cargo-rattle names no cause');
 };
 
 // The answer as a check gives it, which names each open goal and nothing the tool says beside it.
@@ -456,6 +490,7 @@ type ProofAnswers = {
   crates: CrateAnswer<DetailedAnswer>[];
   // The programs of the package whose proof the run made; none where it accepted nothing.
   programs: ProvedToolProgram[];
+  findings: ProofFindings;
 };
 
 export type ProvedToolProgram = Omit<ProvedProgram, 'filePath'> & { crateName: PackageName; };
@@ -492,13 +527,17 @@ export const readProofAnswers = (proof: FinishedProof, compilerIntegrity: Integr
   switch (judgement.kind)
   {
     case 'undecided':
-      return { success: true, value: { crates: answerEachCrate(crates, judgement.answer), programs: [] } };
+      return {
+        success: true,
+        value: { crates: answerEachCrate(crates, judgement.answer), programs: [], findings: unknownFindings },
+      };
     case 'proved':
       return {
         success: true,
         value: {
           crates: buildAcceptedAnswers(proof.toolProject, judgement.end),
           programs: listProvedPrograms(proof.toolProject, judgement.record),
+          findings: acceptedFindings,
         },
       };
     case 'refused':
@@ -508,7 +547,14 @@ export const readProofAnswers = (proof: FinishedProof, compilerIntegrity: Integr
         return [name, buildOwnAnswer({ crateName: name, findings: findings, check: proof.check })] as const;
       }));
 
-      return { success: true, value: { crates: completeCrateAnswers(crates, ownAnswers), programs: [] } };
+      return {
+        success: true,
+        value: {
+          crates: completeCrateAnswers(crates, ownAnswers),
+          programs: [],
+          findings: buildRefusedFindings(proof.report.findings, judgement.end),
+        },
+      };
     }
   }
 };

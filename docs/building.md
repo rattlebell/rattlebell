@@ -82,7 +82,7 @@ Without a pin it ends with `toolchain-not-pinned`, whose fix is `bell toolchain 
 
 ## Where the compiler runs
 
-The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for every command that runs the toolchain of a project: `bell build`, `bell run`, `bell test`, `bell check`, `bell prove`, `bell lint`, and [bell fmt](/docs/formatting), which runs its formatters:
+The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for every command that runs the toolchain of a project: `bell build`, `bell run`, `bell test`, `bell check`, `bell prove`, `bell lint`, `bell mutate`, and [bell fmt](/docs/formatting), which runs its formatters:
 
 - On x86-64 Linux with AVX2 and a `python3` of version 3.11 or later on the `PATH`, they run directly, with the rights of your user.
 - On x86-64 Linux with AVX2 and without such a Python, they run in Docker, and a line says so. Where Docker does not answer either, the command ends with `host-unsupported` and names both ways.
@@ -153,6 +153,6 @@ The project holds the programs alone, in `.rattlebell/build/` and `.rattlebell/r
 
 With `--target aarch64-darwin`, it works in `build-aarch64-darwin/` beside that folder, so a build for each target can run at the same time. The build of a [program of a dependency](#programs-of-a-dependency) has a folder for each dependency and target there too, so it holds up no `bell build` of the project.
 
-[bell prove](/docs/proving#where-it-keeps-its-files), [bell lint](/docs/linting#where-it-keeps-its-files), and [bell test](/docs/testing#where-a-test-runs) each keep a folder of their own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the five run side by side. Only one `bell build` for a target at a time works on a project, with `--release` or without it: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
+[bell prove](/docs/proving#where-it-keeps-its-files), [bell lint](/docs/linting#where-it-keeps-its-files), [bell mutate](/docs/mutating#where-it-keeps-its-files), and [bell test](/docs/testing#where-a-test-runs) each keep a folder of their own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the six run side by side. Only one `bell build` for a target at a time works on a project, with `--release` or without it: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
 
 On an x86-64 Linux machine with 4 CPUs, the first build of a small program with two dependencies took about 0.4 s, and one with nothing changed about 0.1 s.

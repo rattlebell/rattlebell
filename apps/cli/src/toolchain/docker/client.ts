@@ -11,6 +11,7 @@ import type { DockerImageState } from './faults.ts';
 import type { DockerMount, DockerRun } from './run.ts';
 
 import { hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
+import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
 import { collectEachResult } from '@rattlebell/contract/errors';
 
 import { loadRealPath } from '../../lib/file-system.ts';
@@ -171,23 +172,14 @@ export const loadBindMounts = (
 // Ends the container that has the name of the run, if one does. A removal that fails is reported and stops nothing: a
 // run that follows it ends with the refusal of Docker, which names the container. Answers whether a SIGINT reached bell
 // meanwhile.
-export const removeDockerContainer = async (params: {
+export const removeDockerContainer = (params: {
   run: DockerRun;
   env: Record<string, string>;
   onLine: ChildProcessLineReporter;
 }): Promise<boolean> =>
 {
-  let interrupted = false;
-
   // The docker client may catch the SIGINT and exit with a code of its own, so its outcome does not show it.
-  const noteInterrupt = (): void =>
-  {
-    interrupted = true;
-  };
-
-  process.on('SIGINT', noteInterrupt);
-
-  try
+  return runNotingInterrupt(async (isInterrupted) =>
   {
     const removal = await runDockerCommand(
       { folderPath: params.run.folderPath, env: params.env, timeout: containerRemovalTimeout },
@@ -201,13 +193,9 @@ export const removeDockerContainer = async (params: {
         params.onLine('stderr', line);
       }
     }
-  }
-  finally
-  {
-    process.removeListener('SIGINT', noteInterrupt);
-  }
 
-  return interrupted;
+    return isInterrupted();
+  });
 };
 
 // Runs the container to its end and reports each line. A container outlives a docker client that a signal or a forced

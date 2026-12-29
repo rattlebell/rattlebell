@@ -614,6 +614,47 @@ A field is absent for one reason alone: the toolchain did not give it in a form 
 
 The result of `bell lint` holds the `projectName`, the `projectFolder`, and the `lints`, those of a contract first. [The JSON result](/docs/linting#the-json-result) of the command explains their fields. A newer compiler can bring more lints, so let a script pass over a `name` it does not know.
 
+## What a mutation run finds
+
+The result of [bell mutate](/docs/mutating) holds:
+
+- `name` and `version`: those of the project.
+- `mutants`: every change of the selected functions, in the order of the source, also those the run did not try. Each holds:
+  - `functionPath`: the function, by its whole path.
+  - `place`: the `path`, the `line`, and the `column` where the change starts.
+  - `kind`: `comparison`, `arithmetic`, `constant`, `condition`, `statement`, or `result`; see [What it changes](/docs/mutating#what-it-changes).
+  - `original` and `replacement`: the text of the source, and what took its place.
+  - `outcome`: `null` for a change left untried, else an object with a `state`: `caught`, with the `message` that refused it and its `place` or `null`; `survived`; `not-compiled`, with a `message`; or `undecided`, with a `message`.
+- `unmutatedFunctions`: the selected functions without a change, each with its `path`, its `place`, and a `reason`: `no-contract`, `no-body`, `unreadable-body`, or `no-mutant`; see [Functions it leaves out](/docs/mutating#functions-it-leaves-out).
+- `stoppedBy`: what left changes untried, `max-mutants`, `timeout`, or `interrupt`, and `null` when each was tried.
+- `failsOnSurvivors`: whether the call held `--fail-on-survivors`.
+
+```json
+{
+  "name": "codec",
+  "version": "1.0.0",
+  "mutants": [
+    {
+      "functionPath": "codec::encode_with",
+      "kind": "arithmetic",
+      "place": { "path": "src/codec.rt", "line": 60, "column": 44 },
+      "original": "*",
+      "replacement": "/",
+      "outcome": { "state": "survived" }
+    }
+  ],
+  "unmutatedFunctions": [
+    {
+      "path": "codec::version",
+      "place": { "path": "src/codec.rt", "line": 12, "column": 1 },
+      "reason": "no-contract"
+    }
+  ],
+  "stoppedBy": null,
+  "failsOnSurvivors": false
+}
+```
+
 ## Exit status
 
 | Status | Outcome     |
@@ -623,7 +664,7 @@ The result of `bell lint` holds the `projectName`, the `projectFolder`, and the 
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell test` that ends with 2 because a test failed prints `ok: true` and its result. A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell lint` that ends with 2 or 3, and a `bell audit` that ends so or with 1 for a package it could not check, print `ok: true` and their findings. So read `ok` to tell a finding in the project from an error of the command.
+Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell test` that ends with 2 because a test failed prints `ok: true` and its result. A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell lint` that ends with 2 or 3, and a `bell audit` that ends so or with 1 for a package it could not check, print `ok: true` and their findings. A `bell mutate` that ends with 2, 3, or 130 prints `ok: true` and [what it settled](#what-a-mutation-run-finds). So read `ok` to tell a finding in the project from an error of the command.
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 

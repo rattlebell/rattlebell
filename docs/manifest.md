@@ -202,4 +202,4 @@ bins/serve/proofs/Lib.antt
 
 Each command that [runs the compiler](/docs/building#where-the-compiler-runs), and the platform, take every program of the package, and [bell run](/docs/running#several-programs) starts one of them. So what looks like a program and is none is an error of the package: a folder without a root file, a `.rt` or `.rs` file right in `bins/`, a name no program can have, or a link. Any other file, such as a `README.md`, and a name that starts with a dot are left alone.
 
-The programs of a package you depend on are no part of your project, so a build, a proof, a lint run, and a publish leave them out. `bell run <name>` builds and starts [one of a direct dependency](/docs/running#a-program-of-a-dependency). [bell x](/docs/published-programs) runs a program of a published package.
+The programs of a package you depend on are no part of your project, so a build, a proof, a lint run, a mutation run, and a publish leave them out. `bell run <name>` builds and starts [one of a direct dependency](/docs/running#a-program-of-a-dependency). [bell x](/docs/published-programs) runs a program of a published package.

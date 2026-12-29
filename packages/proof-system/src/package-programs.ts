@@ -11,10 +11,7 @@ import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
 import { buildEntryFault, formatEntryPath, listEntries, loadPackageEntries } from './package-entries.ts';
 import { crateRootFileNames } from './proof-project.ts';
-import { CODE_FOLDER_NAME } from './source-folders.ts';
-
-// The programs of a package beside its root crate: each folder below bins/ is one, of the name of that folder.
-export const PROGRAMS_FOLDER_NAME = 'bins';
+import { CODE_FOLDER_NAME, PROGRAMS_FOLDER_NAME } from './source-folders.ts';
 
 export const noPackagePrograms: PackagePrograms = { found: [], faults: [] };
 

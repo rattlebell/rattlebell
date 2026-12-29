@@ -69,6 +69,8 @@ export const bellErrorStatus = {
   'upload-failed': null,
   'build-failed': null,
   'format-failed': null,
+  'project-not-proved': null,
+  'function-not-found': null,
   'not-installed': null,
   'file-system-failed': null,
   'crate-links-blocked': null,

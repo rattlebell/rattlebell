@@ -174,6 +174,21 @@ export const buildStatus = (
   return { kind: 'status', rows: [buildStatusRow(status)], body: status.body ?? [] };
 };
 
+// The parts stand in the order of the keys of the table, and one that counts nothing is left out.
+export const listBarParts = <TState extends string>(
+  looks: Record<TState, Pick<BarPart, 'role' | 'label'>>,
+  countState: (state: TState) => number,
+): BarPart[] =>
+{
+  // Object.keys answers the keys of the literal each caller passes, whose type is TState.
+  const states = Object.keys(looks) as TState[];
+
+  return states.map((state): BarPart =>
+  {
+    return { role: looks[state].role, label: looks[state].label, count: countState(state) };
+  }).filter((part) => part.count > 0);
+};
+
 export const buildNote = (...lines: RichText[]): Block =>
 {
   return { kind: 'note', lines: lines };

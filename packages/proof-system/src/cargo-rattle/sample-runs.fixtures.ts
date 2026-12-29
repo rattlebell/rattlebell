@@ -13,6 +13,8 @@ import type {
   FunctionCounts,
   InstalledProofToolchain,
   LintOutcome,
+  ProofFinding,
+  ProofFindings,
   ProofOutcome,
   ProofRun,
   ProofSystem,
@@ -119,6 +121,54 @@ export const isSampleRunOfVersion = (sampleRun: SampleRun, version: RecordedVers
 
 export const RUN_TIMEOUT_SECONDS = 300;
 
+// The findings of a refused crate whose answer names each of them.
+const listAnsweredFindings = (crate: CrateAnswer): ProofFinding[] =>
+{
+  if (crate.answer.state !== 'refused')
+  {
+    return [];
+  }
+
+  const cause = crate.answer.cause;
+
+  switch (cause.kind)
+  {
+    case 'goals-unproved':
+      return cause.goals.map((goal) =>
+      {
+        return {
+          crateName: crate.name,
+          message: goal.message,
+          place: goal.place,
+          proofName: goal.functionName,
+          isRefusal: true,
+        };
+      });
+    case 'source-rejected':
+      return [{
+        crateName: crate.name,
+        message: cause.message,
+        place: cause.place,
+        proofName: null,
+        isRefusal: true,
+      }];
+    case 'dependency-refused':
+      return [];
+  }
+};
+
+// Of a run that ended at errors that refuse nothing.
+const buildUndecidingFindings = (errors: SourceError[]): ProofFindings =>
+{
+  return {
+    entries: errors.map((error) =>
+    {
+      return { ...error, proofName: null, isRefusal: false };
+    }),
+    isComplete: true,
+  };
+};
+
 const buildProofSample = (params: {
   title: string;
   recordingName: string;
@@ -127,6 +177,8 @@ const buildProofSample = (params: {
   method?: 'proveProject' | 'proveProjectInDetail';
   // One per package, in their order.
   answers: DetailedAnswer[];
+  // Those the answers name when left out.
+  findings?: ProofFindings;
   // The names of the programs of the root, each with that of its crate, which proveProject alone answers; none when left
   // out.
   crateNamesByProgram?: Record<string, string>;
@@ -146,6 +198,7 @@ const buildProofSample = (params: {
 
     return { name: samplePackage.manifest.name, version: samplePackage.manifest.version, answer: answer };
   });
+  const findings = params.findings ?? { entries: crates.flatMap(listAnsweredFindings), isComplete: true };
 
   return {
     title: params.title,
@@ -176,7 +229,7 @@ const buildProofSample = (params: {
         };
       });
 
-      return { success: true, value: { crates: crates, programs: programs, proofInputDigest: proofInputDigest } };
+      return { success: true, value: { crates, programs, findings, proofInputDigest } };
     },
   };
 };
@@ -309,6 +362,21 @@ const allocatorUnsupportedAnswer: CheckAnswer = {
   state: 'uncheckable',
   cause: { kind: 'setting-unsupported', settings: ['global-allocator'] },
 };
+
+const allocatorUnsupportedFindings = buildUndecidingFindings([{
+  crateName: greetingName,
+  message: '`acme__greeting` and `proof_root` both define `global::extern-Held`',
+  place: null,
+}]);
+
+const INCLUDE_REFUSED_MESSAGE =
+  "`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro";
+
+const includeUnreadFindings = buildUndecidingFindings([{
+  crateName: greetingName,
+  message: INCLUDE_REFUSED_MESSAGE,
+  place: { path: 'src/lib.rt', line: 2, column: 5 },
+}]);
 
 const proofRuns: SampleRun[] = [
   buildProofSample({
@@ -525,6 +593,11 @@ fn main() {
       undecidedInRefusedRun,
       { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: ['serve::getpid'] } },
     ],
+    findings: buildUndecidingFindings([{
+      crateName: shoutName,
+      message: "the program needs `serve::getpid`, which is foreign or which its crate's theorem leaves out",
+      place: null,
+    }]),
   }),
   buildProofSample({
     title: 'names a foreign function a crate declares and nothing calls as assumed, for that crate alone',
@@ -591,12 +664,14 @@ pub fn shout_volume() -> u8 {
     recordingName: 'library-allocator-unsupported',
     packages: [greetingAllocatorPackage],
     answers: [allocatorUnsupportedAnswer],
+    findings: allocatorUnsupportedFindings,
   }),
   buildProofSample({
     title: 'answers that it cannot check a library with an allocator of its own, nor the library above it',
     recordingName: 'dependency-allocator-unsupported',
     packages: [greetingAllocatorPackage, shoutPackage],
     answers: [allocatorUnsupportedAnswer, buildDependencyUncheckableAnswer(greetingAllocatorPackage)],
+    findings: allocatorUnsupportedFindings,
   }),
   buildProofSample({
     title: 'refuses a program above a library with an allocator of its own, which it cannot link',
@@ -620,12 +695,14 @@ pub fn shout_volume() -> u8 {
     recordingName: 'included-text-unseen',
     packages: [greetingTextPackage],
     answers: [{ state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['include'] } }],
+    findings: includeUnreadFindings,
   }),
   buildProofSample({
     title: 'answers that it cannot check a crate that includes a file of Bazel, which its package holds',
     recordingName: 'included-bazel-file-unseen',
     packages: [greetingBazelFilePackage],
     answers: [{ state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['include'] } }],
+    findings: includeUnreadFindings,
   }),
   buildProofSample({
     title: 'refuses a crate that includes a file its package lacks',
@@ -635,11 +712,12 @@ pub fn shout_volume() -> u8 {
       state: 'refused',
       cause: {
         kind: 'source-rejected',
-        message:
-          "`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro",
+        message: INCLUDE_REFUSED_MESSAGE,
         place: { path: 'src/lib.rt', line: 2, column: 5 },
       },
     }],
+    // The check behind the proof is what refuses the crate.
+    findings: includeUnreadFindings,
   }),
   buildProofSample({
     title: 'answers that it cannot check a crate with code the proofs do not support yet',
@@ -649,6 +727,18 @@ pub fn shout_volume() -> u8 {
       { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['language-feature'] } },
       buildDependencyUncheckableAnswer(greetingLenderPackage),
     ],
+    findings: buildUndecidingFindings([
+      { path: 'src/lib.rt', line: 1, column: 1 },
+      { path: 'src/lib.rt', line: 3, column: 5 },
+    ].map((place) =>
+    {
+      return {
+        crateName: greetingName,
+        message:
+          "proofs don't support an associated type that takes both a lifetime and a type, or a type with associated types, yet",
+        place: place,
+      };
+    })),
   }),
   buildProofSample({
     title: 'refuses a program without a main function',
@@ -687,6 +777,11 @@ pub fn process_id() -> i32 {
       { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: ['acme__shout::getpid'] } },
       buildDependencyUncheckableAnswer(shoutPackage),
     ],
+    findings: buildUndecidingFindings([{
+      crateName: shoutName,
+      message: "the program needs `acme__shout::getpid`, which is foreign or which its crate's theorem leaves out",
+      place: null,
+    }]),
   }),
   buildProofSample({
     title: 'answers that it cannot check a crate that calls an unsafe foreign function',
@@ -706,6 +801,11 @@ pub fn process_id() -> i32 {
       undecidedInRefusedRun,
       { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: ['acme__shout::getpid'] } },
     ],
+    findings: buildUndecidingFindings([{
+      crateName: shoutName,
+      message: 'a proved function uses `acme__shout::getpid`, which is foreign and unsafe',
+      place: { path: 'src/lib.rt', line: 10, column: 5 },
+    }]),
   }),
   buildProofSample({
     title: 'leaves each crate undecided where the proof does not end in time',
@@ -715,6 +815,7 @@ pub fn process_id() -> i32 {
       { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 2 } },
       { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 2 } },
     ],
+    findings: { entries: [], isComplete: false },
     timeoutSeconds: 2,
   }),
 ];

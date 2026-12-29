@@ -48,7 +48,7 @@ The packages are taken as they are linked in `.rattlebell/crates/`, and `bell` d
 
 ## Building and proving a package
 
-Here the protection ends where the trust in a package does: each command that builds, proves, or lints hands the sources of every package to the compiler, and `bell check` and `bell prove` hand them to the prover as well.
+Here the protection ends where the trust in a package does: each command that builds, proves, or lints hands the sources of every package to the compiler, and `bell check`, `bell prove`, and `bell mutate` hand them to the prover as well.
 
 None of these commands starts a program of a package. They run the tool, the compiler, and the prover of the pinned toolchain alone, whose archives `bell` checked against the integrities of the lockfile. But these programs read whatever a package holds, and the publisher of Rattle calls the release an early preview that nobody audited, to be used only on code you trust. A source written to exploit a fault in them can make them do what its author wants.
 

@@ -1,7 +1,7 @@
 import type { ChildProcessLineReporter, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import type { InstalledToolchain } from '../proof-system.ts';
+import type { InstalledToolchain, ProjectRun } from '../proof-system.ts';
 import type { ToolReportReader, ToolReportRun, ToolRunEnd, ToolRunEndFinished } from './diagnostic-lines.ts';
 import type { ToolFolders } from './project-folder.ts';
 
@@ -16,9 +16,10 @@ import { ERROR_LINE_PREFIX } from './diagnostic-lines.ts';
 
 // How the tool starts, which differs between a machine that runs it itself and one that runs it in a container. It reads
 // the folder of the toolchain and writes the work folder of the run, and no other of this machine. An error is a fault
-// of that way, such as a container engine that does not answer, and ends the run as it is.
+// of that way, such as a container engine that does not answer, and ends the run as it is. It asks isInterrupted right
+// before it starts the child, with no await between, because a SIGINT that came earlier never reaches the child.
 export type StartTool = (
-  params: Omit<Parameters<typeof runChildProcess>[0], 'user'> & {
+  params: Omit<Parameters<typeof runChildProcess>[0], 'user'> & Pick<ProjectRun, 'isInterrupted'> & {
     // Both absolute, and holding every path of the command.
     toolchainFolderPath: string;
     workFolderPath: string;
@@ -28,6 +29,11 @@ export type StartTool = (
 // Starts the tool as a program of this machine, which can reach both folders as they stand.
 export const startNativeTool: StartTool = async (tool) =>
 {
+  if (tool.isInterrupted?.() === true)
+  {
+    return { success: true, value: { kind: 'killed', signal: 'SIGINT' } };
+  }
+
   return { success: true, value: await runChildProcess(tool) };
 };
 
@@ -37,6 +43,16 @@ export type ToolHost = {
   // The PATH of the tool, on which it finds a C compiler for a program with C code.
   pathVariable: string;
   startTool: StartTool;
+};
+
+// The host of one run, which hands isInterrupted of the run to every start, so no command has to pass it on.
+export const buildRunHost = (host: ToolHost, run: Pick<ProjectRun, 'isInterrupted'>): ToolHost =>
+{
+  const { isInterrupted } = run;
+
+  return isInterrupted === undefined
+    ? host
+    : { ...host, startTool: (tool) => host.startTool({ ...tool, isInterrupted: isInterrupted }) };
 };
 
 // The whole environment of a program of the toolchain, which gets no variable of this process.

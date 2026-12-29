@@ -94,7 +94,9 @@ const proveSpecPackages = async (params: {
 
         return params.outcome ?? {
           success: true,
-          value: { crates: crates, programs: programs, proofInputDigest: null },
+          value: { crates: crates, programs: programs,
+            findings: { entries: [], isComplete: true },
+            proofInputDigest: null, },
         };
       },
     },

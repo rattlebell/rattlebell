@@ -35,6 +35,7 @@ import type {
   TestAnswer,
   TestOutcome,
   TestRun,
+  FunctionsOutcome,
 } from './proof-system.ts';
 
 import { lstat } from 'node:fs/promises';
@@ -71,6 +72,7 @@ import {
   loadToolText,
   writeToolProject,
 } from './cargo-rattle/project-folder.ts';
+import { buildRejectedFindings, unknownFindings } from './cargo-rattle/proof-findings.ts';
 import { getProofKitPath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
 import { parseProofRecord, PROOF_RECORD_PATH, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
@@ -84,6 +86,7 @@ import {
   listProjectErrors,
 } from './cargo-rattle/tool-project.ts';
 import {
+  buildRunHost,
   buildToolchainError,
   isToolInterrupted,
   runCompiler,
@@ -290,7 +293,10 @@ const runProof = async (params: {
 
   if (unsupportedAnswers !== null)
   {
-    return { success: true, value: { crates: unsupportedAnswers, programs: [], proofInputDigest: null } };
+    return {
+      success: true,
+      value: { crates: unsupportedAnswers, programs: [], findings: unknownFindings, proofInputDigest: null },
+    };
   }
 
   const proofKitError = await findProofKitError(params.run.toolchain);
@@ -316,6 +322,7 @@ const runProof = async (params: {
       value: {
         crates: buildRejectedCrateAnswers(crates, errors),
         programs: [],
+        findings: buildRejectedFindings(errors),
         proofInputDigest: proofInputDigest,
       },
     };
@@ -379,7 +386,7 @@ const runProof = async (params: {
 
   return {
     success: true,
-    value: { crates: answers.value.crates, programs: programs, proofInputDigest: proofInputDigest },
+    value: { ...answers.value, programs: programs, proofInputDigest: proofInputDigest },
   };
 };
 
@@ -402,9 +409,9 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     return { ...crate, answer: toCheckAnswer(crate.answer) };
   });
 
-  const { programs, proofInputDigest } = outcome.value;
+  const { programs, findings, proofInputDigest } = outcome.value;
 
-  return { success: true, value: { crates: crates, programs: programs, proofInputDigest: proofInputDigest } };
+  return { success: true, value: { crates, programs, findings, proofInputDigest } };
 };
 
 const proveProjectInDetail = async (host: ToolHost, run: ProofRun): Promise<BellResult<DetailedProofOutcome>> =>
@@ -796,6 +803,38 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
     : sourceTexts;
 };
 
+const loadFunctions = async (host: ToolHost, run: ProjectRun): Promise<BellResult<FunctionsOutcome>> =>
+{
+  const bound = startRunBound(run.timeoutSeconds);
+  const opened = await openProject(buildToolProject(run.project), run);
+
+  if (opened.kind === 'ended')
+  {
+    return opened.result;
+  }
+
+  const listing = await runReportingTool({
+    host: host,
+    toolchain: run.toolchain,
+    folders: opened.prepared.folders,
+    toolArguments: ['contracts', '--all'],
+    bound: bound,
+    reportLine: (line) => reportToolLine(run, line),
+    reader: buildFunctionsReportReader(opened.prepared.toolProject),
+  });
+
+  if (!listing.success)
+  {
+    return listing;
+  }
+
+  const outcome = readFunctionsOutcome(listing.value);
+
+  return outcome.success
+    ? { success: true, value: outcome.value }
+    : { success: false, error: buildToolError('cargo-rattle contracts', outcome.error) };
+};
+
 const buildCrateRootFile = (crate: ProofCrate): CrateRootFile =>
 {
   return { name: crate.name, rootFilePath: `${crate.name}/${crate.rootFilePath}` };
@@ -960,12 +999,13 @@ export const createCargoRattle = (host: ToolHost): ProofSystem =>
 {
   return {
     identity: cargoRattleIdentity,
-    proveProject: (run) => proveProject(host, run),
-    proveProjectInDetail: (run) => proveProjectInDetail(host, run),
-    buildProject: (run) => buildProject(host, run),
-    testProject: (run) => testProject(host, run),
-    loadContracts: (run) => loadContracts(host, run),
+    proveProject: (run) => proveProject(buildRunHost(host, run), run),
+    proveProjectInDetail: (run) => proveProjectInDetail(buildRunHost(host, run), run),
+    buildProject: (run) => buildProject(buildRunHost(host, run), run),
+    testProject: (run) => testProject(buildRunHost(host, run), run),
+    loadContracts: (run) => loadContracts(buildRunHost(host, run), run),
+    loadFunctions: (run) => loadFunctions(buildRunHost(host, run), run),
     formatSources: (run) => formatSources(host, run),
-    lintProject: (run) => lintProject(host, run),
+    lintProject: (run) => lintProject(buildRunHost(host, run), run),
   };
 };

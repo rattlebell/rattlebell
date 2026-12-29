@@ -11,11 +11,14 @@ import type {
   BuildOutcome,
   BuildRun,
   BuiltProgram,
+  FunctionsOutcome,
   CrateAnswer,
   DetailedAnswer,
   FormatAnswer,
   FormatRun,
   FunctionCounts,
+  ProjectRun,
+  ProofFindings,
   LintOutcome,
   OpenGoal,
   ProofRun,
@@ -114,6 +117,7 @@ export type SpecProofSystem = {
   // Of both kinds of proof.
   proofRuns: ProofRun[];
   buildRuns: BuildRun[];
+  contractsRuns: ProjectRun[];
   testRuns: TestRun[];
   formatRuns: FormatRun[];
   lintRuns: ProofRun[];
@@ -131,9 +135,11 @@ type SpecDetailedProof = {
 };
 
 type SpecProofSystemAnswers = {
-  proveProject?: (run: ProofRun) => Promise<BellResult<SpecProof>>;
+  // The findings left out, the run has none and says so.
+  proveProject?: (run: ProofRun) => Promise<BellResult<SpecProof & { findings?: ProofFindings; }>>;
   proveProjectInDetail?: (run: ProofRun) => Promise<BellResult<SpecDetailedProof>>;
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
+  loadFunctions?: (run: ProjectRun) => Promise<BellResult<FunctionsOutcome>>;
   testProject?: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
   lintProject?: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
@@ -163,6 +169,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const starts: SpecProofSystemStart[] = [];
   const proofRuns: ProofRun[] = [];
   const buildRuns: BuildRun[] = [];
+  const contractsRuns: ProjectRun[] = [];
   const testRuns: TestRun[] = [];
   const formatRuns: FormatRun[] = [];
   const lintRuns: ProofRun[] = [];
@@ -177,7 +184,15 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
 
       // No command reads the proved programs.
       return outcome.success
-        ? { success: true, value: { proofInputDigest: null, ...outcome.value, programs: [] } }
+        ? {
+          success: true,
+          value: {
+            proofInputDigest: null,
+            findings: { entries: [], isComplete: true },
+            ...outcome.value,
+            programs: [],
+          },
+        }
         : outcome;
     },
     proveProjectInDetail: async (run) =>
@@ -189,6 +204,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     buildProject: answerRecorded(buildRuns, answers.buildProject),
     testProject: answerRecorded(testRuns, answers.testProject),
     loadContracts: refuseSpecRun,
+    loadFunctions: answerRecorded(contractsRuns, answers.loadFunctions),
     formatSources: answerRecorded(formatRuns, answers.formatSources),
     lintProject: answerRecorded(lintRuns, answers.lintProject),
   };
@@ -203,6 +219,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     starts: starts,
     proofRuns: proofRuns,
     buildRuns: buildRuns,
+    contractsRuns: contractsRuns,
     testRuns: testRuns,
     formatRuns: formatRuns,
     lintRuns: lintRuns,
