@@ -7,11 +7,10 @@
 #   bash --login scripts/run-in-wsl2.sh lf-clone <folder>
 #   bash --login scripts/run-in-wsl2.sh crlf-clone <folder>
 #   bash --login scripts/run-in-wsl2.sh wrong-clock
-#   bash --login scripts/run-in-wsl2.sh right-clock
 #
 # It needs apps/cli/dist/bell.mjs, which `pnpm --filter rattlebell run build` makes. A relative folder counts from the
-# home folder. It ends at the first command that fails. What Windows does between the stages, the clones by Git and
-# `wsl --shutdown` between the two clocks, stands in .github/workflows/wsl2.yml.
+# home folder. It ends at the first command that fails. The clones, which Git for Windows makes between the stages, stand
+# in .github/workflows/wsl2.yml.
 #
 # A backtick is Markdown here, and what else stands in single quotes is for another shell to expand.
 # shellcheck disable=SC2016
@@ -125,28 +124,41 @@ check_crlf_clone() {
   require_text "$output" 'use LF line endings'
 }
 
-# A clock that is behind, as after a sleep of the machine, WSL2 sets right by itself. One that is ahead stays wrong until
-# WSL2 starts anew.
-check_wrong_clock() {
-  local output seconds=0 started
-  started="$(date +%s)"
-  sudo date --set='400 days ago'
-
-  until [ "$(date +%s)" -ge "$started" ]; do
-    [ "$seconds" -lt 60 ] || fail 'The clock that is behind stays wrong.'
-    sleep 1
-    seconds=$((seconds + 1))
-  done
-
-  printf 'The clock is right again after %d s.\n' "$seconds"
-  sudo date --set='400 days'
-  output="$(bell toolchain ls 2>&1 || true)"
-  printf '%s\n' "$output"
-  require_text "$output" 'by the clock of this machine'
+# The time Linux started at, by its clock. It moves only when somebody sets the clock.
+start_time() {
+  local uptime
+  read -r uptime _ </proc/uptime
+  printf '%d' "$(($(date +%s) - ${uptime%.*}))"
 }
 
-check_right_clock() {
-  date
+# WSL2 sets a wrong clock right by itself, one that is behind, as after a sleep of the machine, and one that is ahead.
+# bell has to name the clock for as long as it is wrong.
+check_wrong_clock() {
+  local days output right_start_time seconds
+  right_start_time="$(start_time)"
+
+  clock_is_wrong() {
+    local offset=$(($(start_time) - right_start_time))
+    [ "${offset#-}" -gt 60 ]
+  }
+
+  for days in '400 days ago' '400 days'; do
+    sudo date --set="$days"
+    output="$(bell toolchain ls 2>&1 || true)"
+    printf '%s\n' "$output"
+    ! clock_is_wrong || require_text "$output" 'by the clock of this machine'
+    seconds=0
+
+    while clock_is_wrong; do
+      [ "$seconds" -lt 60 ] || fail 'The clock stays wrong.'
+      sleep 1
+      seconds=$((seconds + 1))
+    done
+
+    printf 'The clock is right again, %d s after bell ended: ' "$seconds"
+    date
+  done
+
   bell toolchain ls
 }
 
@@ -158,6 +170,5 @@ case "${1:-}" in
   lf-clone) check_lf_clone "$2" ;;
   crlf-clone) check_crlf_clone "$2" ;;
   wrong-clock) check_wrong_clock ;;
-  right-clock) check_right_clock ;;
   *) fail 'Name a stage as the head of this script lists them.' ;;
 esac

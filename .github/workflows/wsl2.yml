@@ -95,7 +95,3 @@ jobs:
           wsl bash --login scripts/run-in-wsl2.sh lf-clone /mnt/c/wsl2/without_attributes
       - name: Set the clock wrong
         run: wsl bash --login scripts/run-in-wsl2.sh wrong-clock
-      - name: Set the clock right by a new start of WSL2
-        run: |
-          wsl --shutdown
-          wsl bash --login scripts/run-in-wsl2.sh right-clock
