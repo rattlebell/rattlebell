@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildSampleToolchain } from './sample-runs.fixtures.ts';
+import { buildSampleToolchain, specContainerFolders } from './sample-runs.fixtures.ts';
 import { getToolPlaces } from './tool-places.ts';
 
 describe('getToolPlaces', () =>
@@ -14,7 +14,7 @@ describe('getToolPlaces', () =>
     },
     {
       title: 'the folders a container shows, whatever the ones of this machine are called',
-      folders: { toolchainFolderPath: '/in/toolchain', workFolderPath: '/in/work' },
+      folders: specContainerFolders,
       toolchainFolderPath: '/in/toolchain',
       workFolderPath: '/in/work',
     },

@@ -37,6 +37,7 @@ import {
   isSampleRunOfVersion,
   runSample,
   sampleRuns,
+  specContainerFolders,
 } from './cargo-rattle/sample-runs.fixtures.ts';
 
 const PYTHON_PATH = '/usr/bin/python3';
@@ -55,8 +56,6 @@ const createSpecProofSystem = (startTool: StartTool, containerFolders: Container
     startTool: startTool,
   });
 };
-
-const specContainerFolders: ContainerFolders = { toolchainFolderPath: '/in/toolchain', workFolderPath: '/in/work' };
 
 const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun & BuildRun & TestRun> =>
 {

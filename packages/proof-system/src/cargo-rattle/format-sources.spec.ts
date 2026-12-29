@@ -15,7 +15,7 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { describe, expect, it } from 'vitest';
 
 import { formatSources } from './format-sources.ts';
-import { buildSampleToolchain } from './sample-runs.fixtures.ts';
+import { buildSampleToolchain, specContainerFolders } from './sample-runs.fixtures.ts';
 
 type ToolStart = Parameters<StartTool>[0];
 
@@ -187,10 +187,7 @@ describe('formatSources', () =>
 
   it.each([
     { title: 'by the paths of this machine', containerFolders: null },
-    {
-      title: 'by the paths a container shows',
-      containerFolders: { toolchainFolderPath: '/in/toolchain', workFolderPath: '/in/work' },
-    },
+    { title: 'by the paths a container shows', containerFolders: specContainerFolders },
   ])('gives antt a project for each module of the proof kit, $title', async ({ containerFolders }) =>
   {
     const starts: ToolStart[] = [];
