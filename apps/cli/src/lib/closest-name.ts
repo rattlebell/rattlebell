@@ -1,22 +1,40 @@
-// The least number of characters to insert, delete, or replace that turns one text into the other.
-const measureEditDistance = (from: string, to: string): number =>
+// The least number of characters to insert, delete, or replace, or any greater number than the limit once no answer
+// within it is possible. Count characters as the text iterator does, also for a name outside the basic plane.
+const measureEditDistance = (from: string[], name: string, limit: number): number =>
 {
-  let distances = Array.from({ length: to.length + 1 }, (_, index) => index);
+  const to = [...name];
 
-  for (const [row, fromCharacter] of [...from].entries())
+  if (Math.abs(from.length - to.length) > limit)
   {
-    const nextDistances = [row + 1];
+    return limit + 1;
+  }
 
-    for (const [column, toCharacter] of [...to].entries())
+  let distances = Array.from({ length: to.length + 1 }, (_, index) => index);
+  let nextDistances = [...distances];
+
+  for (const [row, fromCharacter] of from.entries())
+  {
+    let nearest = row + 1;
+    nextDistances[0] = nearest;
+
+    for (let column = 0; column < to.length; column += 1)
     {
-      const replaced = (distances[column] ?? 0) + (fromCharacter === toCharacter ? 0 : 1);
+      const replaced = (distances[column] ?? 0) + (fromCharacter === to[column] ? 0 : 1);
       const deleted = (distances[column + 1] ?? 0) + 1;
       const inserted = (nextDistances[column] ?? 0) + 1;
+      const distance = Math.min(replaced, deleted, inserted);
 
-      nextDistances.push(Math.min(replaced, deleted, inserted));
+      nextDistances[column + 1] = distance;
+      nearest = Math.min(nearest, distance);
     }
 
-    distances = nextDistances;
+    // Every way to the last row has to cross this one.
+    if (nearest > limit)
+    {
+      return limit + 1;
+    }
+
+    [distances, nextDistances] = [nextDistances, distances];
   }
 
   return distances.at(-1) ?? 0;
@@ -29,14 +47,30 @@ const DISTANCE_MAX_SHARE = 0.4;
 // is also meant by its first word alone.
 export const findClosestName = (mistyped: string, names: string[]): string | null =>
 {
-  const candidates = names.map((name) =>
+  const characters = [...mistyped];
+  let closest: string | null = null;
+  let limit = Math.ceil(mistyped.length * DISTANCE_MAX_SHARE);
+
+  for (const name of names)
   {
-    const [firstWord = name] = name.split(' ');
-    const distance = Math.min(measureEditDistance(mistyped, name), measureEditDistance(mistyped, firstWord));
+    const space = name.indexOf(' ');
+    const full = measureEditDistance(characters, name, limit);
+    const distance = space === -1
+      ? full
+      : Math.min(full, measureEditDistance(characters, name.slice(0, space), limit));
 
-    return { name: name, distance: distance };
-  });
-  const [closest = null] = candidates.toSorted((a, b) => a.distance - b.distance);
+    if (distance === 0)
+    {
+      return name;
+    }
 
-  return closest !== null && closest.distance <= Math.ceil(mistyped.length * DISTANCE_MAX_SHARE) ? closest.name : null;
+    if (distance <= limit)
+    {
+      closest = name;
+      // The first wins a tie. A later name must be strictly closer.
+      limit = distance - 1;
+    }
+  }
+
+  return closest;
 };

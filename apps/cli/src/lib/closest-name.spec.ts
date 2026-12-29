@@ -27,4 +27,18 @@ describe('findClosestName', () =>
   {
     expect(findClosestName('build', [])).toBeNull();
   });
+
+  it.each([
+    { mistyped: 'abcd', choices: ['cd', 'ab'], closest: 'cd' },
+    { mistyped: 'abcd', choices: ['ab', 'abce', 'abcf'], closest: 'abce' },
+    { mistyped: 'ship', choices: ['shim', 'ship it', 'ship'], closest: 'ship it' },
+    { mistyped: 'toolchain l', choices: ['toolchain install', 'toolchain ls'], closest: 'toolchain ls' },
+    { mistyped: 'ab', choices: ['ba'], closest: null },
+    { mistyped: 'α𐌰b', choices: ['αb', 'α𐌰c'], closest: 'αb' },
+    { mistyped: 'é', choices: ['e', 'ê'], closest: 'e' },
+    { mistyped: '', choices: ['add', ''], closest: '' },
+  ])('keeps the first closest match to $mistyped within the limit', ({ mistyped, choices, closest }) =>
+  {
+    expect(findClosestName(mistyped, choices)).toBe(closest);
+  });
 });
