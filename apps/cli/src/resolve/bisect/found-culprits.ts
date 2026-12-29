@@ -14,8 +14,7 @@ import { isSameState } from './search.ts';
 
 type BisectStateRecordProved = {
   kind: 'proved';
-  // Of each package that the graph of the state holds, less those that both lockfiles hold at one version; empty where
-  // the plan has no change.
+  // Of each package of a change that the graph of the state holds.
   versions: PackageAtVersion[];
   // refused where a package is, else undecided or uncheckable where one is, else accepted.
   answer: CrateAnswer['answer']['state'];
@@ -25,7 +24,7 @@ type BisectStateRecordProved = {
 
 type BisectStateRecordNotProved = {
   kind: 'not-proved';
-  // As for a proved one, and of each package of a change alone for a state without a graph.
+  // As for a proved one, and of each package of a change for a state without a graph.
   versions: PackageAtVersion[];
   // Why no proof ran to an answer, as a sentence.
   reason: string;
@@ -36,6 +35,8 @@ export type BisectStateRecord = BisectStateRecordProved | BisectStateRecordNotPr
 export type RecordedState = {
   state: BisectState;
   record: BisectStateRecord;
+  // Of every package of the registry that the graph of the state holds; empty for a state without a graph.
+  graphVersions: PackageAtVersion[];
 };
 
 export type FoundPackage = {
@@ -47,17 +48,17 @@ export type FoundPackage = {
 
 // A change that turns the answer.
 export type FoundCulprit = {
-  // Those of the change that differ between its last good and its first bad step, then each further package, moved or new
-  // in the project, that took its version in the graph with them, and that accepted graphs held at other versions alone.
-  // No proof told them apart.
+  // Those of the change that differ between its last good and its first bad step, then each further package, also one
+  // outside the plan, that took its version in the graph with them, and that accepted graphs held at other versions
+  // alone. No proof told them apart.
   packages: [FoundPackage, ...FoundPackage[]];
-  // Each further package, moved or new in the project, that came into the graph with them, and that no accepted graph
-  // held at any version.
+  // Each further package, also one outside the plan, that came into the graph with them, and that no accepted graph held
+  // at any version.
   broughtAlong: PackageAtVersion[];
   // Of the first state that is refused.
   unproved: CrateAnswer[];
   // The versions between the last good one and the first bad one, any of which can be the first bad one. Of moved packages
-  // alone, since the plan knows no versions of a new one.
+  // alone, since the plan knows no versions of another one.
   leftOut: LeftOutVersion[];
 };
 
@@ -66,10 +67,12 @@ export type RestoredChange = {
   // The packages of the culprit, each at its last good version.
   culprits: PackageAtVersion[];
   // Every package of the change that stands at another version today, and each further one that took its version in the
-  // graph with it, moved or new in the project, each at its last good version.
+  // graph with it, each at its last good version.
   packages: PackageAtVersion[];
-  // Those without a good version to go back to, moved or new in the project, each at the version it must not keep.
+  // Those without a good version to go back to, each at the version it must not keep.
   broughtAlong: PackageAtVersion[];
+  // Of the other changes, each package that the last good graph holds at another version than today, at its version there.
+  otherUpdates: PackageAtVersion[];
 };
 
 // Of a search that found a change.
@@ -137,7 +140,7 @@ const formatMissingVerdict = (record: BisectStateRecord): string =>
   }.`;
 };
 
-const getStateRecord = (recorded: RecordedState[], state: BisectState): BisectStateRecord =>
+const getRecordedState = (recorded: RecordedState[], state: BisectState): RecordedState =>
 {
   const found = recorded.find((candidate) => isSameState(candidate.state, state));
 
@@ -146,7 +149,7 @@ const getStateRecord = (recorded: RecordedState[], state: BisectState): BisectSt
     throw new Error(`The bisect recorded nothing of the state ${state.join(', ')}.`);
   }
 
-  return found.record;
+  return found;
 };
 
 const getFoundSteps = (plan: BisectPlan, found: FoundChange): FoundSteps =>
@@ -214,7 +217,7 @@ const listAcceptedVersions = (params: {
 }): Version[] =>
 {
   return listAcceptedStates(params)
-    .flatMap(({ record }) => record.versions.filter(({ name }) => name === params.name))
+    .flatMap(({ graphVersions }) => graphVersions.filter(({ name }) => name === params.name))
     .map(({ version }) => version);
 };
 
@@ -240,12 +243,12 @@ const findFoundPackages = (search: FoundSearch, foundChange: FoundChange): Found
 
   const movedNames = new Set([firstMoved, ...furtherMoved].map(({ name }) => name));
   const goodVersions = new Map(
-    getStateRecord(search.recorded, foundChange.goodState).versions.map(({ name, version }) => [name, version]),
+    getRecordedState(search.recorded, foundChange.goodState).graphVersions.map(({ name, version }) => [name, version]),
   );
   const cameBack: FoundPackage[] = [];
   const broughtAlong: PackageAtVersion[] = [];
 
-  for (const { name, version } of getStateRecord(search.recorded, foundChange.badState).versions)
+  for (const { name, version } of getRecordedState(search.recorded, foundChange.badState).graphVersions)
   {
     if (movedNames.has(name) || goodVersions.get(name) === version)
     {
@@ -285,7 +288,7 @@ const listUnansweredVersions = (params: {
       return [];
     }
 
-    const text = formatMissingVerdict(getStateRecord(params.recorded, badState.with(index, step)));
+    const text = formatMissingVerdict(getRecordedState(params.recorded, badState.with(index, step)).record);
 
     return listMovedVersions(versions, getStepVersions(params.change, step - 1)).map(({ name, version }) =>
     {
@@ -331,7 +334,7 @@ const buildFoundCulprit = (search: FoundSearch, foundChange: FoundChange): Found
       .flatMap((other) => [...getFoundSteps(search.plan, other).bad.keys()]),
   );
   const packages: FoundCulprit['packages'] = [...moved, ...cameBack.filter(({ name }) => !otherNames.has(name))];
-  const badRecord = getStateRecord(search.recorded, foundChange.badState);
+  const badRecord = getRecordedState(search.recorded, foundChange.badState).record;
   const unanswered = listUnansweredVersions({
     change: getFoundSteps(search.plan, foundChange).change,
     found: foundChange,
@@ -362,6 +365,21 @@ const toGoodVersion = (found: FoundPackage): PackageAtVersion =>
   return { name: found.name, version: found.lastGoodVersion };
 };
 
+const listOtherUpdates = (search: FoundSearch, foundChange: FoundChange): PackageAtVersion[] =>
+{
+  const { state, graphVersions } = getRecordedState(search.recorded, foundChange.goodState);
+  const heldNames = new Set(graphVersions.map(({ name }) => name));
+
+  return search.plan.changes
+    .flatMap((change, i) =>
+    {
+      return i === foundChange.index
+        ? []
+        : listMovedVersions(getStepVersions(change, state[i]), getStepVersions(change, change.lastStep));
+    })
+    .filter(({ name }) => heldNames.has(name));
+};
+
 // In the order of the search.
 export const listRestoredChanges = (search: FoundSearch): RestoredChange[] =>
 {
@@ -381,6 +399,7 @@ export const listRestoredChanges = (search: FoundSearch): RestoredChange[] =>
       culprits: buildFoundCulprit(search, foundChange).packages.map(toGoodVersion),
       packages: [...goodVersions].map(([name, version]) => ({ name: name, version: version })),
       broughtAlong: broughtAlong,
+      otherUpdates: listOtherUpdates(search, foundChange),
     };
   });
 };

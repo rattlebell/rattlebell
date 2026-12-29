@@ -66,7 +66,7 @@ bell bisect --good HEAD~1
 3. **What changed** compares the two versions as [bell diff](/docs/comparing-contracts#read-the-output) does, with the contracts [from the same places](/docs/comparing-contracts#where-the-contracts-come-from). Here `greeting_volume` promised exactly 1, and now only a volume below 3, so `town_crier` can no longer rely on it.
 4. **Next** is the way back: one call of `bell add` that pins the last version that proves.
 
-Where the project does not list the package itself, the call makes it a direct dependency, and the output says so. It also lists what else the call moves. Where no call brings the project back, such as for a last good version that is [yanked](/docs/unpublishing#yanking), the output says why.
+Where the project does not list the package itself, the call makes it a direct dependency, and the output says so. It also lists what else the call moves. The call names further updates only where `bell` finds no call without them that brings the project back. Where `bell` finds no call at all, such as for a last good version that is [yanked](/docs/unpublishing#yanking), the output says why.
 
 Instead of going back, you can stay at the new version and mend the proof of the project with [bell prove](/docs/proving).
 
@@ -81,7 +81,7 @@ Instead of going back, you can stay at the new version and mend the proof of the
 
 Packages that only fit together count as one package here. Between their earlier and their current versions, `bell` looks for sets of their versions that fit, each as near to the one before as it finds, and halves these sets. The output names the packages whose version differs between the last set that proves and the first that does not: one where a set tells it apart, else several together.
 
-A package that moved can also be gone from the last set that proves, because no package there needs it, and come back with the package that breaks the proof. A package that is new in the project can come with it in the same way. The output names such a package too, with the last version of it that a proof accepted. Where no proof without the package that breaks the proof accepted any version of it, the output says that it came into the project with the other one. `bell` offers no way back that leaves such a package at the version it came with. When a proof accepted that same version of it without the package that breaks the proof, the output does not name it.
+A package that moved can also be gone from the last set that proves, because no package there needs it, and come back with the package that breaks the proof. A package that is new in the project can come with it in the same way, and so can one that did not move. The output names such a package too, with the last version of it that a proof accepted. Where no proof without the package that breaks the proof accepted any version of it, the output says that it came into the project with the other one. `bell` offers no way back that leaves such a package at the version it came with. Where another update keeps the package in the project at that version, the way back takes that update back too, if one call of `bell add` can name both. When a proof accepted that same version of it without the package that breaks the proof, the output does not name it.
 
 Where no versions fit together for a step, `bell` leaves the step out and never forces it. No set of versions is proved twice.
 

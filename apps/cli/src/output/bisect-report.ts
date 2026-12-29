@@ -229,7 +229,7 @@ const formatRestoreRefusal = (refusal: RestoreNone['refusal']): string =>
   switch (refusal.kind)
   {
     case 'no-graph':
-      return 'None was found that leads to versions that fit together and that a proof accepted';
+      return 'No call it tried leads to versions that fit together and that a proof accepted';
     case 'gave-up':
       return 'The search for versions that fit together with the last one that proves gave up; it found none, and it did not prove that there are none';
     case 'yanked':
@@ -271,7 +271,7 @@ const listRestoreBody = (restore: Restore, reader: OutputReader): Block[] =>
     case 'none':
       return [
         buildNote(
-          parseProse('No call of `bell add` brings the project back'),
+          parseProse('bell found no call of `bell add` that brings the project back'),
           formatRestoreRefusal(restore.refusal),
         ),
       ];

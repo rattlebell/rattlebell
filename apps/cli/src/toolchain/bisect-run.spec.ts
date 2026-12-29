@@ -404,7 +404,7 @@ describe('bisectProject', () =>
     expect(result.states).toHaveLength(4);
   });
 
-  it('names a new package in the states and the finding, and in no progress text', async () =>
+  it('names a new package in the finding, and neither in the states nor in a progress text', async () =>
   {
     const project = await createSpecBisectProject(proveBroken((versions) => versions['zlib'] === '1.0.0'));
 
@@ -421,7 +421,7 @@ describe('bisectProject', () =>
     );
 
     expect(result.states.map((record) => record.versions)).toEqual([
-      listSpecPackagesAtVersions({ geometry: '2.0.0', zlib: '1.0.0' }),
+      listSpecPackagesAtVersions({ geometry: '2.0.0' }),
       listSpecPackagesAtVersions({ geometry: '1.0.0' }),
     ]);
     expect(getFoundOutcome(result).culprits).toMatchObject([{

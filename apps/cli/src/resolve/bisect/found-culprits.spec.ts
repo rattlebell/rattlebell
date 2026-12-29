@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { SpecBisect } from './bisect.fixtures.ts';
 import type { BisectStateRecord, RecordedState } from './found-culprits.ts';
@@ -18,7 +19,6 @@ import {
 import { listSpecVersions } from '../../testing/resolver-world.ts';
 import {
   buildSpecApiBringingJson,
-  buildSpecBisectInputs,
   refuseSpecNewestJson,
   refuseSpecNewestZlib,
   searchSpecBisect,
@@ -26,6 +26,7 @@ import {
   specHttpBeforeJson,
   specJsonComingBack,
   specZlibComingIn,
+  specZlibInBoth,
 } from './bisect.fixtures.ts';
 import { listStateVersions } from './changes.ts';
 import { buildProvedRecord, listFoundCulprits, listRestoredChanges, recordToAnswer } from './found-culprits.ts';
@@ -39,22 +40,22 @@ const uncheckableAnswer: CheckAnswer = {
 const refusedCrate = buildSpecCrateAnswer('app', specRefusedAnswer);
 const acceptedCrate = buildSpecCrateAnswer('geometry', specAcceptedAnswer);
 
-const emptyInputs = buildSpecBisectInputs({ project: {}, packages: {}, earlier: {}, current: {} });
-
 // Of specBisectPlan, whose every graph holds all of its packages.
-const listPlannedVersions = (state: number[]): RecordedState['record']['versions'] =>
+const buildProvedState = (state: number[], crates: CrateAnswer[]): RecordedState =>
 {
-  return listStateVersions({ inputs: emptyInputs, plan: specBisectPlan, state: state, lockfile: null });
+  const versions = listStateVersions({ plan: specBisectPlan, state: state, lockfile: null });
+
+  return { state: state, record: buildProvedRecord(versions, crates), graphVersions: versions };
 };
 
 const buildAcceptedState = (state: number[]): RecordedState =>
 {
-  return { state: state, record: buildProvedRecord(listPlannedVersions(state), [acceptedCrate]) };
+  return buildProvedState(state, [acceptedCrate]);
 };
 
 const buildRefusedState = (state: number[]): RecordedState =>
 {
-  return { state: state, record: buildProvedRecord(listPlannedVersions(state), [acceptedCrate, refusedCrate]) };
+  return buildProvedState(state, [acceptedCrate, refusedCrate]);
 };
 
 const searchSpecCulprits = async (
@@ -149,14 +150,12 @@ describe('listFoundCulprits', () =>
         {
           state: [1, 0],
           record: { kind: 'not-proved', versions: [], reason: 'No versions fit together with json 1.2.0.' },
+          graphVersions: [],
         },
-        {
-          state: [2, 0],
-          record: buildProvedRecord([], [
-            buildSpecCrateAnswer('app', notReachedAnswer),
-            buildSpecCrateAnswer('geometry', timedOutAnswer),
-          ]),
-        },
+        buildProvedState([2, 0], [
+          buildSpecCrateAnswer('app', notReachedAnswer),
+          buildSpecCrateAnswer('geometry', timedOutAnswer),
+        ]),
       ],
     });
 
@@ -358,6 +357,19 @@ describe('listFoundCulprits', () =>
     }]);
   });
 
+  it('names a package that both lockfiles hold at one version, where the last good graph lacks it', async () =>
+  {
+    const culprits = await searchSpecCulprits(specZlibInBoth, (versions) =>
+    {
+      return versions['web'] === '2.0.0' || versions['zip'] === '2.0.0' ? specRefusedAnswer : specAcceptedAnswer;
+    });
+
+    expect(culprits).toMatchObject([{
+      packages: [{ name: 'web', lastGoodVersion: '1.0.0', firstBadVersion: '2.0.0' }],
+      broughtAlong: [{ name: 'zlib', version: '1.0.0' }],
+    }]);
+  });
+
   it('names a new package with the other version of it that the last good graph holds', async () =>
   {
     const culprits = await searchSpecCulprits({
@@ -396,7 +408,7 @@ describe('listFoundCulprits', () =>
     }, refuseNewestWeb);
     const acceptedNames = search.recorded
       .filter(({ record }) => recordToAnswer(record) === 'accepted')
-      .map(({ record }) => record.versions.map(({ name }) => name));
+      .map(({ graphVersions }) => graphVersions.map(({ name }) => name));
     const culprits = listFoundCulprits(search);
 
     // The last one is the last good graph.
@@ -453,13 +465,22 @@ describe('listRestoredChanges', () =>
         culprits: listSpecPackagesAtVersions({ yaml: '2.0.0' }),
         packages: listSpecPackagesAtVersions({ yaml: '2.0.0' }),
         broughtAlong: [],
+        otherUpdates: listSpecPackagesAtVersions({ http: '1.0.0', json: '1.4.0' }),
       },
       {
         culprits: listSpecPackagesAtVersions({ json: '1.2.0' }),
         packages: listSpecPackagesAtVersions({ http: '1.0.0', json: '1.2.0' }),
         broughtAlong: [],
+        otherUpdates: [],
       },
     ]);
+  });
+
+  it('lists no other update of a package that the last good graph lacks', async () =>
+  {
+    const { search } = await searchSpecBisect(specJsonComingBack, refuseNewestWeb);
+
+    expect(listRestoredChanges(search)).toMatchObject([{ otherUpdates: [{ name: 'zip', version: '1.0.0' }] }]);
   });
 
   it('sends a package that came back to the last version a proof accepted', async () =>
@@ -468,7 +489,12 @@ describe('listRestoredChanges', () =>
     const goodVersions = listSpecPackagesAtVersions({ web: '1.0.0', json: '1.0.0' });
 
     expect(listRestoredChanges(search)).toEqual([
-      { culprits: goodVersions, packages: goodVersions, broughtAlong: [] },
+      {
+        culprits: goodVersions,
+        packages: goodVersions,
+        broughtAlong: [],
+        otherUpdates: listSpecPackagesAtVersions({ zip: '1.0.0' }),
+      },
     ]);
   });
 
@@ -480,8 +506,13 @@ describe('listRestoredChanges', () =>
     const api = listSpecPackagesAtVersions({ api: '1.0.0' });
 
     expect(listRestoredChanges(search)).toEqual([
-      { culprits: json, packages: json, broughtAlong: [] },
-      { culprits: api, packages: api, broughtAlong: listSpecPackagesAtVersions({ json: '2.0.0' }) },
+      { culprits: json, packages: json, broughtAlong: [], otherUpdates: [] },
+      {
+        culprits: api,
+        packages: api,
+        broughtAlong: listSpecPackagesAtVersions({ json: '2.0.0' }),
+        otherUpdates: [],
+      },
     ]);
   });
 });

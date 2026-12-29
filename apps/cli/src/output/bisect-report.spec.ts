@@ -358,25 +358,25 @@ ${NEXT_PERSON}
     {
       title: 'a refused version',
       restore: { kind: 'none', refusal: { kind: 'yanked' } },
-      plain: `  No call of \`bell add\` brings the project back
+      plain: `  bell found no call of \`bell add\` that brings the project back
   The last version that proves is held back: yanked`,
-      person: `    No call of b add brings the project back
+      person: `    bell found no call of b add that brings the project back
     The last version that proves is held back: yanked`,
     },
     {
       title: 'no graph',
       restore: { kind: 'none', refusal: { kind: 'no-graph' } },
-      plain: `  No call of \`bell add\` brings the project back
-  None was found that leads to versions that fit together and that a proof accepted`,
-      person: `    No call of b add brings the project back
-    None was found that leads to versions that fit together and that a proof accepted`,
+      plain: `  bell found no call of \`bell add\` that brings the project back
+  No call it tried leads to versions that fit together and that a proof accepted`,
+      person: `    bell found no call of b add that brings the project back
+    No call it tried leads to versions that fit together and that a proof accepted`,
     },
     {
       title: 'a search that gave up',
       restore: { kind: 'none', refusal: { kind: 'gave-up' } },
-      plain: `  No call of \`bell add\` brings the project back
+      plain: `  bell found no call of \`bell add\` that brings the project back
   The search for versions that fit together with the last one that proves gave up; it found none, and it did not prove that there are none`,
-      person: `    No call of b add brings the project back
+      person: `    bell found no call of b add that brings the project back
     The search for versions that fit together with the last one that proves gave up; it found none,
     and it did not prove that there are none`,
     },

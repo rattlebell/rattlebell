@@ -17,6 +17,7 @@ import {
   searchSpecBisect,
   specJsonComingBack,
   specZlibComingIn,
+  specZlibInBoth,
 } from './bisect.fixtures.ts';
 import { listRestoredChanges } from './found-culprits.ts';
 import { loadRestore } from './restore.ts';
@@ -43,10 +44,18 @@ const loadSpecRestore = (fixture: RestoreFixture, changes: SpecRestoredChange[])
         culprits: listSpecPackagesAtVersions(culprits),
         packages: listSpecPackagesAtVersions({ ...culprits, ...others }),
         broughtAlong: listSpecPackagesAtVersions(broughtAlong),
+        otherUpdates: [],
       };
     }),
     registry: fixture.registry ?? null,
   });
+};
+
+const loadFoundRestore = async (...params: Parameters<typeof searchSpecBisect>): Promise<Restore> =>
+{
+  const { inputs, search } = await searchSpecBisect(...params);
+
+  return getSpecValue(await loadRestore({ inputs: inputs, changes: listRestoredChanges(search), registry: null }));
 };
 
 const yankedVersion: SpecAgedVersion = {
@@ -232,11 +241,8 @@ describe('loadRestore', () =>
 
   it('offers no call that leaves a package that came back at its bad version', async () =>
   {
-    const { inputs, search } = await searchSpecBisect(specJsonComingBack, refuseSpecNewestJson);
-    const restore = await loadRestore({ inputs: inputs, changes: listRestoredChanges(search), registry: null });
-
     // Beside web 1.0.0, zip 2.0.0 would keep json 2.0.0.
-    expect(getSpecValue(restore)).toMatchObject({
+    expect(await loadFoundRestore(specJsonComingBack, refuseSpecNewestJson)).toMatchObject({
       command: 'bell add json@1.0.0',
       addsDependencies: ['json'],
       movesAlong: [{ name: 'web', tookVersion: '1.0.0' }, { name: 'zip', tookVersion: '1.0.0' }],
@@ -264,14 +270,6 @@ describe('loadRestore', () =>
 
   it('offers no call that leaves a package that is new in the project', async () =>
   {
-    const loadFoundRestore = async (fixture: SpecBisect): Promise<Restore> =>
-    {
-      const { inputs, search } = await searchSpecBisect(fixture, refuseSpecNewestZlib);
-
-      return getSpecValue(
-        await loadRestore({ inputs: inputs, changes: listRestoredChanges(search), registry: null }),
-      );
-    };
     const webAlone: SpecBisect = {
       ...specZlibComingIn,
       project: { dependencies: { web: '*' } },
@@ -279,14 +277,78 @@ describe('loadRestore', () =>
       current: { web: '2.0.0', zlib: '1.0.0' },
     };
 
-    // Beside web 1.0.0, zip 2.0.0 would keep zlib 1.0.0.
-    expect(await loadFoundRestore(specZlibComingIn)).toEqual({ kind: 'none', refusal: { kind: 'no-graph' } });
-    expect(await loadFoundRestore(webAlone)).toEqual({
+    expect(await loadFoundRestore(webAlone, refuseSpecNewestZlib)).toEqual({
       kind: 'command',
       command: 'bell add web@1.0.0',
       addsDependencies: [],
       movesAlong: [{ kind: 'removed', name: 'zlib', leftVersion: '1.0.0' }],
     });
+  });
+
+  // Beside web 1.0.0, zip 2.0.0 would keep zlib 1.0.0.
+  it.each<{ title: string; fixture: SpecBisect; }>([
+    { title: 'is new in the project', fixture: specZlibComingIn },
+    { title: 'both lockfiles hold at one version', fixture: specZlibInBoth },
+  ])('takes another update back that keeps a package that $title', async ({ fixture }) =>
+  {
+    expect(await loadFoundRestore(fixture, refuseSpecNewestZlib)).toEqual({
+      kind: 'command',
+      command: 'bell add web@1.0.0 zip@1.0.0',
+      addsDependencies: [],
+      movesAlong: [{ kind: 'removed', name: 'zlib', leftVersion: '1.0.0' }],
+    });
+  });
+
+  it('names no other update that the way back does not need', async () =>
+  {
+    const { inputs, search } = await searchSpecBisect({
+      project: { dependencies: { ...specZlibComingIn.project.dependencies, yaml: '*' } },
+      packages: { ...specZlibComingIn.packages, yaml: listSpecVersions('1.0.0', '2.0.0') },
+      earlier: { ...specZlibComingIn.earlier, yaml: '1.0.0' },
+      current: { ...specZlibComingIn.current, yaml: '2.0.0' },
+    }, refuseSpecNewestZlib);
+    const changes = listRestoredChanges(search);
+
+    expect(changes).toMatchObject([{ otherUpdates: [{ name: 'yaml' }, { name: 'zip' }] }]);
+    expect(getSpecValue(await loadRestore({ inputs: inputs, changes: changes, registry: null }))).toMatchObject({
+      command: 'bell add web@1.0.0 zip@1.0.0',
+      movesAlong: [{ kind: 'removed', name: 'zlib' }],
+    });
+  });
+
+  it('names an update the project lists before one that would become a dependency of it', async () =>
+  {
+    const restore = await loadFoundRestore({
+      project: { dependencies: { api: '*', zip: '*' } },
+      packages: {
+        api: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { zlib: '*' } }],
+        text: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { zlib: '*' } }],
+        zip: [
+          { version: '1.0.0', dependencies: { text: '^1.0.0' } },
+          { version: '2.0.0', dependencies: { text: '^2.0.0' } },
+        ],
+        zlib: listSpecVersions('1.0.0'),
+      },
+      earlier: { api: '1.0.0', text: '1.0.0', zip: '1.0.0' },
+      current: { api: '2.0.0', text: '2.0.0', zip: '2.0.0', zlib: '1.0.0' },
+    }, refuseSpecNewestZlib);
+
+    // text 1.0.0 in place of zip 1.0.0 would bring the project back too.
+    expect(restore).toMatchObject({
+      command: 'bell add api@1.0.0 zip@1.0.0',
+      addsDependencies: [],
+      movesAlong: [{ name: 'text', tookVersion: '1.0.0' }, { kind: 'removed', name: 'zlib' }],
+    });
+  });
+
+  it('finds no way back where the other update stands in another list', async () =>
+  {
+    const restore = await loadFoundRestore({
+      ...specZlibComingIn,
+      project: { dependencies: { web: '*' }, unsafeDependencies: { zip: '*' } },
+    }, refuseSpecNewestZlib);
+
+    expect(restore).toEqual({ kind: 'none', refusal: { kind: 'no-graph' } });
   });
 
   it.each<{ title: string; fixture: RestoreFixture; culprits: Record<string, string>; refusal: object; }>([

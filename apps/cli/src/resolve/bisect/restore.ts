@@ -32,7 +32,7 @@ type RestoreRefusal = CombinedVersionRefusal | ProjectGraphSearchUnsuccessful;
 
 export type RestoreNone = {
   kind: 'none';
-  // Why the first call that was tried does not stand; no other one does.
+  // Why the first call that was tried does not stand; no other one that was tried does.
   refusal: RestoreRefusal;
 };
 
@@ -50,8 +50,23 @@ export type Restore = RestoreCommand | RestoreNone | RestoreUnsettled;
 type RestoreCall = {
   change: RestoredChange;
   list: TakingCall['list'];
-  // Those of the change that the call names.
+  // Those the call names, of the change and of its other updates.
   packages: PackageAtVersion[];
+};
+
+// A call that brings its change back.
+type RestoringCall = {
+  call: RestoreCall;
+  // The one the call leads to.
+  lockfile: LockfileFormat2;
+};
+
+type SearchedCall = {
+  // As the call writes it.
+  root: ProjectManifest;
+  search: ProjectGraphSearch;
+  // null where the call does not bring its change back.
+  restoring: RestoringCall | null;
 };
 
 const getCallList = (root: ProjectManifest, name: PackageName): TakingCall['list'] =>
@@ -64,13 +79,20 @@ const isListed = (root: ProjectManifest, name: PackageName): boolean =>
   return findTakingList(root, name) !== null;
 };
 
-// The call that names every package of the change; none for one package, or for those of two lists, since a call writes
-// to one list alone.
-const listJointCalls = (root: ProjectManifest, change: RestoredChange): RestoreCall[] =>
+// null for packages of two lists, since a call writes to one list alone.
+const findJointList = (root: ProjectManifest, change: RestoredChange): TakingCall['list'] | null =>
 {
   const [list, ...furtherLists] = new Set(change.packages.map(({ name }) => getCallList(root, name)));
 
-  return list === undefined || furtherLists.length > 0 || change.packages.length === 1
+  return list === undefined || furtherLists.length > 0 ? null : list;
+};
+
+// The call that names every package of the change; none for one package.
+const listJointCalls = (root: ProjectManifest, change: RestoredChange): RestoreCall[] =>
+{
+  const list = findJointList(root, change);
+
+  return list === null || change.packages.length === 1
     ? []
     : [{ change: change, list: list, packages: change.packages }];
 };
@@ -130,6 +152,99 @@ const isChangeRestored = (lockfile: LockfileFormat2, change: RestoredChange): bo
   });
 };
 
+const searchCall = async (inputs: BisectInputs, call: RestoreCall): Promise<BellResult<SearchedCall>> =>
+{
+  const root = setManifestDependencies(inputs.root, buildTakingCall(call));
+  const search = await searchCallGraph(inputs, root);
+
+  if (!search.success)
+  {
+    return search;
+  }
+
+  const restoring = search.value.kind === 'found' && isChangeRestored(search.value.graph.lockfile, call.change)
+    ? { call: call, lockfile: search.value.graph.lockfile }
+    : null;
+
+  return { success: true, value: { root: root, search: search.value, restoring: restoring } };
+};
+
+// The call that names the whole change with the fewest other updates found, each of which would hold the change back at
+// its version of today. null where none brings the change back.
+const loadWidenedCall = async (
+  inputs: BisectInputs,
+  change: RestoredChange,
+): Promise<BellResult<RestoringCall | null>> =>
+{
+  const list = findJointList(inputs.root, change);
+  const updates = change.otherUpdates.filter(({ name }) => getCallList(inputs.root, name) === list);
+
+  if (list === null || updates.length === 0)
+  {
+    return { success: true, value: null };
+  }
+
+  const searchWithUpdates = (namedUpdates: PackageAtVersion[]): Promise<BellResult<SearchedCall>> =>
+  {
+    return searchCall(inputs, { change: change, list: list, packages: [...change.packages, ...namedUpdates] });
+  };
+  // Those the project does not list are the first to leave the call, which would add them to its list.
+  let namedUpdates = [
+    ...updates.filter(({ name }) => !isListed(inputs.root, name)),
+    ...updates.filter(({ name }) => isListed(inputs.root, name)),
+  ];
+  const widest = await searchWithUpdates(namedUpdates);
+
+  if (!widest.success)
+  {
+    return widest;
+  }
+
+  let { restoring } = widest.value;
+
+  if (restoring === null)
+  {
+    return { success: true, value: null };
+  }
+
+  for (const update of namedUpdates)
+  {
+    const fewerUpdates = namedUpdates.filter(({ name }) => name !== update.name);
+    const narrower = await searchWithUpdates(fewerUpdates);
+
+    if (!narrower.success)
+    {
+      return narrower;
+    }
+
+    if (narrower.value.restoring !== null)
+    {
+      restoring = narrower.value.restoring;
+      namedUpdates = fewerUpdates;
+    }
+  }
+
+  return { success: true, value: restoring };
+};
+
+const buildRestoreCommand = (params: {
+  inputs: BisectInputs;
+  restoring: RestoringCall;
+  registry: string | null;
+}): RestoreCommand =>
+{
+  const { call, lockfile } = params.restoring;
+  const names = call.packages.map(({ name }) => name);
+
+  return {
+    kind: 'command',
+    command: formatTakingCall({ call: buildTakingCall(call), options: {}, registry: params.registry }),
+    addsDependencies: names.filter((name) => !isListed(params.inputs.root, name)),
+    movesAlong: listPackageChanges(params.inputs.current, lockfile.packages)
+      .filter((change) => !names.includes(change.name)),
+  };
+};
+
 const loadCallRefusal = async (params: {
   inputs: BisectInputs;
   // As the call writes it.
@@ -182,34 +297,26 @@ export const loadRestore = async (params: {
 
   for (const call of listRestoreCalls(params.inputs.root, params.changes))
   {
-    const takingCall = buildTakingCall(call);
-    const root = setManifestDependencies(params.inputs.root, takingCall);
-    const search = await searchCallGraph(params.inputs, root);
+    const searched = await searchCall(params.inputs, call);
 
-    if (!search.success)
+    if (!searched.success)
     {
-      return search;
+      return searched;
     }
 
-    if (search.value.kind === 'found' && isChangeRestored(search.value.graph.lockfile, call.change))
-    {
-      const names = call.packages.map(({ name }) => name);
-      const changes = listPackageChanges(params.inputs.current, search.value.graph.lockfile.packages);
+    const { root, search, restoring } = searched.value;
 
+    if (restoring !== null)
+    {
       return {
         success: true,
-        value: {
-          kind: 'command',
-          command: formatTakingCall({ call: takingCall, options: {}, registry: params.registry }),
-          addsDependencies: names.filter((name) => !isListed(params.inputs.root, name)),
-          movesAlong: changes.filter((change) => !names.includes(change.name)),
-        },
+        value: buildRestoreCommand({ inputs: params.inputs, restoring: restoring, registry: params.registry }),
       };
     }
 
     if (firstRefusal === null)
     {
-      const refusal = await loadCallRefusal({ inputs: params.inputs, root: root, call: call, search: search.value });
+      const refusal = await loadCallRefusal({ inputs: params.inputs, root: root, call: call, search: search });
 
       if (!refusal.success)
       {
@@ -223,6 +330,25 @@ export const loadRestore = async (params: {
   if (firstRefusal === null)
   {
     throw new Error('A bisect found a change without a package.');
+  }
+
+  // The last resort, since these calls take back updates that no proof blames.
+  for (const change of params.changes)
+  {
+    const widened = await loadWidenedCall(params.inputs, change);
+
+    if (!widened.success)
+    {
+      return widened;
+    }
+
+    if (widened.value !== null)
+    {
+      return {
+        success: true,
+        value: buildRestoreCommand({ inputs: params.inputs, restoring: widened.value, registry: params.registry }),
+      };
+    }
   }
 
   return { success: true, value: { kind: 'none', refusal: firstRefusal } };

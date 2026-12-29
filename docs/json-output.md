@@ -936,7 +936,7 @@ The result of [bell bisect](/docs/finding-a-broken-update) holds:
 - `compiler`: the release of Rattle that made every proof.
 - `earlier`: where the earlier lockfile comes from, by its `kind`: `commit`, with the full id in `commit`, or `file`, with the absolute `path`.
 - `replacedStarts`: the packages that could not start at the version of the earlier lockfile, also those that the current one lacks. Each holds its `name`, that `earlierVersion`, the `startVersion` it took instead, and the `refusal`, a [reason](#versions-held-back) that keeps the earlier version out, or `null` where only the ranges of the packages, or the versions the platform accepted together, do.
-- `states`: every set of versions that was tried, in that order. Its `versions` list packages of that set, each with its `name` and its `version`: each one that moved, and each one that only one of the two lockfiles holds, or neither. Where no versions fit together, they list only packages that moved. They are empty where no package moved. Its `kind` is one of these:
+- `states`: every set of versions that was tried, in that order. Its `versions` list each package that moved with its `name` and its `version`. A package that is new in the project does not stand there, only in the `culprits` where it can be at fault. Its `kind` is one of these:
   - `proved`: a proof ran. `answer` is `accepted`, `refused`, `undecided`, or `uncheckable`, and `unproved` lists [the answer](#the-answer-for-a-package) for each package that is not accepted.
   - `not-proved`: no proof ran to an answer. `reason` says why, as a sentence.
 - `outcome`: what the run found, by its `kind`; see below.
@@ -955,16 +955,16 @@ An `outcome` of the kind `found` holds:
 
 - `culprits`: what broke the proof. Several entries fail only together. Each holds:
   - `packages`: one package, or several that no proof told apart, each with its `name`, its `lastGoodVersion`, its `firstBadVersion`, and the `comparison` of the two. Each `lastGoodVersion` is the last one a proof accepted, for several packages not always in one proof. A `comparison` of the kind `compared` holds `before`, `after`, `changes`, `unchangedFunctionCount`, and `unchangedTypeCount`, as [a comparison of contracts](#what-a-comparison-of-contracts-finds) does. One of the kind `not-compared` holds the `reason`, a sentence.
-  - `broughtAlong`: each further package that came into the project with the `packages`, whether it moved or is new, with its `name` and its `version`. It can be at fault as well, and has no last good version, since no proof without the `packages` accepted any version of it.
+  - `broughtAlong`: each further package that came into the project with the `packages`, whether it moved, is new, or stands at one version in both lockfiles, with its `name` and its `version`. It can be at fault as well, and has no last good version, since no proof without the `packages` accepted any version of it.
   - `unproved`: the answer for each package that is not accepted with the first bad version.
-  - `leftOut`: the versions between the last good and the first bad one that say nothing, each with its `name`, its `version`, and a `reason`. Any of them can be the first bad one. They are of packages that moved; for one that is new in the project, nobody looked for versions between. The `reason` is one that [holds a version back](#versions-held-back), or of one of these kinds:
+  - `leftOut`: the versions between the last good and the first bad one that say nothing, each with its `name`, its `version`, and a `reason`. Any of them can be the first bad one. They are of packages that moved; for any other one, nobody looked for versions between. The `reason` is one that [holds a version back](#versions-held-back), or of one of these kinds:
     - `unanswered`: its proof gave no answer, or an error ended the search for versions that fit beside it. `text` says why.
     - `passed-over`: it was not tried, since no versions of the packages it has to fit together with were found beside it.
     - `not-held`: it was not tried, since the last set of versions that proves does not hold its package.
 - `openPartners`: the names of packages of which one more may belong to the culprits, since the proofs that would tell gave no answer. It lists none that a culprit names already, and is empty where that is settled.
 - `restore`: the way back, by its `kind`:
   - `command`: the `command` to run. `addsDependencies` names the packages it makes direct dependencies of the project, and `movesAlong` lists what it moves beside the packages it names, each with its `name` and a `kind`: `moved`, with `leftVersion` and `tookVersion`; `added`, with `tookVersion`; or `removed`, with `leftVersion`.
-  - `none`: no call of `bell add` brings the project back. The `refusal` says why: a reason that holds the version back, or the kind `no-graph` where no call was found that leads to versions that fit together and that a proof accepted, or `gave-up` where the search for them ended without an answer.
+  - `none`: `bell` found no call of `bell add` that brings the project back. The `refusal` says why: a reason that holds the version back, or the kind `no-graph` where no call it tried leads to versions that fit together and that a proof accepted, or `gave-up` where the search for them ended without an answer.
   - `unsettled`: an error or Ctrl-C came before the way back was known. `reason` says so, as a sentence.
 
 Beside the kinds under [Versions held back](#versions-held-back), a reason here can be of the kind `yanked`, `unpublished`, or `not-listed`, for a version the registry does not list. None of these has a further field.

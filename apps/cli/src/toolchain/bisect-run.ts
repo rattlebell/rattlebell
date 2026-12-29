@@ -20,7 +20,7 @@ import type {
   CulpritComparison,
   CulpritPackage,
 } from '../resolve/bisect/bisect-result.ts';
-import type { BisectInputs } from '../resolve/bisect/changes.ts';
+import type { BisectInputs, StateGraphSearch } from '../resolve/bisect/changes.ts';
 import type {
   BisectStateRecord,
   FoundPackage,
@@ -213,7 +213,7 @@ const copyOwnPackages = async (
     : ownPackages;
 };
 
-// The packages of the plan that stand past their start, in its order.
+// The packages that stand past their start, in the order of the plan.
 const formatMovedPackages = (plan: BisectPlan, versions: PackageAtVersion[]): string =>
 {
   if (plan.changes.length === 0)
@@ -223,7 +223,7 @@ const formatMovedPackages = (plan: BisectPlan, versions: PackageAtVersion[]): st
 
   const startVersions = new Map(plan.changes.flatMap((change) => [...getStepVersions(change, 0)]));
   const movedTexts = versions
-    .filter(({ name, version }) => startVersions.has(name) && startVersions.get(name) !== version)
+    .filter(({ name, version }) => startVersions.get(name) !== version)
     .map(({ name, version }) => formatPackageVersionDisplayName(name, version));
 
   return movedTexts.length === 0
@@ -356,39 +356,29 @@ const loadStateRecord = async (params: {
   run: BisectRun;
   progress: SearchProgress;
   state: BisectState;
+  search: BellResult<StateGraphSearch>;
+  versions: PackageAtVersion[];
 }): Promise<BellResult<BisectStateRecord>> =>
 {
-  const search = await loadStateGraph({
-    inputs: params.run.params.inputs,
-    plan: params.run.plan,
-    state: params.state,
-  });
-  const lockfile = search.success && search.value.kind === 'found' ? search.value.lockfile : null;
-  const versions = listStateVersions({
-    inputs: params.run.params.inputs,
-    plan: params.run.plan,
-    state: params.state,
-    lockfile: lockfile,
-  });
   const settleError = (error: BellError): BellResult<BisectStateRecord> =>
   {
-    return settleFailedState({ run: params.run, state: params.state, versions: versions, error: error });
+    return settleFailedState({ run: params.run, state: params.state, versions: params.versions, error: error });
   };
 
-  if (!search.success)
+  if (!params.search.success)
   {
-    return settleError(search.error);
+    return settleError(params.search.error);
   }
 
-  if (search.value.kind !== 'found')
+  if (params.search.value.kind !== 'found')
   {
     return {
       success: true,
-      value: { kind: 'not-proved', versions: versions, reason: formatMissingGraph(search.value) },
+      value: { kind: 'not-proved', versions: params.versions, reason: formatMissingGraph(params.search.value) },
     };
   }
 
-  const graphKey = formatGraphKey(search.value.lockfile);
+  const graphKey = formatGraphKey(params.search.value.lockfile);
   const knownRecord = params.progress.graphRecords.get(graphKey);
 
   if (knownRecord !== undefined)
@@ -399,7 +389,7 @@ const loadStateRecord = async (params: {
   const project = await loadStateProject({
     run: params.run,
     state: params.state,
-    lockfile: search.value.lockfile,
+    lockfile: params.search.value.lockfile,
   });
 
   // No proof started, so a later state of this graph may try the download again.
@@ -411,11 +401,11 @@ const loadStateRecord = async (params: {
   const crates = await proveState({
     run: params.run,
     progress: params.progress,
-    versions: versions,
+    versions: params.versions,
     project: project.value,
   });
   const record: BellResult<BisectStateRecord> = crates.success
-    ? { success: true, value: buildProvedRecord(versions, crates.value) }
+    ? { success: true, value: buildProvedRecord(params.versions, crates.value) }
     : settleError(crates.error);
 
   if (record.success)
@@ -424,6 +414,41 @@ const loadStateRecord = async (params: {
   }
 
   return record;
+};
+
+const loadRecordedState = async (params: {
+  run: BisectRun;
+  progress: SearchProgress;
+  state: BisectState;
+}): Promise<BellResult<RecordedState>> =>
+{
+  const search = await loadStateGraph({
+    inputs: params.run.params.inputs,
+    plan: params.run.plan,
+    state: params.state,
+  });
+  const lockfile = search.success && search.value.kind === 'found' ? search.value.lockfile : null;
+  const record = await loadStateRecord({
+    run: params.run,
+    progress: params.progress,
+    state: params.state,
+    search: search,
+    versions: listStateVersions({ plan: params.run.plan, state: params.state, lockfile: lockfile }),
+  });
+
+  if (!record.success)
+  {
+    return record;
+  }
+
+  return {
+    success: true,
+    value: {
+      state: params.state,
+      record: record.value,
+      graphVersions: lockfile === null ? [] : listLockedRegistryVersions(lockfile),
+    },
+  };
 };
 
 const searchChanges = async (run: BisectRun): Promise<BellResult<FinishedSearch>> =>
@@ -440,7 +465,7 @@ const searchChanges = async (run: BisectRun): Promise<BellResult<FinishedSearch>
       return { success: true, value: { recorded: progress.recorded, end: move } };
     }
 
-    const record = await loadStateRecord({ run: run, progress: progress, state: move.state });
+    const recordedState = await loadRecordedState({ run: run, progress: progress, state: move.state });
 
     // What an interrupt cut short is neither an answer nor an error.
     if (run.isInterrupted())
@@ -448,12 +473,12 @@ const searchChanges = async (run: BisectRun): Promise<BellResult<FinishedSearch>
       break;
     }
 
-    if (!record.success)
+    if (!recordedState.success)
     {
-      return record;
+      return recordedState;
     }
 
-    progress.recorded.push({ state: move.state, record: record.value });
+    progress.recorded.push(recordedState.value);
   }
 
   return { success: true, value: { recorded: progress.recorded, end: null } };

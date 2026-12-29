@@ -11,6 +11,7 @@ import type { BisectPlan, StepVersions } from './bisect-plan.ts';
 import type { BisectInputs } from './changes.ts';
 import type { FoundSearch, RecordedState } from './found-culprits.ts';
 
+import { listLockedRegistryVersions } from '../../lib/locked-packages.ts';
 import { getSpecValue } from '../../testing/bell-result.ts';
 import { listSpecPackagesAtVersions, toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
 import { buildSpecCrateAnswer, specAcceptedAnswer, specRefusedAnswer } from '../../testing/proof-system.ts';
@@ -19,6 +20,7 @@ import {
   buildSpecDocuments,
   buildSpecLocals,
   buildSpecVersionsLockfile,
+  getSpecLockedVersions,
   listSpecPublishedVersions,
   listSpecVersions,
 } from '../../testing/resolver-world.ts';
@@ -174,7 +176,13 @@ export const specZlibComingIn: SpecBisect = {
   current: { web: '2.0.0', zip: '2.0.0', zlib: '1.0.0' },
 };
 
-// The whole search without a proof system: the project gets its answer from the versions of each state.
+// The project listed zlib itself at the time of the earlier lockfile, and does so no more.
+export const specZlibInBoth: SpecBisect = {
+  ...specZlibComingIn,
+  earlier: { ...specZlibComingIn.earlier, zlib: '1.0.0' },
+};
+
+// The whole search without a proof system: the project gets its answer from the versions of the whole graph of each state.
 export const searchSpecBisect = async (
   fixture: SpecBisect,
   answerProject: (versions: Record<string, string>) => CheckAnswer,
@@ -206,10 +214,14 @@ export const searchSpecBisect = async (
       throw new Error(`Expected a graph for the state ${move.state.join(', ')}.`);
     }
 
-    const versions = listStateVersions({ inputs: inputs, plan: plan, state: move.state, lockfile: search.lockfile });
-    const answer = answerProject(Object.fromEntries(versions.map(({ name, version }) => [name, version])));
+    const versions = listStateVersions({ plan: plan, state: move.state, lockfile: search.lockfile });
+    const answer = answerProject(getSpecLockedVersions(search.lockfile));
 
-    recorded.push({ state: move.state, record: buildProvedRecord(versions, [buildSpecCrateAnswer('app', answer)]) });
+    recorded.push({
+      state: move.state,
+      record: buildProvedRecord(versions, [buildSpecCrateAnswer('app', answer)]),
+      graphVersions: listLockedRegistryVersions(search.lockfile),
+    });
   }
 };
 
