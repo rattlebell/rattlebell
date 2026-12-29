@@ -20,25 +20,30 @@ const hasInternalCrate = (project: ProjectCrates, packageName: PackageName, name
 };
 
 const explainUnknownCrate = (params: {
-  // The package whose source names it.
-  usingPackageName: PackageName;
+  error: RejectedSourceError;
   name: InternalCrateName;
   project: ProjectCrates;
 }): string =>
 {
   const { packageName, folderName } = splitInternalCrateName(params.name);
   const packageText = formatPackageDisplayName(packageName);
+  const folderPath = `${INTERNAL_CRATES_FOLDER_NAME}/${folderName}`;
 
-  if (packageName !== params.usingPackageName)
+  if (packageName !== params.error.crateName)
   {
     return `The crate ${params.name} is internal to ${packageText}: only that package can use it, and any other one uses what the main crate ${packageName} offers.`;
   }
 
   if (!hasInternalCrate(params.project, packageName, params.name))
   {
-    return `${packageText} has no internal crate ${params.name}: it would be the folder ${INTERNAL_CRATES_FOLDER_NAME}/${folderName} with ${CODE_FOLDER_NAME}/${
+    return `${packageText} has no internal crate ${params.name}: it would be the folder ${folderPath} with ${CODE_FOLDER_NAME}/${
       crateRootFileNames.library[0]
     } and without a ${MANIFEST_FILE_NAME} of its own.`;
+  }
+
+  if (params.error.place !== null && params.error.place.path.startsWith(`${folderPath}/`))
+  {
+    return `The sources of ${params.name} name their own crate \`crate\`: its whole name holds in the crates that use it alone.`;
   }
 
   return `${packageText} has the internal crate ${params.name}, and only a crate whose sources name it can use it: that crate has to name it once, such as in a \`use\`, also where a macro expands to it.`;
@@ -51,7 +56,7 @@ export const explainUnknownInternalCrates = (errors: RejectedSourceError[], proj
   const explanations = errors.flatMap((error) =>
   {
     return error.unknownInternalCrateName === null ? [] : [explainUnknownCrate({
-      usingPackageName: error.crateName,
+      error: error,
       name: error.unknownInternalCrateName,
       project: project,
     })];

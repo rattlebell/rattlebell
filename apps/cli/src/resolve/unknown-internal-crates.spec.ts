@@ -55,6 +55,15 @@ describe('explainUnknownInternalCrates', () =>
       explanation:
         '@acme/http has the internal crate acme__http___codec, and only a crate whose sources name it can use it: that crate has to name it once, such as in a `use`, also where a macro expands to it.',
     },
+    {
+      title: 'what a crate calls itself',
+      error: {
+        ...buildError('acme__http', 'acme__http___codec'),
+        place: { path: 'crates/codec/src/lib.rt', line: 1, column: 5 },
+      },
+      explanation:
+        'The sources of acme__http___codec name their own crate `crate`: its whole name holds in the crates that use it alone.',
+    },
   ])('names $title', ({ error, explanation }) =>
   {
     expect(explainSpecErrors(error)).toEqual([explanation]);

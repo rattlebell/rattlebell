@@ -226,6 +226,7 @@ The name of an internal crate is that of the package and that of the folder, joi
 use acme__http___codec as codec;
 ```
 
+- Its own sources call it `crate`, since the whole name holds in the crates that use it alone.
 - Its contracts and proofs stand in its own folder, in `specs/`, `lemmas/`, and `proofs/`. A proof imports them by the name of the crate, such as `Rattle.acme__http___codec.specs`.
 - The name of the folder is lower-case letters and digits, in segments joined by single underscores.
 - The whole name, such as `acme__http___codec`, has at most 64 characters.
