@@ -16,6 +16,8 @@ import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 import type { Command } from '../command.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 
+import { formatNumber } from '../lib/format-number.ts';
+import { formatPackageScore } from '../lib/format-package-score.ts';
 import { buildAside, buildNote } from '../output/blocks.ts';
 
 export type SearchResult = {
@@ -120,14 +122,30 @@ const buildVersionCell = (listing: PackageListing): RichText =>
   ];
 };
 
+const hasScore = (listing: PackageListing): boolean =>
+{
+  return listing.scoreTenths !== null || listing.score !== null;
+};
+
 const buildPackageTable = (listings: PackageListing[]): Block =>
 {
+  const scores = listings.some(hasScore);
+  const stars = listings.some((listing) => listing.starCount !== null);
+
   return {
     kind: 'table',
-    header: null,
+    header: scores || stars
+      ? ['Package', 'Version', ...scores ? ['Score'] : [], ...stars ? ['Stars'] : [], 'Description']
+      : null,
     rows: listings.map((listing) =>
     {
-      return [formatPackageDisplayName(listing.name), buildVersionCell(listing), listing.description];
+      return [
+        formatPackageDisplayName(listing.name),
+        buildVersionCell(listing),
+        ...scores ? [formatPackageScore(listing) ?? '-'] : [],
+        ...stars ? [listing.starCount === null ? '-' : formatNumber(listing.starCount)] : [],
+        listing.description,
+      ];
     }),
   };
 };
@@ -202,6 +220,18 @@ export const searchCommand: Command<'search', SearchResult> = {
     if (result.similarPackages.length > 0)
     {
       blocks.push({ kind: 'section', title: 'Similar names', body: [buildPackageTable(result.similarPackages)] });
+    }
+
+    if (
+      [...result.packages, ...result.similarPackages].some((listing) =>
+      {
+        return hasScore(listing) && listing.latestVersionCheckState !== 'accepted';
+      })
+    )
+    {
+      blocks.push(
+        buildNote(buildAside('Scores are for the newest accepted version, which may be older than the one shown.')),
+      );
     }
 
     return blocks;

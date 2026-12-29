@@ -2,6 +2,7 @@ import type { CheckRun, PackageCheck, ProgramSet } from '@rattlebell/contract/ch
 import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
+import type { PackageScoreReading } from '@rattlebell/contract/package-scores';
 import type { Version } from '@rattlebell/contract/versions';
 import type { ReleaseAgeSettings, ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
 
@@ -40,6 +41,7 @@ import type { Block, OutputReader, RichText, Span } from '../output/blocks.ts';
 
 import { buildEndingFetch } from '../lib/ending-fetch.ts';
 import { formatNumber } from '../lib/format-number.ts';
+import { formatPackageScore } from '../lib/format-package-score.ts';
 import { formatPackageArgument, formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildRegistryClient } from '../lib/registry.ts';
@@ -53,12 +55,20 @@ type InfoDocument = Omit<PackageDocument, 'versions'> & {
   versions: (PackageVersion & Required<Pick<PackageVersion, 'advisories'>>)[];
 };
 
+type PackageStats = {
+  // Each null means the registry did not answer that request or the command ran offline.
+  score: PackageScoreReading | null;
+  starCount: number | null;
+};
+
 export type InfoResult = {
   document: InfoDocument;
   // false where the registry sent a version without its advisories, so an empty list says nothing about that version.
   servesAdvisories: boolean;
   // null when the registry did not answer the downloads, such as one that predates their route.
   weeklyDownloads: number | null;
+  // Only for --stats. A score names the version it measures, even for an enquiry about another version.
+  stats?: PackageStats;
   // The published versions the minimum release age still holds back, by their order in the document, none of them
   // yanked. Whether an install takes one after its wait is a matter of its platform check too.
   tooYoung: YoungInfoVersion[];
@@ -96,6 +106,37 @@ const listCurrentVersionRows = (result: InfoResult): string[][] =>
   ];
 };
 
+const formatScoreReading = (reading: PackageScoreReading | null): string =>
+{
+  if (reading === null)
+  {
+    return 'unavailable';
+  }
+
+  switch (reading.state)
+  {
+    case 'not-scored':
+      return 'not scored yet';
+    case 'no-public-functions':
+      return `no public functions (${reading.version})`;
+    case 'scored':
+      return `${formatPackageScore(reading)} (${reading.version})`;
+  }
+};
+
+const listStatsRows = (stats: PackageStats | undefined): string[][] =>
+{
+  if (stats === undefined)
+  {
+    return [];
+  }
+
+  return [
+    ['Contract score', formatScoreReading(stats.score)],
+    ['Package stars', stats.starCount === null ? 'unavailable' : formatNumber(stats.starCount)],
+  ];
+};
+
 const buildPackageTable = (result: InfoResult): Block =>
 {
   const downloadRows = result.weeklyDownloads === null
@@ -112,6 +153,7 @@ const buildPackageTable = (result: InfoResult): Block =>
       ['Owner', result.document.owner],
       ...listCurrentVersionRows(result),
       ...downloadRows,
+      ...listStatsRows(result.stats),
     ],
   };
 };
@@ -438,6 +480,24 @@ const loadPackageError = async (context: CommandContext, name: PackageName, erro
   return { ...error, fix: `${error.fix} Did you mean ${formatChoices(names)}?`.trimStart() };
 };
 
+const loadPackageStats = async (context: CommandContext, name: PackageName): Promise<PackageStats> =>
+{
+  if (context.offline !== null)
+  {
+    return { score: null, starCount: null };
+  }
+
+  const [score, stars] = await Promise.all([
+    context.registry.packages.getPackageScore({ name: name }),
+    context.registry.stars.getPackageStars({ name: name }),
+  ]);
+
+  return {
+    score: score.success ? score.value : null,
+    starCount: stars.success ? stars.value.starCount : null,
+  };
+};
+
 export const infoCommand: Command<'info', InfoResult> = {
   run: async (input, context) =>
   {
@@ -482,20 +542,23 @@ export const infoCommand: Command<'info', InfoResult> = {
     }
 
     const shown = selected === null ? document.value : { ...document.value, versions: [selected] };
-    const detail = selected === null ? {} : {
-      versionDetail: { version: selected.version, latestCheck: await loadLatestCheck(context, name, selected) },
-    };
+    const [stats, latestCheck, settings] = await Promise.all([
+      input.options.stats ? loadPackageStats(context, name) : null,
+      selected === null ? null : loadLatestCheck(context, name, selected),
+      loadReleaseAgeSettings(context),
+    ]);
 
     return {
       success: true,
       value: {
-        ...detail,
+        ...selected === null ? {} : { versionDetail: { version: selected.version, latestCheck: latestCheck } },
+        ...stats === null ? {} : { stats: stats },
         document: fillAdvisories(shown),
         servesAdvisories: shown.versions.every((entry) => entry.advisories !== undefined),
         weeklyDownloads: downloads.success ? downloads.value.weeklyDownloads : null,
         tooYoung: listYoungVersions({
           document: shown,
-          settings: await loadReleaseAgeSettings(context),
+          settings: settings,
           now: context.now(),
         }),
       },
