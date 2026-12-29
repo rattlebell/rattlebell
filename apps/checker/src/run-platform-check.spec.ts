@@ -18,7 +18,7 @@ const integrities = getToolchainIntegrities(listedToolchain);
 
 const provenance = {
   ...integrities,
-  proofSystem: { name: 'cargo-rattle', methodVersion: 2 },
+  proofSystem: { name: 'cargo-rattle', methodVersion: 3 },
   bellVersion: '0.9.0',
 };
 
