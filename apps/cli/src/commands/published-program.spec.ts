@@ -104,6 +104,7 @@ const bring = async (context: CommandContext, options: BringOptions = {}): Promi
     names: (options.names ?? ['http']).map((name) => programNameSchema.parse(name)),
     wantedTarget: options.wantedTarget ?? null,
     isConfirmed: options.isConfirmed ?? false,
+    isVersionKept: false,
     commandText: 'bell x',
     confirmedCallText: CONFIRMED_CALL,
     findOtherWay: createOtherWaySearch({
@@ -365,7 +366,8 @@ describe('the question before the first download', () =>
     Proved means no undefined behaviour. The program can still crash or do something you do not
     want, such as delete your files.
 
-    A yes counts for every program of this version, and bell does not ask again.
+    A yes counts for every program of this version as the registry lists them now. bell asks again
+    only when their files change.
 Allow it to run? [y/N]`);
   });
 
@@ -430,8 +432,9 @@ Allow it to run? [y/N]`);
     shell without those of bell, and the network with the services of this machine. It reaches
     nothing else of this machine.
 
-    A yes counts for every program of this version in Docker, and bell does not ask again there. It
-    asks before one runs with the rights of your user.
+    A yes counts for every program of this version in Docker as the registry lists them now. bell
+    asks again there only when their files change. It asks before one runs with the rights of your
+    user.
 Allow it to run? [y/N]`);
   });
 
@@ -490,6 +493,93 @@ Allow it to run? [y/N]`);
     getSpecValue(await bring(published.context));
 
     expect(person.questions).toHaveLength(1);
+  });
+
+  it('asks again once the registry lists another file for the version, and says that the files changed', async () =>
+  {
+    const published = await setUpHttp();
+    const person = buildSpecPerson('y');
+    const context = { ...published.context, askPerson: person.askPerson };
+    const laterFile = buildSpecProgramFile('http', '#!/bin/sh\necho http with a newer version below\n');
+
+    getSpecValue(await bring(context));
+    published.republish({ files: [laterFile] });
+
+    // Nobody is there to answer for the new file.
+    expect(getSpecError(await bring(published.context)).code).toBe('confirmation-required');
+    expect(listSpecFileRequests(published.registry)).toHaveLength(1);
+
+    const [program] = getSpecValue(await bring(context));
+
+    expect(program?.integrity).toBe(laterFile.integrity);
+    expect(person.questions).toHaveLength(2);
+    expect(person.questions[0]).not.toContain('changed since you agreed');
+    expect(person.questions[1]).toContain(
+      'The program files of this version changed since you agreed to run it: the registry lists other',
+    );
+
+    // Both files had a yes by now.
+    getSpecValue(await bring(published.context));
+    published.republish({ files: [httpFile] });
+    getSpecValue(await bring(published.context));
+
+    expect(person.questions).toHaveLength(2);
+  });
+
+  it('asks again for a build once a source it takes is another one', async () =>
+  {
+    const published = await setUpSpecDockerPackage({ ...dockerHttp, toolchains: [specListedMacBuild] });
+    const person = buildSpecPerson('y');
+    const context = { ...published.context, askPerson: person.askPerson };
+
+    vi.mocked(buildPublishedPrograms).mockResolvedValue({ success: true, value: [builtHttp] });
+
+    getSpecValue(await bring(context, MAC_TARGET));
+    getSpecValue(await bring(published.context, MAC_TARGET));
+    published.republish({
+      files: [httpFile],
+      toolchains: [specListedMacBuild],
+      tarballIntegrity: migrateFile.integrity,
+    });
+
+    expect(getSpecError(await bring(published.context, MAC_TARGET)).code).toBe('confirmation-required');
+
+    getSpecValue(await bring(context, MAC_TARGET));
+
+    expect(person.questions).toHaveLength(2);
+    expect(person.questions[1]).toContain('The program files of this version changed since you agreed to run it');
+  });
+
+  it('asks once more for a version an older bell kept the yes of, which names no file', async () =>
+  {
+    const published = await setUpHttp();
+    const person = buildSpecPerson('y');
+    const approvalsPath = join(published.programsFolderPath, '..', 'program-approvals.json');
+
+    await writeFile(
+      approvalsPath,
+      JSON.stringify({
+        approvals: [{ registryUrl: published.registry.url, name: 'acme__http', version: '1.2.0' }],
+      }),
+    );
+
+    expect(getSpecError(await bring(published.context)).code).toBe('confirmation-required');
+    await expectNothingDownloaded(published);
+
+    getSpecValue(await bring({ ...published.context, askPerson: person.askPerson }));
+    getSpecValue(await bring(published.context));
+
+    expect(person.questions).toHaveLength(1);
+    expect(person.questions[0]).toContain('You agreed to this version with an older bell');
+    expect(JSON.parse(await readFile(approvalsPath, 'utf8'))).toEqual({
+      approvals: [{
+        registryUrl: published.registry.url,
+        name: 'acme__http',
+        version: '1.2.0',
+        files: [{ programs: [httpFile.integrity], sources: ['sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='] }],
+      }],
+      containerApprovals: [],
+    });
   });
 
   it('asks again for another version', async () =>
@@ -765,7 +855,8 @@ describe('a program a Mac builds from its source', () =>
     This machine builds the program from its source, and no proof covers what it builds. It can
     crash or do something you do not want, such as delete your files.
 
-    A yes counts for every program of this version, and bell does not ask again.
+    A yes counts for every program of this version as the registry lists them now. bell asks again
+    only when their files change.
 Allow it to run? [y/N]`);
     expect(vi.mocked(buildPublishedPrograms).mock.calls).toMatchObject([[{
       context: context,

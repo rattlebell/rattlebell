@@ -517,6 +517,43 @@ describe('bell x of a young version', () =>
   });
 });
 
+describe('bell x of a version whose program file changed', () =>
+{
+  it('runs no other file than the one a person agreed to, until somebody agrees again', async () =>
+  {
+    skipWithoutPosixShell();
+
+    const firstFile = buildScriptFile('http', 'echo first');
+    const laterFile = buildScriptFile('http', 'echo later');
+    const published = await setUpSpecPublishedPackage({ files: [firstFile] });
+    const person = buildSpecPerson('y');
+
+    getSpecValue(
+      await xCommand.run({
+        options: { 'allow-young': false, 'bin': null, 'target': null, 'yes': false },
+        positionals: ['acme__http@1.2.0'],
+        programArguments: [],
+      }, { ...published.context, askPerson: person.askPerson }),
+    );
+
+    const agreed = await runJsonX(published.context, ['acme__http@1.2.0']);
+
+    // The same version, as the registry lists it once it is proved with a new version of a package below it.
+    published.republish({ files: [laterFile] });
+
+    const changed = await runJsonX(published.context, ['acme__http@1.2.0']);
+    const confirmed = await runJsonX(published.context, ['--yes', 'acme__http@1.2.0']);
+
+    expect(person.questions).toHaveLength(1);
+    expect(agreed).toMatchObject({ exitStatus: 0, programLines: ['first'] });
+    expect(changed.exitStatus).toBe(1);
+    expect(changed.programLines).toEqual([]);
+    expect(changed.document).toMatchObject({ ok: false, error: { code: 'confirmation-required' } });
+    expect(confirmed).toMatchObject({ exitStatus: 0, programLines: ['later'] });
+    expect(confirmed.document).toMatchObject({ result: { version: '1.2.0', integrity: laterFile.integrity } });
+  });
+});
+
 // Each run ends with 5.
 const DOCKER_WITH_IMAGE_SCRIPT = '[ "$1" = run ] && exit 5; exit 0';
 const DOCKER_WITHOUT_IMAGE_SCRIPT = '[ "$1" = run ] && exit 5; exit 1';

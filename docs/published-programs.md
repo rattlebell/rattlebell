@@ -50,7 +50,7 @@ A package can bring [several programs](/docs/manifest#programs). `--bin` names t
 
 ### The question
 
-`bell x` runs code of others: with the rights of your user on x86-64 Linux, and [in Docker](#in-docker) elsewhere. So before it downloads the program of a version for the first time, it asks. It shows:
+`bell x` runs code of others: with the rights of your user on x86-64 Linux, and [in Docker](#in-docker) elsewhere. So before it downloads the program of a version for the first time, it asks, and it asks again when the [files of that version change](#when-the-files-of-a-version-change). It shows:
 
 - the name, the version, and the owner of the package;
 - whether the program is proved, and whether it runs in Docker;
@@ -61,9 +61,17 @@ A package can bring [several programs](/docs/manifest#programs). `--bin` names t
 - the newest version it did not take, with the reason;
 - what the program reaches, where it runs in Docker.
 
-Only `y` or `yes` goes on; any other answer ends the command with `confirmation-required`, and nothing is downloaded. `bell` remembers a yes for that version of the package at that registry, so it asks once per version, for each of its programs. A yes to a run in Docker counts for runs in Docker alone, since a program that runs outside of it reaches more; a yes to a run outside of it counts for both.
+Only `y` or `yes` goes on; any other answer ends the command with `confirmation-required`, and nothing is downloaded. `bell` remembers a yes for that version of the package at that registry, together with the files it covers, so it asks once per version, for each of its programs, while those files stay the same. A yes to a run in Docker counts for runs in Docker alone, since a program that runs outside of it reaches more; a yes to a run outside of it counts for both.
 
-Without a person at a terminal, as in a script, in CI, or with `--json`, nobody can answer: `bell x` then ends with `confirmation-required`, unless somebody said yes to the version before on this machine or the call holds `--yes`. `--yes` answers the question of its own run and is not remembered.
+Without a person at a terminal, as in a script, in CI, or with `--json`, nobody can answer: `bell x` then ends with `confirmation-required`, unless somebody said yes to the version and its files before on this machine or the call holds `--yes`. `--yes` answers the question of its own run and is not remembered.
+
+#### When the files of a version change
+
+A version does not have one program file for all time. The registry lists the files of a version per combination of the versions below it, each with its SHA-256, and `bell x` takes those of the combination an install would take now. So once a package below the version publishes a new version and the registry proves the combination with it, the same version runs another file.
+
+A yes therefore counts for the files it was given for: the SHA-256 of every program file the registry listed for the version at that moment, and the SHA-256 of the source of the version and of each version below it, which is what a [build on a Mac](#build-it-for-a-mac) takes. Before each run, `bell` compares the file it is about to run, or the sources it is about to build from, with those. When they differ, it asks again, and the question says that the program files of this version changed since you agreed. Without a person at a terminal the call ends with `confirmation-required`, as for a version nobody agreed to. A yes to the new files is kept beside the earlier one, so both stay agreed to.
+
+A yes that a `bell` before this rule kept names no file. `bell` reads it as a yes to no particular file: it asks once more, says so, and then keeps the yes with its files.
 
 ### Streams and the exit status
 
@@ -99,7 +107,7 @@ bell add -g --bin serve @acme/http
 
 Without `--bin`, one program [without a file](#when-there-is-no-file) stops the whole call, and the error names the programs `--bin` can keep.
 
-The [version](#which-version-it-takes) follows the rules of `bell x`, with [--allow-young](#a-version-younger-than-72-hours) too, and so does [the question](#the-question): a yes to a version counts for both commands, but for one to a run in Docker. A program that is kept already at the version is not asked about again, but one you add to it later is, where nobody said yes to the version before.
+The [version](#which-version-it-takes) follows the rules of `bell x`, with [--allow-young](#a-version-younger-than-72-hours) too, and so does [the question](#the-question): a yes to a version counts for both commands, but for one to a run in Docker. A program that is kept already at the version is not asked about again while its file is the one that is kept, but one you add to it later is, where nobody said yes to the version and its files before. Where the registry lists [another file](#when-the-files-of-a-version-change) for a kept program of the same version, `bell add -g` and `bell update -g` ask before they move its command there, unless somebody said yes to that file before or the call holds `--yes`.
 
 The version stays until you move it, also when a newer one is out or its owner yanks it. So for a package that is kept already, `bell add -g` changes only what you name:
 
@@ -135,7 +143,7 @@ A package is kept from one registry at a time. `bell add -g` for a package kept 
 
 `bell update -g` moves the packages you name, or every kept package, to the version a first `bell add -g` would take now, also a package you added with an exact version. A package you added at a prerelease stays there until a newer version is out that `bell` takes without its name, such as the release after it. Only where `bell` does not take the kept version any more, such as after a yank, and no newer one is out, does the package move to an older version. The command takes no version; `bell add -g <name>@<version>` moves a package to the one you name.
 
-It asks [the question](#the-question) for each new version, unless the call holds `--yes`. The same version proved with newer versions of its dependencies brings new files of the kept programs without a question.
+It asks [the question](#the-question) for each new version, unless the call holds `--yes`. The same version proved with newer versions of its dependencies brings [other files](#when-the-files-of-a-version-change) of the kept programs, so it asks for these too, and the question says that the files changed. Without a person at a terminal and without `--yes`, such a package fails with `confirmation-required` and its commands stay at the files they have.
 
 - **A package kept with every program** gets a command for each program the new version brings, and loses those of the programs it no longer has.
 - **A package kept with `--bin`** keeps the programs you named that the new version still has. One it dropped comes back with a later version that has it again. Where the new version has none of them, the package fails and nothing of it changes.
