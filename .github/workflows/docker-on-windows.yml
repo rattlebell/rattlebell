@@ -5,20 +5,18 @@ name: Docker on Windows
 # registry, the image of the runner, and Docker change without a commit here.
 on:
   pull_request:
-    paths:
+    paths: &paths
+      - .github/actions/**
       - .github/windows-docker/**
       - .github/workflows/docker-on-windows.yml
+      - apps/cli/src/commands/new-project.end-to-end.spec.ts
       - apps/cli/src/toolchain/**
+      - docs/building.md
       - packages/child-process/**
       - packages/proof-system/**
   push:
     branches: [main]
-    paths:
-      - .github/windows-docker/**
-      - .github/workflows/docker-on-windows.yml
-      - apps/cli/src/toolchain/**
-      - packages/child-process/**
-      - packages/proof-system/**
+    paths: *paths
   schedule:
     - cron: '23 4 * * 3'
   workflow_dispatch:
@@ -51,9 +49,10 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           Set-Location (New-Item -ItemType Directory -Path $env:PROJECTS_FOLDER)
-          foreach ($name in 'my_program', 'print_arguments', 'wait_long') { bell new --bin $name }
+          foreach ($name in 'my_program', 'print_arguments', 'wait_long', 'answer_once') { bell new --bin $name }
           Copy-Item "$env:GITHUB_WORKSPACE\.github\windows-docker\arguments.rt" print_arguments\src\main.rt
           Copy-Item "$env:GITHUB_WORKSPACE\.github\windows-docker\waiting.rt" wait_long\src\main.rt
+          Copy-Item "$env:GITHUB_WORKSPACE\.github\windows-docker\answering.rt" answer_once\src\main.rt
       - name: Refuse the engine for Windows containers
         working-directory: ${{ env.PROJECTS_FOLDER }}\my_program
         run: |
@@ -80,6 +79,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           bell prove
           bell lint
+      - name: Test the contracts
+        working-directory: ${{ env.PROJECTS_FOLDER }}\my_program
+        run: bell mutate --fail-on-survivors
       - name: Build and run for release
         working-directory: ${{ env.PROJECTS_FOLDER }}\my_program
         run: |
@@ -99,6 +101,12 @@ jobs:
         env:
           BELL_PATH: ${{ steps.cli.outputs.bell-path }}
         run: '& "$env:GITHUB_WORKSPACE\.github\windows-docker\check-arguments.ps1"'
+      - name: Reach a port of the program
+        working-directory: ${{ env.PROJECTS_FOLDER }}\answer_once
+        timeout-minutes: 5
+        env:
+          BELL_PATH: ${{ steps.cli.outputs.bell-path }}
+        run: '& "$env:GITHUB_WORKSPACE\.github\windows-docker\check-port.ps1"'
       - name: End a run with one Ctrl+C
         working-directory: ${{ env.PROJECTS_FOLDER }}\wait_long
         timeout-minutes: 5
