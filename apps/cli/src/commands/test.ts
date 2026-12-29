@@ -28,6 +28,8 @@ export type TestResult = {
   target: TestTarget | null;
   nameFilter: string | null;
   durationMs: number;
+  // Only when --fail-on-empty gives the run its status. No individual test failed in this case.
+  emptyRunFailed?: true;
   counts: {
     passed: number;
     failed: number;
@@ -175,6 +177,12 @@ export const testCommand: Command<'test', TestResult> = {
 
     const durationMs = context.now().getTime() - startedAtMs;
     const { tests, proofInputDigest } = tested.value;
+    const counts = {
+      passed: countTests(tests, 'passed'),
+      failed: countTests(tests, 'failed'),
+      leftOut: countTests(tests, 'left-out'),
+    };
+    const emptyRunFailed = input.options['fail-on-empty'] && counts.passed + counts.failed === 0;
     const knownProof = await findKnownProof({
       store: context.store,
       projectFolderPath: project.folderPath,
@@ -188,11 +196,8 @@ export const testCommand: Command<'test', TestResult> = {
         target: target.value,
         nameFilter: call.value.nameFilter,
         durationMs: durationMs,
-        counts: {
-          passed: countTests(tests, 'passed'),
-          failed: countTests(tests, 'failed'),
-          leftOut: countTests(tests, 'left-out'),
-        },
+        ...(emptyRunFailed ? { emptyRunFailed: true } : {}),
+        counts: counts,
         tests: tests,
         proof: knownProof === null ? null : { provedBy: knownProof.provedBy, packages: knownProof.packages },
       },
@@ -201,6 +206,6 @@ export const testCommand: Command<'test', TestResult> = {
   blocks: listTestBlocks,
   exitStatus: (result) =>
   {
-    return result.counts.failed > 0 ? 2 : 0;
+    return result.counts.failed > 0 || result.emptyRunFailed === true ? 2 : 0;
   },
 };

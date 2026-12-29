@@ -40,7 +40,7 @@ type TestInput = Parameters<typeof testCommand.run>[0];
 const buildInput = (options: Partial<TestInput['options']> = {}, positionals: string[] = []): TestInput =>
 {
   return {
-    options: { 'lib': false, 'bin': null, 'test': null, 'include-ignored': false, ...options },
+    options: { 'lib': false, 'bin': null, 'test': null, 'include-ignored': false, 'fail-on-empty': false, ...options },
     positionals: positionals,
   };
 };
@@ -227,6 +227,38 @@ describe('testCommand', () =>
       ok: true,
       result: buildResult([...uncompiledExamples, leftOutTest], { durationMs: 0 }),
     });
+  });
+
+  it.each([
+    { title: 'no tests', tests: [], args: [] },
+    { title: 'no match for a filter', tests: [], args: ['--lib', 'missing'] },
+    { title: 'only tests left out', tests: [leftOutTest, ...uncompiledExamples], args: [] },
+  ])('ends with 2 for $title under --fail-on-empty without counting a failed test', async ({ tests, args }) =>
+  {
+    const project = await setUp(buildTestedOutcome(tests));
+    const run = await runSpecBellInContext(project.context, ['test', '--fail-on-empty', '--json', ...args]);
+
+    expect(run.exitStatus).toBe(2);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      ok: true,
+      result: { emptyRunFailed: true, counts: { passed: 0, failed: 0, leftOut: tests.length }, tests: tests },
+    });
+    const shown = drawSpecResult(testCommand, buildResult(tests, { emptyRunFailed: true }));
+
+    expect(shown.person).toContain('✗');
+    expect(shown.plain).toContain('--fail-on-empty');
+  });
+
+  it.each([
+    { title: 'a pass', tests: [...passedTests, leftOutTest], status: 0 },
+    { title: 'a failure', tests: [failedTest], status: 2 },
+  ])('keeps the result of $title under --fail-on-empty', async ({ tests, status }) =>
+  {
+    const project = await setUp(buildTestedOutcome(tests));
+    const run = await runSpecBellInContext(project.context, ['test', '--fail-on-empty', '--json']);
+
+    expect(run.exitStatus).toBe(status);
+    expect(JSON.parse(run.stdout)).toEqual({ ok: true, result: buildResult(tests, { durationMs: 0 }) });
   });
 
   it('answers with the proof bell check made of the same sources', async () =>

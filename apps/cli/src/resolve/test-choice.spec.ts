@@ -72,7 +72,7 @@ describe('parseTestCall', () =>
       code: 'invalid-request',
       message: message,
       fix:
-        'Call the command as its usage shows: bell test [--lib | --bin <program> | --test <file>] [--include-ignored] [<name>]. Run bell test --help for what it does.',
+        'Call the command as its usage shows: bell test [--lib | --bin <program> | --test <file>] [--include-ignored] [--fail-on-empty] [<name>]. Run bell test --help for what it does.',
     });
   });
 });
