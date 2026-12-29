@@ -95,7 +95,7 @@ export const answerToolCall = async (params: {
   {
     const folderPath = await findCallFolder({
       serverFolderPath: params.serverFolderPath,
-      folder: params.input.folder,
+      folder: params.input.folder ?? null,
     });
 
     if (!folderPath.success)
@@ -135,6 +135,9 @@ export const answerToolCall = async (params: {
     return buildCallAnswer(outcome, context.offline?.getOldestLoadTime()?.toISOString() ?? null);
   };
 
+  // The client drops the token of its progress at the cancel, while the clean-up of the call goes on.
+  params.signal.addEventListener('abort', progress.end, { once: true });
+
   try
   {
     return await runTool();
@@ -152,6 +155,7 @@ export const answerToolCall = async (params: {
   }
   finally
   {
+    params.signal.removeEventListener('abort', progress.end);
     progress.end();
   }
 };

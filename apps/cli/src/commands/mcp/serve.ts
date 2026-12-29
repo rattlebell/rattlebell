@@ -81,18 +81,18 @@ export const serveTools = async (params: {
   const queue = createCallQueue();
   const reportError = createErrorReport(params.reportNotice);
 
-  const answerRequest = async (
-    tool: Tool,
-    input: ToolInput,
-    request: ServerContext['mcpReq'],
-  ): Promise<CallToolResult> =>
+  const answerRequest = async (called: {
+    tool: Tool;
+    input: ToolInput;
+    request: ServerContext['mcpReq'];
+  }): Promise<CallToolResult> =>
   {
     const call = answerToolCall({
-      tool: tool,
-      input: input,
+      tool: called.tool,
+      input: called.input,
       // The SDK loses the signal of a request once the client sends another one with its id.
-      signal: AbortSignal.any([request.signal, serverEnd.signal]),
-      sendProgress: findSendProgress(request),
+      signal: AbortSignal.any([called.request.signal, serverEnd.signal]),
+      sendProgress: findSendProgress(called.request),
       serverFolderPath: params.folderPath,
       openCallContext: params.host.openCallContext,
       queue: queue,
@@ -134,7 +134,7 @@ export const serveTools = async (params: {
         description: tool.description,
         inputSchema: tool.inputSchema,
         annotations: tool.annotations,
-      }, (input, context) => answerRequest(tool, input, context.mcpReq));
+      }, (input, context) => answerRequest({ tool: tool, input: input, request: context.mcpReq }));
     }
 
     return server;

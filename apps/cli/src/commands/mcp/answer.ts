@@ -145,13 +145,14 @@ const listEntries = (result: AnswerFields, list: AnswerList): AnswerFields[] =>
 
 const buildPage = (params: { result: AnswerFields; list: AnswerList; wholeHint: string; start: number; }): AnswerPart =>
 {
-  const { list, start } = params;
-  const entries = listEntries(params.result, list);
+  const entries = listEntries(params.result, params.list);
   const page = listFittingEntries(
-    entries.slice(start, start + list.maxCount).map((entry) => buildEntry(entry, list.trustedKeys)),
+    entries
+      .slice(params.start, params.start + params.list.maxCount)
+      .map((entry) => buildEntry(entry, params.list.trustedKeys)),
     PAGE_MAX_BYTES,
   );
-  const nextStart = start + page.length;
+  const nextStart = params.start + page.length;
   const leftOut: LeftOut[] = [];
 
   if (nextStart < entries.length)
@@ -160,34 +161,43 @@ const buildPage = (params: { result: AnswerFields; list: AnswerList; wholeHint: 
       kind: 'entries',
       count: entries.length - nextStart,
       nextStart: nextStart,
-      hint: `Call the tool again with \`start\` ${nextStart} for the next ones. ${list.hint}`,
+      hint: `Call the tool again with \`start\` ${nextStart} for the next ones. ${params.list.hint}`,
     });
   }
 
   if (page.some((entry) => entry['leftOutFields'] !== undefined))
   {
-    leftOut.push({ kind: 'fields', names: [list.key], hint: params.wholeHint });
+    leftOut.push({ kind: 'fields', names: [params.list.key], hint: params.wholeHint });
   }
 
-  return { fields: { [list.key]: page }, leftOut: leftOut };
+  return { fields: { [params.list.key]: page }, leftOut: leftOut };
 };
 
 const buildResult = (params: { result: AnswerFields; plan: AnswerPlan; start: number; }): AnswerPart =>
 {
-  const { plan, result } = params;
-  const page = plan.list === null
+  const page = params.plan.list === null
     ? { fields: {}, leftOut: [] }
-    : buildPage({ result: result, list: plan.list, wholeHint: plan.wholeHint, start: params.start });
-  const besideList = Object.fromEntries(Object.entries(result).filter(([key]) => key !== plan.list?.key));
-  const fitted = fitFields(besideList, plan.list === null ? RESULT_MAX_BYTES : BESIDE_LIST_MAX_BYTES);
+    : buildPage({
+      result: params.result,
+      list: params.plan.list,
+      wholeHint: params.plan.wholeHint,
+      start: params.start,
+    });
+  const besideList = Object.fromEntries(
+    Object.entries(params.result).filter(([key]) => key !== params.plan.list?.key),
+  );
+  const fitted = fitFields(besideList, params.plan.list === null ? RESULT_MAX_BYTES : BESIDE_LIST_MAX_BYTES);
   const leftOut = [...page.leftOut];
 
   if (fitted.leftOutNames.length > 0)
   {
-    leftOut.push({ kind: 'fields', names: fitted.leftOutNames, hint: plan.wholeHint });
+    leftOut.push({ kind: 'fields', names: fitted.leftOutNames, hint: params.plan.wholeHint });
   }
 
-  return { fields: { ...splitUntrusted(fitted.fields, plan.trustedKeys), ...page.fields }, leftOut: leftOut };
+  return {
+    fields: { ...splitUntrusted(fitted.fields, params.plan.trustedKeys), ...page.fields },
+    leftOut: leftOut,
+  };
 };
 
 const isLongLine = (line: string): boolean =>
@@ -209,23 +219,24 @@ const buildLines = (params: {
   wholeHint: string;
 }): AnswerPart =>
 {
-  const { lines, shownLines } = params;
+  const longLineCount = params.shownLines.filter(isLongLine).length;
+  const hiddenLineCount = params.lines.length - params.shownLines.length;
   const fields: AnswerFields = {};
   const leftOut: LeftOut[] = [];
 
-  if (shownLines.length > 0)
+  if (params.shownLines.length > 0)
   {
-    fields[params.key] = shownLines.map((line) => markCutText(line, LINE_MAX_LENGTH));
+    fields[params.key] = params.shownLines.map((line) => markCutText(line, LINE_MAX_LENGTH));
   }
 
-  if (shownLines.length < lines.length)
+  if (hiddenLineCount > 0)
   {
-    leftOut.push({ kind: params.kind, count: lines.length - shownLines.length, hint: params.wholeHint });
+    leftOut.push({ kind: params.kind, count: hiddenLineCount, hint: params.wholeHint });
   }
 
-  if (shownLines.some(isLongLine))
+  if (longLineCount > 0)
   {
-    leftOut.push({ kind: 'text', count: shownLines.filter(isLongLine).length, hint: params.wholeHint });
+    leftOut.push({ kind: 'text', count: longLineCount, hint: params.wholeHint });
   }
 
   return { fields: fields, leftOut: leftOut };
@@ -245,13 +256,12 @@ export const buildAnswer = (params: {
   asOf: string | null;
 }): Answer =>
 {
-  const { outcome, plan } = params;
   const notices = buildLines({
     kind: 'notices',
     key: 'notices',
     lines: params.notices,
     shownLines: params.notices.slice(0, NOTICES_MAX_COUNT),
-    wholeHint: plan.wholeHint,
+    wholeHint: params.plan.wholeHint,
   });
   const document: AnswerFields = {};
 
@@ -260,9 +270,9 @@ export const buildAnswer = (params: {
     document['asOf'] = params.asOf;
   }
 
-  if (outcome.success)
+  if (params.outcome.success)
   {
-    const result = buildResult({ result: outcome.value, plan: plan, start: params.start });
+    const result = buildResult({ result: params.outcome.value, plan: params.plan, start: params.start });
 
     document['result'] = result.fields;
     document['leftOut'] = [...result.leftOut, ...notices.leftOut];
@@ -280,12 +290,12 @@ export const buildAnswer = (params: {
     key: 'compilerOutput',
     lines: params.compilerLines,
     shownLines: params.compilerLines.slice(-COMPILER_LINES_MAX_COUNT),
-    wholeHint: plan.wholeHint,
+    wholeHint: params.plan.wholeHint,
   });
 
-  const { code, fix, message } = outcome.error;
+  const { code, fix, message } = params.outcome.error;
   const messageLeftOut: LeftOut[] = message.length > MESSAGE_MAX_LENGTH
-    ? [{ kind: 'text', count: 1, hint: plan.wholeHint }]
+    ? [{ kind: 'text', count: 1, hint: params.plan.wholeHint }]
     : [];
 
   document['error'] = { code: code, fix: fix };

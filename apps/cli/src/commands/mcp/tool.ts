@@ -63,34 +63,28 @@ const startSchema = z.int().min(0).optional().describe(
 );
 
 // Adds to the fields of a tool those of every tool, and closes the schema, so an input holds nothing a tool does not name.
-export const defineTool = <TFields extends z.ZodRawShape, TResult extends AnswerFields>(definition: {
-  name: string;
-  title: string;
-  description: string;
-  annotations: ToolAnnotations;
-  input: TFields;
-  takesTurn: boolean;
-  // The result of run alone decides its type.
-  plan: ToolPlan<NoInfer<TResult>>;
-  run: (input: z.output<z.ZodObject<TFields>>, context: CommandContext) => Promise<BellResult<TResult>>;
-}): Tool =>
+export const defineTool = <TFields extends z.ZodRawShape, TResult extends AnswerFields>(
+  definition: Omit<Tool, 'inputSchema' | 'plan' | 'run'> & {
+    input: TFields;
+    // The result of run alone decides its type.
+    plan: ToolPlan<NoInfer<TResult>>;
+    run: (input: z.output<z.ZodObject<TFields>>, context: CommandContext) => Promise<BellResult<TResult>>;
+  },
+): Tool =>
 {
-  const fields: Record<string, z.core.$ZodType> = { ...definition.input, folder: folderSchema };
+  const { input: ownFields, plan, run, ...described } = definition;
+  const fields: Record<string, z.core.$ZodType> = { ...ownFields, folder: folderSchema };
 
-  if (definition.plan.list !== null)
+  if (plan.list !== null)
   {
     fields['start'] = startSchema;
   }
 
   return {
-    name: definition.name,
-    title: definition.title,
-    description: definition.description,
-    annotations: definition.annotations,
+    ...described,
     inputSchema: z.strictObject(fields),
-    takesTurn: definition.takesTurn,
-    plan: definition.plan,
-    // The server parsed the input with inputSchema, which holds the fields of definition.input.
-    run: (input, context) => definition.run(input as z.output<z.ZodObject<TFields>>, context),
+    plan: plan,
+    // The server parsed the input with inputSchema, which holds the fields of the tool.
+    run: (input, context) => run(input as z.output<z.ZodObject<TFields>>, context),
   };
 };
