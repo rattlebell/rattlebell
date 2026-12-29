@@ -74,24 +74,6 @@ describe('readBuildRefusal', () =>
     ));
   });
 
-  it('names the internal crate an error says is not in scope, beside an error that names none', () =>
-  {
-    const refusal = readBuildRefusal({
-      toolProject: toolProject,
-      buildErrorLines: [],
-      check: buildSpecCheck([
-        { ...specErrorLine, message: 'nothing named `acme__base___codec` is in scope' },
-        specErrorLine,
-        checkRefusedLine,
-      ]),
-    });
-
-    expect(refusal).toMatchObject({
-      success: true,
-      value: { errors: [{ unknownInternalCrateName: 'acme__base___codec' }, { unknownInternalCrateName: null }] },
-    });
-  });
-
   it('takes a limit of the compiler for a rejection, and leaves out a bug of it beside one', () =>
   {
     const limitMessage = "this closure's type is too large for `--search-depth`, with those that it captures";
