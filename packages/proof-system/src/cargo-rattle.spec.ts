@@ -4,7 +4,17 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
-import type { BuildMode, BuildRun, ProofOutcome, ProofRun, ProofSystem, TestRun, TestTarget } from './proof-system.ts';
+import type {
+  BuildMode,
+  BuildRun,
+  FunctionsOutcome,
+  ProjectRun,
+  ProofOutcome,
+  ProofRun,
+  ProofSystem,
+  TestRun,
+  TestTarget,
+} from './proof-system.ts';
 
 import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -69,6 +79,14 @@ const getAnswers = (result: BellResult<ProofOutcome>): CheckAnswer[] =>
   }
 
   return result.value.crates.map((crate) => crate.answer);
+};
+
+type SpecFunctionFields = {
+  name: string;
+  line: number;
+  from_macro?: boolean;
+  implementation?: string;
+  marks?: string[];
 };
 
 const getProofRecordPath = (run: ProofRun): string =>
@@ -883,19 +901,157 @@ describe('loadContracts', () =>
 
 describe('loadFunctions', () =>
 {
-  it('answers every function of every crate, also a variadic one of another language', async () =>
-  {
-    const run = await createSpecRun([shapesPackage]);
-    const replayed = await replayRecordedRun('contracts-loaded');
+  type LoadedFunctions = Extract<FunctionsOutcome, { kind: 'loaded'; }>;
 
-    const result = await createSpecProofSystem(replayed.startTool).loadFunctions(run);
+  const loadSpecFunctions = async (run: ProjectRun, startTool: StartTool): Promise<LoadedFunctions> =>
+  {
+    const result = await createSpecProofSystem(startTool).loadFunctions(run);
 
     if (!result.success || result.value.kind !== 'loaded')
     {
       throw new Error(`The run loads no functions: ${JSON.stringify(result)}`);
     }
 
-    expect(result.value.functions.map((entry) => [entry.path, entry.body !== null])).toEqual([
+    return result.value;
+  };
+
+  // The tool lists these functions of the crate acme__greeting.
+  const listSpecFunctions = (crateFields: { unconfined: boolean; }, functionLines: SpecFunctionFields[]): StartTool =>
+  {
+    const lines = [
+      { reason: 'crate', crate: 'acme__greeting', marks: [], ...crateFields },
+      ...functionLines.map(({ name, line, ...fields }) =>
+      {
+        return {
+          reason: 'function',
+          path: `acme__greeting::${name}`,
+          at: { file: 'acme__greeting/src/lib.rt', line: line, column: 1 },
+          body: null,
+          antt: { name: name },
+          const: false,
+          header: 'fn specified()',
+          from_macro: true,
+          exported: false,
+          implementation: 'written',
+          marks: [],
+          result: { written: null, resolved: '()' },
+          clauses: [],
+          clauses_complete: true,
+          ...fields,
+        };
+      }),
+      { reason: 'contracts-finished', exit_status: 0, functions: functionLines.length, message: null },
+    ];
+
+    return (params) =>
+    {
+      lines.forEach((line) =>
+      {
+        params.onLine('stdout', JSON.stringify({ version: 1, ...line }));
+      });
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    };
+  };
+
+  const compilerAllocator: SpecFunctionFields[] = [2, 3, 4, 5].map((position) =>
+  {
+    return { name: `__default_allocator::unnamed-definition-${position}`, line: 7 };
+  });
+
+  it.each(recordedVersions)('says what each function may do and whether its body is foreign, as %s lists it', async (
+    version,
+  ) =>
+  {
+    const run = await createSpecRun([shapesPackage]);
+    const replayed = await replayRecordedRun('contracts-loaded', version);
+
+    const { functions } = await loadSpecFunctions(run, replayed.startTool);
+
+    expect(functions.filter((entry) => entry.io !== 'none').map((entry) => [entry.path, entry.io])).toEqual([
+      ['acme__shapes::print_length', 'any'],
+    ]);
+    expect(functions.filter((entry) => entry.isForeignCode).map((entry) => entry.path)).toEqual([
+      'acme__shapes::getpid',
+      'acme__shapes::printf',
+    ]);
+  });
+
+  it('answers the digest that a proof of the same project answers', async () =>
+  {
+    const listed = await loadSpecFunctions(
+      await createSpecRun([greetingPackage]),
+      listSpecFunctions({ unconfined: false }, []),
+    );
+    const proof = await createSpecProofSystem((await replayRecordedRun('library-proved')).startTool)
+      .proveProject(await createSpecRun([greetingPackage]));
+
+    expect(proof).toMatchObject({ success: true, value: { proofInputDigest: listed.proofInputDigest } });
+  });
+
+  it.each([{ unconfined: false }, { unconfined: true }])(
+    'leaves out the allocator the compiler writes for a main function, in a crate that is unconfined: $unconfined',
+    async (crateFields) =>
+    {
+      const startTool = listSpecFunctions(crateFields, [
+        ...compilerAllocator,
+        { name: 'main', line: 7, from_macro: false },
+      ]);
+
+      const { functions } = await loadSpecFunctions(await createSpecRun([greetingPackage]), startTool);
+
+      expect(functions.map((entry) => entry.path)).toEqual(['acme__greeting::main']);
+    },
+  );
+
+  it('names what a macro of a package writes into a module with the name of that allocator', async () =>
+  {
+    const startTool = listSpecFunctions({ unconfined: false }, [
+      { name: '__default_allocator::getpid', line: 7, implementation: 'foreign' },
+      { name: '__default_allocator::linked', line: 7, implementation: 'linked' },
+      { name: '__default_allocator::print', line: 7, marks: ['unconfined'] },
+      { name: '__default_allocator::unnamed-definition-2', line: 7, implementation: 'foreign' },
+      { name: '__default_allocator::unnamed-definition-3', line: 7, marks: ['unconfined'] },
+      { name: 'main', line: 7 },
+    ]);
+
+    const { functions } = await loadSpecFunctions(await createSpecRun([greetingPackage]), startTool);
+
+    expect(functions.map((entry) => [entry.path, entry.io, entry.isForeignCode])).toEqual([
+      ['acme__greeting::__default_allocator::getpid', 'none', true],
+      ['acme__greeting::__default_allocator::linked', 'none', true],
+      ['acme__greeting::__default_allocator::print', 'any', false],
+      ['acme__greeting::__default_allocator::unnamed-definition-2', 'none', true],
+      ['acme__greeting::__default_allocator::unnamed-definition-3', 'any', false],
+      ['acme__greeting::main', 'none', false],
+    ]);
+  });
+
+  it.each<{ title: string; otherFunctions: SpecFunctionFields[]; }>([
+    { title: 'a crate without a main function', otherFunctions: [] },
+    { title: 'another place than the main function', otherFunctions: [{ name: 'main', line: 9, from_macro: false }] },
+  ])('names functions in the form of that allocator in $title', async (testCase) =>
+  {
+    const startTool = listSpecFunctions({ unconfined: true }, [...compilerAllocator, ...testCase.otherFunctions]);
+
+    const { functions } = await loadSpecFunctions(await createSpecRun([greetingPackage]), startTool);
+
+    expect(functions.filter((entry) => entry.path.includes('__default_allocator')).map((entry) => entry.io)).toEqual([
+      'any',
+      'any',
+      'any',
+      'any',
+    ]);
+  });
+
+  it('answers every function of every crate, also a variadic one of another language', async () =>
+  {
+    const run = await createSpecRun([shapesPackage]);
+    const replayed = await replayRecordedRun('contracts-loaded');
+
+    const { functions } = await loadSpecFunctions(run, replayed.startTool);
+
+    expect(functions.map((entry) => [entry.path, entry.body !== null])).toEqual([
       ['acme__shapes::Shape::width', false],
       ['acme__shapes::impl-Shape-for-Square::width', true],
       ['acme__shapes::impl-Grid-T-WIDTH::row_width', true],

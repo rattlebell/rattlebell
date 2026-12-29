@@ -80,12 +80,17 @@ const contractsLineSchema = z.discriminatedUnion('reason', [
   contractsFinishedLineSchema,
 ]);
 
+type ListedFunction = {
+  contract: FunctionContract;
+  // The main function whose allocator it may be a part of, by its form; null for any other function.
+  allocatedMainPath: string | null;
+};
+
 type ContractsFindings = {
   // The crate the next functions belong to; null before the first one.
   crateLine: CrateLine | null;
   // An entry for each crate of the project, in its order.
-  functionsByCrate: Map<PackageName, FunctionContract[]>;
-  // Those the project does not hold among them.
+  functionsByCrate: Map<PackageName, ListedFunction[]>;
   functionLineCount: number;
   errors: ToolSourceError[];
 };
@@ -149,14 +154,31 @@ const toFunctionContract = (params: {
   };
 };
 
-// The compiler writes the functions of an allocator, by a macro of its own, into each crate with a main function. They
-// are of Rattle and unmarked. One that is not is of a module a package named so itself, which could hide it here.
-const isOutsideSources = (crateLine: CrateLine, line: FunctionLine): boolean =>
+// The compiler writes the functions of an allocator, by a macro of its own, into each crate with a main function.
+const hasAllocatorForm = (crateLine: CrateLine, line: FunctionLine): boolean =>
 {
   return line.from_macro
-    && line.path.startsWith(`${crateLine.crate}::__default_allocator::`)
+    && line.path.startsWith(`${crateLine.crate}::__default_allocator::unnamed-definition-`)
     && !isForeignCode(line)
-    && readFunctionIo(crateLine, line) === 'none';
+    && line.marks.length === 0
+    && line.clauses.length === 0;
+};
+
+// A package can write functions of the same form into a module it names so itself, which must not hide them. Those of
+// the compiler stand at the place of the main function, which a macro of the package shares only where it writes main.
+const removeCompilerFunctions = (crateFunctions: ListedFunction[]): FunctionContract[] =>
+{
+  const placeByPath = new Map(crateFunctions.map((entry) => [entry.contract.path, entry.contract.place]));
+
+  return crateFunctions
+    .filter((entry) =>
+    {
+      const mainPlace = entry.allocatedMainPath === null ? undefined : placeByPath.get(entry.allocatedMainPath);
+      const place = entry.contract.place;
+
+      return mainPlace?.path !== place.path || mainPlace.line !== place.line || mainPlace.column !== place.column;
+    })
+    .map((entry) => entry.contract);
 };
 
 const takeFunctionLine = (params: {
@@ -170,16 +192,6 @@ const takeFunctionLine = (params: {
   if (crateLine === null)
   {
     return { kind: 'unreadable', cause: `it names the function ${params.line.path} before a crate` };
-  }
-
-  const counted: ContractsFindings = {
-    ...params.findings,
-    functionLineCount: params.findings.functionLineCount + 1,
-  };
-
-  if (isOutsideSources(crateLine, params.line))
-  {
-    return { kind: 'found', findings: counted };
   }
 
   const crateName = readCrateName(params.toolProject, crateLine.crate);
@@ -208,11 +220,22 @@ const takeFunctionLine = (params: {
     line: params.line,
   });
 
-  const crateFunctions = counted.functionsByCrate.get(crateName.value) ?? [];
-  const functionsByCrate = new Map(counted.functionsByCrate)
-    .set(crateName.value, [...crateFunctions, functionContract]);
+  const listed: ListedFunction = {
+    contract: functionContract,
+    allocatedMainPath: hasAllocatorForm(crateLine, params.line) ? `${crateLine.crate}::main` : null,
+  };
+  const crateFunctions = params.findings.functionsByCrate.get(crateName.value) ?? [];
+  const functionsByCrate = new Map(params.findings.functionsByCrate)
+    .set(crateName.value, [...crateFunctions, listed]);
 
-  return { kind: 'found', findings: { ...counted, functionsByCrate: functionsByCrate } };
+  return {
+    kind: 'found',
+    findings: {
+      ...params.findings,
+      functionsByCrate: functionsByCrate,
+      functionLineCount: params.findings.functionLineCount + 1,
+    },
+  };
 };
 
 export const buildFunctionsReportReader = (
@@ -312,7 +335,10 @@ export const readFunctionsOutcome = (
     };
   }
 
-  const functions = [...findings.functionsByCrate.values()].flatMap(sortBySource);
+  const functions = [...findings.functionsByCrate.values()].flatMap((crateFunctions) =>
+  {
+    return sortBySource(removeCompilerFunctions(crateFunctions));
+  });
 
   return { success: true, value: { kind: 'loaded', functions: functions, proofInputDigest: proofInputDigest } };
 };
