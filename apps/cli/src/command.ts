@@ -1,3 +1,4 @@
+import type { Readable, Writable } from 'node:stream';
 import type { ParseArgsOptionDescriptor, ParseArgsOptionsConfig } from 'node:util';
 
 import type { RegistryClient } from '@rattlebell/contract/client';
@@ -76,6 +77,9 @@ export type CommandEvent =
   | CommandEventCompilerOutput
   | CommandEventProgramOutput;
 
+// An event of the kinds docs/json-output.md names, which hold no blocks.
+export type DocumentedCommandEvent = Exclude<CommandEvent, CommandEventBlockNotice>;
+
 export type ReportCommandEvent = (event: CommandEvent) => void;
 
 export type PersonQuestion = {
@@ -101,6 +105,27 @@ export type ProgramTerminal = ProgramStreams & {
   release: () => void;
   // Writes a line of bell on stderr while the program runs.
   writeLine: (text: string) => void;
+};
+
+// The streams of bell while a client speaks a protocol on them.
+export type ProtocolConnection = {
+  input: Readable;
+  output: Writable;
+  // Aborts at the first signal that asks bell to end; a second one ends it at once.
+  stopSignal: AbortSignal;
+};
+
+// What a command needs that answers the calls of a client, each of which runs other commands.
+export type ProtocolHost = {
+  // Called once; from then on nothing but the client reads stdout, and bell no longer ends by its first signal.
+  openConnection: () => ProtocolConnection;
+  // The context of the commands of one call: without a person, a terminal, and a token, whatever bell itself has. Its
+  // requests end with the signal.
+  openCallContext: (call: {
+    folderPath: string;
+    report: (event: DocumentedCommandEvent) => void;
+    signal: AbortSignal;
+  }) => CommandContext;
 };
 
 export type CommandContext = {
@@ -149,6 +174,8 @@ export type CommandContext = {
   askPerson: AskPerson | null;
   // null under --json, whose streams hold the events and the outcome alone.
   programTerminal: ProgramTerminal | null;
+  // null under --json too, and for a command a client called.
+  protocolHost: ProtocolHost | null;
 };
 
 // An option whose description has no default is null when the arguments leave it out.

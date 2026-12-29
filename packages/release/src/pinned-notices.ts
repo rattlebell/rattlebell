@@ -34,5 +34,6 @@ export const codelessDependencies: Record<string, string> = {
   '@aws-sdk/types': 'It holds types alone, which the build erases.',
   '@smithy/fetch-http-handler':
     'The clients of the AWS SDK import it only in their runtime config for the browser, which a bundle for node leaves out.',
+  'require-from-string': 'ajv declares it for its standalone code, which no bundle loads.',
   tslib: 'The packages of the AWS SDK declare it, but their ES modules for node import none of its helpers.',
 };

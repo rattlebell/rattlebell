@@ -200,14 +200,31 @@ const dockerUserPattern: ImportPattern = {
   allowTypeImports: true,
 };
 
-// With its spec.
-const PROOF_SYSTEM_ROUTE_FILES = 'apps/cli/src/toolchain/proof-system{,.spec}.ts';
-
-const proofSystemAdapterPattern: ImportPattern = {
-  group: ['@rattlebell/proof-system/cargo-rattle', '@rattlebell/proof-system/rattle-project'],
-  message:
-    'In apps/cli, toolchain/proof-system.ts alone knows which proof system stands behind the interface; every other file takes a ProofSystem.',
+type HeldImport = {
+  // The one file of apps/cli/src that may import it, with its spec.
+  holderFiles: string;
+  pattern: ImportPattern;
 };
+
+const heldImports: HeldImport[] = [
+  {
+    holderFiles: 'apps/cli/src/toolchain/proof-system{,.spec}.ts',
+    pattern: {
+      group: ['@rattlebell/proof-system/cargo-rattle', '@rattlebell/proof-system/rattle-project'],
+      message:
+        'In apps/cli, toolchain/proof-system.ts alone knows which proof system stands behind the interface; every other file takes a ProofSystem.',
+    },
+  },
+  {
+    holderFiles: 'apps/cli/src/commands/mcp/serve{,.spec}.ts',
+    pattern: {
+      regex: '^@modelcontextprotocol/server(/|$)|/mcp/serve\\.ts$|^\\./serve\\.ts$',
+      message:
+        'The SDK of MCP costs every start of bell that loads it: commands/mcp/serve.ts alone imports it, and commands/mcp.ts loads that file by import(). Any other file takes only types of the two.',
+      allowTypeImports: true,
+    },
+  },
+];
 
 const toolchainUserPattern: ImportPattern = {
   regex: '^(\\.\\./)+toolchain/',
@@ -299,9 +316,9 @@ const getFilePatterns = (file: string): ImportPattern[] =>
     return patterns;
   }
 
-  const cliPatterns = [...patterns, terminalFolderPattern, manifestImportSurfacePattern];
+  const heldPatterns = heldImports.filter((held) => held.holderFiles !== file).map((held) => held.pattern);
 
-  return file === PROOF_SYSTEM_ROUTE_FILES ? cliPatterns : [...cliPatterns, proofSystemAdapterPattern];
+  return [...patterns, terminalFolderPattern, manifestImportSurfacePattern, ...heldPatterns];
 };
 
 const restrictImports = (
@@ -342,6 +359,7 @@ const pureFiles: PureFile[] = [
     // Called with args, parseArgs reads the line it is given and not process.argv.
     nodeImports: { moduleName: 'node:util', importNames: ['parseArgs'] },
   },
+  { file: 'apps/cli/src/commands/mcp/{answer,proof-entries}.ts' },
   { file: 'apps/cli/src/lib/bell-install.ts' },
   { file: 'apps/cli/src/lib/package-manager-ids.ts' },
   // Every file of the folder but the two that touch the file system or ask the registry, and the specs.
@@ -440,11 +458,11 @@ export default defineConfig(
     ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
   }),
   ...restrictedFolders.map((folder) => restrictImports([`${folder.path}**`], getFilePatterns(`${folder.path}**`))),
-  restrictImports([PROOF_SYSTEM_ROUTE_FILES], getFilePatterns(PROOF_SYSTEM_ROUTE_FILES)),
+  ...heldImports.map((held) => restrictImports([held.holderFiles], getFilePatterns(held.holderFiles))),
   restrictImports(terminalCallerFiles, [
     ...getPartPatterns('apps/cli/src/**'),
     terminalEntryPattern,
-    proofSystemAdapterPattern,
+    ...heldImports.map((held) => held.pattern),
   ]),
   restrictImports(['apps/vscode/src/extension.ts', 'apps/vscode/src/editor/manifest-document.ts'], [
     ...getPartPatterns('apps/vscode/src/**'),

@@ -412,6 +412,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       loadStdin: loadProcessStdin,
       askPerson: params.askPerson,
       programTerminal: params.programTerminal,
+      protocolHost: null,
     },
   };
 };
