@@ -23,8 +23,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The repository variable SKIP_MACOS_RUNS set to true leaves macOS out, for when GitHub has no runner for it.
-        os: ${{ fromJSON(vars.SKIP_MACOS_RUNS == 'true' && '["ubuntu-latest", "ubuntu-24.04-arm", "windows-latest"]' || '["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "macos-15-intel", "windows-latest"]') }}
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+        # The repository variable SKIP_MACOS_RUNS set to true leaves macOS out of a pull request, for when GitHub has no
+        # runner for it. A release and a start by hand build all five.
+        exclude: ${{ fromJSON(github.event_name == 'pull_request' && vars.SKIP_MACOS_RUNS == 'true' && '[{"os":"macos-latest"}, {"os":"macos-15-intel"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
