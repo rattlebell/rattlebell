@@ -55,7 +55,7 @@ On macOS and Linux, with nothing else on the machine:
 curl -fsSL https://rattlebell.com/install | sh
 ```
 
-Or with the package manager you use:
+Or with the package manager you use, on Windows with npm:
 
 ```sh
 brew install rattlebell/rattlebell/rattlebell

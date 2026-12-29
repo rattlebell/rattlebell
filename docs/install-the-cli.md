@@ -1,6 +1,6 @@
 # Install the CLI
 
-This page shows how to install the command `bell` with curl, Homebrew, npm, pnpm, or bun, or as one file, and how to load its shell completion.
+This page shows how to install the command `bell` with curl, PowerShell, Homebrew, npm, pnpm, or bun, or as one file, and how to load its shell completion.
 
 Every way installs the same release, the one npm holds, with the command `bell`, its short form `b`, and its long form `rattlebell`. All three run the same program.
 
@@ -29,6 +29,35 @@ The script lies in the [public repository](https://github.com/rattlebell/rattleb
 
 To uninstall, delete `~/.rattlebell/cli` and the three links.
 
+## PowerShell
+
+On Windows with an x86-64 processor, with neither Node.js nor npm on the machine, in Windows PowerShell or PowerShell 7:
+
+```powershell
+irm https://rattlebell.com/install.ps1 | iex
+```
+
+This is the way to take on Windows, since the commands it installs hand every argument on as PowerShell gave it; [npm on Windows](#npm-on-windows) says what the launchers of npm change.
+
+The script needs no administrator and changes no `PATH`. It installs for your user alone:
+
+- the npm package `rattlebell` and a Node.js of its own, into `~\.rattlebell\cli`, or `cli` in [RATTLEBELL_HOME](/docs/environment-variables#rattlebell_home);
+- the three commands `bell.exe`, `b.exe`, and `rattlebell.exe`, into `~\.local\bin`, or the folder [RATTLEBELL_BIN_DIR](/docs/environment-variables#rattlebell_bin_dir) names. When that folder is not in your `PATH`, the script says how to add it.
+
+It makes the same checks as the script for macOS and Linux: Node.js against a SHA-256 the script pins, and the package against the integrity npm records for it, before it unpacks either. A command of another install in the folder of the commands is never replaced: the script stops and names it.
+
+The three commands are one small program that starts `bell`. The script compiles it on your machine with the C# compiler Windows carries, so it bears no signature. A system that blocks unsigned programs, such as one with Smart App Control, blocks it: install with [npm](#npm-pnpm-or-bun) there.
+
+To install a certain version, name it:
+
+```powershell
+& ([scriptblock]::Create((irm https://rattlebell.com/install.ps1))) 0.5.0
+```
+
+The script lies in the [public repository](https://github.com/rattlebell/rattlebell/blob/main/apps/cli/install.ps1), to read before you run it.
+
+To uninstall, delete `~\.rattlebell\cli` and the three commands.
+
 ## npm, pnpm, or bun
 
 The CLI is the npm package `rattlebell`. Install it globally with the package manager you use:
@@ -46,6 +75,15 @@ bun add --global rattlebell
 ```
 
 The package needs Node.js 22.15 or newer, but does not run on Node.js 23.
+
+### npm on Windows
+
+On Windows, npm starts `bell` through launchers of its own, `bell.ps1` for PowerShell and `bell.cmd` for cmd. Mind them there, or install with [PowerShell](#powershell), which has none of the first three limits:
+
+- PowerShell takes a bare `--` away, so write it in quotes: `bell run --bin serve '--' --port 8000`.
+- Windows PowerShell refuses `bell.ps1` under its default execution policy.
+- `bell.cmd`, called from PowerShell, loses the `^` of a range without a word, and `bell add` then takes another range than you wrote. Do not call it with such a range from PowerShell.
+- In cmd, whatever the install, a range with `^` stands in double quotes: `bell add "@acme/strings@^2.1.0"`.
 
 ## Homebrew
 
@@ -97,7 +135,7 @@ tar -xzf bell-linux-x64.tar.gz -C ~/.local/share/bell
 
 On Windows, `Expand-Archive bell-windows-x64.zip -DestinationPath $HOME\bell -Force` does it in PowerShell; `-Force` lets the same command replace an older `bell`.
 
-The archive holds `bell`, the names `b` and `rattlebell`, which start the `bell` beside them, and the licences.
+The archive holds `bell`, the names `b` and `rattlebell`, which start the `bell` beside them, and the licences. On Windows, the two names are `.cmd` files, which lose a `^` as the [`bell.cmd` of npm](#npm-on-windows) does; `bell.exe` itself loses nothing.
 
 No developer known to Apple or Microsoft signs the file, so the system may stop one that a browser downloaded:
 
@@ -145,6 +183,7 @@ Next, create your first project as [Getting started](/docs/getting-started) show
 Update `bell` the way you installed it:
 
 - curl: `curl -fsSL https://rattlebell.com/install | sh`
+- PowerShell: `irm https://rattlebell.com/install.ps1 | iex`
 - Homebrew: `brew upgrade rattlebell`
 - npm: `npm install --global rattlebell`
 - pnpm: `pnpm add --global rattlebell`

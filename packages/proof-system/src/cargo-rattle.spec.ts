@@ -173,27 +173,31 @@ describe('proveProject', () =>
     expect(result).toMatchObject({ success: false, error: { code: 'proof-kit-not-installed' } });
   });
 
-  it('says that the proof kit cannot be read where the system answers more than its absence', async () =>
-  {
-    const run = await createSpecRun([greetingPackage]);
-    const toolchainFolderPath = join(run.toolchain.folderPath, 'loop');
-    const proofKitPath = join(toolchainFolderPath, 'prove');
+  // Windows answers ENOENT for a path through a link to itself, so there it counts as a missing entry.
+  it.skipIf(process.platform === 'win32')(
+    'says that the proof kit cannot be read where the system answers more than its absence',
+    async () =>
+    {
+      const run = await createSpecRun([greetingPackage]);
+      const toolchainFolderPath = join(run.toolchain.folderPath, 'loop');
+      const proofKitPath = join(toolchainFolderPath, 'prove');
 
-    await symlink(toolchainFolderPath, toolchainFolderPath);
+      await symlink(toolchainFolderPath, toolchainFolderPath);
 
-    const result = await createSpecProofSystem(refuseToStart).proveProject({
-      ...run,
-      toolchain: { ...run.toolchain, folderPath: toolchainFolderPath },
-    });
+      const result = await createSpecProofSystem(refuseToStart).proveProject({
+        ...run,
+        toolchain: { ...run.toolchain, folderPath: toolchainFolderPath },
+      });
 
-    expect(result).toMatchObject({
-      success: false,
-      error: {
-        code: 'file-system-failed',
-        message: `rattlebell could not read the proof kit ${proofKitPath}: the file system answered ELOOP.`,
-      },
-    });
-  });
+      expect(result).toMatchObject({
+        success: false,
+        error: {
+          code: 'file-system-failed',
+          message: `rattlebell could not read the proof kit ${proofKitPath}: the file system answered ELOOP.`,
+        },
+      });
+    },
+  );
 
   it('accepts nothing where the record of the proof lacks a crate the verdict should cover', async () =>
   {
