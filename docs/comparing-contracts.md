@@ -91,7 +91,7 @@ A renamed type parameter of an `impl` changes the path of each function in it. `
 - **Where a function went.** One that moved to another module shows as gone and as new, also where a `pub use` keeps the old path alive.
 - **A package that is a program alone.** It offers no function to a caller, so its list is empty.
 
-So an empty list says that no contract changed its text, not that an update is without risk. [bell check](/docs/checking) proves your project with the new version.
+So an empty list says that no contract changed its text, not that an update is without risk. [bell check](/docs/checking) proves your project with the new version. When it refuses the project after several packages moved, [bell bisect](/docs/finding-a-broken-update) finds the version that broke it.
 
 ## The version a change asks for
 
