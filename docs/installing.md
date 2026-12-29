@@ -187,7 +187,7 @@ A package it cannot fix is listed under `Not fixed`, in the plan and in the resu
 - An advisory reaches every published version, or every newer one: wait for a release that fixes it.
 - No set of versions that fit together was found, such as where the platform accepted the package above it only together with the affected version.
 
-After a step that changes a range or an entry, run `bell audit --fix` again. It moves only packages an advisory reaches, so one that went to an older version stays there by itself: run `bell update <name>` first, also after you waited for the age. The steps name that call where it is needed.
+After a step that changes a range or an entry, run `bell audit --fix` again. It moves only packages an advisory reaches, so one that went to an older version stays there by itself: run `bell update <name>` first, also after you waited for the age. The steps of such a package name that call.
 
 ## The store
 
