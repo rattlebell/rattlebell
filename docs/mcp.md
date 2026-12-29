@@ -76,7 +76,7 @@ A client that starts an MCP server over stdio takes the command `bell` with the 
 
 - **The folder.** Where the client starts a server in another folder than the project, add `--folder` and the absolute path of the project.
 - **The time limit of a call.** A proof takes from seconds to minutes, and the first one also downloads the toolchain. Allow 30 minutes where the client has a limit.
-- **The variables.** Some clients hand a server few variables of your shell. Where you set one that `bell` reads, such as `RATTLEBELL_HOME`, or one for a proxy, name it in the `env` of the server. See [Environment variables](/docs/environment-variables).
+- **The variables.** Some clients hand a server few variables of your shell. Name each one it needs in the `env` of the server: one that [`bell` reads](/docs/environment-variables), such as `RATTLEBELL_HOME`, or one your network needs, such as `HTTPS_PROXY`.
 
 ## The tools
 
