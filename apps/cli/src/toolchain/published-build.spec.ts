@@ -113,6 +113,7 @@ describe('buildPublishedPrograms', () =>
     expect(mac.proofSystem.buildRuns).toHaveLength(1);
     expect(mac.proofSystem.buildRuns[0]).toMatchObject({
       mode: 'release',
+      programNames: ['http'],
       toolchain: { compiler: specLockedMacBuild.compiler },
     });
     expect(mac.proofSystem.buildRuns[0]?.project.crates.map((crate) => [crate.name, crate.folderPath])).toEqual(
@@ -130,6 +131,8 @@ describe('buildPublishedPrograms', () =>
     const mac = await createSpecMac(buildSpecHttpPrograms);
 
     const programs = getSpecValue(await mac.build(serveSpecHttp(), ['admin']));
+
+    expect(mac.proofSystem.buildRuns[0]?.programNames).toEqual(['admin']);
 
     expect(programs).toEqual([{
       name: 'admin',

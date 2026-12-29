@@ -260,10 +260,12 @@ echo "${run.mode} $1"`,
 
   it('runs the program --bin names, of the mode it is called with, and without it the one named like the package', async () =>
   {
+    const requested: (readonly string[] | undefined)[] = [];
     const project = await setUpSpecCompilerProject({
       proofSystem: createSpecProofSystem({
         buildProject: (run) =>
         {
+          requested.push(run.programNames);
           const serveStatus = run.mode === 'release' ? 5 : 4;
 
           return buildSpecPrograms(run, { app: '#!/bin/sh\nexit 3', serve: `#!/bin/sh\nexit ${serveStatus}` });
@@ -291,6 +293,7 @@ echo "${run.mode} $1"`,
       outputPath: join(project.projectFolderPath, '.rattlebell/release/serve'),
       exitStatus: 5,
     });
+    expect(requested).toEqual([['app'], ['serve'], ['serve']]);
   });
 
   it('refuses a program the project does not have before it builds', async () =>
@@ -544,7 +547,7 @@ const setUpNamedProject = async (
       buildProject: (run) =>
       {
         const rootName = getRootCrate(run.project).name;
-        const programTexts = listProgramNames(run.project).map((name) =>
+        const programTexts = (run.programNames ?? listProgramNames(run.project)).map((name) =>
         {
           return [name, `#!/bin/sh\necho "${rootName === 'app' ? '' : `${rootName} `}${name} $*"`] as const;
         });
@@ -1066,6 +1069,9 @@ describe('runCommand with a program of a dependency', () =>
       outputPath: join(project.projectFolderPath, '.rattlebell/build/dependency-programs/acme__http/sync'),
       exitStatus: 0,
     });
+    expect(await readdir(join(project.projectFolderPath, '.rattlebell/build/dependency-programs/acme__http'))).toEqual([
+      'sync',
+    ]);
     expect(project.reportedEvents).toEqual([
       { kind: 'activity', label: 'Compiling @acme/http for development', progress: null },
       { kind: 'notice', text: SPEC_SYNC_NOTICE },

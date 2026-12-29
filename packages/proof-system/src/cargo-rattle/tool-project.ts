@@ -250,7 +250,7 @@ export const buildProofToolProject = (project: ProofProject): ToolProject =>
   };
 };
 
-type LinkedProgram = {
+export type LinkedProgram = {
   crateName: PackageName;
   // null for the generated program, which is none of the package.
   name: ProgramName | null;

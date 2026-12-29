@@ -147,6 +147,7 @@ const runOpenedProgram = async (params: {
     opened: params.opened,
     context: params.context,
     command: params.command,
+    programNames: [params.programName],
   });
 
   if (!build.success)

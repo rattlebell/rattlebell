@@ -187,6 +187,7 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
         proofSystem: toolchainRun.value.proofSystem,
         run: { ...toolchainRun.value.run, project: project.value },
         mode: 'release',
+        programNames: params.names,
         workFolderPath: workFolderPath,
         sourcesText: `the source of ${formatResolvedPackage(params.resolved)} with the toolchain for ${
           compilerTargetTexts[params.prepared.toolchain.compiler.target]
