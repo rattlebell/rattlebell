@@ -59,11 +59,6 @@ const formatCrate = (crate: Pick<ProofCrate, 'name' | 'version'>): string =>
   return formatPackageVersionDisplayName(crate.name, crate.version);
 };
 
-const reportReading = (context: CommandContext, crate: Pick<ProofCrate, 'name' | 'version'>): void =>
-{
-  context.report({ kind: 'activity', label: `Reading the contracts of ${formatCrate(crate)}`, progress: null });
-};
-
 const buildDocumentTooLargeError = (params: {
   crate: ProofCrate;
   sizeBytes: number;
@@ -90,7 +85,11 @@ const buildDocument = async (
 {
   const rootCrate = getRootCrate(params.run.project);
 
-  reportReading(params.context, rootCrate);
+  params.context.report({
+    kind: 'activity',
+    label: `Reading the contracts of ${formatCrate(rootCrate)}`,
+    progress: null,
+  });
 
   const outcome = await params.proofSystem.loadContracts({
     ...params.run,
@@ -229,7 +228,11 @@ export const loadServedContracts = async (
     return { success: true, value: null };
   }
 
-  reportReading(params.context, params);
+  params.context.report({
+    kind: 'activity',
+    label: `Asking the registry for the contracts of ${formatCrate(params)}`,
+    progress: null,
+  });
 
   const reading = await params.context.registry.packages.getContractsDocument({
     name: params.name,
