@@ -6,23 +6,23 @@ import { pipeline } from 'node:stream/promises';
 
 import { describe, expect, it } from 'vitest';
 
-import { startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildSpecAcceptedCheck } from '@rattlebell/contract/package-document.fixtures';
 import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
 
 import type { BisectResult } from '../resolve/bisect/bisect-result.ts';
-import type { SpecBellEnd } from '../testing/bell-process.ts';
-import type { SpecRelease } from '../testing/published-programs.ts';
+import type { SpecBellProject } from '../testing/bell-process.ts';
+import type { SpecRelease } from '../testing/tarballs.ts';
 
 import { findNewestProvingToolchainPin, lockListedToolchain } from '../resolve/toolchain-lock.ts';
-import { runSpecBellProcess } from '../testing/bell-process.ts';
+import { openSpecBellProject } from '../testing/bell-process.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { loadSpecFolderContents } from '../testing/folder-contents.ts';
 import { createSpecCommit, createSpecRepository } from '../testing/git-repository.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { answerSpecReleases } from '../testing/published-programs.ts';
+import { getSpecRestoreArguments } from '../testing/restore-arguments.ts';
 
 // Finds a broken update with the real compiler. Its packages come from a registry on this machine, so it publishes
 // nothing, and the toolchain from the public one. It takes 3.3 GB of toolchain, so it runs only where
@@ -105,17 +105,17 @@ const updatedSources: SpecSources = {
 
 const answerSources = (sources: SpecSources, platform: SpecPlatform): Record<string, RequestListener> =>
 {
-  const answers = Object.entries(sources).map(([name, sourcesByVersion]) =>
+  const entries = Object.entries(sources).flatMap(([name, sourcesByVersion]) =>
   {
     const releases = Object.entries(sourcesByVersion).map(([version, source]): SpecRelease =>
     {
       return { version: version, files: buildCrateFiles(source), platform: platform };
     });
 
-    return answerSpecReleases(name, releases);
+    return Object.entries(answerSpecReleases(name, releases));
   });
 
-  return Object.assign({}, ...answers) as Record<string, RequestListener>;
+  return Object.fromEntries(entries);
 };
 
 const forwardToPublicRegistry: RequestListener = (request, response) =>
@@ -133,9 +133,9 @@ const forwardToPublicRegistry: RequestListener = (request, response) =>
 };
 
 type SpecTownCrier = {
-  folderPath: string;
-  publish: (sources: SpecSources) => void;
-  runBell: (argv: string[]) => Promise<SpecBellEnd>;
+  project: SpecBellProject;
+  // Of the packages of the registry, for the toolchain of the project.
+  platform: SpecPlatform;
 };
 
 const setUpTownCrier = async (): Promise<SpecTownCrier> =>
@@ -151,8 +151,6 @@ const setUpTownCrier = async (): Promise<SpecTownCrier> =>
 
   const { compiler } = getSpecValue(lockListedToolchain(toolchains, pin));
   const platform = [buildSpecAcceptedCheck([{}], compiler)];
-  const answers = answerSources(firstSources, platform);
-  const registry = await startSpecRegistry(answers, forwardToPublicRegistry);
   const folderPath = await createSpecRepository();
   const manifest = buildSpecCrateManifest({
     name: 'town_crier',
@@ -167,33 +165,25 @@ const setUpTownCrier = async (): Promise<SpecTownCrier> =>
     ...buildCrateFiles(townCrierSource),
   });
 
-  return {
+  const project = await openSpecBellProject({
     folderPath: folderPath,
-    publish: (sources) =>
-    {
-      Object.assign(answers, answerSources(sources, platform));
-    },
-    runBell: (argv) =>
-    {
-      return runSpecBellProcess({
-        folderPath: folderPath,
-        argv: argv,
-        registryUrl: registry.url,
-        homeFolderPath: null,
-      });
-    },
-  };
+    homeFolderPath: null,
+    answers: answerSources(firstSources, platform),
+    answerOtherPath: forwardToPublicRegistry,
+  });
+
+  return { project: project, platform: platform };
 };
 
 describe.runIf(isEndToEndRun)('bell bisect with the real toolchain', () =>
 {
   it('finds the version that weakened a contract, and the way back', { timeout: BISECT_TIMEOUT_MS }, async () =>
   {
-    const project = await setUpTownCrier();
+    const { project, platform } = await setUpTownCrier();
 
     expect(await project.runBell(['install'])).toMatchObject({ exitStatus: 0 });
     await createSpecCommit(project.folderPath, {});
-    project.publish(updatedSources);
+    project.publish(answerSources(updatedSources, platform));
     expect(await project.runBell(['update'])).toMatchObject({ exitStatus: 0 });
     await createSpecCommit(project.folderPath, {});
     expect(await project.runBell(['check'])).toMatchObject({ exitStatus: 2 });
@@ -232,11 +222,10 @@ describe.runIf(isEndToEndRun)('bell bisect with the real toolchain', () =>
     });
     expect(await loadSpecFolderContents(project.folderPath)).toEqual(contentsBefore);
 
-    // The match above holds both kinds.
-    const { outcome } = (bisected.outcome as { result: BisectResult; }).result;
-    const commandText = outcome.kind === 'found' && outcome.restore.kind === 'command' ? outcome.restore.command : '';
+    // The outcome is parsed JSON, and the match above holds its result.
+    const { result } = bisected.outcome as { result: BisectResult; };
 
-    expect(await project.runBell(commandText.split(' ').slice(1))).toMatchObject({ exitStatus: 0 });
+    expect(await project.runBell(getSpecRestoreArguments(result))).toMatchObject({ exitStatus: 0 });
     expect(await project.runBell(['check'])).toMatchObject({ exitStatus: 0 });
   });
 });

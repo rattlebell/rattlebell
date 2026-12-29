@@ -5,29 +5,17 @@ import type { ContractsOutcome, ProofRun } from '@rattlebell/proof-system/proof-
 
 import type { SpecProofSystem } from './proof-system.ts';
 
+import { buildNoVerdictAnswer } from '@rattlebell/contract/reported-text';
 import { compareVersions } from '@rattlebell/contract/versions';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { toSpecVersion } from './dependency-commands.ts';
-import {
-  buildSpecLoadedCrateFunctions,
-  createSpecProofSystem,
-  specAcceptedAnswer,
-  specOpenGoal,
-} from './proof-system.ts';
+import { buildSpecLoadedCrateFunctions, createSpecProofSystem, specAcceptedAnswer } from './proof-system.ts';
 
 // Of each package of a proof, the project among them.
 export type SpecVersions = Record<string, Version>;
 
-export const specRefusedAnswer: CheckAnswer = {
-  state: 'refused',
-  cause: { kind: 'goals-unproved', goals: [specOpenGoal], goalCount: 1 },
-};
-
-export const specUndecidedAnswer: CheckAnswer = {
-  state: 'undecided',
-  cause: { kind: 'no-verdict', message: 'the prover stopped' },
-};
+export const specUndecidedAnswer = buildNoVerdictAnswer('the prover stopped');
 
 const getSpecVersions = (run: ProofRun): SpecVersions =>
 {
@@ -40,10 +28,7 @@ export const isSpecVersionAtLeast = (version: Version | undefined, least: string
 };
 
 // Of a version that offers nothing.
-export const specEmptyContracts: BellResult<ContractsOutcome> = {
-  success: true,
-  value: { kind: 'loaded', functions: [], types: [] },
-};
+export const specEmptyContracts: ContractsOutcome = { kind: 'loaded', functions: [], types: [] };
 
 // Every package is accepted but the project, whose answer follows from the versions below it. An error is one of the run.
 export const createSpecVersionProver = (params: {
@@ -72,7 +57,9 @@ export const createSpecVersionProver = (params: {
     },
     loadContracts: (run) =>
     {
-      return Promise.resolve(params.loadContracts?.(getRootCrate(run.project).version) ?? specEmptyContracts);
+      const loaded = params.loadContracts?.(getRootCrate(run.project).version);
+
+      return Promise.resolve(loaded ?? { success: true, value: specEmptyContracts });
     },
     // What bell add and bell update ask before they write the lockfile.
     loadCrateFunctions: () => Promise.resolve({ success: true, value: buildSpecLoadedCrateFunctions([]) }),

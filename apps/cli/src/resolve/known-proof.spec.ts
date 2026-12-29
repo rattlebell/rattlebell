@@ -8,13 +8,9 @@ import { describe, expect, it } from 'vitest';
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 
-import { buildSpecCrateAnswer, specAcceptedAnswer, specOpenGoal } from '../testing/proof-system.ts';
+import { buildSpecCrateAnswer, specAcceptedAnswer, specRefusedAnswer } from '../testing/proof-system.ts';
 import { chooseKnownProof, knownProofSchema, listAcceptedNames } from './known-proof.ts';
 
-const refusedAnswer: CheckAnswer = {
-  state: 'refused',
-  cause: { kind: 'goals-unproved', goals: [specOpenGoal], goalCount: 1 },
-};
 const timedOutAnswer = buildTimedOutAnswer(60);
 
 const buildCrates = (geometryAnswer: CheckAnswer, appAnswer: CheckAnswer): CrateAnswer[] =>
@@ -43,7 +39,7 @@ describe('knownProofSchema', () =>
 {
   it('reads back what JSON holds of a known proof', () =>
   {
-    const knownProof = buildKnownProof({ packages: buildCrates(specAcceptedAnswer, refusedAnswer) });
+    const knownProof = buildKnownProof({ packages: buildCrates(specAcceptedAnswer, specRefusedAnswer) });
 
     expect(knownProofSchema.parse(JSON.parse(JSON.stringify(knownProof)))).toEqual(knownProof);
   });
@@ -62,7 +58,7 @@ describe('listAcceptedNames', () =>
 {
   it('names the packages a proof accepted', () =>
   {
-    expect(listAcceptedNames(buildCrates(specAcceptedAnswer, refusedAnswer))).toEqual(['geometry']);
+    expect(listAcceptedNames(buildCrates(specAcceptedAnswer, specRefusedAnswer))).toEqual(['geometry']);
   });
 });
 
@@ -86,7 +82,7 @@ describe('chooseKnownProof', () =>
     {
       title: 'takes the latest where it refuses what the recorded one accepted',
       recorded: { packages: allAccepted, provedBy: 'bell check' },
-      latest: { packages: buildCrates(specAcceptedAnswer, refusedAnswer) },
+      latest: { packages: buildCrates(specAcceptedAnswer, specRefusedAnswer) },
       stays: 'latest',
     },
     {
