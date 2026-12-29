@@ -49,9 +49,9 @@ export type AnsweredLockedVersion = LockedRegistryVersion & {
   document: BellResult<PackageDocument>;
 };
 
-// A locked package a command has no answer for, and why, such as one whose document did not load, so neither its yank nor
-// its platform state is known.
-export type UncheckedPackage = {
+// A package a command has no answer for, and why, such as one whose document did not load, so neither its yank nor its
+// platform state is known, or one the compiler did not read.
+export type UnansweredPackage = {
   name: PackageName;
   error: BellError;
 };
@@ -72,7 +72,7 @@ type JudgedLockedVersion = {
 
 type JudgedLockedVersions = {
   judged: JudgedLockedVersion[];
-  unchecked: UncheckedPackage[];
+  unchecked: UnansweredPackage[];
 };
 
 // A locked version of a name the root waives, with its state.
@@ -100,12 +100,12 @@ type RefusedLockedVersion = RefusedVersion<LockedVersionRefusal> & {
 
 export type UnprovedLockedVersions = {
   unproved: RefusedLockedVersion[];
-  unchecked: UncheckedPackage[];
+  unchecked: UnansweredPackage[];
 };
 
 export type ProvedLockedVersions = {
   proved: PackageName[];
-  unchecked: UncheckedPackage[];
+  unchecked: UnansweredPackage[];
 };
 
 export type DeprecatedVersion = {
@@ -133,7 +133,7 @@ export type AdvisoryReport = {
 export type LockedVersionReport = {
   yanks: {
     yanked: YankedVersion[];
-    unchecked: UncheckedPackage[];
+    unchecked: UnansweredPackage[];
   };
   deprecated: DeprecatedVersion[];
   advisories: AdvisoryReport;
@@ -188,7 +188,7 @@ export type LockedVersionFinding = LockedVersionFindingAdvisory | LockedVersionF
 
 export type LockedVersionFindings = {
   findings: LockedVersionFinding[];
-  unchecked: UncheckedPackage[];
+  unchecked: UnansweredPackage[];
 };
 
 const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
@@ -493,9 +493,9 @@ export const listUnansweredPackages = (params: {
   // The root manifest, whose entries alone waive the platform rule.
   root: ManifestDependencyLists;
   locked: AnsweredLockedVersion[];
-}): UncheckedPackage[] =>
+}): UnansweredPackage[] =>
 {
-  return params.locked.flatMap((locked): UncheckedPackage[] =>
+  return params.locked.flatMap((locked): UnansweredPackage[] =>
   {
     return locked.document.success || findWaivingList(params.root, locked.name) !== null
       ? []

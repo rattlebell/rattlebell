@@ -41,7 +41,7 @@ import {
   setUpSpecCompilerProject,
 } from '../testing/proof-system.ts';
 import { saveSpecStoredManifest, toSpecStoredVersion } from '../testing/stored-packages.ts';
-import { loadLockedReadings, loadProjectCapabilities } from './capability-readings.ts';
+import { loadLockedReadings, loadProjectReadings } from './capability-readings.ts';
 import { openBuildRun } from './project-run.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -162,7 +162,7 @@ const buildLockfile = (manifests: ProjectManifest[], further: Record<string, unk
 
 const chainLockfile = buildLockfile(chainManifests);
 
-describe('loadProjectCapabilities', () =>
+describe('loadProjectReadings', () =>
 {
   const appManifest = buildSpecCrateManifest({
     name: 'app',
@@ -187,7 +187,7 @@ describe('loadProjectCapabilities', () =>
     const opened = getSpecValue(
       await openBuildRun({ context: project.context, commandText: 'bell capabilities', target: 'x86_64-linux' }),
     );
-    const result = await loadProjectCapabilities({
+    const result = await loadProjectReadings({
       context: project.context,
       opened: opened,
       sources: listLockedSources(chainLockfile, specLockedRelease.compilerIntegrity),

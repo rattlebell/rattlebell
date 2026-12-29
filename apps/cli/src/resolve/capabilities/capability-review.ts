@@ -4,7 +4,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
 import type { LockedRegistryVersion } from '../../lib/locked-packages.ts';
-import type { UncheckedPackage } from '../locked-versions.ts';
+import type { UnansweredPackage } from '../locked-versions.ts';
 import type { PackageReadings } from './package-reads.ts';
 
 import { listCapabilityGains } from '@rattlebell/contract/capabilities';
@@ -28,7 +28,7 @@ export type GainedPackage = {
 export type CapabilityReview = {
   gained: GainedPackage[];
   // Those the compiler did not read, of which nobody knows whether they gained something.
-  unread: UncheckedPackage[];
+  unread: UnansweredPackage[];
 };
 
 export type ReviewedGraph = {

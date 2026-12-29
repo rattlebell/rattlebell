@@ -93,6 +93,8 @@ A capability is no fault. Look at the function before you trust the version; `be
 
 The warning refuses nothing and asks nothing: the command goes on and writes its files.
 
+It comes once, with the change that brings the capability. `rattlebell.lock` does not record what a package may do, so no later install stops for it, not even a [frozen one](/docs/lockfile#frozen-lockfile) in CI.
+
 A package gains a capability when it has one it did not have before, or when one that was none is unknown now. Where it was unknown before, the line says so. A new package had none before, so each capability it brings is a gain. IO under a contract is no gain for a package that may do any IO, before or after the change.
 
 ### Which packages are read

@@ -300,7 +300,7 @@ const readProjectPackages = async (
 
 // Every package of an installed project and the project itself, each read anew, and what may be kept is kept. It fails
 // for an interrupt alone.
-export const loadProjectCapabilities = (params: ProjectReadingParams): Promise<BellResult<ProjectCapabilityReadings>> =>
+export const loadProjectReadings = (params: ProjectReadingParams): Promise<BellResult<ProjectCapabilityReadings>> =>
 {
   const interruptError: BellError = {
     code: 'build-failed',
