@@ -6,12 +6,13 @@ import type { PackageName } from './names.ts';
 import { compilerCommitSchema, compilerIdentitySchema, compilerTargetSchema } from './compilers.ts';
 import { buildClosedSchema } from './known-values.ts';
 import { toolchainIntegritiesSchema } from './listed-toolchains.ts';
+import { LOCKFILE_FILE_NAME } from './lockfile-name.ts';
 import { overridesSchema } from './manifest.ts';
 import { findOwnEntry, packageNameSchema } from './names.ts';
 import { UPDATE_FIX } from './site.ts';
 import { integritySchema, versionSchema } from './versions.ts';
 
-export const LOCKFILE_FILE_NAME = 'rattlebell.lock';
+export { LOCKFILE_FILE_NAME };
 
 const lockedRegistryPackageSchema = z.strictObject({
   source: z.literal('registry'),

@@ -2,8 +2,8 @@ import type { BellError, BellErrorCode } from '@rattlebell/contract/errors';
 
 import type { Block, NextStep, OutputReader } from './blocks.ts';
 
-import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile-name';
+import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest-file-name';
 
 import { buildNext, buildNote, buildStatus, parseAsideProse, parseProse } from './blocks.ts';
 
