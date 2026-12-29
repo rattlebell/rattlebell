@@ -29,4 +29,23 @@ describe('buildBellArguments', () =>
       '--unsafe',
     ]);
   });
+
+  it('reads the tree and the chains of a package offline', () =>
+  {
+    const options = ['--registry', DEFAULT_REGISTRY_URL, '--offline'];
+
+    expect(buildBellArguments({ kind: 'tree' }, DEFAULT_REGISTRY_URL)).toEqual(['tree', ...options]);
+    expect(buildBellArguments({ kind: 'why', packageText: '@acme/http' }, DEFAULT_REGISTRY_URL)).toEqual([
+      'why',
+      ...options,
+      '--',
+      '@acme/http',
+    ]);
+  });
+
+  it('keeps a typed name that looks like an option behind the separator for why', () =>
+  {
+    expect(buildBellArguments({ kind: 'why', packageText: '--help' }, DEFAULT_REGISTRY_URL).slice(-2))
+      .toEqual(['--', '--help']);
+  });
 });

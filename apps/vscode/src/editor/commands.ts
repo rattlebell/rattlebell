@@ -3,6 +3,7 @@ import type { WorkspaceFolder } from 'vscode';
 import { dirname, sep } from 'node:path';
 
 import { isFolderWithin } from '@rattlebell/contract/folder-paths';
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { ProcessExecution, Task, TaskRevealKind, tasks, TaskScope, Uri, window, workspace } from 'vscode';
 
 import type { BellCommand, BellCommandKind } from '../core/bell-command.ts';
@@ -10,6 +11,7 @@ import type { BellCommand, BellCommandKind } from '../core/bell-command.ts';
 import { planBellStart } from '../core/bell-start.ts';
 import { settingNames } from '../core/setting-names.ts';
 import { isManifestDocument } from './manifest-document.ts';
+import { listEntriesAt, readManifestDocument } from './manifest-reading.ts';
 import { readExtensionSettings, REGISTRY_ADDRESS_TEXT } from './settings.ts';
 
 const listLocalFolders = (): WorkspaceFolder[] =>
@@ -56,6 +58,26 @@ const saveManifestsAbove = async (folderPath: string): Promise<boolean> =>
   return !saved.includes(false);
 };
 
+// Only one entry under one cursor or selection gives an unambiguous name.
+const findActiveDependency = (): string | null =>
+{
+  const editor = window.activeTextEditor;
+
+  if (editor === undefined || editor.selections.length !== 1 || !isManifestDocument(editor.document))
+  {
+    return null;
+  }
+
+  const { document, selection } = editor;
+  const [entry, ...others] = listEntriesAt({
+    document: document,
+    reading: readManifestDocument(document),
+    range: selection,
+  });
+
+  return entry !== undefined && others.length === 0 ? formatPackageDisplayName(entry.name) : null;
+};
+
 // null once the user cancels.
 const askBellCommand = async (kind: BellCommandKind): Promise<BellCommand | null> =>
 {
@@ -63,7 +85,18 @@ const askBellCommand = async (kind: BellCommandKind): Promise<BellCommand | null
   {
     case 'install':
     case 'outdated':
+    case 'tree':
       return { kind: kind };
+    case 'why':
+    {
+      const text = findActiveDependency() ?? await window.showInputBox({
+        title: 'Explain a dependency (bell why)',
+        prompt: 'The name of a direct or indirect dependency, such as @acme/http',
+        validateInput: (value) => value.trim() === '' ? 'Name a package.' : null,
+      });
+
+      return text === undefined ? null : { kind: kind, packageText: text.trim() };
+    }
     case 'add':
     {
       const text = await window.showInputBox({

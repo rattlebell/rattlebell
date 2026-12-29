@@ -4,7 +4,19 @@ import { readdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
 
-import { commands, extensions, languages, Position, Range, tasks, Uri, window, workspace, WorkspaceEdit } from 'vscode';
+import {
+  commands,
+  extensions,
+  languages,
+  Position,
+  Range,
+  Selection,
+  tasks,
+  Uri,
+  window,
+  workspace,
+  WorkspaceEdit,
+} from 'vscode';
 
 const WAIT_MS = 15_000;
 const POLL_MS = 100;
@@ -40,6 +52,7 @@ export type SuiteReport = {
   fixedText: string;
   // One for each program that ended.
   installExitCodes: (number | null)[];
+  graphExitCodes: (number | null)[];
   // Of the same command in two folders of the workspace, the second started while the first runs.
   pairedExitCodes: (number | null)[];
   // What broke a step, whose field then keeps its empty value.
@@ -272,6 +285,21 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
       expectedCount: workspace.isTrusted ? 1 : 0,
     });
   });
+  await attempt('show the tree and explain a path dependency at its value', async () =>
+  {
+    report.graphExitCodes = await collectExitCodes({
+      start: async () =>
+      {
+        const editor = await window.showTextDocument(document);
+        const position = findPosition(document, '"acme__local": { "path": "../lo');
+
+        editor.selection = new Selection(position, position);
+        await commands.executeCommand('rattlebell.why');
+        await commands.executeCommand('rattlebell.tree');
+      },
+      expectedCount: workspace.isTrusted ? 2 : 0,
+    });
+  });
   await attempt('install in two folders at once', async () =>
   {
     report.pairedExitCodes = await collectExitCodes({
@@ -300,6 +328,7 @@ export const run = async (): Promise<void> =>
     quickFixTitles: [],
     fixedText: '',
     installExitCodes: [],
+    graphExitCodes: [],
     pairedExitCodes: [],
     failures: [],
   };

@@ -74,6 +74,18 @@
         "title": "List the outdated dependencies (bell outdated)",
         "category": "rattlebell",
         "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "rattlebell.tree",
+        "title": "Show the dependency tree (bell tree)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "rattlebell.why",
+        "title": "Explain a dependency (bell why)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
       }
     ],
     "configuration": {
