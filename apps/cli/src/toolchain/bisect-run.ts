@@ -61,7 +61,7 @@ import {
   recordToAnswer,
 } from '../resolve/bisect/found-culprits.ts';
 import { loadRestore } from '../resolve/bisect/restore.ts';
-import { buildBaseState, countProofsAtMost, findNextMove, findStateEnd } from '../resolve/bisect/search.ts';
+import { buildBaseState, countProofsAtMost, findNextMove, findStateEndpoint } from '../resolve/bisect/search.ts';
 import { DIFF_COMMAND_TEXT } from '../resolve/contracts/diff-command.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
 import { loadContractsComparison, loadVersionContracts } from './contracts-documents.ts';
@@ -75,6 +75,8 @@ const NAMED_PACKAGE_MAX_COUNT = 3;
 
 const INTERRUPTED_REASON = 'The run was interrupted before this was known.';
 
+// Ends a resolution after an interrupt. Its callers drop it or state INTERRUPTED_REASON, so no person reads its code or
+// its fix.
 const interruptedError: BellError = {
   code: 'build-failed',
   message: INTERRUPTED_REASON,
@@ -265,7 +267,7 @@ const reportProofStart = (params: {
 
 const formatMismatchFix = (plan: BisectPlan, state: BisectState): string =>
 {
-  switch (findStateEnd(plan.changes, state))
+  switch (findStateEndpoint(plan.changes, state))
   {
     case 'current':
       return `Take another version of the package into the project, then run \`${BISECT_COMMAND_TEXT}\` again.`;
@@ -341,7 +343,7 @@ const settleFailedState = (params: {
   error: BellError;
 }): BellResult<BisectStateRecord> =>
 {
-  return findStateEnd(params.run.plan.changes, params.state) === null
+  return findStateEndpoint(params.run.plan.changes, params.state) === null
     ? { success: true, value: { kind: 'not-proved', versions: params.versions, reason: params.error.message } }
     : { success: false, error: params.error };
 };

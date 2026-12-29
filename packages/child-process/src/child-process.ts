@@ -422,7 +422,7 @@ export type GatheredChildProcess = {
   outcome: ChildProcessOutcome;
   // What the program wrote on stdout, unchanged.
   outputText: string;
-  // Of stdout; U+2028 and U+2029 end a line too.
+  // Of stdout; the version of Node.js decides whether U+2028 and U+2029 end a line too.
   outputLines: string[];
   // Of stderr.
   errorLines: string[];

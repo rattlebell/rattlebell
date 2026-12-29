@@ -26,9 +26,9 @@ import type { BisectState } from './search.ts';
 
 import { listLockedRegistryVersions, listPackageChanges } from '../../lib/locked-packages.ts';
 import { findIntegrityMismatchError } from '../resolution-errors.ts';
-import { searchWaitingGraph } from '../resolve.ts';
+import { searchInstallableGraph } from '../resolve.ts';
 import { buildChangeGroups, getStepVersions, listVersionsBetween, orderChangeGroups } from './bisect-plan.ts';
-import { findStateEnd } from './search.ts';
+import { findStateEndpoint } from './search.ts';
 
 export type BisectInputs = Pick<ResolutionInputs, 'root' | 'compiler' | 'locals' | 'loadDocument' | 'now'> & {
   earlier: LockfileFormat2;
@@ -92,7 +92,7 @@ const listVersionsAlong = (change: PackageChangeMoved, document: PackageDocument
 };
 
 // The current entry of a name both lockfiles hold.
-const buildHeldLockfile = (inputs: BisectInputs): LockfileFormat2 =>
+const buildMergedLockfile = (inputs: BisectInputs): LockfileFormat2 =>
 {
   return { formatVersion: 2, packages: { ...inputs.earlier.packages, ...inputs.current.packages } };
 };
@@ -115,13 +115,13 @@ const searchBoundGraph = async (
     .map(({ name, version }): [PackageName, Version[]] => [name, [version]]);
   const boundVersions: VersionsByName = new Map([...currentVersions, ...versionsByName]);
 
-  return await searchWaitingGraph({
+  return await searchInstallableGraph({
     root: inputs.root,
     compiler: inputs.compiler,
     locals: inputs.locals,
     loadDocument: inputs.loadDocument,
     now: inputs.now,
-    locked: buildHeldLockfile(inputs),
+    locked: buildMergedLockfile(inputs),
     yankLiftedVersions: buildEarlierVersions(inputs),
     arrangeVersions: (versions, name) =>
     {
@@ -179,13 +179,13 @@ const loadMovedPackages = async (inputs: BisectInputs): Promise<BellResult<Moved
   });
 };
 
-const buildHeldContext = (inputs: BisectInputs): CandidateContext =>
+const buildMergedContext = (inputs: BisectInputs): CandidateContext =>
 {
   return buildCandidateContext({
     root: inputs.root,
     compiler: inputs.compiler,
     now: inputs.now,
-    locked: buildHeldLockfile(inputs),
+    locked: buildMergedLockfile(inputs),
     yankLiftedVersions: buildEarlierVersions(inputs),
   });
 };
@@ -290,6 +290,7 @@ const searchNeeds = async (params: {
   name: PackageName;
 }): Promise<BellResult<PackageNeeds>> =>
 {
+  // The others prefer their earlier version, so one that stands at its current version in the graph is needed there.
   const versionsByName: VersionsByName = new Map(params.packages.map(({ change }) =>
   {
     return [
@@ -517,7 +518,7 @@ export const planBisect = async (inputs: BisectInputs): Promise<BellResult<Bisec
     return base;
   }
 
-  const context = buildHeldContext(inputs);
+  const context = buildMergedContext(inputs);
   const baseLockfile = base.value.kind === 'found' ? base.value.graph.lockfile : null;
   const planned = moved.value.map((movedPackage) =>
   {
@@ -572,7 +573,7 @@ export const loadStateGraph = async (params: {
   state: BisectState;
 }): Promise<BellResult<StateGraphSearch>> =>
 {
-  if (findStateEnd(params.plan.changes, params.state) === 'current')
+  if (findStateEndpoint(params.plan.changes, params.state) === 'current')
   {
     return { success: true, value: { kind: 'found', lockfile: params.inputs.current } };
   }

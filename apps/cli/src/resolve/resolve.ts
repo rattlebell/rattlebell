@@ -1303,7 +1303,7 @@ export const searchProjectGraph = async (
 };
 
 // Takes only what bell install takes: a young version waits, and no lock is released and no range lifted.
-export const searchWaitingGraph = async (
+export const searchInstallableGraph = async (
   params: Pick<ResolutionInputs, 'root' | 'compiler' | 'locals' | 'loadDocument' | 'now' | 'locked'> & {
     // As for searchProjectGraph.
     yankLiftedVersions?: CandidateContext['yankLiftedVersions'];

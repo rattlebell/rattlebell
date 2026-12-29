@@ -17,7 +17,7 @@ import type { RestoredChange } from './found-culprits.ts';
 
 import { listPackageChanges } from '../../lib/locked-packages.ts';
 import { findTakingList, formatTakingCall } from '../release-age-exclusion.ts';
-import { searchWaitingGraph } from '../resolve.ts';
+import { searchInstallableGraph } from '../resolve.ts';
 
 type RestoreCommand = {
   kind: 'command';
@@ -129,7 +129,7 @@ const searchCallGraph = async (
   root: ProjectManifest,
 ): Promise<BellResult<ProjectGraphSearch>> =>
 {
-  return await searchWaitingGraph({
+  return await searchInstallableGraph({
     root: root,
     compiler: inputs.compiler,
     locals: inputs.locals,

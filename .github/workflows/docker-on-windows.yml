@@ -11,6 +11,7 @@ on:
       - .github/workflows/docker-on-windows.yml
       - apps/cli/src/commands/new-project.end-to-end.spec.ts
       - apps/cli/src/toolchain/**
+      - apps/cli/vitest.config.ts
       - apps/cli/vitest.real-toolchain.config.ts
       - docs/building.md
       - packages/child-process/**

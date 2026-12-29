@@ -448,6 +448,7 @@ const isDecidingState = (result: BisectResult, record: BisectStateRecord): boole
       return false;
     case 'project':
     case 'earlier-unreachable':
+      // The search ends once the state with the earliest versions is refused, so that state is the last one.
       return record === result.states.at(-1);
     case 'packages-unanswered':
     case 'interrupted':

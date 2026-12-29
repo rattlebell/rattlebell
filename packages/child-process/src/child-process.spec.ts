@@ -304,7 +304,7 @@ process.exitCode = 3;`,
 
   it('answers the output unchanged beside its lines, with a character and a line end split between two parts', async () =>
   {
-    const text = 'one\r\ntwo\u2028three\u2029four\rfive\n\n€';
+    const text = 'one\r\ntwo\rthree\n\n€';
     const gathered = await gatherChildProcess({
       command: [process.execPath, '-e', writeSlowlySource, text],
       folderPath: await createTemporaryFolder(),
@@ -315,9 +315,22 @@ process.exitCode = 3;`,
     expect(gathered).toEqual({
       outcome: { kind: 'exited', exitCode: 0 },
       outputText: text,
-      outputLines: ['one', 'two', 'three', 'four', 'five', '', '€'],
+      outputLines: ['one', 'two', 'three', '', '€'],
       errorLines: [],
     });
+  });
+
+  it('answers the output unchanged also with a separator that ends a line on some versions of Node.js alone', async () =>
+  {
+    const text = 'one\u2028two\u2029three\n';
+    const gathered = await gatherChildProcess({
+      command: [process.execPath, '-e', writeSlowlySource, text],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      timeout: null,
+    });
+
+    expect(gathered.outputText).toBe(text);
   });
 
   it('answers no line for a program that never started', async () =>

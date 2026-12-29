@@ -92,7 +92,7 @@ type FoundSteps = {
 // The packages of a culprit, before those that another culprit names as its own are left out.
 type FoundPackages = Pick<FoundCulprit, 'broughtAlong'> & {
   moved: [FoundPackage, ...FoundPackage[]];
-  cameBack: FoundPackage[];
+  movedAlong: FoundPackage[];
 };
 
 export const buildProvedRecord = (versions: PackageAtVersion[], crates: CrateAnswer[]): BisectStateRecordProved =>
@@ -245,7 +245,7 @@ const findFoundPackages = (search: FoundSearch, foundChange: FoundChange): Found
   const goodVersions = new Map(
     getRecordedState(search.recorded, foundChange.goodState).graphVersions.map(({ name, version }) => [name, version]),
   );
-  const cameBack: FoundPackage[] = [];
+  const movedAlong: FoundPackage[] = [];
   const broughtAlong: PackageAtVersion[] = [];
 
   for (const { name, version } of getRecordedState(search.recorded, foundChange.badState).graphVersions)
@@ -265,11 +265,11 @@ const findFoundPackages = (search: FoundSearch, foundChange: FoundChange): Found
     // A proof that accepted the package at this version told it and the change apart.
     else if (!acceptedVersions.includes(version))
     {
-      cameBack.push({ name: name, lastGoodVersion: nearestVersion, firstBadVersion: version });
+      movedAlong.push({ name: name, lastGoodVersion: nearestVersion, firstBadVersion: version });
     }
   }
 
-  return { moved: [firstMoved, ...furtherMoved], cameBack: cameBack, broughtAlong: broughtAlong };
+  return { moved: [firstMoved, ...furtherMoved], movedAlong: movedAlong, broughtAlong: broughtAlong };
 };
 
 // The versions of the steps between the two that the search stepped over, each with the step that arrives at it.
@@ -326,14 +326,14 @@ const listLeftOutVersions = (params: {
 
 const buildFoundCulprit = (search: FoundSearch, foundChange: FoundChange): FoundCulprit =>
 {
-  const { moved, cameBack, broughtAlong } = findFoundPackages(search, foundChange);
+  const { moved, movedAlong, broughtAlong } = findFoundPackages(search, foundChange);
   // Those of another change at fault stand as a culprit of their own.
   const otherNames = new Set(
     search.found
       .filter((other) => other !== foundChange)
       .flatMap((other) => [...getFoundSteps(search.plan, other).bad.keys()]),
   );
-  const packages: FoundCulprit['packages'] = [...moved, ...cameBack.filter(({ name }) => !otherNames.has(name))];
+  const packages: FoundCulprit['packages'] = [...moved, ...movedAlong.filter(({ name }) => !otherNames.has(name))];
   const badRecord = getRecordedState(search.recorded, foundChange.badState).record;
   const unanswered = listUnansweredVersions({
     change: getFoundSteps(search.plan, foundChange).change,
@@ -386,12 +386,13 @@ export const listRestoredChanges = (search: FoundSearch): RestoredChange[] =>
   return search.found.map((foundChange) =>
   {
     const { change, good } = getFoundSteps(search.plan, foundChange);
-    const { moved, cameBack, broughtAlong } = findFoundPackages(search, foundChange);
+    // With those another culprit names as its own too, since one change that goes back must take each of them along.
+    const { moved, movedAlong, broughtAlong } = findFoundPackages(search, foundChange);
     const goodVersions = new Map(
       [
         // Also of a package that moves on only behind the first bad step.
         ...listMovedVersions(good, getStepVersions(change, change.lastStep)),
-        ...[...moved, ...cameBack].map(toGoodVersion),
+        ...[...moved, ...movedAlong].map(toGoodVersion),
       ].map(({ name, version }) => [name, version]),
     );
 

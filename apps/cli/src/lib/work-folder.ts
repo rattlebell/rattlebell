@@ -101,6 +101,7 @@ export const runInNewWorkFolder = async <T>(params: {
 // Runs a job in a new work folder of the package store.
 export const runInStoreWorkFolder = async <T>(params: {
   store: Pick<PackageStore, 'rootFolderPath'>;
+  // Any name that fits into the name of a folder, since nothing but the sweep of old folders reads it.
   jobName: string;
   run: (workFolderPath: string) => Promise<BellResult<T>>;
 }): Promise<BellResult<T>> =>

@@ -271,9 +271,8 @@ const buildCurrentState = (changes: SearchedChange[]): BisectState =>
   return changes.map((change) => change.lastStep);
 };
 
-// Which end of the search the state is, null for one between them. Where nothing moved, both ends are one state, the
-// current one.
-export const findStateEnd = (changes: SearchedChange[], state: BisectState): 'current' | 'base' | null =>
+// null for a state between the two endpoints. Where nothing moved, both are one state, the current one.
+export const findStateEndpoint = (changes: SearchedChange[], state: BisectState): 'current' | 'base' | null =>
 {
   if (isSameState(state, buildCurrentState(changes)))
   {
