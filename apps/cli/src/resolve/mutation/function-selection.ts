@@ -4,7 +4,7 @@ import type { FunctionContract } from '@rattlebell/proof-system/proof-system';
 
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { findClosestName } from '../../lib/closest-name.ts';
+import { findClosestName, findClosestPath } from '../../lib/closest-name.ts';
 
 type FunctionSelectorFile = {
   kind: 'file';
@@ -26,8 +26,6 @@ export type UnmatchedSelector = {
   closestName: string | null;
 };
 
-const PATH_SEPARATOR = '::';
-
 export const parseFunctionSelector = (argument: string): FunctionSelector =>
 {
   return { kind: findSourceLanguage(argument) === 'rattle' ? 'file' : 'function', path: argument };
@@ -47,26 +45,19 @@ const isSelected = (functionContract: FunctionContract, selector: FunctionSelect
       return functionContract.place.path === selector.path;
     case 'function':
       return functionContract.path === selector.path
-        || functionContract.path.endsWith(`${PATH_SEPARATOR}${selector.path}`);
+        || functionContract.path.endsWith(`::${selector.path}`);
   }
 };
 
-const findClosestPath = (functions: FunctionContract[], selector: FunctionSelector): string | null =>
+const findClosestSelected = (functions: FunctionContract[], selector: FunctionSelector): string | null =>
 {
-  if (selector.kind === 'file')
+  switch (selector.kind)
   {
-    return findClosestName(selector.path, functions.map((functionContract) => functionContract.place.path));
+    case 'file':
+      return findClosestName(selector.path, functions.map((functionContract) => functionContract.place.path));
+    case 'function':
+      return findClosestPath(selector.path, functions.map((functionContract) => functionContract.path));
   }
-
-  // A path is only close to an end of as many segments.
-  const segmentCount = selector.path.split(PATH_SEPARATOR).length;
-  const pathsByEnd = new Map(functions.map(({ path }) =>
-  {
-    return [path.split(PATH_SEPARATOR).slice(-segmentCount).join(PATH_SEPARATOR), path];
-  }));
-  const closestEnd = findClosestName(selector.path, [...pathsByEnd.keys()]);
-
-  return closestEnd === null ? null : pathsByEnd.get(closestEnd) ?? null;
 };
 
 // Those that at least one selector names, in the order of the source; every one where there is no selector. The first
@@ -85,7 +76,7 @@ export const selectFunctions = (
   {
     return {
       success: false,
-      error: { selector: unmatched, closestName: findClosestPath(functions, unmatched) },
+      error: { selector: unmatched, closestName: findClosestSelected(functions, unmatched) },
     };
   }
 

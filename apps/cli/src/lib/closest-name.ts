@@ -40,3 +40,19 @@ export const findClosestName = (mistyped: string, names: string[]): string | nul
 
   return closest !== null && closest.distance <= Math.ceil(mistyped.length * DISTANCE_MAX_SHARE) ? closest.name : null;
 };
+
+const PATH_SEPARATOR = '::';
+
+// The path in Rattle, such as geometry::codec::encode, that a mistyped end of one most likely means; null when none is
+// close. A path is only close to an end of as many segments.
+export const findClosestPath = (path: string, paths: string[]): string | null =>
+{
+  const segmentCount = path.split(PATH_SEPARATOR).length;
+  const pathsByEnd = new Map(paths.map((candidate) =>
+  {
+    return [candidate.split(PATH_SEPARATOR).slice(-segmentCount).join(PATH_SEPARATOR), candidate];
+  }));
+  const closestEnd = findClosestName(path, [...pathsByEnd.keys()]);
+
+  return closestEnd === null ? null : pathsByEnd.get(closestEnd) ?? null;
+};

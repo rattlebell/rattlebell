@@ -18,6 +18,7 @@
     "./proof-system": "./src/proof-system.ts",
     "./proofs-root": "./src/proofs-root.ts",
     "./rattle-project": "./src/rattle-project.ts",
+    "./recorded-documents.fixtures": "./src/cargo-rattle/recorded-documents.fixtures.ts",
     "./source-folders": "./src/source-folders.ts",
     "./tool-python": "./src/tool-python.ts"
   },
