@@ -22,6 +22,8 @@ export type CommandLine = {
     // By --help or by the word help before the command.
     help: boolean;
     version: boolean;
+    // null where the line leaves it to the environment.
+    offline: boolean | null;
   };
   // The first two positionals, which hold the name of the command, of one word or two, without a leading help.
   commandWords: string[];
@@ -116,10 +118,12 @@ const readLeadingOptions = (
     args: ownArguments,
     options: leadingParseArgsOptions,
     allowPositionals: true,
+    allowNegative: true,
     strict: false,
   });
   const hasHelpWord = parsed.positionals[0] === HELP_WORD;
   const commandWords = hasHelpWord ? parsed.positionals.slice(1) : parsed.positionals;
+  const offline = parsed.values['offline'];
 
   return {
     globals: {
@@ -127,6 +131,7 @@ const readLeadingOptions = (
       verbose: parsed.values['verbose'] === true,
       help: parsed.values['help'] === true || hasHelpWord,
       version: parsed.values['version'] === true,
+      offline: typeof offline === 'boolean' ? offline : null,
     },
     commandWords: commandWords.slice(0, 2),
     hasHelpWord: hasHelpWord,

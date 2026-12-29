@@ -6,6 +6,7 @@ import type { PersonScreens, ProgramCall, TerminalOutput, TerminalRenderer, Term
 
 import { isCiEnvironment } from '../lib/ci-environment.ts';
 import { isEnvironmentSwitchOff } from '../lib/environment-switch.ts';
+import { isActionsJob } from '../lib/github-actions.ts';
 import { buildStatus, parseProse } from '../output/blocks.ts';
 import { drawPersonBlocks } from './draw-person.ts';
 import { createLiveRenderer } from './live-line.ts';
@@ -63,7 +64,12 @@ export const createTerminalRenderer = (params: {
 
   const createLines = (output: TerminalOutput): TerminalRenderer =>
   {
-    return createTextRenderer({ output: output, screens: params.screens, call: params.call });
+    return createTextRenderer({
+      output: output,
+      screens: params.screens,
+      call: params.call,
+      isActionsJob: isActionsJob(params.env),
+    });
   };
   const screen = params.screens.stderr;
 

@@ -3,9 +3,13 @@ import { describe, expect, it } from 'vitest';
 import manifest from '../../package.json' with { type: 'json' };
 import { findUnsupportedNodeText } from './node-support.ts';
 
-const findManifestText = (nodeVersion: string): string | null =>
+const findManifestText = (nodeVersion: string, platform = 'linux'): string | null =>
 {
-  return findUnsupportedNodeText({ nodeVersion: nodeVersion, supportedRange: manifest.engines.node });
+  return findUnsupportedNodeText({
+    nodeVersion: nodeVersion,
+    supportedRange: manifest.engines.node,
+    platform: platform,
+  });
 };
 
 describe('findUnsupportedNodeText', () =>
@@ -27,4 +31,14 @@ describe('findUnsupportedNodeText', () =>
       );
     },
   );
+
+  it.each([
+    { platform: 'linux', command: 'curl -fsSL https://rattlebell.com/install | sh' },
+    { platform: 'win32', command: 'irm https://rattlebell.com/install.ps1 | iex' },
+  ])('names the install script of $platform', (specCase) =>
+  {
+    expect(findManifestText('20.19.0', specCase.platform)).toContain(
+      `install bell with a Node.js of its own: ${specCase.command}\n`,
+    );
+  });
 });

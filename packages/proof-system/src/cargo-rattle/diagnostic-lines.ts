@@ -3,7 +3,7 @@ import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import type { ProjectRunTimedOut, SourceError } from '../proof-system.ts';
-import type { ToolProject } from './tool-project.ts';
+import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { parseJsonText } from '@rattlebell/contract/json-text';
@@ -39,6 +39,15 @@ export type ToolErrorLine = z.output<typeof toolErrorLineSchema>;
 // Stands where the tool wrote nothing that says why it ended.
 export const NO_MORE_TEXT = 'it says no more';
 
+// The sentence for an output that has no form this adapter knows; the cause continues it.
+export const buildUnreadableCause = (cause: string): string =>
+{
+  return `the output of cargo-rattle cannot be read: ${cause}`;
+};
+
+// Starts an error that the tool or the compiler prints for a person.
+export const ERROR_LINE_PREFIX = 'error: ';
+
 // What the lines of one command said so far.
 export type ToolReport<TFindings, TEnd> = {
   findings: TFindings;
@@ -46,6 +55,9 @@ export type ToolReport<TFindings, TEnd> = {
   end: TEnd | null;
   // The sentence that says why the output cannot be read; null while it can. No later line counts after that.
   unreadableCause: string | null;
+  // The last line, where it has no form the command is known to write, such as one of the program that starts it; null
+  // after any other line.
+  strayLine: string | null;
 };
 
 export type ToolReportReader<TFindings, TEnd> = {
@@ -70,12 +82,63 @@ type ToolLineEffectUnreadable = {
   cause: string;
 };
 
+// The line is none of the command, and changes nothing of what it said.
+type ToolLineEffectStray = {
+  kind: 'stray';
+};
+
 export type ToolLineEffect<TFindings, TEnd> =
   | ToolLineEffectFound<TFindings>
   | ToolLineEffectEnded<TEnd>
-  | ToolLineEffectUnreadable;
+  | ToolLineEffectUnreadable
+  | ToolLineEffectStray;
+
+// Folds the lines a command writes into its report, whatever their form.
+export const buildLineReader = <TFindings, TEnd>(params: {
+  // The command that writes them, as a sentence names it.
+  commandText: string;
+  noFindings: TFindings;
+  readLine: (report: ToolReport<TFindings, TEnd>, text: string) => ToolLineEffect<TFindings, TEnd>;
+}): ToolReportReader<TFindings, TEnd> =>
+{
+  const takeLine = (report: ToolReport<TFindings, TEnd>, text: string): ToolReport<TFindings, TEnd> =>
+  {
+    if (report.unreadableCause !== null)
+    {
+      return report;
+    }
+
+    const effect = params.readLine(report, text);
+
+    switch (effect.kind)
+    {
+      case 'found':
+        return { ...report, findings: effect.findings, strayLine: null };
+      case 'ended':
+        return { ...report, end: effect.end, strayLine: null };
+      case 'unreadable':
+        return {
+          ...report,
+          unreadableCause: `the output of ${params.commandText} cannot be read: ${effect.cause}`,
+          strayLine: null,
+        };
+      case 'stray':
+        return { ...report, strayLine: text };
+    }
+  };
+
+  return {
+    emptyReport: { findings: params.noFindings, end: null, unreadableCause: null, strayLine: null },
+    takeLine: takeLine,
+  };
+};
 
 type ToolLineOption = z.ZodObject<{ reason: z.ZodLiteral<string>; }>;
+
+export const buildUnknownFormCause = (reason: string): string =>
+{
+  return `a line "${reason}" of it has a form that is not known`;
+};
 
 // Reads the lines whose reason an option of the schema names, and skips every other reason, as the form of the tool asks
 // of a reader. A line of a version it does not know, or of another form, makes the whole output unreadable.
@@ -87,62 +150,41 @@ export const buildReportReader = <TOptions extends [ToolLineOption, ...ToolLineO
 {
   const knownReasons = params.schema.options.map((option) => option.shape.reason.value);
 
-  const buildUnreadableReport = (report: ToolReport<TFindings, TEnd>, cause: string): ToolReport<TFindings, TEnd> =>
-  {
-    return { ...report, unreadableCause: `the output of cargo-rattle cannot be read: ${cause}` };
-  };
-
-  const takeLine = (report: ToolReport<TFindings, TEnd>, text: string): ToolReport<TFindings, TEnd> =>
-  {
-    if (report.unreadableCause !== null)
+  return buildLineReader({
+    commandText: 'cargo-rattle',
+    noFindings: params.noFindings,
+    readLine: (report, text) =>
     {
-      return report;
-    }
+      const json = parseJsonText(text);
+      const envelope = toolLineEnvelopeSchema.safeParse(json);
 
-    const json = parseJsonText(text);
-    const envelope = toolLineEnvelopeSchema.safeParse(json);
+      if (!envelope.success)
+      {
+        return { kind: 'unreadable', cause: 'a line of it is no JSON object with a reason and a version' };
+      }
 
-    if (!envelope.success)
-    {
-      return buildUnreadableReport(report, 'a line of it is no JSON object with a reason and a version');
-    }
+      if (envelope.data.version !== TOOL_LINE_VERSION)
+      {
+        return { kind: 'unreadable', cause: `a line of it has the version ${envelope.data.version}` };
+      }
 
-    if (envelope.data.version !== TOOL_LINE_VERSION)
-    {
-      return buildUnreadableReport(report, `a line of it has the version ${envelope.data.version}`);
-    }
+      if (report.end !== null)
+      {
+        return { kind: 'unreadable', cause: 'a line of it follows the one that ends it' };
+      }
 
-    if (report.end !== null)
-    {
-      return buildUnreadableReport(report, 'a line of it follows the one that ends it');
-    }
+      if (!knownReasons.includes(envelope.data.reason))
+      {
+        return { kind: 'found', findings: report.findings };
+      }
 
-    if (!knownReasons.includes(envelope.data.reason))
-    {
-      return report;
-    }
+      const line = params.schema.safeParse(json);
 
-    const line = params.schema.safeParse(json);
-
-    if (!line.success)
-    {
-      return buildUnreadableReport(report, `a line "${envelope.data.reason}" of it has a form that is not known`);
-    }
-
-    const effect = params.readLine(report.findings, line.data);
-
-    switch (effect.kind)
-    {
-      case 'found':
-        return { ...report, findings: effect.findings };
-      case 'ended':
-        return { ...report, end: effect.end };
-      case 'unreadable':
-        return buildUnreadableReport(report, effect.cause);
-    }
-  };
-
-  return { emptyReport: { findings: params.noFindings, end: null, unreadableCause: null }, takeLine: takeLine };
+      return line.success
+        ? params.readLine(report.findings, line.data)
+        : { kind: 'unreadable', cause: buildUnknownFormCause(envelope.data.reason) };
+    },
+  });
 };
 
 export type ToolRunEndFinished = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
@@ -215,7 +257,13 @@ export const removeQuotedText = (message: string): string =>
   return message.replaceAll(/`[^`]*`/gu, '``');
 };
 
-const compilerBugPattern = /^internal: |compiler bug|internal error: /u;
+// The tool names some files of the project by their absolute path, whose folder says nothing to a person.
+export const removeProjectFolderPath = (text: string, projectFolderPath: string): string =>
+{
+  return text.replaceAll(`${projectFolderPath}/`, '');
+};
+
+const compilerBugPattern = /^internal: |compiler bug|bug in the compiler|internal error: /u;
 
 // The compiler says on a later line that this is a bug of its own, unless a larger depth helps.
 const mirRefusedPattern = /^the MIR of `[^`]*` fails its type check with `--max-type-depth \d+`/u;
@@ -232,7 +280,13 @@ const machineFaultPatterns = [
 ];
 
 // The path of a module leads to no file, by the codes of Linux ENOENT, ENOTDIR, EISDIR, ENAMETOOLONG, and ELOOP.
-const missingFilePattern = /^can't read .*: .* \(os error (?:2|20|21|36|40)\)$/u;
+const missingFilePattern = /^can't read (.*): .* \(os error (?:2|20|21|36|40)\)$/u;
+
+// The path that leads to no file; null for any other message.
+export const findMissingFilePath = (message: string): string | null =>
+{
+  return missingFilePattern.exec(message)?.[1] ?? null;
+};
 
 // How the proof checker of the compiler words such a call on its own cache, a folder whose name ends in `.cache`. It gives
 // other reasons in the same sentences, so each pattern asks for the error of the system.
@@ -247,7 +301,7 @@ const cacheFaultPatterns = [
 
 const isMachineFault = (message: string): boolean =>
 {
-  if (missingFilePattern.test(message))
+  if (findMissingFilePath(message) !== null)
   {
     return false;
   }
@@ -289,37 +343,46 @@ export const readCrateName = (toolProject: ToolProject, toolCrateName: string): 
   return { success: true, value: crateName };
 };
 
-// By what the tool says of the error, else by its file, else the root.
-const readErrorCrateName = (toolProject: ToolProject, line: ToolErrorLine): Result<PackageName, string> =>
+type PlacedMessage = ToolPlace & { message: string; };
+
+const buildSourceError = (
+  toolProject: ToolProject,
+  crateName: PackageName,
+  placedMessage: PlacedMessage,
+): ToolSourceError =>
 {
-  if (line.crate !== null)
-  {
-    return readCrateName(toolProject, line.crate);
-  }
-
-  const crateNameOfFile = line.file === null ? null : findAnsweringCrateNameOfFile(toolProject, line.file);
-
-  return { success: true, value: crateNameOfFile ?? toolProject.rootCrate.name };
-};
-
-export const readSourceError = (toolProject: ToolProject, line: ToolErrorLine): Result<ToolSourceError, string> =>
-{
-  const crateName = readErrorCrateName(toolProject, line);
-
-  if (!crateName.success)
-  {
-    return crateName;
-  }
-
-  const place = findSourcePlace({ toolProject: toolProject, crateName: crateName.value, toolPlace: line });
+  const place = findSourcePlace({ toolProject: toolProject, crateName: crateName, toolPlace: placedMessage });
 
   return {
-    success: true,
-    value: {
-      ground: readErrorGround(line.message),
-      error: { crateName: crateName.value, message: line.message, place: place },
-    },
+    ground: readErrorGround(placedMessage.message),
+    error: { crateName: crateName, message: placedMessage.message, place: place },
   };
+};
+
+// An error for which the tool names no crate: of the crate that holds its file, else of the root.
+export const locateSourceError = (toolProject: ToolProject, placedMessage: PlacedMessage): ToolSourceError =>
+{
+  const { file } = placedMessage;
+  const crateNameOfFile = file === null ? null : findAnsweringCrateNameOfFile(toolProject, file);
+
+  return buildSourceError(toolProject, crateNameOfFile ?? toolProject.rootCrate.name, placedMessage);
+};
+
+export const readSourceError = (
+  toolProject: ToolProject,
+  line: PlacedMessage & Pick<ToolErrorLine, 'crate'>,
+): Result<ToolSourceError, string> =>
+{
+  if (line.crate === null)
+  {
+    return { success: true, value: locateSourceError(toolProject, line) };
+  }
+
+  const crateName = readCrateName(toolProject, line.crate);
+
+  return crateName.success
+    ? { success: true, value: buildSourceError(toolProject, crateName.value, line) }
+    : crateName;
 };
 
 // The errors of a command that only collects them; a warning decides nothing.

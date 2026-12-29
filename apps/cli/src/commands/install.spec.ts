@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -820,7 +822,7 @@ warning  1 version is younger than the minimum release age
     const installed = await runInstall(null);
 
     expect(installed).toMatchObject({ success: true });
-    expect(specWorld.savedLinks).toEqual([{ local_lib: '/work/lib' }]);
+    expect(specWorld.savedLinks).toEqual([{ local_lib: resolve('/work/lib') }]);
     expect(specWorld.tarballFetches).toEqual([]);
   });
 

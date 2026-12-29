@@ -1,0 +1,8 @@
+{
+  "name": "rattlebell__base64",
+  "version": "0.1.1",
+  "description": "Base64 and base64url text of bytes and back, with strict canonical decoding (RFC 4648).",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/rattlebell/fundamentals",
+  "keywords": ["base64", "base64url", "encoding", "rfc4648"]
+}

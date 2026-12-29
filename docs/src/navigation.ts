@@ -27,10 +27,13 @@ export const docNavigation: DocNavigationGroup[] = [
       'installing',
       'building',
       'running',
+      'testing',
       'checking',
       'proving',
       'formatting',
+      'linting',
       'toolchains',
+      'offline',
     ],
   },
   {

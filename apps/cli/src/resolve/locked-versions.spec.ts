@@ -29,6 +29,7 @@ import {
   buildLockedVersionReport,
   listDeprecatedVersions,
   listLockedVersionFindings,
+  listUnansweredPackages,
   listUnprovedLockedVersions,
 } from './locked-versions.ts';
 
@@ -376,6 +377,27 @@ describe('listDeprecatedVersions', () =>
     });
 
     expect(listDeprecatedVersions([buildAnsweredVersion('json', '1.0.0', document)])).toEqual([]);
+  });
+});
+
+describe('listUnansweredPackages', () =>
+{
+  it('lists each package whose document did not load, but none the root waives', () =>
+  {
+    const unanswered = listUnansweredPackages({
+      root: buildSpecManifest({ json: '^1.0.0' }, { unsafeDependencies: { yaml: '^0.3.0' } }),
+      locked: [
+        buildAnsweredVersion('csv', '3.0.0', notFound),
+        buildAnsweredVersion('json', '1.2.0', specJsonDocument),
+        buildAnsweredVersion('toml', '2.0.0', registryFailed),
+        buildAnsweredVersion('yaml', '0.3.0', registryFailed),
+      ],
+    });
+
+    expect(unanswered).toEqual([
+      { name: 'csv', error: notFound },
+      { name: 'toml', error: registryFailed },
+    ]);
   });
 });
 

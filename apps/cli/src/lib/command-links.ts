@@ -1,6 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { stat, symlink } from 'node:fs/promises';
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import path, { delimiter, dirname, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
@@ -15,8 +14,9 @@ import {
   deleteEntry,
   loadEntryStats,
   loadLinkTarget,
-  saveLinkAtomically,
+  saveLink,
 } from './file-system.ts';
+import { listAbsolutePathFolders } from './process-environment.ts';
 
 // The path of a command, and the program whose link belongs there.
 export type CommandPlace = {
@@ -117,13 +117,8 @@ export const placeCommandLink = async (
       return { success: true, value: 'taken' };
     case 'own-link':
     {
-      // One step, so the command stands at every moment. No system call both compares and replaces, so what a person
-      // puts there between the look and the move is lost.
-      const saved = await saveLinkAtomically({
-        linkPath: place.linkPath,
-        temporaryLinkPath: join(dirname(place.linkPath), `.${place.name}.${randomUUID()}`),
-        targetPath: targetPath,
-      });
+      // No system call both compares and replaces, so what a person puts there between the look and the move is lost.
+      const saved = await saveLink({ linkPath: place.linkPath, targetPath: targetPath });
 
       return saved.success ? { success: true, value: 'placed' } : saved;
     }
@@ -176,11 +171,10 @@ export const findCommandPath = async (params: {
   return null;
 };
 
-// An empty entry and a relative one never count, since they lead to the folder only from some current folders.
 export const isCommandFolderOnPath = (commandFolderPath: string, pathVariable: string): boolean =>
 {
-  return pathVariable.split(delimiter).some((entry) =>
+  return listAbsolutePathFolders(pathVariable, path).some((folderPath) =>
   {
-    return isAbsolute(entry) && resolve(entry) === resolve(commandFolderPath);
+    return resolve(folderPath) === resolve(commandFolderPath);
   });
 };

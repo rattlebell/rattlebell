@@ -36,7 +36,7 @@ A file the formatter refuses, such as one with a syntax error, stays as it is. T
 Where the formatter for AnTT breaks a line depends on the fixities of the operators in it, which it reads off the modules a file uses. When it does not know an operator, `bell fmt` leaves the file as it is and names it with the reason. This fails no run, since nothing is wrong with the file.
 
 - The operators of the library come with every toolchain.
-- Those of the logic of Rattle come with the proof kit. When the store holds it, `bell fmt` uses it. `bell toolchain install --proof-kit` installs it, and so does the first `bell check` or `bell prove`.
+- Those of the logic of Rattle come with the proof kit. When the store holds it, `bell fmt` uses it. `bell toolchain install --proof-kit` installs it, and so does the first command that needs it, such as `bell check`.
 - Those that the specs of a package define itself, `bell fmt` does not know yet, with the proof kit or without it.
 
 So two machines can skip different files, when only one of them holds the proof kit.

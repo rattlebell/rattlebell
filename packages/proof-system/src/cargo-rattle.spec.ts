@@ -4,27 +4,36 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
-import type { BuildMode, BuildRun, ProofOutcome, ProofRun, ProofSystem } from './proof-system.ts';
+import type { BuildMode, BuildRun, ProofOutcome, ProofRun, ProofSystem, TestRun, TestTarget } from './proof-system.ts';
 
-import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { createCargoRattle } from './cargo-rattle.ts';
+import { cargoRattleFirstTestingVersion, createCargoRattle } from './cargo-rattle.ts';
+import { contractsSamples, expectRecordedDocument } from './cargo-rattle/contracts-samples.fixtures.ts';
 import { recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
 import {
   addPrograms,
   appPackage,
+  greetingMainPackage,
+  greetingLintedPackage,
   greetingPackage,
+  greetingWithTestsPackage,
+  shoutLintedPackage,
   shoutPackage,
   shoutWithProgramsPackage,
+  shoutWithTestsPackage,
 } from './cargo-rattle/sample-packages.fixtures.ts';
 import {
   buildSampleToolchain,
   createReleaseFolder,
   createSampleRun,
+  isSampleRunOfVersion,
   runSample,
   sampleRuns,
 } from './cargo-rattle/sample-runs.fixtures.ts';
@@ -41,7 +50,7 @@ const createSpecProofSystem = (startTool: StartTool): ProofSystem =>
   return createCargoRattle({ pythonPath: PYTHON_PATH, pathVariable: '/usr/bin', startTool: startTool });
 };
 
-const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun & BuildRun> =>
+const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun & BuildRun & TestRun> =>
 {
   return createSampleRun({
     packages: samplePackages,
@@ -68,7 +77,7 @@ const getProofRecordPath = (run: ProofRun): string =>
 
 describe.each(recordedVersions)('createCargoRattle with the output of %s', (version) =>
 {
-  for (const sampleRun of sampleRuns)
+  for (const sampleRun of sampleRuns.filter((run) => isSampleRunOfVersion(run, version)))
   {
     it(sampleRun.title, async () =>
     {
@@ -81,6 +90,23 @@ describe.each(recordedVersions)('createCargoRattle with the output of %s', (vers
       });
 
       expect(result).toEqual(expected);
+      expect(replayed.listCommandNamesLeft()).toEqual([]);
+    });
+  }
+
+  for (const sample of contractsSamples)
+  {
+    it(sample.title, async () =>
+    {
+      const replayed = await replayRecordedRun(sample.recordingName, version);
+
+      await expectRecordedDocument({
+        sample: sample,
+        toolchain: buildSampleToolchain(await createReleaseFolder(), version),
+        pythonPath: PYTHON_PATH,
+        startTool: replayed.startTool,
+      });
+
       expect(replayed.listCommandNamesLeft()).toEqual([]);
     });
   }
@@ -154,27 +180,31 @@ describe('proveProject', () =>
     expect(result).toMatchObject({ success: false, error: { code: 'proof-kit-not-installed' } });
   });
 
-  it('says that the proof kit cannot be read where the system answers more than its absence', async () =>
-  {
-    const run = await createSpecRun([greetingPackage]);
-    const toolchainFolderPath = join(run.toolchain.folderPath, 'loop');
-    const proofKitPath = join(toolchainFolderPath, 'prove');
+  // Windows answers ENOENT for a path through a link to itself, so there it counts as a missing entry.
+  it.skipIf(process.platform === 'win32')(
+    'says that the proof kit cannot be read where the system answers more than its absence',
+    async () =>
+    {
+      const run = await createSpecRun([greetingPackage]);
+      const toolchainFolderPath = join(run.toolchain.folderPath, 'loop');
+      const proofKitPath = join(toolchainFolderPath, 'prove');
 
-    await symlink(toolchainFolderPath, toolchainFolderPath);
+      await symlink(toolchainFolderPath, toolchainFolderPath);
 
-    const result = await createSpecProofSystem(refuseToStart).proveProject({
-      ...run,
-      toolchain: { ...run.toolchain, folderPath: toolchainFolderPath },
-    });
+      const result = await createSpecProofSystem(refuseToStart).proveProject({
+        ...run,
+        toolchain: { ...run.toolchain, folderPath: toolchainFolderPath },
+      });
 
-    expect(result).toMatchObject({
-      success: false,
-      error: {
-        code: 'file-system-failed',
-        message: `rattlebell could not read the proof kit ${proofKitPath}: the file system answered ELOOP.`,
-      },
-    });
-  });
+      expect(result).toMatchObject({
+        success: false,
+        error: {
+          code: 'file-system-failed',
+          message: `rattlebell could not read the proof kit ${proofKitPath}: the file system answered ELOOP.`,
+        },
+      });
+    },
+  );
 
   it('accepts nothing where the record of the proof lacks a crate the verdict should cover', async () =>
   {
@@ -264,6 +294,27 @@ describe('proveProject', () =>
     expect(lines).toContainEqual({ text: '     Proving acme__greeting v1.2.0 (acme__greeting)', isRoutine: true });
     expect(lines.every((line) => line.isRoutine)).toBe(true);
     expect(lines.some((line) => line.text.startsWith('{'))).toBe(false);
+  });
+});
+
+describe('proveProjectInDetail', () =>
+{
+  it.each<{ method: 'proveProject' | 'proveProjectInDetail'; options: string[]; }>([
+    { method: 'proveProject', options: ['--no-unfold', '--no-values'] },
+    { method: 'proveProjectInDetail', options: ['--no-unfold'] },
+  ])('starts the tool for $method with its own options', async (testCase) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const commands: string[][] = [];
+
+    await createSpecProofSystem((params) =>
+    {
+      commands.push(params.command.slice(3, params.command.indexOf('--offline')));
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    })[testCase.method](run);
+
+    expect(commands).toEqual([['prove', ...testCase.options, '--message-format', 'json']]);
   });
 });
 
@@ -549,6 +600,228 @@ describe('buildProject with a toolchain for a Mac', () =>
   });
 });
 
+describe('testProject', () =>
+{
+  const reportLine = JSON.stringify({ format: 1, proved: false, success: true, tests: [] });
+
+  // Passes without a test, and keeps the arguments of the tool without those every command takes.
+  const watchTests = (): { startTool: StartTool; commands: string[][]; timeouts: unknown[]; } =>
+  {
+    const commands: string[][] = [];
+    const timeouts: unknown[] = [];
+
+    return {
+      startTool: (params) =>
+      {
+        const { command } = params;
+        const ownIndex = command.indexOf('--offline');
+        const trailingIndex = command.indexOf('--');
+
+        commands.push([...command.slice(3, ownIndex), ...(trailingIndex === -1 ? [] : command.slice(trailingIndex))]);
+        timeouts.push(params.timeout);
+        params.onLine('stdout', command.includes('--doc') ? 'cargo-rattle: no doc tests in /work' : reportLine);
+
+        return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+      },
+      commands: commands,
+      timeouts: timeouts,
+    };
+  };
+
+  it.each([
+    { title: 'of a release before the first that tests', compiler: buildSpecFoundationCompiler('0.1.0-preview.3') },
+    { title: 'without a version', compiler: buildSpecAnthropicCompiler() },
+  ])('refuses a compiler $title before it writes or starts anything', async ({ compiler }) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    const result = await createSpecProofSystem(refuseToStart).testProject({
+      ...run,
+      toolchain: { ...run.toolchain, compiler: compiler },
+    });
+
+    expect(result).toMatchObject({ success: false, error: { code: 'toolchain-too-old' } });
+    expect(result.success ? null : result.error.fix).toContain(cargoRattleFirstTestingVersion);
+    expect(result.success ? null : result.error.fix).not.toContain('bell');
+    await expect(readdir(join(run.workFolderPath, 'project'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('runs the functions of every target and then the examples of a library, without a timeout', async () =>
+  {
+    const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
+    const watched = watchTests();
+
+    const result = await createSpecProofSystem(watched.startTool).testProject(run);
+
+    expect(result).toMatchObject({ success: true, value: { kind: 'tested', tests: [] } });
+    expect(watched.commands).toEqual([
+      ['test', '--no-fail-fast', '--json', '--no-doc'],
+      ['test', '--doc'],
+    ]);
+    expect(watched.timeouts).toEqual([null, null]);
+  });
+
+  it('hands on the filter to both commands, and the ignored tests to the functions alone', async () =>
+  {
+    const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
+    const watched = watchTests();
+
+    await createSpecProofSystem(watched.startTool).testProject({ ...run, nameFilter: 'loud', includesIgnored: true });
+
+    expect(watched.commands).toEqual([
+      ['test', 'loud', '--no-fail-fast', '--json', '--no-doc', '--', '--include-ignored'],
+      ['test', '--doc', 'loud'],
+    ]);
+  });
+
+  it.each<{ target: TestTarget; options: string[]; }>([
+    { target: { kind: 'library' }, options: ['--lib'] },
+    { target: { kind: 'program', name: programNameSchema.parse('2048') }, options: ['--bin', 'program'] },
+    {
+      target: { kind: 'test-file', name: testFileNameSchema.parse('From-Outside') },
+      options: ['--test', 'From-Outside'],
+    },
+  ])('runs the $target.kind alone where the run names it, and no example', async ({ target, options }) =>
+  {
+    const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
+    const watched = watchTests();
+
+    await createSpecProofSystem(watched.startTool).testProject({ ...run, target: target });
+
+    expect(watched.commands).toEqual([['test', ...options, '--no-fail-fast', '--json', '--no-doc']]);
+  });
+
+  it('runs no example of a package that is a program', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutPackage, appPackage]);
+    const watched = watchTests();
+
+    await createSpecProofSystem(watched.startTool).testProject(run);
+
+    expect(watched.commands).toEqual([['test', '--no-fail-fast', '--json', '--no-doc']]);
+  });
+
+  it('starts nothing for a project with a fault of a program or of a test file', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const project = { ...run.project, programs: { found: [], faults: ['bins/a holds no src/main.rt'] } };
+
+    const result = await createSpecProofSystem(refuseToStart).testProject({
+      ...run,
+      project: project,
+      testFiles: { found: [], faults: ['tests/a.rt is a link'] },
+    });
+
+    expect(result).toEqual({
+      success: true,
+      value: {
+        kind: 'sources-rejected',
+        errors: [
+          { crateName: 'acme__greeting', message: 'bins/a holds no src/main.rt', place: null },
+          { crateName: 'acme__greeting', message: 'tests/a.rt is a link', place: null },
+        ],
+      },
+    });
+  });
+
+  it.each<{ title: string; end: ChildProcessEnd; line: string; message: string; }>([
+    {
+      title: 'a signal ended the tests',
+      end: { kind: 'killed', signal: 'SIGKILL' },
+      line: reportLine,
+      message: 'killed by the signal SIGKILL',
+    },
+    {
+      title: 'an interrupt ended the tests, which the tool took itself',
+      end: { kind: 'exited', exitCode: 130 },
+      line: reportLine,
+      message: '130',
+    },
+    {
+      title: 'the output has no form that is known',
+      end: { kind: 'exited', exitCode: 0 },
+      line: '{"format":2}',
+      message: 'cannot be read',
+    },
+    {
+      title: 'the status contradicts the output',
+      end: { kind: 'exited', exitCode: 101 },
+      line: reportLine,
+      message: 'its output says that no test failed',
+    },
+  ])('fails where $title', async ({ end, line, message }) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    const result = await createSpecProofSystem((params) =>
+    {
+      params.onLine('stdout', line);
+
+      return Promise.resolve({ success: true, value: end });
+    }).testProject(run);
+
+    expect(result).toMatchObject({ success: false, error: { code: 'build-failed' } });
+    expect(result.success ? null : result.error.message).toContain(message);
+  });
+
+  it('tells the lines a run of tests always prints from a warning, and hands on none of stdout', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const watched = watchTests();
+    const lines: { text: string; isRoutine: boolean; }[] = [];
+
+    await createSpecProofSystem((params) =>
+    {
+      params.onLine('stderr', '     Running tests/volume.rt');
+      params.onLine('stderr', 'warning: unused variable: `volume`');
+
+      return watched.startTool(params);
+    }).testProject({
+      ...run,
+      target: { kind: 'library' },
+      reportLine: (line, isRoutine) =>
+      {
+        lines.push({ text: line, isRoutine: isRoutine });
+      },
+    });
+
+    expect(lines).toEqual([
+      { text: '     Running tests/volume.rt', isRoutine: true },
+      { text: 'warning: unused variable: `volume`', isRoutine: false },
+    ]);
+  });
+});
+
+describe('the digest of what a proof reads', () =>
+{
+  it('stands also in a proof that ends at an error of the project before it starts the tool', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutPackage]);
+
+    const result = await createSpecProofSystem(refuseToStart).proveProject({
+      ...run,
+      project: { ...run.project, programs: { found: [], faults: ['a fault'] } },
+    });
+
+    expect(result).toMatchObject({ success: true, value: { proofInputDigest: expect.any(String) as unknown } });
+  });
+
+  it('is null for a proof that ends at a setting before it reads a source', async () =>
+  {
+    const run = await createSpecRun([{
+      ...greetingPackage,
+      manifest: {
+        ...greetingPackage.manifest,
+        proof: { proved: true, unprovedModules: [], axioms: ['acme__greeting-loudness'] },
+      },
+    }]);
+
+    const result = await createSpecProofSystem(refuseToStart).proveProject(run);
+
+    expect(result).toMatchObject({ success: true, value: { proofInputDigest: null } });
+  });
+});
+
 describe('loadContracts', () =>
 {
   it('answers a timeout where the run does not end in time', async () =>
@@ -575,6 +848,21 @@ describe('loadContracts', () =>
     expect(result).toMatchObject({ success: false, error: { code: 'build-failed' } });
   });
 
+  it('fails where a source file it reads the doc comments from is gone after the run', async () =>
+  {
+    const run = await createSpecRun([greetingMainPackage]);
+    const replayed = await replayRecordedRun('contracts-of-main-loaded');
+
+    const result = await createSpecProofSystem(async (params) =>
+    {
+      await rm(join(run.workFolderPath, 'project', 'acme__greeting'), { recursive: true });
+
+      return replayed.startTool(params);
+    }).loadContracts(run);
+
+    expect(result).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
+  });
+
   it('rejects a crate whose root file is a link, which it never follows', async () =>
   {
     const run = await createSpecRun([{ ...greetingPackage, files: { 'secret.rt': 'fn secret() {}\n' } }]);
@@ -589,5 +877,146 @@ describe('loadContracts', () =>
       success: true,
       value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__greeting' }] },
     });
+  });
+});
+
+describe('lintProject', () =>
+{
+  const passCheck: StartTool = (params) =>
+  {
+    params.onLine('stdout', '{"reason":"check-finished","version":1,"verdict":"checks","exit_status":0}');
+
+    return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+  };
+
+  // The check of the sources passes, and each step of the compiler ends as the case says.
+  const startAfterCheck = (startStep: StartTool): StartTool =>
+  {
+    return (params) => params.command.includes('check') ? passCheck(params) : startStep(params);
+  };
+
+  it.each([
+    { title: 'has no proof kit', missingPath: 'prove', code: 'proof-kit-not-installed' },
+    { title: 'has a proof kit without its recipe', missingPath: 'prove/recipe.json', code: 'toolchain-not-installed' },
+  ])('fails before it starts anything where the toolchain $title', async (testCase) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    await rm(join(run.toolchain.folderPath, testCase.missingPath), { recursive: true });
+
+    const result = await createSpecProofSystem(refuseToStart).lintProject(run);
+
+    expect(result).toMatchObject({ success: false, error: { code: testCase.code } });
+  });
+
+  it.each<{ title: string; startTool: StartTool; message: string; }>([
+    {
+      title: 'in the last words of the check where it ends without a verdict',
+      startTool: (params) =>
+      {
+        params.onLine('stderr', 'error: the disk is full');
+
+        return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 1 } });
+      },
+      message: 'cargo-rattle check failed for a cause outside the sources of the project: error: the disk is full',
+    },
+    {
+      title: 'with the step that ended without its count, and answers no part of the lints',
+      startTool: startAfterCheck((params) =>
+      {
+        const isContractStep = params.command.includes('theorem');
+
+        params.onLine(
+          'stderr',
+          isContractStep ? 'note: --lint-contracts found nothing to warn of' : "error: can't print the warnings",
+        );
+
+        return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 1 } });
+      }),
+      message: "rattle lint failed for a cause outside the sources of the project: can't print the warnings",
+    },
+    {
+      title: 'where a signal ended a step',
+      startTool: startAfterCheck(() =>
+      {
+        return Promise.resolve({ success: true, value: { kind: 'killed', signal: 'SIGKILL' } });
+      }),
+      message:
+        'rattle theorem --lint-contracts failed for a cause outside the sources of the project: it was killed by the signal SIGKILL',
+    },
+  ])('fails $title', async ({ startTool, message }) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    const result = await createSpecProofSystem(startTool).lintProject(run);
+
+    expect(result).toMatchObject({ success: false, error: { code: 'build-failed', message: message } });
+  });
+
+  it('answers a timeout with the bound of the whole run where a step meets it', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    const startTool = startAfterCheck(() =>
+    {
+      return Promise.resolve({ success: true, value: { kind: 'timed-out', exitCode: null } });
+    });
+    const result = await createSpecProofSystem(startTool).lintProject(run);
+
+    expect(result).toEqual({ success: true, value: { kind: 'timed-out', timeoutSeconds: 60 } });
+  });
+
+  it('hands on a line of a step that it does not know as one the answer does not hold', async () =>
+  {
+    const strayLine = 'WARNING: Error loading config file: permission denied';
+    const run = await createSpecRun([greetingPackage]);
+    const lines: { text: string; isRoutine: boolean; }[] = [];
+    const startTool = startAfterCheck((params) =>
+    {
+      const isContractStep = params.command.includes('theorem');
+
+      params.onLine('stderr', strayLine);
+
+      if (isContractStep)
+      {
+        params.onLine('stderr', 'note: --lint-contracts found nothing to warn of');
+      }
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: isContractStep ? 1 : 0 } });
+    });
+
+    const result = await createSpecProofSystem(startTool).lintProject({
+      ...run,
+      reportLine: (line, isRoutine) =>
+      {
+        lines.push({ text: line, isRoutine: isRoutine });
+      },
+    });
+
+    expect(result).toEqual({ success: true, value: { kind: 'linted', lints: [] } });
+    expect(lines).toEqual([
+      { text: strayLine, isRoutine: false },
+      { text: 'note: --lint-contracts found nothing to warn of', isRoutine: true },
+      { text: strayLine, isRoutine: false },
+    ]);
+  });
+
+  it('hands on each line of a step up to its answer, as one the answer holds too', async () =>
+  {
+    const run = await createSpecRun([greetingLintedPackage, shoutLintedPackage]);
+    const lines: { text: string; isRoutine: boolean; }[] = [];
+
+    await createSpecProofSystem((await replayRecordedRun('lints-found')).startTool).lintProject({
+      ...run,
+      reportLine: (line, isRoutine) =>
+      {
+        lines.push({ text: line, isRoutine: isRoutine });
+      },
+    });
+
+    expect(lines).toContainEqual({ text: '7 |     ensures { ⊤ }', isRoutine: true });
+    expect(lines.every((line) => line.isRoutine)).toBe(true);
+    // The path that ends the step for the contracts makes it complain behind its closing line.
+    expect(lines.filter((line) => line.text.includes('Not a directory'))).toEqual([]);
   });
 });

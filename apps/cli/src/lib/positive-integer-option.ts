@@ -4,7 +4,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { buildPositiveIntegerTextSchema } from '@rattlebell/contract/integer-text';
 
-import { buildInvalidArgumentsError } from '../command.ts';
+import { refuseArguments } from '../command.ts';
 
 // The options of a command that take a value, such as timeout of check.
 type ValueOptionName<TName extends CommandName> = Extract<
@@ -41,13 +41,10 @@ export const parsePositiveIntegerOption = <TName extends CommandName>(params: {
 
   if (!parsed.success)
   {
-    return {
-      success: false,
-      error: buildInvalidArgumentsError(
-        { name: params.commandName, description: commandCatalogue[params.commandName] },
-        `--${params.optionName} takes a whole number of ${option.valueName} from 1 to ${params.maximum}, but got: ${params.text}.`,
-      ),
-    };
+    return refuseArguments(
+      params.commandName,
+      `--${params.optionName} takes a whole number of ${option.valueName} from 1 to ${params.maximum}, but got: ${params.text}.`,
+    );
   }
 
   return { success: true, value: parsed.data };

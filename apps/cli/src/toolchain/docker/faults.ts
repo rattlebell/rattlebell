@@ -12,7 +12,7 @@ const AMD64_EMULATION_COMMAND = 'docker run --privileged --rm tonistiigi/binfmt 
 
 export const buildDockerUnavailableError = (params: {
   outcome: ChildProcessOutcome;
-  dockerCommandText: 'docker version' | 'docker image inspect' | 'docker run';
+  dockerCommandText: 'docker version' | 'docker image inspect' | 'docker pull' | 'docker run';
   commandText: CompilerCommandText;
   platform: string;
 }): BellError =>
@@ -89,14 +89,47 @@ export const imageProbeOutcomeToState = (params: {
     };
 };
 
+// What an error calls the image.
+export const COMPILER_IMAGE_TEXT = 'the Docker image the Rattle compiler runs in';
+
 // For a command that downloads no image.
 export const buildImageMissingError = (commandText: CompilerCommandText): BellError =>
 {
   return {
     code: 'docker-run-failed',
-    message:
-      `The Docker image the Rattle compiler runs in is not on this machine, and \`${commandText}\` downloads nothing.`,
+    message: `This machine does not hold ${COMPILER_IMAGE_TEXT}, and \`${commandText}\` downloads nothing.`,
     fix: `Run \`bell build\`, which downloads the image, then run \`${commandText}\` again.`,
+  };
+};
+
+export const imagePullOutcomeToError = (params: {
+  outcome: ChildProcessOutcome;
+  // What the docker client wrote on stderr.
+  errorLines: string[];
+  commandText: CompilerCommandText;
+  platform: string;
+}): BellError | null =>
+{
+  if (hasSucceeded(params.outcome))
+  {
+    return null;
+  }
+
+  if (params.outcome.kind === 'not-started')
+  {
+    return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker pull' });
+  }
+
+  const causeText = params.errorLines.map((line) => line.trim()).filter((line) => line !== '').join(' ');
+  const endText = `Docker could not download the image the Rattle compiler runs in: \`docker pull\` ${
+    formatChildProcessOutcome(params.outcome)
+  }.`;
+
+  return {
+    code: 'docker-run-failed',
+    message: causeText === '' ? endText : `${endText} Docker says: ${causeText}`,
+    fix:
+      `Mend what Docker names, such as the network, a proxy Docker does not know, or a full disk, then run \`${params.commandText}\` again.`,
   };
 };
 

@@ -1,15 +1,22 @@
-import type { CheckAnswer, CheckProvenance, ProofSystemIdentity, SourcePlace } from '@rattlebell/contract/checks';
+import type {
+  CheckAnswer,
+  CheckProvenance,
+  ProofSystemIdentity,
+  SourcePlace,
+  UnprovedGoal,
+} from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
+import type { OfferedFunction, OfferedType } from '@rattlebell/contract/contracts-document';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import type { ProofDeclaration } from '@rattlebell/contract/manifest';
-import type { PackageName, ProgramName } from '@rattlebell/contract/names';
+import type { PackageName, ProgramName, TestFileName } from '@rattlebell/contract/names';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
-// What proves, builds, reads, and formats a project, for bell, for the platform checker, and for any other program. It
-// speaks in the terms of rattlebell alone: which tool stands behind it, how that one is called, and which files it wants
-// is known to its adapter only.
+// What proves, builds, tests, reads, and formats a project, for bell, for the platform checker, and for any other
+// program. It speaks in the terms of rattlebell alone: which tool stands behind it, how that one is called, and which
+// files it wants is known to its adapter only.
 
 // One package of a project, which is one crate of the same name, without the programs beside it.
 export type ProofCrate = {
@@ -38,13 +45,19 @@ export type ProofProgram = {
   rootFilePath: string;
 };
 
-export type PackagePrograms = {
+// What the entries of one folder of a package are.
+export type PackageEntries<TEntry> = {
   // In the order of their names.
-  found: ProofProgram[];
-  // Why something in the folder of the programs is none, each a sentence without its full stop. A project with one is
-  // rejected, since a program left out in silence would read as proved.
+  found: TEntry[];
+  // Why something in the folder is none, each a sentence without its full stop. A run on a package with one is rejected,
+  // since what it left out in silence would read as proved, or as passed.
   faults: string[];
 };
+
+export type PackagePrograms = PackageEntries<ProofProgram>;
+
+// The files of tests/, each a program of tests that sees only what the package exports.
+export type PackageTestFiles = PackageEntries<TestFileName>;
 
 export type ProofProject = {
   // Each crate after every crate it depends on, so the last one is the root.
@@ -71,7 +84,8 @@ export type ProjectRun = {
   project: ProofProject;
   toolchain: InstalledToolchain;
   // Absolute. The proof system alone writes there, and a later run with the same folder may be faster by what it finds.
-  // Whoever can write there can change an answer, so a program others rely on passes a new folder.
+  // Whoever can write there can change an answer, so a program others rely on passes a new folder. A run of tests takes its
+  // realpath, by which the tool names the files below it.
   workFolderPath: string;
   // null for a run without a bound.
   timeoutSeconds: number | null;
@@ -79,6 +93,9 @@ export type ProjectRun = {
   // does not, so a program may leave it out; the proof system answers false for each line it does not know.
   reportLine: (line: string, isRoutine: boolean) => void;
 };
+
+// The part of a run that says which folders of this machine it works on.
+export type RunFolders = Pick<ProjectRun, 'toolchain' | 'workFolderPath'>;
 
 export type ProofRun = ProjectRun & { toolchain: InstalledProofToolchain; };
 
@@ -88,12 +105,79 @@ export type BuildMode = 'development' | 'release';
 // Runs of both modes may share a work folder: each finds there what an earlier run of its own mode left.
 export type BuildRun = ProjectRun & { mode: BuildMode; };
 
-export type CrateAnswer = {
+export type CrateAnswer<TAnswer extends CheckAnswer = CheckAnswer> = {
   name: PackageName;
   version: Version;
   // Whole, within the limits of the contract, and with the causes that come from a crate below filled in.
-  answer: CheckAnswer;
+  answer: TAnswer;
 };
+
+type NamedValue = {
+  // As the author calls it, such as balance.old for a parameter or now.i for the variable of a loop.
+  name: string;
+  value: string;
+};
+
+// Values for which everything known at a goal holds and the goal does not. They hint that the code, its contract, or an
+// invariant lacks something, and are no counterexample: an invariant that says too little admits values no run reaches.
+export type BreakingValues = {
+  // At least one. The prover can have chosen more, which the proof system has no name for or cannot write as a number.
+  values: NamedValue[];
+  // Why they say less than that; null where the proof system names no reason.
+  caveat: string | null;
+};
+
+// What holds at a goal, so its proof may use it.
+export type KnownFact = {
+  name: string;
+  text: string;
+};
+
+// What the proof of a function takes from proofs/Invariants.antt, such as the invariant of a loop. It does not say
+// whether the author wrote it yet.
+type AuthorGiven = {
+  name: string;
+  // What it has to be, which is no statement that holds.
+  type: string;
+};
+
+// A text for the proofs of the package.
+export type ProofPaste = {
+  // What the text is. answer: a file with its header that states the answer to the goal, with a tactic to start from.
+  // default-tactic: one line to add to the file. invariants: a file with its header, and `..` where the author has to
+  // write. other: nothing more is known of it.
+  purpose: 'answer' | 'default-tactic' | 'invariants' | 'other';
+  // Relative to the folder of the package, without a slash at its end. In a folder, any module will do.
+  destination: { kind: 'file' | 'folder'; path: string; };
+  text: string;
+};
+
+// What the proof system says of an open goal beside it. A field is absent where it does not say it in a form its adapter
+// knows; null and an empty list say that it names none.
+export type GoalDetails = {
+  // null says nothing about the goal, also not that the prover found no such values, which notes may hold.
+  brokenBy?: BreakingValues | null;
+  facts?: KnownFact[];
+  givens?: AuthorGiven[];
+  // What the prover said of its attempt, in its own terms.
+  notes?: string[];
+  pastes?: ProofPaste[];
+};
+
+export type OpenGoal = UnprovedGoal & GoalDetails;
+
+type RefusedAnswer = Extract<CheckAnswer, { state: 'refused'; }>;
+
+type GoalsUnprovedCause = Extract<RefusedAnswer['cause'], { kind: 'goals-unproved'; }>;
+
+type DetailedGoalsUnprovedCause = Omit<GoalsUnprovedCause, 'goals'> & { goals: OpenGoal[]; };
+
+type DetailedRefusedAnswer = Omit<RefusedAnswer, 'cause'> & {
+  cause: Exclude<RefusedAnswer['cause'], GoalsUnprovedCause> | DetailedGoalsUnprovedCause;
+};
+
+// The answer with what the proof system says of each open goal. No check stores one.
+export type DetailedAnswer = Exclude<CheckAnswer, RefusedAnswer> | DetailedRefusedAnswer;
 
 // A program of the root whose proof a run made.
 export type ProvedProgram = {
@@ -111,6 +195,16 @@ export type ProofOutcome = {
   // undecided for every crate, also one it had found an open goal of; a run that ended at what it found in one crate
   // answers undecided with the cause not-reached for each crate it did not decide.
   crates: CrateAnswer[];
+  // The same for two runs whose proofs read the same: the sources, what each package declares, the compiler, and the
+  // proof system. So the answers of the one hold for the other. It is of the copy the run worked on, which no edit
+  // reaches. null for a run that read no source, which accepts no crate.
+  proofInputDigest: Integrity | null;
+};
+
+export type DetailedProofOutcome = {
+  // As in ProofOutcome.
+  crates: CrateAnswer<DetailedAnswer>[];
+  proofInputDigest: Integrity | null;
 };
 
 // An error of the compiler in the sources of a project.
@@ -132,6 +226,9 @@ export type ProjectRunTimedOut = {
   kind: 'timed-out';
   timeoutSeconds: number;
 };
+
+// A run over the whole project that ended without the answer it was for.
+export type ProjectRunUnanswered = SourcesRejected | ProjectRunTimedOut;
 
 // What stands behind the functions of a build. Each one counts once, so the others add up to total.
 export type FunctionCounts = {
@@ -157,67 +254,115 @@ type BuildOutcomeBuilt = {
   functionCounts: FunctionCounts | null;
 };
 
-export type BuildOutcome = BuildOutcomeBuilt | SourcesRejected | ProjectRunTimedOut;
+export type BuildOutcome = BuildOutcomeBuilt | ProjectRunUnanswered;
 
-export type ContractType = {
-  // As the source writes it; null where nothing is written, as for `&self`.
-  written: string | null;
-  // As the compiler takes it, with every alias and import followed.
-  resolved: string;
+type TestTargetLibrary = {
+  kind: 'library';
 };
 
-export type ContractParameter = {
-  // What a clause calls it; null for a pattern.
-  name: string | null;
-  // A clause reads a shared one as it is now, and a mutable one before and after the call.
-  passing: 'value' | 'shared' | 'mutable' | 'pinned' | 'variadic';
-  type: ContractType;
+type TestTargetProgram = {
+  kind: 'program';
+  name: ProgramName;
 };
 
-export type ContractClause = {
-  // The keyword of Rattle it starts with, such as requires or ensures. A text, since a newer compiler can know more.
-  keyword: string;
-  name: string | null;
-  // What stands between its braces, with what a macro filled in.
-  text: string;
-  // True for a clause on the raw memory a function takes and gives back, whose text is no fact about its arguments.
-  isAboutRawMemory: boolean;
-  // null for one inherited from a trait of another crate, in the project or outside it.
+type TestTargetFile = {
+  kind: 'test-file';
+  name: TestFileName;
+};
+
+// Where tests of the root stand: in its library, in one of its programs, or in one file of tests/.
+export type TestTarget = TestTargetLibrary | TestTargetProgram | TestTargetFile;
+
+export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & {
+  // Of the root.
+  testFiles: PackageTestFiles;
+  // null for every target and for the examples in the docs of the library.
+  target: TestTarget | null;
+  // Leaves out each test whose name does not hold the text; null keeps every one.
+  nameFilter: string | null;
+  // Whether a test its source marks as ignored runs too.
+  includesIgnored: boolean;
+};
+
+// An adapter cuts neither the message nor printedText, so who shows them bounds them. The proof system itself may keep
+// only the end of what a test printed.
+export type TestFailure = SourceError & {
+  // What the test printed beside its message and its place, neither of which is repeated here; empty for nothing. All it
+  // printed where the message is not a part of that, as for a test that did not panic as expected.
+  printedText: string;
+};
+
+type TestAnswerTargetDocumentation = {
+  kind: 'documentation';
+};
+
+export type TestAnswerTarget = TestTarget | TestAnswerTargetDocumentation;
+
+type TestAnswerPassed = {
+  target: TestAnswerTarget;
+  name: string;
+  outcome: 'passed';
+};
+
+type TestAnswerLeftOut = {
+  target: TestAnswerTarget;
+  name: string;
+  outcome: 'left-out';
+  // Why it did not run although its source does not leave it out, a sentence without its full stop; null for one its
+  // source marks as ignored.
+  reason: string | null;
+};
+
+type TestAnswerFailed = {
+  target: TestAnswerTarget;
+  name: string;
+  outcome: 'failed';
+  failure: TestFailure;
+};
+
+export type TestAnswer = TestAnswerPassed | TestAnswerLeftOut | TestAnswerFailed;
+
+export type TestOutcomeTested = {
+  kind: 'tested';
+  // Every one the run was asked for, also behind one that failed; none of a package below the root.
+  tests: TestAnswer[];
+  // As the one of ProofOutcome, so a proof with the same one proved the sources these tests tried.
+  proofInputDigest: Integrity;
+};
+
+export type TestOutcome = TestOutcomeTested | SourcesRejected;
+
+// What the root offers to another package, each list in the order of its sources; nothing for a root that is a program.
+export type ContractsOutcomeLoaded = {
+  kind: 'loaded';
+  functions: OfferedFunction[];
+  types: OfferedType[];
+};
+
+export type ContractsOutcome = ContractsOutcomeLoaded | ProjectRunUnanswered;
+
+// What the compiler advises against in sources it takes.
+export type SourceLint = {
+  // As the compiler names it, such as unused_variables. A text, since a newer compiler can know more.
+  name: string;
+  // Whether it is about a contract, which then says less than it seems to, or about the code.
+  subject: 'contract' | 'code';
+  // error where the source denies the lint.
+  level: 'warning' | 'error';
+  message: string;
+  // null where the compiler gives none beside the message.
+  suggestion: string | null;
+  // Within the root package, the programs beside its crate included; null where the compiler names a place outside it.
   place: SourcePlace | null;
 };
 
-// What a function promises, as its source says it. It says nothing about whether that is proved.
-export type FunctionContract = {
-  crateName: PackageName;
-  // As the compiler names it, such as geometry::Point::scale; no other function of the project has it.
-  path: string;
-  place: SourcePlace;
-  // Its text up to the first clause or the body.
-  signature: string;
-  parameters: ContractParameter[];
-  resultType: ContractType;
-  // With those it inherits from a trait.
-  clauses: ContractClause[];
-  // False where a clause it inherits could not be read, so clauses is not its whole contract.
-  isComplete: boolean;
-  // Whether its source marks it as always ending, with the default of its crate applied. A clause can still limit the
-  // promise to a condition.
-  isTotal: boolean;
-  // Whether its source marks it as never panicking, with the same default and the same limit.
-  isPanicFree: boolean;
-  // Whether a proof takes its contract on trust, since its body is of another language.
-  isAssumed: boolean;
-  // Whether another crate can call it.
-  isExported: boolean;
+export type LintOutcomeLinted = {
+  kind: 'linted';
+  // Those of the contracts first, and within each subject those of the crate of the root before those of its programs.
+  lints: SourceLint[];
 };
 
-type ContractsOutcomeLoaded = {
-  kind: 'loaded';
-  // Of every crate of the project, in its order, and in the order of the source within one.
-  functions: FunctionContract[];
-};
-
-export type ContractsOutcome = ContractsOutcomeLoaded | SourcesRejected | ProjectRunTimedOut;
+export type LintOutcome = LintOutcomeLinted | ProjectRunUnanswered;
 
 export type SourceText = {
   language: SourceLanguage;
@@ -262,10 +407,22 @@ export type ProofSystem = {
   // root is a library without a program, the proof system puts one above it itself. The answer of the root covers its
   // programs, so what refuses one of them refuses the root, at a place such as bins/serve/src/main.rt.
   proveProject: (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
+  // The same proof, for the author of the proofs. It also looks for the values that break an open goal, which takes
+  // longer, answers each open goal with what is known of it, and names no programs.
+  proveProjectInDetail: (run: ProofRun) => Promise<BellResult<DetailedProofOutcome>>;
   // Builds without a proof, in either mode.
   buildProject: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
+  // Runs the tests of the root and proves nothing. It starts code of the project and of the packages below it. An error
+  // for a compiler that runs no tests, before anything starts.
+  testProject: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   loadContracts: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
   // Answers one per source, in their order, and changes no file but those of the work folder. A toolchain with its proof
   // kit lays out more sources than one without.
   formatSources: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
+  // Every lint of the root and its programs, and none of a dependency. A run that could not read them all is an error,
+  // never an answer with a part of them.
+  lintProject: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
 };
+
+// What a check asks of the proof system.
+export type ProjectProver = Pick<ProofSystem, 'proveProject'>;

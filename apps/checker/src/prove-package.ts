@@ -2,7 +2,7 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { ToolHost } from '@rattlebell/proof-system/cargo-rattle';
 import type { ProofPackage, ProofProjectResult } from '@rattlebell/proof-system/proof-project';
-import type { CrateAnswer, ProofSystem, ProvedProgram } from '@rattlebell/proof-system/proof-system';
+import type { CrateAnswer, ProjectProver, ProofSystem, ProvedProgram } from '@rattlebell/proof-system/proof-system';
 
 import type { ProverJob, ProverReport } from './prover-job.ts';
 
@@ -169,7 +169,7 @@ export const buildProofFolderPath = (job: Pick<ProverJob, 'workFolderPath'>): st
 
 export const proveJob = async (params: {
   job: ProverJob;
-  proofSystem: ProofSystem;
+  proofSystem: ProjectProver;
   now: () => number;
   reportLine: (line: string) => void;
 }): Promise<ProverReport> =>

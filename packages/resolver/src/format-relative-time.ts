@@ -7,11 +7,11 @@ const UNIT_MIN_COUNT = 2;
 
 const relativeTimeFormat = new Intl.RelativeTimeFormat('en-US');
 
-// The time from now until another one, as a person says it: in 20 minutes, in 15 hours, 2 days ago. A negative offset
-// lies in the past.
+// The time from now until another one, as a person says it: in 20 minutes, in 15 hours, 2 days ago. An offset of 0 or
+// below lies in the past.
 export const formatRelativeTime = (offsetMs: number): string =>
 {
-  const isPast = offsetMs < 0;
+  const isPast = offsetMs <= 0;
   const direction = isPast ? -1 : 1;
   // An age is never said longer than it is, so a version just below a minimum age does not read as one that reached it.
   const roundCount = isPast ? Math.floor : Math.round;

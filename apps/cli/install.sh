@@ -68,6 +68,8 @@ find_platform() {
   case "$(uname -s)" in
     Darwin) system='darwin' ;;
     Linux) system='linux' ;;
+    # Git Bash and its kin.
+    MINGW* | MSYS* | CYGWIN*) fail "On Windows, run in PowerShell: irm https://rattlebell.com/install.ps1 | iex" ;;
     *) fail "It installs on macOS and Linux only. Elsewhere, run: npm install --global rattlebell" ;;
   esac
 

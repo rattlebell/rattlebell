@@ -1,9 +1,104 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
-import { VERSION_NOTICE_MESSAGE_MAX_LENGTH } from '../limits.ts';
-import { publishRoutes } from './publish.ts';
+import { ARCHIVE_COMPRESSED_MAX_BYTES, SCOPE_MAX_LENGTH, VERSION_NOTICE_MESSAGE_MAX_LENGTH } from '../limits.ts';
+import { packageNameSchema } from '../names.ts';
+import { integritySchema, versionSchema } from '../versions.ts';
+import { packageVisibilities, publishRoutes } from './publish.ts';
 
-const { deprecateVersions, undeprecateVersions, yankVersion } = publishRoutes;
+const { deprecateVersions, finalizePublish, startPublish, undeprecateVersions, yankVersion } = publishRoutes;
+
+const releasedUploadIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/u);
+
+const releasedStartRequest = {
+  name: 'acme__billing',
+  version: '1.0.0',
+  sizeBytes: 100,
+  integrity: `sha256-${'A'.repeat(43)}=`,
+};
+const releasedFinalizeRequest = { name: 'acme__billing', version: '1.0.0', uploadId: 'upload-of-the-spec' };
+
+// The messages of a publish that gained the visibility, each with what a bell or a registry of version 0.12.0 sends and
+// with the schema it reads the message by: a frozen copy, never to follow the schema of today.
+describe.each([
+  {
+    message: 'the request of startPublish',
+    schema: startPublish.request,
+    released: releasedStartRequest,
+    releasedSchema: z.object({
+      name: packageNameSchema,
+      version: versionSchema,
+      sizeBytes: z.number().int().positive().max(ARCHIVE_COMPRESSED_MAX_BYTES),
+      integrity: integritySchema,
+    }),
+  },
+  {
+    message: 'the answer of startPublish',
+    schema: startPublish.response,
+    released: {
+      uploadId: 'upload-of-the-spec',
+      upload: { url: 'https://bucket.test/upload?signature=a', headers: { 'content-length': '100' } },
+    },
+    releasedSchema: z.object({
+      uploadId: releasedUploadIdSchema,
+      upload: z.object({ url: z.url(), headers: z.record(z.string(), z.string()) }),
+    }),
+  },
+  {
+    message: 'the request of finalizePublish',
+    schema: finalizePublish.request,
+    released: releasedFinalizeRequest,
+    releasedSchema: z.object({ name: packageNameSchema, version: versionSchema, uploadId: releasedUploadIdSchema }),
+  },
+])('the visibility in $message', (testCase) =>
+{
+  it('is null where a bell or a registry of version 0.12.0 sends none', () =>
+  {
+    expect(testCase.schema.parse(testCase.released)).toEqual({ ...testCase.released, visibility: null });
+  });
+
+  it.each(packageVisibilities)('is %s, which one of version 0.12.0 reads past', (visibility) =>
+  {
+    const message = { ...testCase.released, visibility: visibility };
+
+    expect(testCase.schema.parse(message)).toEqual(message);
+    expect(testCase.releasedSchema.parse(message)).toEqual(testCase.released);
+  });
+
+  it('is no other text', () =>
+  {
+    expect(testCase.schema.safeParse({ ...testCase.released, visibility: 'internal' }).success).toBe(false);
+  });
+});
+
+describe.each([
+  { route: 'startPublish', request: startPublish.request, released: releasedStartRequest },
+  { route: 'finalizePublish', request: finalizePublish.request, released: releasedFinalizeRequest },
+])('the request of $route by the scope of its name', (testCase) =>
+{
+  const flatRequest = { ...testCase.released, name: 'file_path' };
+
+  it('refuses private for a name without one', () =>
+  {
+    const parsed = testCase.request.safeParse({ ...flatRequest, visibility: 'private' });
+
+    expect(parsed.error?.issues).toMatchObject([
+      { path: ['visibility'], message: 'private takes a name with a scope, such as @acme/billing' },
+    ]);
+  });
+
+  it.each(['public', null])('takes %j for a name without one', (visibility) =>
+  {
+    expect(testCase.request.safeParse({ ...flatRequest, visibility: visibility }).success).toBe(true);
+  });
+
+  it.each(['Acme__billing', `${'a'.repeat(SCOPE_MAX_LENGTH + 1)}__billing`])('refuses %s at the name', (name) =>
+  {
+    const parsed = testCase.request.safeParse({ ...testCase.released, name: name, visibility: 'private' });
+
+    expect(parsed.error?.issues).toMatchObject([{ path: ['name'], message: 'not a package name' }]);
+  });
+});
 
 const REFUSED_CHARACTER_TEXT = 'holds a line break, a control character, or a character that shows nothing';
 

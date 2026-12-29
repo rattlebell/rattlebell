@@ -13,12 +13,15 @@ import {
 } from './platform-checks.ts';
 import { versionSchema } from './versions.ts';
 
+// When the oldest answer of the registry that a run offline took from the store was loaded; absent where it took none.
+const commandAsOfSchema = z.iso.datetime().optional();
+
 // The one JSON object a command of bell writes to stdout under --json: its result, or the error it ended with.
 const buildCommandJsonDocumentSchema = <TResult extends z.ZodType>(resultSchema: TResult) =>
 {
   return z.discriminatedUnion('ok', [
-    z.object({ ok: z.literal(true), result: resultSchema }),
-    z.object({ ok: z.literal(false), error: bellErrorSchema }),
+    z.object({ ok: z.literal(true), result: resultSchema, asOf: commandAsOfSchema }),
+    z.object({ ok: z.literal(false), error: bellErrorSchema, asOf: commandAsOfSchema }),
   ]);
 };
 

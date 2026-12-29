@@ -13,7 +13,7 @@ import type { CommandContext } from '../command.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 
 import { writeEmptyFolderFiles } from '@rattlebell/archive/archive.fixtures';
-import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
+import { createSpecProgram, skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -21,7 +21,9 @@ import { getRootCrate, listProgramNames } from '@rattlebell/proof-system/proof-p
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadProject, saveManifest } from '../lib/project.ts';
+import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
+import { specBellCommand } from '../testing/bell-process.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   listSpecProgramLines,
@@ -352,7 +354,17 @@ echo "${run.mode} $1"`,
       programFiles: ['bins/serve/src/main.rt'],
       options: { release: true, bin: 'server', target: null },
       message: 'app has no program "server". It has app, serve.',
-      fix: 'Name one of them, such as `bell run --release --bin app`.',
+      fix: 'Run `bell run --release --bin serve`, the closest name.',
+    },
+    {
+      title: 'a name no program has, whose arguments it keeps to itself',
+      machine: {},
+      root: 'src/main.rt',
+      programFiles: ['bins/serve/src/main.rt'],
+      options: { release: true, bin: 'server', target: null },
+      programArguments: ['--password', 'spec-secret'],
+      message: 'app has no program "server". It has app, serve.',
+      fix: 'Run `bell run --release --bin serve`, the closest name, with the same arguments.',
     },
     {
       title: 'several programs of which none is named like the project',
@@ -397,9 +409,13 @@ echo "${run.mode} $1"`,
 
     await writeEmptyFolderFiles(project.projectFolderPath, testCase.programFiles);
 
-    const options = { ...INPUT.options, ...testCase.options };
+    const input = {
+      ...INPUT,
+      options: { ...INPUT.options, ...testCase.options },
+      programArguments: testCase.programArguments ?? [],
+    };
 
-    expect(getSpecError(await runCommand.run({ ...INPUT, options: options }, project.context)))
+    expect(getSpecError(await runCommand.run(input, project.context)))
       .toEqual({ code: 'invalid-request', message: testCase.message, fix: testCase.fix });
   });
 
@@ -555,10 +571,9 @@ const setUpNamedProject = async (
 // A project whose scripts find the real bell on their PATH, which reads the project from the disk.
 const setUpNestedProject = async (scripts: Record<string, string>): Promise<SpecCompilerProject> =>
 {
-  // The lowest Node.js the CLI takes, 22.15, starts a TypeScript file with the flag alone.
   const bellFolderPath = await createSpecProgram(
     'bell',
-    `exec '${process.execPath}' --experimental-strip-types '${join(import.meta.dirname, '../bell.ts')}' "$@"`,
+    `exec ${specBellCommand.map(quotePosixShellText).join(' ')} "$@"`,
   );
   const project = await setUpNamedProject({
     scripts: scripts,
@@ -589,6 +604,8 @@ describe('runCommand with a name', () =>
 {
   it('starts the script before the program of that name, in the folder of the project', async () =>
   {
+    skipWithoutPosixShell();
+
     const project = await setUpNamedProject({ scripts: { serve: 'echo "script $PWD"; exit 3; echo' } });
 
     const result = getSpecValue(await runCommand.run(buildNamedInput('serve'), project.context));
@@ -656,6 +673,11 @@ describe('runCommand with a name', () =>
     },
   ])('sends no request for $title with an empty toolchain store', async (testCase) =>
   {
+    if (testCase.name === 'dev')
+    {
+      skipWithoutPosixShell();
+    }
+
     fakeRegistry.reset();
 
     const project = await setUpNamedProject({
@@ -672,6 +694,8 @@ describe('runCommand with a name', () =>
 
   it('runs a script without an install, a toolchain, and Docker', async () =>
   {
+    skipWithoutPosixShell();
+
     const project = await setUpNamedProject({
       scripts: { dev: 'echo hi' },
       host: SPEC_UNSUPPORTED_HOST,
@@ -755,6 +779,8 @@ exit 1`);
     { title: 'a program of a dependency', name: 'sync' },
   ])('hands $title in a script no variable of bell, which the script itself has', async ({ name }) =>
   {
+    skipWithoutPosixShell();
+
     const project = await setUpNamedProject({
       scripts: { dev: 'env' },
       dependencies: [specHttpDependency],
@@ -838,6 +864,8 @@ exit 1`);
     { signal: 'SIGHUP', receivers: ['shell', 'started'] },
   ])('hands a $signal of a call under --json to $receivers of a script', async ({ signal, receivers }) =>
   {
+    skipWithoutPosixShell();
+
     const project = await setUpNamedProject({
       scripts: {
         // What the shell started holds the output open, so bell waits a while for it once the shell ended.
@@ -1033,6 +1061,8 @@ describe('runCommand with a program of a dependency', () =>
 
   it('starts the script and the program of the project before it, and reaches it by --package', async () =>
   {
+    skipWithoutPosixShell();
+
     const project = await setUpNamedProject({ scripts: { sync: 'echo script' }, dependencies: [specHttpDependency] });
     const ownPath = join(project.projectFolderPath, '.rattlebell/release/serve');
 

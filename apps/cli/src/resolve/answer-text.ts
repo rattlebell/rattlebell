@@ -1,4 +1,5 @@
 import type { ListedCheckAnswer, SourcePlace, UnprovedGoal } from '@rattlebell/contract/checks';
+import type { BreakingValues, DetailedAnswer, KnownFact, OpenGoal } from '@rattlebell/proof-system/proof-system';
 
 import { removeUnseenCharacters, toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
@@ -18,11 +19,17 @@ export const formatSourcePlace = (place: SourcePlace): string =>
 // Each character some terminal starts a line at or goes back in one.
 const LINE_BREAK_EXPRESSION = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/gu;
 
+// The lines of a text somebody else wrote, such as what a test printed, each without a character nobody sees.
+export const splitForeignLines = (text: string): string[] =>
+{
+  return removeUnseenCharacters(text).split(LINE_BREAK_EXPRESSION);
+};
+
 // A message of the compiler or the prover, which quotes the source. Each further line stands deeper than the line that
 // names it, also where that one is indented itself.
 export const formatSourceMessage = (message: string): string =>
 {
-  return removeUnseenCharacters(message).replaceAll(LINE_BREAK_EXPRESSION, '\n    ');
+  return splitForeignLines(message).join('\n    ');
 };
 
 // What the proof of an accepted package takes on trust; null where it takes nothing, or for another answer.
@@ -61,20 +68,60 @@ export const countUnprovedGoals = (answer: ListedCheckAnswer): number =>
     : 0;
 };
 
-// Each goal of the answer without a proof, and at the end how many it does not list.
-const listGoalTexts = (answer: ListedCheckAnswer): string[] =>
+const formatBreakingValues = (brokenBy: BreakingValues): string =>
+{
+  const valueTexts = brokenBy.values.map((entry) => `${toOneLine(entry.name)} = ${toOneLine(entry.value)}`);
+  const caveatText = brokenBy.caveat === null ? '' : ` (${toOneLine(brokenBy.caveat)})`;
+
+  return `fails at ${valueTexts.join(', ')}${caveatText}`;
+};
+
+// The short form shows the names alone, since a formula cut to fit reads as another formula.
+const listFactTexts = (facts: KnownFact[], isVerbose: boolean): string[] =>
+{
+  if (isVerbose)
+  {
+    // The text of a fact keeps its line breaks: joined onto one line, a comment in it would swallow the rest.
+    return facts.map((fact) => `known: ${toOneLine(fact.name)} : ${formatSourceMessage(fact.text)}`);
+  }
+
+  const names = new Set(facts.map((fact) => toOneLine(fact.name)));
+
+  return names.size === 0 ? [] : [`known: ${[...names].join(', ')}`];
+};
+
+// What breaks the goal, then what is known at it.
+const listGoalDetails = (goal: OpenGoal, isVerbose: boolean): string[] =>
+{
+  const valueTexts = goal.brokenBy === undefined || goal.brokenBy === null ? [] : [formatBreakingValues(goal.brokenBy)];
+
+  return [...valueTexts, ...listFactTexts(goal.facts ?? [], isVerbose)];
+};
+
+export type GoalLine = {
+  text: string;
+  // What is known of the goal, each to stand one step deeper than the text.
+  details: string[];
+};
+
+// Each goal of the answer without a proof, and at the end how many goals it does not list.
+const listGoalLines = (
+  answer: ListedCheckAnswer | DetailedAnswer,
+  listDetails: (goal: OpenGoal) => string[],
+): GoalLine[] =>
 {
   if (answer.state !== 'refused' || answer.cause?.kind !== 'goals-unproved')
   {
     return [];
   }
 
-  const goalTexts = answer.cause.goals.map(formatUnprovedGoal);
-  const unlistedCount = countUnprovedGoals(answer) - goalTexts.length;
+  const goals: OpenGoal[] = answer.cause.goals;
+  const goalLines = goals.map((goal): GoalLine => ({ text: formatUnprovedGoal(goal), details: listDetails(goal) }));
+  const unlistedCount = countUnprovedGoals(answer) - goals.length;
 
   return unlistedCount > 0
-    ? [...goalTexts, `and ${formatCount(unlistedCount, 'more goal', 'more goals')} not listed`]
-    : goalTexts;
+    ? [...goalLines, { text: `and ${formatCount(unlistedCount, 'more goal', 'more goals')} not listed`, details: [] }]
+    : goalLines;
 };
 
 const formatRefusedCause = (cause: CauseOf<'refused'>, goalCount: number): string =>
@@ -155,35 +202,41 @@ const formatAnswerClause = (answer: ListedCheckAnswer): string =>
 export type AnswerDescription = {
   // Follows the name of the package.
   clause: string;
-  // The unproved goals, each to stand on a line of its own below the clause.
-  goalTexts: string[];
+  // The unproved goals, to stand below the clause, and at the end how many more there are.
+  goalLines: GoalLine[];
 };
 
 export const describeCheckAnswer = (answer: ListedCheckAnswer): AnswerDescription =>
 {
-  return { clause: formatAnswerClause(answer), goalTexts: listGoalTexts(answer) };
+  return {
+    clause: formatAnswerClause(answer),
+    goalLines: listGoalLines(answer, () => []),
+  };
 };
 
-// The same for the author of the proofs, to whom an unproved goal is work that is open.
-export const describeProofAnswer = (answer: ListedCheckAnswer): AnswerDescription =>
+// The same for the author of the proofs, to whom an unproved goal is work that is open, with what helps to close it.
+export const describeProofAnswer = (answer: DetailedAnswer, isVerbose: boolean): AnswerDescription =>
 {
   const goalCount = countUnprovedGoals(answer);
 
-  return goalCount === 0
-    ? describeCheckAnswer(answer)
-    : { clause: formatCount(goalCount, 'open goal', 'open goals'), goalTexts: listGoalTexts(answer) };
-};
+  if (goalCount === 0)
+  {
+    return describeCheckAnswer(answer);
+  }
 
-export const formatAnswerDescription = (description: AnswerDescription): string =>
-{
-  return description.goalTexts.length === 0
-    ? description.clause
-    : [`${description.clause}:`, ...description.goalTexts.map((text) => `  ${text}`)].join('\n');
+  return {
+    clause: formatCount(goalCount, 'open goal', 'open goals'),
+    goalLines: listGoalLines(answer, (goal) => listGoalDetails(goal, isVerbose)),
+  };
 };
 
 // The answer as the clause that follows the name of the package, for a check on this machine and one of the platform.
 // Unproved goals follow it, each on a line of its own.
 export const formatCheckAnswer = (answer: ListedCheckAnswer): string =>
 {
-  return formatAnswerDescription(describeCheckAnswer(answer));
+  const description = describeCheckAnswer(answer);
+
+  return description.goalLines.length === 0
+    ? description.clause
+    : [`${description.clause}:`, ...description.goalLines.map((line) => `  ${line.text}`)].join('\n');
 };

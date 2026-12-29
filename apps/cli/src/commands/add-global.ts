@@ -140,7 +140,7 @@ const settleRequestedPrograms = (params: {
     return { success: true, value: { kind: 'every' } };
   }
 
-  const chosen = choosePublishedProgram(params);
+  const chosen = choosePublishedProgram({ ...params, keptArgumentsClause: '' });
 
   if (!chosen.success)
   {

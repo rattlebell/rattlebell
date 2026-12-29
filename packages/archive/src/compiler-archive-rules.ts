@@ -11,8 +11,9 @@ import {
 
 import type { ArchiveEntry, ArchiveRefusal, ArchiveRules } from './rules.ts';
 
-const RELEASE_COMPILER_PATH = 'rattle';
-const RELEASE_PROOF_KIT_FOLDER_PATH = 'prove';
+// Both relative to the folder of a release.
+export const RELEASE_COMPILER_PATH = 'rattle';
+export const RELEASE_PROOF_KIT_FOLDER_PATH = 'prove';
 
 // The fix of an archive the registry served, which only the maintainers of rattlebell can mend.
 const buildServedArchiveFixFormatter = (archiveName: string): (refusal: ArchiveRefusal) => string =>

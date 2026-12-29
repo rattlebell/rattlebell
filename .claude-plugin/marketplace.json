@@ -1,0 +1,14 @@
+{
+  "name": "rattlebell",
+  "description": "The plugin of rattlebell, the package manager and registry of the language Rattle.",
+  "owner": {
+    "name": "rattlebell",
+    "url": "https://rattlebell.com"
+  },
+  "plugins": [
+    {
+      "name": "rattlebell",
+      "source": "./plugins/rattlebell"
+    }
+  ]
+}

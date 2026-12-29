@@ -24,6 +24,9 @@ export type LockedBuild = LockedCompilerToolchain & { proofKitIntegrity: null; }
 // A whole release, its build part and its proof kit.
 export type LockedRelease = LockedCompilerToolchain & { proofKitIntegrity: Integrity; };
 
+// The key of the store, which says by itself which archives of a release a command needs.
+export type LockedArchives = LockedBuild | LockedRelease;
+
 type ArchiveAddition<TKey> = {
   key: TKey;
   // Verified against the integrity the key names, and consumed whatever the add answers.

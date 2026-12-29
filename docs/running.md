@@ -37,15 +37,21 @@ A script is a shell command of the project with a name. The key [scripts](/docs/
 bell run dev
 ```
 
-- **Where it runs.** `bell` hands the command to `/bin/sh -c` in the folder of the project. It runs on your machine with the rights of your user, also where a program of the project runs in Docker.
+- **Where it runs.** `bell` hands the command to `/bin/sh -c`, or to [a shell on Windows](#scripts-on-windows), in the folder of the project. It runs on your machine with the rights of your user, also where a program of the project runs in Docker.
 - **What it needs.** `rattlebell.json` alone: no install, no toolchain, and no Docker, unless a command in the script needs them.
-- **Its arguments.** `bell` quotes each argument and appends it to the command, so spaces, `$`, and `;` arrive as you typed them. In a chain, the last command alone gets them: `bell run release --dry-run` runs `bell check && bell publish --dry-run`. So end a command where an argument can follow: behind a comment, the arguments are lost, and behind a `;` or an `&`, the shell takes the first one for a command.
+- **Its arguments.** `bell` quotes each argument and appends it to the command, so spaces, `$`, and `;` arrive as you typed them, but a word that starts with a `/` may change on Windows, see [Scripts on Windows](#scripts-on-windows). In a chain, the last command alone gets them: `bell run release --dry-run` runs `bell check && bell publish --dry-run`. So end a command where an argument can follow: behind a comment, the arguments are lost, and behind a `;` or an `&`, the shell takes the first one for a command.
 - **Programs of the project in it.** The `PATH` is the one of your shell and holds no program of the project. A script starts one with `bell run <name>`, or with `bell run --bin <program>` where a script has the same name.
 - **When it runs.** Only when you call it. `bell` knows no script that runs before or after another, and no other command starts one.
 
 A script takes neither `--release` nor `--target`: `bell run` ends with `invalid-request` and starts nothing. It ends the same way for a script that calls itself, directly or through others, and names the chain, such as `dev → serve → dev`.
 
-Scripts do not run on Windows, where `bell run` ends with `host-unsupported`.
+### Scripts on Windows
+
+A script is a line of a POSIX shell on every system, so one script means the same everywhere except for one difference on Windows, which is described below. On Windows, `bell` takes the `sh.exe` of [Git for Windows](https://git-scm.com). It goes through the folders of the `PATH` in order and takes the first shell it finds: a `sh.exe` in the folder, or the one of Git where the folder holds its `git.exe`. A relative entry of the `PATH` never counts. Without a shell, `bell run` ends with `host-unsupported`, and the fix is to install Git for Windows.
+
+The shell of Git for Windows differs in one respect. When it starts a program that is not part of Git, it turns a word that starts with a `/`, or that has one right behind its first `=`, into a Windows path. With `"dev": "node server.js"`, `bell run dev --base /api` gives `node` the argument `C:/Program Files/Git/api`. To turn the conversion off, put `MSYS_NO_PATHCONV=1` in front of the command in the script, as in `MSYS_NO_PATHCONV=1 node server.js`; other systems ignore the variable. The price is that a path the shell writes, such as `$PWD`, then stays `/c/work`, which a program of Windows does not find.
+
+The command with its arguments can have 32,766 characters there. A longer one ends with `invalid-request` before anything starts.
 
 ### Variables of a script
 
@@ -53,7 +59,7 @@ A script gets all variables of your shell, those of `bell` included, so that a `
 
 A program started through `bell run` never gets the variables of `bell`, also from inside a script; see [Variables of the program](#variables-of-the-program).
 
-A `--registry` of the call reaches the script as [RATTLEBELL_REGISTRY](/docs/environment-variables#rattlebell_registry).
+A `--registry` of the call reaches the script as [RATTLEBELL_REGISTRY](/docs/environment-variables#rattlebell_registry), and an `--offline` as [RATTLEBELL_OFFLINE](/docs/environment-variables#rattlebell_offline).
 
 ## A program by its name
 
@@ -68,7 +74,7 @@ A call by name downloads nothing:
 - Where the store lacks the toolchain, it ends with `toolchain-not-installed` and names `bell toolchain install`.
 - Where the compiler runs in Docker and its image is not on the machine, it ends with `docker-run-failed` and names `bell build`, which brings the image.
 
-`bell run` without a name downloads both when they are missing.
+`bell run` without a name downloads both when they are missing. With [--offline](/docs/offline), both forms end with `not-stored` instead, which names what is missing.
 
 A name that nothing has ends with `program-not-found` and the exit status 1. The error lists the scripts and the programs there are, those of a dependency with their package, and names `bell x <name>` as the way to run a [published program](/docs/published-programs). `bell` does not ask the registry whether such a package exists. Where something below `bins/` of the project is broken, the command ends with that fault instead and looks into no dependency, since the broken folder may be the program you meant.
 
@@ -128,7 +134,7 @@ All of this holds for a script as for a program.
 
 The program reads your stdin and writes your stdout and stderr itself. `bell` writes its own lines to stderr alone, so you can pipe the output of the program.
 
-Ctrl+C reaches the program, and `bell` waits until it ended, so a server can shut down in order. A SIGTERM sent to `bell` alone reaches the program too, but of a script only its shell, and not what the shell started.
+Ctrl+C reaches the program, and `bell` waits until it ended, so a server can shut down in order. A SIGTERM sent to `bell` alone reaches the program too, but of a script only its shell, and not what the shell started. Windows has no such signal: there Ctrl+C reaches a script and all it started.
 
 `bell run` exits with the status of the program, or with 128 plus the number of the signal that ended it, such as 130 after Ctrl+C. Where the program did not start, it exits with 1 and names the error. A program can exit with 1 as well, so a caller that has to tell the two apart takes `--json`.
 

@@ -3,7 +3,7 @@ import type { Recipe } from './recipe.ts';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
-import { readScriptArgument, reportScriptFailures } from '@rattlebell/release/check-script';
+import { readScriptArguments, reportScriptFailures } from '@rattlebell/release/check-script';
 
 import { recipeSchema } from './recipe.ts';
 import { findAddedLines, findWatchFaults, RECIPE_PATH, STILL_VALID_PATH } from './watched-files.ts';
@@ -33,7 +33,7 @@ const loadCommittedRecipe = (commit: string): Recipe | null =>
   return text === null ? null : recipeSchema.parse(JSON.parse(text));
 };
 
-const base = readScriptArgument('apps/checker/isolation/check-watched-files.ts', 'base');
+const [base] = readScriptArguments('apps/checker/isolation/check-watched-files.ts', ['base']);
 const baseCommit = runGit(['merge-base', base, 'HEAD']).trim();
 const headRecipe = loadCommittedRecipe('HEAD');
 

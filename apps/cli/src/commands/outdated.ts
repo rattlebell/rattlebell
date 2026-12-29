@@ -34,6 +34,7 @@ import type { PassedOverPackage } from '../resolve/resolve.ts';
 
 import { formatCount } from '../lib/format-count.ts';
 import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
+import { nameEachMissingDocument } from '../lib/offline.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadLocalPackages } from '../lib/project.ts';
 import { buildNext, buildNote, buildStatus, parseAsideProse, shouldShowDetail } from '../output/blocks.ts';
@@ -302,33 +303,37 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
     {
       return released.value.has(locked.name) && findOwnEntry(planned.packages, locked.name)?.source !== 'path';
     });
-    const answered = await loadAnsweredLockedVersions({ loadDocument: loadDocument, versions: asked });
-    const collected = collectResults(answered.map((locked) =>
+
+    return nameEachMissingDocument(loadDocument, async (loadAskedDocument): Promise<BellResult<OutdatedResult>> =>
     {
-      return findOutdatedPackage({
-        locked: locked,
-        manifest: project.manifest,
-        planned: planned,
-        passedOver: plan.value.passedOver,
-        now: now,
-      });
-    }));
+      const answered = await loadAnsweredLockedVersions({ loadDocument: loadAskedDocument, versions: asked });
+      const collected = collectResults(answered.map((locked) =>
+      {
+        return findOutdatedPackage({
+          locked: locked,
+          manifest: project.manifest,
+          planned: planned,
+          passedOver: plan.value.passedOver,
+          now: now,
+        });
+      }));
 
-    if (!collected.success)
-    {
-      return collected;
-    }
+      if (!collected.success)
+      {
+        return collected;
+      }
 
-    const packages = collected.value.filter((outdated): outdated is OutdatedPackage => outdated !== null);
+      const packages = collected.value.filter((outdated): outdated is OutdatedPackage => outdated !== null);
 
-    return {
-      success: true,
-      value: {
-        namedPackages: names.value,
-        packages: packages.toSorted(compareOutdatedPackages),
-        deprecated: listDeprecatedVersions(answered),
-      },
-    };
+      return {
+        success: true,
+        value: {
+          namedPackages: names.value,
+          packages: packages.toSorted(compareOutdatedPackages),
+          deprecated: listDeprecatedVersions(answered),
+        },
+      };
+    });
   },
   blocks: (result, reader) =>
   {

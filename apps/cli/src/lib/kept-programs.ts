@@ -12,7 +12,7 @@ import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
 import { createFolder, deleteEntry, listFolderEntries } from './file-system.ts';
 import { runInClaimedFolder } from './folder-claim.ts';
-import { loadJsonFile, saveJsonFileInPrivateFolder } from './json-file.ts';
+import { buildUnreadableFileError, loadJsonFile, saveJsonFileInPrivateFolder } from './json-file.ts';
 
 const requestedProgramsSchema = z.discriminatedUnion('kind', [
   // Also a program that only a later version brings.
@@ -73,16 +73,6 @@ export const KEPT_PROGRAMS_FOLDER_NAME = 'kept-programs';
 
 const RECORD_FILE_EXTENSION = '.json';
 
-const buildUnreadableRecordError = (filePath: string, systemCode: string): BellError =>
-{
-  return {
-    code: 'file-system-failed',
-    message:
-      `rattlebell could not read its record of kept programs ${filePath}: the file system answered ${systemCode}.`,
-    fix: `Make ${filePath} a file the current user can read, then run the same command again.`,
-  };
-};
-
 // The links of a broken record have no owner any more, so a new add would find their names taken.
 const buildBrokenRecordError = (params: {
   filePath: string;
@@ -132,7 +122,15 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
       case 'absent':
         return { success: true, value: null };
       case 'unreadable':
-        return { success: false, error: buildUnreadableRecordError(filePath, outcome.systemCode) };
+        return {
+          success: false,
+          error: buildUnreadableFileError({
+            filePath: filePath,
+            systemCode: outcome.systemCode,
+            fileText: 'its record of kept programs',
+            remedyText: `Make ${filePath} a file the current user can read`,
+          }),
+        };
       case 'not-json':
         return {
           success: false,

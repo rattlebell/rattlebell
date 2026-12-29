@@ -2,10 +2,11 @@ import type { BellError } from '@rattlebell/contract/errors';
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
 
 import { chmod, lstat, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
@@ -457,6 +458,7 @@ describe('a command name that is taken', () =>
       title: 'a command the PATH finds elsewhere',
       take: async ({ context }: SpecPublishedPackage) =>
       {
+        skipWithoutPosixShell();
         await writeFile(join(context.cwd, 'http'), '#!/bin/sh\n', { mode: 0o755 });
       },
       holder: ({ context }: SpecPublishedPackage) => `the PATH finds ${join(context.cwd, 'http')}`,
@@ -475,7 +477,7 @@ describe('a command name that is taken', () =>
     const context = {
       ...published.context,
       // The current folder stands for any other folder of the PATH.
-      env: { PATH: `${published.context.commandFolderPath}:${published.context.cwd}` },
+      env: { PATH: [published.context.commandFolderPath, published.context.cwd].join(delimiter) },
       askPerson: person.askPerson,
     };
 
@@ -856,6 +858,8 @@ describe('what bell add -g says', () =>
 {
   it('shows the commands, and the line for a PATH without their folder', async () =>
   {
+    skipWithoutPosixShell();
+
     const { context } = await setUpSpecPublishedPackage({ files: [httpFile] });
     const result = getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
@@ -870,7 +874,8 @@ warning  /home/user/bin is not in your PATH. Add this line to the startup file o
   it('says nothing of a PATH that holds the folder', async () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
-    const context = { ...published.context, env: { PATH: `/usr/bin:${published.context.commandFolderPath}` } };
+    const pathVariable = ['/usr/bin', published.context.commandFolderPath].join(delimiter);
+    const context = { ...published.context, env: { PATH: pathVariable } };
     const result = getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(result.isCommandFolderOnPath).toBe(true);

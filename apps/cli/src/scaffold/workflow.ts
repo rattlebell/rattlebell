@@ -32,6 +32,9 @@ jobs:
       - name: Build
         run: bell build
 
+      - name: Test
+        run: bell test
+
       - name: Prove
         run: bell check
 

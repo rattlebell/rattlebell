@@ -1,6 +1,6 @@
 import type { BellError } from '@rattlebell/contract/errors';
 
-import type { Block, RichText, Span, StatusRow, TreeNode } from '../output/blocks.ts';
+import type { Block, DetailedLine, RichText, Span, StatusRow, TreeNode } from '../output/blocks.ts';
 
 import { PROGRAM_NAME } from '../lib/program-name.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
@@ -53,6 +53,11 @@ const indentLines = (lines: string[]): string[] =>
   return lines.map((line) => line === '' ? '' : `${INDENT}${line}`);
 };
 
+const formatDetailedLine = (line: DetailedLine): string[] =>
+{
+  return [...splitRichText(line.text), ...indentLines(line.details.flatMap(splitRichText))];
+};
+
 const formatStatusLines = (rows: StatusRow[]): string[] =>
 {
   const titles = rows.map((row) =>
@@ -71,7 +76,7 @@ const formatStatusLines = (rows: StatusRow[]): string[] =>
       ? title
       : `${title.padEnd(titleWidth)}${COLUMN_GAP}${formatRichText(row.detail)}`;
 
-    return [...line.split('\n'), ...indentLines(row.lines.flatMap(splitRichText))];
+    return [...line.split('\n'), ...indentLines(row.lines.flatMap(formatDetailedLine))];
   });
 };
 

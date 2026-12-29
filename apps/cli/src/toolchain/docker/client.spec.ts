@@ -1,4 +1,4 @@
-import { mkdir, readFile, realpath, symlink } from 'node:fs/promises';
+import { mkdir, realpath, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import type { DockerRun } from './run.ts';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 
-import { createSpecDocker } from '../../testing/docker.ts';
+import { createSpecDocker, loadSpecDockerCalls } from '../../testing/docker.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import {
   DOCKER_PROBE_TIMEOUT_MS,
@@ -17,6 +17,7 @@ import {
   loadBindMounts,
   openDockerDesktop,
   probeDockerImage,
+  pullDockerImage,
   runDockerContainer,
 } from './client.ts';
 import { isolatedDockerReach } from './run.ts';
@@ -70,9 +71,7 @@ const runSpecContainer = async (params: {
 // The subcommand of each call, and of a removal the whole call.
 const loadSpecCalls = async (callsPath: string): Promise<string[]> =>
 {
-  const calls = (await readFile(callsPath, 'utf8')).trimEnd().split('\n');
-
-  return calls.map((call) =>
+  return (await loadSpecDockerCalls(callsPath)).map((call) =>
   {
     return call.startsWith('run ') ? 'run' : call;
   });
@@ -133,6 +132,44 @@ describe('probeDockerImage', () =>
 
     expect(state).toEqual({ kind: testCase.kind });
     expect(await loadSpecCalls(docker.callsPath)).toEqual(['image inspect --format {{.Id}} example.com/image']);
+  });
+});
+
+describe('pullDockerImage', () =>
+{
+  const pullSpecImage = (dockerFolderPath: string): ReturnType<typeof pullDockerImage> =>
+  {
+    return pullDockerImage({
+      image: 'example.com/image',
+      commandText: 'bell fetch',
+      platform: 'linux',
+      folderPath: dockerFolderPath,
+      env: { PATH: dockerFolderPath },
+    });
+  };
+
+  it('downloads the image for the platform of the compiler', async () =>
+  {
+    const docker = await createSpecDocker('exit 0');
+
+    expect(await pullSpecImage(docker.folderPath)).toBeNull();
+    expect(await loadSpecCalls(docker.callsPath)).toEqual(['pull --platform linux/amd64 example.com/image']);
+  });
+
+  it('answers what Docker says of a download that failed', async () =>
+  {
+    const docker = await createSpecDocker('echo "Pulling"; echo "no space left on device" >&2; exit 1');
+
+    const fault = await pullSpecImage(docker.folderPath);
+
+    expect(fault?.code).toBe('docker-run-failed');
+    expect(fault?.message).toContain('Docker says: no space left on device');
+    expect(fault?.message).not.toContain('Pulling');
+  });
+
+  it('answers docker-not-found when the PATH holds no docker', async () =>
+  {
+    expect((await pullSpecImage(await createTemporaryFolder()))?.code).toBe('docker-not-found');
   });
 });
 

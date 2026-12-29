@@ -48,6 +48,9 @@ export type DockerRun = {
   command: string[];
 };
 
+// Of every image, for its pull and its run alike: a run that pulls nothing finds only the platform that was pulled.
+export const DOCKER_PLATFORM = 'linux/amd64';
+
 // Docker reads the value of --mount as one record of CSV.
 const quoteCsvField = (field: string): string =>
 {
@@ -122,7 +125,7 @@ export const planDockerRun = (run: DockerRun): string[] =>
     '--quiet',
     ...imagePullArguments[run.imagePull],
     '--platform',
-    'linux/amd64',
+    DOCKER_PLATFORM,
     ...planReachArguments(run.reach),
     '--read-only',
     '--cap-drop',

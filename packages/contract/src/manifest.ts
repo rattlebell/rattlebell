@@ -40,7 +40,7 @@ const isSpdxExpression = (text: string): boolean =>
 // key, which docs/src/manifest.spec.ts holds.
 
 // A path inside the package, with forward slashes: it never starts at the root of the disk and never climbs.
-const packagePathSchema = z.string().min(1).regex(
+export const packagePathSchema = z.string().min(1).regex(
   /^(?!\/)(?!(?:[^\\]*\/)?\.\.(?:\/|$))[^\\]*$/u,
   'not a path inside the package',
 );

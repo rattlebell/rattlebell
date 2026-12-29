@@ -200,13 +200,20 @@ export const globalCommandOptions = {
   verbose: {
     type: 'boolean',
     default: false,
-    description: 'Print every line of the compiler and every package, where a count stands otherwise.',
+    description:
+      'Print every line of the compiler and every package, where a count stands otherwise, and each known fact of an open goal whole.',
   },
   registry: {
     type: 'string',
     default: null,
     valueName: 'url',
     description: `The registry, by default RATTLEBELL_REGISTRY or ${DEFAULT_REGISTRY_URL}.`,
+  },
+  offline: {
+    type: 'boolean',
+    default: null,
+    description: 'Send no request and take everything from this machine, by default when RATTLEBELL_OFFLINE is set.',
+    negatedDescription: 'Use the network, also when RATTLEBELL_OFFLINE is set.',
   },
   help: {
     type: 'boolean',
@@ -226,8 +233,10 @@ const startingAProjectGuide = {
 } as const satisfies CommandGuide;
 const dependenciesGuide = { title: 'Dependencies', slug: 'dependencies' } as const satisfies CommandGuide;
 const installingGuide = { title: 'Installing', slug: 'installing' } as const satisfies CommandGuide;
+const offlineGuide = { title: 'Offline', slug: 'offline' } as const satisfies CommandGuide;
 const buildingGuide = { title: 'Building', slug: 'building' } as const satisfies CommandGuide;
 const runningGuide = { title: 'Running', slug: 'running' } as const satisfies CommandGuide;
+const testingGuide = { title: 'Testing', slug: 'testing' } as const satisfies CommandGuide;
 const publishedProgramsGuide = {
   title: 'Published programs',
   slug: 'published-programs',
@@ -235,6 +244,7 @@ const publishedProgramsGuide = {
 const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies CommandGuide;
 const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
 const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
+const lintingGuide = { title: 'Linting', slug: 'linting' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
@@ -329,6 +339,18 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: installingGuide,
     note: 'The option has no default: left out, the lockfile is frozen when the environment sets CI.',
+  },
+  fetch: {
+    group: 'packages',
+    alias: null,
+    summary:
+      'Load all that a later run with --offline needs: packages, their documents, the toolchain, and the proof kit.',
+    usage: 'bell fetch',
+    options: {},
+    allowPositionals: false,
+    guide: offlineGuide,
+    note:
+      'It takes rattlebell.lock as it stands and changes no file of the project. The toolchain and its proof kit take several gigabytes. On a machine that runs the compiler in Docker, it also pulls the image. What this machine holds already is not loaded again, except the documents and the list of the toolchains, which can change.',
   },
   update: {
     group: 'packages',
@@ -499,6 +521,40 @@ export const commandCatalogue = {
     note:
       'The name is a script of rattlebell.json, a program of the project, or a program of a direct dependency, and the first of them that has it wins. A script takes neither --release nor --target. A program of a dependency is built on this machine from its installed source, and is not the file the registry proved. Everything after the name, or after a -- in its place, reaches the script or the program unread, also --help and --json. With a name, bell run downloads nothing, so a toolchain that is not installed ends it. It exits with the status of what it started, 128 plus the number of the signal where one ended it, and with 1 when nothing started.',
   },
+  test: {
+    group: 'project',
+    alias: null,
+    summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
+    usage: 'bell test [--lib | --bin <program> | --test <file>] [--include-ignored] [<name>]',
+    options: {
+      'lib': {
+        type: 'boolean',
+        default: false,
+        description: 'Run the tests in the library of the project alone, without the examples in its docs.',
+      },
+      'bin': {
+        type: 'string',
+        default: null,
+        valueName: 'program',
+        description: 'Run the tests in this program of the project alone, by the name bell run --bin knows it by.',
+      },
+      'test': {
+        type: 'string',
+        default: null,
+        valueName: 'file',
+        description: 'Run this file of tests/ alone, named without its ending, such as volume for tests/volume.rt.',
+      },
+      'include-ignored': {
+        type: 'boolean',
+        default: false,
+        description: 'Run the tests marked with #[ignore] too, which are left out otherwise.',
+      },
+    },
+    allowPositionals: true,
+    guide: testingGuide,
+    note:
+      'With a name, it runs the tests whose name holds that text. It runs the #[test] functions in src/, in the programs below bins/, and in tests/, and the examples in the docs of a library, never those of a dependency. It exits with 0 when no test failed, also when there is none, 2 when one failed, and 1 for anything else, such as a mistake in the sources. Beside the count it says what a bell check or a bell prove of the same sources proved before. It needs the toolchain 0.1.0-preview.4 or a newer one.',
+  },
   check: {
     group: 'project',
     alias: null,
@@ -559,6 +615,17 @@ export const commandCatalogue = {
     note:
       'It touches the files of the project alone, never a dependency. With --check it exits with 0 when every file is formatted, 2 when some are not and nothing else is wrong, and 1 for anything else, such as a file with a syntax error.',
   },
+  lint: {
+    group: 'project',
+    alias: null,
+    summary: 'Show the lints of the compiler for the project, first the contracts that say less than they seem to.',
+    usage: 'bell lint',
+    options: {},
+    allowPositionals: false,
+    guide: lintingGuide,
+    note:
+      'It lints the project and its programs, never a dependency, and needs the proof kit of the toolchain. It exits with 0 when there is no lint, 2 when there is one on a contract or one the project denies, 3 when there are only warnings on the code, and 1 when the command failed, such as for a mistake in the sources.',
+  },
   'toolchain install': {
     group: 'toolchain',
     alias: null,
@@ -577,7 +644,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Install the proof kit of the toolchain too, which bell check and bell prove need; it takes several gigabytes.',
+          'Install the proof kit of the toolchain too, which bell check, bell prove, and bell lint need; it takes several gigabytes.',
       },
       'frozen-lockfile': {
         type: 'boolean',

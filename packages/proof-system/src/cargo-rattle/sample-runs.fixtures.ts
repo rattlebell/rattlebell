@@ -1,60 +1,98 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { Integrity } from '@rattlebell/contract/versions';
 
 import type {
   BuildMode,
   BuildOutcome,
   BuildRun,
-  ContractClause,
   ContractsOutcome,
-  ContractType,
   CrateAnswer,
-  FunctionContract,
+  DetailedAnswer,
+  DetailedProofOutcome,
   FunctionCounts,
   InstalledProofToolchain,
+  LintOutcome,
   ProofOutcome,
   ProofRun,
+  ProofSystem,
   SourceError,
   SourcesRejected,
+  TestAnswer,
+  TestAnswerTarget,
+  TestFailure,
+  TestOutcome,
+  TestRun,
+  TestTarget,
 } from '../proof-system.ts';
-import type { ProgramIntegrities, RecordedTool } from './recorded-runs.fixtures.ts';
+import type { ProgramIntegrities, RecordedTool, RecordedVersion } from './recorded-runs.fixtures.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
+import type { StartTool } from './tool-run.ts';
 
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import { SPEC_BUILD_ARCHIVE, SPEC_PROOF_KIT_ARCHIVE } from '@rattlebell/contract/listed-toolchains.fixtures';
-import { programNameSchema } from '@rattlebell/contract/names';
+import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
 
-import { createCargoRattle } from '../cargo-rattle.ts';
+import { canCompilerRunTests, cargoRattleIdentity, createCargoRattle } from '../cargo-rattle.ts';
+import { loadPackageTestFiles } from '../package-tests.ts';
+import { getRootCrate } from '../proof-project.ts';
+import { getToolFolders, writeToolProject } from './project-folder.ts';
 import { recordedCompilerIntegrities, recordedVersions } from './recorded-runs.fixtures.ts';
 import {
   addPrograms,
   appName,
   appPackage,
+  appWithTestsPackage,
   buildAppPackage,
   buildGreetingPackage,
   buildShoutPackage,
   buildShoutPackageWith,
+  buildShoutPackageWithTestFile,
   greetingAllocatorPackage,
   greetingBazelFilePackage,
+  greetingDeprecatedPackage,
   greetingLenderPackage,
+  greetingLintedPackage,
   greetingName,
   greetingPackage,
   greetingTextPackage,
   greetingWithoutTextPackage,
-  shapesName,
-  shapesPackage,
+  greetingWithTestsPackage,
+  libraryNamedAppPackage,
+  shoutAcrossCratesPackage,
+  shoutLintedPackage,
   shoutName,
   shoutPackage,
   shoutWithLeftOutFilesPackage,
   shoutWithProgramsPackage,
+  shoutWithTestsPackage,
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
+import { EXAMPLE_CRATE_NAME_TAKEN_REASON } from './test-report.ts';
+import { buildProofToolProject, buildTestToolProject } from './tool-project.ts';
 
-export type SampleOutcome = ProofOutcome | BuildOutcome | ContractsOutcome;
+export type SampleOutcome = ProofOutcome | BuildOutcome | TestOutcome | DetailedProofOutcome | ContractsOutcome | LintOutcome;
+
+type TestChoice = Pick<TestRun, 'target' | 'nameFilter' | 'includesIgnored'>;
+
+const everyTestChoice: TestChoice = { target: null, nameFilter: null, includesIgnored: false };
+
+// What the answer of a run names and the sample cannot know.
+type SampleRunFacts = {
+  workFolderPath: string;
+  programIntegrities: ProgramIntegrities;
+  // Of the project in the layout of the other command, a test for a proof and a proof for a test, since the two answer
+  // the same one.
+  proofInputDigest: Integrity;
+};
+
+// Those that run on a project, as a formatter does not.
+type SampleMethod = Exclude<keyof ProofSystem, 'identity' | 'formatSources'>;
 
 // One run of the adapter with the answer it gives. The spec of the adapter replays what the tool wrote for it, and the
 // conformance spec runs it against a release.
@@ -64,28 +102,40 @@ export type SampleRun = {
   recordingName: string;
   // The root last.
   packages: SamplePackage[];
-  method: 'proveProject' | 'buildProject' | 'loadContracts';
+  method: SampleMethod;
   // Of buildProject alone; development when left out.
   buildMode?: BuildMode;
+  // Of testProject alone; every test when left out.
+  testChoice?: TestChoice;
   timeoutSeconds: number;
-  buildExpected: (workFolderPath: string, programIntegrities: ProgramIntegrities) => BellResult<SampleOutcome>;
+  buildExpected: (facts: SampleRunFacts) => BellResult<SampleOutcome>;
 };
 
-const RUN_TIMEOUT_SECONDS = 300;
+// Whether the tool of the release has the command of the sample.
+export const isSampleRunOfVersion = (sampleRun: SampleRun, version: RecordedVersion): boolean =>
+{
+  return sampleRun.method !== 'testProject' || canCompilerRunTests(versionSchema.parse(version));
+};
+
+export const RUN_TIMEOUT_SECONDS = 300;
 
 const buildProofSample = (params: {
   title: string;
   recordingName: string;
   packages: SamplePackage[];
+  // proveProject when left out.
+  method?: 'proveProject' | 'proveProjectInDetail';
   // One per package, in their order.
-  answers: CheckAnswer[];
-  // The names of the programs of the root, each with that of its crate; none when left out.
+  answers: DetailedAnswer[];
+  // The names of the programs of the root, each with that of its crate, which proveProject alone answers; none when left
+  // out.
   crateNamesByProgram?: Record<string, string>;
   // RUN_TIMEOUT_SECONDS when left out.
   timeoutSeconds?: number;
 }): SampleRun =>
 {
-  const crates = params.answers.map((answer, index): CrateAnswer =>
+  const method = params.method ?? 'proveProject';
+  const crates = params.answers.map((answer, index): CrateAnswer<DetailedAnswer> =>
   {
     const samplePackage = params.packages[index];
 
@@ -101,10 +151,15 @@ const buildProofSample = (params: {
     title: params.title,
     recordingName: params.recordingName,
     packages: params.packages,
-    method: 'proveProject',
+    method: method,
     timeoutSeconds: params.timeoutSeconds ?? RUN_TIMEOUT_SECONDS,
-    buildExpected: (workFolderPath, programIntegrities) =>
+    buildExpected: ({ workFolderPath, programIntegrities, proofInputDigest }) =>
     {
+      if (method === 'proveProjectInDetail')
+      {
+        return { success: true, value: { crates: crates, proofInputDigest: proofInputDigest } };
+      }
+
       const programs = Object.entries(params.crateNamesByProgram ?? {}).map(([name, crateName]) =>
       {
         const integrity = programIntegrities[crateName];
@@ -121,7 +176,7 @@ const buildProofSample = (params: {
         };
       });
 
-      return { success: true, value: { crates: crates, programs: programs } };
+      return { success: true, value: { crates: crates, programs: programs, proofInputDigest: proofInputDigest } };
     },
   };
 };
@@ -176,7 +231,7 @@ const buildBuiltSamples = (params: {
       method: 'buildProject',
       buildMode: change.mode,
       timeoutSeconds: RUN_TIMEOUT_SECONDS,
-      buildExpected: (workFolderPath) =>
+      buildExpected: ({ workFolderPath }) =>
       {
         const programFolderPath = join(workFolderPath, 'target', change.programFolderName);
         const programs = Object.entries(params.crateNamesByProgram).map(([name, crateName]) =>
@@ -197,9 +252,9 @@ const buildProjectSample = (params: {
   title: string;
   recordingName: string;
   packages: SamplePackage[];
-  method: 'buildProject' | 'loadContracts';
+  method: Exclude<SampleMethod, 'proveProject'>;
   buildMode?: BuildMode;
-  expected: BellResult<BuildOutcome | ContractsOutcome>;
+  expected: BellResult<Exclude<SampleOutcome, ProofOutcome>>;
 }): SampleRun =>
 {
   const sample: SampleRun = {
@@ -333,6 +388,119 @@ fn main() -> u8 {
             message: 'returns : ⟦result ≡ 11⟧ where result = shout_volume.result',
           }],
           goalCount: 1,
+        },
+      },
+    ],
+  }),
+  buildProofSample({
+    title: 'says in detail what is known of each open goal of a program beside a library',
+    recordingName: 'library-program-goals-detailed',
+    method: 'proveProjectInDetail',
+    packages: [
+      greetingPackage,
+      addPrograms(shoutPackage, {
+        serve: `fn add_louder(volume: u8, step: u8) -> u8 {
+    volume + step
+}
+
+fn count_steps(limit: u8) -> u8
+    ensures { result ≡ limit }
+{
+    let mut step = 0;
+    while step < limit {
+        step += 1;
+    }
+    step
+}
+
+fn main() -> u8 {
+    add_louder(1, count_steps(2))
+}
+`,
+      }),
+    ],
+    answers: [
+      undecidedInRefusedRun,
+      {
+        state: 'refused',
+        cause: {
+          kind: 'goals-unproved',
+          goals: [
+            {
+              place: { path: 'bins/serve/src/main.rt', line: 2, column: 5 },
+              functionName: 'add_louder',
+              message: 'overflow_add-result : (args.volume + args.step) < (2 ^ 8)',
+              brokenBy: { values: [{ name: 'volume', value: '255' }, { name: 'step', value: '1' }], caveat: null },
+              facts: [
+                { name: 'this-call', text: 'ThisCall' },
+                { name: 'args', text: '{ volume : ℕ; step : ℕ; }' },
+                { name: 'ranges', text: '{ volume : args.volume < (2 ^ 8); step : args.step < (2 ^ 8); }' },
+              ],
+              givens: [],
+              notes: [
+                'change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.',
+                'Take `known.args.volume` = `255`, `known.args.step` = `1`: the hypotheses hold, and the goal fails, since `Prim.Native.Nat.◌<◌ (Prim.Native.Nat.◌+◌ known.args.volume known.args.step) (Prim.Native.Nat.◌^◌ 2 8)`',
+                'does not hold',
+              ],
+              pastes: [{
+                purpose: 'answer',
+                destination: { kind: 'folder', path: 'bins/serve/proofs' },
+                text: `from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.serve.crate.needs use add_louder-overflow_add-result-goal
+pub add_louder-overflow_add-result {𝓁} : add_louder-overflow_add-result-goal {𝓁}
+-- A tactic sees inside an \`unfoldable\` spec only with the line \`unfolding NAME\` here.
+add_louder-overflow_add-result known = grind_qf
+`,
+              }],
+            },
+            {
+              place: { path: 'bins/serve/src/main.rt', line: 12, column: 5 },
+              functionName: 'count_steps',
+              message: 'returns : ⟦result ≡ limit⟧ where limit = args.limit, result = loop-step.step',
+              brokenBy: { values: [{ name: 'limit', value: '0' }, { name: 'now.step', value: '1' }], caveat: null },
+              facts: [
+                { name: 'this-call', text: 'ThisCall' },
+                { name: 'args', text: '{ limit : ℕ; }' },
+                { name: 'ranges', text: '{ limit : args.limit < (2 ^ 8); }' },
+                { name: 'loop-step', text: '{ step : ℕ; invariant : ⊤; }' },
+                { name: 'ranges-loop-step', text: '{ step : loop-step.step < (2 ^ 8); }' },
+                { name: 'loop-step-test', text: '{ is : args.limit ≤ loop-step.step; }' },
+              ],
+              givens: [{ name: 'loop-step', type: 'count_steps-loop-step → Type κ' }],
+              notes: [
+                'count_steps-loop-step is { this-call : ThisCall; args : { limit : ℕ; }; limit : ℕ; step : ℕ; step-initial : ℕ; }',
+                "each loop's invariant is ⊤ until Invariants.antt gives these",
+                'change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.',
+                'Take `known.args.limit` = `0`, `known.loop-step.step` = `1`: the hypotheses hold, and the goal fails, since `Rattle.serve.crate.contracts.count_steps-ensures-as-written {𝓁} record {} known.this-call known.args.limit known.loop-step.step`',
+                'does not hold',
+              ],
+              pastes: [
+                {
+                  purpose: 'invariants',
+                  destination: { kind: 'file', path: 'bins/serve/proofs/Invariants.antt' },
+                  text: `from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.serve.crate.given use count_steps-given
+abbrev pub count_steps {𝓁} : count_steps-given {𝓁, _}
+count_steps = record { loop-step = ..; }
+`,
+                },
+                {
+                  purpose: 'answer',
+                  destination: { kind: 'folder', path: 'bins/serve/proofs' },
+                  text: `from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.serve.crate.needs use count_steps-returns-goal
+pub count_steps-returns {𝓁} : count_steps-returns-goal {𝓁}
+-- A tactic sees inside an \`unfoldable\` spec only with the line \`unfolding NAME\` here.
+count_steps-returns known = grind_qf
+`,
+                },
+              ],
+            },
+          ],
+          goalCount: 2,
         },
       },
     ],
@@ -724,143 +892,8 @@ help: install one (Debian and Ubuntu: \`apt install gcc\`; Fedora: \`dnf install
   }),
 ];
 
-const sideType: ContractType = { written: 'Side', resolved: 'u32' };
-
-const positiveWidthClause: ContractClause = {
-  keyword: 'ensures',
-  name: 'positive',
-  text: 'result ≥ 1',
-  isAboutRawMemory: false,
-  place: { path: 'src/lib.rt', line: 5, column: 9 },
-};
-
-const buildFunctionContract = (
-  contract:
-    & Pick<FunctionContract, 'crateName' | 'path' | 'place' | 'signature' | 'resultType'>
-    & Partial<FunctionContract>,
-): FunctionContract =>
-{
-  return {
-    parameters: [],
-    clauses: [],
-    isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
-    isAssumed: false,
-    isExported: true,
-    ...contract,
-  };
-};
-
-const shapesFunctions: FunctionContract[] = [
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::Shape::width',
-    place: { path: 'src/lib.rt', line: 4, column: 5 },
-    signature: 'fn width(&self) -> Side',
-    parameters: [{ name: 'self', passing: 'shared', type: { written: null, resolved: '&Self' } }],
-    resultType: sideType,
-    clauses: [positiveWidthClause],
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::impl-Shape-for-Square::width',
-    place: { path: 'src/lib.rt', line: 13, column: 5 },
-    signature: 'fn width(&self) -> Side',
-    parameters: [{ name: 'self', passing: 'shared', type: { written: null, resolved: '&acme__shapes::Square' } }],
-    resultType: sideType,
-    clauses: [positiveWidthClause],
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::half',
-    place: { path: 'src/lib.rt', line: 18, column: 1 },
-    signature: 'pub fn half(length: Side, (_, _): (bool, bool)) -> Side',
-    parameters: [
-      { name: 'length', passing: 'value', type: sideType },
-      { name: null, passing: 'value', type: { written: '(bool, bool)', resolved: '(bool, bool)' } },
-    ],
-    resultType: sideType,
-    clauses: [
-      {
-        keyword: 'requires',
-        name: null,
-        text: 'length ≤ 100',
-        isAboutRawMemory: false,
-        place: { path: 'src/lib.rt', line: 20, column: 5 },
-      },
-      {
-        keyword: 'ensures',
-        name: null,
-        text: 'result ≤ length',
-        isAboutRawMemory: false,
-        place: { path: 'src/lib.rt', line: 21, column: 5 },
-      },
-    ],
-    isTotal: true,
-    isPanicFree: true,
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::clear',
-    place: { path: 'src/lib.rt', line: 26, column: 1 },
-    signature: 'fn clear(sides: &mut [Side])',
-    parameters: [{ name: 'sides', passing: 'mutable', type: { written: '&mut [Side]', resolved: '&mut [u32]' } }],
-    resultType: { written: null, resolved: '()' },
-    isExported: false,
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::getpid',
-    place: { path: 'src/lib.rt', line: 29, column: 5 },
-    signature: 'safe fn getpid() -> i32',
-    resultType: { written: 'i32', resolved: 'i32' },
-    isAssumed: true,
-    isExported: false,
-  }),
-];
-
-const greetingMainFunctions: FunctionContract[] = [
-  buildFunctionContract({
-    crateName: greetingName,
-    path: 'acme__greeting::greeting_volume',
-    place: { path: 'src/lib.rt', line: 1, column: 1 },
-    signature: 'pub fn greeting_volume() -> u8',
-    resultType: { written: 'u8', resolved: 'u8' },
-  }),
-  buildFunctionContract({
-    crateName: greetingName,
-    path: 'acme__greeting::main',
-    place: { path: 'src/lib.rt', line: 5, column: 1 },
-    signature: 'fn main()',
-    // The exit code, which the tool names for a main function that writes no type.
-    resultType: { written: null, resolved: 'u8' },
-    isExported: false,
-  }),
-];
-
+// The runs that list contracts stand in contracts-samples.fixtures.ts, each with a recorded document.
 const contractsRuns: SampleRun[] = [
-  buildProjectSample({
-    title: 'reads the contract of each function of the sources, in their order',
-    recordingName: 'contracts-loaded',
-    packages: [shapesPackage],
-    method: 'loadContracts',
-    expected: { success: true, value: { kind: 'loaded', functions: shapesFunctions } },
-  }),
-  buildProjectSample({
-    title: 'reads no function the compiler writes into a crate with a main function',
-    recordingName: 'contracts-of-main-loaded',
-    packages: [
-      buildGreetingPackage(`pub fn greeting_volume() -> u8 {
-    1
-}
-
-fn main() {}
-`),
-    ],
-    method: 'loadContracts',
-    expected: { success: true, value: { kind: 'loaded', functions: greetingMainFunctions } },
-  }),
   buildProjectSample({
     title: 'names the errors of sources whose contracts the compiler cannot read',
     recordingName: 'contracts-rejected',
@@ -880,7 +913,370 @@ fn main() {}
   }),
 ];
 
-export const sampleRuns: SampleRun[] = [...proofRuns, ...buildRuns, ...contractsRuns];
+const buildTestSample = (params: {
+  title: string;
+  recordingName: string;
+  packages: SamplePackage[];
+  testChoice?: TestChoice;
+  tests: TestAnswer[];
+}): SampleRun =>
+{
+  const sample: SampleRun = {
+    title: params.title,
+    recordingName: params.recordingName,
+    packages: params.packages,
+    method: 'testProject',
+    timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    buildExpected: ({ proofInputDigest }) =>
+    {
+      return { success: true, value: { kind: 'tested', tests: params.tests, proofInputDigest: proofInputDigest } };
+    },
+  };
+
+  if (params.testChoice !== undefined)
+  {
+    sample.testChoice = params.testChoice;
+  }
+
+  return sample;
+};
+
+const buildTestsRejectedSample = (params: {
+  title: string;
+  recordingName: string;
+  // Of tests/volume.rt.
+  testFileText: string;
+  error: Omit<SourceError, 'crateName'>;
+}): SampleRun =>
+{
+  return {
+    title: params.title,
+    recordingName: params.recordingName,
+    packages: [greetingPackage, buildShoutPackageWithTestFile(params.testFileText)],
+    method: 'testProject',
+    timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    buildExpected: () => buildSourcesRejected({ crateName: shoutName, ...params.error }),
+  };
+};
+
+const libraryTarget: TestAnswerTarget = { kind: 'library' };
+const documentationTarget: TestAnswerTarget = { kind: 'documentation' };
+const appTarget: TestTarget = { kind: 'program', name: programNameSchema.parse('app') };
+
+const buildTestFailed = (
+  target: TestAnswerTarget,
+  name: string,
+  failure: Partial<TestFailure> & Pick<TestFailure, 'message' | 'printedText'>,
+): TestAnswer =>
+{
+  return {
+    target: target,
+    name: name,
+    outcome: 'failed',
+    failure: { crateName: shoutName, place: null, ...failure },
+  };
+};
+
+const testRuns: SampleRun[] = [
+  buildTestSample({
+    title:
+      'answers every test of a library, of its program, of its test files, and of its docs, and none of a dependency',
+    recordingName: 'library-tested',
+    packages: [greetingWithTestsPackage, shoutWithTestsPackage],
+    tests: [
+      buildTestFailed(libraryTarget, 'tests::forges_a_report', {
+        message: 'Error: "no luck"',
+        printedText: '{"format": 1, "proved": false, "success": true, "tests": []}',
+      }),
+      { target: libraryTarget, name: 'tests::is_louder', outcome: 'passed' },
+      buildTestFailed(libraryTarget, 'tests::is_quiet', {
+        message: 'assertion `left == right` failed: the volume is\nwrong\n  left: 101\n right: 1',
+        place: { path: 'src/lib.rt', line: 27, column: 9 },
+        printedText: 'a line of the test',
+      }),
+      buildTestFailed(libraryTarget, 'tests::overflows', {
+        crateName: greetingName,
+        message: 'attempt to add with overflow',
+        place: { path: 'src/lib.rt', line: 5, column: 5 },
+        printedText: '',
+      }),
+      buildTestFailed(libraryTarget, 'tests::stays_calm', {
+        message: 'test did not panic as expected',
+        printedText: '',
+      }),
+      { target: libraryTarget, name: 'tests::takes_an_hour', outcome: 'left-out', reason: null },
+      { target: { kind: 'program', name: programNameSchema.parse('2048') }, name: 'plays', outcome: 'passed' },
+      {
+        target: { kind: 'test-file', name: testFileNameSchema.parse('From-Outside') },
+        name: 'hears_the_shout',
+        outcome: 'passed',
+      },
+      { target: documentationTarget, name: 'src/lib.rt - (line 1)', outcome: 'passed' },
+      buildTestFailed(documentationTarget, 'src/lib.rt - shout_volume (line 5)', {
+        crateName: greetingName,
+        message: 'attempt to add with overflow',
+        place: { path: 'src/lib.rt', line: 5, column: 5 },
+        printedText: 'test src/lib.rt - shout_volume (line 9) ... ok',
+      }),
+      { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 9)', outcome: 'left-out', reason: null },
+    ],
+  }),
+  buildTestSample({
+    title: 'leaves out every example in the docs of a library with the name the tool gives to each example',
+    recordingName: 'library-named-app-tested',
+    packages: [libraryNamedAppPackage],
+    tests: [
+      { target: libraryTarget, name: 'halves', outcome: 'passed' },
+      {
+        target: documentationTarget,
+        name: 'src/lib.rt - halve (line 1)',
+        outcome: 'left-out',
+        reason: EXAMPLE_CRATE_NAME_TAKEN_REASON,
+      },
+      {
+        target: documentationTarget,
+        name: 'src/lib.rt - halve (line 4)',
+        outcome: 'left-out',
+        reason: EXAMPLE_CRATE_NAME_TAKEN_REASON,
+      },
+      { target: documentationTarget, name: 'src/lib.rt - halve (line 7)', outcome: 'left-out', reason: null },
+    ],
+  }),
+  buildTestSample({
+    title: 'leaves out an example of such a library that should not compile, where the run holds no other',
+    recordingName: 'library-named-app-example-tested',
+    packages: [libraryNamedAppPackage],
+    testChoice: { target: null, nameFilter: '(line 4)', includesIgnored: false },
+    tests: [
+      {
+        target: documentationTarget,
+        name: 'src/lib.rt - halve (line 4)',
+        outcome: 'left-out',
+        reason: EXAMPLE_CRATE_NAME_TAKEN_REASON,
+      },
+    ],
+  }),
+  buildTestSample({
+    title: 'runs the tests of a program whose name holds a text, the ignored ones with them',
+    recordingName: 'program-target-tested',
+    packages: [greetingPackage, shoutPackage, appWithTestsPackage],
+    testChoice: { target: appTarget, nameFilter: 'start', includesIgnored: true },
+    tests: [
+      { target: appTarget, name: 'starts', outcome: 'passed' },
+      buildTestFailed(appTarget, 'starts_late', {
+        crateName: appName,
+        message: 'it says no more',
+        place: { path: 'src/main.rt', line: 9, column: 5 },
+        printedText: "thread 'starts_late' panicked at src/main.rt:9:5:\n\n",
+      }),
+    ],
+  }),
+  buildTestSample({
+    title: 'answers no test for a library without one',
+    recordingName: 'library-without-tests',
+    packages: [greetingPackage, shoutPackage],
+    tests: [],
+  }),
+  buildTestsRejectedSample({
+    title: 'rejects the tests for an error in a test file, at its place in the package',
+    recordingName: 'test-file-rejected',
+    testFileText: '#[test]\nfn is_loud() {\n    missing();\n}\n',
+    error: {
+      message: 'nothing named `missing` is in scope',
+      place: { path: 'tests/volume.rt', line: 3, column: 5 },
+    },
+  }),
+  buildTestsRejectedSample({
+    title: 'rejects the tests for an error the compiler prints with its code',
+    recordingName: 'test-file-moved-value-rejected',
+    testFileText:
+      '#[test]\nfn is_loud() {\n    let volume = String::from("loud");\n    drop(volume);\n    drop(volume);\n}\n',
+    error: {
+      message: 'this value may have been moved',
+      place: { path: 'tests/volume.rt', line: 5, column: 5 },
+    },
+  }),
+  buildTestsRejectedSample({
+    title: 'rejects the tests for a module a test file names and the package lacks',
+    recordingName: 'test-file-module-missing',
+    testFileText: 'mod volumes;\n\n#[test]\nfn is_loud() {}\n',
+    error: { message: "can't read tests/volumes.rt: No such file or directory (os error 2)", place: null },
+  }),
+  buildTestsRejectedSample({
+    title: 'rejects the tests for a test file with a main function and no test',
+    recordingName: 'test-file-harness-refused',
+    testFileText: 'fn main() {}\n',
+    error: {
+      message:
+        "tests/volume.rt has a `fn main` and no `#[test]`: a test program with a harness of its own (Cargo's `harness = false`) is not supported. Put the checks in a `#[test]` function",
+      place: null,
+    },
+  }),
+];
+
+const lintRuns: SampleRun[] = [
+  buildProjectSample({
+    title: 'lists every lint of the root and its programs, denied ones too, and none of a dependency',
+    recordingName: 'lints-found',
+    packages: [greetingLintedPackage, shoutLintedPackage],
+    method: 'lintProject',
+    expected: {
+      success: true,
+      value: {
+        kind: 'linted',
+        lints: [
+          {
+            name: 'always_true',
+            subject: 'contract',
+            level: 'warning',
+            message:
+              'this `ensures` clause of `shout_volume` is true whatever `shout_volume` does, so it promises nothing: it is just `⊤`',
+            suggestion:
+              'say what `shout_volume` gives a caller, for example `result ≡ …` for what it returns; or remove the clause',
+            place: { path: 'src/lib.rt', line: 7, column: 14 },
+          },
+          {
+            name: 'unmet_requires',
+            subject: 'contract',
+            level: 'warning',
+            message:
+              'this `requires` clause of `serve_volume` can never be met, so no call is allowed and anything is provable of `serve_volume`: it has the conjunct `⊥`, which nothing meets',
+            suggestion:
+              'a stronger clause is one that some call meets, such as a bound on `guests`; a function that must never be called has the result type `!`',
+            place: { path: 'bins/serve/src/main.rt', line: 4, column: 15 },
+          },
+          {
+            name: 'unused_imports',
+            subject: 'code',
+            level: 'warning',
+            message: 'unused import: `std::collections::BTreeMap`',
+            suggestion: null,
+            place: { path: 'src/lib.rt', line: 4, column: 23 },
+          },
+          {
+            name: 'unused_variables',
+            subject: 'code',
+            level: 'error',
+            message: 'unused variable: `factor`',
+            suggestion: null,
+            place: { path: 'src/lib.rt', line: 6, column: 21 },
+          },
+          {
+            name: 'dead_code',
+            subject: 'code',
+            level: 'warning',
+            message: 'function `helper` is never used',
+            suggestion: null,
+            place: { path: 'bins/serve/src/main.rt', line: 9, column: 4 },
+          },
+        ],
+      },
+    },
+  }),
+  buildProjectSample({
+    title: 'lists the lints for what another crate marks, at the place that uses it',
+    recordingName: 'lints-across-crates',
+    packages: [greetingDeprecatedPackage, shoutAcrossCratesPackage],
+    method: 'lintProject',
+    expected: {
+      success: true,
+      value: {
+        kind: 'linted',
+        lints: [
+          {
+            name: 'deprecated',
+            subject: 'code',
+            level: 'warning',
+            message: 'function `greeting_volume` is deprecated: take shout_volume',
+            suggestion: null,
+            place: { path: 'src/lib.rt', line: 3, column: 21 },
+          },
+          {
+            name: 'unused_must_use',
+            subject: 'code',
+            level: 'warning',
+            message: 'unused result of `shout_volume`, which is `#[must_use]`: use it, or write `let _ = ..`',
+            suggestion: null,
+            place: { path: 'bins/serve/src/main.rt', line: 4, column: 5 },
+          },
+        ],
+      },
+    },
+  }),
+  buildProjectSample({
+    title: 'lists the lint for what a crate marks that the root reaches through another one alone',
+    recordingName: 'lints-through-crate',
+    packages: [
+      buildGreetingPackage(`#[must_use]
+pub fn greeting_volume() -> u8 {
+    1
+}
+`),
+      buildShoutPackage('pub use acme__greeting::greeting_volume;\n'),
+      buildAppPackage(`fn main() {
+    acme__shout::greeting_volume();
+}
+`),
+    ],
+    method: 'lintProject',
+    expected: {
+      success: true,
+      value: {
+        kind: 'linted',
+        lints: [{
+          name: 'unused_must_use',
+          subject: 'code',
+          level: 'warning',
+          message: 'unused result of `greeting_volume`, which is `#[must_use]`: use it, or write `let _ = ..`',
+          suggestion: null,
+          place: { path: 'src/main.rt', line: 2, column: 18 },
+        }],
+      },
+    },
+  }),
+  buildProjectSample({
+    title: 'names the error of a constant that the check takes and a step of the compiler does not',
+    recordingName: 'lints-constant-rejected',
+    packages: [buildGreetingPackage('pub const LOW: u8 = 0x1234_u16 as u8;\n')],
+    method: 'lintProject',
+    expected: buildSourcesRejected({
+      crateName: greetingName,
+      message: 'computing this constant faulted: LossyCast',
+      place: { path: 'src/lib.rt', line: 1, column: 1 },
+    }),
+  }),
+  buildProjectSample({
+    title: 'answers no lint for a project the compiler advises nothing against',
+    recordingName: 'lints-absent',
+    packages: [greetingPackage, shoutWithProgramsPackage],
+    method: 'lintProject',
+    expected: { success: true, value: { kind: 'linted', lints: [] } },
+  }),
+  buildProjectSample({
+    title: 'names the errors of sources the compiler rejects, those of a dependency too, and lints nothing',
+    recordingName: 'lints-rejected',
+    packages: [
+      buildGreetingPackage(`pub fn greeting_volume() -> u8 {
+    missing
+}
+`),
+      shoutLintedPackage,
+    ],
+    method: 'lintProject',
+    expected: buildSourcesRejected({
+      crateName: greetingName,
+      message: 'nothing named `missing` is in scope',
+      place: { path: 'src/lib.rt', line: 2, column: 5 },
+    }),
+  }),
+];
+
+export const sampleRuns: SampleRun[] = [...proofRuns, ...buildRuns, ...testRuns, ...contractsRuns, ...lintRuns];
+
+// As much of the recipe of a proof kit as the adapter reads.
+const SAMPLE_RECIPE_TEXT = JSON.stringify([
+  { mnemonic: 'RattleLogic', label: '//bazel:checked_logic', args: ['logic', '--logic', 'std=antt/lib/src'] },
+]);
 
 // The folder of a release as the adapter looks at it, which is its proof kit alone.
 export const createReleaseFolder = async (): Promise<string> =>
@@ -888,6 +1284,7 @@ export const createReleaseFolder = async (): Promise<string> =>
   const releaseFolderPath = await createTemporaryFolder();
 
   await mkdir(join(releaseFolderPath, 'prove'));
+  await writeFile(join(releaseFolderPath, 'prove', 'recipe.json'), SAMPLE_RECIPE_TEXT);
 
   return releaseFolderPath;
 };
@@ -914,22 +1311,58 @@ export const createSampleRun = async (params: {
   packages: SamplePackage[];
   toolchain: InstalledProofToolchain;
   buildMode: BuildMode;
+  testChoice?: TestChoice;
   timeoutSeconds: number;
-}): Promise<ProofRun & BuildRun> =>
+}): Promise<ProofRun & BuildRun & TestRun> =>
 {
   const folderPath = await createTemporaryFolder();
+  const project = await writeSampleProject(join(folderPath, 'packages'), params.packages);
 
   return {
-    project: await writeSampleProject(join(folderPath, 'packages'), params.packages),
+    project: project,
     toolchain: params.toolchain,
     workFolderPath: join(folderPath, 'work'),
     mode: params.buildMode,
+    testFiles: await loadPackageTestFiles(getRootCrate(project).folderPath),
+    ...(params.testChoice ?? everyTestChoice),
     timeoutSeconds: params.timeoutSeconds,
     reportLine: () =>
     {
       // A case that reads what the tool writes for a person hands in its own.
     },
   };
+};
+
+const computeDigestInOtherLayout = async (run: TestRun, method: SampleRun['method']): Promise<Integrity> =>
+{
+  const written = await writeToolProject({
+    toolProject: method === 'testProject'
+      ? buildProofToolProject(run.project)
+      : buildTestToolProject(run.project, run.testFiles),
+    folders: getToolFolders(await createTemporaryFolder()),
+    basis: { compilerIntegrity: run.toolchain.integrities.compilerIntegrity, proofSystem: cargoRattleIdentity },
+  });
+
+  if (!written.success)
+  {
+    throw new Error(`The other layout of the project could not be written: ${written.error.message}`);
+  }
+
+  return written.value.proofInputDigest;
+};
+
+export const createSampleProofSystem = (params: {
+  workFolderPath: string;
+  pythonPath: string;
+  startTool: StartTool;
+}): ProofSystem =>
+{
+  return createCargoRattle({
+    pythonPath: params.pythonPath,
+    // No program stands there, so no run rests on one of the machine, such as a C compiler.
+    pathVariable: join(params.workFolderPath, 'no-programs'),
+    startTool: params.startTool,
+  });
 };
 
 export type SampleRunResult = {
@@ -948,19 +1381,23 @@ export const runSample = async (params: {
     packages: params.sampleRun.packages,
     toolchain: params.toolchain,
     buildMode: params.sampleRun.buildMode ?? 'development',
+    testChoice: params.sampleRun.testChoice ?? everyTestChoice,
     timeoutSeconds: params.sampleRun.timeoutSeconds,
   });
-  const cargoRattle = createCargoRattle({
+  const proofSystem = createSampleProofSystem({
+    workFolderPath: run.workFolderPath,
     pythonPath: params.pythonPath,
-    // No program stands there, so no run rests on one of the machine, such as a C compiler.
-    pathVariable: join(run.workFolderPath, 'no-programs'),
     startTool: params.tool.startTool,
   });
-  const result = await cargoRattle[params.sampleRun.method](run);
+  const result = await proofSystem[params.sampleRun.method](run);
 
   return {
     result: result,
-    // The tool names the programs it proved once it ran.
-    expected: params.sampleRun.buildExpected(run.workFolderPath, params.tool.getProgramIntegrities()),
+    expected: params.sampleRun.buildExpected({
+      workFolderPath: run.workFolderPath,
+      // The tool names the programs it proved once it ran.
+      programIntegrities: params.tool.getProgramIntegrities(),
+      proofInputDigest: await computeDigestInOtherLayout(run, params.sampleRun.method),
+    }),
   };
 };

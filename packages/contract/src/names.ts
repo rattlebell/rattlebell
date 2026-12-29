@@ -4,7 +4,12 @@ import type { BellError, BellResult } from './errors.ts';
 import type { Version } from './versions.ts';
 
 import { compareCodeUnits } from './code-unit-order.ts';
-import { PACKAGE_LOCAL_NAME_MAX_LENGTH, SCOPE_MAX_LENGTH, SCRIPT_NAME_MAX_LENGTH } from './limits.ts';
+import {
+  PACKAGE_LOCAL_NAME_MAX_LENGTH,
+  SCOPE_MAX_LENGTH,
+  SCRIPT_NAME_MAX_LENGTH,
+  TEST_FILE_NAME_MAX_LENGTH,
+} from './limits.ts';
 
 const SEGMENTS_PATTERN = '[a-z0-9]+(?:_[a-z0-9]+)*';
 // A crate name without the scope separator, the form of a scope and of a library crate; Rattle refuses a crate name
@@ -74,6 +79,17 @@ export const programNameSchema = z.string()
   .brand<'ProgramName'>();
 
 export type ProgramName = z.infer<typeof programNameSchema>;
+
+const testFileNameExpression = /^[A-Za-z0-9_][-A-Za-z0-9_.]*$/u;
+
+// A file of tests/ without its ending, as a person types it: volume for tests/volume.rt and for tests/volume/main.rt.
+// It starts with no hyphen, so it is never an option.
+export const testFileNameSchema = z.string()
+  .max(TEST_FILE_NAME_MAX_LENGTH)
+  .regex(testFileNameExpression)
+  .brand<'TestFileName'>();
+
+export type TestFileName = z.infer<typeof testFileNameSchema>;
 
 const scriptNameExpression = /^[A-Za-z0-9][-A-Za-z0-9_.:]*$/u;
 
