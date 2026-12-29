@@ -247,6 +247,18 @@ describe('readCrateFunctionsOutcome', () =>
     ]);
   });
 
+  // A reader that copies its list for each line needs more than three times as long.
+  it('reads the functions of a large graph in a few seconds', { timeout: 5_000 }, () =>
+  {
+    const paths = Array.from({ length: 60_000 }, (_, index) => `acme__base::volume_${index}`);
+    const functions = readSpecCrateFunctions([
+      buildCrateLine('acme__base'),
+      ...paths.map((path, index) => buildFunctionLine(path, { file: 'acme__base/src/lib.rt', line: index + 1 })),
+    ]);
+
+    expect(functions.map((entry) => entry.path)).toEqual(paths);
+  });
+
   it.each([{ unconfined: false }, { unconfined: true }])(
     'leaves out the allocator the compiler writes for a main function, in a crate that is unconfined: $unconfined',
     (crateFields) =>
