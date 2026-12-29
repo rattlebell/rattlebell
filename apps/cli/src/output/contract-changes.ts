@@ -35,7 +35,7 @@ const tierGroups = {
   },
   note: { state: 'done', title: 'Promises as much, or asks for less', note: null },
   added: { state: 'done', title: 'New, or promises more', note: null },
-} satisfies Record<ContractChangeTier, FindingGroup>;
+} as const satisfies Record<ContractChangeTier, FindingGroup>;
 
 const partTexts: Record<FunctionPartKind | TypePartKind, string> = {
   'signature': 'signature',
