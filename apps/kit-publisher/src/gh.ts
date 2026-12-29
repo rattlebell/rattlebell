@@ -1,7 +1,7 @@
 import type { Result } from '@rattlebell/contract/errors';
 
 import { toErrorMessage } from '@rattlebell/archive/error-message';
-import { formatChildProcessOutcome, hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
+import { formatChildProcessOutcome, gatherChildProcess, hasSucceeded } from '@rattlebell/child-process/child-process';
 import { formatInvalidFields } from '@rattlebell/contract/errors';
 import { z } from 'zod';
 
@@ -20,31 +20,24 @@ export const createGhRunner = (params: {
 {
   return async (args) =>
   {
-    const stdoutLines: string[] = [];
-    const stderrLines: string[] = [];
-
-    const outcome = await runChildProcess({
+    const run = await gatherChildProcess({
       command: ['gh', ...args],
       folderPath: process.cwd(),
       env: { PATH: params.pathVariable, HOME: params.home, GH_TOKEN: params.token },
-      onLine: (stream, line) =>
-      {
-        (stream === 'stdout' ? stdoutLines : stderrLines).push(line);
-      },
       timeout: { afterMs: params.timeoutMs, graceMs: GH_TIMEOUT_GRACE_MS },
     });
 
-    if (!hasSucceeded(outcome))
+    if (!hasSucceeded(run.outcome))
     {
       return {
         success: false,
-        error: [`gh ${args.join(' ')} ${formatChildProcessOutcome(outcome)}.`, ...stderrLines].join('\n'),
+        error: [`gh ${args.join(' ')} ${formatChildProcessOutcome(run.outcome)}.`, ...run.errorLines].join('\n'),
       };
     }
 
     // The reader of the lines also splits at U+2028 and U+2029, which JSON holds raw in a text, such as that of a
     // release. A line break there would break the JSON; a space is valid wherever the split fell.
-    return { success: true, value: stdoutLines.join(' ') };
+    return { success: true, value: run.outputLines.join(' ') };
   };
 };
 
