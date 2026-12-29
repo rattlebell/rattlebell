@@ -1,4 +1,4 @@
-import { rm, writeFile } from 'node:fs/promises';
+import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -143,8 +143,10 @@ describe('loadPublishedProject', () =>
     const resolved = buildSpecResolvedPackage(text, []);
     getSpecValue(await loadSpecProject(context, resolved));
     const folderPath = context.store.getPackageFolderPath(text);
-    await rm(join(folderPath, MANIFEST_FILE_NAME), { force: true });
-    await writeFile(join(folderPath, MANIFEST_FILE_NAME), 'no manifest');
+    const manifestPath = join(folderPath, MANIFEST_FILE_NAME);
+    // The store takes the write right from the folder too, so the file is written over, never replaced.
+    await chmod(manifestPath, 0o644);
+    await writeFile(manifestPath, 'no manifest');
 
     expect(getSpecError(await loadSpecProject(context, resolved)).fix)
       .toBe(`Delete ${folderPath}, then run \`bell x\` again, which downloads the package anew.`);
