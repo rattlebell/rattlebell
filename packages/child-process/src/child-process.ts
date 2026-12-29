@@ -4,6 +4,8 @@ import type { Readable } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
+import { forwardProcessSignals, getInterruptScope, isWindows } from './interrupt.ts';
+
 type ChildProcessEndExited = {
   kind: 'exited';
   exitCode: number;
@@ -85,9 +87,6 @@ const isNoSuchProcessError = (error: unknown): boolean =>
   return error instanceof Error && 'code' in error && error.code === 'ESRCH';
 };
 
-// Windows has no process groups and no signals: a signal sent there ends its receiver at once.
-const isWindows = process.platform === 'win32';
-
 const signalProcessGroup = (groupId: number, signal: NodeJS.Signals): void =>
 {
   try
@@ -127,35 +126,6 @@ export const attemptChildStart = <TChild>(startChild: () => TChild): ChildStart<
   }
 };
 
-// Hands each of the signals this process receives on, in place of its default, until the function it answers is called.
-// On Windows it takes them and hands none on, because a console gives Ctrl+C to every process on it.
-export const forwardProcessSignals = (
-  signals: NodeJS.Signals[],
-  forwardSignal: (signal: NodeJS.Signals) => void,
-): () => void =>
-{
-  const receiveSignal = (signal: NodeJS.Signals): void =>
-  {
-    if (!isWindows)
-    {
-      forwardSignal(signal);
-    }
-  };
-
-  for (const signal of signals)
-  {
-    process.on(signal, receiveSignal);
-  }
-
-  return () =>
-  {
-    for (const signal of signals)
-    {
-      process.removeListener(signal, receiveSignal);
-    }
-  };
-};
-
 // A child runs downloaded code, such as the compiler or the rules of a Rattle tree, so no variable of bell, such as
 // RATTLEBELL_TOKEN, reaches it.
 export const buildChildProcessEnv = (env: Record<string, string>): Record<string, string> =>
@@ -187,7 +157,8 @@ type RunChildProcessParams = {
 // reported after the outcome and a process that left the group cannot hold the run open. Except on Windows, the child
 // leads a process group of its own, so each signal but those for the child alone reaches the processes it started and
 // kept in the group: every forwarded signal bell receives while the child runs, and on the timeout SIGINT, then SIGKILL
-// once the grace passed or the run settles with its output still open.
+// once the grace passed or the run settles with its output still open. In a scope of interrupt.ts the interrupt of the
+// scope takes the place of the forwarded signals; one that came already starts no child and answers it as killed.
 const runReportingOutput = (
   params: RunChildProcessParams & {
     // Gets the bytes of stdout as they come, which may break within a character.
@@ -210,9 +181,17 @@ const runReportingOutput = (
     // On Windows a detached child loses the console, and with it the Ctrl+C.
     detached: !isWindows,
   };
+  const interruptScope = getInterruptScope();
 
   return new Promise((resolve) =>
   {
+    if (interruptScope.signal.aborted)
+    {
+      resolve({ kind: 'killed', signal: 'SIGINT' });
+
+      return;
+    }
+
     const start = attemptChildStart(() => spawn(executablePath, childArguments, spawnOptions));
 
     if (!start.success)
@@ -247,7 +226,7 @@ const runReportingOutput = (
     };
 
     // The group of the child no longer gets the SIGINT of the terminal.
-    const stopForwardingToGroup = forwardProcessSignals(params.forwardedSignals ?? ['SIGINT'], signalChildGroup);
+    const stopForwardingToGroup = interruptScope.listen(params.forwardedSignals ?? ['SIGINT'], signalChildGroup);
     const stopForwardingToChild = forwardProcessSignals(params.childOnlySignals ?? [], (signal) =>
     {
       child.kill(signal);
@@ -308,8 +287,8 @@ const runReportingOutput = (
     };
 
     // The child exited, so its outcome stands; it settles once the pipes end, or once the bound passes for a process
-    // that holds them open. After a timeout such a process may be one of the group that ignored the SIGINT, and the
-    // bound may pass before the grace does, so it gets its SIGKILL here.
+    // that holds them open. After a timeout or an interrupt such a process may be one of the group that ignored the
+    // SIGINT, and the bound may pass before the grace does, so it gets its SIGKILL here.
     const settleAfterExit = (outcome: ChildProcessOutcome): void =>
     {
       if (settled)
@@ -329,7 +308,7 @@ const runReportingOutput = (
 
       settleTimer = setTimeout(() =>
       {
-        if (timedOut)
+        if (timedOut || interruptScope.signal.aborted)
         {
           signalChildGroup('SIGKILL');
         }

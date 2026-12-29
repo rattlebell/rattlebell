@@ -68,8 +68,7 @@ import { firstTestingCompilerVersion } from './proof-system.ts';
 
 export const CAPABILITIES_COMMAND_TEXT = 'bell capabilities';
 
-// Once the check answers true, neither a copy of the toolchain nor a program of the run starts. Left out by a command that
-// an interrupt simply ends.
+// Once the check answers true, no program of the run starts. Left out by a command that an interrupt simply ends.
 type RunParams = Pick<ProjectRun, 'isInterrupted'> & {
   context: CommandContext;
   commandText: CompilerCommandText;
@@ -375,7 +374,6 @@ const prepareToolchainPlace = async (
     image: compilerImage.reference,
     imagePull: params.route.imagePull,
     openingBound: params.openingBound ?? null,
-    isInterrupted: params.isInterrupted ?? null,
     reportCopy: () =>
     {
       params.context.report({

@@ -1,31 +1,168 @@
-// Aborts the controller at a SIGINT this process receives while the work runs, in place of ending by it. A child that
-// runs meanwhile still gets the signal. For work whose requests carry the signal of a controller from before.
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+// Windows has no process groups and no signals: a signal sent there ends its receiver at once.
+export const isWindows = process.platform === 'win32';
+
+type SendSignal = (signal: NodeJS.Signals) => void;
+
+// Hands each of the signals this process receives on, in place of its default, until the function it answers is called.
+// On Windows it takes them and hands none on, because a console gives Ctrl+C to every process on it.
+export const forwardProcessSignals = (signals: NodeJS.Signals[], forwardSignal: SendSignal): () => void =>
+{
+  const receiveSignal = (signal: NodeJS.Signals): void =>
+  {
+    if (!isWindows)
+    {
+      forwardSignal(signal);
+    }
+  };
+
+  for (const signal of signals)
+  {
+    process.on(signal, receiveSignal);
+  }
+
+  return () =>
+  {
+    for (const signal of signals)
+    {
+      process.removeListener(signal, receiveSignal);
+    }
+  };
+};
+
+// What can end the work that runs in it before the work is done.
+type InterruptScope = {
+  // Aborted once the interrupt came.
+  signal: AbortSignal;
+  // Hands on what a child of the work gets, until the function it answers is called. The signals are those of this
+  // process the child takes, for a scope that hands on what the process receives.
+  listen: (signals: NodeJS.Signals[], sendSignal: SendSignal) => () => void;
+};
+
+const scopes = new AsyncLocalStorage<InterruptScope | null>();
+
+const processScope: InterruptScope = { signal: new AbortController().signal, listen: forwardProcessSignals };
+
+// The scope the caller runs in; outside of each, no interrupt counts as come, and a child gets the signals of this process.
+export const getInterruptScope = (): InterruptScope =>
+{
+  return scopes.getStore() ?? processScope;
+};
+
+// Whether the work the caller belongs to was interrupted.
+export const isInterrupted = (): boolean =>
+{
+  return getInterruptScope().signal.aborted;
+};
+
+const KILL_GRACE_MS = 5000;
+
+const buildAbortScope = (abortSignal: AbortSignal): InterruptScope =>
+{
+  return {
+    signal: abortSignal,
+    listen: (_signals, sendSignal) =>
+    {
+      let killTimer: NodeJS.Timeout | null = null;
+      const sendInterrupt = (): void =>
+      {
+        sendSignal('SIGINT');
+        killTimer = setTimeout(() =>
+        {
+          sendSignal('SIGKILL');
+        }, KILL_GRACE_MS);
+      };
+
+      abortSignal.addEventListener('abort', sendInterrupt, { once: true });
+
+      return () =>
+      {
+        abortSignal.removeEventListener('abort', sendInterrupt);
+
+        if (killTimer !== null)
+        {
+          clearTimeout(killTimer);
+        }
+      };
+    },
+  };
+};
+
+// Runs work the signal interrupts, as Ctrl+C interrupts a command: a child that runs gets SIGINT, then SIGKILL once the
+// grace passed, and no further child starts. The work itself goes on to its end, so the caller awaits its clean-up.
+export const runInterruptibly = <TResult>(
+  abortSignal: AbortSignal,
+  runWork: () => Promise<TResult>,
+): Promise<TResult> =>
+{
+  return scopes.run(buildAbortScope(abortSignal), runWork);
+};
+
+// Runs a clean-up of work that may be interrupted already, such as the removal of its container: its children start all
+// the same, and get no more than the signals of this process.
+export const runShielded = <TResult>(runWork: () => Promise<TResult>): Promise<TResult> =>
+{
+  return scopes.run(null, runWork);
+};
+
+// Calls back at the interrupt of the scope the caller runs in, at once where it came already, else at each SIGINT this
+// process receives, in place of ending by it, until the function it answers is called.
+const listenForInterrupt = (noteInterrupt: () => void): () => void =>
+{
+  const outerScope = scopes.getStore() ?? null;
+
+  if (outerScope === null)
+  {
+    // Not through forwardProcessSignals, which drops each signal on Windows, where Ctrl+C is a SIGINT here too.
+    process.on('SIGINT', noteInterrupt);
+
+    return () =>
+    {
+      process.removeListener('SIGINT', noteInterrupt);
+    };
+  }
+
+  if (outerScope.signal.aborted)
+  {
+    noteInterrupt();
+  }
+
+  outerScope.signal.addEventListener('abort', noteInterrupt);
+
+  return () =>
+  {
+    outerScope.signal.removeEventListener('abort', noteInterrupt);
+  };
+};
+
+// Aborts the controller at an interrupt while the work runs: the one of the scope the caller runs in, else a SIGINT this
+// process receives, in place of ending by it. A child that runs then still gets the signal, and none starts after it. For
+// work whose requests carry the signal of a controller from before.
 export const runAbortingOnInterrupt = async <TResult>(
   interrupt: AbortController,
   runWork: () => Promise<TResult>,
 ): Promise<TResult> =>
 {
-  const abortWork = (): void =>
+  const scope: InterruptScope = { signal: interrupt.signal, listen: getInterruptScope().listen };
+  const stopListening = listenForInterrupt(() =>
   {
     interrupt.abort();
-  };
-
-  // Not through forwardProcessSignals, which drops each signal on Windows, where Ctrl+C is a SIGINT here too.
-  process.on('SIGINT', abortWork);
+  });
 
   try
   {
-    return await runWork();
+    return await scopes.run(scope, runWork);
   }
   finally
   {
-    process.removeListener('SIGINT', abortWork);
+    stopListening();
   }
 };
 
-// The same for work that asks whether a SIGINT came.
+// The same for work that asks whether an interrupt came.
 export const runNotingInterrupt = <TResult>(
-  runWork: (isInterrupted: () => boolean) => Promise<TResult>,
+  runWork: (hasInterruptCome: () => boolean) => Promise<TResult>,
 ): Promise<TResult> =>
 {
   const interrupt = new AbortController();

@@ -7,6 +7,7 @@ import type { ChildProcessTimeout } from '@rattlebell/child-process/child-proces
 
 import type { DockerRun } from './run.ts';
 
+import { runInterruptibly } from '@rattlebell/child-process/interrupt';
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 
 import { createSpecDocker, loadSpecDockerCalls } from '../../testing/docker.ts';
@@ -34,6 +35,7 @@ type SpecContainerRun = {
 const runSpecContainer = async (params: {
   dockerFolderPath: string;
   timeout?: ChildProcessTimeout;
+  onLine?: () => void;
 }): Promise<SpecContainerRun> =>
 {
   const stdoutLines: string[] = [];
@@ -64,6 +66,7 @@ const runSpecContainer = async (params: {
       const lines = stream === 'stdout' ? stdoutLines : stderrLines;
 
       lines.push(line);
+      params.onLine?.();
     },
   });
 
@@ -309,6 +312,26 @@ wait $pid`);
     const result = await runSpecContainer({ dockerFolderPath: docker.folderPath });
 
     expect(result.end).toEqual({ success: true, value: { kind: 'killed', signal: 'SIGKILL' } });
+    expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run', REMOVE_CALL]);
+  });
+
+  it('removes the container again after an interrupt of the scope the run belongs to', async () =>
+  {
+    const abortController = new AbortController();
+    const docker = await createSpecDocker('echo started; exec /bin/sleep 30');
+
+    const result = await runInterruptibly(abortController.signal, () =>
+    {
+      return runSpecContainer({
+        dockerFolderPath: docker.folderPath,
+        onLine: () =>
+        {
+          abortController.abort();
+        },
+      });
+    });
+
+    expect(result.end).toEqual({ success: true, value: { kind: 'killed', signal: 'SIGINT' } });
     expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run', REMOVE_CALL]);
   });
 

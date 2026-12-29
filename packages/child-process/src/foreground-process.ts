@@ -3,7 +3,8 @@ import type { ChildProcessEnd, ChildProcessOutcome } from './child-process.ts';
 import { spawn } from 'node:child_process';
 import { constants } from 'node:os';
 
-import { attemptChildStart, forwardProcessSignals } from './child-process.ts';
+import { attemptChildStart } from './child-process.ts';
+import { forwardProcessSignals } from './interrupt.ts';
 
 // How a child without a timeout ended.
 export type UnboundedProcessEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
