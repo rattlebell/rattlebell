@@ -14,7 +14,7 @@ import {
   isMachineForm,
   listCommandNames,
 } from './command.ts';
-import { parseRegistryUrl } from './lib/registry.ts';
+import { parseRegistryUrl } from './lib/registry-url.ts';
 
 export type CommandLine = {
   globals: {
