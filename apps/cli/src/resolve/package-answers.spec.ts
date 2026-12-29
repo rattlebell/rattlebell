@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CheckAnswer } from '@rattlebell/contract/checks';
+import { buildTimedOutAnswer, notReachedAnswer } from '@rattlebell/contract/reported-text';
 
 import { buildSpecCrateAnswer, specAcceptedAnswer, specDependencyRefusedAnswer } from '../testing/proof-system.ts';
 import {
@@ -10,8 +10,7 @@ import {
   listReachedPackages,
 } from './package-answers.ts';
 
-const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 60 } };
-const notReachedAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
+const timedOutAnswer = buildTimedOutAnswer(60);
 
 describe('isEveryPackageAccepted', () =>
 {

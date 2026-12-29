@@ -24,6 +24,7 @@ import {
   buildNoVerdictAnswer,
   buildTimedOutAnswer,
   cutMessage,
+  notReachedAnswer,
   toReportedName,
   toReportedNames,
 } from '@rattlebell/contract/reported-text';
@@ -79,8 +80,6 @@ const findInheritedAnswer = (below: AnsweredCrate): CheckAnswer | null =>
       return null;
   }
 };
-
-const notReachedAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
 
 // Fills in the crates without an answer of their own: a refusal below counts before a crate below that cannot be
 // checked, and a crate no cause reaches was not reached, since the run ended at another one.

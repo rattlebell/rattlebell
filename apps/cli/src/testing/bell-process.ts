@@ -1,6 +1,9 @@
+import type { RequestListener } from 'node:http';
+
 import { join } from 'node:path';
 
 import { buildChildProcessEnv, gatherChildProcess } from '@rattlebell/child-process/child-process';
+import { startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 
 import type { ProgramCommand } from '../update-notice/notice.ts';
 
@@ -23,7 +26,7 @@ export const specBellCommand: ProgramCommand = [
   ...(bundlePath === undefined ? sourceArguments : [bundlePath]),
 ];
 
-export type SpecBellEnd = {
+type SpecBellEnd = {
   exitStatus: number | null;
   // The outcome of --json.
   outcome: unknown;
@@ -32,7 +35,7 @@ export type SpecBellEnd = {
 };
 
 // Runs a command with --json, and ends the spec where it writes anything but its JSON.
-export const runSpecBellProcess = async (params: {
+const runSpecBellProcess = async (params: {
   folderPath: string;
   argv: string[];
   registryUrl: string;
@@ -59,5 +62,46 @@ export const runSpecBellProcess = async (params: {
     exitStatus: run.outcome.kind === 'exited' ? run.outcome.exitCode : null,
     outcome: JSON.parse(run.outputLines.join('\n')) as unknown,
     events: run.errorLines.map((line) => JSON.parse(line) as unknown),
+  };
+};
+
+export type SpecBellProject = {
+  folderPath: string;
+  requestPaths: () => string[];
+  // Adds the answers to those of the registry, in the place of one it had for a path.
+  publish: (answers: Record<string, RequestListener>) => void;
+  runBell: (argv: string[]) => Promise<SpecBellEnd>;
+};
+
+// The project in the folder beside a registry of this machine, with bell as a process of its own.
+export const openSpecBellProject = async (params: {
+  folderPath: string;
+  homeFolderPath: string | null;
+  // Of the registry at the start, by path.
+  answers: Record<string, RequestListener>;
+  // Of every other path; left out, the registry knows none.
+  answerOtherPath?: RequestListener;
+}): Promise<SpecBellProject> =>
+{
+  // startSpecRegistry looks each path up anew at a request.
+  const answers = { ...params.answers };
+  const registry = await startSpecRegistry(answers, params.answerOtherPath);
+
+  return {
+    folderPath: params.folderPath,
+    requestPaths: () => registry.requests.map((request) => request.path),
+    publish: (added) =>
+    {
+      Object.assign(answers, added);
+    },
+    runBell: (argv) =>
+    {
+      return runSpecBellProcess({
+        folderPath: params.folderPath,
+        argv: argv,
+        registryUrl: registry.url,
+        homeFolderPath: params.homeFolderPath,
+      });
+    },
   };
 };

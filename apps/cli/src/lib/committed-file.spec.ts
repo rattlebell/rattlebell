@@ -11,13 +11,14 @@ import { createSpecCommit, createSpecRepository, runSpecGit, specGitEnvironment 
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadCommittedFile } from './committed-file.ts';
 
-const loadSpecFile = (
-  folderPath: string,
-  commitName: string,
-  env: Record<string, string> = specGitEnvironment,
-): Promise<CommittedFile> =>
+const loadSpecFile = (params: {
+  folderPath: string;
+  commitName: string;
+  // Left out, specGitEnvironment.
+  env?: Record<string, string>;
+}): Promise<CommittedFile> =>
 {
-  return loadCommittedFile({ commitName: commitName, folderPath: folderPath, fileName: 'file.txt', env: env });
+  return loadCommittedFile({ env: specGitEnvironment, ...params, fileName: 'file.txt' });
 };
 
 describe('loadCommittedFile', () =>
@@ -37,7 +38,7 @@ describe('loadCommittedFile', () =>
 
     for (const commitName of [first, first.slice(0, 7), 'release/next', 'v1', 'HEAD~1', ':/words of the first'])
     {
-      expect(await loadSpecFile(repositoryPath, commitName)).toEqual({
+      expect(await loadSpecFile({ folderPath: repositoryPath, commitName: commitName })).toEqual({
         kind: 'found',
         commit: first,
         text: 'first\nline',
@@ -50,7 +51,9 @@ describe('loadCommittedFile', () =>
     const repositoryPath = await createSpecRepository();
     const commit = await createSpecCommit(repositoryPath, { 'file.txt': 'root', 'apps/app/file.txt': 'app' });
 
-    expect(await loadSpecFile(join(repositoryPath, 'apps', 'app'), 'main')).toEqual({
+    const file = await loadSpecFile({ folderPath: join(repositoryPath, 'apps', 'app'), commitName: 'main' });
+
+    expect(file).toEqual({
       kind: 'found',
       commit: commit,
       text: 'app',
@@ -72,7 +75,11 @@ describe('loadCommittedFile', () =>
 
     for (const variables of repositoryVariables)
     {
-      const file = await loadSpecFile(join(repositoryPath, 'app'), 'main', { ...specGitEnvironment, ...variables });
+      const file = await loadSpecFile({
+        folderPath: join(repositoryPath, 'app'),
+        commitName: 'main',
+        env: { ...specGitEnvironment, ...variables },
+      });
 
       expect(file).toMatchObject({ kind: 'found', text: 'app' });
     }
@@ -97,12 +104,16 @@ describe('loadCommittedFile', () =>
 
     await createSpecCommit(repositoryPath, { 'file.txt': 'text' });
 
-    expect(await loadSpecFile(repositoryPath, commitName)).toEqual({ kind: 'commit-unknown' });
+    expect(await loadSpecFile({ folderPath: repositoryPath, commitName: commitName })).toEqual({
+      kind: 'commit-unknown',
+    });
   });
 
   it('answers commit-unknown in a repository without a commit', async () =>
   {
-    expect(await loadSpecFile(await createSpecRepository(), 'HEAD')).toEqual({ kind: 'commit-unknown' });
+    const folderPath = await createSpecRepository();
+
+    expect(await loadSpecFile({ folderPath: folderPath, commitName: 'HEAD' })).toEqual({ kind: 'commit-unknown' });
   });
 
   it('answers file-missing with the commit where the folder holds the file elsewhere alone', async () =>
@@ -112,8 +123,10 @@ describe('loadCommittedFile', () =>
 
     await createSpecCommit(repositoryPath, { 'app/file.txt': 'text' });
 
-    expect(await loadSpecFile(repositoryPath, 'HEAD')).toMatchObject({ kind: 'file-missing' });
-    expect(await loadSpecFile(join(repositoryPath, 'app'), 'HEAD~1')).toEqual({ kind: 'file-missing', commit: commit });
+    expect(await loadSpecFile({ folderPath: repositoryPath, commitName: 'HEAD' }))
+      .toMatchObject({ kind: 'file-missing' });
+    expect(await loadSpecFile({ folderPath: join(repositoryPath, 'app'), commitName: 'HEAD~1' }))
+      .toEqual({ kind: 'file-missing', commit: commit });
   });
 
   it('answers git-failed, not file-missing, for a file whose object the repository lacks', async () =>
@@ -126,7 +139,7 @@ describe('loadCommittedFile', () =>
 
     await rm(join(repositoryPath, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), { force: true });
 
-    expect(await loadSpecFile(repositoryPath, 'HEAD')).toMatchObject({
+    expect(await loadSpecFile({ folderPath: repositoryPath, commitName: 'HEAD' })).toMatchObject({
       kind: 'git-failed',
       commandText: 'git cat-file',
       outcome: { kind: 'exited', exitCode: 128 },
@@ -135,14 +148,20 @@ describe('loadCommittedFile', () =>
 
   it('answers no-repository for a folder outside of any', async () =>
   {
-    expect(await loadSpecFile(await createTemporaryFolder(), 'HEAD')).toEqual({ kind: 'no-repository' });
+    const folderPath = await createTemporaryFolder();
+
+    expect(await loadSpecFile({ folderPath: folderPath, commitName: 'HEAD' })).toEqual({ kind: 'no-repository' });
   });
 
   it('answers git-missing for a PATH without git', async () =>
   {
-    const env = { PATH: await createTemporaryFolder() };
+    const file = await loadSpecFile({
+      folderPath: await createSpecRepository(),
+      commitName: 'HEAD',
+      env: { PATH: await createTemporaryFolder() },
+    });
 
-    expect(await loadSpecFile(await createSpecRepository(), 'HEAD', env)).toEqual({ kind: 'git-missing' });
+    expect(file).toEqual({ kind: 'git-missing' });
   });
 
   it('answers git-failed with what git wrote for a refusal of the repository', async () =>
@@ -153,7 +172,13 @@ describe('loadCommittedFile', () =>
 exit 128`,
     );
 
-    expect(await loadSpecFile(await createTemporaryFolder(), 'HEAD', { PATH: programFolderPath })).toEqual({
+    const file = await loadSpecFile({
+      folderPath: await createTemporaryFolder(),
+      commitName: 'HEAD',
+      env: { PATH: programFolderPath },
+    });
+
+    expect(file).toEqual({
       kind: 'git-failed',
       commandText: 'git rev-parse',
       outcome: { kind: 'exited', exitCode: 128 },
@@ -168,11 +193,14 @@ exit 128`,
       `echo "$LC_ALL $GIT_NO_LAZY_FETCH $GIT_OPTIONAL_LOCKS \${RATTLEBELL_TOKEN:-unset}" >&2
 exit 2`,
     );
-    const env = { PATH: programFolderPath, LC_ALL: 'de_DE.UTF-8', RATTLEBELL_TOKEN: 'secret' };
 
-    expect(await loadSpecFile(await createTemporaryFolder(), 'HEAD', env)).toMatchObject({
-      errorLines: ['C 1 0 unset'],
+    const file = await loadSpecFile({
+      folderPath: await createTemporaryFolder(),
+      commitName: 'HEAD',
+      env: { PATH: programFolderPath, LC_ALL: 'de_DE.UTF-8', RATTLEBELL_TOKEN: 'secret' },
     });
+
+    expect(file).toMatchObject({ errorLines: ['C 1 0 unset'] });
   });
 
   it('leaves the working tree, the index, and the refs as they are', async () =>
@@ -194,7 +222,8 @@ exit 2`,
     };
     const before = await loadState();
 
-    expect(await loadSpecFile(repositoryPath, 'HEAD~1')).toMatchObject({ kind: 'found', text: 'first' });
+    expect(await loadSpecFile({ folderPath: repositoryPath, commitName: 'HEAD~1' }))
+      .toMatchObject({ kind: 'found', text: 'first' });
     expect(await loadState()).toEqual(before);
   });
 });
