@@ -17,7 +17,7 @@ import type {
 import { formatShortList } from '../lib/format-limited-list.ts';
 import { quoteShortLine } from '../resolve/foreign-text.ts';
 import { optionalTextSchema, parseForeignDocument } from './foreign/documents.ts';
-import { refuseNoCrateHere, toForeignFolderPath } from './foreign/folders.ts';
+import { refuseNoCrateHere, toForeignPath } from './foreign/folders.ts';
 import { listLackedDependencyDecisions } from './foreign/further-crates.ts';
 import { buildNearKeys, listForeignKeys, proofNearKeys, takeFirstStatement } from './foreign/keys.ts';
 import { listOtherNames, toCrateName } from './foreign/names.ts';
@@ -28,7 +28,7 @@ import { readRattleToml } from './rattle-toml.ts';
 
 const isFolderInPackage = (text: string): boolean =>
 {
-  const folderPath = toForeignFolderPath(text);
+  const folderPath = toForeignPath(text);
 
   return folderPath !== null && folderPath.split('/')[0] !== '..';
 };
@@ -90,7 +90,7 @@ const findCrateHere = (file: ForeignFile, document: {
 {
   const crates = Object.entries(document.value.crates).map(([name, crate]) =>
   {
-    return { crateName: name, folderPath: toForeignFolderPath(crate.path) ?? '' };
+    return { crateName: name, folderPath: toForeignPath(crate.path) ?? '' };
   });
 
   const [firstCrate, ...furtherCrates] = crates;
@@ -265,7 +265,7 @@ const resolveCrate = (params: {
 
   if (ownCrate !== null)
   {
-    source = toForeignFolderPath(ownCrate.path) === params.file.currentFolderPath
+    source = toForeignPath(ownCrate.path) === params.file.currentFolderPath
       ? { kind: 'same-folder' }
       : toPathSource(params.file.path, ownCrate.path);
   }

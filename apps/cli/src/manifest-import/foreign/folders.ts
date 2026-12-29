@@ -12,7 +12,7 @@ import { refuseForeignManifest } from './package.ts';
 const absolutePathExpression = /^(?:\/|[A-Za-z]:)/u;
 
 // Without the parts that lead nowhere; empty for the folder it starts at.
-const normalizeFolderPath = (path: string): string =>
+const normalizePath = (path: string): string =>
 {
   // The first dot keeps a path that starts with a slash relative, and the last one drops a slash at the end.
   const joined = posix.join('.', path, '.');
@@ -20,17 +20,18 @@ const normalizeFolderPath = (path: string): string =>
   return joined === '.' ? '' : joined;
 };
 
-// null for a path from the root of a disk, which names no folder beside the file.
-export const toForeignFolderPath = (text: string): string | null =>
+// null for a path that names no file and no folder beside the file: one from the root of a disk, and one with a null byte,
+// which Node.js throws on.
+export const toForeignPath = (text: string): string | null =>
 {
   const path = text.replaceAll('\\', '/');
 
-  return absolutePathExpression.test(path) ? null : normalizeFolderPath(path);
+  return absolutePathExpression.test(path) || path.includes('\0') ? null : normalizePath(path);
 };
 
 export const joinFolderPaths = (folderPath: string, innerPath: string): string =>
 {
-  return normalizeFolderPath(`${folderPath}/${innerPath}`);
+  return normalizePath(`${folderPath}/${innerPath}`);
 };
 
 export type CrateFolder = {

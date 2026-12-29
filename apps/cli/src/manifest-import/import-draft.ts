@@ -23,6 +23,7 @@ import type {
 
 import { quoteShortLine, toShortLine } from '../resolve/foreign-text.ts';
 import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
+import { toForeignPath } from './foreign/folders.ts';
 import { refuseForeignManifest } from './foreign/package.ts';
 
 type PathPackageFound = {
@@ -354,10 +355,10 @@ const formatOtherRootText = (params: { path: string; kind: ProofCrate['kind']; r
     : `${params.path} is a library beside the program, so make it a package of its own`;
 };
 
-// As the manifest writes it; null for a path outside the package.
+// As the manifest writes it; null for a path that names no file inside the package.
 export const parseNamedRootPath = (path: string): string | null =>
 {
-  const root = manifestShape.root.safeParse(path.replace(/^(?:\.\/+)+/u, ''));
+  const root = manifestShape.root.safeParse(toForeignPath(path));
 
   return root.success ? root.data : null;
 };
