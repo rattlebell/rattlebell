@@ -162,7 +162,7 @@ export const loadEarlierLockfile = async (params: {
 
   if (isFile.value)
   {
-    const outcome = await loadJsonFile({ filePath: filePath, schema: lockfileFormat2Schema });
+    const outcome = await loadJsonFile({ filePath: filePath, schema: lockfileFormat2Schema, kind: 'project' });
 
     // A file deleted meanwhile counts as none.
     if (outcome.kind !== 'absent')
@@ -197,6 +197,6 @@ export const loadEarlierLockfile = async (params: {
   return outcomeToEarlierLockfile({
     origin: { kind: 'commit', commit: committedFile.commit },
     lockfileText: `${LOCKFILE_FILE_NAME} of the commit ${formatShortCommit(committedFile.commit)}`,
-    outcome: parseJsonFileText(committedFile.text, lockfileFormat2Schema),
+    outcome: parseJsonFileText(committedFile.text, lockfileFormat2Schema, 'project'),
   });
 };

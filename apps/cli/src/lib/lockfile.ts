@@ -66,7 +66,11 @@ const findOtherFormatError = (wording: LockfileWording, json: unknown): BellErro
 
 export const loadLockfileOutcome = (projectFolderPath: string): Promise<JsonFileOutcome<LockfileFormat2>> =>
 {
-  return loadJsonFile({ filePath: join(projectFolderPath, LOCKFILE_FILE_NAME), schema: lockfileFormat2Schema });
+  return loadJsonFile({
+    filePath: join(projectFolderPath, LOCKFILE_FILE_NAME),
+    schema: lockfileFormat2Schema,
+    kind: 'project',
+  });
 };
 
 // A lockfile of another format is an error that says what to do.

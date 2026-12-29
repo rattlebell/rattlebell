@@ -8,7 +8,15 @@ import { projectManifestSchema } from '@rattlebell/contract/manifest';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { createManifest, loadLocalPackages, loadManifest, loadProject, saveManifest } from './project.ts';
+import {
+  createManifest,
+  loadInstalledManifest,
+  loadLocalPackages,
+  loadManifest,
+  loadPathManifest,
+  loadProject,
+  saveManifest,
+} from './project.ts';
 
 const writeSpecManifest = async (params: {
   folderPath: string;
@@ -39,6 +47,39 @@ const loadSpecProject = async (folderPath: string): Promise<Awaited<ReturnType<t
 
 describe('loadManifest', () =>
 {
+  it('names both lines of a repeated local key and still reads a version already published', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const manifest = `{
+  "name": "demo", "version": "0.1.0", "description": "A demo.", "license": "MIT",
+  "dependencies": {
+    "alpha": "^1.0.0",
+    "\\u0061lpha": "^2.0.0"
+  }
+}`;
+    await writeFile(join(folderPath, 'rattlebell.json'), manifest);
+
+    for (const load of [loadManifest, loadPathManifest])
+    {
+      const error = getSpecError(await load(folderPath));
+
+      expect(error.code).toBe('invalid-manifest');
+      expect(error.message).toContain('the key "alpha" appears on lines 4 and 5');
+    }
+
+    expect(getSpecValue(await loadInstalledManifest(folderPath)).dependencies).toEqual({ alpha: '^2.0.0' });
+  });
+
+  it('accepts a byte order mark before the project manifest', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const file = join(folderPath, 'rattlebell.json');
+    await writeSpecManifest({ folderPath: folderPath, name: 'demo', dependencies: {} });
+    await writeFile(file, `\uFEFF${await readFile(file, 'utf8')}`);
+
+    expect(getSpecValue(await loadManifest(folderPath)).name).toBe('demo');
+  });
+
   it('answers the manifest of the folder with its defaults filled', async () =>
   {
     const folderPath = await createTemporaryFolder();

@@ -61,7 +61,7 @@ export const loadManifestOutcome = (
   schema: JsonFileSchema<ProjectManifest>,
 ): Promise<JsonFileOutcome<ProjectManifest>> =>
 {
-  return loadJsonFile({ filePath: join(folderPath, MANIFEST_FILE_NAME), schema: schema });
+  return loadJsonFile({ filePath: join(folderPath, MANIFEST_FILE_NAME), schema: schema, kind: 'project' });
 };
 
 const manifestOutcomeToResult = (
@@ -155,7 +155,12 @@ export const loadPathManifest = async (folderPath: string): Promise<BellResult<P
 // The manifest of an unpacked version of the registry, which may hold a key of a later release.
 export const loadInstalledManifest = async (folderPath: string): Promise<BellResult<ProjectManifest>> =>
 {
-  return manifestOutcomeToResult(folderPath, await loadManifestOutcome(folderPath, installedManifestSchema));
+  const outcome = await loadJsonFile({
+    filePath: join(folderPath, MANIFEST_FILE_NAME),
+    schema: installedManifestSchema,
+  });
+
+  return manifestOutcomeToResult(folderPath, outcome);
 };
 
 type FoundManifest = {

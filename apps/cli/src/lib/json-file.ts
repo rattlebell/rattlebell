@@ -5,6 +5,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { JsonFileSchema, JsonTextOutcomeNotJson, JsonValueOutcome } from '../resolve/json-text.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { findRepeatedJsonKey, stripByteOrderMark } from '@rattlebell/contract/project-json';
 
 import { parseJsonText, parseJsonValue } from '../resolve/json-text.ts';
 import {
@@ -73,25 +74,40 @@ const loadFileText = async (filePath: string): Promise<FileText> =>
   }
 };
 
-// The text of a JSON file, wherever it was read.
+// Only local project files have to name each key once. Versions published before that rule stay readable.
+type JsonFileKind = 'project' | 'other';
+
 export const parseJsonFileText = <TValue>(
   text: string,
   schema: JsonFileSchema<TValue>,
+  kind: JsonFileKind = 'other',
 ): JsonTextOutcomeNotJson | JsonValueOutcome<TValue> =>
 {
-  const json = parseJsonText(text);
+  const source = kind === 'project' ? stripByteOrderMark(text) : text;
+  const json = parseJsonText(source);
 
-  return json.kind === 'not-json' ? json : parseJsonValue(json.value, schema);
+  if (json.kind === 'not-json')
+  {
+    return json;
+  }
+
+  const repeated = kind === 'project' ? findRepeatedJsonKey(source) : null;
+
+  // No pin or format can be inferred from a file with ambiguous keys.
+  return repeated === null
+    ? parseJsonValue(json.value, schema)
+    : { kind: 'invalid', issueList: repeated, json: undefined };
 };
 
 export const loadJsonFile = async <TValue>(params: {
   filePath: string;
   schema: JsonFileSchema<TValue>;
+  kind?: JsonFileKind;
 }): Promise<JsonFileOutcome<TValue>> =>
 {
   const fileText = await loadFileText(params.filePath);
 
-  return fileText.kind === 'text' ? parseJsonFileText(fileText.text, params.schema) : fileText;
+  return fileText.kind === 'text' ? parseJsonFileText(fileText.text, params.schema, params.kind) : fileText;
 };
 
 // By code unit, so every machine writes the same bytes.

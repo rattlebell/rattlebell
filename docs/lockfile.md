@@ -2,6 +2,8 @@
 
 This page describes `rattlebell.lock`, the file that pins every package of the graph to one version and one hash, and the Rattle compiler of the project to its hashes.
 
+Each key may appear only once in the same object. After a merge, `bell` reports the two lines of a repeated key so you can check what each side changed. It accepts a UTF-8 byte order mark at the start of the file.
+
 ## What it holds
 
 `bell install` always writes `rattlebell.lock` beside `rattlebell.json`. Commit it with your project.

@@ -6,6 +6,8 @@ Every project has one `rattlebell.json` in its root folder. `bell new` creates i
 
 `rattlebell.json` is the only manifest of a project: `bell` writes no `Rattle.json` there and reads one only for `bell init --from`, so `cargo rattle` run by hand in a project needs one you write yourself.
 
+In each JSON object, write a key only once. If a merge leaves two `dependencies` keys, combine their entries under one key. `bell` reports both lines before it changes the project or packs it. A UTF-8 byte order mark at the start of the file is allowed and stays out of the package.
+
 ## Example
 
 ```json
