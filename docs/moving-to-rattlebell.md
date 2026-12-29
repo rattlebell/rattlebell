@@ -19,7 +19,7 @@ Without a file, `bell init --from` takes the first of these files the current fo
 | `Rattle.json`              | cargo-rattle                    |
 | `BUILD.bazel`, `BUILD`     | Bazel, with the rules of Rattle |
 
-The command writes `rattlebell.json` and nothing else: it changes no file of the other tool, so both can stand side by side until you are done. As every `bell init`, it stops when the folder holds a `rattlebell.json` already, and it pins the newest release of the Rattle compiler.
+The command writes `rattlebell.json`, installs the dependencies it took, and writes `rattlebell.lock`. It changes no file of the other tool, so both can stand side by side until you are done, and it adds none of the files a [new project](/docs/starting-a-project#the-files) starts with. As every `bell init`, it stops when the folder holds a `rattlebell.json` already or when a link stands in the place of its sources, and it pins the newest release of the Rattle compiler; see [Starting a project](/docs/starting-a-project#the-compiler).
 
 It reads some files beside the one you name: `rattle.toml` for `Rattle.json`, and for a package of Bazel or Rattlery the `BUILD.bazel`, `rattlery.json`, `rtly.toml`, and `rattle.toml` in its folder and the nearest `MODULE.bazel` at or above it. It runs none of them. Of a `BUILD.bazel` it reads the values that are written out, and lists each one that only Bazel can work out, such as a `select` or a `glob`.
 
@@ -70,14 +70,17 @@ Of a `BUILD.bazel`, only `load`, `exports_files`, and a text that stands alone, 
 
 With `--json`, the same lists stand in `imported`; see [JSON output](/docs/json-output#an-import).
 
-When the registry does not answer, `bell` writes the manifest all the same, and the dependencies it could not look up are undecided.
+When the registry does not answer, `bell` writes the manifest all the same, and the dependencies it could not look up are undecided. When the install does not finish, such as for a path dependency whose folder has no `rattlebell.json` yet, the manifest stays too, and the output says why.
 
 ## After the import
 
+Settle what the command listed, then build and prove:
+
 ```sh
-bell install
 bell build
 bell check
 ```
+
+Where the output says that the install did not finish, run `bell install` first. The install makes the folder `.rattlebell/`, so add that line to your `.gitignore`.
 
 A program beside a library in one folder moves to a folder of its own, `bins/<name>/src/main.rt`; see [Programs](/docs/manifest#programs). Once everything builds, delete the files of the other tool, or keep them for the people who still use it.
