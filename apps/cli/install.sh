@@ -202,7 +202,7 @@ report_install() {
   fi
 
   case ":$PATH:" in
-    *":$bin_folder:"*) ;;
+    *":$bin_folder:"* | *":$bin_folder/:"*) ;;
     *)
       say "$bin_folder is not in your PATH. Add this line to the startup file of your shell:"
       say "  export PATH=$(quote_for_shell "$bin_folder"):\"\$PATH\""
