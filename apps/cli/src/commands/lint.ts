@@ -15,7 +15,7 @@ import { buildAside, buildStatus } from '../output/blocks.ts';
 import { getGroupedFindingsExitStatus, groupFindings, listGroupedFindingBlocks } from '../output/finding-blocks.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
 import { buildProjectSourcesTexts, buildUnansweredRunError } from '../toolchain/project-build.ts';
-import { runInKeptProofFolder } from '../toolchain/project-run.ts';
+import { runProofKitCommand } from '../toolchain/project-run.ts';
 
 export type LintResult = {
   projectName: PackageName;
@@ -92,7 +92,7 @@ const buildLintAnnotation = (params: {
 export const lintCommand: Command<'lint', LintResult> = {
   run: async (_, context) =>
   {
-    return runInKeptProofFolder({
+    return runProofKitCommand({
       context: context,
       name: 'lint',
       run: async (opened, proofRun) =>

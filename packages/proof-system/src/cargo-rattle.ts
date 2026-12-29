@@ -539,7 +539,8 @@ const buildCrateRootFile = (crate: ProofCrate): CrateRootFile =>
   return { name: crate.name, rootFilePath: `${crate.name}/${crate.rootFilePath}` };
 };
 
-// The lints of the root and its programs, whose interfaces a check left in the target folder.
+// The lints of the root and its programs, once a check left the interfaces of the crates they depend on in the target
+// folder.
 const lintCheckedSources = async (params: {
   host: ToolHost;
   run: ProofRun;

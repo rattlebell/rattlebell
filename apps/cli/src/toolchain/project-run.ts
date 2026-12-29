@@ -562,7 +562,7 @@ export const openFormatRun = async (params: RunParams): Promise<BellResult<Opene
 };
 
 // Opens the run of a command that needs the proof kit and keeps its work folder, which bears its name.
-export const runInKeptProofFolder = async <T>(params: {
+export const runProofKitCommand = async <T>(params: {
   context: CommandContext;
   name: 'prove' | 'lint';
   run: (opened: OpenedProofRun, proofRun: ProofRun) => Promise<BellResult<T>>;
