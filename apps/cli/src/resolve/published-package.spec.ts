@@ -16,7 +16,7 @@ import {
   specOtherCompiler,
 } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
-import { buildContradictingDependencies } from '@rattlebell/resolver/contradicting-packages.fixtures';
+import { buildContradictingVersions } from '@rattlebell/resolver/contradicting-packages.fixtures';
 import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -610,21 +610,12 @@ describe('resolvePublishedPackage where nothing is taken', () =>
 
   it('claims no conflict where the search gave up', async () =>
   {
-    const contradicting = Object.entries(buildContradictingDependencies(20));
+    const contradicting = Object.entries(buildContradictingVersions(20));
     const dependencies = Object.fromEntries(contradicting.map(([name]) => [name, '*']));
     const error = getSpecError(
       await resolve([
         buildDocument('acme__http', [{ version: '1.0.0', dependencies: dependencies }]),
-        ...contradicting.map(([name, versions]) =>
-        {
-          return buildDocument(
-            name,
-            Object.entries(versions).map(([version, dependencies]) =>
-            {
-              return { version: version, dependencies: dependencies };
-            }),
-          );
-        }),
+        ...contradicting.map(([name, versions]) => buildDocument(name, versions)),
       ]),
     );
 

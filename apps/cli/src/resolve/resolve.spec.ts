@@ -33,8 +33,8 @@ import {
   specOtherCompiler,
 } from '@rattlebell/contract/package-document.fixtures';
 import {
-  buildContradictingDependencies,
   buildContradictingRootRanges,
+  buildContradictingVersions,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
 import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refusals.fixtures';
@@ -3225,12 +3225,9 @@ describe('resolveDependencies with accepted combinations', () =>
 describe('resolveDependencies on packages that contradict each other', () =>
 {
   const contradictingRanges = buildContradictingRootRanges(20);
-  const contradictingDocuments = Object.entries(buildContradictingDependencies(20)).map(([name, versions]) =>
+  const contradictingDocuments = Object.entries(buildContradictingVersions(20)).map(([name, versions]) =>
   {
-    return buildPackageDocument(
-      name,
-      Object.entries(versions).map(([version, dependencies]) => ({ version: version, dependencies: dependencies })),
-    );
+    return buildPackageDocument(name, versions);
   });
 
   it('answers resolution-gave-up with the packages, and claims no conflict', async () =>

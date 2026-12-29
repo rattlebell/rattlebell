@@ -5,41 +5,40 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
-import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { BisectOutcomeFound, BisectResult } from '../resolve/bisect/bisect-result.ts';
-import type { BisectInputs } from '../resolve/bisect/changes.ts';
 import type { SpecMachine } from '../testing/locked-project.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
+import type { SpecPublishedVersion } from '../testing/resolver-world.ts';
 import type { SpecRelease } from '../testing/tarballs.ts';
 import type { SpecVersions } from '../testing/version-prover.ts';
 
 import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
-import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import {
-  buildContradictingDependencies,
   buildContradictingRootRanges,
+  buildContradictingVersions,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
+import { buildSpecPublishedBisectInputs } from '../resolve/bisect/bisect.fixtures.ts';
 import { buildSpecClause, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specListedRelease, specLockedRelease } from '../testing/compiler-release.ts';
-import { toSpecVersion } from '../testing/dependency-commands.ts';
+import { toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
 import { loadSpecFolderContents } from '../testing/folder-contents.ts';
 import { createSpecMachine } from '../testing/locked-project.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
-import { buildSpecAppLockfile, buildSpecCrateManifest } from '../testing/project-crates.ts';
+import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { specAcceptedAnswer, specRefusedAnswer } from '../testing/proof-system.ts';
 import { listLeftWorkFolders } from '../testing/resolved-packages.ts';
+import { listSpecVersions } from '../testing/resolver-world.ts';
 import { serveSpecArchives, serveSpecReleases, serveSpecToolchainList } from '../testing/served-answers.ts';
 import { createTemporaryFolderOfFiles } from '../testing/temporary-folder.ts';
 import {
@@ -70,11 +69,6 @@ const INTERRUPTED_REASON = 'The run was interrupted before this was known.';
 // reach that bound; the search settles twelve before it.
 const GIVE_UP_TIMEOUT_MS = 30_000;
 
-const listServed = (...versions: string[]): SpecRelease[] =>
-{
-  return versions.map((version) => ({ version: version }));
-};
-
 const isSpecVersions = (versions: SpecVersions, expected: Record<string, string>): boolean =>
 {
   return Object.entries(expected).every(([name, version]) => versions[name] === version);
@@ -87,35 +81,15 @@ const proveBroken = (isBroken: (versions: SpecVersions) => boolean): SpecProofSy
   });
 };
 
-const serveSpecMoves = (packages: SpecMoves['packages']): LockedRegistryVersion[] =>
+const serveSpecMoves = (packages: SpecMoves['packages']): SpecPublishedVersion[] =>
 {
-  return Object.entries(packages).flatMap(([name, releases]) => serveSpecReleases(name, releases));
-};
-
-const buildSpecMovesLockfile = (params: {
-  moves: SpecMoves;
-  served: LockedRegistryVersion[];
-  versions: Record<string, string>;
-}): LockfileFormat2 =>
-{
-  const registryEntries = Object.entries(params.versions).map(([name, version]): [string, unknown] =>
+  return Object.entries(packages).flatMap(([name, releases]) =>
   {
-    const locked = params.served.find((candidate) => candidate.name === name && candidate.version === version);
-    const fields = params.moves.packages[name]?.find((candidate) => candidate.version === version);
-
-    return [name, {
-      source: 'registry',
-      version: version,
-      integrity: locked?.integrity,
-      dependencies: Object.keys(fields?.dependencies ?? {}),
-    }];
+    return serveSpecReleases(name, releases).map((served, i) =>
+    {
+      return { ...served, dependencies: releases[i]?.dependencies ?? {} };
+    });
   });
-  const pathEntries = Object.entries(params.moves.locals ?? {}).map(([name, local]): [string, unknown] =>
-  {
-    return [name, { source: 'path', path: local.path, dependencies: Object.keys(local.dependencies) }];
-  });
-
-  return buildSpecAppLockfile(Object.fromEntries([...registryEntries, ...pathEntries]));
 };
 
 type SpecBisectRun = {
@@ -156,7 +130,7 @@ const createSpecBisectProject = async (
     getStore: () => machine.buildContext({ isOffline: false }).store,
     run: (moves, options = {}) =>
     {
-      const served = serveSpecMoves(moves.packages);
+      const published = serveSpecMoves(moves.packages);
       const context: CommandContext = {
         ...machine.buildContext({ isOffline: options.isOffline ?? false }),
         report: (event) =>
@@ -167,7 +141,7 @@ const createSpecBisectProject = async (
       };
       const loadServedDocument = memoizeLoad((name) => context.registry.packages.getPackageDocument({ name: name }));
       const locals = Object.entries(moves.locals ?? {});
-      const inputs: BisectInputs = {
+      const inputs = buildSpecPublishedBisectInputs({
         root: buildSpecCrateManifest({
           name: 'app',
           root: 'src/main.rt',
@@ -178,7 +152,7 @@ const createSpecBisectProject = async (
         locals: Object.fromEntries(locals.map(([name, local]) =>
         {
           return [
-            packageNameSchema.parse(name),
+            toSpecName(name),
             {
               manifest: buildSpecCrateManifest({ name: name, root: 'src/lib.rt', dependencies: local.dependencies }),
               path: local.path,
@@ -187,9 +161,11 @@ const createSpecBisectProject = async (
         })),
         loadDocument: async (name) => options.loadDocument?.() ?? loadServedDocument(name),
         now: context.now(),
-        earlier: buildSpecMovesLockfile({ moves: moves, served: served, versions: moves.earlier }),
-        current: buildSpecMovesLockfile({ moves: moves, served: served, versions: moves.current }),
-      };
+        published: published,
+        toolchains: { toolchain: specLockedRelease },
+        earlier: moves.earlier,
+        current: moves.current,
+      });
 
       events.splice(0);
 
@@ -209,16 +185,16 @@ const createSpecBisectProject = async (
 // geometry moves over two versions between, and the two others by one step.
 const geometryAmongThree: SpecMoves = {
   packages: {
-    geometry: listServed('1.0.0', '2.0.0', '2.1.0', '3.0.0'),
-    json: listServed('1.0.0', '1.2.0'),
-    parser: listServed('1.0.0', '1.1.0'),
+    geometry: listSpecVersions('1.0.0', '2.0.0', '2.1.0', '3.0.0'),
+    json: listSpecVersions('1.0.0', '1.2.0'),
+    parser: listSpecVersions('1.0.0', '1.1.0'),
   },
   earlier: { geometry: '1.0.0', json: '1.0.0', parser: '1.0.0' },
   current: { geometry: '3.0.0', json: '1.2.0', parser: '1.1.0' },
 };
 
 const geometryAlone: SpecMoves = {
-  packages: { geometry: listServed('1.0.0', '2.0.0', '2.1.0', '3.0.0') },
+  packages: { geometry: listSpecVersions('1.0.0', '2.0.0', '2.1.0', '3.0.0') },
   earlier: { geometry: '1.0.0' },
   current: { geometry: '3.0.0' },
 };
@@ -228,7 +204,7 @@ const buildFiveMoves = (): SpecMoves =>
   const names = ['alpha', 'beta', 'delta', 'gamma', 'omega'];
 
   return {
-    packages: Object.fromEntries(names.map((name) => [name, listServed('1.0.0', '1.1.0')])),
+    packages: Object.fromEntries(names.map((name) => [name, listSpecVersions('1.0.0', '1.1.0')])),
     earlier: Object.fromEntries(names.map((name) => [name, '1.0.0'])),
     current: Object.fromEntries(names.map((name) => [name, '1.1.0'])),
   };
@@ -391,7 +367,7 @@ describe('bisectProject', () =>
     const result = getSpecValue(
       await project.run({
         packages: {
-          base: listServed('1.0.0', '1.1.0'),
+          base: listSpecVersions('1.0.0', '1.1.0'),
           geometry: [{ version: '1.0.0', dependencies: { base: '*' } }, { version: '2.0.0' }],
           parser: [{ version: '1.0.0' }, { version: '1.1.0', dependencies: { base: '*' } }],
         },
@@ -506,7 +482,7 @@ describe('bisectProject', () =>
     }));
     const versions = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '2.0.0', '3.0.0'];
 
-    getSpecValue(await project.run({ ...geometryAlone, packages: { geometry: listServed(...versions) } }));
+    getSpecValue(await project.run({ ...geometryAlone, packages: { geometry: listSpecVersions(...versions) } }));
 
     expect(listBisectNotices(project.events)).toEqual([
       expect.stringMatching(/^At most 5 proofs /u),
@@ -545,18 +521,7 @@ describe('bisectProject', () =>
       moves: {
         packages: {
           geometry: [{ version: '1.0.0', dependencies: buildContradictingRootRanges(13) }, { version: '3.0.0' }],
-          ...Object.fromEntries(
-            Object.entries(buildContradictingDependencies(13)).map(([name, versions]) =>
-            {
-              return [
-                name,
-                Object.entries(versions).map(([version, dependencies]) =>
-                {
-                  return { version: version, dependencies: dependencies };
-                }),
-              ];
-            }),
-          ),
+          ...buildContradictingVersions(13),
         },
         earlier: geometryAlone.earlier,
         current: geometryAlone.current,
@@ -580,7 +545,7 @@ describe('bisectProject', () =>
   it('steps over a version whose download fails', async () =>
   {
     const project = await createSpecBisectProject(proveBroken((versions) => versions['geometry'] === '3.0.0'));
-    const geometryName = packageNameSchema.parse('geometry');
+    const geometryName = toSpecName('geometry');
 
     const result = getSpecValue(
       await project.run(geometryAlone, {
@@ -608,7 +573,7 @@ describe('bisectProject', () =>
   {
     const project = await createSpecBisectProject(proveBroken((versions) => versions['geometry'] === '3.0.0'));
     const versions = [
-      ...listServed('1.0.0', '2.0.0', '3.0.0'),
+      ...listSpecVersions('1.0.0', '2.0.0', '3.0.0'),
       { version: '2.1.0', unlistedDependencies: { json: '*' } },
     ];
 
@@ -640,7 +605,7 @@ describe('bisectProject', () =>
   ])('ends with the way on where such a crate is that of the $title end', async (testCase) =>
   {
     const project = await createSpecBisectProject(proveBroken(isGeometryBroken));
-    const versions = listServed('1.0.0', '2.0.0', '2.1.0', '3.0.0').map((served): SpecRelease =>
+    const versions = listSpecVersions('1.0.0', '2.0.0', '2.1.0', '3.0.0').map((served): SpecRelease =>
     {
       return served.version === testCase.version ? { ...served, unlistedDependencies: { json: '*' } } : served;
     });
@@ -654,7 +619,7 @@ describe('bisectProject', () =>
   it('ends with the error of a download at an end, before any proof', async () =>
   {
     const project = await createSpecBisectProject(proveBroken(() => true));
-    const geometryName = packageNameSchema.parse('geometry');
+    const geometryName = toSpecName('geometry');
 
     const error = getSpecError(
       await project.run(geometryAlone, {

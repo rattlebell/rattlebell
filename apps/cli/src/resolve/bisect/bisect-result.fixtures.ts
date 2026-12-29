@@ -1,10 +1,6 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
-import type { PackageName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
-import { versionSchema } from '@rattlebell/contract/versions';
 
 import type {
   BisectOutcome,
@@ -13,48 +9,27 @@ import type {
   Culprit,
   CulpritComparison,
   CulpritPackage,
-} from '../resolve/bisect/bisect-result.ts';
-import type { LeftOutReason, LeftOutVersion, ReplacedStart } from '../resolve/bisect/changes.ts';
-import type { BisectStateRecord } from '../resolve/bisect/found-culprits.ts';
-import type { Restore } from '../resolve/bisect/restore.ts';
+} from './bisect-result.ts';
+import type { LeftOutReason, LeftOutVersion, ReplacedStart } from './changes.ts';
+import type { BisectStateRecord } from './found-culprits.ts';
+import type { Restore } from './restore.ts';
 
-import { buildProvedRecord } from '../resolve/bisect/found-culprits.ts';
-import { buildSpecCrateAnswer, buildSpecGoalsAnswer, specOpenGoal } from '../testing/proof-system.ts';
+import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
+import { buildSpecCrateAnswer, specRefusedAnswer } from '../../testing/proof-system.ts';
+import { listSpecBisectedVersions } from './bisect.fixtures.ts';
+import { buildProvedRecord } from './found-culprits.ts';
 
-export const toSpecPackageName = (name: string): PackageName =>
-{
-  return packageNameSchema.parse(name);
-};
-
-const toSpecVersion = (version: string): Version =>
-{
-  return versionSchema.parse(version);
-};
-
-const specRefusedCrate = buildSpecCrateAnswer('app', buildSpecGoalsAnswer([specOpenGoal]));
-
-export const specTimedOutAnswer: CheckAnswer = {
-  state: 'undecided',
-  cause: { kind: 'timed-out', timeoutSeconds: 60 },
-};
-
-const buildStateVersions = (versions: Record<string, string>): BisectStateRecord['versions'] =>
-{
-  return Object.entries(versions).map(([name, version]) =>
-  {
-    return { name: toSpecPackageName(name), version: toSpecVersion(version) };
-  });
-};
+const specRefusedCrate = buildSpecCrateAnswer('app', specRefusedAnswer);
 
 // The answer is that of app, the project itself.
 export const buildSpecProvedState = (versions: Record<string, string>, answer: CheckAnswer): BisectStateRecord =>
 {
-  return buildProvedRecord(buildStateVersions(versions), [buildSpecCrateAnswer('app', answer)]);
+  return buildProvedRecord(listSpecBisectedVersions(versions), [buildSpecCrateAnswer('app', answer)]);
 };
 
 export const buildSpecUnprovedState = (versions: Record<string, string>, reason: string): BisectStateRecord =>
 {
-  return { kind: 'not-proved', versions: buildStateVersions(versions), reason: reason };
+  return { kind: 'not-proved', versions: listSpecBisectedVersions(versions), reason: reason };
 };
 
 const buildComparison = (before: string, after: string): CulpritComparison =>
@@ -82,7 +57,7 @@ export const buildSpecCulpritPackage = (
 ): CulpritPackage =>
 {
   return {
-    name: toSpecPackageName(name),
+    name: toSpecName(name),
     lastGoodVersion: toSpecVersion(lastGoodVersion),
     firstBadVersion: toSpecVersion(firstBadVersion),
     comparison: notComparedReason === null
@@ -101,7 +76,7 @@ export const buildSpecCulprit = (
 
 export const buildSpecLeftOut = (name: string, version: string, reason: LeftOutReason): LeftOutVersion =>
 {
-  return { name: toSpecPackageName(name), version: toSpecVersion(version), reason: reason };
+  return { name: toSpecName(name), version: toSpecVersion(version), reason: reason };
 };
 
 export const buildSpecReplacedStart = (
@@ -110,7 +85,7 @@ export const buildSpecReplacedStart = (
 ): ReplacedStart =>
 {
   return {
-    name: toSpecPackageName(name),
+    name: toSpecName(name),
     earlierVersion: toSpecVersion(earlierVersion),
     startVersion: toSpecVersion(startVersion),
     refusal: refusal,
@@ -127,15 +102,15 @@ const specRestore: Restore = {
 export const specWideRestore: Restore = {
   kind: 'command',
   command: 'bell add geometry@=2.0.0',
-  addsDependencies: [toSpecPackageName('geometry')],
+  addsDependencies: [toSpecName('geometry')],
   movesAlong: [
     {
       kind: 'moved',
-      name: toSpecPackageName('acme__http'),
+      name: toSpecName('acme__http'),
       leftVersion: toSpecVersion('3.0.0'),
       tookVersion: toSpecVersion('2.0.0'),
     },
-    { kind: 'removed', name: toSpecPackageName('yaml'), leftVersion: toSpecVersion('1.0.0') },
+    { kind: 'removed', name: toSpecName('yaml'), leftVersion: toSpecVersion('1.0.0') },
   ],
 };
 
