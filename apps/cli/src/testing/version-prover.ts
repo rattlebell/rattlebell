@@ -22,9 +22,12 @@ const getSpecVersions = (run: ProofRun): SpecVersions =>
   return Object.fromEntries(run.project.crates.map((crate) => [crate.name, crate.version]));
 };
 
-export const isSpecVersionAtLeast = (version: Version | undefined, least: string): boolean =>
+// Whether a proof holds a geometry that breaks it, which each version from 2.1.0 on does.
+export const isGeometryBroken = (versions: SpecVersions): boolean =>
 {
-  return version !== undefined && compareVersions(version, toSpecVersion(least)) >= 0;
+  const { geometry } = versions;
+
+  return geometry !== undefined && compareVersions(geometry, toSpecVersion('2.1.0')) >= 0;
 };
 
 // Of a version that offers nothing.

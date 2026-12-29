@@ -1,9 +1,10 @@
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
 
 import type { BisectResult } from '../resolve/bisect/bisect-result.ts';
 import type { SpecBellRun } from '../testing/bell-run.ts';
@@ -13,13 +14,16 @@ import type { SpecVersions } from '../testing/version-prover.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
+import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
 import { LOCKFILE_FILE_NAME, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { buildSpecAcceptedCheck } from '@rattlebell/contract/package-document.fixtures';
+import { buildCompilerArchivePath, buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import { getSpecRunError, getSpecRunResult } from '../testing/bell-run.ts';
 import { runSpecBellWith } from '../testing/command-run.ts';
-import { specListedRelease } from '../testing/compiler-release.ts';
-import { toSpecName } from '../testing/dependency-commands.ts';
+import { specListedRelease, specListedTestingRelease } from '../testing/compiler-release.ts';
+import { toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
 import { loadSpecFolderContents } from '../testing/folder-contents.ts';
 import { createSpecCommit, createSpecRepository, runSpecGit, specGitEnvironment } from '../testing/git-repository.ts';
 import { createSpecMachine } from '../testing/locked-project.ts';
@@ -27,6 +31,7 @@ import { isPathPresent } from '../testing/path-presence.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { specAcceptedAnswer, specRefusedAnswer } from '../testing/proof-system.ts';
 import { listLeftWorkFolders } from '../testing/resolved-packages.ts';
+import { getSpecLockedVersions } from '../testing/resolver-world.ts';
 import { getSpecRestoreArguments } from '../testing/restore-arguments.ts';
 import {
   serveSpecArchives,
@@ -34,13 +39,13 @@ import {
   serveSpecReleases,
   serveSpecToolchainList,
 } from '../testing/served-answers.ts';
-import { createSpecVersionProver, isSpecVersionAtLeast, specUndecidedAnswer } from '../testing/version-prover.ts';
+import { createSpecVersionProver, isGeometryBroken, specUndecidedAnswer } from '../testing/version-prover.ts';
 
 type AnswerProject = (versions: SpecVersions) => CheckAnswer;
 
 const refuseFromBrokenGeometry: AnswerProject = (versions) =>
 {
-  return isSpecVersionAtLeast(versions['geometry'], '2.1.0') ? specRefusedAnswer : specAcceptedAnswer;
+  return isGeometryBroken(versions) ? specRefusedAnswer : specAcceptedAnswer;
 };
 
 const specManifest = buildSpecCrateManifest({
@@ -49,6 +54,8 @@ const specManifest = buildSpecCrateManifest({
   dependencies: { geometry: '>=1.0.0', json: '^1.0.0' },
   rattle: SPEC_PIN,
 });
+
+const specNewerBuildPath = buildCompilerArchivePath(getCompilerArchives(specListedTestingRelease).build);
 
 type SpecUpdatedProject = {
   repositoryPath: string;
@@ -65,6 +72,8 @@ type SpecUpdatedProject = {
     cwd?: string;
     // Left out, the one of the project.
     machine?: SpecMachine;
+    // Left out, the one of the fakeRegistry.
+    fetch?: typeof fetch;
   }) => Promise<SpecBellRun>;
 };
 
@@ -87,7 +96,10 @@ const createSpecUpdatedProject = async (
     return runSpecBellWith((start) =>
     {
       return {
-        ...(params.machine ?? machine).buildContext({ isOffline: start.isOffline }),
+        ...(params.machine ?? machine).buildContext({
+          isOffline: start.isOffline,
+          fetch: params.fetch ?? fakeRegistry.fetch,
+        }),
         cwd: params.cwd ?? folderPath,
         registryUrl: start.registryUrl,
       };
@@ -133,17 +145,11 @@ const foundGeometry = {
   restore: { kind: 'command', command: 'bell add geometry@2.0.0' },
 };
 
-const loadLockedVersions = async (project: SpecUpdatedProject): Promise<Record<string, unknown>> =>
+const loadLockedVersions = async (project: SpecUpdatedProject): Promise<Record<string, string>> =>
 {
   const lockfileText = await readFile(join(project.folderPath, LOCKFILE_FILE_NAME), 'utf8');
-  const lockfile = lockfileFormat2Schema.parse(JSON.parse(lockfileText));
 
-  return Object.fromEntries(
-    Object.entries(lockfile.packages).map(([name, locked]) =>
-    {
-      return [name, locked.source === 'registry' ? locked.version : null];
-    }),
-  );
+  return getSpecLockedVersions(lockfileFormat2Schema.parse(JSON.parse(lockfileText)));
 };
 
 const editProjectFile = async (params: {
@@ -363,6 +369,181 @@ describe('bell bisect', () =>
         'This run is offline, and this machine does not hold the document of algebra, the document of geometry, and the document of json.',
     });
     expect(project.proofSystem.proofRuns).toEqual([]);
+  });
+});
+
+// Ends for the signal of its request alone.
+type StalledAnswer = (signal: AbortSignal | null, interrupt: () => void) => Promise<Response>;
+
+// An answer that never comes, with the interrupt right after its request.
+const stallBeforeAnswer: StalledAnswer = (signal, interrupt) =>
+{
+  return new Promise((_, reject) =>
+  {
+    signal?.addEventListener('abort', () => reject(new Error('The request was aborted.')));
+    interrupt();
+  });
+};
+
+// An answer whose body stops after its first bytes, with the interrupt once these were read.
+const stallInBody: StalledAnswer = (signal, interrupt) =>
+{
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) =>
+    {
+      controller.enqueue(new Uint8Array([1, 2, 3]));
+      signal?.addEventListener('abort', () => controller.error(new Error('The request was aborted.')));
+    },
+    pull: interrupt,
+  });
+
+  return Promise.resolve(new Response(body));
+};
+
+// The fetch of the fakeRegistry, but for the first request of such a path. From the interrupt on, the fakeRegistry holds
+// the later requests alone.
+const createStalledFetch = (
+  isStalledPath: (path: string) => boolean,
+  answerStalled: StalledAnswer,
+): typeof fetch =>
+{
+  let hasStalled = false;
+
+  const interruptProcess = (): void =>
+  {
+    fakeRegistry.requests.splice(0);
+    process.emit('SIGINT', 'SIGINT');
+  };
+
+  return (input, init) =>
+  {
+    const { pathname } = new URL(input instanceof Request ? input.url : input);
+
+    if (hasStalled || !isStalledPath(pathname))
+    {
+      return fakeRegistry.fetch(input, init);
+    }
+
+    hasStalled = true;
+
+    return answerStalled(init?.signal ?? null, interruptProcess);
+  };
+};
+
+const listStoredWorkFolders = async (machine: SpecMachine): Promise<string[]> =>
+{
+  const paths = await readdir(machine.homeFolderPath, { recursive: true });
+
+  return paths.filter((path) => /^\.(?:bisect|contracts-build|unpack)-/u.test(basename(path)));
+};
+
+describe('an interrupt of bell bisect while it waits for the registry', () =>
+{
+  // More than the downloads that run side by side. geometry 2.1.0 alone needs them, so neither lockfile holds one.
+  const partNames = Array.from({ length: 10 }, (_, i) => `part_${i}`);
+
+  const createStalledProject = async (): Promise<SpecUpdatedProject> =>
+  {
+    const project = await createSpecUpdatedProject();
+    // Of a version accepted with a newer toolchain than the pinned one too, which the comparison then takes.
+    const buildPlatform = (combination: Record<string, string>): SpecPlatform =>
+    {
+      return [
+        buildSpecAcceptedCheck([combination]),
+        buildSpecAcceptedCheck([combination], specListedTestingRelease.compiler),
+      ];
+    };
+
+    partNames.forEach((name) => serveSpecPackage(name));
+    serveSpecToolchainList([specListedTestingRelease, specListedRelease]);
+    serveSpecArchives(specListedTestingRelease);
+    serveSpecReleases('geometry', [
+      { version: '1.0.0' },
+      { version: '2.0.0', platform: buildPlatform({}) },
+      {
+        version: '2.1.0',
+        platform: buildPlatform(Object.fromEntries(partNames.map((name) => [name, '1.0.0']))),
+        dependencies: Object.fromEntries(partNames.map((name) => [name, '^1.0.0'])),
+      },
+      { version: '3.0.0' },
+    ]);
+
+    return project;
+  };
+
+  const partTarballPaths = partNames.map((name) => buildTarballPath(toSpecName(name), toSpecVersion('1.0.0')));
+
+  it.each<{ title: string; isStalledPath: (path: string) => boolean; answerStalled: StalledAnswer; }>([
+    {
+      title: 'the document of a package',
+      isStalledPath: (path) => path.endsWith('/part_0/document'),
+      answerStalled: stallBeforeAnswer,
+    },
+    {
+      title: 'the first of many tarballs',
+      isStalledPath: (path) => partTarballPaths.includes(path),
+      answerStalled: stallBeforeAnswer,
+    },
+    {
+      title: 'the rest of a tarball',
+      isStalledPath: (path) => partTarballPaths.includes(path),
+      answerStalled: stallInBody,
+    },
+  ])('ends the search at $title with the states so far, and asks for nothing more', async (testCase) =>
+  {
+    const project = await createStalledProject();
+
+    const run = await project.runBell({
+      argv: ['bisect', '--good', 'HEAD~1', '--json'],
+      fetch: createStalledFetch(testCase.isStalledPath, testCase.answerStalled),
+    });
+    const result = getSpecRunResult<BisectResult>(run);
+
+    expect(run.exitStatus).toBe(130);
+    expect(result.outcome).toEqual({ kind: 'interrupted' });
+    expect(result.states.slice(0, 2)).toMatchObject([{ answer: 'refused' }, { answer: 'accepted' }]);
+    expect(result.states.every((record) => record.kind === 'proved')).toBe(true);
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(await listStoredWorkFolders(project.machine)).toEqual([]);
+  });
+
+  it.each<{ title: string; isStalledPath: (path: string) => boolean; answerStalled: StalledAnswer; }>([
+    {
+      title: 'the contracts the registry holds',
+      isStalledPath: (path) => path.endsWith('/contracts'),
+      answerStalled: stallBeforeAnswer,
+    },
+    {
+      title: 'another toolchain',
+      isStalledPath: (path) => path === specNewerBuildPath,
+      answerStalled: stallBeforeAnswer,
+    },
+    {
+      title: 'the rest of another toolchain',
+      isStalledPath: (path) => path === specNewerBuildPath,
+      answerStalled: stallInBody,
+    },
+  ])('keeps the finding where the comparison waits for $title, and asks for nothing more', async (testCase) =>
+  {
+    const project = await createStalledProject();
+
+    const run = await project.runBell({
+      argv: ['bisect', '--good', 'HEAD~1', '--json'],
+      fetch: createStalledFetch(testCase.isStalledPath, testCase.answerStalled),
+    });
+
+    expect(run.exitStatus).toBe(2);
+    expect(getSpecRunResult<BisectResult>(run).outcome).toMatchObject({
+      ...foundGeometry,
+      culprits: [{
+        packages: [{
+          firstBadVersion: '2.1.0',
+          comparison: { kind: 'not-compared', reason: 'The run was interrupted before this was known.' },
+        }],
+      }],
+    });
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(await listStoredWorkFolders(project.machine)).toEqual([]);
   });
 });
 

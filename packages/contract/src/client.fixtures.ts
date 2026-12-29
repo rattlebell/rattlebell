@@ -30,6 +30,12 @@ export const createFakeRegistry = (): FakeRegistry =>
       throw new Error('The registry client passes each URL as a string.');
     }
 
+    // The fetch of Node.js sends no request then either.
+    if (init?.signal?.aborted === true)
+    {
+      return Promise.reject(new DOMException('This operation was aborted', 'AbortError'));
+    }
+
     const method = init?.method ?? 'GET';
     const path = new URL(input).pathname;
 

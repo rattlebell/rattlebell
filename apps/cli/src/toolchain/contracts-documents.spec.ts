@@ -30,8 +30,8 @@ import {
   SPEC_COMPILER_TEXT,
   specListedMacBuild,
   specListedRelease,
+  specListedTestingRelease,
   specLockedRelease,
-  specLockedTestingRelease,
 } from '../testing/compiler-release.ts';
 import { buildSpecContractsDocument, buildSpecContractsRoute, serveSpecContracts } from '../testing/contracts.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
@@ -63,12 +63,6 @@ import { loadContractsComparison, loadProjectContracts, loadVersionContracts } f
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
-
-const newerListedRelease: ImportedToolchain = {
-  ...specListedRelease,
-  compiler: specLockedTestingRelease.compiler,
-  compilerIntegrity: specLockedTestingRelease.compilerIntegrity,
-};
 
 const answerContracts = (outcome: ContractsOutcome): SpecProofSystem =>
 {
@@ -315,16 +309,16 @@ describe('loadVersionContracts of a build on this machine', () =>
   it('takes the newest toolchain where the registry lists none of that compiler, and names it', async () =>
   {
     serveSpecPublished({});
-    serveSpecToolchain(newerListedRelease);
+    serveSpecToolchain(specListedTestingRelease);
     const machine = await createSpecContractsMachine();
 
     const loaded = getSpecValue(
       await loadSpecVersion(machine.context, {
-        toolchains: { success: true, value: [specListedMacBuild, newerListedRelease] },
+        toolchains: { success: true, value: [specListedMacBuild, specListedTestingRelease] },
       }),
     );
 
-    expect(loaded.document.compiler).toEqual(newerListedRelease.compiler);
+    expect(loaded.document.compiler).toEqual(specListedTestingRelease.compiler);
   });
 
   it.each<{ title: string; fields: SpecPublishedFields; }>([

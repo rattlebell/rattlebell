@@ -73,6 +73,8 @@ type RunParams = {
   commandText: CompilerCommandText;
   // A run without a bound on its opening leaves it out.
   openingBound?: OpeningBound;
+  // Once it answers true, no copy of the toolchain starts. Left out by a command that an interrupt simply ends.
+  isInterrupted?: (() => boolean) | undefined;
 };
 
 type TargetedRunParams = RunParams & {
@@ -310,9 +312,9 @@ const createCompilerOutput = (context: CommandContext): CompilerOutput =>
   };
 };
 
-// The proof system, which reports what was held back of a run before it answers that the run failed. An error in the
-// sources is no such failure: it is an outcome, and names its places itself.
-const reportHeldLinesOnFailure = (
+// The proof system, which settles what was held back of a run before it answers: a run that failed reports the lines, and
+// one with an outcome drops them. An error in the sources is such an outcome, and names its places itself.
+const settleHeldLinesAfterRun = (
   proofSystem: ProofSystem,
   output: Pick<CompilerOutput, 'reportHeldLines' | 'dropHeldLines'>,
 ): ProofSystem =>
@@ -373,6 +375,7 @@ const prepareToolchainPlace = async (
     image: compilerImage.reference,
     imagePull: params.route.imagePull,
     openingBound: params.openingBound ?? null,
+    isInterrupted: params.isInterrupted ?? null,
     reportCopy: () =>
     {
       params.context.report({
@@ -424,7 +427,7 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
   return {
     success: true,
     value: {
-      proofSystem: reportHeldLinesOnFailure(proofSystem, output),
+      proofSystem: settleHeldLinesAfterRun(proofSystem, output),
       run: {
         toolchain: loaded.value.toolchain,
         reportLine: output.reportLine,

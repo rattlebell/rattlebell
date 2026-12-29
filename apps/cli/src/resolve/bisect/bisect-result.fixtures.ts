@@ -14,6 +14,7 @@ import type {
 import type { BisectStateRecord } from './found-culprits.ts';
 import type { Restore } from './restore.ts';
 
+import { gitObjectIdSchema } from '../../lib/committed-file.ts';
 import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
 import { buildSpecCrateAnswer, specRefusedAnswer } from '../../testing/proof-system.ts';
 import { listSpecBisectedVersions } from './bisect.fixtures.ts';
@@ -133,7 +134,7 @@ export const buildSpecBisectResult = (
 {
   return {
     compiler: specCompiler,
-    earlier: { kind: 'commit', commit: '0123456789abcdef0123456789abcdef01234567' },
+    earlier: { kind: 'commit', commit: gitObjectIdSchema.parse('0123456789abcdef0123456789abcdef01234567') },
     replacedStarts: [],
     states: [],
     outcome: outcome,

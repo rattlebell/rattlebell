@@ -63,6 +63,8 @@ type ToolchainVolumeParams = DockerCall & {
   imagePull: ImagePull;
   // null for a run that may wait for a copy.
   openingBound: OpeningBound | null;
+  // Whether an interrupt came before this work, which then starts nothing; null for a command that one simply ends.
+  isInterrupted: (() => boolean) | null;
   // Called before a copy, which takes from seconds to minutes; never where the volume stands.
   reportCopy: () => void;
   onLine: ChildProcessLineReporter;
@@ -251,7 +253,7 @@ export const prepareToolchainVolume = async (params: ToolchainVolumeParams): Pro
       ...params,
       names: buildToolchainVolumeNames(params.toolchainFolderPath),
       folderIdentity: folderIdentity.value,
-      isInterrupted: isInterrupted,
+      isInterrupted: () => isInterrupted() || params.isInterrupted?.() === true,
     };
     const wholeness = await loadVolumeWholeness(work);
 

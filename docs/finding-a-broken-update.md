@@ -19,7 +19,7 @@ Without git, or outside a repository, name a file. When `--good` leads to no loc
 
 The sources of the project stay as they are now, and only the versions of the packages move. So `bell bisect` answers one question: which update broke the project as it stands?
 
-It changes no file of the project and nothing in git, and it does not run the way back itself. It copies the sources right before the first proof, once the line with the [number of proofs](#how-long-it-takes) stands. Leave the project as it is until then; from then on, you can edit it while the command runs.
+It changes no file of the project and nothing in git, and it does not run the way back itself. It proves a copy of the sources, and the line with the [number of proofs](#how-long-it-takes) says that the copy is complete. Leave the project as it is until that line stands; from then on, you can edit it while the command runs.
 
 ## Read the output
 
@@ -113,7 +113,7 @@ The run above needed 6 of these 7 proofs, and took 91 seconds on an x86-64 Linux
 
 `--timeout <seconds>` bounds each proof, not the whole run. Without it, a proof runs until it ends.
 
-Ctrl-C ends the run and shows the sets of versions it had tried by then. Before the first proof, there is nothing to show, and it ends the command at once.
+Ctrl-C ends the run, also in the middle of a download, and shows the sets of versions it had tried by then. Before the first proof, there are none to show.
 
 ## Which versions it takes
 

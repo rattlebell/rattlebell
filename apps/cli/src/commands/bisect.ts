@@ -1,15 +1,11 @@
-import type { BellError } from '@rattlebell/contract/errors';
-import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
-
 import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/child-process';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
 import type { Command } from '../command.ts';
 import type { BisectResult } from '../resolve/bisect/bisect-result.ts';
-import type { LoadDocument } from '../resolve/resolve.ts';
-import type { FrozenInstall } from './install.ts';
 
 import { loadEarlierLockfile } from '../lib/earlier-lockfile.ts';
+import { buildInterruptibleContext } from '../lib/interruptible-context.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { nameEachMissingDocument } from '../lib/offline.ts';
 import { parseRequiredOption } from '../lib/option-request.ts';
@@ -21,35 +17,6 @@ import { getBisectExitStatus } from '../resolve/bisect/bisect-result.ts';
 import { bisectProject } from '../toolchain/bisect-run.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions, loadFrozenInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
-
-// Why an install would not take the locked versions of the project. The report names one document an offline run lacks;
-// the error here names those of both lockfiles.
-const findLockedVersionsError = async (params: {
-  report: FrozenInstall['report'];
-  lockfiles: LockfileFormat2[];
-  loadDocument: LoadDocument;
-}): Promise<BellError | null> =>
-{
-  if (params.report.success)
-  {
-    return null;
-  }
-
-  if (params.report.error.code !== 'not-stored')
-  {
-    return params.report.error;
-  }
-
-  const versions = params.lockfiles.flatMap(listLockedRegistryVersions);
-  const report = await nameEachMissingDocument(params.loadDocument, async (loadDocument) =>
-  {
-    await loadAnsweredLockedVersions({ loadDocument: loadDocument, versions: versions });
-
-    return params.report;
-  });
-
-  return report.success ? null : report.error;
-};
 
 export const bisectCommand: Command<'bisect', BisectResult> = {
   run: async (input, context) =>
@@ -100,9 +67,10 @@ export const bisectCommand: Command<'bisect', BisectResult> = {
       return earlier;
     }
 
-    const loadDocument = buildRunDocumentLoader(context);
+    const interruptible = buildInterruptibleContext(context);
+    const loadDocument = buildRunDocumentLoader(interruptible.context);
     const frozen = await loadFrozenInstall({
-      context: context,
+      context: interruptible.context,
       projectFolderPath: projectFolderPath.value,
       loadDocument: loadDocument,
     });
@@ -113,19 +81,27 @@ export const bisectCommand: Command<'bisect', BisectResult> = {
     }
 
     const { locals, plan, report } = frozen.value;
-    const lockedVersionsError = await findLockedVersionsError({
-      report: report,
-      lockfiles: [plan.lockfile, earlier.value.lockfile],
-      loadDocument: loadDocument,
+    // The report names one document an offline run lacks; this names those of both lockfiles.
+    const namedReport = await nameEachMissingDocument(loadDocument, async (loadRecordedDocument) =>
+    {
+      if (!report.success && report.error.code === 'not-stored')
+      {
+        await loadAnsweredLockedVersions({
+          loadDocument: loadRecordedDocument,
+          versions: [plan.lockfile, earlier.value.lockfile].flatMap(listLockedRegistryVersions),
+        });
+      }
+
+      return report;
     });
 
-    if (lockedVersionsError !== null)
+    if (!namedReport.success)
     {
-      return { success: false, error: lockedVersionsError };
+      return namedReport;
     }
 
     return bisectProject({
-      context: context,
+      ...interruptible,
       projectFolderPath: projectFolderPath.value,
       inputs: {
         root: plan.manifest,
@@ -137,7 +113,7 @@ export const bisectCommand: Command<'bisect', BisectResult> = {
         current: plan.lockfile,
       },
       earlierOrigin: earlier.value.origin,
-      loadToolchains: buildRunToolchainLoader(context),
+      loadToolchains: buildRunToolchainLoader(interruptible.context),
       registry: findRegistryOption(context),
       timeoutSeconds: timeoutSeconds.value,
     });

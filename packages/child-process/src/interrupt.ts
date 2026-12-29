@@ -1,24 +1,34 @@
-// Notes a SIGINT this process receives while the work runs, in place of ending by it, and answers the work whether one
-// came. A child that runs meanwhile still gets it.
-export const runNotingInterrupt = async <TResult>(
-  runWork: (isInterrupted: () => boolean) => Promise<TResult>,
+// Aborts the controller at a SIGINT this process receives while the work runs, in place of ending by it. A child that
+// runs meanwhile still gets the signal. For work whose requests carry the signal of a controller from before.
+export const runAbortingOnInterrupt = async <TResult>(
+  interrupt: AbortController,
+  runWork: () => Promise<TResult>,
 ): Promise<TResult> =>
 {
-  let interrupted = false;
-  const noteInterrupt = (): void =>
+  const abortWork = (): void =>
   {
-    interrupted = true;
+    interrupt.abort();
   };
 
   // Not through forwardProcessSignals, which drops each signal on Windows, where Ctrl+C is a SIGINT here too.
-  process.on('SIGINT', noteInterrupt);
+  process.on('SIGINT', abortWork);
 
   try
   {
-    return await runWork(() => interrupted);
+    return await runWork();
   }
   finally
   {
-    process.removeListener('SIGINT', noteInterrupt);
+    process.removeListener('SIGINT', abortWork);
   }
+};
+
+// The same for work that asks whether a SIGINT came.
+export const runNotingInterrupt = <TResult>(
+  runWork: (isInterrupted: () => boolean) => Promise<TResult>,
+): Promise<TResult> =>
+{
+  const interrupt = new AbortController();
+
+  return runAbortingOnInterrupt(interrupt, () => runWork(() => interrupt.signal.aborted));
 };

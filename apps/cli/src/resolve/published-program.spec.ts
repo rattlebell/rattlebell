@@ -17,6 +17,7 @@ import {
   buildSpecWithheldProgram,
 } from '@rattlebell/contract/package-document.fixtures';
 import { UPDATE_FIX } from '@rattlebell/contract/site';
+import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
 import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -72,7 +73,7 @@ const resolveWithPrograms = async (
       version: null,
       otherVersionFix: null,
       loadDocument: () => Promise.resolve({ success: true, value: document }),
-      context: buildCandidateContext({ now: new Date('2026-06-01T00:00:00.000Z'), young: { kind: 'take' } }),
+      context: buildCandidateContext({ now: SPEC_NOW, young: { kind: 'take' } }),
     }),
   );
 };

@@ -38,8 +38,6 @@ import { openBuildRun, openLockedToolchain, rootRunAtCrate, runProjectCommand, t
 import { installBuildToolchain } from './project-toolchain.ts';
 import { findMissingBuildTexts, loadPublishedProject, resolveReportedPackage } from './published-project.ts';
 
-export const DIFF_COMMAND_TEXT = 'bell diff';
-
 type ContractsParams = {
   context: CommandContext;
   commandText: CompilerCommandText;
@@ -185,6 +183,7 @@ const openVersionRun = async (
   const opened = await openLockedToolchain({
     context: params.context,
     commandText: params.commandText,
+    isInterrupted: params.isInterrupted,
     target: PROVING_COMPILER_TARGET,
     locked: params.toolchain,
     folderPath: store.rootFolderPath,

@@ -25,6 +25,7 @@ import { formatCount } from '../lib/format-count.ts';
 import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { describeCheckAnswer } from '../resolve/answer-text.ts';
 import { recordToAnswer } from '../resolve/bisect/found-culprits.ts';
+import { DIFF_COMMAND_TEXT } from '../resolve/contracts/diff-command.ts';
 import { isTimedOutPackage, listReachedPackages } from '../resolve/package-answers.ts';
 import {
   buildNext,
@@ -39,7 +40,7 @@ import {
 import { listContractChangeBlocks } from './contract-changes.ts';
 import { listFindingBlocks } from './finding-blocks.ts';
 import { buildChangeTable } from './package-changes.ts';
-import { getAnswerRowState, listPackageLines, listPersonPackageBlocks } from './proof-report.ts';
+import { getAnswerRowState, listCheckedPackageBlocks } from './proof-report.ts';
 
 const formatVersions = (
   packages: CulpritPackage[],
@@ -122,20 +123,13 @@ const listGoalBlocks = (culprit: Culprit, reader: OutputReader): Block[] =>
 {
   const { unproved } = culprit;
 
-  if (unproved.length === 0)
-  {
-    return [];
-  }
-
-  const body = reader.form === 'plain'
-    ? listPackageLines(unproved, describeCheckAnswer)
-    : listPersonPackageBlocks({
-      packages: unproved,
-      describeAnswer: describeCheckAnswer,
-      isVerbose: reader.isVerbose,
-    });
-
-  return [{ kind: 'section', title: `Not proved with ${formatBadVersions(culprit)}`, body: body }];
+  return unproved.length === 0
+    ? []
+    : [{
+      kind: 'section',
+      title: `Not proved with ${formatBadVersions(culprit)}`,
+      body: listCheckedPackageBlocks(unproved, reader),
+    }];
 };
 
 const buildComparisonBlock = (found: CulpritPackage, reader: OutputReader): Block =>
@@ -157,7 +151,7 @@ const buildComparisonBlock = (found: CulpritPackage, reader: OutputReader): Bloc
       };
     case 'not-compared':
     {
-      const callText = `bell diff ${formatPackageArgument(name, lastGoodVersion)} ${
+      const callText = `${DIFF_COMMAND_TEXT} ${formatPackageArgument(name, lastGoodVersion)} ${
         formatPackageArgument(name, firstBadVersion)
       }`;
 

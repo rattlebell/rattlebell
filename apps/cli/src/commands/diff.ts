@@ -18,10 +18,10 @@ import { formatPackageArgument, parseVersionPairArguments } from '../lib/package
 import { loadProject } from '../lib/project.ts';
 import { buildNext, buildNote } from '../output/blocks.ts';
 import { getContractChangesExitStatus, listContractChangeBlocks } from '../output/contract-changes.ts';
+import { DIFF_COMMAND_TEXT } from '../resolve/contracts/diff-command.ts';
 import { findVersionRaise, isRaiseCertain } from '../resolve/contracts/version-raise.ts';
 import { buildNamedVersionFixes, formatCheckHint } from '../resolve/version-fixes.ts';
 import {
-  DIFF_COMMAND_TEXT,
   loadContractsComparison,
   loadProjectContracts,
   loadVersionContracts,
