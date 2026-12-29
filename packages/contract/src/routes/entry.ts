@@ -8,8 +8,9 @@ export const accountTokenKinds = ['session', 'cli', 'ci'] as const;
 export type AccountTokenKind = (typeof accountTokenKinds)[number];
 
 // The kind of a token is its right: a route names the kinds it takes. A token of kind oidc acts for a trusted
-// publisher of one package, not for an account.
-export const tokenKinds = [...accountTokenKinds, 'oidc'] as const;
+// publisher of one package, not for an account. One of kind read reads the private packages of one scope and does nothing
+// else; it belongs to the scope, so no listing of the tokens of an account shows it.
+export const tokenKinds = [...accountTokenKinds, 'oidc', 'read'] as const;
 
 export type TokenKind = (typeof tokenKinds)[number];
 
