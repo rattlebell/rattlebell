@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { libraryCrateNameSchema, packageNameSchema } from './names.ts';
+import { crateNameSchema, libraryCrateNameSchema, packageNameSchema } from './names.ts';
 import { versionSchema } from './versions.ts';
 
 // The manifest the tools of the Rattle Foundation read. An author writes rattlebell.json alone, and this one is
@@ -12,7 +12,7 @@ const rattleManifestCrateSchema = z.strictObject({
   // The folder of the crate, relative to the folder of this file; `.` for that folder itself.
   path: z.string().min(1),
   // Other crates of this file, and crates of the library of the compiler, such as std.
-  deps: z.array(z.union([packageNameSchema, libraryCrateNameSchema])),
+  deps: z.array(z.union([crateNameSchema, libraryCrateNameSchema])),
 });
 
 const rattleManifestPackageSchema = z.strictObject({
@@ -25,7 +25,7 @@ const rattleManifestPackageSchema = z.strictObject({
 export const rattleManifestSchema = z.strictObject({
   name: packageNameSchema,
   version: versionSchema,
-  crates: z.record(packageNameSchema, rattleManifestCrateSchema),
+  crates: z.record(crateNameSchema, rattleManifestCrateSchema),
   // Every other package a crate of this one links, directly or through another. The tools compile them, and count them
   // as no part of this package, so a test run leaves their tests out.
   packages: z.record(packageNameSchema, rattleManifestPackageSchema).optional(),

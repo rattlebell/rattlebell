@@ -62,6 +62,14 @@ export const refusedReadmes: RefusedReadme[] = [
     fixText: 'no file or folder whose name starts with a dot',
   },
   {
+    name: 'a Markdown file the pack leaves out with the package it belongs to',
+    readme: 'samples/OVERVIEW.md',
+    carriedPath: 'README.md',
+    leftOutPath: 'samples/rattlebell.json',
+    messageText: 'readme: "samples/OVERVIEW.md" names no file of the archive',
+    fixText: 'no folder with a rattlebell.json of its own',
+  },
+  {
     name: 'a file the allowlist leaves out of the pack',
     readme: 'docs/OVERVIEW.markdown',
     carriedPath: 'README.md',

@@ -102,7 +102,8 @@ export const findFolderLinkPaths = async (folderPath: string, folderNames: strin
 };
 
 // The files of any kind in the folders of one package, or of one program below bins/, that hold its sources, each
-// relative to that package or program.
+// relative to that package or program. A folder with a rattlebell.json of its own stays in, although a pack leaves it
+// out: an archive can hold one all the same, and a contract left out here would read as proved.
 export const findSourceFolderFilePaths = async (folderPath: string): Promise<string[]> =>
 {
   return findFolderFilePaths(folderPath, sourceFolderNames);
