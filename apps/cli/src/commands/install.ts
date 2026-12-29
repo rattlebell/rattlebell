@@ -268,6 +268,7 @@ export const planResolvedInstall = async (params: {
       compiler: compiler,
       locals: params.locals,
       loadDocument: loadDocument,
+      readAhead: params.context.offline === null,
       now: now,
       young: young,
       locked: params.lockfile,
