@@ -19,25 +19,38 @@ import type { Command } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
 import type { Block } from '../output/blocks.ts';
 import type { CapabilityReview } from '../resolve/capabilities/capability-review.ts';
-import type { InstallReport } from './install.ts';
+import type { InstallParams, InstallReport } from './install.ts';
 
 import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
 import { findAbsentPackagesError, parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
+import { buildNote } from '../output/blocks.ts';
 import { listCapabilityReviewBlocks } from '../output/capability-blocks.ts';
 import { listInstallAttentionBlocks } from '../output/install-report.ts';
 import { listChangeBlocks } from '../output/package-changes.ts';
-import { installReviewedProject } from './install.ts';
+import { installReviewedProject, previewProjectInstall } from './install.ts';
 import { reviewCapabilities } from './review-capabilities.ts';
 
 type RangeChange = { name: PackageName; from: Range; to: Range; };
 
-export type UpdateResult = InstallReport & {
+type AppliedUpdate = {
+  isDryRun?: false;
   lockfileChanged: boolean;
+  capabilities: CapabilityReview;
+};
+
+type UpdatePreview = {
+  isDryRun: true;
+  lockfileChanged: false;
+  wouldChangeLockfile: boolean;
+  // Reading capabilities needs the archives.
+  capabilities: null;
+};
+
+export type UpdateResult = InstallReport & (AppliedUpdate | UpdatePreview) & {
   changes: PackageChange[];
   // Only for --latest. A package can move without the range in the manifest changing.
   rangeChanges?: RangeChange[];
-  capabilities: CapabilityReview;
 };
 
 // null when no name is given, which releases every package.
@@ -163,10 +176,9 @@ export const updateCommand: Command<'update', UpdateResult> = {
       return project;
     }
 
-    const installed = await installReviewedProject({
+    const params: InstallParams = {
       context: context,
       projectFolderPath: project.value.folderPath,
-      reviewChange: (change) => reviewCapabilities({ context: context, commandText: 'bell update', change: change }),
       buildDraft: (manifest, lockfile) =>
       {
         if (!input.options.latest)
@@ -212,33 +224,65 @@ export const updateCommand: Command<'update', UpdateResult> = {
 
         return { success: true, value: { ...plan.value, manifest: manifest } };
       },
-    });
+    };
 
-    if (!installed.success)
+    const update = input.options['dry-run']
+      ? await previewProjectInstall(params)
+      : await installReviewedProject({
+        ...params,
+        reviewChange: (change) => reviewCapabilities({ context: context, commandText: 'bell update', change: change }),
+      });
+
+    if (!update.success)
     {
-      return installed;
+      return update;
     }
 
-    const { previous, report, result, review, manifest } = installed.value;
+    const { previous, report, lockfile, manifest } = update.value;
+    const changes = {
+      changes: listPackageChanges(previous.lockfile, lockfile.packages),
+      ...(input.options.latest ? { rangeChanges: listRangeChanges(previous.project.manifest, manifest) } : {}),
+    };
+
+    if ('review' in update.value)
+    {
+      return {
+        success: true,
+        value: {
+          ...changes,
+          lockfileChanged: update.value.result.lockfileChanged,
+          ...report,
+          capabilities: update.value.review,
+        },
+      };
+    }
 
     return {
       success: true,
       value: {
-        changes: listPackageChanges(previous.lockfile, result.packages),
-        ...(input.options.latest ? { rangeChanges: listRangeChanges(previous.project.manifest, manifest) } : {}),
-        lockfileChanged: result.lockfileChanged,
+        ...changes,
+        isDryRun: true,
+        lockfileChanged: false,
+        wouldChangeLockfile: update.value.wouldChangeLockfile,
         ...report,
-        capabilities: review,
+        capabilities: null,
       },
     };
   },
   blocks: (result) =>
   {
+    const changes = result.isDryRun === true
+      ? [
+        buildNote('Dry run. Project files unchanged. Skipped package downloads and the capability review.'),
+        ...listChangeBlocks(result.changes, result.wouldChangeLockfile, true),
+      ]
+      : listChangeBlocks(result.changes, result.lockfileChanged);
+
     return [
-      ...listChangeBlocks(result.changes, result.lockfileChanged),
+      ...changes,
       ...listRangeBlocks(result.rangeChanges ?? []),
       ...listInstallAttentionBlocks(result),
-      ...listCapabilityReviewBlocks(result.capabilities),
+      ...(result.capabilities === null ? [] : listCapabilityReviewBlocks(result.capabilities)),
     ];
   },
 };

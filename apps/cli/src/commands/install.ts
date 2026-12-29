@@ -36,7 +36,12 @@ import {
   TOOLCHAIN_LIST_TEXT,
 } from '../lib/offline.ts';
 import { downloadMissingTarballs, findMissingTarballTexts } from '../lib/package-downloads.ts';
-import { loadProjectFiles, loadProjectFilesForInstall, updateProjectFilesAndThen } from '../lib/project-files.ts';
+import {
+  loadProjectFiles,
+  loadProjectFilesForInstall,
+  updateProjectFilesAndThen,
+  wouldChangeLockfile,
+} from '../lib/project-files.ts';
 import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNext, buildStatusRow } from '../output/blocks.ts';
@@ -499,7 +504,7 @@ export type ProjectInstall = {
   report: InstallReport;
 };
 
-type InstallParams = {
+export type InstallParams = {
   context: CommandContext;
   projectFolderPath: string;
   // Left out, the files count as they stand, and one from before bell 0.9.0 ends the install.
@@ -515,35 +520,21 @@ type InstallParams = {
   ) => Promise<BellResult<InstallPlan>>;
 };
 
-// An install whose packages stand in the store, before it writes a file of the project.
-export type PlannedChange = {
-  previous: InstallFiles;
-  plan: ProjectFilesPlan;
-  // The path dependencies of the plan.
-  locals: InstallInputs['locals'];
-  // Of the run, so a review reads no document a second time.
+type InstallPlanner = {
   loadDocument: LoadDocument;
+  loadInputs: () => Promise<BellResult<InstallInputs>>;
+  prepare: (inputs: InstallInputs) => Promise<BellResult<{ plan: InstallPlan; checked: CheckedLockedVersions; }>>;
 };
 
-// Writes nothing unless the plan succeeds and its locked versions pass their report; then the record of the project,
-// the packages, the files of the project, and the links, in this order. So a failed download leaves both files as they
-// were, and a project that links into the store is recorded there, also after a failure halfway. The review stands
-// between the packages and the files, and runs again for an edit made meanwhile. One that fails ends the install before
-// it writes a file of the project, also after such an edit.
-export const installReviewedProject = async <TReview>(
-  params: InstallParams & {
-    reviewChange: (change: PlannedChange) => Promise<BellResult<TReview>>;
-  },
-): Promise<BellResult<ProjectInstall & { review: TReview; }>> =>
+// A preview and a write make the same decisions. When a project changes during an install, only the loaders
+// survive to the next attempt.
+const createInstallPlanner = (params: InstallParams): InstallPlanner =>
 {
-  // Kept over every preparation: a review fails for Ctrl-C, and trying again after an edit would run past it.
-  let reviewError: BellError | null = null;
   const loadDocument = params.loadDocument ?? buildRunDocumentLoader(params.context);
   const loadToolchains = params.loadToolchains ?? buildRunToolchainLoader(params.context);
-  // Over every preparation, since a later one finds in the store what an earlier one brought there.
-  const downloadedVersions: LockedRegistryVersion[] = [];
 
-  const updated = await updateProjectFilesAndThen({
+  return {
+    loadDocument: loadDocument,
     loadInputs: () =>
     {
       return loadInstallInputs({
@@ -552,13 +543,8 @@ export const installReviewedProject = async <TReview>(
         buildDraft: params.buildDraft,
       });
     },
-    prepareUpdate: async (inputs): Promise<BellResult<CheckedInstallPlan & { review: TReview; }>> =>
+    prepare: async (inputs) =>
     {
-      if (reviewError !== null)
-      {
-        return { success: false, error: reviewError };
-      }
-
       const plan = await params.planInstall(inputs, async (released, young) =>
       {
         const manifest = await loadMovedDraft(inputs, loadToolchains);
@@ -585,15 +571,121 @@ export const installReviewedProject = async <TReview>(
         return plan;
       }
 
-      const report = await validateLockedVersions({
+      const checked = await loadCheckedLockedVersions({
         context: params.context,
+        loadDocument: loadDocument,
         plan: plan.value,
-        checked: await loadCheckedLockedVersions({
-          context: params.context,
-          loadDocument: loadDocument,
-          plan: plan.value,
-        }),
       });
+
+      return { success: true, value: { plan: plan.value, checked: checked } };
+    },
+  };
+};
+
+const buildInstallReport = (context: CommandContext, plan: CheckedInstallPlan): InstallReport =>
+{
+  return {
+    ...plan.report,
+    passedOver: plan.passedOver,
+    // Of the final manifest, whose range can admit less than the one the resolution read.
+    releaseAgeExclusion: plan.releaseAgeHold === null
+      ? null
+      : buildReleaseAgeExclusion({
+        manifest: plan.manifest,
+        hold: plan.releaseAgeHold,
+        registry: findRegistryOption(context),
+      }),
+  };
+};
+
+type ProjectPreview = Omit<ProjectInstall, 'result'> & {
+  wouldChangeLockfile: boolean;
+};
+
+// Even offline, a preview needs the documents alone. Stop before checking for archives or recording the project.
+export const previewProjectInstall = async (
+  params: InstallParams,
+): Promise<BellResult<ProjectPreview>> =>
+{
+  const planner = createInstallPlanner(params);
+  const inputs = await planner.loadInputs();
+
+  if (!inputs.success)
+  {
+    return inputs;
+  }
+
+  const prepared = await planner.prepare(inputs.value);
+
+  if (!prepared.success)
+  {
+    return prepared;
+  }
+
+  const { plan, checked } = prepared.value;
+
+  if (!checked.report.success)
+  {
+    return checked.report;
+  }
+
+  return {
+    success: true,
+    value: {
+      previous: inputs.value,
+      manifest: plan.manifest,
+      lockfile: plan.lockfile,
+      wouldChangeLockfile: wouldChangeLockfile(inputs.value, plan.lockfile),
+      report: buildInstallReport(params.context, { ...plan, report: checked.report.value }),
+    },
+  };
+};
+
+// An install whose packages stand in the store, before it writes a file of the project.
+export type PlannedChange = {
+  previous: InstallFiles;
+  plan: ProjectFilesPlan;
+  // The path dependencies of the plan.
+  locals: InstallInputs['locals'];
+  // Of the run, so a review reads no document a second time.
+  loadDocument: LoadDocument;
+};
+
+// Writes nothing unless the plan succeeds and its locked versions pass their report; then the record of the project,
+// the packages, the files of the project, and the links, in this order. So a failed download leaves both files as they
+// were, and a project that links into the store is recorded there, also after a failure halfway. The review stands
+// between the packages and the files, and runs again for an edit made meanwhile. One that fails ends the install before
+// it writes a file of the project, also after such an edit.
+export const installReviewedProject = async <TReview>(
+  params: InstallParams & {
+    reviewChange: (change: PlannedChange) => Promise<BellResult<TReview>>;
+  },
+): Promise<BellResult<ProjectInstall & { review: TReview; }>> =>
+{
+  // Kept over every preparation: a review fails for Ctrl-C, and trying again after an edit would run past it.
+  let reviewError: BellError | null = null;
+  const planner = createInstallPlanner(params);
+  // Over every preparation, since a later one finds in the store what an earlier one brought there.
+  const downloadedVersions: LockedRegistryVersion[] = [];
+
+  const updated = await updateProjectFilesAndThen({
+    loadInputs: planner.loadInputs,
+    prepareUpdate: async (inputs): Promise<BellResult<CheckedInstallPlan & { review: TReview; }>> =>
+    {
+      if (reviewError !== null)
+      {
+        return { success: false, error: reviewError };
+      }
+
+      const prepared = await planner.prepare(inputs);
+
+      if (!prepared.success)
+      {
+        return prepared;
+      }
+
+      const { plan, checked } = prepared.value;
+      const report = await validateLockedVersions({ context: params.context, plan: plan, checked: checked });
 
       if (!report.success)
       {
@@ -609,7 +701,7 @@ export const installReviewedProject = async <TReview>(
 
       const downloaded = await downloadMissingTarballs({
         context: params.context,
-        versions: listLockedRegistryVersions(plan.value.lockfile),
+        versions: listLockedRegistryVersions(plan.lockfile),
       });
 
       if (!downloaded.success)
@@ -621,9 +713,9 @@ export const installReviewedProject = async <TReview>(
 
       const review = await params.reviewChange({
         previous: inputs,
-        plan: plan.value,
+        plan: plan,
         locals: inputs.locals,
-        loadDocument: loadDocument,
+        loadDocument: planner.loadDocument,
       });
 
       if (!review.success)
@@ -633,7 +725,7 @@ export const installReviewedProject = async <TReview>(
         return review;
       }
 
-      return { success: true, value: { ...plan.value, report: report.value, review: review.value } };
+      return { success: true, value: { ...plan, report: report.value, review: review.value } };
     },
     finish: async (update) =>
     {
@@ -671,18 +763,7 @@ export const installReviewedProject = async <TReview>(
   {
     return downloadedVersions.some((downloaded) => isDeepStrictEqual(downloaded, locked));
   });
-  const report: InstallReport = {
-    ...plan.report,
-    passedOver: plan.passedOver,
-    // Of the manifest as written, whose range can admit less than the one the resolution read.
-    releaseAgeExclusion: plan.releaseAgeHold === null
-      ? null
-      : buildReleaseAgeExclusion({
-        manifest: plan.manifest,
-        hold: plan.releaseAgeHold,
-        registry: findRegistryOption(params.context),
-      }),
-  };
+  const report = buildInstallReport(params.context, plan);
 
   return {
     success: true,

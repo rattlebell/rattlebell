@@ -166,10 +166,15 @@ type UpdateParams<TInputs, TPlan> = {
   prepareUpdate: (inputs: TInputs) => Promise<BellResult<TPlan>>;
 };
 
+export const wouldChangeLockfile = (previous: ProjectFiles, lockfile: LockfileFormat2): boolean =>
+{
+  return previous.conflictText !== undefined || !isDeepStrictEqual(previous.lockfile, lockfile);
+};
+
 // The manifest first, then the lockfile. Only a file the plan changes is written.
 const saveProjectFiles = async (previous: ProjectFiles, plan: ProjectFilesPlan): Promise<BellResult<boolean>> =>
 {
-  const { project, lockfile } = previous;
+  const { project } = previous;
 
   if (!isDeepStrictEqual(plan.manifest, project.manifest))
   {
@@ -181,7 +186,7 @@ const saveProjectFiles = async (previous: ProjectFiles, plan: ProjectFilesPlan):
     }
   }
 
-  const lockfileChanged = previous.conflictText !== undefined || !isDeepStrictEqual(plan.lockfile, lockfile);
+  const lockfileChanged = wouldChangeLockfile(previous, plan.lockfile);
 
   if (lockfileChanged)
   {

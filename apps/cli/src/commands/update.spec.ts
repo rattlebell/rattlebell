@@ -24,6 +24,7 @@ import {
   buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
+  buildSpecOfflineCommandContext,
   emptyInstallReport,
   publishSpecPackage,
   resetSpecWorld,
@@ -39,12 +40,26 @@ import { updateCommand } from './update.ts';
 
 const runUpdate = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<UpdateResult>> =>
 {
-  return updateCommand.run({ options: { latest: false }, positionals: positionals }, buildSpecCommandContext(env));
+  return updateCommand.run(
+    { options: { 'latest': false, 'dry-run': false }, positionals: positionals },
+    buildSpecCommandContext(env),
+  );
 };
 
 const runLatest = (positionals: string[]): Promise<BellResult<UpdateResult>> =>
 {
-  return updateCommand.run({ options: { latest: true }, positionals: positionals }, buildSpecCommandContext());
+  return updateCommand.run(
+    { options: { 'latest': true, 'dry-run': false }, positionals: positionals },
+    buildSpecCommandContext(),
+  );
+};
+
+const preview = (positionals: string[], latest = false): Promise<BellResult<UpdateResult>> =>
+{
+  return updateCommand.run(
+    { options: { 'latest': latest, 'dry-run': true }, positionals: positionals },
+    buildSpecCommandContext(),
+  );
 };
 
 const setUpTwoOutdatedDependencies = (): void =>
@@ -79,6 +94,82 @@ describe('updateCommand', () =>
   beforeEach(() =>
   {
     resetSpecWorld();
+  });
+
+  it.each([true, false])('previews the same named change with latest set to %s without installing', async (latest) =>
+  {
+    setUpTwoOutdatedDependencies();
+    const planned = getSpecValue(await preview(['json'], latest));
+
+    expect(planned).toMatchObject({
+      isDryRun: true,
+      lockfileChanged: false,
+      wouldChangeLockfile: true,
+      capabilities: null,
+    });
+    expect(specWorld.writes).toEqual([]);
+    expect(specWorld.tarballFetches).toEqual([]);
+    expect(specWorld.reviews).toEqual([]);
+    expect(specWorld.linkedProjectFolderPaths).toEqual([]);
+    expect(specWorld.documentReads.toSorted()).toEqual(['acme__file_path', 'json']);
+    const shown = drawSpecResult(updateCommand, planned);
+
+    for (const text of [shown.person, shown.plain])
+    {
+      expect(text).toContain('Dry run');
+      expect(text).toContain('would change');
+      expect(text).not.toContain('written');
+      expect(text).toContain(latest ? '^1.0.0 → ^2.0.0' : '1.0.0 → 1.2.0');
+    }
+
+    const applied = getSpecValue(await (latest ? runLatest(['json']) : runUpdate(['json'])));
+
+    expect(planned.changes).toEqual(applied.changes);
+    expect(planned.rangeChanges).toEqual(applied.rangeChanges);
+    expect(applied.lockfileChanged).toBe(true);
+  });
+
+  it('shows when a dry run would leave the lockfile alone', async () =>
+  {
+    setUpTwoOutdatedDependencies();
+    getSpecValue(await runUpdate([]));
+    const before = [...specWorld.writes];
+    const result = getSpecValue(await preview([]));
+
+    expect(result).toMatchObject({ isDryRun: true, wouldChangeLockfile: false, changes: [] });
+    expect(specWorld.writes).toEqual(before);
+    expect(drawSpecResult(updateCommand, result).plain).toContain('unchanged');
+  });
+
+  it('can preview offline with the documents alone and still needs the archives to apply', async () =>
+  {
+    setUpTwoOutdatedDependencies();
+    const planned = getSpecValue(
+      await updateCommand.run(
+        { options: { 'latest': true, 'dry-run': true }, positionals: ['json'] },
+        buildSpecOfflineCommandContext(),
+      ),
+    );
+
+    expect(planned.rangeChanges).toEqual([{ name: 'json', from: '^1.0.0', to: '^2.0.0' }]);
+    const applied = await updateCommand.run(
+      { options: { 'latest': true, 'dry-run': false }, positionals: ['json'] },
+      buildSpecOfflineCommandContext(),
+    );
+
+    expect(applied).toMatchObject({ success: false, error: { code: 'not-stored' } });
+    expect(specWorld.writes).toEqual([]);
+    expect(specWorld.tarballFetches).toEqual([]);
+  });
+
+  it('refuses the same missing name in a dry run before looking for archives', async () =>
+  {
+    setUpTwoOutdatedDependencies();
+    const planned = await preview(['unknown'], true);
+
+    expect(planned).toMatchObject({ success: false, error: { code: 'not-found' } });
+    expect(specWorld.tarballFetches).toEqual([]);
+    expect(specWorld.writes).toEqual([]);
   });
 
   it('moves only a named range with --latest, showing the edit that also reached the review', async () =>
@@ -360,8 +451,15 @@ warning  Could not read what 1 package may do
       yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
     });
 
+    const planned = getSpecValue(await preview(['http']));
+    const shown = drawSpecResult(updateCommand, planned).plain;
+    expect(shown).toContain('would add 1.2.0');
+    expect(shown).toContain('would remove 0.3.0');
+    expect(specWorld.writes).toEqual([]);
+
     const updated = getSpecValue(await runUpdate(['http']));
 
+    expect(planned.changes).toEqual(updated.changes);
     expect(updated.changes).toEqual([
       { kind: 'moved', name: 'http', leftVersion: '1.0.0', tookVersion: '1.1.0' },
       { kind: 'added', name: 'json', tookVersion: '1.2.0' },

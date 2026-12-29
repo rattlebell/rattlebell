@@ -164,6 +164,8 @@ The results of `bell new` and of `bell init` name the project, the `files` the c
 
 With [bell update --latest](/docs/installing#move-past-a-range), `rangeChanges` lists the entries the command changed in `rattlebell.json`, each with the package `name`, the range `from` and the range `to`. It is empty when every range stayed the same, even if a locked version moved. An ordinary `bell update` omits this field.
 
+With [`bell update --dry-run`](/docs/installing#preview-an-update), `isDryRun` is `true` and `changes` lists the proposed package changes. With `--latest`, `rangeChanges` also shows the proposed ranges. `wouldChangeLockfile` tells you whether the update would write the lockfile. `lockfileChanged` is always `false` and `capabilities` is `null` because the preview skips the capability review. An update that installs packages omits `isDryRun` and `wouldChangeLockfile`.
+
 ## Versions held back
 
 The result of `bell install` and of `bell update` names in `passedOver` each package with the versions the command passed over, each with its `reason`. The result of `bell add` and of `bell remove` holds the same under `install`.
