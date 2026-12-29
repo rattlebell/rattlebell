@@ -3,10 +3,11 @@ import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotatio
 
 import { formatWorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 
-import type { CommandEvent, CommandEventActivity, CommandOutcome, DocumentedCommandEvent } from '../command.ts';
+import type { CommandEvent, CommandOutcome, DocumentedCommandEvent } from '../command.ts';
 import type { Block, OutputReader } from '../output/blocks.ts';
 import type { PersonView } from './draw-person.ts';
 
+import { formatActivityText } from '../output/activity-text.ts';
 import { buildStatus, parseProse } from '../output/blocks.ts';
 import { buildErrorBlocks } from '../output/error-view.ts';
 import { drawPersonBlocks } from './draw-person.ts';
@@ -54,16 +55,6 @@ export type PersonScreens = {
 export const buildPersonView = (screen: TerminalScreen, programName: string): PersonView =>
 {
   return { columns: screen.getColumns(), hasColors: screen.hasColors, programName: programName };
-};
-
-const formatActivityText = (activity: CommandEventActivity): string =>
-{
-  if (activity.progress === null)
-  {
-    return activity.label;
-  }
-
-  return `${activity.label} ${activity.progress.done}/${activity.progress.total}`;
 };
 
 const formatUnstrippedEventText = (event: CommandEvent): string =>

@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { CommandDescription } from '@rattlebell/contract/commands';
 import type { Version } from '@rattlebell/contract/versions';
@@ -18,6 +18,7 @@ import type {
   CommandContext,
   CommandEntry,
   CommandImplementation,
+  DocumentedCommandEvent,
   ProgramTerminal,
   ReportCommandEvent,
 } from './command.ts';
@@ -1109,22 +1110,60 @@ describe('loadRegistryToken', () =>
   });
 });
 
+const specProcessEnv = { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell' };
+
+const loadSpecProcessContext = async (
+  params: Partial<Parameters<typeof buildProcessContext>[0]>,
+): Promise<CommandContext> =>
+{
+  return getSpecValue(
+    await buildProcessContext({
+      env: specProcessEnv,
+      registryUrl: 'https://r.test',
+      isOffline: false,
+      isJson: false,
+      report: () => undefined,
+      reportsRoutineLines: false,
+      askPerson: null,
+      programTerminal: null,
+      ...params,
+    }),
+  );
+};
+
+type SpecCallContext = {
+  context: CommandContext;
+  events: DocumentedCommandEvent[];
+  // Of the call.
+  canceller: AbortController;
+};
+
+const openSpecCallContext = async (): Promise<SpecCallContext> =>
+{
+  const { protocolHost } = await loadSpecProcessContext({});
+  const events: DocumentedCommandEvent[] = [];
+  const canceller = new AbortController();
+
+  if (protocolHost === null)
+  {
+    throw new Error('The run has no streams for a protocol.');
+  }
+
+  const context = protocolHost.openCallContext({
+    folderPath: '/project/inner',
+    report: (event) => events.push(event),
+    signal: canceller.signal,
+  });
+
+  return { context: context, events: events, canceller: canceller };
+};
+
 describe('buildProcessContext', () =>
 {
   it('carries the token of RATTLEBELL_TOKEN, the global fetch, the version of bell and the port to a person', async () =>
   {
     const askPerson: AskPerson = () => Promise.resolve('');
-    const context = getSpecValue(
-      await buildProcessContext({
-        reportsRoutineLines: false,
-        askPerson: askPerson,
-        programTerminal: null,
-        env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell' },
-        registryUrl: 'https://r.test',
-        isOffline: false,
-        report: () => undefined,
-      }),
-    );
+    const context = await loadSpecProcessContext({ askPerson: askPerson });
 
     expect(context.token).toBe('bell_ci_environment');
     expect(context.fetch).toBe(fetch);
@@ -1136,17 +1175,7 @@ describe('buildProcessContext', () =>
 
   it('keeps both stores at absolute paths for a relative RATTLEBELL_HOME', async () =>
   {
-    const context = getSpecValue(
-      await buildProcessContext({
-        reportsRoutineLines: false,
-        askPerson: null,
-        programTerminal: null,
-        env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: './rh' },
-        registryUrl: 'https://r.test',
-        isOffline: false,
-        report: () => undefined,
-      }),
-    );
+    const context = await loadSpecProcessContext({ env: { ...specProcessEnv, RATTLEBELL_HOME: './rh' } });
     const homePath = join(process.cwd(), 'rh');
 
     expect(context.store.rootFolderPath).toBe(join(homePath, 'store'));
@@ -1159,18 +1188,80 @@ describe('buildProcessContext', () =>
     { title: 'for a relative one', env: { RATTLEBELL_BIN_DIR: './tools' }, folderPath: join(process.cwd(), 'tools') },
   ])('puts the commands of kept programs where install.sh puts bell, $title', async (specCase) =>
   {
-    const context = getSpecValue(
-      await buildProcessContext({
-        reportsRoutineLines: false,
-        askPerson: null,
-        programTerminal: null,
-        env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell', ...specCase.env },
-        registryUrl: 'https://r.test',
-        isOffline: false,
-        report: () => undefined,
-      }),
-    );
+    const context = await loadSpecProcessContext({ env: { ...specProcessEnv, ...specCase.env } });
 
     expect(context.commandFolderPath).toBe(specCase.folderPath);
+  });
+
+  it('gives a command the streams for a protocol, unless they hold the JSON of --json', async () =>
+  {
+    const context = await loadSpecProcessContext({});
+    const jsonContext = await loadSpecProcessContext({ isJson: true });
+
+    expect(context.protocolHost).not.toBeNull();
+    expect(jsonContext.protocolHost).toBeNull();
+  });
+
+  it('listens to no signal for a command that opens no connection', async () =>
+  {
+    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+    const listenerCounts = signals.map((signal) => process.listenerCount(signal));
+
+    await loadSpecProcessContext({});
+
+    expect(signals.map((signal) => process.listenerCount(signal))).toEqual(listenerCounts);
+  });
+
+  it('runs a call of a client in its folder, without a token, a person, a terminal, and stdin', async () =>
+  {
+    const { context, events } = await openSpecCallContext();
+
+    expect(context).toMatchObject({
+      cwd: '/project/inner',
+      token: null,
+      registryUrl: 'https://r.test',
+      env: specProcessEnv,
+      reportsRoutineLines: true,
+      askPerson: null,
+      programTerminal: null,
+      protocolHost: null,
+    });
+    await expect(context.loadStdin()).rejects.toThrow('belongs to the protocol');
+
+    context.report({ kind: 'block-notice', blocks: [buildNote('Look here.')] });
+
+    expect(events).toEqual([{ kind: 'notice', text: 'Look here.' }]);
+  });
+
+  it('sends the requests of a call without the token, and ends them with the call and with their own signal', async () =>
+  {
+    const requests: RequestInit[] = [];
+    const { context, canceller } = await openSpecCallContext();
+    const ownCanceller = new AbortController();
+
+    vi.stubGlobal('fetch', (_input: unknown, init: RequestInit) =>
+    {
+      requests.push(init);
+
+      return Promise.resolve(Response.json({ code: 'not-found', message: 'Nothing.', fix: 'Go on.' }, { status: 404 }));
+    });
+    onTestFinished(() =>
+    {
+      vi.unstubAllGlobals();
+    });
+
+    await context.registry.packages.getPackageDocument({ name: 'geometry' });
+    await context.fetch('https://r.test/file', { signal: ownCanceller.signal });
+
+    expect(new Headers(requests[0]?.headers).has('authorization')).toBe(false);
+    expect(requests.map((request) => request.signal?.aborted)).toEqual([false, false]);
+
+    ownCanceller.abort();
+
+    expect(requests.map((request) => request.signal?.aborted)).toEqual([false, true]);
+
+    canceller.abort();
+
+    expect(requests.map((request) => request.signal?.aborted)).toEqual([true, true]);
   });
 });

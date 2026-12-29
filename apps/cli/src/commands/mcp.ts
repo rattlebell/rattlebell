@@ -1,5 +1,7 @@
 import { resolve } from 'node:path';
 
+import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
+
 import type { Command } from '../command.ts';
 
 import { loadRealPath } from '../lib/file-system.ts';
@@ -25,6 +27,15 @@ export const mcpCommand: Command<'mcp', null> = {
     if (!folderPath.success)
     {
       return folderPath;
+    }
+
+    if (context.programTerminal?.isInteractive === true)
+    {
+      context.report({
+        kind: 'notice',
+        text:
+          `bell mcp waits for an MCP client on stdin, and a client starts it itself. ${PRODUCTION_ORIGIN}/docs/mcp says how to set one up.`,
+      });
     }
 
     // Loaded here alone, so no other command of bell reads the SDK of the protocol at its start.

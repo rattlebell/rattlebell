@@ -73,5 +73,9 @@ export const loadProcessStdin = (): Promise<Uint8Array> =>
 // For a protocol, whose client reads each byte of stdout, so nothing but the command that speaks it may write there.
 export const openProcessStreams = (): { input: Readable; output: Writable; } =>
 {
+  // A client that went away reads stderr no more either. A notice would then end bell with EPIPE, before the children of
+  // its calls are gone.
+  process.stderr.on('error', () => undefined);
+
   return { input: process.stdin, output: process.stdout };
 };
