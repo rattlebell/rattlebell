@@ -8,9 +8,9 @@
 #   bash --login scripts/run-in-wsl2.sh crlf-clone <folder>
 #   bash --login scripts/run-in-wsl2.sh wrong-clock
 #
-# It needs apps/cli/dist/bell.mjs, which `pnpm --filter rattlebell run build` makes. A relative folder counts from the
-# home folder. It ends at the first command that fails. The clones, which Git for Windows makes between the stages, stand
-# in .github/workflows/wsl2.yml.
+# It needs a bell on Windows, from `npm install --global rattlebell`, and apps/cli/dist/bell.mjs, which
+# `pnpm --filter rattlebell run build` makes. A relative folder counts from the home folder. It ends at the first command
+# that fails. The clones, which Git for Windows makes between the stages, stand in .github/workflows/wsl2.yml.
 #
 # A backtick is Markdown here, and what else stands in single quotes is for another shell to expand.
 # shellcheck disable=SC2016
@@ -50,13 +50,11 @@ install_bell() {
 
   local other_bell report
   other_bell="$(command -v bell || true)"
+  [[ "$other_bell" == /mnt/* ]] || fail 'The PATH holds no bell of Windows.'
   report="$(sh "$checkout_folder/apps/cli/install.sh")"
   printf '%s\n' "$report"
-
-  if [[ "$other_bell" == /mnt/* ]]; then
-    require_text "$report" "$HOME/.local/bin is not in your PATH."
-    require_text "$report" "Your PATH finds another bell first: $other_bell"
-  fi
+  require_text "$report" "$HOME/.local/bin is not in your PATH."
+  require_text "$report" "Your PATH finds another bell first: $other_bell"
 
   [ "$(bash --login -c 'command -v bell')" = "$HOME/.local/bin/bell" ] || fail 'A new shell finds another bell.'
 

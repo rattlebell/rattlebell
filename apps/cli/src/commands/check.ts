@@ -62,8 +62,9 @@ export const checkCommand: Command<'check', CheckResult> = {
       progress: null,
     });
 
-    // In the store and not in the project, which in WSL2 may stand below /mnt/c, in the file system of Windows. What a
-    // killed check of bell 0.14.0 or older left below .rattlebell/ of a project stays there.
+    // In the store, as each other run of the compiler, so its files do not cross into the file system of Windows where a
+    // project in WSL2 stands below /mnt/c. What a killed check of bell 0.14.0 or older left below .rattlebell/ of a
+    // project stays there.
     const outcome = await runInStoreWorkFolder({
       store: context.store,
       jobName: 'check',
