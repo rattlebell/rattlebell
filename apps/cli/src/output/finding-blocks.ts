@@ -1,10 +1,10 @@
-import type { Block, RichText, StatusState } from './blocks.ts';
+import type { Block, DetailedLine, RichText, StatusState } from './blocks.ts';
 
 import { buildStatus, parseAsideProse } from './blocks.ts';
 
 export type FindingGroup = {
-  // broken ends the command with 2, attention with 3.
-  state: 'attention' | 'broken';
+  // broken ends the command with 2, attention with 3, and done with 0.
+  state: 'done' | 'attention' | 'broken';
   title: string;
   note: string | null;
 };
@@ -33,7 +33,7 @@ export const listFindingBlocks = <TItem>(params: {
   state: FindingGroup['state'];
   items: TItem[];
   formatTitle: (count: number) => string;
-  buildLines: (item: TItem) => RichText[];
+  buildLines: (item: TItem) => (RichText | DetailedLine)[];
   note: RichText | null;
 }): Block[] =>
 {
@@ -56,7 +56,7 @@ export const listFindingBlocks = <TItem>(params: {
 export const listGroupedFindingBlocks = <TItem>(params: {
   groupedFindings: GroupedFindings<TItem>[];
   formatItemCount: (count: number) => string;
-  buildLines: (item: TItem) => RichText[];
+  buildLines: (item: TItem) => (RichText | DetailedLine)[];
 }): Block[] =>
 {
   return params.groupedFindings.flatMap(({ group, items }) =>
