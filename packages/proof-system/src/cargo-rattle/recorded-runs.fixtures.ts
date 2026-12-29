@@ -11,7 +11,6 @@ import { parseJsonText } from '@rattlebell/contract/json-text';
 import { integritySchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
-import { getToolFolders } from './project-folder.ts';
 import { parseProofRecord, PROOF_RECORD_PATH } from './proof-record.ts';
 
 // What cargo-rattle wrote in a real run of one sample, so a spec replays it without a toolchain.
@@ -86,18 +85,15 @@ const getProofRecordPath = (command: string[]): string =>
 // failed.
 const WORK_FOLDER_PLACEHOLDER = '<work folder>';
 
-const getWorkFolderPath = (command: string[]): string =>
-{
-  return dirname(findArgumentAfter(command, '--target-dir'));
-};
-
-// The project stands in the line as the adapter names it, with the separator of this system, so the adapter finds it
-// there again.
-const fillInWorkFolder = (line: string, workFolderPath: string): string =>
+// The tool starts in the folder of the project, whose path the adapter looks for with the separator of this system.
+const fillInWorkFolder = (
+  line: string,
+  start: Pick<Parameters<StartTool>[0], 'folderPath' | 'workFolderPath'>,
+): string =>
 {
   return line
-    .replaceAll(`${WORK_FOLDER_PLACEHOLDER}/project`, getToolFolders(workFolderPath).projectFolderPath)
-    .replaceAll(WORK_FOLDER_PLACEHOLDER, workFolderPath);
+    .replaceAll(`${WORK_FOLDER_PLACEHOLDER}/project`, start.folderPath)
+    .replaceAll(WORK_FOLDER_PLACEHOLDER, start.workFolderPath);
 };
 
 // The hash of each program a run proved, by the name of its crate.
@@ -147,15 +143,13 @@ export const replayRecordedRun = async (recordingName: string, version = recorde
         throw new Error(`The run starts ${commandName}, and the recording holds ${recorded?.name ?? 'no more'}.`);
       }
 
-      const workFolderPath = getWorkFolderPath(params.command);
-
       recorded.stderr.forEach((line) =>
       {
-        params.onLine('stderr', fillInWorkFolder(line, workFolderPath));
+        params.onLine('stderr', fillInWorkFolder(line, params));
       });
       recorded.stdout.forEach((line) =>
       {
-        params.onLine('stdout', fillInWorkFolder(line, workFolderPath));
+        params.onLine('stdout', fillInWorkFolder(line, params));
       });
 
       if (recorded.proofRecord !== null)
@@ -199,12 +193,11 @@ export const createRunRecorder = (): RunRecorder =>
     {
       const stdout: string[] = [];
       const stderr: string[] = [];
-      const workFolderPath = getWorkFolderPath(params.command);
       const outcome = await runChildProcess({
         ...params,
         onLine: (stream, line) =>
         {
-          (stream === 'stdout' ? stdout : stderr).push(line.replaceAll(workFolderPath, WORK_FOLDER_PLACEHOLDER));
+          (stream === 'stdout' ? stdout : stderr).push(line.replaceAll(params.workFolderPath, WORK_FOLDER_PLACEHOLDER));
           params.onLine(stream, line);
         },
       });
