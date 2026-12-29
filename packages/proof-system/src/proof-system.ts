@@ -349,7 +349,10 @@ type TestAnswerTargetDocumentation = {
   kind: 'documentation';
 };
 
-export type TestAnswerTarget = TestTarget | TestAnswerTargetInternalCrate | TestAnswerTargetDocumentation;
+// Where a test function stands, which an example in the docs is not.
+export type TestFunctionTarget = TestTarget | TestAnswerTargetInternalCrate;
+
+export type TestAnswerTarget = TestFunctionTarget | TestAnswerTargetDocumentation;
 
 type TestAnswerPassed = {
   target: TestAnswerTarget;

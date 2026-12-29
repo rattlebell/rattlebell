@@ -2,20 +2,26 @@ import type { Result } from '@rattlebell/contract/errors';
 import type { CrateName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
-import type { SourceError, TestAnswer, TestAnswerTarget, TestFailure, TestTarget } from '../proof-system.ts';
+import type {
+  SourceError,
+  TestAnswer,
+  TestAnswerTarget,
+  TestFailure,
+  TestFunctionTarget,
+  TestTarget,
+} from '../proof-system.ts';
 import type { ToolRunEndFinished } from './diagnostic-lines.ts';
-import type { ToolPlace, ToolProject } from './tool-project.ts';
+import type { ToolCrateLibrary, ToolPlace, ToolProject } from './tool-project.ts';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { parseJsonText } from '@rattlebell/contract/json-text';
-import { internalCrateNameSchema, splitInternalCrateName } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
 import { buildCrateClosures } from '../crate/graph.ts';
 import { buildUnreadableCause, locateSourceError, NO_MORE_TEXT, removeProjectFolderPath } from './diagnostic-lines.ts';
-import { listLinkedPrograms } from './tool-project.ts';
+import { listPackagePrograms } from './tool-project.ts';
 
 const toolTestKindSchema = z.enum(['lib', 'bin', 'test']);
 
@@ -24,38 +30,35 @@ export type ToolTestTarget = {
   kind: z.output<typeof toolTestKindSchema>;
   // The crate of a library or of a program, and the name of a test file as it is written.
   name: string;
-  target: Exclude<TestAnswerTarget, { kind: 'documentation'; }>;
+  target: TestFunctionTarget;
 };
 
-// The crates of the libraries of the root, in the order in which the tool runs their examples.
-const listRootLibraryNames = (toolProject: ToolProject): CrateName[] =>
+// In the order in which the tool runs their examples.
+const listRootLibraries = (toolProject: ToolProject): ToolCrateLibrary[] =>
 {
   return toolProject.crates
-    .filter((crate) => crate.kind === 'library' && crate.package.name === toolProject.rootPackage.name)
-    .map((crate) => crate.name)
-    .toSorted(compareCodeUnits);
+    .filter((crate) => crate.kind === 'library')
+    .filter((crate) => crate.package.name === toolProject.rootPackage.name)
+    .toSorted((left, right) => compareCodeUnits(left.name, right.name));
 };
 
-const buildLibraryTarget = (crateName: CrateName): ToolTestTarget =>
+const buildLibraryTarget = (library: ToolCrateLibrary): ToolTestTarget =>
 {
-  const internalName = internalCrateNameSchema.safeParse(crateName);
-
   return {
     kind: 'lib',
-    name: crateName,
-    target: internalName.success
-      ? { kind: 'internal-crate', name: splitInternalCrateName(internalName.data).folderName }
+    name: library.name,
+    target: library.role.kind === 'internal'
+      ? { kind: 'internal-crate', name: library.role.folderName }
       : { kind: 'library' },
   };
 };
 
 const listEveryTestTarget = (toolProject: ToolProject): ToolTestTarget[] =>
 {
-  const libraries = listRootLibraryNames(toolProject).map(buildLibraryTarget);
-  // A run of tests puts no program above a library, so each has a name.
-  const programs = listLinkedPrograms(toolProject).flatMap(({ crateName, name }): ToolTestTarget[] =>
+  const libraries = listRootLibraries(toolProject).map(buildLibraryTarget);
+  const programs = listPackagePrograms(toolProject).map((crate): ToolTestTarget =>
   {
-    return name === null ? [] : [{ kind: 'bin', name: crateName, target: { kind: 'program', name: name } }];
+    return { kind: 'bin', name: crate.name, target: { kind: 'program', name: crate.programName } };
   });
   const files = (toolProject.testFiles?.found ?? []).map((name): ToolTestTarget =>
   {
@@ -636,17 +639,16 @@ const buildDocTestAnswers = (params: {
   failedRuns: FailedRun[];
 }): TestAnswer[] =>
 {
-  const { toolProject, block, failedRuns } = params;
-  const failedRunsByName = new Map(block.failedNames.map((name, i) => [name, failedRuns[i]]));
+  const failedRunsByName = new Map(params.block.failedNames.map((name, i) => [name, params.failedRuns[i]]));
   const target: TestAnswerTarget = { kind: 'documentation' };
   const exampleCrateNameTaken = isExampleCrateNameTaken({
-    toolProject: toolProject,
-    libraryName: block.crateName,
+    toolProject: params.toolProject,
+    libraryName: params.block.crateName,
     compilerVersion: params.compilerVersion,
-    failedRuns: failedRuns,
+    failedRuns: params.failedRuns,
   });
 
-  return block.docTests.map((docTest): TestAnswer =>
+  return params.block.docTests.map((docTest): TestAnswer =>
   {
     if (docTest.outcome === 'ignored')
     {
@@ -671,7 +673,7 @@ const buildDocTestAnswers = (params: {
     }
 
     const failure = buildTestFailure({
-      toolProject: toolProject,
+      toolProject: params.toolProject,
       failedRun: failedRun,
       examplePlace: readDocTestPlace(docTest.name),
     });
@@ -691,8 +693,8 @@ export const readDocTestReport = (params: {
   outputLines: string[];
 }): Result<TestAnswer[] | null, string> =>
 {
-  const { toolProject, compilerVersion } = params;
-  const blocks = splitDocTestBlocks(params.outputLines, listRootLibraryNames(toolProject));
+  const libraryNames = listRootLibraries(params.toolProject).map((library) => library.name);
+  const blocks = splitDocTestBlocks(params.outputLines, libraryNames);
 
   if (blocks === null)
   {
@@ -745,8 +747,8 @@ export const readDocTestReport = (params: {
     }
 
     answers.push(...buildDocTestAnswers({
-      toolProject: toolProject,
-      compilerVersion: compilerVersion,
+      toolProject: params.toolProject,
+      compilerVersion: params.compilerVersion,
       block: block,
       failedRuns: failedRuns,
     }));

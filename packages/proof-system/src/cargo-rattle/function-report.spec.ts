@@ -1,57 +1,41 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { FunctionsOutcome, SourceFunction } from '../proof-system.ts';
+import type { FunctionsOutcome, ProofProject, SourceFunction } from '../proof-system.ts';
+import type { LineFields } from './contracts-lines.fixtures.ts';
 
 import { describe, expect, it } from 'vitest';
 
+import {
+  buildClause,
+  buildCrateLine,
+  buildFinishedLine,
+  buildFunctionLine,
+  buildPlace,
+} from './contracts-lines.fixtures.ts';
 import { buildFunctionsReportReader, readFunctionsOutcome } from './function-report.ts';
-import { buildSpecToolRun, specProgramProject, specProject } from './spec-project.fixtures.ts';
+import {
+  buildSpecToolRun,
+  specProgramProject,
+  specProject,
+  specProjectWithInternalCrates,
+} from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
-const buildCrateLine = (crate: string): Record<string, unknown> =>
+const readSpecOutcome = (
+  lines: LineFields[],
+  project: ProofProject = specProject,
+): Result<FunctionsOutcome, string> =>
 {
-  return { reason: 'crate', crate: crate };
-};
-
-const buildFunctionLine = (
-  path: string,
-  fields: Record<string, unknown> & { file?: string; line?: number; } = {},
-): Record<string, unknown> =>
-{
-  const { file, line, ...rest } = fields;
-
-  return {
-    reason: 'function',
-    path: path,
-    at: { file: file ?? 'acme__top/src/lib.rt', line: line ?? 1, column: 1 },
-    body: null,
-    antt: { name: 'volume' },
-    const: false,
-    from_macro: false,
-    result: { written: null, resolved: '()' },
-    clauses: [],
-    clauses_complete: true,
-    ...rest,
-  };
-};
-
-const buildFinishedLine = (functionCount: number): Record<string, unknown> =>
-{
-  return { reason: 'contracts-finished', exit_status: 0, functions: functionCount, message: null };
-};
-
-const readSpecOutcome = (lines: Record<string, unknown>[]): Result<FunctionsOutcome, string> =>
-{
-  const reader = buildFunctionsReportReader(buildToolProject(specProject));
+  const reader = buildFunctionsReportReader(buildToolProject(project));
 
   return readFunctionsOutcome(buildSpecToolRun({ reader: reader, lines: lines, end: null }));
 };
 
 // The functions of the lines and of a last line that counts them.
-const readSpecFunctions = (lines: Record<string, unknown>[]): SourceFunction[] =>
+const readSpecFunctions = (lines: LineFields[], project: ProofProject = specProject): SourceFunction[] =>
 {
   const functionCount = lines.filter((line) => line['reason'] === 'function').length;
-  const outcome = readSpecOutcome([...lines, buildFinishedLine(functionCount)]);
+  const outcome = readSpecOutcome([...lines, buildFinishedLine({ functions: functionCount })], project);
 
   if (!outcome.success || outcome.value.kind !== 'loaded')
   {
@@ -61,29 +45,47 @@ const readSpecFunctions = (lines: Record<string, unknown>[]): SourceFunction[] =
   return outcome.value.functions;
 };
 
+// A crate and its function volume.
+const buildCrateLines = (crateName: string): LineFields[] =>
+{
+  return [
+    buildCrateLine(crateName),
+    buildFunctionLine('volume', { path: `${crateName}::volume`, at: buildPlace(1, `${crateName}/src/lib.rt`) }),
+  ];
+};
+
 describe('readFunctionsOutcome', () =>
 {
   it('lists the functions in the order of the source', () =>
   {
     const functions = readSpecFunctions([
       buildCrateLine('acme__top'),
-      buildFunctionLine('acme__top::later', { line: 9 }),
-      buildFunctionLine('acme__top::earlier', { line: 2 }),
+      buildFunctionLine('later', { at: buildPlace(9) }),
+      buildFunctionLine('earlier', { at: buildPlace(2) }),
     ]);
 
     expect(functions.map((entry) => entry.path)).toEqual(['acme__top::earlier', 'acme__top::later']);
   });
 
-  it('leaves out a function of another crate, and counts its line', () =>
+  it('leaves out a function of another package, and counts its line', () =>
   {
-    const functions = readSpecFunctions([
-      buildCrateLine('acme__base'),
-      buildFunctionLine('acme__base::volume', { file: 'acme__base/src/lib.rt' }),
-      buildCrateLine('acme__top'),
-      buildFunctionLine('acme__top::volume'),
-    ]);
+    const functions = readSpecFunctions([...buildCrateLines('acme__base'), ...buildCrateLines('acme__top')]);
 
     expect(functions.map((entry) => entry.path)).toEqual(['acme__top::volume']);
+  });
+
+  it('lists a function of an internal crate of the root at its place in the package, and none of a dependency', () =>
+  {
+    const functions = readSpecFunctions([
+      ...buildCrateLines('acme__base___table'),
+      ...buildCrateLines('acme__top___codec'),
+      ...buildCrateLines('acme__top'),
+    ], specProjectWithInternalCrates);
+
+    expect(functions).toMatchObject([
+      { path: 'acme__top___codec::volume', place: { path: 'crates/codec/src/lib.rt' } },
+      { path: 'acme__top::volume', place: { path: 'src/lib.rt' } },
+    ]);
   });
 
   it.each([
@@ -96,31 +98,24 @@ describe('readFunctionsOutcome', () =>
     },
   ])('leaves out the allocator the compiler writes into $title', (testCase) =>
   {
-    const outcome = readFunctionsOutcome(buildSpecToolRun({
-      reader: buildFunctionsReportReader(buildToolProject(testCase.project)),
-      lines: [
-        buildCrateLine(testCase.crateName),
-        buildFunctionLine(`${testCase.crateName}::main`, { file: testCase.file }),
-        buildFunctionLine(`${testCase.crateName}::__default_allocator::unnamed-definition-2`, {
-          file: testCase.file,
-          from_macro: true,
-        }),
-        buildFinishedLine(2),
-      ],
-      end: null,
-    }));
+    const functions = readSpecFunctions([
+      buildCrateLine(testCase.crateName),
+      buildFunctionLine('main', { path: `${testCase.crateName}::main`, at: buildPlace(1, testCase.file) }),
+      buildFunctionLine('allocate', {
+        path: `${testCase.crateName}::__default_allocator::unnamed-definition-2`,
+        at: buildPlace(1, testCase.file),
+        from_macro: true,
+      }),
+    ], testCase.project);
 
-    expect(outcome).toMatchObject({
-      success: true,
-      value: { kind: 'loaded', functions: [{ path: `${testCase.crateName}::main` }] },
-    });
+    expect(functions.map((entry) => entry.path)).toEqual([`${testCase.crateName}::main`]);
   });
 
   it('keeps a module of the sources that has the name of that allocator', () =>
   {
     const functions = readSpecFunctions([
       buildCrateLine('acme__top'),
-      buildFunctionLine('acme__top::__default_allocator::allocate'),
+      buildFunctionLine('__default_allocator::allocate'),
     ]);
 
     expect(functions.map((entry) => entry.path)).toEqual(['acme__top::__default_allocator::allocate']);
@@ -130,32 +125,29 @@ describe('readFunctionsOutcome', () =>
   {
     const functions = readSpecFunctions([
       buildCrateLine('acme__top'),
-      buildFunctionLine('acme__top::written', {
+      buildFunctionLine('written', {
         body: { file: 'acme__top/src/lib.rt', byte_start: 12, byte_end: 20 },
         const: true,
       }),
-      buildFunctionLine('acme__top::written_elsewhere', {
-        line: 2,
+      buildFunctionLine('written_elsewhere', {
+        at: buildPlace(2),
         body: { file: 'acme__top/src/shapes.rt', byte_start: 12, byte_end: 20 },
       }),
     ]);
 
     expect(functions).toMatchObject([
-      { proofName: 'volume', body: { startByte: 12, endByte: 20 }, isConst: true },
-      { body: null, isConst: false },
+      { proofName: 'written', body: { startByte: 12, endByte: 20 }, isConst: true },
+      { proofName: 'written_elsewhere', body: null, isConst: false },
     ]);
   });
 
   it.each([
-    { title: 'a clause', fields: { clauses: [{ kind: 'ensures' }] }, hasContract: true },
+    { title: 'a clause', fields: { clauses: [buildClause()] }, hasContract: true },
     { title: 'no clause', fields: { clauses: [] }, hasContract: false },
     { title: 'a clause that could not be read', fields: { clauses: [], clauses_complete: false }, hasContract: true },
   ])('says of a function with $title whether it has a contract', ({ fields, hasContract }) =>
   {
-    const functions = readSpecFunctions([
-      buildCrateLine('acme__top'),
-      buildFunctionLine('acme__top::volume', fields),
-    ]);
+    const functions = readSpecFunctions([buildCrateLine('acme__top'), buildFunctionLine('volume', fields)]);
 
     expect(functions).toMatchObject([{ hasContract: hasContract }]);
   });
@@ -163,26 +155,30 @@ describe('readFunctionsOutcome', () =>
   it.each([
     {
       title: 'the last line counts another number of functions',
-      lines: [buildCrateLine('acme__top'), buildFunctionLine('acme__top::volume'), buildFinishedLine(2)],
+      lines: [...buildCrateLines('acme__top'), buildFinishedLine({ functions: 2 })],
       error: 'the list of contracts was cut off',
     },
     {
       title: 'a function stands before every crate',
-      lines: [buildFunctionLine('acme__top::volume'), buildFinishedLine(1)],
+      lines: [buildFunctionLine('volume'), buildFinishedLine({ functions: 1 })],
       error: 'the output of cargo-rattle cannot be read: it names the function acme__top::volume before a crate',
     },
     {
       title: 'a function of another crate stands outside the sources of that crate',
       lines: [
         buildCrateLine('acme__base'),
-        buildFunctionLine('acme__base::volume', { file: '/usr/lib/lib.rt' }),
-        buildFinishedLine(1),
+        buildFunctionLine('volume', { path: 'acme__base::volume', at: buildPlace(1, '/usr/lib/lib.rt') }),
+        buildFinishedLine({ functions: 1 }),
       ],
       error: 'the output of cargo-rattle cannot be read: it places the function acme__base::volume at /usr/lib/lib.rt',
     },
     {
       title: 'the tool names a crate the project does not hold',
-      lines: [buildCrateLine('std'), buildFunctionLine('std::exit'), buildFinishedLine(1)],
+      lines: [
+        buildCrateLine('std'),
+        buildFunctionLine('exit', { path: 'std::exit' }),
+        buildFinishedLine({ functions: 1 }),
+      ],
       error: 'the output of cargo-rattle cannot be read: it names the crate std, which is none of the project',
     },
   ])('fails where $title', (testCase) =>

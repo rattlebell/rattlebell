@@ -1,10 +1,18 @@
 import type { Result } from '@rattlebell/contract/errors';
 
 import type { ContractsOutcomeLoaded, ProofProject } from '../proof-system.ts';
+import type { LineFields } from './contracts-lines.fixtures.ts';
 import type { ContractsOutcomeListed } from './contracts-report.ts';
 
 import { describe, expect, it } from 'vitest';
 
+import {
+  buildClause,
+  buildCrateLine,
+  buildFinishedLine,
+  buildFunctionLine,
+  buildPlace,
+} from './contracts-lines.fixtures.ts';
 import {
   addDocComments,
   buildContractsReportReader,
@@ -19,47 +27,7 @@ import {
 } from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
-type LineFields = Record<string, unknown>;
-
-const buildCrateLine = (crate: string, fields: LineFields = {}): LineFields =>
-{
-  return { reason: 'crate', crate: crate, marks: [], unconfined: false, ...fields };
-};
-
 const rootCrateLine = buildCrateLine('acme__top');
-
-const buildPlace = (line: number, file = 'acme__top/src/lib.rt'): LineFields =>
-{
-  return { file: file, line: line, column: 1 };
-};
-
-const buildFunctionLine = (name: string, fields: LineFields = {}): LineFields =>
-{
-  return {
-    reason: 'function',
-    name: name,
-    path: `acme__top::${name}`,
-    at: buildPlace(1),
-    header: 'fn volume()',
-    from_macro: false,
-    owner: null,
-    exported: true,
-    implementation: 'written',
-    marks: [],
-    generics: [],
-    bounds: [],
-    parameters: [],
-    result: { written: null, resolved: '()' },
-    clauses: [],
-    clauses_complete: true,
-    ...fields,
-  };
-};
-
-const buildClause = (fields: LineFields): LineFields =>
-{
-  return { kind: 'ensures', name: null, text: '⊤', values: {}, starred: false, at: null, ...fields };
-};
 
 const buildTypeLine = (name: string, fields: LineFields = {}): LineFields =>
 {
@@ -75,11 +43,6 @@ const buildTypeLine = (name: string, fields: LineFields = {}): LineFields =>
     model: null,
     ...fields,
   };
-};
-
-const buildFinishedLine = (counts: { functions?: number; types?: number; } = {}): LineFields =>
-{
-  return { reason: 'contracts-finished', exit_status: 0, functions: 0, types: 0, message: null, ...counts };
 };
 
 type SpecOutcome = ReturnType<typeof readContractsOutcome>;

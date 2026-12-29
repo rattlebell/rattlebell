@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { readContractsRun, sortBySource } from './contracts-run.ts';
 import {
   buildReportReader,
-  readCrateName,
+  readPackageName,
   takeSourceError,
   toolErrorLineSchema,
   toolPlaceShape,
@@ -70,7 +70,7 @@ const contractsLineSchema = z.discriminatedUnion('reason', [
 type ContractsFindings = {
   // The crate the next functions belong to; null before the first one.
   crateLine: CrateLine | null;
-  // Of the root and its programs.
+  // Of every crate of the root package.
   functions: SourceFunction[];
   // Of every crate, also those the sources do not hold.
   functionLineCount: number;
@@ -132,16 +132,16 @@ const takeFunctionLine = (params: {
     return { kind: 'found', findings: counted };
   }
 
-  const crateName = readCrateName(params.toolProject, crateLine.crate);
+  const packageName = readPackageName(params.toolProject, crateLine.crate);
 
-  if (!crateName.success)
+  if (!packageName.success)
   {
-    return { kind: 'unreadable', cause: crateName.error };
+    return { kind: 'unreadable', cause: packageName.error };
   }
 
   const place = findSourcePlace({
     toolProject: params.toolProject,
-    crateName: crateName.value,
+    crateName: packageName.value,
     toolPlace: params.line.at,
   });
 
@@ -150,8 +150,8 @@ const takeFunctionLine = (params: {
     return { kind: 'unreadable', cause: `it places the function ${params.line.path} at ${params.line.at.file}` };
   }
 
-  // A dependency has a proof of its own to answer for, while a program answers under the name of the root.
-  if (crateName.value !== params.toolProject.rootCrate.name)
+  // A dependency has a proof of its own to answer for.
+  if (packageName.value !== params.toolProject.rootPackage.name)
   {
     return { kind: 'found', findings: counted };
   }

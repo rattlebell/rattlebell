@@ -82,7 +82,7 @@ import {
   buildTestToolProject,
   buildToolProject,
   correctProvingLine,
-  listLinkedPrograms,
+  listPackagePrograms,
   listProjectErrors,
   listUnlinkedLibraryNames,
 } from './cargo-rattle/tool-project.ts';
@@ -177,7 +177,7 @@ const prepareProject = async (toolProject: ToolProject, run: RunFolders): Promis
       folders: folders,
       errors: listProjectErrors({
         toolProject: toolProject,
-        rootlessCrateNames: written.value.rootlessCrateNames,
+        rootlessPackageNames: written.value.rootlessPackageNames,
       }),
       proofInputDigest: written.value.proofInputDigest,
     },
@@ -457,9 +457,9 @@ const listBuildCommands = (toolProject: ToolProject, run: BuildRun): ToolCommand
     return [{ name: 'build', options: options }];
   }
 
-  const builds = listLinkedPrograms(toolProject).map(({ crateName }): ToolCommand =>
+  const builds = listPackagePrograms(toolProject).map((crate): ToolCommand =>
   {
-    return { name: 'build', options: [...options, '--bin', crateName] };
+    return { name: 'build', options: [...options, '--bin', crate.name] };
   });
 
   return listUnlinkedLibraryNames(toolProject).length === 0
@@ -471,10 +471,9 @@ const listBuiltPrograms = (toolProject: ToolProject, folders: ToolFolders, mode:
 {
   const programFolderPath = join(folders.targetFolderPath, toolModes[mode].programFolderName);
 
-  // A build puts no program above a library, so each has a name.
-  return listLinkedPrograms(toolProject).flatMap(({ crateName, name }) =>
+  return listPackagePrograms(toolProject).map((crate) =>
   {
-    return name === null ? [] : [{ name: name, filePath: join(programFolderPath, crateName) }];
+    return { name: crate.programName, filePath: join(programFolderPath, crate.name) };
   });
 };
 
