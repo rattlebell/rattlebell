@@ -3,7 +3,7 @@ import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfi
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { formatPackageDisplayName, listSortedPackageEntries } from '@rattlebell/contract/names';
-import { formatVersionList } from '@rattlebell/resolver/version-refusals';
+import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 
 import type { LinkedFolder } from '../lib/links.ts';
 
@@ -92,7 +92,7 @@ export const findInstallFault = (params: {
   }
 
   return buildNotInstalledError({
-    message: `${LOCKFILE_FILE_NAME} locks packages the project does not hold: ${formatVersionList(faultTexts)}.`,
+    message: `${LOCKFILE_FILE_NAME} locks packages the project does not hold: ${formatShortList(faultTexts)}.`,
     projectFolderPath: params.projectFolderPath,
     rerunCommandLine: params.rerunCommandLine,
   });

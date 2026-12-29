@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./contradicting-packages.fixtures": "./src/contradicting-packages.fixtures.ts",
+    "./format-limited-list": "./src/format-limited-list.ts",
     "./format-relative-time": "./src/format-relative-time.ts",
     "./get-or-build-value": "./src/get-or-build-value.ts",
     "./memoize-load": "./src/memoize-load.ts",

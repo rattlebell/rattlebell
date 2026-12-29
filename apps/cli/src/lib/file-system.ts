@@ -21,7 +21,7 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { basename, dirname, join, relative, sep, win32 } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep, win32 } from 'node:path';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { attemptSystemCall, isSystemError, tolerateSystemCodes } from '@rattlebell/contract/system-call';
@@ -72,6 +72,41 @@ export const loadRealPath = async (path: string): Promise<BellResult<string>> =>
     path: path,
     call: () => realpath(path),
   });
+};
+
+type FoundInFolder<T> = {
+  // Absolute.
+  folderPath: string;
+  value: T;
+};
+
+// Asks the start folder, then each folder above it up to the root of the disk, and answers the first value one gives;
+// null where none does.
+export const findInNearestFolder = async <T>(
+  startFolderPath: string,
+  loadInFolder: (folderPath: string) => Promise<T | null>,
+): Promise<FoundInFolder<T> | null> =>
+{
+  let folderPath = resolve(startFolderPath);
+
+  for (;;)
+  {
+    const value = await loadInFolder(folderPath);
+
+    if (value !== null)
+    {
+      return { folderPath: folderPath, value: value };
+    }
+
+    const parentFolderPath = dirname(folderPath);
+
+    if (parentFolderPath === folderPath)
+    {
+      return null;
+    }
+
+    folderPath = parentFolderPath;
+  }
 };
 
 // Creates the missing parents too, each with the mode; a folder that stands counts as created and keeps its mode.
@@ -366,8 +401,9 @@ export const createFileWhole = async (params: {
   });
 };
 
-// Nothing stands at the path: an entry on its way is missing, or a file stands where a folder should be.
-export const ABSENT_SYSTEM_CODES = ['ENOENT', 'ENOTDIR'];
+// Nothing stands at the path: an entry on its way is missing, a file stands where a folder should be, or a name on it is
+// longer than the file system takes.
+export const ABSENT_SYSTEM_CODES = ['ENOENT', 'ENOTDIR', 'ENAMETOOLONG'];
 
 // Answers null when the file system answers one of the tolerated codes, such as ENOENT for an entry already gone.
 export const attemptFileSystemCallTolerating = async <T>(params: {

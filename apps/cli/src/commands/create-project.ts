@@ -1,5 +1,6 @@
 import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
@@ -11,12 +12,13 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../command.ts';
 import type { Block, NextStep, RichText } from '../output/blocks.ts';
-import type { ProjectScaffold, ScaffoldFile } from '../scaffold/project-scaffold.ts';
+import type { ScaffoldFile } from '../scaffold/project-scaffold.ts';
 
 import { loadEntryStats } from '../lib/file-system.ts';
 import { createPackageFile } from '../lib/package-files.ts';
 import { createManifest, loadManifest } from '../lib/project.ts';
 import { buildNext, buildStatus, parseProse } from '../output/blocks.ts';
+import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
 import { GITIGNORE_PATH } from '../scaffold/project-scaffold.ts';
 import { installProject, planFrozenInstall } from './install.ts';
 import { buildRunToolchainLoader, loadNewProjectPin } from './toolchain-entry.ts';
@@ -52,6 +54,17 @@ export type CreatedProject = {
   // Why the install failed, which the project then still needs; null where it did not.
   installError: BellError | null;
 } & (CreatedProjectPinned | CreatedProjectUnpinned);
+
+// The registry names the pin, and a key left out takes its default.
+export type NewProjectFields =
+  & Pick<ProjectManifest, 'name' | 'root'>
+  & Partial<Omit<ProjectManifest, 'rattle'>>;
+
+// Of a package that no file describes yet.
+export const buildNewProjectFields = (name: PackageName, rootFilePath: string): NewProjectFields =>
+{
+  return { name: name, ...buildDefaultManifestFields(name), license: 'MIT', root: rootFilePath };
+};
 
 const buildManifestExistsError = (folderPath: string): BellError =>
 {
@@ -120,9 +133,9 @@ const hasLockfile = async (folderPath: string): Promise<boolean> =>
 export const createProject = async (params: {
   context: CommandContext;
   folderPath: string;
-  name: PackageName;
-  // Without files for a folder that has sources.
-  scaffold: ProjectScaffold;
+  fields: NewProjectFields;
+  // None for a folder that has sources.
+  scaffoldFiles: ScaffoldFile[];
 }): Promise<BellResult<CreatedProject>> =>
 {
   const loadToolchains = buildRunToolchainLoader(params.context);
@@ -135,7 +148,7 @@ export const createProject = async (params: {
     return { success: false, error: existsError };
   }
 
-  const files = await createScaffoldFiles(params.folderPath, params.scaffold.files);
+  const files = await createScaffoldFiles(params.folderPath, params.scaffoldFiles);
 
   if (!files.success)
   {
@@ -143,11 +156,7 @@ export const createProject = async (params: {
   }
 
   const manifest = projectManifestSchema.parse({
-    name: params.name,
-    version: '0.1.0',
-    description: `The package ${formatPackageDisplayName(params.name)}.`,
-    license: 'MIT',
-    root: params.scaffold.rootFilePath,
+    ...params.fields,
     rattle: newPin.success ? newPin.value.pin : null,
   });
   const createdManifest = await createManifest({ folderPath: params.folderPath, manifest: manifest });
@@ -241,16 +250,23 @@ const listNextSteps = (project: CreatedProject): NextStep[] =>
   ];
 };
 
-// The further lines stand below the files.
-export const listCreatedProjectBlocks = (project: CreatedProject, furtherLines: RichText[]): Block[] =>
+type FurtherOutput = {
+  // Below the files.
+  lines: RichText[];
+  // Below the project, before what it still needs.
+  blocks: Block[];
+};
+
+export const listCreatedProjectBlocks = (project: CreatedProject, further: FurtherOutput): Block[] =>
 {
   const compilerLines = project.rattle === null ? [] : [`Compiler ${project.rattle}`];
-  const blocks = [
+  const blocks: Block[] = [
     buildStatus({
       state: 'done',
       title: `Created the project ${formatPackageDisplayName(project.name)} ${project.version}`,
-      lines: [...compilerLines, ...listFileLines(project.files), ...furtherLines],
+      lines: [...compilerLines, ...listFileLines(project.files), ...further.lines],
     }),
+    ...further.blocks,
   ];
 
   if (project.files.kept.includes(GITIGNORE_PATH))

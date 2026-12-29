@@ -12,7 +12,7 @@ import { attemptFileSystemCallTolerating } from '../lib/file-system.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { parseProse } from '../output/blocks.ts';
 import { buildProjectScaffold } from '../scaffold/project-scaffold.ts';
-import { createProject, listCreatedProjectBlocks } from './create-project.ts';
+import { buildNewProjectFields, createProject, listCreatedProjectBlocks } from './create-project.ts';
 
 const buildFolderExistsError = (folderPath: string): BellError =>
 {
@@ -67,11 +67,12 @@ export const newCommand: Command<'new', CreatedProject> = {
       return claimed;
     }
 
+    const scaffold = buildProjectScaffold({ name: name.value, kind: input.options.bin ? 'program' : 'library' });
     const project = await createProject({
       context: context,
       folderPath: folderPath,
-      name: name.value,
-      scaffold: buildProjectScaffold({ name: name.value, kind: input.options.bin ? 'program' : 'library' }),
+      fields: buildNewProjectFields(name.value, scaffold.rootFilePath),
+      scaffoldFiles: scaffold.files,
     });
 
     if (project.success)
@@ -91,8 +92,9 @@ export const newCommand: Command<'new', CreatedProject> = {
   },
   blocks: (result) =>
   {
-    return listCreatedProjectBlocks(result, [
-      parseProse(`Go to its folder first: \`cd ${basename(result.folderPath)}\``),
-    ]);
+    return listCreatedProjectBlocks(result, {
+      lines: [parseProse(`Go to its folder first: \`cd ${basename(result.folderPath)}\``)],
+      blocks: [],
+    });
   },
 };

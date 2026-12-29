@@ -13,7 +13,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { toSystemFileMode } from '@rattlebell/archive/archive.fixtures';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,6 +32,7 @@ import {
   deleteFolder,
   deleteFolderTree,
   deleteLeftoverFile,
+  findInNearestFolder,
   listFolderEntries,
   loadEntryStats,
   loadLinkTarget,
@@ -114,6 +115,46 @@ describe('attemptFileSystemCall', () =>
     });
 
     await expect(outcome).rejects.toThrow('a bug');
+  });
+});
+
+describe('findInNearestFolder', () =>
+{
+  it('answers the value of the nearest folder that gives one, the start folder first', async () =>
+  {
+    const outerFolderPath = join(testFolderPath, 'outer');
+    const innerFolderPath = join(outerFolderPath, 'middle', 'inner');
+    const valuesByFolderPath = new Map([[testFolderPath, 'far'], [outerFolderPath, 'near']]);
+
+    const loadInFolder = (folderPath: string): Promise<string | null> =>
+    {
+      return Promise.resolve(valuesByFolderPath.get(folderPath) ?? null);
+    };
+
+    expect(await findInNearestFolder(innerFolderPath, loadInFolder)).toEqual({
+      folderPath: outerFolderPath,
+      value: 'near',
+    });
+    expect(await findInNearestFolder(testFolderPath, loadInFolder)).toEqual({
+      folderPath: testFolderPath,
+      value: 'far',
+    });
+  });
+
+  it('asks each folder up to the root of the disk once and answers null where none gives a value', async () =>
+  {
+    const askedFolderPaths: string[] = [];
+
+    const found = await findInNearestFolder('/one/two', (folderPath) =>
+    {
+      askedFolderPaths.push(folderPath);
+
+      return Promise.resolve(null);
+    });
+
+    expect(found).toBeNull();
+    // On Windows the root is that of the current drive.
+    expect(askedFolderPaths).toEqual([resolve('/one/two'), resolve('/one'), resolve('/')]);
   });
 });
 

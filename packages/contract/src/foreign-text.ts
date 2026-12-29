@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { cutText } from './cut-text.ts';
+
 // What the sources of a package say, which a stranger wrote, in a form every reader can show. The schemas here clean what
 // they parse and refuse no string: a rule that refuses would make a released bell refuse a whole document once it changes.
 
@@ -86,4 +88,20 @@ export const quoteForeignLine = (line: string): string =>
 export const quoteForeignText = (text: string): string =>
 {
   return quoteForeignLine(toOneLine(text));
+};
+
+const SHORT_LINE_MAX_LENGTH = 120;
+
+// As toOneLine, for a text of any length: a long one is cut, with dots where it goes on.
+export const toShortLine = (text: string): string =>
+{
+  const line = toOneLine(text);
+
+  return line.length > SHORT_LINE_MAX_LENGTH ? `${cutText(line, SHORT_LINE_MAX_LENGTH)}...` : line;
+};
+
+// A short line inside a sentence of bell that sets its commands in backticks, so no part of the text reads as one.
+export const quoteShortLine = (text: string): string =>
+{
+  return quoteForeignLine(toShortLine(text).replaceAll('`', `'`));
 };

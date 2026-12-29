@@ -215,16 +215,23 @@ const toolchainUserPattern: ImportPattern = {
   allowTypeImports: true,
 };
 
-const valueFolderPattern: ImportPattern = {
+const belowToolchainPattern: ImportPattern = {
   regex: '^(\\.\\./)+toolchain/',
-  message: 'The folders resolve and scaffold work over values, so they import nothing of the folder toolchain.',
+  message: 'The folder toolchain stands above manifest-import, resolve, and scaffold, so these import nothing of it.',
 };
 
 const belowCommandsPattern: ImportPattern = {
   regex: '^(\\.\\./)+commands/',
   message:
-    'The commands build on the folders lib, resolve, scaffold, and toolchain, so these import nothing of commands.',
+    'The commands build on the folders lib, manifest-import, resolve, scaffold, and toolchain, so these import nothing of commands.',
 };
+
+// The files of the folder import each other by paths that never name manifest-import, so the expression matches none.
+const manifestImportSurfacePattern = forbidPastSurface({
+  folderExpression: '(\\.\\./)+manifest-import',
+  surfaceFiles: ['import-manifest.ts', 'import-draft.ts'],
+  message: 'The other folders import of the folder manifest-import only import-manifest.ts and import-draft.ts.',
+});
 
 const checkerIsolationPattern: ImportPattern = {
   regex: '^(\\.\\./)+isolation/',
@@ -268,8 +275,9 @@ type RestrictedFolder = {
 const restrictedFolders: RestrictedFolder[] = [
   { path: 'apps/checker/src/', patterns: [checkerIsolationPattern] },
   { path: 'apps/cli/src/lib/', patterns: [toolchainUserPattern, belowCommandsPattern] },
-  { path: 'apps/cli/src/resolve/', patterns: [valueFolderPattern, belowCommandsPattern] },
-  { path: 'apps/cli/src/scaffold/', patterns: [valueFolderPattern, belowCommandsPattern] },
+  { path: 'apps/cli/src/manifest-import/', patterns: [belowToolchainPattern, belowCommandsPattern] },
+  { path: 'apps/cli/src/resolve/', patterns: [belowToolchainPattern, belowCommandsPattern] },
+  { path: 'apps/cli/src/scaffold/', patterns: [belowToolchainPattern, belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/', patterns: [belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/docker/', patterns: [dockerUserPattern] },
   { path: 'apps/cli/terminal-picture/', patterns: [terminalPicturePattern] },
@@ -291,7 +299,7 @@ const getFilePatterns = (file: string): ImportPattern[] =>
     return patterns;
   }
 
-  const cliPatterns = [...patterns, terminalFolderPattern];
+  const cliPatterns = [...patterns, terminalFolderPattern, manifestImportSurfacePattern];
 
   return file === PROOF_SYSTEM_ROUTE_FILES ? cliPatterns : [...cliPatterns, proofSystemAdapterPattern];
 };
@@ -336,6 +344,15 @@ const pureFiles: PureFile[] = [
   },
   { file: 'apps/cli/src/lib/bell-install.ts' },
   { file: 'apps/cli/src/lib/package-manager-ids.ts' },
+  // Every file of the folder but the two that touch the file system or ask the registry, and the specs.
+  { file: 'apps/cli/src/manifest-import/!(foreign-files|import-manifest|*.spec).ts' },
+  // Every file of the two folders but the specs.
+  { file: 'apps/cli/src/manifest-import/{bazel,foreign}/!(*.spec).ts' },
+  {
+    file: 'apps/cli/src/manifest-import/foreign/folders.ts',
+    // The functions of posix compute on the text of a path and read no file system.
+    nodeImports: { moduleName: 'node:path', importNames: ['posix'] },
+  },
   { file: 'apps/cli/src/resolve/**' },
   // A spec holds the workflow against the docs, which it reads from the disk.
   { file: 'apps/cli/src/scaffold/!(*.spec).ts' },

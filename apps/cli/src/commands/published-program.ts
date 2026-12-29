@@ -10,8 +10,9 @@ import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildWebVersionFolderPath } from '@rattlebell/contract/web-paths';
+import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
-import { formatRefusedVersion, formatVersionList, projectlessRoot } from '@rattlebell/resolver/version-refusals';
+import { formatRefusedVersion, projectlessRoot } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
 import type { Fact } from '../output/blocks.ts';
@@ -233,7 +234,7 @@ const listAgeFacts = (resolved: ResolvedPackage, now: Date): Fact[] =>
         ? `${ageText}, less than the ${projectlessRoot.minimumReleaseAgeHours} hours bell waits for by default`
         : ageText,
     ],
-    ...(youngTexts.length === 0 ? [] : [['Young below', formatVersionList(youngTexts)] satisfies Fact]),
+    ...(youngTexts.length === 0 ? [] : [['Young below', formatShortList(youngTexts)] satisfies Fact]),
   ];
 };
 

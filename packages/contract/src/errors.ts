@@ -64,6 +64,8 @@ export const bellErrorStatus = {
   'oidc-token-unavailable': null,
   'manifest-exists': null,
   'folder-exists': null,
+  'foreign-manifest-not-found': null,
+  'invalid-foreign-manifest': null,
   'invalid-lockfile': null,
   'invalid-credentials': null,
   'upload-failed': null,

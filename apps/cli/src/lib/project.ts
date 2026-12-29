@@ -1,4 +1,4 @@
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
@@ -19,6 +19,7 @@ import type { LocalPackage } from '../resolve/resolve.ts';
 import type { JsonFileOutcome } from './json-file.ts';
 
 import { unpinnedManifestSchema } from '../resolve/project-move.ts';
+import { findInNearestFolder } from './file-system.ts';
 import { createJsonFile, loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
 
 export type Project = {
@@ -152,35 +153,27 @@ type FoundManifest = {
 // The nearest rattlebell.json upward from startFolderPath, whatever it holds.
 const findNearestManifest = async (startFolderPath: string): Promise<BellResult<FoundManifest>> =>
 {
-  const absoluteStartFolderPath = resolve(startFolderPath);
-  let folderPath = absoluteStartFolderPath;
-
-  for (;;)
+  const found = await findInNearestFolder(startFolderPath, async (folderPath) =>
   {
     const outcome = await loadManifestOutcome(folderPath, projectManifestSchema);
 
-    if (outcome.kind !== 'absent')
-    {
-      return { success: true, value: { folderPath: folderPath, outcome: outcome } };
-    }
+    return outcome.kind === 'absent' ? null : outcome;
+  });
 
-    const parentFolderPath = dirname(folderPath);
-
-    if (parentFolderPath === folderPath)
-    {
-      return {
-        success: false,
-        error: {
-          code: 'manifest-not-found',
-          message: `No ${MANIFEST_FILE_NAME} was found in ${absoluteStartFolderPath} or any folder above it.`,
-          fix:
-            `Run bell init in the folder of the project to create ${MANIFEST_FILE_NAME}, or run the command from inside a folder of a project that has one.`,
-        },
-      };
-    }
-
-    folderPath = parentFolderPath;
+  if (found === null)
+  {
+    return {
+      success: false,
+      error: {
+        code: 'manifest-not-found',
+        message: `No ${MANIFEST_FILE_NAME} was found in ${resolve(startFolderPath)} or any folder above it.`,
+        fix:
+          `Run bell init in the folder of the project to create ${MANIFEST_FILE_NAME}, or run the command from inside a folder of a project that has one.`,
+      },
+    };
   }
+
+  return { success: true, value: { folderPath: found.folderPath, outcome: found.value } };
 };
 
 // The folder of the nearest project upward from startFolderPath, whose manifest may be invalid.

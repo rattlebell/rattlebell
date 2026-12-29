@@ -321,6 +321,37 @@ The result of `bell install` names in `move` what the install replaced in a proj
 
 For every other project `pin` is `null` and `hasReplacedLockfile` is `false`. The `install` in the result of `bell add` and of `bell remove` holds no `move`.
 
+## An import
+
+The result of `bell init` holds in `imported` what `bell init --from` did with the [file of another tool](/docs/moving-to-rattlebell), and `null` without `--from`:
+
+- `tool`: `cargo-rattle`, `maraca`, `rattlery`, or `bazel`.
+- `readFiles`: the files it read, the named one first, relative to the current folder. `unreadManifests` holds the other files of the current folder it could have started from, when the call named none.
+- `dependencies`: what it wrote. Each entry has the `crateName` the other tool uses, the `name` in `rattlebell.json`, and the `range`, which is `null` for a folder without one. The `kind` is `registry`, or `path` with the `path`.
+- `undecidedDependencies`: what it did not write. Each entry has the `crateName`, the `requirement` and the `origin` as the other file states them, each `null` where it states none, a `reason`, and the `candidates`: packages that may be meant, each with its `name`, its `latestVersion`, and the `addCall` that adds it.
+- `libraryCrates`: the crates of the toolchain the package uses, which need no entry.
+- `otherCrates`: the other crates of the file, each with its `crateName` and its `path`.
+- `decisions`: what to look at, each with the `key` of `rattlebell.json` and a `text`.
+- `withoutCounterpart`: what `rattlebell.json` has no place for, each with the `file`, the `key`, and the `value` as JSON, cut when it is long.
+- `unreadParts`: what `bell` could not read, each with the `file`, the `line`, and the `key`, which is `null` for a whole statement.
+- `lookupError`: the error of the first request the registry did not answer, or `null`.
+
+The `reason` of an undecided dependency is one of these:
+
+| `reason`               | Meaning                                                    |
+| ---------------------- | ---------------------------------------------------------- |
+| `no-owner-named`       | the file names no owner on GitHub                          |
+| `no-package`           | the registry has no package of the name                    |
+| `other-owner`          | the package of the name belongs to somebody else           |
+| `several-packages`     | more than one package fits                                 |
+| `no-version-in-range`  | the package has no version in the range                    |
+| `no-version-ready`     | the file states no range, and an install takes none so far |
+| `range-not-read`       | `bell` cannot read the range                               |
+| `no-package-name`      | the name of the crate is no package name                   |
+| `folder-not-named`     | the file names the folder of its package, not its own      |
+| `same-folder`          | the crate stands in the folder of the package itself       |
+| `registry-not-reached` | the registry did not answer                                |
+
 ## The list of a dependency
 
 `list` names the list of [rattlebell.json](/docs/manifest) a package stands in: `dependencies`, `unsafeDependencies`, or `failedProofDependencies`. It stands in:

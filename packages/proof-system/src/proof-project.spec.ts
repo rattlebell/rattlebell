@@ -12,6 +12,7 @@ import { buildSpecManifest } from './project-manifest.fixtures.ts';
 import {
   buildProofProject,
   crateRootFilePaths,
+  getCrateKind,
   listEntryErrors,
   listProgramNames,
   namePackagePrograms,
@@ -44,6 +45,21 @@ describe('crateRootFilePaths', () =>
   it('lists the root files of a library before those of a program', () =>
   {
     expect(crateRootFilePaths).toEqual(['src/lib.rt', 'src/lib.rs', 'src/main.rt', 'src/main.rs']);
+  });
+});
+
+describe('getCrateKind', () =>
+{
+  it.each([
+    { rootFilePath: 'src/lib.rt', kind: 'library' },
+    { rootFilePath: 'src/lib.rs', kind: 'library' },
+    { rootFilePath: 'src/main.rt', kind: 'program' },
+    { rootFilePath: 'src/main.rs', kind: 'program' },
+    { rootFilePath: 'app/main.rt', kind: 'program' },
+    { rootFilePath: 'src/tool.rt', kind: 'library' },
+  ])('reads $rootFilePath as a $kind', (testCase) =>
+  {
+    expect(getCrateKind(testCase.rootFilePath)).toBe(testCase.kind);
   });
 });
 

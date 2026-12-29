@@ -1,3 +1,4 @@
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { createTemporaryFolder as createFolderOfTest } from '@rattlebell/child-process/temporary-folder.fixtures';
 
 import { deleteFolderTree } from '../lib/file-system.ts';
@@ -6,4 +7,13 @@ import { deleteFolderTree } from '../lib/file-system.ts';
 export const createTemporaryFolder = async (): Promise<string> =>
 {
   return createFolderOfTest(deleteFolderTree);
+};
+
+export const createTemporaryFolderOfFiles = async (files: Record<string, string | Uint8Array>): Promise<string> =>
+{
+  const folderPath = await createTemporaryFolder();
+
+  await writeFolderFiles(folderPath, files);
+
+  return folderPath;
 };

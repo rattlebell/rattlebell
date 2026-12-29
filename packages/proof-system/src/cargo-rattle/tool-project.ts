@@ -4,6 +4,7 @@ import type { RattleManifest } from '@rattlebell/contract/rattle-manifest';
 
 import type { PackageTestFiles, ProofCrate, ProofProgram, ProofProject, SourceError } from '../proof-system.ts';
 
+import { getFileName } from '@rattlebell/contract/file-name';
 import {
   findFreeCrateName,
   getRootProgramName,
@@ -273,11 +274,6 @@ export const listLinkedPrograms = (toolProject: ToolProject): LinkedProgram[] =>
 };
 
 const bazelFileNames = ['build', 'build.bazel', 'module.bazel', 'repo.bazel', 'workspace', 'workspace.bazel'];
-
-const getFileName = (relativePath: string): string =>
-{
-  return relativePath.slice(relativePath.lastIndexOf('/') + 1);
-};
 
 const isBazelFilePath = (relativePath: string): boolean =>
 {
