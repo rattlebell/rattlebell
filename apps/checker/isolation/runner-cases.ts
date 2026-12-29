@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { symlink, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { runPrivateSpecCheck, SPEC_READ_TOKEN, SPEC_SIGNATURE } from '../src/private-check.fixtures.ts';
 import { loadSpecProgram, ownUid, programBytes } from '../src/proved-program.fixtures.ts';
 import { buildReportedProgram, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
 
@@ -13,6 +14,28 @@ export const runnerCases: Record<string, () => Promise<void>> = {
     const run = await runSpecCheck({});
 
     assert.deepEqual(run.prover?.variableNames, ['HOME', 'LANG', 'PATH', 'TMPDIR', 'USER']);
+  },
+  'prover-gets-no-secret-of-a-private-check': async () =>
+  {
+    const run = await runPrivateSpecCheck({});
+
+    assert.ok(run.prover !== null);
+
+    const inputs = [
+      { place: 'its environment', bytes: Buffer.from(run.prover.environmentText) },
+      { place: 'its arguments', bytes: Buffer.from(run.prover.argumentsText) },
+      { place: 'its stdin', bytes: Buffer.from(run.prover.stdinText) },
+      ...run.homeFiles.map((file) => ({ place: file.path, bytes: file.bytes })),
+    ];
+
+    // The control: the job file and the three tarballs are among what is searched.
+    assert.equal(run.homeFiles.length, 4);
+    assert.deepEqual(run.storageRequests.map((request) => request.path.includes(SPEC_SIGNATURE)), [true, true]);
+
+    for (const secret of [SPEC_READ_TOKEN, SPEC_SIGNATURE])
+    {
+      assert.deepEqual(inputs.filter((input) => input.bytes.includes(secret)).map((input) => input.place), []);
+    }
   },
   'processes-end-before-anything-is-taken': async () =>
   {

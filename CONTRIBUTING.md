@@ -183,7 +183,7 @@ The description of a key stands word for word in the section of its top-level ke
   pnpm --filter @rattlebell/checker exec vitest run isolation/recipe.spec.ts --update
   ```
 
-- `check-watched-files.ts` fails a pull request that changes a file the isolation rests on and leaves the recipe as it was. Add a case for what changed, which changes the recipe, or say in a line of `apps/checker/isolation/still-valid.md` why the results from before stay valid. A new file below `apps/checker/src` is watched too, until an exemption in `watched-files.ts` names what holds it instead.
+- `check-watched-files.ts` fails a pull request that changes a file the isolation rests on and leaves the recipe as it was. Add a case for what changed, which changes the recipe, or say in a line of `apps/checker/isolation/still-valid.md` why the results from before stay valid. A new file below `apps/checker/src` is watched too, until an exemption in `watched-files.ts` names what holds it instead. A `.spec.ts` there is never watched, since the image holds none.
 
 A case that promises something else than before takes a new name. The cases of the image run in CI, as root in the built image; to run them yourself:
 

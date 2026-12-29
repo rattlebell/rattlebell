@@ -1,5 +1,5 @@
 {
-  "recipe": "sha256-itbDlTgrCTkP39w80SWiCpdrLun5MlwDzX8txram8GY=",
+  "recipe": "sha256-mf75G++sTSGMZ3fJw2cO6RlRRmix3w6sOeYhmfz1gYI=",
   "imageCases": [
     "checker-can-change-nothing-root-runs",
     "checker-cannot-read-the-environment-of-root",
@@ -21,7 +21,8 @@
     "no-link-is-taken-for-a-program",
     "nothing-is-taken-while-processes-live-on",
     "processes-end-before-anything-is-taken",
-    "prover-gets-an-allowlisted-environment"
+    "prover-gets-an-allowlisted-environment",
+    "prover-gets-no-secret-of-a-private-check"
   ],
   "retiredCases": []
 }

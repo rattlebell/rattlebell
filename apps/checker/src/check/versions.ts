@@ -4,12 +4,17 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 
+import type { SourcedPackage } from '../package-source.ts';
+import type { RegistryObjectLoad } from '../platform-check-storage.ts';
+
 import { isSameCompiler } from '@rattlebell/contract/compilers';
 import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
 export type CheckedVersion = Pick<PackageVersion, 'version' | 'integrity' | 'sizeBytes'> & {
   name: PackageName;
+  // Loads the tarball of this version, from the package it was found in.
+  loadTarball: () => Promise<RegistryObjectLoad>;
 };
 
 const isRunOfCheck = (checkRun: CheckRun, identity: CheckIdentity): boolean =>
@@ -56,9 +61,9 @@ const findRangeFault = (
   return null;
 };
 
-const findPublishedVersion = (document: PackageDocument | null, version: Version): PackageVersion | null =>
+const findPublishedVersion = (document: PackageDocument, version: Version): PackageVersion | null =>
 {
-  return document?.versions.find((entry) => entry.version === version && entry.state === 'published') ?? null;
+  return document.versions.find((entry) => entry.version === version && entry.state === 'published') ?? null;
 };
 
 // The versions a check proves together, as the registry lists them now, or why it cannot prove them. A dependency the
@@ -67,17 +72,18 @@ const findPublishedVersion = (document: PackageDocument | null, version: Version
 export const listCheckedVersions = (params: {
   combination: DependencyCombination;
   // One for each package of the combination.
-  documents: PackageDocument[];
+  packages: SourcedPackage[];
 }): Result<CheckedVersion[], string> =>
 {
-  const documentsByName = new Map(params.documents.map((document) => [document.name, document]));
+  const packagesByName = new Map(params.packages.map((entry) => [entry.document.name, entry]));
   const versions: CheckedVersion[] = [];
 
   for (const [name, version] of listPackageEntries(params.combination))
   {
-    const listed = findPublishedVersion(documentsByName.get(name) ?? null, version);
+    const sourced = packagesByName.get(name) ?? null;
+    const listed = sourced === null ? null : findPublishedVersion(sourced.document, version);
 
-    if (listed === null)
+    if (sourced === null || listed === null)
     {
       return { success: false, error: `the registry lists no published version ${version} of ${name}` };
     }
@@ -89,7 +95,13 @@ export const listCheckedVersions = (params: {
       return { success: false, error: rangeFault };
     }
 
-    versions.push({ name: name, version: version, integrity: listed.integrity, sizeBytes: listed.sizeBytes });
+    versions.push({
+      name: name,
+      version: version,
+      integrity: listed.integrity,
+      sizeBytes: listed.sizeBytes,
+      loadTarball: () => sourced.loadTarball(version),
+    });
   }
 
   return { success: true, value: versions };

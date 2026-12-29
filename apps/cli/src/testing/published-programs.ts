@@ -10,7 +10,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { answerJson, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
+import { answerBytes, answerJson, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import {
   buildSpecPackageDocumentFromVersions,
@@ -28,23 +28,6 @@ import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.t
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
 import { createSpecDocker } from './docker.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
-
-export const answerBytes = (bytes: Buffer): RequestListener =>
-{
-  return (_, response) =>
-  {
-    response.end(bytes);
-  };
-};
-
-export const answerRedirect = (url: string): RequestListener =>
-{
-  return (_, response) =>
-  {
-    response.writeHead(302, { location: url });
-    response.end();
-  };
-};
 
 export const SPEC_DOCUMENT_PATH = '/api/v1/packages/acme__http/document';
 

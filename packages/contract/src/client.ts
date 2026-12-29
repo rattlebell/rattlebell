@@ -390,12 +390,12 @@ const removeUrlQuery = (url: string): string =>
 // An answer that holds no BellError is named by the address that gave it.
 const buildFileUnavailableError = (params: {
   file: RedirectedFile;
-  url: string;
+  address: string;
   answer: Response;
 }): BellError =>
 {
   // The URL of an answer is empty where no network gave it.
-  const address = removeUrlQuery(params.answer.url === '' ? params.url : params.answer.url);
+  const address = params.answer.url === '' ? params.address : removeUrlQuery(params.answer.url);
 
   return {
     code: params.file.unavailableCode,
@@ -417,19 +417,20 @@ const buildFileUnreachableError = (file: RedirectedFile, address: string): BellE
   };
 };
 
-// The answer of a file of the registry; the caller words the error for no answer and for a status other than ok.
-const fetchRegistryFile = async (params: {
-  client: RegistryClientParams;
-  path: string;
+// The answer whose body is a file, asked for without a token. The caller words the error for no answer and for a status
+// other than ok, by the address of the file without its query.
+export const fetchServedFile = async (params: {
+  fetch: typeof fetch;
+  url: string;
   buildUnansweredError: (address: string) => BellError;
-  readRefusedError: (url: string, answer: Response) => BellError | Promise<BellError>;
+  readRefusedError: (address: string, answer: Response) => BellError | Promise<BellError>;
 }): Promise<BellResult<Response>> =>
 {
-  const url = `${params.client.baseUrl}${params.path}`;
+  const address = removeUrlQuery(params.url);
   const answer = await fetchAnswer({
-    fetch: params.client.fetch,
-    url: url,
-    address: removeUrlQuery(url),
+    fetch: params.fetch,
+    url: params.url,
+    address: address,
     buildUnansweredError: params.buildUnansweredError,
   });
 
@@ -440,7 +441,7 @@ const fetchRegistryFile = async (params: {
 
   if (!answer.value.ok)
   {
-    const error = await params.readRefusedError(url, answer.value);
+    const error = await params.readRefusedError(address, answer.value);
 
     if (answer.value.body !== null)
     {
@@ -458,18 +459,18 @@ const fetchRedirectedFile = (
   file: RedirectedFile,
 ): Promise<BellResult<Response>> =>
 {
-  return fetchRegistryFile({
-    client: client,
-    path: file.path,
+  return fetchServedFile({
+    fetch: client.fetch,
+    url: `${client.baseUrl}${file.path}`,
     buildUnansweredError: (address) =>
     {
       return buildFileUnreachableError(file, address);
     },
-    readRefusedError: async (url, answer) =>
+    readRefusedError: async (address, answer) =>
     {
       const error = bellErrorSchema.safeParse(await readRefusalJson(answer));
 
-      return error.success ? error.data : buildFileUnavailableError({ file: file, url: url, answer: answer });
+      return error.success ? error.data : buildFileUnavailableError({ file: file, address: address, answer: answer });
     },
   });
 };
@@ -485,15 +486,15 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
     ...buildRouteGroupClients(params),
     fetchTarball: async (tarball): Promise<BellResult<Response>> =>
     {
-      return fetchRegistryFile({
-        client: params,
-        path: buildTarballPath(tarball.name, tarball.version),
+      return fetchServedFile({
+        fetch: params.fetch,
+        url: `${params.baseUrl}${buildTarballPath(tarball.name, tarball.version)}`,
         buildUnansweredError: buildUnreachableError,
-        readRefusedError: (url, answer) =>
+        readRefusedError: (address, answer) =>
         {
           return {
             code: 'not-found',
-            message: `The registry holds no tarball at ${url} (status ${answer.status}).`,
+            message: `The registry holds no tarball at ${address} (status ${answer.status}).`,
             fix:
               'The version may have been unpublished. Run `bell install` without the frozen lockfile to resolve again, or pick another version.',
           };
@@ -502,15 +503,15 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
     },
     fetchToolchainArchive: async (toolchain): Promise<BellResult<Response>> =>
     {
-      return fetchRegistryFile({
-        client: params,
-        path: buildToolchainArchivePath(toolchain.target, toolchain.rattle),
+      return fetchServedFile({
+        fetch: params.fetch,
+        url: `${params.baseUrl}${buildToolchainArchivePath(toolchain.target, toolchain.rattle)}`,
         buildUnansweredError: buildUnreachableError,
-        readRefusedError: (url, answer) =>
+        readRefusedError: (address, answer) =>
         {
           return {
             code: 'toolchain-not-found',
-            message: `The registry holds no toolchain archive at ${url} (status ${answer.status}).`,
+            message: `The registry holds no toolchain archive at ${address} (status ${answer.status}).`,
             fix: 'Run `bell toolchain ls` to see the verified toolchains, then install one of them.',
           };
         },

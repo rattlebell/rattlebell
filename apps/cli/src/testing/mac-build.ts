@@ -2,6 +2,7 @@ import type { CommandContext } from '../command.ts';
 import type { SpecProofSystem } from './proof-system.ts';
 import type { SpecProgramFile, SpecPublishedPackage } from './published-programs.ts';
 
+import { answerBytes } from '@rattlebell/child-process/spec-registry.fixtures';
 import { buildCompilerArchivePath, buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import { createCompilerStore } from '../lib/compiler-store.ts';
@@ -10,7 +11,7 @@ import { SPEC_MAC_HOST } from './command-context.ts';
 import { specListedMacBuild, specLockedMacBuild, specMacBuildBytes } from './compiler-release.ts';
 import { buildSpecCrateManifest } from './project-crates.ts';
 import { buildSpecPrograms, createSpecProofSystem } from './proof-system.ts';
-import { answerBytes, setUpSpecPublishedPackage } from './published-programs.ts';
+import { setUpSpecPublishedPackage } from './published-programs.ts';
 import { buildSpecTarball } from './tarballs.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
 
