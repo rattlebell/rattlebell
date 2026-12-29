@@ -3,6 +3,7 @@ import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { RattleManifest } from '@rattlebell/contract/rattle-manifest';
 
 import type { PackageTestFiles, ProofCrate, ProofProgram, ProofProject, SourceError } from '../proof-system.ts';
+import type { SourcePathPredicate } from '../source-folders.ts';
 
 import { getFileName } from '@rattlebell/contract/file-name';
 import {
@@ -12,11 +13,10 @@ import {
   packageNameSchema,
 } from '@rattlebell/contract/names';
 import { RATTLE_MANIFEST_FILE_NAME } from '@rattlebell/contract/rattle-manifest';
-import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
 import { TESTS_FOLDER_NAME } from '../package-tests.ts';
-import { crateRootFilePaths, getRootCrate, listEntryErrors } from '../proof-project.ts';
-import { CODE_FOLDER_NAME, logicFolderNames } from '../source-folders.ts';
+import { getRootCrate, listEntryErrors } from '../proof-project.ts';
+import { crateRootFilePaths, isCrateSourcePath } from '../source-folders.ts';
 
 type ToolProjectFile = {
   // Relative to the folder of the project, with forward slashes.
@@ -280,29 +280,6 @@ const isBazelFilePath = (relativePath: string): boolean =>
   const fileName = getFileName(relativePath).toLowerCase();
 
   return bazelFileNames.includes(fileName) || fileName.endsWith('.bzl');
-};
-
-// Says whether a file of the package, by its path relative to it, belongs in the folder of its crate.
-export type SourcePathPredicate = (crate: Pick<ProofCrate, 'rootFilePath'>, relativePath: string) => boolean;
-
-// Beside the code stands any file, since the code can include it, but no second root file, since the tool makes a crate
-// of each one it finds. Of the other folders the tool takes each file unasked, so one whose name starts with a dot, such
-// as a draft, stays out there, as a pack leaves it out.
-export const isCrateSourcePath: SourcePathPredicate = (crate, relativePath) =>
-{
-  if (crateRootFilePaths.includes(relativePath))
-  {
-    return relativePath === crate.rootFilePath;
-  }
-
-  if (relativePath.startsWith(`${CODE_FOLDER_NAME}/`))
-  {
-    return true;
-  }
-
-  return findSourceLanguage(relativePath) === 'antt'
-    && !getFileName(relativePath).startsWith('.')
-    && logicFolderNames.some((folderName) => relativePath.startsWith(`${folderName}/`));
 };
 
 // A proof stops on a file of Bazel, which every other command of the tool takes.

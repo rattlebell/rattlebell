@@ -114,12 +114,12 @@ const proofSystemPortPatterns: ImportPattern[] = [
 ];
 
 // What makes a project out of packages, or a document out of an answer, serves every proof system, so it knows the
-// interface, the names of the folders of a package, and no adapter.
+// interface, the names of the folders of a package, the graph of crates, and no adapter.
 const proofSystemNeutralPatterns: ImportPattern[] = [
   {
-    regex: '^\\.(?!/(?:proof-system|source-folders)\\.ts$)',
+    regex: '^\\.(?!/(?:proof-system|source-folders|crate-graph)\\.ts$)',
     message:
-      'This file serves every proof system: it imports of its package only ./proof-system.ts and ./source-folders.ts.',
+      'This file serves every proof system: it imports of its package only ./proof-system.ts, ./source-folders.ts, and ./crate-graph.ts.',
   },
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'A file of packages/proof-system that knows no adapter'),
 ];
@@ -333,7 +333,10 @@ const pureFiles: PureFile[] = [
   { file: 'packages/proof-system/src/proof-project.ts', patterns: proofSystemNeutralPatterns },
   { file: 'packages/proof-system/src/contracts-document.ts', patterns: proofSystemNeutralPatterns },
   { file: 'packages/proof-system/src/proof-names.ts' },
+  { file: 'packages/proof-system/src/crate-graph.ts' },
+  { file: 'packages/proof-system/src/crate-uses.ts' },
   { file: 'packages/proof-system/src/source-folders.ts' },
+  { file: 'packages/proof-system/src/source-text.ts' },
   { file: 'packages/proof-system/src/tool-python.ts' },
   // Every file of the folder but those that touch the file system or start a program, and those of the specs.
   { file: 'packages/proof-system/src/cargo-rattle/!(format-sources|project-folder|tool-run|*.spec|*.fixtures).ts' },

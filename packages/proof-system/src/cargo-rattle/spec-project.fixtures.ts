@@ -1,12 +1,10 @@
-import type { ProofProgram, ProofProject } from '../proof-system.ts';
+import type { ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolReport, ToolReportReader, ToolReportRun, ToolRunEnd } from './diagnostic-lines.ts';
 import type { ProveEnd } from './prove-report.ts';
 
-import { programNameSchema } from '@rattlebell/contract/names';
-
 import { noPackagePrograms } from '../package-programs.ts';
-import { buildSpecCrate } from '../proof-crate.fixtures.ts';
+import { buildSpecCrate, buildSpecProgram } from '../proof-crate.fixtures.ts';
 import { buildCheckReportReader } from './check-report.ts';
 import { buildToolProject } from './tool-project.ts';
 
@@ -18,11 +16,6 @@ export const specProject: ProofProject = {
     buildSpecCrate('acme__top', { dependencyNames: ['acme__middle'] }),
   ],
   programs: noPackagePrograms,
-};
-
-export const buildSpecProgram = (name: string): ProofProgram =>
-{
-  return { name: programNameSchema.parse(name), folderPath: `bins/${name}`, rootFilePath: 'src/main.rt' };
 };
 
 // The library of specProject with two programs, of which the name of the second is no name of a crate.

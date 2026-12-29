@@ -10,7 +10,13 @@ import type { OfferedFunction, OfferedType } from '@rattlebell/contract/contract
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import type { ProofDeclaration } from '@rattlebell/contract/manifest';
-import type { PackageName, ProgramName, TestFileName } from '@rattlebell/contract/names';
+import type {
+  InternalCrateFolderName,
+  InternalCrateName,
+  PackageName,
+  ProgramName,
+  TestFileName,
+} from '@rattlebell/contract/names';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
@@ -18,8 +24,29 @@ import type { Integrity, Version } from '@rattlebell/contract/versions';
 // program. It speaks in the terms of rattlebell alone: which tool stands behind it, how that one is called, and which
 // files it wants is known to its adapter only.
 
-// One package of a project, which is one crate of the same name, without the programs beside it.
-export type ProofCrate = {
+// A crate of a package in a folder of its own, as that folder alone says it.
+export type CrateFolder<TName> = {
+  name: TName;
+  // Relative to the package, such as crates/codec or bins/serve. Its sources stand below it.
+  folderPath: string;
+  // Relative to folderPath, such as src/main.rt.
+  rootFilePath: string;
+};
+
+type CrateUser = {
+  // The internal crates of its own package that its sources name, each once and in the order of their names.
+  usedCrateNames: InternalCrateName[];
+};
+
+// A program of a package beside its crate.
+export type ProofProgram = CrateFolder<ProgramName> & CrateUser;
+
+// A library inside a package, which no other package sees.
+export type ProofInternalCrate = CrateFolder<InternalCrateName> & CrateUser;
+
+// One package of a project, which is one crate of the same name with the internal crates beside it. The programs beside
+// it stand with the project.
+export type ProofCrate = CrateUser & {
   name: PackageName;
   version: Version;
   kind: 'library' | 'program';
@@ -30,24 +57,17 @@ export type ProofCrate = {
   // The packages it names itself, each a crate of the same project. The crates of the library of the compiler are no
   // packages, so none stands here.
   dependencyNames: PackageName[];
+  // Every one of the package, each after those it uses, also one that nothing uses.
+  internalCrates: PackageEntries<ProofInternalCrate>;
   // What the package declares as unproved, each list empty where it declares none. A crate that declares one the proof
   // system does not check is answered uncheckable with the cause setting-unsupported, never refused for it.
   unprovedModules: ProofDeclaration['unprovedModules'];
   axioms: ProofDeclaration['axioms'];
 };
 
-// A program of the root package beside its crate, in a folder of its own.
-export type ProofProgram = {
-  name: ProgramName;
-  // Relative to the folder of the root, such as bins/serve. Its sources stand below it.
-  folderPath: string;
-  // Relative to folderPath, such as src/main.rt.
-  rootFilePath: string;
-};
-
 // What the entries of one folder of a package are.
 export type PackageEntries<TEntry> = {
-  // In the order of their names.
+  // In the order of their names, where the entries say no other.
   found: TEntry[];
   // Why something in the folder is none, each a sentence without its full stop. A run on a package with one is rejected,
   // since what it left out in silence would read as proved, or as passed.
@@ -62,7 +82,8 @@ export type PackageTestFiles = PackageEntries<TestFileName>;
 export type ProofProject = {
   // Each crate after every crate it depends on, so the last one is the root.
   crates: ProofCrate[];
-  // Of the root alone. Each may use what the root depends on, and the root itself where that is a library.
+  // Of the root alone. Each may use what the root depends on, the internal crates of the root, and the root itself where
+  // that is a library.
   programs: PackagePrograms;
 };
 
@@ -234,10 +255,16 @@ export type DetailedProofOutcome = {
   proofInputDigest: Integrity | null;
 };
 
+export type RejectedSourceError = SourceError & {
+  // The internal crate that the source names and that is not in its reach; null for every other error, also for one that
+  // only quotes such a name.
+  unknownInternalCrateName: InternalCrateName | null;
+};
+
 // The compiler rejects the sources of the project, and will on each run.
 export type SourcesRejected = {
   kind: 'sources-rejected';
-  errors: [SourceError, ...SourceError[]];
+  errors: [RejectedSourceError, ...RejectedSourceError[]];
 };
 
 // The run ended at its timeout, which says nothing about the sources. A proof answers its timeout per crate instead.
@@ -289,7 +316,8 @@ type TestTargetFile = {
   name: TestFileName;
 };
 
-// Where tests of the root stand: in its library, in one of its programs, or in one file of tests/.
+// Where tests of the root stand: in its library with its internal crates, in one of its programs, or in one file of
+// tests/.
 export type TestTarget = TestTargetLibrary | TestTargetProgram | TestTargetFile;
 
 export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & {
@@ -311,11 +339,17 @@ export type TestFailure = SourceError & {
   printedText: string;
 };
 
+// Nobody asks for one alone: a run of the library runs the tests of its internal crates too.
+type TestAnswerTargetInternalCrate = {
+  kind: 'internal-crate';
+  name: InternalCrateFolderName;
+};
+
 type TestAnswerTargetDocumentation = {
   kind: 'documentation';
 };
 
-export type TestAnswerTarget = TestTarget | TestAnswerTargetDocumentation;
+export type TestAnswerTarget = TestTarget | TestAnswerTargetInternalCrate | TestAnswerTargetDocumentation;
 
 type TestAnswerPassed = {
   target: TestAnswerTarget;

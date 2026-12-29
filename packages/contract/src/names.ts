@@ -201,6 +201,23 @@ export const splitInternalCrateName = (
   return { packageName: packageName, folderName: folderName };
 };
 
+const identifierExpression = /\p{ID_Continue}+/gu;
+
+// Each identifier of the text that names an internal crate, with its index in the text; never a part of a longer one.
+export const listInternalCrateNames = (text: string): { name: InternalCrateName; index: number; }[] =>
+{
+  return text.matchAll(identifierExpression)
+    // A source holds a hundred thousand identifiers, too many for the schema.
+    .filter((match) => match[0].includes(INTERNAL_CRATE_SEPARATOR))
+    .flatMap((match) =>
+    {
+      const name = internalCrateNameSchema.safeParse(match[0]);
+
+      return name.success ? [{ name: name.data, index: match.index }] : [];
+    })
+    .toArray();
+};
+
 // The program of a package whose root is one: http for acme__http.
 export const getRootProgramName = (packageName: PackageName): ProgramName =>
 {
