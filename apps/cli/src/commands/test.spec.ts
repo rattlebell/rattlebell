@@ -22,6 +22,7 @@ import { drawSpecPerson, drawSpecPlain, drawSpecResult } from '../testing/drawn-
 import { buildSpecCrateManifest, specTestingAppLockfile, specTestingPin } from '../testing/project-crates.ts';
 import {
   buildSpecCrateAnswer,
+  buildStoreWorkFolderPattern,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specAcceptedAnswer,
@@ -173,7 +174,7 @@ describe('testCommand', () =>
     expect(testCommand.exitStatus?.(result)).toBe(0);
     expect(project.proofSystem.starts).toMatchObject([{ commandText: 'bell test' }]);
     expect(project.proofSystem.testRuns).toMatchObject([{
-      workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/test$/u) as unknown,
+      workFolderPath: expect.stringMatching(buildStoreWorkFolderPattern('test')) as unknown,
       testFiles: { found: ['volume'], faults: [] },
       target: null,
       nameFilter: null,

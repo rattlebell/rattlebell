@@ -93,7 +93,7 @@ describe('runTool', () =>
       trailingArguments: ['--include-ignored'],
     });
 
-    expect(commands[0]?.slice(-4)).toEqual(['--target-dir', '/work/target', '--', '--include-ignored']);
+    expect(commands[0]?.slice(-4)).toEqual(['--target-dir', join('/work/target'), '--', '--include-ignored']);
   });
 
   it('runs without a bound where the run has none', async () =>
@@ -247,7 +247,7 @@ describe('runCompiler', () =>
       reader: lengthsReader,
     });
 
-    expect(commands).toEqual([['/toolchain/rattle', 'lint', 'acme__top/src/lib.rt']]);
+    expect(commands).toEqual([[join('/toolchain/rattle'), 'lint', 'acme__top/src/lib.rt']]);
     expect(reportedLines).toEqual([longLine]);
     expect(run).toEqual({
       success: true,
@@ -270,7 +270,9 @@ describe('runCompiler', () =>
       success: false,
       error: {
         code: 'toolchain-not-installed',
-        message: 'The toolchain cannot answer: the system could not start /toolchain/rattle and answered EACCES.',
+        message: `The toolchain cannot answer: the system could not start ${
+          join('/toolchain/rattle')
+        } and answered EACCES.`,
         fix: 'Install the toolchain again, then run the same command again.',
       },
     });

@@ -11,6 +11,7 @@ import { parseJsonText } from '@rattlebell/contract/json-text';
 import { integritySchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
+import { getToolFolders } from './project-folder.ts';
 import { parseProofRecord, PROOF_RECORD_PATH } from './proof-record.ts';
 
 // What cargo-rattle wrote in a real run of one sample, so a spec replays it without a toolchain.
@@ -90,6 +91,15 @@ const getWorkFolderPath = (command: string[]): string =>
   return dirname(findArgumentAfter(command, '--target-dir'));
 };
 
+// The project stands in the line as the adapter names it, with the separator of this system, so the adapter finds it
+// there again.
+const fillInWorkFolder = (line: string, workFolderPath: string): string =>
+{
+  return line
+    .replaceAll(`${WORK_FOLDER_PLACEHOLDER}/project`, getToolFolders(workFolderPath).projectFolderPath)
+    .replaceAll(WORK_FOLDER_PLACEHOLDER, workFolderPath);
+};
+
 // The hash of each program a run proved, by the name of its crate.
 export type ProgramIntegrities = Record<string, Integrity>;
 
@@ -141,11 +151,11 @@ export const replayRecordedRun = async (recordingName: string, version = recorde
 
       recorded.stderr.forEach((line) =>
       {
-        params.onLine('stderr', line.replaceAll(WORK_FOLDER_PLACEHOLDER, workFolderPath));
+        params.onLine('stderr', fillInWorkFolder(line, workFolderPath));
       });
       recorded.stdout.forEach((line) =>
       {
-        params.onLine('stdout', line.replaceAll(WORK_FOLDER_PLACEHOLDER, workFolderPath));
+        params.onLine('stdout', fillInWorkFolder(line, workFolderPath));
       });
 
       if (recorded.proofRecord !== null)
