@@ -134,7 +134,12 @@ describe('packageDocumentSchema', () =>
 
     expect(version.advisories).toEqual(advisories);
     expect(versionWithoutAdvisory.advisories).toEqual([]);
-    expect(versionOfOlderRegistry.advisories).toBeNull();
+    expect(versionOfOlderRegistry.advisories).toBeUndefined();
+  });
+
+  it('refuses null for the advisories, as bell 0.14.0 does', () =>
+  {
+    expect(packageVersionSchema.safeParse(buildSpecVersionEntry('1.0.0', { advisories: null })).success).toBe(false);
   });
 
   it('drops a check whose distribution, target, or state it does not know', () =>
