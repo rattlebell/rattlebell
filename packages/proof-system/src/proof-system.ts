@@ -255,10 +255,16 @@ export type DetailedProofOutcome = {
   proofInputDigest: Integrity | null;
 };
 
+export type RejectedSourceError = SourceError & {
+  // The internal crate that the source names and that is not in its reach; null for every other error, also for one that
+  // only quotes such a name.
+  unknownInternalCrateName: InternalCrateName | null;
+};
+
 // The compiler rejects the sources of the project, and will on each run.
 export type SourcesRejected = {
   kind: 'sources-rejected';
-  errors: [SourceError, ...SourceError[]];
+  errors: [RejectedSourceError, ...RejectedSourceError[]];
 };
 
 // The run ended at its timeout, which says nothing about the sources. A proof answers its timeout per crate instead.

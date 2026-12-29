@@ -1,9 +1,12 @@
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
+import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
 import { getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadSourceRootPath } from './package-sources.ts';
+
+const packageName = packageNameSchema.parse('my_thing');
 
 type SourcesCase = {
   title: string;
@@ -22,6 +25,13 @@ const sourcesCases: SourcesCase[] = [
   { title: 'the default for code without a root file', paths: ['src/helper.rt'], rootFilePath: 'src/lib.rt' },
   { title: 'the default for a program below bins', paths: ['bins/serve/src/main.rt'], rootFilePath: 'src/lib.rt' },
   { title: 'the default for a fault below bins', paths: ['bins/serve.rt'], rootFilePath: 'src/lib.rt' },
+  { title: 'the default for an internal crate', paths: ['crates/codec/src/lib.rt'], rootFilePath: 'src/lib.rt' },
+  { title: 'the default for a fault below crates', paths: ['crates/codec/README.md'], rootFilePath: 'src/lib.rt' },
+  {
+    title: 'null for a package below crates',
+    paths: ['crates/codec/rattlebell.json', 'crates/codec/src/lib.rt'],
+    rootFilePath: null,
+  },
 ];
 
 describe('loadSourceRootPath', () =>
@@ -32,6 +42,6 @@ describe('loadSourceRootPath', () =>
 
     await writeFolderFiles(folderPath, Object.fromEntries(sourcesCase.paths.map((path) => [path, ''])));
 
-    expect(getSpecValue(await loadSourceRootPath(folderPath))).toBe(sourcesCase.rootFilePath);
+    expect(getSpecValue(await loadSourceRootPath(folderPath, packageName))).toBe(sourcesCase.rootFilePath);
   });
 });

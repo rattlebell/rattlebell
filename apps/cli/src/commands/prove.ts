@@ -9,7 +9,9 @@ import type { OpenedProofRun } from '../toolchain/project-run.ts';
 
 import { join } from 'node:path';
 
-import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '@rattlebell/proof-system/proofs-root';
+import { collectEachResult } from '@rattlebell/contract/errors';
+import { getRootCrate } from '@rattlebell/proof-system/proof-project';
+import { DEFAULT_TACTIC_PROOFS_TEXT } from '@rattlebell/proof-system/proofs-root';
 
 import { loadEntryStats } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
@@ -25,6 +27,7 @@ import {
 } from '../output/proof-report.ts';
 import { countUnprovedGoals, describeProofAnswer, formatTrust } from '../resolve/answer-text.ts';
 import { isEveryPackageAccepted, isUnreachedPackage } from '../resolve/package-answers.ts';
+import { listOpenProofsRootPaths, listProofsRootPaths } from '../resolve/proofs-roots.ts';
 import { runProofKitCommand } from '../toolchain/project-run.ts';
 
 export type ProveResult = {
@@ -33,14 +36,15 @@ export type ProveResult = {
 };
 
 // Answers the entry on the way to the root of the proofs that is a link, for which it writes nothing; null when none is.
-const createDefaultTacticProofs = async (
-  projectFolderPath: string,
-  report: ReportCommandEvent,
-): Promise<BellResult<string | null>> =>
+const createDefaultTacticProofs = async (params: {
+  projectFolderPath: string;
+  proofsRootPath: string;
+  report: ReportCommandEvent;
+}): Promise<BellResult<string | null>> =>
 {
   const file = await createPackageFile({
-    packageFolderPath: projectFolderPath,
-    path: PROOFS_ROOT_PATH,
+    packageFolderPath: params.projectFolderPath,
+    path: params.proofsRootPath,
     content: DEFAULT_TACTIC_PROOFS_TEXT,
   });
 
@@ -52,11 +56,17 @@ const createDefaultTacticProofs = async (
   switch (file.value.kind)
   {
     case 'created':
-      report({ kind: 'notice', text: `Wrote ${PROOFS_ROOT_PATH}, whose default tactic tries every goal.` });
+      params.report({
+        kind: 'notice',
+        text: `Wrote ${params.proofsRootPath}, whose default tactic tries every goal.`,
+      });
 
       return { success: true, value: null };
     case 'exists':
-      report({ kind: 'notice', text: `${PROOFS_ROOT_PATH} exists, so --default-tactic leaves it as it is.` });
+      params.report({
+        kind: 'notice',
+        text: `${params.proofsRootPath} exists, so --default-tactic leaves it as it is.`,
+      });
 
       return { success: true, value: null };
     case 'linked':
@@ -65,20 +75,23 @@ const createDefaultTacticProofs = async (
 };
 
 type ProofsRoot = {
+  // Relative to the project.
+  path: string;
   // Nothing is written through a link, so an option that writes the root helps only where none stands in the way.
   isLinked: boolean;
 };
 
-// Reports a link in the way of the proofs, and writes their root where the option asks for it.
+// Reports a link in the way of the proofs of one crate, and writes their root where the option asks for it.
 const prepareProofsRoot = async (params: {
   projectFolderPath: string;
+  proofsRootPath: string;
   isDefaultTacticWanted: boolean;
   report: ReportCommandEvent;
 }): Promise<BellResult<ProofsRoot>> =>
 {
   const linkedPath = params.isDefaultTacticWanted
-    ? await createDefaultTacticProofs(params.projectFolderPath, params.report)
-    : await findLinkedSourcePath(params.projectFolderPath, PROOFS_ROOT_PATH);
+    ? await createDefaultTacticProofs(params)
+    : await findLinkedSourcePath(params.projectFolderPath, params.proofsRootPath);
 
   if (!linkedPath.success)
   {
@@ -87,7 +100,7 @@ const prepareProofsRoot = async (params: {
 
   if (linkedPath.value === null)
   {
-    return { success: true, value: { isLinked: false } };
+    return { success: true, value: { path: params.proofsRootPath, isLinked: false } };
   }
 
   params.report({
@@ -96,14 +109,33 @@ const prepareProofsRoot = async (params: {
       `${linkedPath.value} is a link, and bell reads no link, so no proof it leads to counts. Put the files themselves in its place.`,
   });
 
-  return { success: true, value: { isLinked: true } };
+  return { success: true, value: { path: params.proofsRootPath, isLinked: true } };
 };
 
-const isProofsRootMissing = async (projectFolderPath: string): Promise<boolean> =>
+const isProofsRootMissing = async (projectFolderPath: string, proofsRootPath: string): Promise<boolean> =>
 {
-  const stats = await loadEntryStats(join(projectFolderPath, PROOFS_ROOT_PATH));
+  const stats = await loadEntryStats(join(projectFolderPath, proofsRootPath));
 
   return stats.success && stats.value === null;
+};
+
+const reportMissingProofsRoots = async (params: {
+  projectFolderPath: string;
+  proofsRoots: ProofsRoot[];
+  report: ReportCommandEvent;
+}): Promise<void> =>
+{
+  for (const proofsRoot of params.proofsRoots)
+  {
+    if (!proofsRoot.isLinked && await isProofsRootMissing(params.projectFolderPath, proofsRoot.path))
+    {
+      params.report({
+        kind: 'notice',
+        text:
+          `The project has no ${proofsRoot.path}. Run \`bell prove --default-tactic\` to write it, so that a tactic tries every goal.`,
+      });
+    }
+  }
 };
 
 // The packages without a proof for another cause than an open goal, of their own or of another package.
@@ -177,15 +209,21 @@ const proveInWorkFolder = async (params: {
   report: ReportCommandEvent;
 }): Promise<BellResult<ProveResult>> =>
 {
-  const proofsRoot = await prepareProofsRoot({
-    projectFolderPath: params.opened.project.folderPath,
-    isDefaultTacticWanted: params.isDefaultTacticWanted,
-    report: params.report,
+  const projectFolderPath = params.opened.project.folderPath;
+  const rootCrate = getRootCrate(params.proofRun.project);
+  const proofsRoots = await collectEachResult(listProofsRootPaths(rootCrate), (proofsRootPath) =>
+  {
+    return prepareProofsRoot({
+      projectFolderPath: projectFolderPath,
+      proofsRootPath: proofsRootPath,
+      isDefaultTacticWanted: params.isDefaultTacticWanted,
+      report: params.report,
+    });
   });
 
-  if (!proofsRoot.success)
+  if (!proofsRoots.success)
   {
-    return proofsRoot;
+    return proofsRoots;
   }
 
   params.report({ kind: 'activity', label: 'Trying the goals of the project', progress: null });
@@ -199,26 +237,21 @@ const proveInWorkFolder = async (params: {
 
   await rememberProof({
     store: params.store,
-    projectFolderPath: params.opened.project.folderPath,
+    projectFolderPath: projectFolderPath,
     provedBy: 'bell prove',
     outcome: outcome.value,
     report: params.report,
   });
 
   const packages = outcome.value.crates;
-  const rootCrate = packages.at(-1);
-  const hasOpenRootGoal = rootCrate !== undefined && countUnprovedGoals(rootCrate.answer) > 0;
+  const rootAnswer = packages.at(-1)?.answer ?? null;
+  const openPaths = rootAnswer === null ? [] : listOpenProofsRootPaths(rootCrate, rootAnswer);
 
-  if (
-    hasOpenRootGoal && !proofsRoot.value.isLinked && await isProofsRootMissing(params.opened.project.folderPath)
-  )
-  {
-    params.report({
-      kind: 'notice',
-      text:
-        `The project has no ${PROOFS_ROOT_PATH}. Run \`bell prove --default-tactic\` to write it, so that a tactic tries every goal.`,
-    });
-  }
+  await reportMissingProofsRoots({
+    projectFolderPath: projectFolderPath,
+    proofsRoots: proofsRoots.value.filter((proofsRoot) => openPaths.includes(proofsRoot.path)),
+    report: params.report,
+  });
 
   return { success: true, value: { packages: packages } };
 };

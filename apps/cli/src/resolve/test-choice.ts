@@ -96,7 +96,8 @@ const chooseLibrary = (project: ProofProject): BellResult<TestTarget> =>
 {
   const rootCrate = getRootCrate(project);
 
-  return rootCrate.kind === 'library'
+  // The target means the internal crates of the package too, which a program can have.
+  return rootCrate.kind === 'library' || rootCrate.internalCrates.found.length > 0
     ? { success: true, value: { kind: 'library' } }
     : buildUnknownTargetError(
       `${formatPackageDisplayName(rootCrate.name)} is a program, so it has no library to test.`,

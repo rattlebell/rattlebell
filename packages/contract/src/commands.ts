@@ -597,7 +597,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Write proofs/Lib.antt with a tactic that tries every goal, when the project has no such file, then prove.',
+          'Write proofs/Lib.antt with a tactic that tries every goal, for the project and for each internal crate below crates/ that has no such file, then prove.',
       },
     },
     allowPositionals: false,

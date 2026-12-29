@@ -4,7 +4,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageTestFiles, ProofProject, TestTarget } from '@rattlebell/proof-system/proof-system';
 
 import { testFileNameSchema } from '@rattlebell/contract/names';
-import { buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
+import { buildSpecInternalCrate, buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import { getSpecError } from '../testing/bell-result.ts';
@@ -78,11 +78,19 @@ describe('parseTestCall', () =>
   });
 });
 
-const buildProject = (rootFilePath: string, programNames: string[]): ProofProject =>
+const buildProject = (params: {
+  rootFilePath: string;
+  internalCrateNames: string[];
+  programNames: string[];
+}): ProofProject =>
 {
+  const manifest = buildSpecCrateManifest({ name: 'acme__app', root: params.rootFilePath });
   const built = buildProofProject({
-    root: buildSpecManifestCrate(buildSpecCrateManifest({ name: 'acme__app', root: rootFilePath }), '/app'),
-    programs: { found: programNames.map((name) => buildSpecProgram(name)), faults: [] },
+    root: {
+      ...buildSpecManifestCrate(manifest, '/app'),
+      internalCrates: { found: params.internalCrateNames.map((name) => buildSpecInternalCrate(name)), faults: [] },
+    },
+    programs: { found: params.programNames.map((name) => buildSpecProgram(name)), faults: [] },
     dependencies: [],
   });
 
@@ -99,6 +107,7 @@ describe('chooseTestTarget', () =>
   const choose = (params: {
     targetOption: TargetOption;
     rootFilePath?: string;
+    internalCrateNames?: string[];
     programNames?: string[];
     testFileNames?: string[];
   }): BellResult<TestTarget | null> =>
@@ -110,7 +119,11 @@ describe('chooseTestTarget', () =>
 
     return chooseTestTarget({
       targetOption: params.targetOption,
-      project: buildProject(params.rootFilePath ?? 'src/lib.rt', params.programNames ?? []),
+      project: buildProject({
+        rootFilePath: params.rootFilePath ?? 'src/lib.rt',
+        internalCrateNames: params.internalCrateNames ?? [],
+        programNames: params.programNames ?? [],
+      }),
       testFiles: testFiles,
     });
   };
@@ -118,6 +131,15 @@ describe('chooseTestTarget', () =>
   it.each<{ title: string; params: Parameters<typeof choose>[0]; expected: unknown; }>([
     { title: 'every target', params: { targetOption: null }, expected: null },
     { title: 'the library', params: { targetOption: { name: '--lib' } }, expected: { kind: 'library' } },
+    {
+      title: 'the internal crates of a program as its library',
+      params: {
+        targetOption: { name: '--lib' },
+        rootFilePath: 'src/main.rt',
+        internalCrateNames: ['acme__app___codec'],
+      },
+      expected: { kind: 'library' },
+    },
     {
       title: 'a program below bins/',
       params: { targetOption: { name: '--bin', text: 'serve' }, programNames: ['serve'] },
