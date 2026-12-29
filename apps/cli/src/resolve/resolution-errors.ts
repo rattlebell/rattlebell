@@ -168,7 +168,7 @@ type HeldBackPackage = {
 };
 
 // How a user takes a version that is held back, and the sentence that keeps an agent from taking it.
-type HeldBackWaiver = {
+export type HeldBackWaiver = {
   commandText: string;
   warningText: string;
 };
@@ -214,7 +214,7 @@ const formatRequirements = (requirements: RangeRequirement[]): string =>
     .join(', ');
 };
 
-const formatKeepingOut = (requirements: RangeRequirement[]): string =>
+export const formatKeepingOut = (requirements: RangeRequirement[]): string =>
 {
   return `${formatRequirements(requirements)} ${requirements.length === 1 ? 'keeps' : 'keep'} out`;
 };
@@ -576,7 +576,7 @@ const getWaiverRange = (heldBack: HeldBackPackage, list: WaivingListName): Range
   }
 };
 
-const buildHeldBackWaiver = (
+export const buildHeldBackWaiver = (
   heldBack: HeldBackPackage,
   context: WaiverCallContext,
 ): HeldBackWaiver =>
@@ -843,7 +843,7 @@ const listRequirementsInForce = (params: {
   });
 };
 
-const listExcludingRequirements = (params: {
+export const listExcludingRequirements = (params: {
   name: PackageName;
   version: Version;
   requirements: RangeRequirement[];
@@ -1143,7 +1143,7 @@ const formatRegistryChange = (change: RangeChangeRegistry): string =>
   return formatReplacementFix(change.requester.name, `ranges the accepted versions ${versionsText} satisfy`);
 };
 
-const formatRangeChange = (change: RangeChange): string =>
+export const formatRangeChange = (change: RangeChange): string =>
 {
   switch (change.kind)
   {
