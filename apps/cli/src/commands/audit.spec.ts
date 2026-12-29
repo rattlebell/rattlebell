@@ -24,9 +24,11 @@ import { whyCommand } from './why.ts';
 
 const yank: VersionYank = { message: 'Breaks the parser; use 1.2.1.', yankedAt: '2025-06-01T00:00:00.000Z' };
 
+const noOptions = { fix: false, severity: null };
+
 const runAudit = (env: Record<string, string> = {}): Promise<BellResult<AuditResult>> =>
 {
-  return auditCommand.run({ options: {}, positionals: [] }, buildSpecCommandContext(env));
+  return auditCommand.run({ options: noOptions, positionals: [] }, buildSpecCommandContext(env));
 };
 
 const getExitStatus = (result: AuditResult): number | undefined =>
@@ -314,7 +316,7 @@ warning  Could not check 1 package for a yank or the platform checks
     });
 
     const error = getSpecError(
-      await auditCommand.run({ options: {}, positionals: [] }, buildSpecOfflineCommandContext()),
+      await auditCommand.run({ options: noOptions, positionals: [] }, buildSpecOfflineCommandContext()),
     );
 
     expect(error.code).toBe('not-stored');

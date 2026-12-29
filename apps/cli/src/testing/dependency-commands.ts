@@ -6,6 +6,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type {
   PackageDocument,
   PackageVersion,
+  VersionAdvisory,
   VersionDeprecation,
   VersionYank,
 } from '@rattlebell/contract/package-document';
@@ -116,6 +117,7 @@ export const emptyCrateLinkChanges = buildEmptyCrateLinkChanges();
 export const emptyLockedVersionReport: LockedVersionReport = {
   yanks: { yanked: [], unchecked: [] },
   deprecated: [],
+  advisories: { affected: [], unserved: [] },
   platform: { unsafe: [] },
 };
 
@@ -250,6 +252,8 @@ export type SpecPackageDocumentDetails = {
   dependencies?: Record<string, Record<string, string>>;
   yanks?: Record<string, VersionYank>;
   deprecations?: Record<string, VersionDeprecation>;
+  // A version left out has none; null stands for a registry that sends no advisories.
+  advisories?: Record<string, VersionAdvisory[] | null>;
   // A version left out reads as accepted.
   platforms?: Record<string, SpecPlatform>;
   // A version left out reads as published.
@@ -257,7 +261,7 @@ export type SpecPackageDocumentDetails = {
 };
 
 // The document of one package with its versions, each with the ranges of its dependencies, its yank, its deprecation, its
-// platform state or checks, and whether it is published.
+// advisories, its platform state or checks, and whether it is published.
 export const buildSpecPackageDocument = (
   name: string,
   versions: string[],
@@ -276,7 +280,13 @@ export const buildSpecPackageDocument = (
       yank: details.yanks?.[version] ?? null,
       deprecation: details.deprecations?.[version] ?? null,
     };
+    const advisories = details.advisories?.[version];
     const platform = details.platforms?.[version];
+
+    if (advisories !== undefined)
+    {
+      versionParams.advisories = advisories;
+    }
 
     if (platform !== undefined)
     {

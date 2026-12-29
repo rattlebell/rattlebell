@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { AdvisoryFieldTexts } from './advisory-fields.ts';
 
 import { noAdvisoryFieldTexts } from '../testing/advisory-field-texts.ts';
-import { formatAdvisoryFieldWords, parseAdvisoryFields } from './advisory-fields.ts';
+import { getSpecError } from '../testing/bell-result.ts';
+import { formatAdvisoryFieldWords, parseAdvisoryFields, parseSeverityOption } from './advisory-fields.ts';
 
 const everyText: AdvisoryFieldTexts = {
   summary: 'A crafted path escapes.',
@@ -59,6 +60,23 @@ describe('parseAdvisoryFields', () =>
       success: false,
       error: { code: 'invalid-request', message: 'The option --affected holds an empty range.' },
     });
+  });
+});
+
+describe('parseSeverityOption', () =>
+{
+  it('takes a severity of the list', () =>
+  {
+    expect(parseSeverityOption('high')).toEqual({ success: true, value: 'high' });
+  });
+
+  it.each(['High', 'severe', ''])('refuses "%s", and names the severities', (text) =>
+  {
+    const error = getSpecError(parseSeverityOption(text));
+
+    expect(error.code).toBe('invalid-request');
+    expect(error.message).toContain('--severity');
+    expect(`${error.message} ${error.fix}`).toContain('low, medium, high, or critical');
   });
 });
 

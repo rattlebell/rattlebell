@@ -48,6 +48,13 @@ export const formatUpdateCommand = (names: PackageName[], registry: string | nul
   return ['bell update', ...listOptionWords({ registry: registry }), ...names.map(formatPackageDisplayName)].join(' ');
 };
 
+// The command that moves each package a security advisory reaches, whichever one names it. The registry is the value of
+// --registry the call needs, null for none.
+export const formatAdvisoryFixCommand = (registry: string | null): string =>
+{
+  return ['bell audit', ...listOptionWords({ fix: true, registry: registry })].join(' ');
+};
+
 // Whether the list is unsafeDependencies: the field isUnsafe of a --json result, for the scripts that read no list.
 export const isUnsafeList = (list: DependencyListName | null): boolean =>
 {

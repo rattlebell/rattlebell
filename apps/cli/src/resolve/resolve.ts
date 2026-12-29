@@ -40,6 +40,7 @@ import {
 } from '@rattlebell/contract/names';
 import { listCountingCombinations } from '@rattlebell/contract/package-document';
 import {
+  anyVersionRange,
   buildExactRange,
   compareVersions,
   isVersionSatisfying,
@@ -1078,6 +1079,121 @@ export const loadNeededReleaseAgeExclusions = async (
     case 'conflict':
     case 'gave-up':
       return { success: false, error: await loadUnresolvedError(agelessContext, outcome) };
+  }
+};
+
+// A graph a search with other rules than an install found for a project.
+export type ProjectGraph = {
+  // Without the toolchain, which the caller settled before.
+  lockfile: LockfileFormat2;
+  // Every range on a package of the graph.
+  requirements: RangeRequirement[];
+  // What the project has to change for the graph to stand; empty for a search that lifted no range. An override can be a
+  // new one, for a version the range of a registry package keeps out.
+  rangeChanges: ProjectRangeChange[];
+  // What the graph holds that is too young for the project; empty for a search that kept to its minimum release age.
+  youngVersions: YoungVersion[];
+  // Those of the direct dependencies of the project that need a young version, as a ReleaseAgeHold names them.
+  namesNeedingYoungVersion: Set<PackageName>;
+};
+
+// The changes of the project that let its ranges, and those of the registry packages of the graph, admit the graph. An
+// override holds in place of every range on its name, so none stands beside one.
+const listGraphChanges = (
+  context: SearchContext,
+  decisions: Map<PackageName, Decision>,
+): ProjectRangeChange[] =>
+{
+  const accepted: DependencyCombination = Object.fromEntries(
+    [...decisions].map(([name, decision]) => [name, decision.version.version]),
+  );
+  const registryChanges = listRegistryChanges({ root: context.root, accepted: accepted, decisions: decisions });
+  const keptOut = new Map(registryChanges.flatMap((change) => change.accepted).map((kept) => [kept.name, kept]));
+  const projectChanges = listProjectChanges(context, accepted).filter((change) => !keptOut.has(change.accepted.name));
+
+  return [
+    ...projectChanges,
+    ...[...keptOut.values()].map((kept): ProjectRangeChange => ({ kind: 'override', accepted: kept })),
+  ];
+};
+
+// null when no graph stands or the budget ran out, which the caller tells apart by what is left of the budget.
+export const searchProjectGraph = async (
+  params: Omit<ResolutionInputs, 'young' | 'released' | 'registry'> & {
+    // Whether a version that is too young is taken where the graph needs it.
+    young: 'wait' | 'take';
+    // The names that leave their locks, decided before every other one.
+    targets: Set<PackageName>;
+    // The names every range on is lifted from.
+    liftedNames: Set<PackageName>;
+    // Drops and orders the candidates of a name, which come in the order an install tries them.
+    arrangeVersions: (versions: PackageVersion[], name: PackageName) => PackageVersion[];
+    // Counted down by this search, beside the bound it has of its own.
+    budget: SearchBudget;
+  },
+): Promise<BellResult<ProjectGraph | null>> =>
+{
+  const fixed = buildFixedGraph({ root: params.root, locals: params.locals });
+
+  if (!fixed.success)
+  {
+    return fixed;
+  }
+
+  const context: SearchContext = {
+    ...buildProjectContext(
+      { ...params, young: { kind: 'wait' }, released: params.targets, registry: null },
+      fixed.value,
+    ),
+    budget: params.budget,
+  };
+  const liftedOverrides: Overrides = Object.fromEntries(
+    [...params.liftedNames].map((name) => [name, anyVersionRange]),
+  );
+  const outcome = await searchGraph(
+    {
+      ...context,
+      root: { ...context.root, overrides: { ...context.root.overrides, ...liftedOverrides } },
+      young: { kind: params.young },
+    },
+    (candidates, name) =>
+    {
+      const candidatesByVersion = new Map(candidates.map((candidate) => [candidate.version, candidate]));
+      const arranged = params.arrangeVersions([...candidatesByVersion.keys()], name)
+        .flatMap((version) => candidatesByVersion.get(version) ?? []);
+
+      return params.young === 'take'
+        ? buildOldEnoughFirstArrangement(context, params.targets)(arranged, name)
+        : arranged;
+    },
+  );
+
+  switch (outcome.kind)
+  {
+    case 'aborted':
+      return { success: false, error: outcome.error };
+    case 'conflict':
+    case 'gave-up':
+      return { success: true, value: null };
+    case 'resolved':
+    {
+      const directNames = listSortedPackageNames(getDirectDependencies(params.root));
+
+      return {
+        success: true,
+        value: {
+          lockfile: buildResolvedLockfile({ root: params.root, fixed: fixed.value, decisions: outcome.decisions }),
+          requirements: outcome.requirements,
+          rangeChanges: listGraphChanges(context, outcome.decisions),
+          youngVersions: listYoungDecisions(context, outcome.decisions),
+          namesNeedingYoungVersion: findNamesNeedingYoungVersion({
+            context: context,
+            decisions: outcome.decisions,
+            names: directNames,
+          }),
+        },
+      };
+    }
   }
 };
 

@@ -61,7 +61,7 @@ import {
   loadNewestPin,
   loadToolchainEntry,
 } from './toolchain-entry.ts';
-import { buildChangedProjectError, confirmStep, isYesAnswer } from './unconfirmed-step.ts';
+import { buildChangedProjectError, reviewStep } from './unconfirmed-step.ts';
 
 const INSTALL_USAGE = 'bell toolchain install [<pin>]';
 
@@ -350,26 +350,15 @@ const reviewPinChange = async (params: {
     return { success: true, value: report };
   }
 
-  if (params.context.askPerson === null)
-  {
-    params.context.report({
-      kind: 'notice',
-      text: formatPinChangeReport(report, formatCompilerText(params.wanted.toolchain.compiler)),
-    });
-
-    return { success: true, value: report };
-  }
-
-  const confirmed = await confirmStep({
-    askPerson: params.context.askPerson,
+  const reviewed = await reviewStep({
+    context: params.context,
+    noticeText: formatPinChangeReport(report, formatCompilerText(params.wanted.toolchain.compiler)),
     question: buildPinChangeQuestion(report, params.wanted),
-    isConfirming: isYesAnswer,
-    expectedAnswer: 'yes',
     step: `the change of the pin to ${params.wanted.pin}`,
     confirmation: `Run \`${formatInstallCommand(params.wanted)}\` again at a terminal and answer the question with y.`,
   });
 
-  return confirmed.success ? { success: true, value: report } : confirmed;
+  return reviewed.success ? { success: true, value: report } : reviewed;
 };
 
 const buildFrozenError = (message: string, target: CompilerTarget): BellError =>

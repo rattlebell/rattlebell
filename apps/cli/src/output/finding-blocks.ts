@@ -3,8 +3,8 @@ import type { Block, RichText, StatusState } from './blocks.ts';
 import { buildStatus, parseAsideProse } from './blocks.ts';
 
 export type FindingGroup = {
-  // broken ends the command with 2, attention with 3.
-  state: 'attention' | 'broken';
+  // broken ends the command with 2, attention with 3. noted shows as attention and leaves the status as it is.
+  state: 'noted' | 'attention' | 'broken';
   title: string;
   note: string | null;
 };
@@ -46,7 +46,7 @@ export const listFindingBlocks = <TItem>(params: {
 
   return [
     buildStatus({
-      state: params.state,
+      state: params.state === 'noted' ? 'attention' : params.state,
       title: params.formatTitle(params.items.length),
       lines: params.note === null ? lines : [...lines, params.note],
     }),
@@ -55,7 +55,8 @@ export const listFindingBlocks = <TItem>(params: {
 
 export const listGroupedFindingBlocks = <TItem>(params: {
   groupedFindings: GroupedFindings<TItem>[];
-  formatItemCount: (count: number) => string;
+  // Reads the items, since two of them may count as one, such as two findings of one package.
+  formatItemCount: (items: TItem[]) => string;
   buildLines: (item: TItem) => RichText[];
 }): Block[] =>
 {
@@ -64,7 +65,7 @@ export const listGroupedFindingBlocks = <TItem>(params: {
     return listFindingBlocks({
       state: group.state,
       items: items,
-      formatTitle: (count) => `${group.title}: ${params.formatItemCount(count)}`,
+      formatTitle: () => `${group.title}: ${params.formatItemCount(items)}`,
       buildLines: params.buildLines,
       note: group.note === null ? null : parseAsideProse(group.note),
     });
@@ -85,7 +86,8 @@ export const getFindingsExitStatus = (states: StatusState[]): 0 | 2 | 3 =>
 
 export const getGroupedFindingsExitStatus = <TItem>(groupedFindings: GroupedFindings<TItem>[]): 0 | 2 | 3 =>
 {
-  return getFindingsExitStatus(
-    groupedFindings.filter(({ items }) => items.length > 0).map(({ group }) => group.state),
-  );
+  return getFindingsExitStatus(groupedFindings.flatMap(({ group, items }) =>
+  {
+    return items.length === 0 || group.state === 'noted' ? [] : [group.state];
+  }));
 };
