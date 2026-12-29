@@ -393,7 +393,8 @@ export const loadInstalledRunProject = async (
 // A run whose route and archives are settled, before anything of them is looked for.
 type SettledRunParams = RunParams & {
   route: CompilerRoute;
-  key: LockedArchives;
+  // null where the list of the toolchains, which says which archives the run needs, is missing itself.
+  key: LockedArchives | null;
   projectFolderPath: string;
 };
 
@@ -401,7 +402,7 @@ type SettledRunParams = RunParams & {
 type AbsentRunParts = {
   // false on a native route, which needs none.
   isImageAbsent: boolean;
-  // What an error calls each archive.
+  // What an error calls each archive, or the list that names them.
   archiveTexts: string[];
 };
 

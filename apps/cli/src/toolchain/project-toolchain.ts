@@ -21,6 +21,7 @@ import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
+import { TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import {
   findListedToolchain,
   findToolchainIntegrityError,
@@ -232,9 +233,18 @@ export const toLockedRelease = (toolchain: LockedCompilerToolchain): BellResult<
     : { success: true, value: release };
 };
 
-// What an error calls each archive of the key the store lacks, for a run that downloads none.
-export const findMissingArchiveTexts = async (compilers: CompilerStore, key: LockedArchives): Promise<string[]> =>
+// What an error calls each archive of the key the store lacks, for a run that downloads none. The key is null where the
+// list of the toolchains, which says which archives the run needs, is missing itself.
+export const findMissingArchiveTexts = async (
+  compilers: CompilerStore,
+  key: LockedArchives | null,
+): Promise<string[]> =>
 {
+  if (key === null)
+  {
+    return [TOOLCHAIN_LIST_TEXT];
+  }
+
   // The folder of a release holds its build part too.
   if (await compilers.has(key))
   {
