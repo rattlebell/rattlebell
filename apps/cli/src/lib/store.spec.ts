@@ -22,7 +22,7 @@ import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 import type { ProjectWorkFolder } from './store.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { loadPermissionBits } from '../testing/permission-bits.ts';
+import { findWritableEntryPaths, loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createPackageStore, fromPackageFolderPath, fromVersionFolderName, STORE_FOLDER_NAME } from './store.ts';
 
@@ -138,23 +138,6 @@ const loadTreeEntryPaths = async (folderPath: string): Promise<string[]> =>
   const names = await readdir(folderPath, { recursive: true });
 
   return names.map((name) => join(folderPath, name));
-};
-
-const findWritableEntryPaths = async (entryPaths: string[]): Promise<string[]> =>
-{
-  const writableEntryPaths: string[] = [];
-
-  for (const entryPath of entryPaths)
-  {
-    const stats = await lstat(entryPath);
-
-    if ((stats.mode & 0o222) !== 0)
-    {
-      writableEntryPaths.push(entryPath);
-    }
-  }
-
-  return writableEntryPaths;
 };
 
 const findUnpackLeftovers = async (folderPath: string): Promise<string[]> =>
@@ -484,7 +467,7 @@ describe('the record of linked projects', () =>
     expect(await readdir(join(testFolderPath, 'store', '.projects'))).toHaveLength(1);
   });
 
-  it('leaves the record of a project saved again untouched, since Windows renames no junction onto one', async () =>
+  it('leaves the record of a project saved again untouched', async () =>
   {
     const store = createPackageStore(join(testFolderPath, 'store'));
     const projectFolderPath = await createProjectFolder('project');

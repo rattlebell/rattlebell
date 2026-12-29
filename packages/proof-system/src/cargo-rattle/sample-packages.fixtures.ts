@@ -3,15 +3,19 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofPackage } from '../proof-project.ts';
 import type { ProofProject } from '../proof-system.ts';
 
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
+import { parseJsonText } from '@rattlebell/contract/json-text';
+import { MANIFEST_FILE_NAME, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { loadPackagePrograms } from '../package-programs.ts';
+import { loadPackageSources } from '../package-sources.ts';
 import { buildSpecManifest } from '../project-manifest.fixtures.ts';
 import { buildProofProject } from '../proof-project.ts';
+import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '../proofs-root.ts';
 
 export const greetingName = packageNameSchema.parse('acme__greeting');
 export const shoutName = packageNameSchema.parse('acme__shout');
@@ -22,13 +26,6 @@ export type SamplePackage = {
   // The text of each file, by its path within the package.
   files: Record<string, string>;
 };
-
-// Lets the tool prove by itself each goal of the package that follows from its hypotheses.
-const DEFAULT_TACTIC_TEXT = `from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-`;
 
 const buildSamplePackage = (params: {
   name: PackageName;
@@ -43,7 +40,7 @@ const buildSamplePackage = (params: {
       root: params.rootFilePath,
       dependencies: Object.fromEntries(params.dependencyNames.map((name) => [name, '^1.0.0'])),
     }),
-    files: { [params.rootFilePath]: params.rootText, 'proofs/Lib.antt': DEFAULT_TACTIC_TEXT },
+    files: { [params.rootFilePath]: params.rootText, [PROOFS_ROOT_PATH]: DEFAULT_TACTIC_PROOFS_TEXT },
   };
 };
 
@@ -79,6 +76,14 @@ export const greetingAllocatorPackage = buildGreetingPackage(`#[global_allocator
 static HEAP: std::alloc::Heap = std::alloc::Heap;
 
 ${GREETING_TEXT}`);
+
+// The compiler writes the functions of an allocator into it for its main function.
+export const greetingMainPackage = buildGreetingPackage(`pub fn greeting_volume() -> u8 {
+    1
+}
+
+fn main() {}
+`);
 
 // Its code takes in a file the package lacks.
 export const greetingWithoutTextPackage = buildGreetingPackage(`pub fn greeting_text() -> &'static str {
@@ -149,7 +154,7 @@ export const addPrograms = (samplePackage: SamplePackage, rootTexts: Record<stri
   {
     return [
       [`bins/${name}/src/main.rt`, rootText],
-      [`bins/${name}/proofs/Lib.antt`, DEFAULT_TACTIC_TEXT],
+      [`bins/${name}/${PROOFS_ROOT_PATH}`, DEFAULT_TACTIC_PROOFS_TEXT],
     ];
   });
 
@@ -190,26 +195,61 @@ fn main() -> u8 {
 }
 `);
 
-export const shapesName = packageNameSchema.parse('acme__shapes');
+// A declaration of each kind whose contract or whose doc comment reads in a way of its own, and a program beside it,
+// which offers nothing.
+export const shapesPackage = addPrograms(
+  buildSamplePackage({
+    name: packageNameSchema.parse('acme__shapes'),
+    rootFilePath: 'src/lib.rt',
+    rootText: `type Side = u32;
 
-// A function of each kind whose contract reads in a way of its own.
-export const shapesPackage = buildSamplePackage({
-  name: shapesName,
-  rootFilePath: 'src/lib.rt',
-  rootText: `type Side = u32;
-
+/// The compiler gives no line for a trait, so no document holds this comment.
 pub trait Shape {
+    /// The width of the shape, at least one.
     fn width(&self) -> Side
         ensures positive { result ≥ 1 };
 }
 
+/// How a shape is painted.
+pub enum Paint {
+    Plain,
+    Striped(Side),
+    Mixed { first: Side, second: Side },
+}
+
+/// Above the first attribute.
+#[derive(
+    Clone,
+    Copy,
+)]
+/// Between the attributes.
+// A plain comment is none of it.
+#[allow(dead_code)]
+/// After the last attribute.
 pub struct Square {
+    pub label: Side,
     side: Side,
 }
 
 impl Shape for Square {
     fn width(&self) -> Side {
         self.side + 1
+    }
+}
+
+/// Rows of one length.
+pub struct Grid<T, const WIDTH: usize> {
+    pub cells: [T; WIDTH],
+}
+
+impl<T: PartialEq, const WIDTH: usize> Grid<T, WIDTH> {
+    /// How many cells a row has.
+    ///
+    ///     indented, as code
+    pub fn row_width(&self) -> usize
+        ensures { result ≡ WIDTH }
+    {
+        WIDTH
     }
 }
 
@@ -221,14 +261,67 @@ pub fn half(length: Side, (_, _): (bool, bool)) -> Side
     length / 2
 }
 
+pub fn paint(shape: Square, paint: Paint) -> Square {
+    shape
+}
+
+macro_rules! limited {
+    ($name:ident, $limit:ident, $most:literal) => {
+        pub struct $limit {
+            pub size: Side,
+            ghost bounded: { size ≤ $most },
+        }
+
+        pub fn $name(limit: $limit) -> Side
+            ensures { result ≤ $most }
+        {
+            limit.size
+        }
+    };
+}
+
+/// Stands above the call of the macro, and is no comment of what it writes.
+limited!(at_most_ten, Ten, 10);
+
+/// Prints the length.
+#[unconfined]
+pub fn print_length(length: Side) {
+    println!("{}", length);
+}
+
 fn clear(sides: &mut [Side]) {}
 
 unsafe extern "C" {
     safe fn getpid() -> i32;
+    pub fn printf(format: *const u8, ...) -> i32;
 }
 `,
-  dependencyNames: [],
-});
+    dependencyNames: [],
+  }),
+  {
+    draw: `/// No other package can call it.
+pub fn draw() {}
+
+fn main() {
+    draw()
+}
+`,
+  },
+);
+
+// Reads the manifest and the sources of a package that stands as files.
+export const loadPackageFolder = async (folderPath: string): Promise<SamplePackage> =>
+{
+  const manifestText = await readFile(join(folderPath, MANIFEST_FILE_NAME), 'utf8');
+  const files: Record<string, string> = {};
+
+  for (const source of await loadPackageSources(folderPath))
+  {
+    files[source.path] = await readFile(join(folderPath, source.path), 'utf8');
+  }
+
+  return { manifest: projectManifestSchema.parse(parseJsonText(manifestText)), files: files };
+};
 
 // Writes each package into a folder of its own below the one given; the last package is the root of the project.
 export const writeSampleProject = async (folderPath: string, samplePackages: SamplePackage[]): Promise<ProofProject> =>
@@ -239,6 +332,7 @@ export const writeSampleProject = async (folderPath: string, samplePackages: Sam
   {
     const packageFolderPath = join(folderPath, samplePackage.manifest.name);
 
+    // Also for a package without files.
     await mkdir(packageFolderPath, { recursive: true });
     await writeFolderFiles(packageFolderPath, samplePackage.files);
 

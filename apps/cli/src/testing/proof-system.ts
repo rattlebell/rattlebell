@@ -21,6 +21,7 @@ import type {
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { CompilerStore } from '../lib/compiler-store.ts';
 
+import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
@@ -155,6 +156,8 @@ export const buildSpecPrograms = async (
   contentsByName: Record<string, string>,
 ): Promise<BellResult<BuildOutcome>> =>
 {
+  skipWithoutPosixShell();
+
   const programs: BuiltProgram[] = [];
 
   for (const [name, content] of Object.entries(contentsByName))

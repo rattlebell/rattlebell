@@ -1,5 +1,6 @@
 import type { RouteGroup } from './entry.ts';
 
+import { advisoriesRoutes } from './advisories.ts';
 import { authRoutes } from './auth.ts';
 import { downloadsRoutes } from './downloads.ts';
 import { organizationsRoutes } from './organizations.ts';
@@ -21,6 +22,7 @@ export const routeGroups = {
   packages: packagesRoutes,
   search: searchRoutes,
   publish: publishRoutes,
+  advisories: advisoriesRoutes,
   downloads: downloadsRoutes,
   stars: starsRoutes,
   toolchains: toolchainsRoutes,

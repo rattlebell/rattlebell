@@ -12,7 +12,7 @@ bell unpublish file_path@1.2.0
 
 ## The window
 
-A version can be unpublished within 72 hours of its publish, and only while no published version depends on it. After that, the version is immutable.
+A version can be unpublished within 72 hours of its publish, and only while no published version of its own owner depends on it; a version of another owner that depends on it does not hold it back. After that, the version is immutable.
 
 ## The number stays taken
 
@@ -39,7 +39,7 @@ The report names each such package with its locked version and the message of it
 
 The resolution and the report are work of the client. A `bell` from before yanking was added still resolves to a yanked version and reports none; update `bell` to get the behavior this page describes.
 
-To advise against a version that new installs may still take, such as one of a package that is no longer maintained, [deprecate](/docs/deprecating) it.
+To advise against a version that new installs may still take, such as one of a package that is no longer maintained, [deprecate](/docs/deprecating) it. When you yank a version because of a security weakness, file an [advisory](/docs/advisories) too, which says what is wrong and which version fixes it.
 
 ## bell yank
 

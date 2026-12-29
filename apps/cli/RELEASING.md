@@ -67,6 +67,8 @@ Where `CHANGELOG.md` already holds the section of the version, the script writes
 
 Push no tag for a `bell` that takes a key of a published `rattlebell.json` the registry in production does not know yet, such as `readme`. That registry refuses a manifest with a key it does not know, so every publish of a package that names the key would fail.
 
+While the repository variable `SKIP_MACOS_RUNS` is `true`, start the build of [the binaries](#5-the-binaries) by hand on main first, and push the tag once that run passed: no pull request built those of macOS.
+
 On main, at the merged commit of the version, from the root of the repository:
 
 ```sh
@@ -86,7 +88,7 @@ The tag starts a run of `Publish CLI` under Actions of the repository. Its jobs:
 
 The binary of one system that fails holds the whole publish back: nothing reaches npm before all five pass. The last three jobs hold nothing back.
 
-When a job after `pack` fails, run it again through "Re-run failed jobs". Once npm holds the version, "Re-run all jobs" ends at the check of the tag.
+When a job after `pack` fails, run it again through "Re-run failed jobs". Where a binary fails because of the code, that does not help: delete the tag, fix the code through a pull request, and tag its merged commit. Once npm holds the version, "Re-run all jobs" ends at the check of the tag.
 
 A version with a prerelease part, such as `0.2.0-beta.1`, takes the dist-tag `next`; every other version takes `latest`, which npm installs when no version is named. On GitHub, the first is marked as a prerelease, and the other as the latest release.
 
@@ -155,19 +157,21 @@ The workflow `Update formula` of the Homebrew tap `homebrew-rattlebell` points `
 
 The job `homebrew-tap` starts that workflow. Its hourly schedule is the fallback, and GitHub may run it hours late. Check a release with `brew upgrade rattlebell` and `brew test rattlebell`.
 
-## 4. The install script
+## 4. The install scripts
 
-`install.sh`, which the website serves as `https://rattlebell.com/install`, asks npm for the latest release each time it runs, so a release needs no step for it. A change of the script itself reaches users with the next deploy of the website that takes the commit.
+`install.sh`, which the website serves as `https://rattlebell.com/install`, and `install.ps1`, its counterpart for Windows, which the website serves as `https://rattlebell.com/install.ps1`, ask npm for the latest release each time they run, so a release needs no step for them. A change of a script itself reaches users with the next deploy of the website that takes the commit.
 
-The script pins the Node.js it installs. When `.tool-versions` moves to another Node.js, set `NODE_VERSION` in the same pull request, and replace `NODE_CHECKSUMS` with the lines of the same archives in `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. The workflow `Install script`, `.github/workflows/install-script.yml`, fails while they differ, and runs the script on macOS and Linux.
+The website has to serve `/install.ps1` before a release of `bell` or a deploy of `install.sh` or the docs names it: on Windows, the update notice of `bell` and its error for an unsupported Node.js print that address, and so do `install.sh` and [Install the CLI](../../docs/install-the-cli.md#powershell). The two READMEs, which GitHub shows from the merge on, name npm alone for Windows until the address answers.
+
+Both scripts pin the Node.js they install. When `.tool-versions` moves to another Node.js, change both in the same pull request, with the lines of the same archives in `https://nodejs.org/dist/v<version>/SHASUMS256.txt`: `NODE_VERSION` and `NODE_CHECKSUMS` in `install.sh`, `$nodeVersion` and `$nodeChecksum` in `install.ps1`. The workflow `Install script`, `.github/workflows/install-script.yml`, fails while they differ, and runs the scripts on macOS, Linux, and Windows. A pull request leaves macOS out while the repository variable `SKIP_MACOS_RUNS` is `true`; a start by hand, `gh workflow run install-script.yml --ref <branch>`, never does.
 
 ## 5. The binaries
 
-`build:binary` makes `bell` one file as a [single executable application](https://nodejs.org/docs/latest-v24.x/api/single-executable-applications.html) of Node.js: it holds the bundle and the Node.js that `.tool-versions` pins. `check:binary` unpacks the archive and holds its output to that of the npm bundle. The workflow `Binaries` runs both on each system, for a pull request that touches the CLI too. A release holds no archive for macOS while the repository variable `SKIP_MACOS_RUNS` is `true`.
+`build:binary` makes `bell` one file as a [single executable application](https://nodejs.org/docs/latest-v24.x/api/single-executable-applications.html) of Node.js: it holds the bundle and the Node.js that `.tool-versions` pins. `check:binary` unpacks the archive and holds its output to that of the npm bundle. The workflow `Binaries` runs both on each system, for a pull request that touches the CLI too, which leaves macOS out while `SKIP_MACOS_RUNS` is `true`. A release and a start by hand, `gh workflow run binaries.yml --ref <branch>`, always build all five.
 
 `bun build --compile` was the other way. Both binaries ran `install`, `add`, and `check` like the npm package, but the one of Bun 1.4.5 runs `bell` on another runtime: `bell pack` gave a tarball of another integrity, and four specs failed. The one of Node.js runs on what the npm package runs on, starts about as fast, and its archive is smaller.
 
-When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel`. Node.js skips its own tests of the feature on Intel Macs. The program goes into a segment of its own, whose load command needs 152 bytes of free room in the header of the executable. A Node.js without that room gives a `bell` that crashes at its start, as the Intel build of 24.24.0 would, and the job fails: stay with a Node.js whose job passes.
+When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel`, by a start by hand where the pull request leaves it out. Node.js skips its own tests of the feature on Intel Macs. The program goes into a segment of its own, whose load command needs 152 bytes of free room in the header of the executable. A Node.js without that room gives a `bell` that crashes at its start, as the Intel build of 24.24.0 would, and the job fails: stay with a Node.js whose job passes.
 
 ## 6. The package managers
 
@@ -177,7 +181,7 @@ When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel
 
 ### Nix
 
-`flake.nix` builds the npm package that `packaging/nix/release.json` names. It takes neither the binary, which would need a patch on NixOS and which a release may lack for macOS, nor the sources, whose build would start code no release holds.
+`flake.nix` builds the npm package that `packaging/nix/release.json` names. It takes neither the binary, which would need a patch on NixOS, nor the sources, whose build would start code no release holds.
 
 A release needs no step. `flake.lock` pins nixpkgs, and with it the Node.js that runs `bell`; renew it now and then through a pull request, which the workflow `Nix`, `.github/workflows/nix.yml`, checks:
 

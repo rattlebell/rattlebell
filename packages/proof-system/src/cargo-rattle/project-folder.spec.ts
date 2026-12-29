@@ -4,22 +4,13 @@ import type { ToolFolders } from './project-folder.ts';
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { listFolderFilePaths } from '@rattlebell/archive/archive.fixtures';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import { getToolFolders, loadProofRecordText, writeToolProject } from './project-folder.ts';
+import { getToolFolders, loadProofRecordText, loadSourceTexts, writeToolProject } from './project-folder.ts';
 import { greetingPackage, shoutPackage, writeSampleProject } from './sample-packages.fixtures.ts';
 import { buildProofToolProject, buildToolProject } from './tool-project.ts';
-
-const listFilePaths = async (folderPath: string): Promise<string[]> =>
-{
-  const entries = await readdir(folderPath, { recursive: true, withFileTypes: true });
-
-  return entries
-    .filter((entry) => !entry.isDirectory())
-    .map((entry) => join(entry.parentPath, entry.name).slice(folderPath.length + 1))
-    .toSorted();
-};
 
 type SpecProject = {
   project: ProofProject;
@@ -53,7 +44,7 @@ describe('writeToolProject', () =>
     const written = await writeToolProject(buildProofToolProject(project), folders);
 
     expect(written).toEqual({ success: true, value: { rootlessCrateNames: [] } });
-    expect(await listFilePaths(folders.projectFolderPath)).toEqual([
+    expect(await listFolderFilePaths(folders.projectFolderPath)).toEqual([
       'Rattle.json',
       'acme__greeting/proofs/Lib.antt',
       'acme__greeting/src/lib.rt',
@@ -79,7 +70,7 @@ describe('writeToolProject', () =>
 
     await writeToolProject(buildToolProject(project), folders);
 
-    expect(await listFilePaths(join(folders.projectFolderPath, 'acme__shout'))).toEqual([
+    expect(await listFolderFilePaths(join(folders.projectFolderPath, 'acme__shout'))).toEqual([
       'proofs/Lib.antt',
       'src/lib.rt',
     ]);
@@ -100,7 +91,7 @@ describe('writeToolProject', () =>
 
     const crateFolderPath = join(folders.projectFolderPath, 'acme__shout');
 
-    expect(await listFilePaths(crateFolderPath)).toEqual([
+    expect(await listFolderFilePaths(crateFolderPath)).toEqual([
       'proofs/Lib.antt',
       'proofs/volume/Loud.antt',
       'src/lib.rt',
@@ -121,7 +112,7 @@ describe('writeToolProject', () =>
 
     await writeToolProject(buildToolProject(project), folders);
 
-    expect(await listFilePaths(join(folders.projectFolderPath, 'acme__shout'))).toEqual([
+    expect(await listFolderFilePaths(join(folders.projectFolderPath, 'acme__shout'))).toEqual([
       'proofs/Lib.antt',
       'src/.banner',
       'src/lib.rt',
@@ -141,7 +132,7 @@ describe('writeToolProject', () =>
     await writeToolProject(buildToolProject(project), folders);
 
     expect(await readdir(folders.projectFolderPath)).not.toContain('acme__old');
-    expect(await listFilePaths(folders.targetFolderPath)).toEqual(['prove/cache']);
+    expect(await listFolderFilePaths(folders.targetFolderPath)).toEqual(['prove/cache']);
     expect(await loadProofRecordText(folders)).toEqual({ success: true, value: null });
   });
 
@@ -154,7 +145,7 @@ describe('writeToolProject', () =>
 
     await writeToolProject(buildProofToolProject(project), folders);
 
-    expect(await listFilePaths(folders.projectFolderPath)).not.toContain('acme__shout/src/BUILD');
+    expect(await listFolderFilePaths(folders.projectFolderPath)).not.toContain('acme__shout/src/BUILD');
 
     await writeToolProject(buildToolProject(project), folders);
 
@@ -173,6 +164,35 @@ describe('writeToolProject', () =>
 
     expect(written).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
     expect(written.success ? null : written.error.message).toContain('could not prepare the project');
+  });
+});
+
+describe('loadSourceTexts', () =>
+{
+  it('reads each file out of the project the tool read, by the path the tool names it by', async () =>
+  {
+    const { project, folders } = await createSpecProject();
+
+    await writeToolProject(buildToolProject(project), folders);
+
+    expect(await loadSourceTexts(folders, ['acme__shout/src/lib.rt'])).toEqual({
+      success: true,
+      value: new Map([['acme__shout/src/lib.rt', shoutPackage.files['src/lib.rt']]]),
+    });
+  });
+
+  it('says that a file cannot be read, with its path and the system code', async () =>
+  {
+    const folders = getToolFolders(await createTemporaryFolder());
+    const filePath = join(folders.projectFolderPath, 'acme__shout', 'src', 'lib.rt');
+
+    expect(await loadSourceTexts(folders, ['acme__shout/src/lib.rt'])).toMatchObject({
+      success: false,
+      error: {
+        code: 'file-system-failed',
+        message: `rattlebell could not read the source file ${filePath}: the file system answered ENOENT.`,
+      },
+    });
   });
 });
 

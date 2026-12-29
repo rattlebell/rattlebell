@@ -113,10 +113,15 @@ const proofSystemPortPatterns: ImportPattern[] = [
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-system.ts'),
 ];
 
-// What makes a project out of packages serves every proof system, so it knows the interface and no adapter.
-const proofProjectPatterns: ImportPattern[] = [
-  { regex: '^\\.(?!/proof-system\\.ts$)', message: 'proof-project.ts imports of its package only ./proof-system.ts.' },
-  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-project.ts'),
+// What makes a project out of packages, or a document out of an answer, serves every proof system, so it knows the
+// interface, the names of the folders of a package, and no adapter.
+const proofSystemNeutralPatterns: ImportPattern[] = [
+  {
+    regex: '^\\.(?!/(?:proof-system|source-folders)\\.ts$)',
+    message:
+      'This file serves every proof system: it imports of its package only ./proof-system.ts and ./source-folders.ts.',
+  },
+  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'A file of packages/proof-system that knows no adapter'),
 ];
 
 // The workflow Pull request title runs its script on a checkout without an install, so the script loads
@@ -210,14 +215,15 @@ const toolchainUserPattern: ImportPattern = {
   allowTypeImports: true,
 };
 
-const resolveFolderPattern: ImportPattern = {
+const valueFolderPattern: ImportPattern = {
   regex: '^(\\.\\./)+toolchain/',
-  message: 'The folder resolve decides over values, so it imports nothing of the folder toolchain.',
+  message: 'The folders resolve and scaffold work over values, so they import nothing of the folder toolchain.',
 };
 
 const belowCommandsPattern: ImportPattern = {
   regex: '^(\\.\\./)+commands/',
-  message: 'The commands build on the folders lib, resolve, and toolchain, so these import nothing of commands.',
+  message:
+    'The commands build on the folders lib, resolve, scaffold, and toolchain, so these import nothing of commands.',
 };
 
 const checkerIsolationPattern: ImportPattern = {
@@ -236,7 +242,8 @@ type RestrictedFolder = {
 const restrictedFolders: RestrictedFolder[] = [
   { path: 'apps/checker/src/', patterns: [checkerIsolationPattern] },
   { path: 'apps/cli/src/lib/', patterns: [toolchainUserPattern, belowCommandsPattern] },
-  { path: 'apps/cli/src/resolve/', patterns: [resolveFolderPattern, belowCommandsPattern] },
+  { path: 'apps/cli/src/resolve/', patterns: [valueFolderPattern, belowCommandsPattern] },
+  { path: 'apps/cli/src/scaffold/', patterns: [valueFolderPattern, belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/', patterns: [belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/docker/', patterns: [dockerUserPattern] },
   { path: 'apps/cli/terminal-picture/', patterns: [terminalPicturePattern] },
@@ -287,7 +294,8 @@ const pureFiles: PureFile[] = [
   { file: 'packages/release/src/third-party-notices.ts' },
   { file: 'packages/resolver/src/**' },
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
-  { file: 'packages/proof-system/src/proof-project.ts', patterns: proofProjectPatterns },
+  { file: 'packages/proof-system/src/proof-project.ts', patterns: proofSystemNeutralPatterns },
+  { file: 'packages/proof-system/src/contracts-document.ts', patterns: proofSystemNeutralPatterns },
   { file: 'packages/proof-system/src/source-folders.ts' },
   { file: 'packages/proof-system/src/tool-python.ts' },
   // Every file of the folder but those that touch the file system or start a program, and those of the specs.
@@ -300,6 +308,8 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/src/lib/bell-install.ts' },
   { file: 'apps/cli/src/lib/package-manager-ids.ts' },
   { file: 'apps/cli/src/resolve/**' },
+  // A spec holds the workflow against the docs, which it reads from the disk.
+  { file: 'apps/cli/src/scaffold/!(*.spec).ts' },
   { file: 'apps/cli/src/update-notice/rules.ts' },
   { file: 'apps/cli/release/npm-release-tag.ts' },
   { file: 'apps/cli/release/binary-names.ts' },
@@ -326,6 +336,7 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/src/terminal/bar-legend.ts' },
   { file: 'apps/cli/src/terminal/colors.ts' },
   { file: 'apps/cli/src/terminal/draw-plain.ts' },
+  { file: 'apps/cli/src/terminal/text-columns.ts' },
   {
     file: 'apps/cli/src/terminal/draw-person.ts',
     // As for frame.ts below.

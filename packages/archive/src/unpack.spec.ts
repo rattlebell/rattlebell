@@ -15,12 +15,16 @@ import {
   buildGzipArchive,
   buildPaxBlock,
   buildRawGzipTarball,
+  buildSystemArchiveLink,
   buildZstdArchive,
   buildZstdPolyglotTarball,
   compilerBuildFixtureEntries,
   compilerProofKitFixtureEntries,
+  listFolderFilePaths,
+  loadUnpackedArchiveLink,
   PACKAGE_FILES,
   sumFixtureFileBodyBytes,
+  toSystemFileMode,
 } from './archive.fixtures.ts';
 import type { ArchiveFixtureEntry } from './archive.fixtures.ts';
 import { compilerArchiveRules } from './compiler-archive-rules.ts';
@@ -49,15 +53,6 @@ const packPackageBytes = async (): Promise<Buffer> =>
   }
 
   return Buffer.from(packed.value.bytes);
-};
-
-const listFolderFiles = async (folderPath: string): Promise<string[]> =>
-{
-  const entries = await fs.readdir(folderPath, { recursive: true, withFileTypes: true });
-
-  return entries
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(entry.parentPath, entry.name));
 };
 
 const isPathPresent = async (folderPath: string): Promise<boolean> =>
@@ -117,7 +112,7 @@ describe('spoolVerifiedArchive', () =>
     });
 
     expect(spooled).toEqual({ success: true, value: null });
-    expect(await listFolderFiles(folderPath)).toEqual([archiveFilePath]);
+    expect(await listFolderFilePaths(folderPath)).toEqual(['kit.tar.zst']);
     expect(await fs.readFile(archiveFilePath)).toEqual(kitBytes);
   });
 
@@ -150,17 +145,13 @@ describe('unpackArchive', () =>
     expect(run.result).toEqual({ success: true, value: null });
     expect(await fs.readFile(run.archiveFilePath)).toEqual(bytes);
 
-    const filePaths = await listFolderFiles(run.targetFolderPath);
-    expect(filePaths.map((filePath) => path.relative(run.targetFolderPath, filePath)).toSorted()).toEqual(
-      Object.keys(PACKAGE_FILES).toSorted(),
-    );
+    expect(await listFolderFilePaths(run.targetFolderPath)).toEqual(Object.keys(PACKAGE_FILES).toSorted());
 
-    for (const filePath of filePaths)
+    for (const [relativePath, content] of Object.entries(PACKAGE_FILES))
     {
-      const relativePath = path.relative(run.targetFolderPath, filePath);
-      expect(relativePath.startsWith('..') || path.isAbsolute(relativePath)).toBe(false);
-      expect(await fs.readFile(filePath, 'utf8')).toBe(PACKAGE_FILES[relativePath]);
-      expect((await fs.stat(filePath)).mode & 0o777).toBe(0o644);
+      const filePath = path.join(run.targetFolderPath, relativePath);
+      expect(await fs.readFile(filePath, 'utf8')).toBe(content);
+      expect((await fs.stat(filePath)).mode & 0o777).toBe(toSystemFileMode(0o644));
     }
   });
 
@@ -315,10 +306,10 @@ describe('unpackArchive', () =>
       expect(run.result).toEqual({ success: true, value: null });
     }
 
-    expect((await fs.stat(path.join(targetFolderPath, 'rattle'))).mode & 0o777).toBe(0o755);
-    expect((await fs.stat(path.join(targetFolderPath, 'VERSION'))).mode & 0o777).toBe(0o644);
-    expect(await fs.readlink(path.join(targetFolderPath, 'std/core.rts'))).toBe('core.rto');
-    expect(await fs.readFile(path.join(targetFolderPath, 'std/core.rts'), 'utf8')).toBe('the object of core');
+    expect((await fs.stat(path.join(targetFolderPath, 'rattle'))).mode & 0o777).toBe(toSystemFileMode(0o755));
+    expect((await fs.stat(path.join(targetFolderPath, 'VERSION'))).mode & 0o777).toBe(toSystemFileMode(0o644));
+    expect(await loadUnpackedArchiveLink(path.join(targetFolderPath, 'std/core.rts')))
+      .toEqual(buildSystemArchiveLink('core.rto', 'the object of core'));
     expect(await fs.readFile(path.join(targetFolderPath, 'prove/linux_logic.hashes'), 'utf8')).toBe('hashes');
   });
 
@@ -334,7 +325,8 @@ describe('unpackArchive', () =>
     });
 
     expect(run.result).toEqual({ success: true, value: null });
-    expect(await fs.readlink(path.join(run.targetFolderPath, 'antt/bin/antt-4'))).toBe('antt');
+    expect(await loadUnpackedArchiveLink(path.join(run.targetFolderPath, 'antt/bin/antt-4')))
+      .toEqual(buildSystemArchiveLink('antt', '#!/bin/sh\necho antt\n'));
   }, 2000);
 
   // The extraction of tar waits for ever on such a file too, so the walk before it has to refuse the archive.

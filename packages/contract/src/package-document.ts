@@ -1,20 +1,27 @@
 import { z } from 'zod';
 
+import type { Advisory } from './advisories.ts';
 import type { DependencyCombination, PackageCheck, VersionCheckState } from './checks.ts';
 import type { CompilerIdentity } from './compilers.ts';
 import type { Version } from './versions.ts';
 
+import { advisoryIdSchema, advisorySeveritySchema, findAffectedRange } from './advisories.ts';
 import { knownPackageCheckMarkerSchema, packageCheckSchema } from './checks.ts';
 import { DEFAULT_COMPILER_DISTRIBUTION, isSameCompiler, sortCompilersNewestFirst } from './compilers.ts';
+import { lineRefusedCharacters } from './foreign-text.ts';
 import { buildKnownListSchema } from './known-values.ts';
 import { listPackageNames, packageNameSchema, scopeSchema } from './names.ts';
 import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from './versions.ts';
 
-// The characters no message of a notice holds: each could forge a line, an escape sequence, or a reordered text where the
-// message is shown, a run of the blank braille pattern U+2800 or of a Hangul filler by the empty cells it draws. The
-// joiners of Join_Control do none of it, and Persian, Indic scripts, and emoji need them.
-export const versionNoticeRefusedCharacters =
-  /(?!\p{Join_Control})[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u2800\u3164\uFFA0]/gu;
+// The message of a notice is one line.
+export const versionNoticeRefusedCharacters = lineRefusedCharacters;
+
+// The same for a text of several lines, such as the details of an advisory, which keeps its line feeds and tabs: whoever
+// shows it sets each line apart from its own.
+export const multilineNoticeRefusedCharacters = new RegExp(
+  `(?![\\n\\t])${versionNoticeRefusedCharacters.source}`,
+  versionNoticeRefusedCharacters.flags,
+);
 
 // What an owner says of a published version. Each kind of notice has a field of its own on the version, and a bell from
 // before that kind drops the field. A bound here would refuse the whole document, so the route that sets the notice holds
@@ -32,6 +39,17 @@ export const versionDeprecationSchema = versionNoticeSchema.extend({
 });
 
 export type VersionDeprecation = z.infer<typeof versionDeprecationSchema>;
+
+// The message is the summary of the advisory, which holds the rest under its id.
+export const versionAdvisorySchema = versionNoticeSchema.extend({
+  id: advisoryIdSchema,
+  severity: advisorySeveritySchema,
+  // The first version without the weakness after this one, null while there is none.
+  fixed: versionSchema.nullable(),
+  publishedAt: z.iso.datetime(),
+});
+
+export type VersionAdvisory = z.infer<typeof versionAdvisorySchema>;
 
 // One yanked version of a package, in every output that names one: the answer of a yank, and each locked yanked
 // version an install reports.
@@ -76,6 +94,8 @@ export const publishedVersionSchema = z.object({
   // null for a version that is not deprecated, and where the registry sends none yet. A deprecated version resolves and
   // installs like any other.
   deprecation: versionDeprecationSchema.nullable().default(null),
+  // What listVersionAdvisories gives for the version. Empty where the registry sends none yet.
+  advisories: z.array(versionAdvisorySchema).default([]),
   // null for a version a trusted publisher published, or published before the registry recorded publishers.
   publisher: z.object({ githubLogin: z.string(), tokenKind: z.enum(publisherTokenKinds) }).nullable(),
   // The workflow of GitHub Actions that published the version through trusted publishing: repository is owner/name
@@ -282,6 +302,29 @@ export const findPublishedDeprecation = (
 ): VersionDeprecation | null =>
 {
   return version.state === 'published' ? version.deprecation : null;
+};
+
+// The advisories of the package that stand and reach the version, in their order. The state of the version does not
+// count, since a lockfile may still hold an unpublished one.
+export const listVersionAdvisories = (version: Version, advisories: Advisory[]): VersionAdvisory[] =>
+{
+  return advisories.flatMap((advisory) =>
+  {
+    const range = advisory.withdrawnAt === null ? findAffectedRange(advisory.affected, version) : null;
+
+    if (range === null)
+    {
+      return [];
+    }
+
+    return [{
+      message: advisory.summary,
+      id: advisory.id,
+      severity: advisory.severity,
+      fixed: range.fixed,
+      publishedAt: advisory.publishedAt,
+    }];
+  });
 };
 
 // The version a reader sees as the current one of a package, null when no version is published and not yanked. It is

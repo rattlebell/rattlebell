@@ -1,9 +1,9 @@
-import type { Diagnostic, JSONSchema } from 'vscode-json-languageservice';
+import type { JSONSchema } from 'vscode-json-languageservice';
 
 import { describe, expect, it } from 'vitest';
-import { getLanguageService, TextDocument } from 'vscode-json-languageservice';
 import { z } from 'zod';
 
+import { createJsonSchemaService } from './json-schema.fixtures.ts';
 import { MANIFEST_DESCRIPTION_MAX_LENGTH, MINIMUM_RELEASE_AGE_MAX_HOURS } from './limits.ts';
 import {
   compilerPinTexts,
@@ -15,32 +15,15 @@ import {
   specManifestFields,
   versionTexts,
 } from './manifest.fixtures.ts';
-import { MANIFEST_FILE_NAME, projectManifestSchema } from './manifest.ts';
+import { projectManifestSchema } from './manifest.ts';
 import { VERSION_PART_MAX } from './versions.ts';
 
 const manifestJsonSchema = z.toJSONSchema(projectManifestSchema, { io: 'input', target: 'draft-7' });
 const manifestJsonSchemaText = `${JSON.stringify(manifestJsonSchema, null, 2)}\n`;
 
-// The validation and the completion of VS Code itself.
-const languageService = getLanguageService({});
 // JSON.parse returns any; the text is a JSON Schema of draft 7, which the language service takes.
 const editorJsonSchema = JSON.parse(manifestJsonSchemaText) as JSONSchema;
-
-languageService.configure({
-  schemas: [{ uri: 'file:///schema.json', fileMatch: ['*'], schema: editorJsonSchema }],
-});
-
-const openDocument = (text: string): TextDocument =>
-{
-  return TextDocument.create(`file:///${MANIFEST_FILE_NAME}`, 'json', 0, text);
-};
-
-const findEditorMarks = async (manifest: unknown): Promise<Diagnostic[]> =>
-{
-  const document = openDocument(JSON.stringify(manifest));
-
-  return languageService.doValidation(document, languageService.parseJSONDocument(document));
-};
+const editor = createJsonSchemaService(editorJsonSchema);
 
 type Verdict = {
   isTakenByBell: boolean;
@@ -49,7 +32,7 @@ type Verdict = {
 
 const judgeManifest = async (manifest: unknown): Promise<Verdict> =>
 {
-  const marks = await findEditorMarks(manifest);
+  const marks = await editor.findMarks(manifest);
 
   return {
     isTakenByBell: projectManifestSchema.safeParse(manifest).success,
@@ -249,11 +232,11 @@ describe('the JSON Schema of the manifest in an editor', () =>
 
   it('offers every key with its description in an empty manifest', async () =>
   {
-    const document = openDocument('{}');
-    const completion = await languageService.doComplete(
+    const document = editor.openDocument('{}');
+    const completion = await editor.languageService.doComplete(
       document,
       { line: 0, character: 1 },
-      languageService.parseJSONDocument(document),
+      editor.languageService.parseJSONDocument(document),
     );
     const offered = completion?.items.map((item) => [item.label, item.documentation]) ?? [];
     const keys = Object.entries(projectManifestSchema.shape).map(([key, schema]) => [key, schema.meta()?.description]);
@@ -263,7 +246,7 @@ describe('the JSON Schema of the manifest in an editor', () =>
 
   it('marks a mistyped key at the key itself', async () =>
   {
-    const marks = await findEditorMarks({ versoin: '1.0.0', ...specManifestFields });
+    const marks = await editor.findMarks({ versoin: '1.0.0', ...specManifestFields });
 
     expect(marks.map((mark) => mark.range)).toEqual([
       { start: { line: 0, character: 1 }, end: { line: 0, character: 10 } },

@@ -92,7 +92,7 @@ type InstallInputs = InstallFiles & {
 
 type InstallPlan = ProjectFilesPlan & Pick<Resolution, 'passedOver' | 'releaseAgeHold'>;
 
-const planFrozenInstall = (inputs: InstallInputs): BellResult<InstallPlan> =>
+export const planFrozenInstall = (inputs: InstallInputs): BellResult<InstallPlan> =>
 {
   const error = validateFrozenLockfile({
     lockfile: inputs.lockfile,

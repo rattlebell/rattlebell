@@ -2,7 +2,7 @@
 
 This page describes `rattlebell.json`, the manifest of a package, with every key, its meaning, and its default.
 
-Every project has one `rattlebell.json` in its root folder. `bell init` creates it, with the name of the folder as the name of the package and the newest release of the Rattle compiler as its [rattle](#rattle). A key the manifest does not know is refused, so a typo fails loudly instead of being ignored.
+Every project has one `rattlebell.json` in its root folder. `bell new` creates it in a new folder, and `bell init` in the current one, with the newest release of the Rattle compiler that can prove as its [rattle](#rattle); see [Starting a project](/docs/starting-a-project). A key the manifest does not know is refused, so a typo fails loudly instead of being ignored.
 
 `rattlebell.json` is the only manifest of a project: `bell` neither writes nor reads a `Rattle.json` there, so `cargo rattle` run by hand in a project needs one you write yourself.
 
@@ -134,7 +134,7 @@ With `false` the package publishes as usual. A published `rattlebell.json` never
 
 The pin: the release of the Rattle compiler that builds and checks the project, as its distribution and its version joined by `@`, such as `rattle-foundation@0.1.0-preview.3`. The distribution `rattle-foundation` is the [Rattle Foundation](https://github.com/rattle-foundation/rattle), the only one a project can pin. Defaults to `null`.
 
-`bell init` writes the newest release the registry lists. When the registry does not answer or lists none, `bell init` writes the manifest without a pin and says why. `bell toolchain install` sets the pin then, and changes it later; `bell toolchain ls` lists the releases. See [Toolchains](/docs/toolchains). The commit and the hashes of the release stand in [rattlebell.lock](/docs/lockfile#toolchain).
+`bell new` and `bell init` write the newest release the registry lists with a [proof kit](/docs/toolchains#proof-kits), or the newest one while none has a kit. When the registry does not answer or lists none, they write the manifest without a pin and say why; see [Starting a project](/docs/starting-a-project#without-the-registry). `bell toolchain install` sets the pin then, and changes it later; `bell toolchain ls` lists the releases. See [Toolchains](/docs/toolchains). The commit and the hashes of the release stand in [rattlebell.lock](/docs/lockfile#toolchain).
 
 The pin also decides which versions an install takes: the ones the platform accepted with this Rattle; see [The Rattle that counts](/docs/installing#the-rattle-that-counts).
 

@@ -241,6 +241,16 @@ export const listPinnableToolchains = (
   });
 };
 
+// The newest among the pins whose toolchain has a proof kit, without which bell check proves nothing.
+export const findNewestProvingToolchainPin = (toolchains: ListedToolchain[]): CompilerPin | null =>
+{
+  const toolchainsWithProofKit = listPinnableToolchains(toolchains, null)
+    .map((entry) => entry.toolchain)
+    .filter((toolchain) => toolchain.archives.proofKit !== null);
+
+  return findNewestToolchainPin(toolchainsWithProofKit);
+};
+
 // For a person. It names the target of a toolchain for a Mac alone, since the other one goes without saying.
 export const formatToolchainText = (compiler: CompilerIdentity): string =>
 {

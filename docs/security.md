@@ -95,7 +95,7 @@ It protects against a version that changes under the same number.
 
 A published version is never replaced: the registry has no way to swap the tarball of a version. Its number stays taken for good, also after an unpublish, and a second publish of it fails with `version-exists`.
 
-A version can be unpublished within 72 hours of its publish, and only while no published version depends on it: each publish records, for each of its dependencies, the newest published version that is not yanked and satisfied the range, and that version then fails to unpublish with `unpublish-has-dependents`. Past the window, the unpublish fails with `unpublish-window-closed`, and the version is immutable. See [Unpublishing](/docs/unpublishing).
+A version can be unpublished within 72 hours of its publish, and only while no published version of its own owner depends on it: each publish records, for each of its dependencies that its own owner published, the newest published version that is not yanked and satisfied the range, and that version then fails to unpublish with `unpublish-has-dependents`. Past the window, the unpublish fails with `unpublish-window-closed`, and the version is immutable. See [Unpublishing](/docs/unpublishing).
 
 ## Yanking
 
@@ -104,6 +104,14 @@ It protects against new installs taking a version that turned out broken or vuln
 The owner of a package yanks such a version with `bell yank` and a message, such as which version to take instead. A new resolution then takes no yanked version, and an exact version that names one fails with `version-yanked` unless the lockfile holds it.
 
 A yank removes no tarball and changes no lockfile. A project that already locked the version keeps installing it, and `bell install`, `bell add`, and `bell remove` report it there with the message of its yank; moving off it is up to the project. [bell audit](/docs/installing#bell-audit) lists every such version of the lockfile and fails a job of CI on one. See [Unpublishing](/docs/unpublishing#yanking).
+
+## Advisories
+
+They protect against a known weakness that the users of a package never hear of.
+
+The owner of a package files an advisory with `bell advisory file`. It says which versions have the weakness, how bad it is, and which version fixes it. Everyone can read it with `bell advisory ls` and `bell advisory info`, and it can be withdrawn but never deleted.
+
+An advisory keeps no version from being installed, and `bell audit` and the installs do not read advisories yet. To keep new installs off the affected versions, the owner yanks them too. The registry at rattlebell.com does not take advisories yet. See [Security advisories](/docs/advisories), also for how to report a weakness that is not public yet.
 
 ## Who owns a name
 

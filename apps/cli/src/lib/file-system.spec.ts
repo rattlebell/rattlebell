@@ -8,7 +8,6 @@ import {
   mkdir,
   readdir,
   readFile,
-  readlink,
   realpath,
   rmdir,
   symlink,
@@ -16,6 +15,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { toSystemFileMode } from '@rattlebell/archive/archive.fixtures';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -38,7 +38,8 @@ import {
   loadRealPath,
   replaceFileKeepingAttributes,
   replaceFileWhole,
-  saveLinkAtomically,
+  saveLink,
+  trimWindowsLinkTarget,
   visitFolderEntries,
 } from './file-system.ts';
 
@@ -65,6 +66,7 @@ let testFolderPath = '';
 
 beforeEach(async () =>
 {
+  vi.mocked(link).mockReset();
   testFolderPath = await createTemporaryFolder();
 });
 
@@ -272,6 +274,37 @@ describe('createFileWhole', () =>
     expect(getSpecError(outcome).message).toContain('EIO');
     expect(await readdir(testFolderPath)).toEqual([]);
   });
+
+  it.each(['EPERM', 'ENOTSUP'])('copies the bytes and answers created where a link answers %s', async (code) =>
+  {
+    vi.mocked(link).mockRejectedValue(buildSystemError(code));
+
+    const filePath = join(testFolderPath, 'new.bin');
+
+    const outcome = await createFileWhole({ filePath: filePath, content: new Uint8Array([1, 2, 3]) });
+
+    expect(outcome).toEqual({ success: true, value: 'created' });
+    expect([...(await readFile(filePath))]).toEqual([1, 2, 3]);
+    expect(await readdir(testFolderPath)).toEqual(['new.bin']);
+  });
+
+  it.each(['EPERM', 'ENOTSUP'])(
+    'answers exists for a file that stands and keeps its bytes where a link answers %s',
+    async (code) =>
+    {
+      vi.mocked(link).mockRejectedValue(buildSystemError(code));
+
+      const filePath = join(testFolderPath, 'present.txt');
+
+      await writeFile(filePath, 'kept');
+
+      const outcome = await createFileWhole({ filePath: filePath, content: 'new' });
+
+      expect(outcome).toEqual({ success: true, value: 'exists' });
+      expect(await readFile(filePath, 'utf8')).toBe('kept');
+      expect(await readdir(testFolderPath)).toEqual(['present.txt']);
+    },
+  );
 });
 
 describe('replaceFileWhole', () =>
@@ -299,7 +332,8 @@ describe('replaceFileWhole', () =>
     const error = getSpecError(await replaceFileWhole({ filePath: filePath, content: 'new' }));
 
     expect(error.code).toBe('file-system-failed');
-    expect(error.message).toBe(`rattlebell could not write ${filePath}: the file system answered ENOTDIR.`);
+    // ENOTDIR, or ENOENT on Windows.
+    expect(error.message).toContain(`rattlebell could not write ${filePath}: the file system answered EN`);
   });
 
   it('keeps a folder in the place of the file, leaving no temporary file', async () =>
@@ -344,13 +378,17 @@ describe('replaceFileKeepingAttributes', () =>
     expect(await readdir(testFolderPath)).toEqual(['present.txt']);
   });
 
-  it('writes the file in place where the system refuses its mode', async () =>
+  it('writes the file in place where the system refuses its mode, and keeps nothing of a longer text', async () =>
   {
-    await chmod(filePath, 0o755);
+    await writeFile(filePath, 'the old and longer text');
     const stats = await lstat(filePath);
     vi.mocked(chmod).mockRejectedValue(buildSystemError('EPERM'));
 
-    const outcome = await replaceFileKeepingAttributes({ filePath: filePath, content: 'new', stats: stats });
+    const outcome = await replaceFileKeepingAttributes({
+      filePath: filePath,
+      content: 'new',
+      stats: { mode: stats.mode ^ 0o111, uid: stats.uid, gid: stats.gid, nlink: 1 },
+    });
 
     expect(outcome).toEqual({ success: true, value: null });
     expect(await readFile(filePath, 'utf8')).toBe('new');
@@ -383,7 +421,7 @@ describe('replaceFileKeepingAttributes', () =>
 
     expect(outcome).toEqual({ success: true, value: null });
     expect(await readFile(filePath, 'utf8')).toBe('new');
-    expect(await loadPermissionBits(filePath)).toBe(0o777);
+    expect(await loadPermissionBits(filePath)).toBe(toSystemFileMode(0o777));
     expect((await lstat(filePath)).ino).not.toBe(stats.ino);
     expect(await readdir(testFolderPath)).toEqual(['present.txt']);
   });
@@ -560,7 +598,7 @@ describe('visitFolderEntries', () =>
   });
 });
 
-describe('saveLinkAtomically', () =>
+describe('saveLink', () =>
 {
   it('creates a link, then replaces it with one to another target and leaves no temporary link', async () =>
   {
@@ -568,24 +606,45 @@ describe('saveLinkAtomically', () =>
     const firstTargetFolderPath = join(testFolderPath, 'first');
     const secondTargetFolderPath = join(testFolderPath, 'second');
 
-    const created = await saveLinkAtomically({
-      linkPath: linkPath,
-      temporaryLinkPath: join(testFolderPath, '.link.1'),
-      targetPath: firstTargetFolderPath,
+    expect(await saveLink({ linkPath: linkPath, targetPath: firstTargetFolderPath })).toEqual({
+      success: true,
+      value: 'saved',
     });
+    expect(getSpecValue(await loadLinkTarget(linkPath))).toBe(firstTargetFolderPath);
 
-    expect(created).toEqual({ success: true, value: null });
-    expect(await readlink(linkPath)).toBe(firstTargetFolderPath);
-
-    const replaced = await saveLinkAtomically({
-      linkPath: linkPath,
-      temporaryLinkPath: join(testFolderPath, '.link.2'),
-      targetPath: secondTargetFolderPath,
+    expect(await saveLink({ linkPath: linkPath, targetPath: secondTargetFolderPath })).toEqual({
+      success: true,
+      value: 'saved',
     });
-
-    expect(replaced).toEqual({ success: true, value: null });
-    expect(await readlink(linkPath)).toBe(secondTargetFolderPath);
+    expect(getSpecValue(await loadLinkTarget(linkPath))).toBe(secondTargetFolderPath);
     expect(await readdir(testFolderPath)).toEqual(['link']);
+  });
+
+  it('leaves a link that holds the target already untouched', async () =>
+  {
+    const linkPath = join(testFolderPath, 'link');
+    const targetPath = join(testFolderPath, 'target');
+
+    await saveLink({ linkPath: linkPath, targetPath: targetPath });
+
+    const inodeBefore = (await lstat(linkPath)).ino;
+
+    expect(await saveLink({ linkPath: linkPath, targetPath: targetPath })).toEqual({
+      success: true,
+      value: 'unchanged',
+    });
+    expect((await lstat(linkPath)).ino).toBe(inodeBefore);
+  });
+
+  it('replaces a file', async () =>
+  {
+    const linkPath = join(testFolderPath, 'link');
+    const targetPath = join(testFolderPath, 'target');
+
+    await writeFile(linkPath, 'content');
+
+    expect(await saveLink({ linkPath: linkPath, targetPath: targetPath })).toEqual({ success: true, value: 'saved' });
+    expect(getSpecValue(await loadLinkTarget(linkPath))).toBe(targetPath);
   });
 
   it('leaves a folder at the place of the link as it is, and no temporary link', async () =>
@@ -594,15 +653,42 @@ describe('saveLinkAtomically', () =>
 
     await mkdir(folderPath);
 
-    const saved = await saveLinkAtomically({
-      linkPath: folderPath,
-      temporaryLinkPath: join(testFolderPath, '.folder.1'),
-      targetPath: join(testFolderPath, 'target'),
-    });
+    const saved = await saveLink({ linkPath: folderPath, targetPath: join(testFolderPath, 'target') });
 
     expect(getSpecError(saved).code).toBe('file-system-failed');
     expect(await readdir(testFolderPath)).toEqual(['folder']);
     expect(await readdir(folderPath)).toEqual([]);
+  });
+
+  it.each([
+    { title: 'one target', targetNames: Array.from({ length: 8 }, () => 'target') },
+    { title: 'different targets', targetNames: Array.from({ length: 8 }, (_, i) => `target-${i}`) },
+  ])('succeeds in each of several calls at once with $title and leaves one link', async ({ targetNames }) =>
+  {
+    const linkPath = join(testFolderPath, 'link');
+    const targetPaths = targetNames.map((targetName) => join(testFolderPath, targetName));
+
+    const outcomes = await Promise.all(
+      targetPaths.map((targetPath) => saveLink({ linkPath: linkPath, targetPath: targetPath })),
+    );
+
+    expect(outcomes.filter((outcome) => !outcome.success)).toEqual([]);
+    expect(targetPaths).toContain(getSpecValue(await loadLinkTarget(linkPath)));
+    expect(await readdir(testFolderPath)).toEqual(['link']);
+  });
+});
+
+describe('trimWindowsLinkTarget', () =>
+{
+  it.each([
+    { target: 'C:\\work\\app\\', trimmed: 'C:\\work\\app' },
+    { target: 'C:\\work\\app', trimmed: 'C:\\work\\app' },
+    { target: 'C:\\', trimmed: 'C:\\' },
+    { target: '\\\\server\\share\\', trimmed: '\\\\server\\share\\' },
+    { target: '\\\\server\\share\\app\\', trimmed: '\\\\server\\share\\app' },
+  ])('answers $trimmed for $target', ({ target, trimmed }) =>
+  {
+    expect(trimWindowsLinkTarget(target)).toBe(trimmed);
   });
 });
 
@@ -611,10 +697,21 @@ describe('loadLinkTarget', () =>
   it('answers the text of a link, also of a relative one and of one that reaches nothing', async () =>
   {
     const linkPath = join(testFolderPath, 'link');
+    const targetPath = join('..', 'nowhere');
 
-    await symlink('../nowhere', linkPath);
+    await symlink(targetPath, linkPath);
 
-    expect(await loadLinkTarget(linkPath)).toEqual({ success: true, value: '../nowhere' });
+    expect(await loadLinkTarget(linkPath)).toEqual({ success: true, value: targetPath });
+  });
+
+  // A name may end so everywhere but on Windows.
+  it.skipIf(process.platform === 'win32')('keeps a backslash at the end of a target', async () =>
+  {
+    const linkPath = join(testFolderPath, 'link');
+
+    await symlink('folder\\', linkPath);
+
+    expect(await loadLinkTarget(linkPath)).toEqual({ success: true, value: 'folder\\' });
   });
 
   it('answers null for a missing entry, a file, and a folder', async () =>
@@ -626,18 +723,6 @@ describe('loadLinkTarget', () =>
     expect(await loadLinkTarget(join(testFolderPath, 'missing'))).toEqual({ success: true, value: null });
     expect(await loadLinkTarget(filePath)).toEqual({ success: true, value: null });
     expect(await loadLinkTarget(testFolderPath)).toEqual({ success: true, value: null });
-  });
-
-  it('answers file-system-failed for a path below a file', async () =>
-  {
-    const filePath = join(testFolderPath, 'file.txt');
-
-    await writeFile(filePath, 'content');
-
-    const error = getSpecError(await loadLinkTarget(join(filePath, 'link')));
-
-    expect(error.code).toBe('file-system-failed');
-    expect(error.message).toContain(`could not read the link ${join(filePath, 'link')}`);
   });
 });
 
@@ -680,17 +765,6 @@ describe('loadEntryStats', () =>
     expect(getSpecValue(await loadEntryStats(linkPath))?.isSymbolicLink()).toBe(true);
     expect(await loadEntryStats(join(testFolderPath, 'missing'))).toEqual({ success: true, value: null });
   });
-
-  it('answers file-system-failed for a path below a file', async () =>
-  {
-    const filePath = join(testFolderPath, 'file.txt');
-
-    await writeFile(filePath, 'content');
-
-    expect(getSpecError(await loadEntryStats(join(filePath, 'entry'))).message).toBe(
-      `rattlebell could not read the type of ${join(filePath, 'entry')}: the file system answered ENOTDIR.`,
-    );
-  });
 });
 
 describe('deleteEntry', () =>
@@ -706,19 +780,6 @@ describe('deleteEntry', () =>
     expect(await deleteEntry({ action: 'delete the link', path: linkPath })).toEqual({ success: true, value: null });
     expect(await readdir(testFolderPath)).toEqual(['file.txt']);
     expect(await deleteEntry({ action: 'delete the link', path: linkPath })).toEqual({ success: true, value: null });
-  });
-
-  it('answers file-system-failed naming the action for a path below a file', async () =>
-  {
-    const filePath = join(testFolderPath, 'file.txt');
-
-    await writeFile(filePath, 'content');
-
-    const deleted = await deleteEntry({ action: 'delete the record', path: join(filePath, 'entry') });
-
-    expect(getSpecError(deleted).message).toBe(
-      `rattlebell could not delete the record ${join(filePath, 'entry')}: the file system answered ENOTDIR.`,
-    );
   });
 });
 
@@ -774,17 +835,31 @@ describe('deleteFolder', () =>
     expect(await isPathPresent(folderPath)).toBe(false);
     expect(await deleteFolder(folderPath)).toEqual({ success: true, value: null });
   });
+});
 
-  it('answers file-system-failed naming a path below a file', async () =>
+describe('a path below a file', () =>
+{
+  // Windows answers ENOENT for such a path, so there it counts as a missing entry.
+  it.skipIf(process.platform === 'win32').each([
+    { title: 'loadLinkTarget', action: 'read the link', call: loadLinkTarget },
+    { title: 'loadEntryStats', action: 'read the type of', call: loadEntryStats },
+    {
+      title: 'deleteEntry',
+      action: 'delete the record',
+      call: (path: string) => deleteEntry({ action: 'delete the record', path: path }),
+    },
+    { title: 'deleteFolder', action: 'delete the folder', call: deleteFolder },
+  ])('makes $title answer file-system-failed', async ({ action, call }) =>
   {
     const filePath = join(testFolderPath, 'file.txt');
+    const path = join(filePath, 'entry');
 
     await writeFile(filePath, 'content');
 
-    const error = getSpecError(await deleteFolder(join(filePath, 'folder')));
+    const error = getSpecError<unknown>(await call(path));
 
     expect(error.code).toBe('file-system-failed');
-    expect(error.message).toContain(`could not delete the folder ${join(filePath, 'folder')}`);
+    expect(error.message).toBe(`rattlebell could not ${action} ${path}: the file system answered ENOTDIR.`);
   });
 });
 

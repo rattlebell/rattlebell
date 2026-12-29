@@ -7,6 +7,13 @@ import type { Command, CommandEntry } from '../command.ts';
 import { toCommandEntry } from '../command.ts';
 import { addGlobalCommand } from './add-global.ts';
 import { addCommand } from './add.ts';
+import {
+  advisoryChangeCommand,
+  advisoryFileCommand,
+  advisoryInfoCommand,
+  advisoryLsCommand,
+  advisoryWithdrawCommand,
+} from './advisory.ts';
 import { auditCommand } from './audit.ts';
 import { buildCommand } from './build.ts';
 import { checkCommand } from './check.ts';
@@ -20,6 +27,7 @@ import { loginCommand } from './login.ts';
 import { logoutCommand } from './logout.ts';
 import { lsGlobalCommand } from './ls-global.ts';
 import { lsCommand } from './ls.ts';
+import { newCommand } from './new.ts';
 import { outdatedCommand } from './outdated.ts';
 import { packCommand } from './pack.ts';
 import { proveCommand } from './prove.ts';
@@ -51,6 +59,7 @@ const bindCatalogueCommand = <TName extends CommandName, TResult>(
 };
 
 const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
+  new: bindCatalogueCommand('new', newCommand),
   init: bindCatalogueCommand('init', initCommand),
   add: bindCatalogueCommand('add', addCommand),
   remove: bindCatalogueCommand('remove', removeCommand),
@@ -85,6 +94,11 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   unyank: bindCatalogueCommand('unyank', unyankCommand),
   deprecate: bindCatalogueCommand('deprecate', deprecateCommand),
   undeprecate: bindCatalogueCommand('undeprecate', undeprecateCommand),
+  'advisory file': bindCatalogueCommand('advisory file', advisoryFileCommand),
+  'advisory change': bindCatalogueCommand('advisory change', advisoryChangeCommand),
+  'advisory withdraw': bindCatalogueCommand('advisory withdraw', advisoryWithdrawCommand),
+  'advisory ls': bindCatalogueCommand('advisory ls', advisoryLsCommand),
+  'advisory info': bindCatalogueCommand('advisory info', advisoryInfoCommand),
   search: bindCatalogueCommand('search', searchCommand),
   info: bindCatalogueCommand('info', infoCommand),
   // bell completion reads the list when it runs, after the list is built.

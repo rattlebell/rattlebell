@@ -29,7 +29,12 @@ import { formatChildProcessOutcome } from '@rattlebell/child-process/child-proce
 
 import { readBuildRefusal, toSourcesRejected } from './cargo-rattle/build-answer.ts';
 import { buildCheckReportReader } from './cargo-rattle/check-report.ts';
-import { buildContractsReportReader, readContractsOutcome } from './cargo-rattle/contracts-report.ts';
+import {
+  addDocComments,
+  buildContractsReportReader,
+  listSourceFilePaths,
+  readContractsOutcome,
+} from './cargo-rattle/contracts-report.ts';
 import {
   buildRejectedCrateAnswers,
   findUnsupportedCrateAnswers,
@@ -43,6 +48,7 @@ import {
   attemptReadTolerating,
   getToolFolders,
   loadProofRecordText,
+  loadSourceTexts,
   PROOF_KIT_FOLDER_NAME,
   writeToolProject,
 } from './cargo-rattle/project-folder.ts';
@@ -492,7 +498,16 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
     return { success: false, error: buildToolError('contracts', outcome.error) };
   }
 
-  return outcome;
+  if (outcome.value.kind !== 'listed')
+  {
+    return { success: true, value: outcome.value };
+  }
+
+  const sourceTexts = await loadSourceTexts(opened.prepared.folders, listSourceFilePaths(outcome.value));
+
+  return sourceTexts.success
+    ? { success: true, value: addDocComments(outcome.value, sourceTexts.value) }
+    : sourceTexts;
 };
 
 // The proof system of a release of the Rattle Foundation: the tool cargo-rattle, which stands beside its compiler in the

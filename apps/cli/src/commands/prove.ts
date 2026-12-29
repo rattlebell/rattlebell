@@ -5,16 +5,13 @@ import type { Command, ReportCommandEvent } from '../command.ts';
 import type { Block, OutputReader } from '../output/blocks.ts';
 import type { OpenedProofRun } from '../toolchain/project-run.ts';
 
-import { lstat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
-import {
-  ABSENT_SYSTEM_CODES,
-  attemptFileSystemCallTolerating,
-  createFileWhole,
-  createFolder,
-} from '../lib/file-system.ts';
+import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '@rattlebell/proof-system/proofs-root';
+
+import { loadEntryStats } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { createPackageFile, findLinkedSourcePath } from '../lib/package-files.ts';
 import { buildAside, buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
 import {
   buildProvedBlock,
@@ -35,79 +32,36 @@ export type ProveResult = {
 
 const COMMAND_TEXT = 'bell prove';
 
-const PROOFS_ROOT_PATH = 'proofs/Lib.antt';
-
-// Laid out as the formatter does it, so a fresh file passes bell fmt --check.
-const DEFAULT_TACTIC_PROOFS_TEXT = `from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-`;
-
-// The first entry on the way to a source of a package that is a link, relative to the package; null when none is. The
-// proof system takes neither a link nor what it leads to.
-const findLinkedSourcePath = async (
-  packageFolderPath: string,
-  sourcePath: string,
-): Promise<BellResult<string | null>> =>
-{
-  const segments = sourcePath.split('/');
-  const entryPaths = segments.map((_, i) => segments.slice(0, i + 1).join('/'));
-
-  for (const entryPath of entryPaths)
-  {
-    const path = join(packageFolderPath, entryPath);
-    const stats = await attemptFileSystemCallTolerating({
-      action: 'read',
-      path: path,
-      toleratedSystemCodes: ABSENT_SYSTEM_CODES,
-      call: () => lstat(path),
-    });
-
-    if (!stats.success)
-    {
-      return stats;
-    }
-
-    if (stats.value?.isSymbolicLink() === true)
-    {
-      return { success: true, value: entryPath };
-    }
-  }
-
-  return { success: true, value: null };
-};
-
+// Answers the entry on the way to the root of the proofs that is a link, for which it writes nothing; null when none is.
 const createDefaultTacticProofs = async (
   projectFolderPath: string,
   report: ReportCommandEvent,
-): Promise<BellResult<null>> =>
+): Promise<BellResult<string | null>> =>
 {
-  const filePath = join(projectFolderPath, PROOFS_ROOT_PATH);
-  const folder = await createFolder({ folderPath: dirname(filePath) });
-
-  if (!folder.success)
-  {
-    return folder;
-  }
-
-  const file = await createFileWhole({ filePath: filePath, content: DEFAULT_TACTIC_PROOFS_TEXT });
+  const file = await createPackageFile({
+    packageFolderPath: projectFolderPath,
+    path: PROOFS_ROOT_PATH,
+    content: DEFAULT_TACTIC_PROOFS_TEXT,
+  });
 
   if (!file.success)
   {
     return file;
   }
 
-  switch (file.value)
+  switch (file.value.kind)
   {
     case 'created':
       report({ kind: 'notice', text: `Wrote ${PROOFS_ROOT_PATH}, whose default tactic tries every goal.` });
-      break;
+
+      return { success: true, value: null };
     case 'exists':
       report({ kind: 'notice', text: `${PROOFS_ROOT_PATH} exists, so --default-tactic leaves it as it is.` });
-      break;
-  }
 
-  return { success: true, value: null };
+      return { success: true, value: null };
+    case 'linked':
+      return { success: true, value: file.value.linkedPath };
+  }
 };
 
 type ProofsRoot = {
@@ -122,46 +76,32 @@ const prepareProofsRoot = async (params: {
   report: ReportCommandEvent;
 }): Promise<BellResult<ProofsRoot>> =>
 {
-  const linkedPath = await findLinkedSourcePath(params.projectFolderPath, PROOFS_ROOT_PATH);
+  const linkedPath = params.isDefaultTacticWanted
+    ? await createDefaultTacticProofs(params.projectFolderPath, params.report)
+    : await findLinkedSourcePath(params.projectFolderPath, PROOFS_ROOT_PATH);
 
   if (!linkedPath.success)
   {
     return linkedPath;
   }
 
-  if (linkedPath.value !== null)
+  if (linkedPath.value === null)
   {
-    params.report({
-      kind: 'notice',
-      text:
-        `${linkedPath.value} is a link, and bell reads no link, so no proof it leads to counts. Put the files themselves in its place.`,
-    });
-
-    return { success: true, value: { isLinked: true } };
+    return { success: true, value: { isLinked: false } };
   }
 
-  if (params.isDefaultTacticWanted)
-  {
-    const created = await createDefaultTacticProofs(params.projectFolderPath, params.report);
+  params.report({
+    kind: 'notice',
+    text:
+      `${linkedPath.value} is a link, and bell reads no link, so no proof it leads to counts. Put the files themselves in its place.`,
+  });
 
-    if (!created.success)
-    {
-      return created;
-    }
-  }
-
-  return { success: true, value: { isLinked: false } };
+  return { success: true, value: { isLinked: true } };
 };
 
 const isProofsRootMissing = async (projectFolderPath: string): Promise<boolean> =>
 {
-  const path = join(projectFolderPath, PROOFS_ROOT_PATH);
-  const stats = await attemptFileSystemCallTolerating({
-    action: 'read',
-    path: path,
-    toleratedSystemCodes: ['ENOENT'],
-    call: () => lstat(path),
-  });
+  const stats = await loadEntryStats(join(projectFolderPath, PROOFS_ROOT_PATH));
 
   return stats.success && stats.value === null;
 };

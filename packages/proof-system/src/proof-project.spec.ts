@@ -9,7 +9,13 @@ import { describe, expect, it } from 'vitest';
 import { buildSpecProgram } from './cargo-rattle/spec-project.fixtures.ts';
 import { noPackagePrograms } from './package-programs.ts';
 import { buildSpecManifest } from './project-manifest.fixtures.ts';
-import { buildProofProject, listProgramErrors, listProgramNames, namePackagePrograms } from './proof-project.ts';
+import {
+  buildProofProject,
+  crateRootFilePaths,
+  listProgramErrors,
+  listProgramNames,
+  namePackagePrograms,
+} from './proof-project.ts';
 
 const toPackageName = (name: string): PackageName =>
 {
@@ -32,6 +38,14 @@ const getCrates = (result: ProofProjectResult): ProofCrate[] =>
 
   return result.project.crates;
 };
+
+describe('crateRootFilePaths', () =>
+{
+  it('lists the root files of a library before those of a program', () =>
+  {
+    expect(crateRootFilePaths).toEqual(['src/lib.rt', 'src/lib.rs', 'src/main.rt', 'src/main.rs']);
+  });
+});
 
 describe('buildProofProject', () =>
 {

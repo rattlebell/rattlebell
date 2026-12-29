@@ -19,7 +19,7 @@ import type { LocalPackage } from '../resolve/resolve.ts';
 import type { JsonFileOutcome } from './json-file.ts';
 
 import { unpinnedManifestSchema } from '../resolve/project-move.ts';
-import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
+import { createJsonFile, loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
 
 export type Project = {
   // The folder of rattlebell.json, which holds rattlebell.lock and .rattlebell/ too.
@@ -376,6 +376,18 @@ const toManifestDocument = (manifest: ProjectManifest): Record<string, unknown> 
   }
 
   return document;
+};
+
+// For a new project: a rattlebell.json that stands in the folder, whatever it holds, stays as it is.
+export const createManifest = (params: {
+  folderPath: string;
+  manifest: ProjectManifest;
+}): Promise<BellResult<'created' | 'exists'>> =>
+{
+  return createJsonFile({
+    filePath: join(params.folderPath, MANIFEST_FILE_NAME),
+    value: toManifestDocument(params.manifest),
+  });
 };
 
 export const saveManifest = (params: {

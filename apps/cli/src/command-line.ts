@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { CommandOption } from '@rattlebell/contract/commands';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import { globalCommandOptions, machineFormOptions } from '@rattlebell/contract/commands';
 
@@ -181,6 +182,21 @@ const isParseArgsError = (error: unknown): error is TypeError =>
     && error.code.startsWith('ERR_PARSE_ARGS');
 };
 
+const isListOption = (option: CommandOption | undefined): boolean =>
+{
+  return option?.type === 'string' && option.holdsList === true;
+};
+
+const buildRepeatedListError = (entry: CommandEntry, optionName: string): BellError =>
+{
+  return {
+    code: 'invalid-request',
+    message: `The option --${optionName} stands more than once, although one holds the whole list.`,
+    fix:
+      `Write every value into one --${optionName}, and call the command as its usage shows: ${entry.description.usage}. Run bell ${entry.name} --help for how to separate the values.`,
+  };
+};
+
 const parseOwnArguments = (
   entry: CommandEntry,
   ownArguments: string[],
@@ -188,16 +204,24 @@ const parseOwnArguments = (
 {
   try
   {
-    return {
-      success: true,
-      value: parseArgs({
-        args: ownArguments,
-        options: buildEntryParseArgsOptions(entry),
-        allowPositionals: true,
-        allowNegative: true,
-        strict: true,
-      }),
-    };
+    const parsed = parseArgs({
+      args: ownArguments,
+      options: buildEntryParseArgsOptions(entry),
+      allowPositionals: true,
+      allowNegative: true,
+      strict: true,
+      tokens: true,
+    });
+    const optionNames = parsed.tokens.filter((token) => token.kind === 'option').map((token) => token.name);
+    // parseArgs keeps the last value alone. For any other option that is right, since a later one may override.
+    const repeatedList = optionNames.find((name, index) =>
+    {
+      return isListOption(entry.description.options[name]) && optionNames.indexOf(name) < index;
+    });
+
+    return repeatedList === undefined
+      ? { success: true, value: parsed }
+      : { success: false, error: buildRepeatedListError(entry, repeatedList) };
   }
   catch (error)
   {
