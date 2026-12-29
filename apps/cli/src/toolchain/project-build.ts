@@ -111,7 +111,7 @@ export const buildProjectSourcesTexts = (commandText: CompilerCommandText): Sour
 export const buildDependencySourcesTexts = (params: {
   name: PackageName;
   version: Version;
-  command: BuildCommand;
+  command: { text: CompilerCommandText; };
 }): SourcesTexts =>
 {
   return {
