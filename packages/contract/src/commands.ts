@@ -1242,8 +1242,15 @@ export const commandCatalogue = {
     group: 'machine',
     alias: null,
     summary: `Print the completion script of bell for ${completionShellChoices}.`,
-    usage: `bell completion <${COMPLETION_SHELLS.join('|')}>`,
-    options: {},
+    usage: `bell completion <${COMPLETION_SHELLS.join('|')}> | bell completion --list <scripts|packages>`,
+    options: {
+      list: {
+        type: 'string',
+        default: null,
+        valueName: 'kind',
+        description: 'List the scripts or direct packages of the nearest project for the shell, one name per line.',
+      },
+    },
     allowPositionals: true,
     guide: installTheCliGuide,
     note: null,

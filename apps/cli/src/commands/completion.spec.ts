@@ -1,3 +1,6 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -8,9 +11,10 @@ import type { CommandEntry } from '../command.ts';
 import type { CompletionResult } from './completion.ts';
 
 import { formatCompletionScript } from '../lib/completion-scripts.ts';
-import { getSpecError } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildCompletionCommand } from './completion.ts';
 import { commands } from './index.ts';
 
@@ -21,7 +25,7 @@ const runCompletion = (
 {
   const run = buildRecordingSpecContext({ cwd: '/project', answers: [] });
 
-  return buildCompletionCommand(getCommands).run({ options: {}, positionals: positionals }, run.context);
+  return buildCompletionCommand(getCommands).run({ options: { list: null }, positionals: positionals }, run.context);
 };
 
 describe('completionCommand', () =>
@@ -33,7 +37,7 @@ describe('completionCommand', () =>
     const run = buildRecordingSpecContext({ cwd: '/project', answers: [] });
     table = commands;
 
-    const outcome = await command.run({ options: {}, positionals: ['zsh'] }, run.context);
+    const outcome = await command.run({ options: { list: null }, positionals: ['zsh'] }, run.context);
     const script = formatCompletionScript({ shell: 'zsh', commands: commands, globalOptions: globalCommandOptions });
 
     expect(outcome).toEqual({ success: true, value: { shell: 'zsh', script: script } });
@@ -44,7 +48,62 @@ describe('completionCommand', () =>
   {
     const outcome = await runCompletion(() => commands, ['fish']);
 
-    expect(outcome.success && outcome.value.script).toContain('--arguments completion');
+    expect(outcome.success && 'script' in outcome.value && outcome.value.script).toContain('--arguments completion');
+  });
+
+  it('lists only local names in the nearest project without running a script or querying a registry', async () =>
+  {
+    const directory = await createTemporaryFolder();
+    const cwd = join(directory, 'src');
+    const spec = buildRecordingSpecContext({ cwd: cwd, answers: [] });
+    const command = buildCompletionCommand(() => commands);
+
+    await mkdir(cwd);
+    await writeFile(
+      join(directory, 'rattlebell.json'),
+      JSON.stringify({
+        name: 'project',
+        description: 'A project.',
+        version: '0.1.0',
+        license: 'MIT',
+        scripts: { verify: 'bell check', 'test:all': 'bell test' },
+        dependencies: { acme__file_path: '^1.0.0', text: { path: '../text' } },
+        unsafeDependencies: { json: '^2.0.0' },
+        failedProofDependencies: { glob: '2.0.1' },
+      }),
+    );
+
+    for (
+      const [list, text] of [['scripts', 'test:all\nverify\n'], [
+        'packages',
+        '@acme/file_path\nglob\njson\ntext\n',
+      ]] as const
+    )
+    {
+      const answer = await command.run({ options: { list: list }, positionals: [] }, spec.context);
+
+      expect(drawSpecResult(command, getSpecValue(answer))).toEqual({ person: text, plain: text });
+    }
+
+    await writeFile(join(cwd, 'rattlebell.json'), '{');
+    const broken = await command.run({ options: { list: 'scripts' }, positionals: [] }, spec.context);
+
+    expect(drawSpecResult(command, getSpecValue(broken)).plain).toBe('');
+    expect(spec.requestedUrls).toEqual([]);
+    expect(spec.reportedEvents).toEqual([]);
+  });
+
+  it.each([
+    { list: 'scripts', positionals: ['bash'] },
+    { list: 'unknown', positionals: [] },
+  ])('refuses a list of $list with $positionals', async ({ list, positionals }) =>
+  {
+    const spec = buildRecordingSpecContext({ cwd: '/project', answers: [] });
+    const command = buildCompletionCommand(() => commands);
+    const result = await command.run({ options: { list: list }, positionals: positionals }, spec.context);
+
+    expect(getSpecError(result).code).toBe('invalid-request');
+    expect(spec.requestedUrls).toEqual([]);
   });
 
   it.each(COMPLETION_SHELLS)('prints the script of %s byte for byte and nothing beside it in both forms', (shell) =>
