@@ -10,6 +10,7 @@ import {
   specProject,
   specProjectWithPrograms,
 } from './spec-project.fixtures.ts';
+import { toolPathSchema } from './tool-places.ts';
 import { buildTestToolProject, buildToolProject } from './tool-project.ts';
 
 const toolProject = buildToolProject(specProject);
@@ -267,7 +268,7 @@ describe('readTestRefusal', () =>
   {
     return readTestRefusal({
       toolProject: testToolProject,
-      projectFolderPath: '/work/project',
+      projectFolderPath: toolPathSchema.parse('/work/project'),
       errorLines: errorLines,
     });
   };

@@ -10,6 +10,7 @@ import type {
   ToolSourceError,
 } from './diagnostic-lines.ts';
 import type { CheckedLogic } from './proof-kit.ts';
+import type { ToolPath } from './tool-places.ts';
 import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { cutMessage } from '@rattlebell/contract/reported-text';
@@ -33,7 +34,7 @@ export type LintedCrate = CrateRootFile & {
   // unless it reads the source of that crate, and code reaches such an item through a crate between them too.
   otherCrates: CrateRootFile[];
   // Where the step writes what it makes, which nothing reads.
-  outputPath: string;
+  outputPath: ToolPath;
   logic: CheckedLogic;
   interfaces: CrateInterface[];
 };

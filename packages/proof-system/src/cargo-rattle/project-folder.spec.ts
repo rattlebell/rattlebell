@@ -1,6 +1,6 @@
 import type { ProofCrate, ProofProject } from '../proof-system.ts';
-import type { ToolFolders } from './project-folder.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
+import type { ToolFolders } from './tool-places.ts';
 import type { ToolProject } from './tool-project.ts';
 
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { loadPackageTestFiles } from '../package-tests.ts';
 import { getRootCrate } from '../proof-project.ts';
-import { getToolFolders, loadSourceTexts, loadToolText, writeToolProject } from './project-folder.ts';
+import { loadSourceTexts, loadToolText, writeToolProject } from './project-folder.ts';
 import {
   addPrograms,
   appPackage,
@@ -25,6 +25,7 @@ import {
   shoutWithTestsPackage,
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
+import { getToolFolders } from './tool-places.ts';
 import { buildProofToolProject, buildTestToolProject, buildToolProject } from './tool-project.ts';
 
 type WriteParams = Parameters<typeof writeToolProject>[0];
@@ -43,7 +44,7 @@ const createSpecProject = async (): Promise<SpecProject> =>
   return {
     project: await writeSampleProject(packagesFolderPath, [greetingPackage, shoutPackage]),
     packagesFolderPath: packagesFolderPath,
-    folders: getToolFolders(join(folderPath, 'work')),
+    folders: getToolFolders(join(folderPath, 'work'), join),
   };
 };
 
@@ -186,7 +187,7 @@ describe('writeToolProject', () =>
 
     await writeFile(join(folderPath, 'work'), 'a file, not a folder');
 
-    const written = await writeSpecProject(buildToolProject(project), getToolFolders(join(folderPath, 'work')));
+    const written = await writeSpecProject(buildToolProject(project), getToolFolders(join(folderPath, 'work'), join));
 
     expect(written).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
     expect(written.success ? null : written.error.message).toContain('could not prepare the project');
@@ -207,7 +208,7 @@ describe('writeToolProject', () =>
         },
       },
     ]);
-    const folders = getToolFolders(join(folderPath, 'work'));
+    const folders = getToolFolders(join(folderPath, 'work'), join);
 
     await writeSpecProject(buildTestToolProject(project, { found: [], faults: [] }), folders);
 
@@ -280,7 +281,7 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
     const project = await writeSampleProject(join(folderPath, 'packages'), params.packages);
     const written = await writeToolProject({
       toolProject: (params.buildLayout ?? buildProofToolProject)(params.changeProject?.(project) ?? project),
-      folders: getToolFolders(join(folderPath, 'work')),
+      folders: getToolFolders(join(folderPath, 'work'), join),
       basis: { ...specBasis, ...params.basis },
     });
 
@@ -389,7 +390,7 @@ describe('loadSourceTexts', () =>
 
   it('says that a file cannot be read, with its path and the system code', async () =>
   {
-    const folders = getToolFolders(await createTemporaryFolder());
+    const folders = getToolFolders(await createTemporaryFolder(), join);
     const filePath = join(folders.projectFolderPath, 'acme__shout', 'src', 'lib.rt');
 
     expect(await loadSourceTexts(folders, ['acme__shout/src/lib.rt'])).toMatchObject({

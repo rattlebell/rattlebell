@@ -3,6 +3,7 @@ import type { Result } from '@rattlebell/contract/errors';
 import type { ProjectRunUnanswered, SourceError, SourcesRejected } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolSourceError } from './diagnostic-lines.ts';
+import type { ToolPath } from './tool-places.ts';
 import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { readCheckErrors } from './check-report.ts';
@@ -283,7 +284,7 @@ const testRefusalPatterns = [
 
 const listToolRejections = (params: {
   toolProject: ToolProject;
-  projectFolderPath: string;
+  projectFolderPath: ToolPath;
   errorLines: string[];
 }): SourceError[] =>
 {
@@ -301,7 +302,7 @@ const listToolRejections = (params: {
 // the toolchain, in the words of the tool.
 export const readTestRefusal = (params: {
   toolProject: ToolProject;
-  projectFolderPath: string;
+  projectFolderPath: ToolPath;
   // What test wrote to stderr.
   errorLines: string[];
 }): Result<SourcesRejected, string> =>
