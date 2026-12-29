@@ -95,6 +95,80 @@ describe('loadProofCrate', () =>
     expect((await loadSpecCrate(folderPath)).usedCrateNames).toEqual([]);
   });
 
+  it('reads the braces of a module of the name of a clause as code', async () =>
+  {
+    const folderPath = await createSpecPackageWithTexts({
+      'src/lib.rt': '',
+      'crates/codec/src/lib.rt': '',
+      'crates/wire/src/lib.rt': `pub mod spec {\n    // Used by ${CODEC}.\n}\n`,
+    });
+
+    expect((await loadSpecCrate(folderPath)).internalCrates.found).toEqual([
+      buildSpecInternalCrate(CODEC),
+      buildSpecInternalCrate(WIRE),
+    ]);
+  });
+
+  it.each([
+    {
+      title: 'the block of a condition with a pattern in braces',
+      text: `fn send() {
+    if let Frame { size } = next() && !canceled {
+        put('"', ${CODEC}::f())
+    }
+}
+`,
+    },
+    {
+      title: 'the body behind a clause that follows a trailing comma',
+      text: `fn send<T>()
+where
+    T: Copy,
+    total_if {
+        ⊤ -- the "size
+    }
+{ ${CODEC}::f() }
+`,
+    },
+  ])('reads a use in $title', async ({ text }) =>
+  {
+    const folderPath = await createSpecPackageWithTexts({
+      'src/lib.rt': '',
+      'crates/codec/src/lib.rt': '',
+      'crates/wire/src/lib.rt': text,
+    });
+
+    expect((await loadSpecCrate(folderPath)).internalCrates.found).toEqual([
+      buildSpecInternalCrate(CODEC),
+      buildSpecInternalCrate(WIRE, [CODEC]),
+    ]);
+  });
+
+  it('takes a name of AnTT that starts with the name of a crate for no use', async () =>
+  {
+    const folderPath = await createSpecPackageWithTexts({
+      'src/lib.rt': '',
+      'crates/codec/src/lib.rt': `use ${WIRE};\n`,
+      'crates/wire/src/lib.rt': '',
+      'crates/wire/proofs/Lib.antt': `${CODEC}-total : Nat\n${CODEC}-total = 0\n`,
+    });
+
+    expect((await loadSpecCrate(folderPath)).internalCrates).toEqual({
+      found: [buildSpecInternalCrate(WIRE), buildSpecInternalCrate(CODEC, [WIRE])],
+      faults: [],
+    });
+  });
+
+  it('reads an identifier of ten million characters', async () =>
+  {
+    const folderPath = await createSpecPackageWithTexts({
+      'src/lib.rt': `use a___${'a_'.repeat(5_000_000)}a;\nuse ${CODEC};\n`,
+      'crates/codec/src/lib.rt': '',
+    });
+
+    expect((await loadSpecCrate(folderPath)).usedCrateNames).toEqual([CODEC]);
+  });
+
   it('names each step of a circle by its file and its line', async () =>
   {
     const folderPath = await createSpecPackageWithTexts({

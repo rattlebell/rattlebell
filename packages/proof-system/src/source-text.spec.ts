@@ -45,6 +45,16 @@ describe('listCodeTokens', () =>
     { text: 'if items.any(|x| total_if { a } { b }) || canceled { c }', logic: ['{ a }'] },
     { text: 'match x { y if z => |x| total_if { a } { b }, _ => c }', logic: ['{ a }'] },
     { text: 'if a { b } let f = || canceled { c } { d };', logic: ['{ c }'] },
+    { text: 'fn f<T>() where T: Copy, total_if { a } { b }', logic: ['{ a }'] },
+    { text: "fn f<T>() where T: 'static spec { a } { b }", logic: ['{ a }'] },
+    { text: 'fn f() -> impl Fn(u8) -> u8 always io { a } { b }', logic: ['{ a }'] },
+    { text: 'fn f() -> A<u8, { b }> total_if { a } { c }', logic: ['{ a }'] },
+    { text: 'fn f() -> A<<T as B>::C> total_if { a } { c }', logic: ['{ a }'] },
+    { text: 'fn f() -> b!{ c } total_if { a } { d }', logic: ['{ a }'] },
+    { text: 'fn f() -> spec spec { a } { b }', logic: ['{ a }'] },
+    { text: 'trait T { fn f() spec { a }; fn g() total_if { b } { c } }', logic: ['{ a }', '{ b }'] },
+    { text: 'let f = async |x| -> Vec<u8> total_if { a } { b };', logic: ['{ a }'] },
+    { text: 'let f = |x| |y| requires { a } canceled { b } { c };', logic: ['{ a }', '{ b }'] },
   ])('takes the brace of a clause for logic in %j', ({ text, logic }) =>
   {
     expect(listCodeTokens(text).filter((token) => token.kind === 'logic').map((token) => token.text)).toEqual(logic);
@@ -59,6 +69,24 @@ describe('listCodeTokens', () =>
     'for x in left | spec { a }',
     'match !canceled { _ => a }',
     'match x { y if !canceled => { a } }',
+    'mod spec { a }',
+    'macro_rules! spec { a }',
+    'if a { b } canceled = unsafe { c };',
+    'if let F { a } = b && !canceled { c }',
+    'if unsafe { a } && !canceled { b }',
+    'if unsafe { a } || canceled { b }',
+    'if a as A<u8> || canceled { b }',
+    'Foo { a, spec: Bar { b } }',
+    'fn f() -> spec { a }',
+    "fn f() -> &'static spec { a }",
+    'fn f<T>() where T: Copy + spec { a }',
+    'fn f<T, spec>() where T: Copy, spec: Copy { a }',
+    'fn f() { spec { a } }',
+    'type F = fn(u8) -> u8; mod spec { a }',
+    'let f = |x| canceled = unsafe { a };',
+    'let f = |x| canceled && match canceled { _ => a };',
+    'let f = |x| match canceled { _ => a };',
+    'match x { | A => b, | spec { a } => c }',
   ])('takes no brace for logic in %j', (text) =>
   {
     expect(listCodeTokens(text).filter((token) => token.kind === 'logic')).toEqual([]);
@@ -66,7 +94,7 @@ describe('listCodeTokens', () =>
 
   it('reads a long run of clauses in a moment', () =>
   {
-    const tokens = listCodeTokens('! spec {} '.repeat(100_000));
+    const tokens = listCodeTokens(`fn f() ${'spec {} '.repeat(100_000)}`);
 
     expect(tokens.filter((token) => token.kind === 'logic')).toHaveLength(100_000);
   });

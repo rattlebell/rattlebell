@@ -1,5 +1,5 @@
 import type { Result } from '@rattlebell/contract/errors';
-import type { InternalCrateName, PackageName } from '@rattlebell/contract/names';
+import type { InternalCrateName } from '@rattlebell/contract/names';
 
 import type { CrateCycle } from './crate/graph.ts';
 import type { CrateUse } from './crate/uses.ts';
@@ -32,7 +32,6 @@ type PlacedCrateUse = CrateUse & {
 // What the sources of one crate of a package name, each once, at its first place, and in the order of the names. A name
 // without its folder is left to the compiler, which refuses the source that holds it.
 const loadCrateUses = async (params: {
-  packageName: PackageName;
   packageFolderPath: string;
   crate: Pick<CrateFolder<string>, 'folderPath' | 'rootFilePath'>;
   // Every internal crate of the package but the crate itself, whose own name its proofs hold.
@@ -56,7 +55,7 @@ const loadCrateUses = async (params: {
     const uses = language === null ? [] : readCrateUses({
       text: await readFile(join(crateFolderPath, sourcePath), 'utf8'),
       language: language,
-      packageName: params.packageName,
+      names: params.usableNames,
     });
 
     for (const use of uses)
@@ -68,10 +67,7 @@ const loadCrateUses = async (params: {
     }
   }
 
-  return params.usableNames
-    .toSorted(compareCodeUnits)
-    .map((name) => usesByName.get(name))
-    .filter((use) => use !== undefined);
+  return [...usesByName.values()].toSorted((left, right) => compareCodeUnits(left.name, right.name));
 };
 
 const listUsedCrateNames = (uses: PlacedCrateUse[]): InternalCrateName[] =>
@@ -115,12 +111,7 @@ export const loadProofCrate = async (params: ProofCrateSource): Promise<ProofCra
     usableNames: InternalCrateName[],
   ): Promise<PlacedCrateUse[]> =>
   {
-    return loadCrateUses({
-      packageName: manifestCrate.name,
-      packageFolderPath: params.folderPath,
-      crate: crate,
-      usableNames: usableNames,
-    });
+    return loadCrateUses({ packageFolderPath: params.folderPath, crate: crate, usableNames: usableNames });
   };
   const usesByCrateName = new Map<InternalCrateName, PlacedCrateUse[]>();
   const cratesByName = new Map<InternalCrateName, ProofInternalCrate>();
@@ -181,12 +172,7 @@ export const loadProofPrograms = async (crate: ProofCrate, rules: PackageRules):
 
   for (const folder of folders.found)
   {
-    const uses = await loadCrateUses({
-      packageName: crate.name,
-      packageFolderPath: crate.folderPath,
-      crate: folder,
-      usableNames: names,
-    });
+    const uses = await loadCrateUses({ packageFolderPath: crate.folderPath, crate: folder, usableNames: names });
 
     programs.push({ ...folder, usedCrateNames: listUsedCrateNames(uses) });
   }

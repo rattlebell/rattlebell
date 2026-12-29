@@ -1,9 +1,7 @@
-import type { InternalCrateName, PackageName } from '@rattlebell/contract/names';
+import type { InternalCrateName } from '@rattlebell/contract/names';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
-import { listInternalCrateNames, splitInternalCrateName } from '@rattlebell/contract/names';
-
-import { blankCommentsAndTexts } from '../source-text.ts';
+import { blankCommentsAndTexts, listCodeWords } from '../source-text.ts';
 
 export type CrateUse = {
   name: InternalCrateName;
@@ -11,29 +9,29 @@ export type CrateUse = {
   line: number;
 };
 
-// The internal crates of the package that the code of a source names, each once. The internal crate of another package
-// is no use, since the compiler refuses it.
+// Which of the names the code of a source holds, each once.
 export const readCrateUses = (params: {
   text: string;
   language: SourceLanguage;
-  packageName: PackageName;
+  names: InternalCrateName[];
 }): CrateUse[] =>
 {
+  const namesByText = new Map<string, InternalCrateName>(params.names.map((name) => [name, name]));
   const linesByName = new Map<InternalCrateName, number>();
-  const code = blankCommentsAndTexts(params.text, params.language);
-  let line = 1;
-  let countedLength = 0;
+  const codeLines = blankCommentsAndTexts(params.text, params.language).split('\n');
 
-  for (const { name, index } of listInternalCrateNames(code))
+  for (const [i, codeLine] of codeLines.entries())
   {
-    line += code.slice(countedLength, index).split('\n').length - 1;
-    countedLength = index;
-
-    if (!linesByName.has(name) && splitInternalCrateName(name).packageName === params.packageName)
+    for (const word of listCodeWords(codeLine, params.language))
     {
-      linesByName.set(name, line);
+      const name = namesByText.get(word);
+
+      if (name !== undefined && !linesByName.has(name))
+      {
+        linesByName.set(name, i + 1);
+      }
     }
   }
 
-  return [...linesByName].map(([name, firstLine]) => ({ name: name, line: firstLine }));
+  return [...linesByName].map(([name, line]) => ({ name: name, line: line }));
 };
