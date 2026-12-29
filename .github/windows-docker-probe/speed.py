@@ -15,7 +15,7 @@ def hash_file(path):
 
 
 def copy_file(pair):
-    shutil.copyfile(*pair)
+    shutil.copy(*pair)
 
 
 with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:

@@ -1,5 +1,5 @@
-"""Says what the file system below /w grants the user of the container, one line per question."""
-import ctypes, fcntl, hashlib, json, mmap, os, shutil, stat, sys, time
+"""Says what the file system below /w grants the user of the container, one line per question, in the new folder it is named."""
+import fcntl, mmap, os, stat, sys
 
 
 def ask(question, answer):
@@ -19,8 +19,7 @@ def write(path, text='x'):
         file.write(text)
 
 
-root = '/w/semantics'
-shutil.rmtree(root, ignore_errors=True)
+root = sys.argv[1]
 ask('user', lambda: f'{os.getuid()}:{os.getgid()}')
 ask('mount', lambda: next(line.strip() for line in open('/proc/mounts') if ' /w ' in line))
 ask('root of the mount', lambda: describe('/w'))

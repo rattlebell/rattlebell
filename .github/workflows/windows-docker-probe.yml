@@ -1,6 +1,6 @@
 name: Windows Docker probe
 
-# Asks what a Linux engine in WSL2 grants on a runner of Windows. It lives on its own branch alone.
+# Asks what a Linux engine in WSL2 grants on a runner of Windows. It lives on its own branch alone, and never merges.
 on:
   push:
     branches: [ci/windows-docker-probe]
@@ -15,105 +15,122 @@ env:
 jobs:
   engine:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # /host/c and /host/d carry the options Docker Desktop mounts its drives with, beside the /mnt/c and /mnt/d of WSL.
       - name: Start an engine in WSL2
         run: |
-          $PSNativeCommandUseErrorActionPreference = $true
           $env:WSL_UTF8 = '1'
           wsl --version
           $rootfs = "$env:RUNNER_TEMP\rootfs.tar.gz"
           curl.exe -fsSL -o $rootfs https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz
           if ((Get-FileHash $rootfs).Hash -ne 'b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53') { throw 'another rootfs' }
           wsl --import engine C:\wsl-engine $rootfs --version 2
+          if ($LASTEXITCODE -ne 0) { throw "wsl --import ended with $LASTEXITCODE" }
           wsl -d engine -- apk add --no-cache docker-engine
-          wsl -d engine -- sh -c 'uname -r; id; mount | grep -E "/mnt/[cd]"; df -h /'
-          Start-Process -WindowStyle Hidden wsl -ArgumentList '-d', 'engine', '--', 'sh', '-c', '"dockerd -H tcp://0.0.0.0:2375 --tls=false > /var/log/dockerd.log 2>&1"'
-          $PSNativeCommandUseErrorActionPreference = $false
-          for ($i = 0; $i -lt 60; $i++) { docker version --format '{{.Server.Version}} {{.Server.Os}}' 2>$null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 1 }
+          Start-Process -WindowStyle Hidden wsl -ArgumentList '-d', 'engine', '--', 'sh', '-c', ('"' + (@(
+            'mkdir -p /host/c /host/d'
+            'mount -t drvfs C: /host/c -o metadata,uid=0,gid=0'
+            'mount -t drvfs D: /host/d -o metadata,uid=0,gid=0'
+            'exec dockerd -H tcp://0.0.0.0:2375 --tls=false > /var/log/dockerd.log 2>&1'
+          ) -join '; ') + '"')
+          foreach ($address in '127.0.0.1', "$(wsl -d engine -- hostname -i)".Trim().Split(' ')[0]) {
+            $env:DOCKER_HOST = "tcp://${address}:2375"
+            for ($i = 0; $i -lt 30; $i++) { docker version --format '{{.Server.Version}}' 2>$null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 1 }
+            if ($LASTEXITCODE -eq 0) { "DOCKER_HOST=$env:DOCKER_HOST" >> $env:GITHUB_ENV; break }
+          }
+          wsl -d engine -- uname -r
+          wsl -d engine -- cat /proc/mounts
+          wsl -d engine -- tail -n 20 /var/log/dockerd.log
           docker version
-          wsl -d engine -- tail -n 5 /var/log/dockerd.log
-      - run: docker pull --quiet --platform linux/amd64 $env:IMAGE
+          if ($LASTEXITCODE -ne 0) { throw 'no engine' }
+          docker pull --quiet --platform linux/amd64 $env:IMAGE
       - name: What the mount of a Windows folder grants
+        continue-on-error: true
         run: |
           $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\probe"
           Copy-Item .github\windows-docker-probe\*.py $folder
           Set-Content "$folder\from-host.txt" x
           Set-Content "$folder\read-only.txt" x
           (Get-Item "$folder\read-only.txt").IsReadOnly = $true
-          foreach ($user in '1000:1000', '0:0') {
-            "== as $user"
-            docker run --rm --user $user --cap-drop ALL --mount type=bind,source=/mnt/d/a/_temp/probe,target=/w --entrypoint /usr/bin/python3 $env:IMAGE -I /w/semantics.py
+          foreach ($root in 'mnt', 'host') {
+            foreach ($user in 1000, 0) {
+              "== /$root/d as $user"
+              docker run --rm --user "${user}:$user" --cap-drop ALL --mount "type=bind,source=/$root/d/a/_temp/probe,target=/w" --entrypoint /usr/bin/python3 $env:IMAGE -I /w/semantics.py "/w/$root-$user"
+              "owner on Windows: $((Get-Acl "$folder\$root-$user").Owner)"
+            }
           }
-          "== mounted with metadata, as Docker Desktop does"
-          wsl -d engine -- sh -c 'mkdir -p /meta && mount -t drvfs D: /meta -o metadata,uid=0,gid=0 && mount | grep /meta'
-          foreach ($user in '1000:1000', '0:0') {
-            "== as $user"
-            docker run --rm --user $user --cap-drop ALL --mount type=bind,source=/meta/a/_temp/probe,target=/w --entrypoint /usr/bin/python3 $env:IMAGE -I /w/semantics.py
-          }
-          Get-Acl "$folder\semantics" | Format-List Owner
           "== a source in the form of Windows"
           docker run --rm --mount "type=bind,source=$folder,target=/w" --entrypoint /usr/bin/python3 $env:IMAGE -c pass
+          "== the seconds a container takes that does nothing"
+          1..3 | ForEach-Object { (Measure-Command { docker run --rm --entrypoint /usr/bin/python3 $env:IMAGE -c pass }).TotalSeconds }
       - name: Arguments through docker.exe
+        continue-on-error: true
         run: node .github/windows-docker-probe/arguments.mjs $env:IMAGE
       - name: Ctrl+C
+        continue-on-error: true
+        timeout-minutes: 5
         run: |
-          foreach ($option in '', '--interactive') {
-            $logs = New-Item -ItemType Directory "$env:RUNNER_TEMP\ctrl-c$option"
+          foreach ($option in 'none', '--interactive') {
+            $logs = New-Item -ItemType Directory "$env:RUNNER_TEMP\ctrl-c-$option"
             $script = "$PWD\.github\windows-docker-probe\ctrl-c.ps1"
             Start-Process pwsh -WindowStyle Hidden -Wait -ArgumentList '-File', $script, $env:IMAGE, $logs, $option
-            "== docker run $option"
+            "== docker run, option $option"
             Get-ChildItem $logs | ForEach-Object { "-- $($_.Name)"; Get-Content $_ }
             docker rm --force probe-interrupt
           }
-      - name: Download a toolchain and unpack it on Windows
+      - name: Unpack a toolchain on Windows
         run: |
-          $PSNativeCommandUseErrorActionPreference = $true
           $address = 'https://rattlebell.com/registry/compilers/rattle-foundation@0.1.0-preview.4@9e57822798fe1ee3dd8db771fc9cd88ac631c053@x86_64-linux'
           curl.exe -fsSL -o "$env:RUNNER_TEMP\build.tar.zst" "$address/build/db8d661799e5ca450be155108faf2436f0fc169df66b3a2795483eef8998eb22.tar.zst"
           curl.exe -fsSL -o "$env:RUNNER_TEMP\kit.tar.zst" "$address/proof-kit/8e0403c0b086fbd22b548396b672788f89d3e1bb239f97c738a5f395587a1fd3.tar.zst"
           New-Item -ItemType Directory C:\toolchain
-          $env:MSYS = 'winsymlinks:lnk'
-          & 'C:\Program Files\7-Zip\7z.exe' x -bso0 "-o$env:RUNNER_TEMP" "$env:RUNNER_TEMP\build.tar.zst" "$env:RUNNER_TEMP\kit.tar.zst"
-          Measure-Command { C:\Windows\System32\tar.exe -xf "$env:RUNNER_TEMP\build.tar" -C C:\toolchain; C:\Windows\System32\tar.exe -xf "$env:RUNNER_TEMP\kit.tar" -C C:\toolchain } | Format-List TotalSeconds
+          foreach ($name in 'build', 'kit') {
+            & 'C:\Program Files\7-Zip\7z.exe' x -bso0 "-o$env:RUNNER_TEMP" "$env:RUNNER_TEMP\$name.tar.zst"
+            $time = Measure-Command { C:\Windows\System32\tar.exe -xf "$env:RUNNER_TEMP\$name.tar" -C C:\toolchain }
+            "unpack $name on Windows: $($time.TotalSeconds) s, exit code $LASTEXITCODE"
+          }
           Get-ChildItem C:\toolchain
       - name: How fast a toolchain is read and copied
+        continue-on-error: true
+        timeout-minutes: 15
         run: |
-          function Start-Speed { docker run --rm --interactive --user 0:0 --mount type=bind,source=/mnt/d/a/_temp/probe,target=/w,readonly --mount type=bind,source=/mnt/c/toolchain,target=/host,readonly --mount type=volume,source=toolchain,target=/volume --entrypoint /usr/bin/python3 $env:IMAGE -I /w/speed.py @args }
+          function Start-Speed { docker run --rm --interactive --user 0:0 --mount type=bind,source=/host/d/a/_temp/probe,target=/w,readonly --mount type=bind,source=/host/c/toolchain,target=/host,readonly --mount type=volume,source=toolchain,target=/volume --entrypoint /usr/bin/python3 $env:IMAGE -I /w/speed.py @args }
           Start-Speed hash /host
           Start-Speed hash /host
           Start-Speed copy /host /volume
           Start-Speed hash /volume
-          cmd /c "docker run --rm --interactive --user 0:0 --mount type=bind,source=/mnt/d/a/_temp/probe,target=/w,readonly --mount type=volume,source=stream,target=/volume --entrypoint /usr/bin/python3 %IMAGE% -I /w/speed.py unpack /volume < %RUNNER_TEMP%\kit.tar"
+          cmd /c "docker run --rm --interactive --user 0:0 --mount type=bind,source=/host/d/a/_temp/probe,target=/w,readonly --mount type=volume,source=stream,target=/volume --entrypoint /usr/bin/python3 %IMAGE% -I /w/speed.py unpack /volume < %RUNNER_TEMP%\kit.tar"
       - name: How fast the tool builds and proves
+        continue-on-error: true
+        timeout-minutes: 20
         run: |
-          function Start-Tool([string] $Toolchain, [string] $Work, [string[]] $Command) {
+          function Start-Tool([string] $Toolchain, [string] $Work, [string] $Command) {
             docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 `
               --workdir /rattlebell/work/project --env PATH=/usr/bin:/bin --env HOME=/rattlebell/work/home --env TMPDIR=/rattlebell/work/temporary --env LANG=C.UTF-8 `
               --mount "$Toolchain,target=/rattlebell/toolchain,readonly" --mount "$Work,target=/rattlebell/work" `
-              --entrypoint /usr/bin/python3 $env:IMAGE -I /rattlebell/toolchain/cargo-rattle @Command --offline --compiler /rattlebell/toolchain --target-dir /rattlebell/work/target 2>&1
+              --entrypoint /usr/bin/python3 $env:IMAGE -I /rattlebell/toolchain/cargo-rattle $Command --offline --compiler /rattlebell/toolchain --target-dir /rattlebell/work/target 2>&1
           }
-          $source = "$PWD\.github\windows-docker-probe\project"
           $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\work"
           New-Item -ItemType Directory "$folder\home", "$folder\temporary" | Out-Null
-          Copy-Item -Recurse $source "$folder\project"
-          docker run --rm --user 0:0 --mount type=bind,source=/mnt/d/a/_temp/work,target=/host,readonly --mount type=volume,source=work,target=/work --entrypoint /usr/bin/python3 $env:IMAGE -c "import os, shutil; shutil.copytree('/host', '/work', dirs_exist_ok=True); [os.chown(base, 1000, 1000) for base, _, _ in os.walk('/work')]"
+          Copy-Item -Recurse "$PWD\.github\windows-docker-probe\project" "$folder\project"
+          docker run --rm --user 0:0 --mount type=bind,source=/host/d/a/_temp/work,target=/host,readonly --mount type=volume,source=work,target=/work --entrypoint /usr/bin/python3 $env:IMAGE -c "import os, shutil; shutil.copytree('/host', '/work', dirs_exist_ok=True); [os.chown(base, 1000, 1000) for base, _, _ in os.walk('/work')]"
           $ways = [ordered]@{
-            'both mounted from Windows' = 'type=bind,source=/mnt/c/toolchain', 'type=bind,source=/mnt/d/a/_temp/work'
             'both in volumes' = 'type=volume,source=toolchain', 'type=volume,source=work'
+            'both mounted from Windows' = 'type=bind,source=/host/c/toolchain', 'type=bind,source=/host/d/a/_temp/work'
           }
           foreach ($way in $ways.Keys) {
-            foreach ($command in 'build', 'build', 'prove', 'prove', 'check') {
-              $time = Measure-Command { $output = Start-Tool $ways[$way][0] $ways[$way][1] @($command) }
+            foreach ($command in 'build', 'build', 'check', 'prove', 'prove') {
+              $time = Measure-Command { $output = Start-Tool $ways[$way][0] $ways[$way][1] $command }
               "== $way, $command`: $($time.TotalSeconds) s, exit code $LASTEXITCODE"
-              $output | Select-Object -Last 3
+              $output | Select-Object -Last 4
             }
           }
-          Get-ChildItem -Recurse -Force "$folder\target", "$folder\home" | Select-Object -First 30 FullName
       - name: A published port from Windows
+        continue-on-error: true
         run: |
           docker run --detach --name web --publish 127.0.0.1::8000 --entrypoint /usr/bin/python3 $env:IMAGE -m http.server 8000
           Start-Sleep 3
@@ -121,27 +138,3 @@ jobs:
           "published: $port"
           (Invoke-WebRequest "http://$port").StatusCode
           docker rm --force web
-
-  # Docker Desktop names Windows 10 and 11 as its systems, so this may end at its installer.
-  desktop:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    env:
-      DOCKER_HOST: ''
-    steps:
-      - name: Install Docker Desktop
-        run: |
-          curl.exe -fsSL -o "$env:RUNNER_TEMP\installer.exe" "https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe"
-          $installer = Start-Process "$env:RUNNER_TEMP\installer.exe" -Wait -PassThru -ArgumentList 'install', '--quiet', '--accept-license', '--backend=wsl-2'
-          "exit code $($installer.ExitCode)"
-          Get-Content "$env:LOCALAPPDATA\Docker\install-log.txt" -Tail 30 -ErrorAction SilentlyContinue
-          Get-Content "$env:PROGRAMDATA\DockerDesktop\install-log-admin.txt" -Tail 30 -ErrorAction SilentlyContinue
-      - name: Start it
-        run: |
-          $env:DOCKER_HOST = $null
-          Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
-          $docker = 'C:\Program Files\Docker\Docker\resources\bin\docker.exe'
-          for ($i = 0; $i -lt 60; $i++) { & $docker --context desktop-linux version --format '{{.Server.Platform.Name}} {{.Server.Os}}' 2>$null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 3 }
-          & $docker --context desktop-linux version
-          & $docker --context desktop-linux run --rm --mount "type=bind,source=$env:RUNNER_TEMP,target=/w" --entrypoint /usr/bin/python3 $env:IMAGE -c "print(next(line for line in open('/proc/mounts') if ' /w ' in line))"
-          Get-ChildItem "$env:LOCALAPPDATA\Docker\log\host" -ErrorAction SilentlyContinue | Select-Object Name, Length

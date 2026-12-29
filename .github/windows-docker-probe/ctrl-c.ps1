@@ -1,13 +1,17 @@
 # Runs `docker run` in a console of its own, sends that console one Ctrl+C, and says what the client and the container did.
-param([string] $Image, [string] $LogFolder, [string] $StdinOption)
+param([string] $Image, [string] $LogFolder, [string] $Option)
 
+# The handler is compiled, since Windows calls it on a thread that runs no script. A null handler lifts an inherited order
+# to ignore Ctrl+C, which the client would inherit in turn.
 Add-Type -Namespace Probe -Name Console -MemberDefinition @'
-public delegate bool Handler(uint type);
-[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(Handler handler, bool add);
-[DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint type, uint group);
+delegate bool Handler(uint type);
+[DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(Handler handler, bool add);
+[DllImport("kernel32.dll")] static extern bool GenerateConsoleCtrlEvent(uint type, uint group);
+static readonly Handler survive = type => true;
+public static void Survive() { SetConsoleCtrlHandler(null, false); SetConsoleCtrlHandler(survive, true); }
+public static bool SendCtrlC() { return GenerateConsoleCtrlEvent(0, 0); }
 '@
-$ignore = [Probe.Console+Handler] { param($type) $true }
-[Probe.Console]::SetConsoleCtrlHandler($ignore, $true) | Out-Null
+[Probe.Console]::Survive()
 
 $program = @'
 import signal, sys, time
@@ -17,21 +21,23 @@ def stop(number, frame):
 signal.signal(signal.SIGINT, stop)
 signal.signal(signal.SIGTERM, stop)
 print('ready', flush=True)
-time.sleep(20)
+time.sleep(40)
 print('container was never stopped', flush=True)
 '@
-$arguments = @('run', '--rm', '--init', '--name', 'probe-interrupt') + @($StdinOption | Where-Object { $_ }) +
-  @('--entrypoint', '/usr/bin/python3', $Image, '-I', '-c', ('"' + $program.Replace('"', '\"') + '"'))
-$client = Start-Process docker -ArgumentList $arguments -NoNewWindow -PassThru `
-  -RedirectStandardOutput "$LogFolder\out.txt" -RedirectStandardError "$LogFolder\err.txt"
+$options = if ($Option -eq 'none') { @() } else { @($Option) }
+$arguments = @('run', '--rm', '--init', '--name', 'probe-interrupt') + $options + @('--entrypoint', '/usr/bin/python3', $Image, '-I', '-c', "`"$program`"")
+$client = Start-Process docker -ArgumentList $arguments -NoNewWindow -PassThru -RedirectStandardOutput "$LogFolder\out.txt" -RedirectStandardError "$LogFolder\err.txt"
+# Without a read of its handle, a process of -PassThru keeps no exit code.
 $null = $client.Handle
 
 for ($i = 0; $i -lt 60 -and -not (Select-String -Quiet ready "$LogFolder\out.txt"); $i++) { Start-Sleep -Milliseconds 500 }
 
-"sent: $([Probe.Console]::GenerateConsoleCtrlEvent(0, 0))" | Out-File "$LogFolder\sent.txt"
-$ended = $client.WaitForExit(8000)
-"client ended within 8 s: $ended, exit code: $(if ($ended) { $client.ExitCode })" | Out-File -Append "$LogFolder\sent.txt"
-"containers: $(docker ps --format '{{.Names}}')" | Out-File -Append "$LogFolder\sent.txt"
-"kill --signal INT: $(docker kill --signal INT probe-interrupt 2>&1)" | Out-File -Append "$LogFolder\sent.txt"
-$ended = $client.WaitForExit(8000)
-"client ended after it: $ended, exit code: $(if ($ended) { $client.ExitCode })" | Out-File -Append "$LogFolder\sent.txt"
+function Write-Answer([string] $Text) { Add-Content "$LogFolder\answers.txt" $Text }
+
+Write-Answer "sent Ctrl+C: $([Probe.Console]::SendCtrlC())"
+$hasEnded = $client.WaitForExit(8000)
+Write-Answer "client ended within 8 s: $hasEnded, exit code: $(if ($hasEnded) { $client.ExitCode })"
+Write-Answer "containers left: $(docker ps --format '{{.Names}}')"
+Write-Answer "docker kill --signal INT: $(docker kill --signal INT probe-interrupt 2>&1)"
+$hasEnded = $client.WaitForExit(8000)
+Write-Answer "client ended after the kill: $hasEnded, exit code: $(if ($hasEnded) { $client.ExitCode })"
