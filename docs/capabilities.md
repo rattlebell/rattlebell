@@ -115,7 +115,7 @@ Fix: Run `bell capabilities`, which reads without a bound.
 
 A package can stay unread for these reasons:
 
-- The project pins no toolchain, or the toolchain is not on this machine. Both commands start the compiler only where it is there already, and download neither the toolchain nor the image of [Docker](/docs/building#build-in-docker) for it.
+- The project pins no toolchain, or the toolchain is not on this machine. Both commands start the compiler only where it is there already, and download neither the toolchain nor the image of [Docker](/docs/building#build-in-docker) for it. On Windows, they also make no [copy of the toolchain for Docker](/docs/building#on-windows), which can take minutes; the first `bell capabilities` makes it.
 - The machine cannot run the compiler, or Docker does not answer.
 - The compiler rejects the source of the package or of one below it.
 - The time is over. All readings of one command together have 20 seconds.

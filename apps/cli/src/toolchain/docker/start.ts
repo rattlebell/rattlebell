@@ -91,20 +91,28 @@ export const offerDockerStart = async (params: {
   return isOpening ? waitForDocker(params.machine, params.fault) : params.fault;
 };
 
+// Of a run that opens on the way to something else, which must not wait for it.
+export type OpeningBound = {
+  getLeftSeconds: () => number;
+  // The end of a run whose toolchain Docker holds no copy of, since a copy can take minutes.
+  copyRefusal: BellError;
+};
+
 type DockerUse = {
   context: Pick<CommandContext, 'env' | 'host' | 'askPerson' | 'report' | 'now'>;
   commandText: CompilerCommandText;
   // Of the docker client.
   folderPath: string;
-  // Of the bound of the command; a run without a bound on its opening leaves it out.
-  getLeftSeconds?: () => number;
+  // A run without a bound on its opening leaves it out.
+  openingBound?: OpeningBound;
 };
 
-const getProbeTimeoutMs = (params: DockerUse): number =>
+// What a call of docker may take of its timeout while a run opens.
+export const getOpeningTimeoutMs = (timeoutMs: number, openingBound: OpeningBound | null): number =>
 {
-  return params.getLeftSeconds === undefined
-    ? DOCKER_PROBE_TIMEOUT_MS
-    : Math.max(0, Math.min(DOCKER_PROBE_TIMEOUT_MS, Math.ceil(params.getLeftSeconds() * 1000)));
+  return openingBound === null
+    ? timeoutMs
+    : Math.max(0, Math.min(timeoutMs, Math.ceil(openingBound.getLeftSeconds() * 1000)));
 };
 
 export const toDockerCall = (params: DockerUse): DockerCall =>
@@ -125,7 +133,7 @@ export const prepareDocker = async (params: DockerUse): Promise<BellError | null
   {
     return findDockerFault({ ...dockerCall, timeoutMs: timeoutMs });
   };
-  const fault = await findFault(getProbeTimeoutMs(params));
+  const fault = await findFault(getOpeningTimeoutMs(DOCKER_PROBE_TIMEOUT_MS, params.openingBound ?? null));
 
   if (fault === null)
   {
@@ -152,6 +160,6 @@ export const loadDockerImageState = async (params: DockerUse & { image: string; 
   return probeDockerImage({
     ...toDockerCall(params),
     image: params.image,
-    timeoutMs: getProbeTimeoutMs(params),
+    timeoutMs: getOpeningTimeoutMs(DOCKER_PROBE_TIMEOUT_MS, params.openingBound ?? null),
   });
 };
