@@ -118,9 +118,13 @@ const searchCallGraph = async (
   });
 };
 
+// A package the graph no longer holds stands at no other version either.
 const isChangeRestored = (lockfile: LockfileFormat2, change: RestoredChange): boolean =>
 {
-  return change.packages.every(({ name, version }) => findLockedRegistryPackage(lockfile, name)?.version === version);
+  return change.packages.every(({ name, version }) =>
+  {
+    return (findLockedRegistryPackage(lockfile, name)?.version ?? version) === version;
+  });
 };
 
 const loadCallRefusal = async (params: {

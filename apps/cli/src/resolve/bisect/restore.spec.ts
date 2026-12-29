@@ -216,6 +216,23 @@ describe('loadRestore', () =>
     });
   });
 
+  it('brings a change back whose other package nothing needs any more', async () =>
+  {
+    const restore = await loadSpecRestore({
+      ...httpWithJson,
+      project: { dependencies: { http: '*' } },
+      packages: {
+        ...httpWithJson.packages,
+        http: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { json: '^2.0.0' } }],
+      },
+    }, [{ culprits: ['http 1.0.0'], others: ['json 1.0.0'] }]);
+
+    expect(getSpecValue(restore)).toMatchObject({
+      command: 'bell add http@1.0.0',
+      movesAlong: [{ kind: 'removed', name: 'json', leftVersion: '2.0.0' }],
+    });
+  });
+
   it.each<{ title: string; fixture: RestoreFixture; culprits: string[]; refusal: object; }>([
     {
       title: 'a yanked version',
