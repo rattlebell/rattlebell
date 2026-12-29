@@ -4,6 +4,7 @@ import { parseTimeoutSeconds } from '@rattlebell/child-process/child-process';
 import { platformCheckResultFolderSchema } from '@rattlebell/contract/checks';
 import { compilerKeySchema, compilerKeyToIdentity } from '@rattlebell/contract/compilers';
 import { getPackageScope, packageNameSchema } from '@rattlebell/contract/names';
+import { findRegistryOrigin } from '@rattlebell/contract/registry-origin';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
@@ -22,13 +23,6 @@ const timeoutSecondsSchema = z.string().transform((text, context) =>
 
   return seconds;
 });
-
-const httpsOriginSchema = z.string().refine((text) =>
-{
-  const url = URL.parse(text);
-
-  return url !== null && url.protocol === 'https:' && url.origin === text;
-}, 'not an https origin');
 
 // The rule of S3 for a bucket of a general purpose: 3 to 63 lower-case letters, digits, dots, and hyphens.
 const bucketNameSchema = z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/u, 'not an S3 bucket name');
@@ -65,7 +59,10 @@ const checkerEnvironmentSchema = z.object({
   // The key of the compiler of the check, as the route of the check takes it.
   PLATFORM_CHECK_COMPILER: compilerKeySchema,
   PLATFORM_CHECK_TIMEOUT_SECONDS: timeoutSecondsSchema,
-  PLATFORM_CHECK_REGISTRY_URL: httpsOriginSchema,
+  PLATFORM_CHECK_REGISTRY_URL: z.string().refine(
+    (text) => findRegistryOrigin(text) === text,
+    'not the origin of a registry',
+  ),
   PLATFORM_CHECK_REGISTRY_BUCKET_NAME: bucketNameSchema,
   PLATFORM_CHECK_RESULTS_BUCKET_NAME: bucketNameSchema,
   PLATFORM_CHECK_RESULT_FOLDER: platformCheckResultFolderSchema,

@@ -45,7 +45,7 @@ const buildSourcedPackage = (document: PackageDocument): SourcedPackage =>
 {
   return {
     document: document,
-    loadTarball: () => Promise.resolve({ success: false, error: `the load of ${document.name}` }),
+    loadTarball: (version) => Promise.resolve({ success: false, error: `the load of ${document.name} ${version}` }),
   };
 };
 
@@ -101,13 +101,14 @@ describe('buildCheckCombination', () =>
 
 describe('listCheckedVersions', () =>
 {
-  it('answers the listed integrity and size of each version, and the load of its own package', () =>
+  it('answers the listed integrity and size of each version, and the load of its own tarball', async () =>
   {
-    const parser = buildSourcedPackage(buildParserDocument('^2.0.0'));
-    const text = buildSourcedPackage(buildSpecPackageDocument(textPackage));
-    const versions = listCheckedVersions({ combination: combination, packages: [parser, text] });
+    const versions = listCheckedVersions({
+      combination: combination,
+      packages: [buildParserDocument('^2.0.0'), buildSpecPackageDocument(textPackage)].map(buildSourcedPackage),
+    });
+    const loadTarball: unknown = expect.any(Function);
 
-    // A function equals itself alone, so each version holds the load of its own package.
     expect(versions).toEqual({
       success: true,
       value: [
@@ -116,17 +117,24 @@ describe('listCheckedVersions', () =>
           version: textVersion,
           integrity: buildSpecIntegrity('t'),
           sizeBytes: 200,
-          loadTarball: text.loadTarball,
+          loadTarball: loadTarball,
         },
         {
           name: parserName,
           version: parserVersion,
           integrity: buildSpecIntegrity('a'),
           sizeBytes: 100,
-          loadTarball: parser.loadTarball,
+          loadTarball: loadTarball,
         },
       ],
     });
+
+    const loads = versions.success ? await Promise.all(versions.value.map((version) => version.loadTarball())) : [];
+
+    expect(loads).toEqual([
+      { success: false, error: 'the load of core_text 2.0.1' },
+      { success: false, error: 'the load of acme__parser 1.4.0' },
+    ]);
   });
 
   it.each([

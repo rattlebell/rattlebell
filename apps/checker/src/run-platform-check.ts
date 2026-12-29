@@ -22,7 +22,7 @@ import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { collectResults } from '@rattlebell/contract/errors';
 import { listPackageNames } from '@rattlebell/contract/names';
-import { buildCompilerArchiveKey } from '@rattlebell/contract/registry-layout';
+import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { cargoRattleIdentity } from '@rattlebell/proof-system/cargo-rattle';
@@ -35,7 +35,7 @@ import { loadProvingToolchain } from './load-proving-toolchain.ts';
 import { createMemberPackageSource } from './member-package-source.ts';
 import { loadProvedProgram } from './proved-program.ts';
 import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, decideProverReport } from './prover-job.ts';
-import { createPublicPackageSource } from './public-package-source.ts';
+import { createRoutePackageSource } from './route-package-source.ts';
 import { prepareToolchainFolder } from './toolchain-folder.ts';
 
 export type PlatformCheckRunEnd = 'result-saved' | 'result-not-saved' | 'toolchain-not-listed';
@@ -114,7 +114,7 @@ const loadCheckedVersions = async (check: ListedCheck): Promise<Result<CheckedVe
 const spoolTarball = async (version: CheckedVersion, tarballFilePath: string): Promise<string | null> =>
 {
   const tarballText = `the tarball of ${version.name} ${version.version}`;
-  const loaded = await version.loadTarball(version.version);
+  const loaded = await version.loadTarball();
 
   if (!loaded.success)
   {
@@ -374,10 +374,12 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
     fetch: fetchUntilHardStop,
     token: null,
   });
-  const publicSource = createPublicPackageSource({
-    registryClient: registryClient,
-    storage: params.storage,
-    signal: signal,
+  const publicSource = createRoutePackageSource({
+    routes: registryClient.packages,
+    loadTarball: (name, version) =>
+    {
+      return params.storage.loadRegistryObject(buildTarballKey(name, version), signal);
+    },
   });
   const packageSource = params.environment.memberAccess === null
     ? publicSource

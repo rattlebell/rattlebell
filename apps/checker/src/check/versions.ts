@@ -5,6 +5,7 @@ import type { PackageDocument, PackageVersion } from '@rattlebell/contract/packa
 import type { Version } from '@rattlebell/contract/versions';
 
 import type { SourcedPackage } from '../package-source.ts';
+import type { RegistryObjectLoad } from '../platform-check-storage.ts';
 
 import { isSameCompiler } from '@rattlebell/contract/compilers';
 import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
@@ -12,8 +13,8 @@ import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
 export type CheckedVersion = Pick<PackageVersion, 'version' | 'integrity' | 'sizeBytes'> & {
   name: PackageName;
-  // That of the package the version was found in.
-  loadTarball: SourcedPackage['loadTarball'];
+  // Loads the tarball of this version, from the package it was found in.
+  loadTarball: () => Promise<RegistryObjectLoad>;
 };
 
 const isRunOfCheck = (checkRun: CheckRun, identity: CheckIdentity): boolean =>
@@ -99,7 +100,7 @@ export const listCheckedVersions = (params: {
       version: version,
       integrity: listed.integrity,
       sizeBytes: listed.sizeBytes,
-      loadTarball: sourced.loadTarball,
+      loadTarball: () => sourced.loadTarball(version),
     });
   }
 

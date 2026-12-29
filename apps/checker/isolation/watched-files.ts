@@ -42,7 +42,7 @@ export const watchExemptions: WatchExemption[] = [
       'apps/checker/src/package-source.ts',
       'apps/checker/src/platform-check-storage.ts',
       'apps/checker/src/proving-toolchain.ts',
-      'apps/checker/src/public-package-source.ts',
+      'apps/checker/src/route-package-source.ts',
       'apps/checker/src/stdout-log.ts',
     ],
   },

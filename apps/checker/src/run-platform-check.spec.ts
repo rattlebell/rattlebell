@@ -345,19 +345,6 @@ describe('runPlatformCheck', () =>
   });
 });
 
-const buildPrivateLogText = (facts: object[]): string =>
-{
-  return facts.map((entry) =>
-  {
-    return `${JSON.stringify({ time: '2026-12-21T09:00:00.000Z', runId: 'run-7f3a', ...entry })}\n`;
-  }).join('');
-};
-
-const buildStepFacts = (step: string): object =>
-{
-  return { event: 'step-ended', step: step, durationMs: 0 };
-};
-
 describe('runPlatformCheck with a read token', () =>
 {
   it('proves a private package over a private and a public one, and reads each where it stands', async () =>
@@ -370,8 +357,7 @@ describe('runPlatformCheck with a read token', () =>
       'core_text 2.0.1',
       'acme__parser 1.4.0',
     ]);
-    expect(run.bucketKeys).toContain('tarballs/core_text/2.0.1.tgz');
-    expect(run.bucketKeys.filter((key) => run.privateTarballKeys.includes(key))).toEqual([]);
+    expect(run.bucketKeys.filter((key) => key.startsWith('tarballs/'))).toEqual(['tarballs/core_text/2.0.1.tgz']);
   });
 
   it('sends the token to the member routes alone, and names no private package on a public one', async () =>
@@ -399,14 +385,14 @@ describe('runPlatformCheck with a read token', () =>
     });
 
     expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer, { unsavedPrograms: ['serve'] })]);
-    expect(run.logText).toBe(buildPrivateLogText([
-      buildStepFacts('toolchain'),
-      buildStepFacts('tarballs'),
-      buildStepFacts('proof'),
-      { event: 'check-answered', state: 'accepted' },
-      buildStepFacts('programs'),
-      { event: 'result-saved', state: 'accepted' },
-    ]));
+    expect(run.logEntries).toEqual([
+      { event: 'step-ended', facts: { step: 'toolchain', durationMs: 0 } },
+      { event: 'step-ended', facts: { step: 'tarballs', durationMs: 0 } },
+      { event: 'step-ended', facts: { step: 'proof', durationMs: 0 } },
+      { event: 'check-answered', facts: { state: 'accepted' } },
+      { event: 'step-ended', facts: { step: 'programs', durationMs: 0 } },
+      { event: 'result-saved', facts: { state: 'accepted' } },
+    ]);
   });
 
   it('keeps the reason of an undecided check, which can quote source, in the result document alone', async () =>
@@ -417,13 +403,13 @@ describe('runPlatformCheck with a read token', () =>
     });
 
     expect(run.savedDocuments).toEqual([buildNoVerdictDocument(reason)]);
-    expect(run.logText).toBe(buildPrivateLogText([
-      buildStepFacts('toolchain'),
-      buildStepFacts('tarballs'),
-      buildStepFacts('proof'),
-      { event: 'check-answered', state: 'undecided' },
-      { event: 'result-saved', state: 'undecided' },
-    ]));
+    expect(run.logEntries).toEqual([
+      { event: 'step-ended', facts: { step: 'toolchain', durationMs: 0 } },
+      { event: 'step-ended', facts: { step: 'tarballs', durationMs: 0 } },
+      { event: 'step-ended', facts: { step: 'proof', durationMs: 0 } },
+      { event: 'check-answered', facts: { state: 'undecided' } },
+      { event: 'result-saved', facts: { state: 'undecided' } },
+    ]);
   });
 
   it('follows no redirect of a member route, so its host gets no request', async () =>
@@ -469,7 +455,7 @@ describe('runPlatformCheck with a read token', () =>
   ])('puts neither the token nor a signature into the result document or the log of $title', async (testCase) =>
   {
     const run = await runPrivateSpecCheck(testCase.run);
-    const text = `${JSON.stringify(run.savedDocuments)}${run.logText}`;
+    const text = `${JSON.stringify(run.savedDocuments)}${JSON.stringify(run.logEntries)}`;
 
     expect(run.end).toBe('result-saved');
     expect(text).not.toContain(SPEC_READ_TOKEN);

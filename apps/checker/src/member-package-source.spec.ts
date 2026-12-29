@@ -19,6 +19,7 @@ import {
   UNREACHABLE_ANSWER,
 } from '@rattlebell/contract/client.fixtures';
 import { packageNameSchema, scopeSchema } from '@rattlebell/contract/names';
+import { buildTarballKey } from '@rattlebell/contract/registry-layout';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -31,7 +32,7 @@ import {
 } from './checked-packages.fixtures.ts';
 import { createMemberPackageSource } from './member-package-source.ts';
 import { SPEC_READ_TOKEN, SPEC_SIGNATURE } from './private-check.fixtures.ts';
-import { createPublicPackageSource } from './public-package-source.ts';
+import { createRoutePackageSource } from './route-package-source.ts';
 import { compilerKey, runningCheck } from './run-platform-check.fixtures.ts';
 
 const REGISTRY_URL = 'https://registry.example.com';
@@ -86,17 +87,14 @@ const buildSpecSource = (
   {
     return (typeof input === 'string' ? answerFetch(input) : null) ?? registry.fetch(input, init);
   };
-  const publicSource = createPublicPackageSource({
-    registryClient: createRegistryClient({ baseUrl: REGISTRY_URL, fetch: fetchFromSpec, token: null }),
-    storage: {
-      loadRegistryObject: (key) =>
-      {
-        bucketKeys.push(key);
+  const publicSource = createRoutePackageSource({
+    routes: createRegistryClient({ baseUrl: REGISTRY_URL, fetch: fetchFromSpec, token: null }).packages,
+    loadTarball: (name, version) =>
+    {
+      bucketKeys.push(buildTarballKey(name, version));
 
-        return Promise.resolve({ success: true, value: Readable.from([parser.tarball]) });
-      },
+      return Promise.resolve({ success: true, value: Readable.from([parser.tarball]) });
     },
-    signal: new AbortController().signal,
   });
 
   return {

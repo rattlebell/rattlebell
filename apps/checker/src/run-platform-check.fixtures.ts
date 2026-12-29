@@ -6,12 +6,7 @@ import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
 import type { CheckerLog, CheckerLogEvent, CheckerLogFacts } from './checker/log.ts';
 import type { CheckerUser } from './checker/user.ts';
-import type {
-  CheckObjectSave,
-  PlatformCheckStorage,
-  ProgramFile,
-  RegistryObjectLoad,
-} from './platform-check-storage.ts';
+import type { CheckObjectSave, ProgramFile, RegistryObjectLoad } from './platform-check-storage.ts';
 import type { ProverJob } from './prover-job.ts';
 import type { PlatformCheckRunEnd } from './run-platform-check.ts';
 
@@ -38,6 +33,7 @@ import {
   textName,
 } from './checked-packages.fixtures.ts';
 import { parseCheckerEnvironment } from './checker/environment.ts';
+import { createPrivateCheckLog } from './checker/log.ts';
 import { buildCheckerHomePaths, CHECKER_USER_NAME, endCheckerUserProcesses } from './checker/user.ts';
 import { proverJobSchema } from './prover-job.ts';
 import { runPlatformCheck } from './run-platform-check.ts';
@@ -125,15 +121,14 @@ export type SpecCheckEnd = {
   // What the home folder of the user held after the run, and each file below it.
   homeFileNames: string[];
   homeFiles: SpecHomeFile[];
+  // The keys the check asked the bucket of the registry for.
+  bucketKeys: string[];
+  logEntries: SpecLogEntry[];
 };
 
 type SpecHomeFile = {
   path: string;
   bytes: Buffer;
-};
-
-type SpecRun = SpecCheckEnd & {
-  logEntries: SpecLogEntry[];
 };
 
 // What the fake prover process and the end of a check do, whatever registry the check reads.
@@ -151,6 +146,8 @@ export type SpecCheckParams = {
   // null for a prover process that runs until its timeout.
   exitCode?: number | null;
   timeoutSeconds?: number;
+  // Stands before the bucket of the registry; null for an object the bucket answers.
+  loadRegistryObject?: (key: string, signal: AbortSignal) => Promise<RegistryObjectLoad> | null;
   save?: CheckObjectSave;
   // null for a program that is saved.
   saveProgram?: (program: ProgramFile, signal: AbortSignal) => CheckObjectSave | null;
@@ -172,6 +169,7 @@ const buildSpecEnvironment = (params: {
 {
   const environment = parseCheckerEnvironment({
     ...checkerEnvironmentVariables,
+    PLATFORM_CHECK_REGISTRY_URL: params.registryUrl,
     PLATFORM_CHECK_TIMEOUT_SECONDS: String(params.timeoutSeconds),
     PLATFORM_CHECK_READ_TOKEN: params.readToken ?? undefined,
   });
@@ -181,11 +179,10 @@ const buildSpecEnvironment = (params: {
     throw new Error(`The spec environment is invalid: ${environment.variableNames.join(', ')}.`);
   }
 
-  // The environment takes an https origin alone, and a spec may serve its registry over HTTP.
-  return { ...environment.value, registryUrl: params.registryUrl };
+  return environment.value;
 };
 
-export const buildRegistryObjects = (checkedPackages: CheckedPackage[]): Map<string, Buffer> =>
+const buildRegistryObjects = (checkedPackages: CheckedPackage[]): Map<string, Buffer> =>
 {
   const { build, proofKit } = getCompilerArchives(listedToolchain);
   const archives = proofKit === null ? [build] : [build, proofKit];
@@ -222,7 +219,7 @@ const hasProverRun = async (programFolderPath: string): Promise<boolean> =>
   return (await readdir(programFolderPath)).includes('arguments');
 };
 
-export const loadBucketObject = (objects: Map<string, Buffer>, key: string): RegistryObjectLoad =>
+const buildBucketObjectLoad = (objects: Map<string, Buffer>, key: string): RegistryObjectLoad =>
 {
   const bytes = objects.get(key);
 
@@ -282,16 +279,16 @@ const loadProver = async (programFolderPath: string): Promise<SpecProver | null>
   };
 };
 
-// Runs a check whose prover process is a script, against the registry and the bucket the spec names. It loads without
-// vitest, since the image runs it too, so its folders go with the run and not with a test.
+// Runs a check whose prover process is a script, against the registry the spec names. It loads without vitest, since the
+// image runs it too, so its folders go with the run and not with a test.
 export const runSpecCheckAgainst = async (
   params: SpecCheckParams & {
     registryUrl: string;
     fetch: typeof fetch;
     // null for a check of a public package.
     readToken: string | null;
-    loadRegistryObject: PlatformCheckStorage['loadRegistryObject'];
-    log: CheckerLog;
+    // Those whose tarballs the bucket of the registry holds.
+    packages: CheckedPackage[];
   },
 ): Promise<SpecCheckEnd> =>
 {
@@ -325,8 +322,15 @@ export const runSpecCheckAgainst = async (
   await writeFile(join(programFolder.path, 'exit'), String(params.exitCode === undefined ? 0 : params.exitCode));
 
   const savedDocuments: CheckResultDocument[] = [];
-  const savedPrograms: SpecRun['savedPrograms'] = [];
-  let atProcessesEnd: SpecRun['atProcessesEnd'] = null;
+  const savedPrograms: SpecCheckEnd['savedPrograms'] = [];
+  let atProcessesEnd: SpecCheckEnd['atProcessesEnd'] = null;
+  const registryObjects = buildRegistryObjects(params.packages);
+  const bucketKeys: string[] = [];
+  const logEntries: SpecLogEntry[] = [];
+  const recordLogEntry: CheckerLog = (event, facts) =>
+  {
+    logEntries.push({ event: event, facts: facts });
+  };
 
   const end = await runPlatformCheck({
     environment: buildSpecEnvironment({
@@ -336,7 +340,12 @@ export const runSpecCheckAgainst = async (
     }),
     startedAtMs: STARTED_AT_MS,
     storage: {
-      loadRegistryObject: params.loadRegistryObject,
+      loadRegistryObject: (key, signal) =>
+      {
+        bucketKeys.push(key);
+
+        return params.loadRegistryObject?.(key, signal) ?? Promise.resolve(buildBucketObjectLoad(registryObjects, key));
+      },
       saveProgram: (program, signal) =>
       {
         const refusal = params.saveProgram?.(program, signal) ?? null;
@@ -383,7 +392,7 @@ export const runSpecCheckAgainst = async (
         : processes.end;
     },
     now: () => STARTED_AT_MS,
-    log: params.log,
+    log: params.readToken === null ? recordLogEntry : createPrivateCheckLog(recordLogEntry),
   });
 
   return {
@@ -394,6 +403,8 @@ export const runSpecCheckAgainst = async (
     atProcessesEnd: atProcessesEnd,
     homeFileNames: await readdir(homeFolder.path),
     homeFiles: await loadFilesBelow(homeFolder.path),
+    bucketKeys: bucketKeys,
+    logEntries: logEntries,
   };
 };
 
@@ -404,16 +415,13 @@ export const runSpecCheck = async (
     toolchainAnswer?: FakeRegistryAnswer;
     checkAnswer?: FakeRegistryAnswer;
     documentAnswer?: FakeRegistryAnswer;
-    // Stands before the bucket of the registry.
-    loadRegistryObject?: (key: string, signal: AbortSignal) => Promise<RegistryObjectLoad> | null;
   },
-): Promise<SpecRun> =>
+): Promise<SpecCheckEnd> =>
 {
   const packages = buildParserPackages();
   const parserTarball = params.parserTarball ?? packages.parser.tarball;
   const parser = { ...packages.parser, tarball: parserTarball, integrity: computeIntegrity(parserTarball) };
   const text = packages.text;
-  const registryObjects = buildRegistryObjects([parser, text]);
   const registry = createFakeRegistry();
 
   registry.answerRoute('GET /api/v1/toolchain-list', [
@@ -431,21 +439,11 @@ export const runSpecCheck = async (
       ?? buildJsonAnswer(200, buildSpecPackageDocument({ ...text, sizeBytes: text.tarball.length })),
   ]);
 
-  const logEntries: SpecLogEntry[] = [];
-  const checkEnd = await runSpecCheckAgainst({
+  return runSpecCheckAgainst({
     ...params,
     registryUrl: 'https://registry.example.com',
     fetch: registry.fetch,
     readToken: null,
-    loadRegistryObject: (key, signal) =>
-    {
-      return params.loadRegistryObject?.(key, signal) ?? Promise.resolve(loadBucketObject(registryObjects, key));
-    },
-    log: (event, facts) =>
-    {
-      logEntries.push({ event: event, facts: facts });
-    },
+    packages: [parser, text],
   });
-
-  return { ...checkEnd, logEntries: logEntries };
 };

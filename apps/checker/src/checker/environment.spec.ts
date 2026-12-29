@@ -91,6 +91,16 @@ describe('parseCheckerEnvironment', () =>
     expect(parseCheckerEnvironment(env)).toEqual({ success: false, variableNames: [testCase.variableName] });
   });
 
+  it('takes an http origin of a registry on this machine', () =>
+  {
+    const env = { ...checkerEnvironmentVariables, PLATFORM_CHECK_REGISTRY_URL: 'http://127.0.0.1:8787' };
+
+    expect(parseCheckerEnvironment(env)).toMatchObject({
+      success: true,
+      value: { registryUrl: 'http://127.0.0.1:8787' },
+    });
+  });
+
   it('takes the longest timeout a timer of node holds', () =>
   {
     const env = { ...checkerEnvironmentVariables, PLATFORM_CHECK_TIMEOUT_SECONDS: '2147483' };
