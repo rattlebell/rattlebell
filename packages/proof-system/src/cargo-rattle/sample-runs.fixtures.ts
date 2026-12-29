@@ -38,6 +38,7 @@ import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/name
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { canCompilerRunTests, cargoRattleIdentity, createCargoRattle } from '../cargo-rattle.ts';
+import { buildSpecCrateFunction } from '../crate-function.fixtures.ts';
 import { loadPackageTestFiles } from '../package-tests.ts';
 import { getRootCrate } from '../proof-project.ts';
 import { buildSpecSourceFunction } from '../source-function.fixtures.ts';
@@ -1029,6 +1030,18 @@ const shapesFunctions = shapesFunctionRows.map(([path, filePath, [line, column],
   });
 });
 
+const shapesForeignPaths = ['acme__shapes::getpid', 'acme__shapes::printf'];
+
+const shapesCrateFunctions = shapesFunctions.map((sourceFunction) =>
+{
+  return buildSpecCrateFunction(sourceFunction.path, {
+    crateName: shapesPackage.manifest.name,
+    place: sourceFunction.place,
+    io: sourceFunction.path === 'acme__shapes::print_length' ? 'any' : 'none',
+    isForeignCode: shapesForeignPaths.includes(sourceFunction.path),
+  });
+});
+
 const functionsRuns: SampleRun[] = [
   buildProjectSample({
     title:
@@ -1038,10 +1051,26 @@ const functionsRuns: SampleRun[] = [
     method: 'loadFunctions',
     expected: { success: true, value: { kind: 'loaded', functions: shapesFunctions } },
   }),
+  {
+    title: 'says of each function of the sources what it may do, and answers the digest of a proof of them',
+    recordingName: 'contracts-loaded',
+    packages: [shapesPackage],
+    method: 'loadCrateFunctions',
+    timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    buildExpected: ({ proofInputDigest }) =>
+    {
+      return {
+        success: true,
+        value: { kind: 'loaded', functions: shapesCrateFunctions, proofInputDigest: proofInputDigest },
+      };
+    },
+  },
 ];
 
+const functionListingMethods = ['loadContracts', 'loadFunctions', 'loadCrateFunctions'] as const;
+
 // The runs that list contracts stand in contracts-samples.fixtures.ts, each with a recorded document.
-const contractsRejectedRuns = (['loadContracts', 'loadFunctions'] as const).map((method) =>
+const contractsRejectedRuns = functionListingMethods.map((method) =>
 {
   return buildProjectSample({
     title: `names the errors of sources whose contracts the compiler cannot read, as the answer of ${method}`,
