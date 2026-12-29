@@ -100,6 +100,8 @@ export const trustedPublishingRoutes = {
     request: trustedPublisherTrustSchema.extend({ name: packageNameSchema }),
     response: z.object({ trustedPublisher: trustedPublisherViewSchema }),
   },
+  // Needs a check of the organizations within ORGANIZATION_CHECK_LIFETIME_HOURS, as an add does, else
+  // organization-check-due.
   removeTrustedPublisher: {
     kind: 'json',
     method: 'DELETE',
@@ -108,7 +110,8 @@ export const trustedPublishingRoutes = {
     request: z.object({ name: packageNameSchema, id: z.string().min(1) }),
     response: z.object({ removed: z.literal(true) }),
   },
-  // Exchanges the OIDC token GitHub Actions issued to a job for a short-lived token that publishes this package.
+  // Exchanges the OIDC token GitHub Actions issued to a job for a short-lived token that publishes this package. A
+  // trusted publisher whose adding account no longer holds its scope matches no job.
   exchangeOidcToken: {
     kind: 'json',
     method: 'POST',
