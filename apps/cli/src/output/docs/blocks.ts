@@ -1,7 +1,86 @@
-import type { DocsPage } from '../../resolve/docs/page.ts';
-import type { Block } from '../blocks.ts';
+import type { DocsEntry, DocsFinding, DocsPage } from '../../resolve/docs/page.ts';
+import type { Block, RichText } from '../blocks.ts';
+
+import { toOneLine } from '@rattlebell/contract/foreign-text';
+
+import { buildAside, buildNote } from '../blocks.ts';
+import { listContractParts } from './contract-parts.ts';
+
+const listQuoteBlocks = (text: string | null): Block[] =>
+{
+  return text === null || text.trim() === '' ? [] : [{ kind: 'quote', text: text }];
+};
+
+// Each text on one line, so none of them forms a line of its own.
+const listNoteBlocks = (texts: string[], buildLine: (line: string) => RichText): Block[] =>
+{
+  return texts.length === 0 ? [] : [buildNote(...texts.map((text) => buildLine(toOneLine(text))))];
+};
+
+const listPlainBlocks = (texts: string[]): Block[] =>
+{
+  return listNoteBlocks(texts, (line) => line);
+};
+
+const listAsideBlocks = (texts: string[]): Block[] =>
+{
+  return listNoteBlocks(texts, buildAside);
+};
+
+const buildFindingLine = (finding: DocsFinding): RichText =>
+{
+  switch (finding.state)
+  {
+    case 'proved':
+      return [{ role: 'done', text: toOneLine(finding.text) }];
+    case 'refuted':
+      return [{ role: 'broken', text: toOneLine(finding.text) }];
+  }
+};
+
+// A titled part of an entry; none without a block in it.
+const listPartBlocks = (title: string, body: Block[]): Block[] =>
+{
+  return body.length === 0 ? [] : [{ kind: 'section', title: title, body: body }];
+};
+
+const listContractBlocks = (entry: DocsEntry): Block[] =>
+{
+  return [
+    ...listContractParts(entry).flatMap((part) =>
+    {
+      return [...listQuoteBlocks(part.text), ...listAsideBlocks(part.note === null ? [] : [part.note])];
+    }),
+    ...listPlainBlocks(entry.marks),
+    ...(entry.findings.length === 0 ? [] : [buildNote(...entry.findings.map(buildFindingLine))]),
+  ];
+};
+
+// The signature and the comment of a stranger stand as quotes below titles of bell, so no line of them passes for one of
+// the contract.
+const buildEntryBlock = (entry: DocsEntry): Block =>
+{
+  return {
+    kind: 'section',
+    title: toOneLine(`${entry.kind} ${entry.path}`),
+    body: [
+      ...listAsideBlocks(entry.implOf === null ? [] : [entry.implOf]),
+      ...listPartBlocks(
+        entry.kind === 'function' ? 'Signature' : 'Declaration',
+        listQuoteBlocks(entry.code?.text ?? null),
+      ),
+      ...listPartBlocks('Contract', listContractBlocks(entry)),
+      ...listPartBlocks('Comment', listQuoteBlocks(entry.comment)),
+    ],
+  };
+};
 
 export const listDocsBlocks = (page: DocsPage): Block[] =>
 {
-  throw new Error(`Nothing draws ${page.title} yet.`);
+  return [
+    ...listPlainBlocks([page.title]),
+    ...listPlainBlocks(page.lead),
+    ...page.entries.map(buildEntryBlock),
+    ...listAsideBlocks(page.notes),
+  ];
 };
