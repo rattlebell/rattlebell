@@ -74,6 +74,39 @@ describe('collectReachableNames', () =>
 
 describe('collectNamesLeadingTo', () =>
 {
+  it('keeps the number of scans bounded where two branches meet and a cycle leads back', () =>
+  {
+    let reads = 0;
+    const { packages } = buildSpecLockfile({
+      client: {
+        source: 'path',
+        path: '../client',
+        get dependencies()
+        {
+          reads += 1;
+
+          return [toSpecName('yaml'), toSpecName('json')];
+        },
+      },
+      yaml: buildLockedRegistryPackage('yaml', '1.0.0', ['text']),
+      json: buildLockedRegistryPackage('json', '1.0.0', ['text']),
+      text: buildLockedRegistryPackage('text', '1.0.0', ['client']),
+    });
+
+    expect([...collectNamesLeadingTo(packages, toSpecName('text'))]).toEqual(['text', 'yaml', 'json', 'client']);
+    expect(reads).toBeLessThanOrEqual(2);
+  });
+
+  it('reaches the packages naming an absent entry, including a name shared with a property of Object', () =>
+  {
+    const { packages } = buildSpecLockfile({
+      constructor: buildLockedRegistryPackage('constructor', '1.0.0', ['missing']),
+      top: buildLockedRegistryPackage('top', '1.0.0', ['constructor']),
+    });
+
+    expect([...collectNamesLeadingTo(packages, toSpecName('missing'))]).toEqual(['missing', 'constructor', 'top']);
+  });
+
   it('answers the package and every one that reaches it, those from a path among them, and none beside or below', () =>
   {
     const { packages } = buildSpecLockfile({
