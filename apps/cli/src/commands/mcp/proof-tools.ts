@@ -12,13 +12,13 @@ import { proveCommand } from '../prove.ts';
 import { buildProofSummary, listProofEntries, selectFunctionEntries } from './proof-entries.ts';
 import { defineTool } from './tool.ts';
 
-type ProveAnswer = ProofSummary & {
+type ProveToolAnswer = ProofSummary & {
   // null for a call that names no function.
   functionAnswer: FunctionAnswer | null;
   answers: ProofEntry[];
 };
 
-type CheckAnswer = ProofSummary & Pick<CheckResult, 'compiler' | 'provenance'> & {
+type CheckToolAnswer = ProofSummary & Pick<CheckResult, 'compiler' | 'provenance'> & {
   answers: ProofEntry[];
 };
 
@@ -30,18 +30,7 @@ const summaryKeys = ['isEveryPackageAccepted', 'openGoalCount', 'unlistedGoalCou
 
 // Beside these an entry holds what the prover and the compiler print, which quotes the sources of any package, and the
 // settings a manifest names.
-const answerKeys: (
-  | 'name'
-  | 'version'
-  | 'state'
-  | 'cause'
-  | 'place'
-  | 'functionName'
-  | 'functionNames'
-  | 'assumed'
-  | 'dependency'
-  | 'timeoutSeconds'
-)[] = [
+const answerKeys = [
   'name',
   'version',
   'state',
@@ -52,7 +41,7 @@ const answerKeys: (
   'assumed',
   'dependency',
   'timeoutSeconds',
-];
+] as const;
 
 const buildFunctionPathError = (): BellError =>
 {
@@ -80,13 +69,13 @@ export const proveTool = defineTool({
     trustedKeys: [...summaryKeys, 'functionAnswer'],
     list: {
       key: 'answers',
-      trustedKeys: answerKeys,
+      trustedKeys: [...answerKeys],
       maxCount: ANSWERS_MAX_COUNT,
       hint: 'Each call proves again, so name one `function` to read its goals alone.',
     },
     wholeHint: 'Run `bell prove --json` in the project for the whole of it.',
   },
-  run: async (input, context): Promise<BellResult<ProveAnswer>> =>
+  run: async (input, context): Promise<BellResult<ProveToolAnswer>> =>
   {
     if (input.function?.includes(PATH_SEPARATOR) === true)
     {
@@ -102,7 +91,7 @@ export const proveTool = defineTool({
 
     const { packages } = proved.value;
     const selection = input.function === undefined ? null : selectFunctionEntries(packages, input.function);
-    const answer: ProveAnswer = {
+    const answer: ProveToolAnswer = {
       ...buildProofSummary(packages),
       functionAnswer: selection?.answer ?? null,
       answers: selection?.entries ?? listProofEntries(packages),
@@ -128,7 +117,7 @@ export const checkTool = defineTool({
     trustedKeys: [...summaryKeys, 'compiler', 'provenance'],
     list: {
       key: 'answers',
-      trustedKeys: answerKeys,
+      trustedKeys: [...answerKeys],
       maxCount: ANSWERS_MAX_COUNT,
       hint: 'Each call checks again; `prove` with a `function` lists the goals of one alone.',
     },
@@ -147,7 +136,7 @@ export const checkTool = defineTool({
     }
 
     const { compiler, packages, provenance } = checked.value;
-    const answer: CheckAnswer = {
+    const answer: CheckToolAnswer = {
       ...buildProofSummary(packages),
       compiler: compiler,
       provenance: provenance,

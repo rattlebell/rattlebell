@@ -11,14 +11,10 @@ import {
   specDependencyRefusedAnswer,
   specDetailedGoal,
   specOpenGoal,
+  specRejectedAnswer,
   specTrustingAnswer,
 } from '../../testing/proof-system.ts';
 import { buildProofSummary, listProofEntries, selectFunctionEntries } from './proof-entries.ts';
-
-const rejectedAnswer: CheckAnswer = {
-  state: 'refused',
-  cause: { kind: 'source-rejected', message: 'expected `;`', place: specOpenGoal.place },
-};
 
 const buildGoal = (functionName: string): OpenGoal =>
 {
@@ -36,7 +32,7 @@ describe('listProofEntries', () =>
   {
     const entries = listProofEntries([
       buildSpecCrateAnswer('clock', specTrustingAnswer),
-      buildSpecCrateAnswer('parser', rejectedAnswer),
+      buildSpecCrateAnswer('parser', specRejectedAnswer),
       buildSpecCrateAnswer('geometry', buildSpecGoalsAnswer([specOpenGoal])),
       buildSpecCrateAnswer('shapes', specDependencyRefusedAnswer),
       buildSpecCrateAnswer('app', buildSpecGoalsAnswer([specDetailedGoal, buildGoal('main')])),
@@ -69,6 +65,10 @@ describe('listProofEntries', () =>
   });
 
   it.each<{ answer: CheckAnswer; fields: Record<string, unknown>; }>([
+    {
+      answer: { state: 'refused', cause: { kind: 'goals-unproved', goals: [], goalCount: 1 } },
+      fields: { state: 'refused', cause: 'goals-unproved' },
+    },
     {
       answer: { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 60 } },
       fields: { state: 'undecided', cause: 'timed-out', timeoutSeconds: 60 },
@@ -163,7 +163,7 @@ describe('selectFunctionEntries', () =>
 
   it.each([
     { title: 'the proof system named only the first goals', geometry: buildSpecGoalsAnswer([specDetailedGoal], 2) },
-    { title: 'a package has no proof for another cause', geometry: rejectedAnswer },
+    { title: 'a package has no proof for another cause', geometry: specRejectedAnswer },
     { title: 'a package is refused without one named goal', geometry: buildSpecGoalsAnswer([], 1) },
   ])('says that it does not know where $title, before it says that no goal has the name', ({ geometry }) =>
   {
@@ -174,7 +174,7 @@ describe('selectFunctionEntries', () =>
 
   it('answers the packages whose cause hides the goals', () =>
   {
-    expect(selectOf({ geometry: rejectedAnswer, app: buildSpecGoalsAnswer([specOpenGoal]), name: 'main' }))
+    expect(selectOf({ geometry: specRejectedAnswer, app: buildSpecGoalsAnswer([specOpenGoal]), name: 'main' }))
       .toMatchObject({ entries: [{ name: 'geometry', cause: 'source-rejected' }] });
   });
 

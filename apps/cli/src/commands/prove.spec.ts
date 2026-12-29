@@ -27,6 +27,7 @@ import {
   specDependencyRefusedAnswer,
   specDetailedGoal,
   specOpenGoal,
+  specRejectedAnswer,
   specTrustingAnswer,
 } from '../testing/proof-system.ts';
 import { proveCommand } from './prove.ts';
@@ -57,10 +58,6 @@ const goalsOpenAnswer: CheckAnswer = {
     ],
     goalCount: 2,
   },
-};
-const sourceRejectedAnswer: CheckAnswer = {
-  state: 'refused',
-  cause: { kind: 'source-rejected', message: 'expected `;`', place: specOpenGoal.place },
 };
 const notReachedAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
 const noVerdictAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'no-verdict', message: 'out of memory' } };
@@ -396,7 +393,7 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 
   it('counts a package that stopped for another cause apart from the goals', () =>
   {
-    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(goalsOpenAnswer, sourceRejectedAnswer) });
+    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(goalsOpenAnswer, specRejectedAnswer) });
 
     expect(drawn.person).toContain('    2 open goals, and 1 package without a proof for another cause\n');
     expect(drawn.plain).toContain('  2 open goals, and 1 package without a proof for another cause\n');
@@ -475,7 +472,7 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
     {
       title: 'the compiler rejects a source beside an open goal',
       geometry: goalsOpenAnswer,
-      app: sourceRejectedAnswer,
+      app: specRejectedAnswer,
       status: 1,
     },
     {
@@ -491,7 +488,7 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
       status: 1,
     },
     { title: 'the proof ended at an open goal', geometry: notReachedAnswer, app: goalsOpenAnswer, status: 2 },
-    { title: 'the proof ended at a rejected source', geometry: notReachedAnswer, app: sourceRejectedAnswer, status: 1 },
+    { title: 'the proof ended at a rejected source', geometry: notReachedAnswer, app: specRejectedAnswer, status: 1 },
     { title: 'the run ended without a verdict', geometry: specAcceptedAnswer, app: noVerdictAnswer, status: 1 },
   ])('exits with $status when $title', (testCase) =>
   {

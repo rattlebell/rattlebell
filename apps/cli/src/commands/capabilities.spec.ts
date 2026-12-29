@@ -11,7 +11,6 @@ import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
 } from '@rattlebell/contract/package-document.fixtures';
-import { buildSpecCrateFunction } from '@rattlebell/proof-system/crate-function.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
@@ -21,6 +20,7 @@ import {
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specAcceptedAnswer,
+  specMeasuringFunction,
 } from '../testing/proof-system.ts';
 import { capabilitiesCommand } from './capabilities.ts';
 
@@ -43,8 +43,6 @@ const geometryDocument = buildSpecPackageDocumentFromVersions({
   versions: [buildSpecPackageVersion({ name: 'geometry', version: '1.0.0' })],
 });
 
-const measuringFunction = buildSpecCrateFunction('geometry::measure', { isForeignCode: true });
-
 const setUpProject = async (params: {
   proofSystem?: SpecProofSystem;
   document?: BellResult<PackageDocument>;
@@ -56,7 +54,7 @@ const setUpProject = async (params: {
       {
         return Promise.resolve({
           success: true,
-          value: buildSpecLoadedCrateFunctions([measuringFunction], sourcesDigest),
+          value: buildSpecLoadedCrateFunctions([specMeasuringFunction], sourcesDigest),
         });
       },
     }),

@@ -23,7 +23,7 @@ import {
   listPersonPackageBlocks,
   listUnreachedBlocks,
 } from '../output/proof-report.ts';
-import { countUnprovedGoals, describeProofAnswer, formatTrust } from '../resolve/answer-text.ts';
+import { countOpenGoals, countUnprovedGoals, describeProofAnswer, formatTrust } from '../resolve/answer-text.ts';
 import { isEveryPackageAccepted, isUnreachedPackage } from '../resolve/package-answers.ts';
 import { openProofRun, runProjectCommand } from '../toolchain/project-run.ts';
 
@@ -127,7 +127,7 @@ const listStoppedPackages = (packages: CrateAnswer[]): CrateAnswer[] =>
 
 const formatGoalCounts = (packages: CrateAnswer[]): string =>
 {
-  const goalCount = packages.reduce((count, crate) => count + countUnprovedGoals(crate.answer), 0);
+  const goalCount = countOpenGoals(packages);
   const stoppedCount = listStoppedPackages(packages).length;
   const goalText = goalCount === 0 ? 'No goal open' : formatCount(goalCount, 'open goal', 'open goals');
 
