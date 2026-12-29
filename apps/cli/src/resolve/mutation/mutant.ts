@@ -1,11 +1,11 @@
 import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
-import type { FunctionContract, SourceRange } from '@rattlebell/proof-system/proof-system';
+import type { SourceFunction, SourceRange } from '@rattlebell/proof-system/proof-system';
 
 export type MutationKind = 'comparison' | 'arithmetic' | 'constant' | 'condition' | 'statement' | 'result';
 
-type MutatedFunction = Pick<FunctionContract, 'path' | 'proofName' | 'isConst'> & {
+type MutatedFunction = Pick<SourceFunction, 'path' | 'proofName' | 'isConst'> & {
   // Whether a hand-written proof shows that its calls of itself end. A change that drops the last such call also breaks
   // that proof of every function it calls itself through.
   hasSizeProof: boolean;

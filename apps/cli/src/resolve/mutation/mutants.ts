@@ -1,6 +1,6 @@
 import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { SourceFile } from '@rattlebell/proof-system/package-sources';
-import type { FunctionContract, SourceRange } from '@rattlebell/proof-system/proof-system';
+import type { SourceFunction, SourceRange } from '@rattlebell/proof-system/proof-system';
 
 import { listProofNamesWithSize } from '@rattlebell/proof-system/proof-names';
 
@@ -32,22 +32,21 @@ export const areOverlapping = (left: SourceRange, right: SourceRange): boolean =
 
 type MutantSources = {
   // Every function of the root.
-  ownFunctions: FunctionContract[];
+  ownFunctions: SourceFunction[];
   sources: SourceFile[];
   proofNamesWithSize: string[];
 };
 
 // The mutants of one function, or why it has none.
 const findFunctionMutants = (
-  functionContract: FunctionContract,
+  sourceFunction: SourceFunction,
   context: MutantSources,
 ): Mutant[] | UnmutatedFunction['reason'] =>
 {
-  const { path, proofName, isConst, place, body, resultType } = functionContract;
+  const { path, proofName, isConst, place, body, resultType } = sourceFunction;
 
-  // The marks total and never_panics alone say nothing about the answer, so every changed value would survive. An
-  // incomplete contract may promise more: a clause it inherits could not be read.
-  if (functionContract.clauses.length === 0 && functionContract.isComplete)
+  // The marks total and never_panics alone say nothing about the answer, so every changed value would survive.
+  if (!sourceFunction.hasContract)
   {
     return 'no-contract';
   }
@@ -59,8 +58,7 @@ const findFunctionMutants = (
 
   const source = context.sources.find((file) => file.path === place.path);
   const bodyText = decodeText(source?.content.subarray(body.startByte, body.endByte) ?? new Uint8Array());
-  // The compiler gives a main without a written type that of its exit code, which its body does not answer.
-  const changes = listBodyChanges(bodyText, resultType.written === null ? '()' : resultType.resolved);
+  const changes = listBodyChanges(bodyText, resultType);
 
   if (source === undefined || changes === null)
   {
@@ -107,9 +105,9 @@ type ListedMutants = {
 
 export const listMutants = (params: {
   // Those a mutant is asked of.
-  functions: FunctionContract[];
+  functions: SourceFunction[];
   // Every one of the root.
-  ownFunctions: FunctionContract[];
+  ownFunctions: SourceFunction[];
   sources: SourceFile[];
 }): ListedMutants =>
 {
@@ -120,13 +118,13 @@ export const listMutants = (params: {
   };
   const listed: ListedMutants = { mutants: [], unmutatedFunctions: [] };
 
-  for (const functionContract of params.functions)
+  for (const sourceFunction of params.functions)
   {
-    const found = findFunctionMutants(functionContract, context);
+    const found = findFunctionMutants(sourceFunction, context);
 
     if (typeof found === 'string')
     {
-      listed.unmutatedFunctions.push({ path: functionContract.path, place: functionContract.place, reason: found });
+      listed.unmutatedFunctions.push({ path: sourceFunction.path, place: sourceFunction.place, reason: found });
     }
     else
     {

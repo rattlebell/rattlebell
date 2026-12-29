@@ -8,7 +8,6 @@
     "./accepted-runs.fixtures": "./src/accepted-runs.fixtures.ts",
     "./cargo-rattle": "./src/cargo-rattle.ts",
     "./contracts-document": "./src/contracts-document.ts",
-    "./function-contract.fixtures": "./src/function-contract.fixtures.ts",
     "./package-programs": "./src/package-programs.ts",
     "./package-sources": "./src/package-sources.ts",
     "./package-tests": "./src/package-tests.ts",
@@ -19,6 +18,7 @@
     "./proofs-root": "./src/proofs-root.ts",
     "./rattle-project": "./src/rattle-project.ts",
     "./source-folders": "./src/source-folders.ts",
+    "./source-function.fixtures": "./src/source-function.fixtures.ts",
     "./tool-python": "./src/tool-python.ts"
   },
   "scripts": {

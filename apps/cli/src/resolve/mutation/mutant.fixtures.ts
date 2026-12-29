@@ -1,7 +1,7 @@
-import type { FunctionContract } from '@rattlebell/proof-system/proof-system';
+import type { SourceFunction } from '@rattlebell/proof-system/proof-system';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { buildSpecFunctionContract } from '@rattlebell/proof-system/function-contract.fixtures';
+import { buildSpecSourceFunction } from '@rattlebell/proof-system/source-function.fixtures';
 
 import type { Mutant } from './mutant.ts';
 
@@ -9,18 +9,15 @@ export const specRootName = packageNameSchema.parse('geometry');
 
 const specPlace = { path: 'src/lib.rt', line: 1, column: 1 };
 
-// It ensures something, and its proofName follows from its path.
-export const buildSpecFunction = (path: string, fields: Partial<FunctionContract> = {}): FunctionContract =>
+// It has a contract.
+export const buildSpecFunction = (path: string, fields: Partial<SourceFunction> = {}): SourceFunction =>
 {
-  return buildSpecFunctionContract({
-    crateName: specRootName,
+  return buildSpecSourceFunction({
     path: path,
-    proofName: path.split('::').slice(1).join('-'),
     place: specPlace,
     body: null,
-    signature: '',
-    resultType: { written: 'u8', resolved: 'u8' },
-    clauses: [{ keyword: 'ensures', name: null, text: '', isAboutRawMemory: false, place: specPlace }],
+    resultType: 'u8',
+    hasContract: true,
     ...fields,
   });
 };
