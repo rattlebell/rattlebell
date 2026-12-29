@@ -33,6 +33,7 @@ import { loginCommand } from './login.ts';
 import { logoutCommand } from './logout.ts';
 import { lsGlobalCommand } from './ls-global.ts';
 import { lsCommand } from './ls.ts';
+import { mcpCommand } from './mcp.ts';
 import { mutateCommand } from './mutate.ts';
 import { newCommand } from './new.ts';
 import { outdatedCommand } from './outdated.ts';
@@ -92,6 +93,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   mutate: bindCatalogueCommand('mutate', mutateCommand),
   fmt: bindCatalogueCommand('fmt', fmtCommand),
   lint: bindCatalogueCommand('lint', lintCommand),
+  mcp: bindCatalogueCommand('mcp', mcpCommand),
   'toolchain install': bindCatalogueCommand('toolchain install', toolchainInstallCommand),
   'toolchain ls': bindCatalogueCommand('toolchain ls', toolchainLsCommand),
   'add -g': bindCatalogueCommand('add -g', addGlobalCommand),

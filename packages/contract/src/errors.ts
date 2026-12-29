@@ -99,7 +99,8 @@ const bellErrorCodes = Object.keys(bellErrorStatus) as [BellErrorCode, ...BellEr
 export const bellErrorSchema = z.object({
   code: z.enum(bellErrorCodes),
   message: z.string(),
-  // The ready prompt with which an agent fixes the cause.
+  // The ready prompt with which an agent fixes the cause. The agent follows it as it stands, so a text a stranger may have
+  // chosen, such as the path of a file in a package, stands in the message alone.
   fix: z.string(),
 });
 

@@ -119,7 +119,8 @@ describe('checkArchiveEntry', () =>
 
     expect(error?.code).toBe('archive-entry-refused');
     expect(error?.message).toContain(`"${entryPath}" is refused: the path holds an equals sign`);
-    expect(error?.fix).toContain(`Rename the file or the folder of "${entryPath}"`);
+    expect(error?.fix).toContain('Rename the file or the folder the message names');
+    expect(error?.fix).not.toContain(entryPath);
   });
 
   // Nobody who installs one of these can rename its files.

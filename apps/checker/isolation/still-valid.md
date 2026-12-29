@@ -24,4 +24,8 @@ apps/checker/src/prove-package.ts: only the type of a parameter names less of th
 packages/child-process/src/child-process.ts: the change starts, signals, and stops a child in another way on Windows alone, and the checker runs on Linux, where each of them stays as it was.
 apps/checker/src/prove-package.ts: it names no folder of a container, so the tool starts with the same command, the same paths, and the same variables as before.
 packages/child-process/src/child-process.ts: a child starts, gets its signals, stops, and reports its lines as before; only a new function, which the checker does not call, also keeps the bytes of stdout.
+packages/child-process/src/child-process.ts: a child gets another signal, or does not start, only in a scope of interrupt.ts, and the checker opens none, so each child starts, gets its signals, and is stopped by its timeout as before.
+packages/child-process/src/interrupt.ts: the code that passes signals on and stops a child after its grace moved here from child-process.ts and does the same; the scopes are new, and the checker opens none.
+apps/checker/isolation/watched-files.ts: it watches one more file, interrupt.ts, and still every file it watched before.
+apps/checker/isolation/watched-files.spec.ts: it only gained a case for the file that is watched now.
 ```

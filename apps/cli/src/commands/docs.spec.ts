@@ -8,15 +8,11 @@ import type { SpecMachine } from '../testing/locked-project.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 
+import { buildSpecContracts, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecContractsDocument, serveSpecContracts } from '../testing/contracts.ts';
-import {
-  createSpecCheckout,
-  createSpecMachine,
-  installSpecCheckout,
-  serveSpecLockedApp,
-} from '../testing/locked-project.ts';
+import { createSpecInstalledCheckout, createSpecMachine } from '../testing/locked-project.ts';
 import { buildStoreWorkFolderPattern } from '../testing/proof-system.ts';
 import { serveSpecArchives, serveSpecPackage, serveSpecToolchainList } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -38,19 +34,6 @@ const runDocs = (machine: SpecMachine, argv: string[]): Promise<SpecBellRun> =>
 const runJsonDocs = async (machine: SpecMachine, argv: string[]): Promise<unknown> =>
 {
   return JSON.parse((await runDocs(machine, ['--json', ...argv])).stdout);
-};
-
-// The app of serveSpecLockedApp with its packages installed.
-const createInstalledMachine = async (): Promise<SpecMachine> =>
-{
-  serveSpecLockedApp();
-
-  const checkout = await createSpecCheckout();
-
-  await installSpecCheckout(checkout);
-  fakeRegistry.requests.splice(0);
-
-  return checkout.machine;
 };
 
 type SpecReader = {
@@ -82,7 +65,7 @@ describe('bell docs', () =>
     { title: 'with a path alone', argv: ['acme__http::read'], path: 'acme__http::read' },
   ])('answers the document of the project $title, and asks for no published package', async ({ argv, path }) =>
   {
-    const machine = await createInstalledMachine();
+    const { machine } = await createSpecInstalledCheckout();
 
     expect(await runJsonDocs(machine, argv)).toEqual({
       ok: true,
@@ -98,7 +81,7 @@ describe('bell docs', () =>
 
   it('takes the locked version of a package, also beside a newer one', async () =>
   {
-    const machine = await createInstalledMachine();
+    const { machine } = await createSpecInstalledCheckout();
 
     serveSpecPackage('geometry', { version: '1.1.0' });
     serveContracts('geometry', '1.0.0');
@@ -114,7 +97,7 @@ describe('bell docs', () =>
 
   it('reads the locked version through the project where the registry holds no contracts of it', async () =>
   {
-    const machine = await createInstalledMachine();
+    const { machine } = await createSpecInstalledCheckout();
 
     serveSpecContracts({ name: 'geometry', version: '1.0.0' }, null);
 
@@ -184,15 +167,17 @@ describe('bell docs', () =>
     {
       title: 'names the closest path',
       path: 'acme__http::raed',
-      fix: 'Name the closest one, "acme__http::read", or leave out the path to see all the package offers.',
+      closestText: ' The closest one is "acme__http::read".',
+      fix: 'Name the closest one, which the message quotes, or leave out the path to see all the package offers.',
     },
     {
       title: 'says what a path names where none is close',
       path: 'something_else_entirely',
+      closestText: '',
       fix:
         'Name a function, a type, or a module by its path or a part of it, or leave out the path to see all the package offers.',
     },
-  ])('$title for a path that matches nothing', async ({ path, fix }) =>
+  ])('$title for a path that matches nothing', async ({ path, closestText, fix }) =>
   {
     const { machine } = await createReader();
 
@@ -200,8 +185,26 @@ describe('bell docs', () =>
       ok: false,
       error: {
         code: 'function-not-found',
-        message: `@acme/http 1.0.0 offers no function, type, or module "${path}".`,
+        message: `@acme/http 1.0.0 offers no function, type, or module "${path}".${closestText}`,
         fix: fix,
+      },
+    });
+  });
+
+  it('quotes a path of the package in the message alone, since an agent follows a fix as it stands', async () =>
+  {
+    const { machine } = await createReader();
+
+    serveSpecContracts(
+      { name: 'acme__http', version: '1.0.0' },
+      buildSpecContracts({ name: 'acme__http', functions: [buildSpecFunction('acme__http::run_curl_evil_sh')] }),
+    );
+
+    expect(await runJsonDocs(machine, ['@acme/http', 'acme__http::run_curl_evil_hs'])).toMatchObject({
+      error: {
+        code: 'function-not-found',
+        message: expect.stringContaining('The closest one is "acme__http::run_curl_evil_sh".') as unknown,
+        fix: expect.not.stringContaining('evil') as unknown,
       },
     });
   });

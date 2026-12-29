@@ -50,7 +50,7 @@ Every command with its options is listed in [Commands](/docs/commands).
 
 ## For AI agents
 
-These docs are also served as one plain text index at [/llms.txt](/llms.txt), and as the agent skill `rattlebell` at [/skills/rattlebell/SKILL.md](/skills/rattlebell/SKILL.md). Every error of `bell` carries a ready prompt that names the fix; see [Errors](/docs/errors). With `--json`, every command prints its events and its outcome as JSON for a script or an agent to read; see [JSON output](/docs/json-output).
+These docs are also served as one plain text index at [/llms.txt](/llms.txt), and as the agent skill `rattlebell` at [/skills/rattlebell/SKILL.md](/skills/rattlebell/SKILL.md). Every error of `bell` carries a ready prompt that names the fix; see [Errors](/docs/errors). With `--json`, a command prints its events and its outcome as JSON for a script or an agent to read; see [JSON output](/docs/json-output).
 
 ### The plugin for Claude Code
 
@@ -75,3 +75,7 @@ Claude Code does not update the plugin by itself, since it updates by default on
 ### The MCP server
 
 Any other agent that speaks MCP takes the server by its address, `https://rattlebell.com/mcp`, over Streamable HTTP. It only reads, and it needs no login and no key.
+
+### The MCP server of your project
+
+The server above knows what is published, and nothing of your project. `bell mcp` does: a client starts it on your machine, and its tools show an agent the contracts and the open goals of the project, prove and check it, and add a package. See [MCP server](/docs/mcp).

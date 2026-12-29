@@ -68,8 +68,9 @@ import { firstTestingCompilerVersion } from './proof-system.ts';
 
 export const CAPABILITIES_COMMAND_TEXT = 'bell capabilities';
 
-// Once the check answers true, neither a copy of the toolchain nor a program of the run starts. Left out by a command that
-// an interrupt simply ends.
+// Once isInterrupted answers true, no program of the run starts. A command that asks it between its runs hands it on,
+// though the interrupt scope runNotingInterrupt opens keeps runChildProcess from starting a child too. One that an
+// interrupt simply ends leaves it out, also under bell mcp, where the scope of the call does the same.
 type RunParams = Pick<ProjectRun, 'isInterrupted'> & {
   context: CommandContext;
   commandText: CompilerCommandText;
@@ -123,7 +124,7 @@ export type OpenedFormatRun = ToolchainRun<InstalledToolchain> & {
 
 const findPinnedToolchain = (
   files: InstalledProjectFiles,
-  params: PinnedRunParams,
+  params: Pick<PinnedRunParams, 'commandText' | 'target' | 'firstCompilerVersion'>,
 ): BellResult<LockedCompilerToolchain> =>
 {
   const { project, lockfile } = files;
@@ -375,7 +376,6 @@ const prepareToolchainPlace = async (
     image: compilerImage.reference,
     imagePull: params.route.imagePull,
     openingBound: params.openingBound ?? null,
-    isInterrupted: params.isInterrupted ?? null,
     reportCopy: () =>
     {
       params.context.report({
@@ -820,6 +820,32 @@ const proofSteps: Omit<RunSteps<LockedRelease, InstalledProofToolchain>, keyof R
   toKey: toLockedRelease,
   refuseAbsent: null,
   loadToolchain: installProofToolchain,
+};
+
+// The error a proof of the nearest project upward ends with whatever the machine holds, so a toolchain that is only not
+// downloaded yet is none; null where the project is ready.
+export const findProofProjectError = async (
+  startFolderPath: string,
+  commandText: CompilerCommandText,
+): Promise<BellError | null> =>
+{
+  const runProject = await loadInstalledRunProject(startFolderPath, commandText);
+
+  if (!runProject.success)
+  {
+    return runProject.error;
+  }
+
+  const locked = findPinnedToolchain(runProject.value.installed, { ...proofSteps, commandText: commandText });
+
+  if (!locked.success)
+  {
+    return locked.error;
+  }
+
+  const release = await proofSteps.toKey(locked.value);
+
+  return release.success ? null : release.error;
 };
 
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>

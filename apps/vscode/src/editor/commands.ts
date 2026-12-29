@@ -2,12 +2,12 @@ import type { WorkspaceFolder } from 'vscode';
 
 import { dirname, sep } from 'node:path';
 
+import { isFolderWithin } from '@rattlebell/contract/folder-paths';
 import { ProcessExecution, Task, TaskRevealKind, tasks, TaskScope, Uri, window, workspace } from 'vscode';
 
 import type { BellCommand, BellCommandKind } from '../core/bell-command.ts';
 
 import { planBellStart } from '../core/bell-start.ts';
-import { isFolderWithin } from '../core/folder-paths.ts';
 import { settingNames } from '../core/setting-names.ts';
 import { isManifestDocument } from './manifest-document.ts';
 import { readExtensionSettings, REGISTRY_ADDRESS_TEXT } from './settings.ts';

@@ -7,8 +7,21 @@ import type { GoalLine } from './answer-text.ts';
 
 import { checkAnswerSchema } from '@rattlebell/contract/checks';
 
-import { buildSpecGoalsAnswer, specDetailedGoal } from '../testing/proof-system.ts';
-import { describeProofAnswer, formatCheckAnswer, formatSourceMessage, formatSourcePlace } from './answer-text.ts';
+import {
+  buildSpecCrateAnswer,
+  buildSpecGoalsAnswer,
+  specAcceptedAnswer,
+  specDetailedGoal,
+  specRejectedAnswer,
+} from '../testing/proof-system.ts';
+import {
+  countOpenGoals,
+  describeProofAnswer,
+  formatCheckAnswer,
+  formatSourceMessage,
+  formatSourcePlace,
+  listNamedGoals,
+} from './answer-text.ts';
 
 const place = { path: 'src/lib.rt', line: 12, column: 5 };
 const areaGoal = { place: place, functionName: 'geometry::area', message: 'postcondition not satisfied' };
@@ -21,6 +34,34 @@ const listProofGoalLines = (goal: OpenGoal, isVerbose = false): GoalLine[] =>
 {
   return describeProofAnswer(buildSpecGoalsAnswer([goal]), isVerbose).goalLines;
 };
+
+describe('countOpenGoals', () =>
+{
+  it('counts the goals of every package, those not named among them', () =>
+  {
+    expect(countOpenGoals([
+      buildSpecCrateAnswer('clock', specAcceptedAnswer),
+      buildSpecCrateAnswer('geometry', buildSpecGoalsAnswer([areaGoal])),
+      buildSpecCrateAnswer('app', buildSpecGoalsAnswer([specDetailedGoal], 5)),
+    ])).toBe(6);
+  });
+});
+
+describe('listNamedGoals', () =>
+{
+  it('lists the goals with all the proof system says of them', () =>
+  {
+    expect(listNamedGoals(buildSpecGoalsAnswer([specDetailedGoal, areaGoal], 5))).toEqual([specDetailedGoal, areaGoal]);
+  });
+
+  it.each<ListedCheckAnswer>([specAcceptedAnswer, specRejectedAnswer, { state: 'refused', cause: null }])(
+    'lists none for the answer %j',
+    (answer) =>
+    {
+      expect(listNamedGoals(answer)).toEqual([]);
+    },
+  );
+});
 
 describe('describeProofAnswer', () =>
 {

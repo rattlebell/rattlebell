@@ -3,7 +3,8 @@ import type { ChildProcessEnd, ChildProcessOutcome } from './child-process.ts';
 import { spawn } from 'node:child_process';
 import { constants } from 'node:os';
 
-import { attemptChildStart, forwardProcessSignals } from './child-process.ts';
+import { attemptChildStart } from './child-process.ts';
+import { forwardProcessSignals, stopSignals } from './interrupt.ts';
 
 // How a child without a timeout ended.
 export type UnboundedProcessEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
@@ -71,7 +72,7 @@ export const runForegroundProcess = (params: {
 
     const child = start.child;
 
-    const stopForwardingSignals = forwardProcessSignals(['SIGINT', 'SIGTERM', 'SIGHUP'], (signal) =>
+    const stopForwardingSignals = forwardProcessSignals(stopSignals, (signal) =>
     {
       if (signal !== 'SIGINT' || !params.isInterruptShared)
       {

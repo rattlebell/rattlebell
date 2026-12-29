@@ -153,7 +153,7 @@ export type SpecCheckout = {
 };
 
 // Installs what the lockfile of the project locks, on its machine.
-export const installSpecCheckout = async (checkout: SpecCheckout): Promise<void> =>
+const installSpecCheckout = async (checkout: SpecCheckout): Promise<void> =>
 {
   getSpecValue(
     await installCommand.run(
@@ -165,11 +165,36 @@ export const installSpecCheckout = async (checkout: SpecCheckout): Promise<void>
 
 // Such a project, specLockedAppManifest where none is given, on a machine that has run no command in it.
 export const createSpecCheckout = async (
-  params: { manifest?: ProjectManifest; host?: CommandContext['host']; env?: Record<string, string>; } = {},
+  params: {
+    manifest?: ProjectManifest;
+    host?: CommandContext['host'];
+    env?: Record<string, string>;
+    // Left out, the one of createSpecMachine.
+    proofSystem?: SpecProofSystem | undefined;
+  } = {},
 ): Promise<SpecCheckout> =>
 {
   const folderPath = await createSpecLockedProject(params.manifest ?? specLockedAppManifest);
-  const machine = await createSpecMachine({ cwd: folderPath, host: params.host, env: params.env });
+  const machine = await createSpecMachine({
+    cwd: folderPath,
+    host: params.host,
+    env: params.env,
+    proofSystem: params.proofSystem,
+  });
 
   return { folderPath: folderPath, machine: machine };
+};
+
+// The app of serveSpecLockedApp with its packages installed, before any further request, on a machine with this proof
+// system.
+export const createSpecInstalledCheckout = async (proofSystem?: SpecProofSystem): Promise<SpecCheckout> =>
+{
+  serveSpecLockedApp();
+
+  const checkout = await createSpecCheckout({ proofSystem: proofSystem });
+
+  await installSpecCheckout(checkout);
+  fakeRegistry.requests.splice(0);
+
+  return checkout;
 };

@@ -43,6 +43,8 @@
     "test:real-toolchain": "vitest run --config vitest.real-toolchain.config.ts"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@rattlebell/archive": "workspace:*",
     "@rattlebell/child-process": "workspace:*",
     "@rattlebell/contract": "workspace:*",

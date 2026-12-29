@@ -13,7 +13,7 @@ import type { DockerImageState } from './faults.ts';
 import type { DockerMount, DockerMountTarget, DockerMountVolume, DockerRun } from './run.ts';
 
 import { gatherChildProcess, hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
-import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
+import { runNotingInterrupt, runShielded } from '@rattlebell/child-process/interrupt';
 import { collectEachResult } from '@rattlebell/contract/errors';
 
 import { loadRealPath } from '../../lib/file-system.ts';
@@ -189,20 +189,23 @@ export const loadMounts = (entries: (DockerMountPath | DockerMountVolume)[]): Pr
   });
 };
 
-// Removes the container of the name, if one stands, running or not. A removal that fails is reported and stops nothing: a
-// run that follows it ends with the refusal of Docker, which names the container. Answers whether a SIGINT reached bell
-// meanwhile.
+// Removes the container of the name, if one stands, running or not, and also once the work was interrupted. A removal that
+// fails is reported and stops nothing: a run that follows it ends with the refusal of Docker, which names the container.
+// Answers whether an interrupt has come.
 export const removeDockerContainer = (
   params: DockerClientPlace & { containerName: string; onLine: ChildProcessLineReporter; },
 ): Promise<boolean> =>
 {
   // The docker client may catch the SIGINT and exit with a code of its own, so its outcome does not show it.
-  return runNotingInterrupt(async (isInterrupted) =>
+  return runNotingInterrupt(async (hasInterruptCome) =>
   {
-    const removal = await runDockerCommand(
-      { folderPath: params.folderPath, env: params.env, timeout: containerRemovalTimeout },
-      { name: 'rm', arguments: ['--force', params.containerName] },
-    );
+    const removal = await runShielded(() =>
+    {
+      return runDockerCommand(
+        { folderPath: params.folderPath, env: params.env, timeout: containerRemovalTimeout },
+        { name: 'rm', arguments: ['--force', params.containerName] },
+      );
+    });
 
     if (!hasSucceeded(removal.outcome))
     {
@@ -212,7 +215,7 @@ export const removeDockerContainer = (
       }
     }
 
-    return isInterrupted();
+    return hasInterruptCome();
   });
 };
 

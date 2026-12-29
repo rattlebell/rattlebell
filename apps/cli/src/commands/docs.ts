@@ -177,18 +177,23 @@ const narrowToPath = (document: ContractsDocument, path: string): BellResult<Con
   }
 
   const { closestPath } = narrowed.error;
-  const choiceText = closestPath === null
-    ? 'Name a function, a type, or a module by its path or a part of it'
-    : `Name the closest one, ${quoteForeignText(closestPath)}`;
+  const missingText = `${
+    formatPackageVersionDisplayName(document.name, document.version)
+  } offers no function, type, or module ${quoteForeignText(path)}.`;
 
+  // The author of the package chose the closest path, so the message holds it.
   return {
     success: false,
     error: {
       code: 'function-not-found',
-      message: `${
-        formatPackageVersionDisplayName(document.name, document.version)
-      } offers no function, type, or module ${quoteForeignText(path)}.`,
-      fix: `${choiceText}, or leave out the path to see all the package offers.`,
+      message: closestPath === null
+        ? missingText
+        : `${missingText} The closest one is ${quoteForeignText(closestPath)}.`,
+      fix: `${
+        closestPath === null
+          ? 'Name a function, a type, or a module by its path or a part of it'
+          : 'Name the closest one, which the message quotes'
+      }, or leave out the path to see all the package offers.`,
     },
   };
 };

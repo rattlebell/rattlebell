@@ -1,5 +1,6 @@
 import type { CommandContext } from '../command.ts';
 
+import { buildEndingFetch } from './ending-fetch.ts';
 import { openRegistryAccess } from './registry-access.ts';
 
 export type InterruptibleContext = {
@@ -23,7 +24,7 @@ export const buildInterruptibleContext = (context: CommandContext): Interruptibl
   const access = openRegistryAccess({
     registryUrl: context.registryUrl,
     token: context.token,
-    fetch: (input, init) => context.fetch(input, { ...init, signal: interrupt.signal }),
+    fetch: buildEndingFetch(context.fetch, interrupt.signal),
     now: context.now,
     report: context.report,
     storeFolderPath: context.store.rootFolderPath,

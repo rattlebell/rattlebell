@@ -9,6 +9,7 @@ import type { SpecDocker } from '../../testing/docker.ts';
 import type { ImagePull } from '../host.ts';
 import type { OpeningBound } from './start.ts';
 
+import { runInterruptibly } from '@rattlebell/child-process/interrupt';
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 
 import { runInClaimedFolder } from '../../lib/folder-claim.ts';
@@ -67,7 +68,6 @@ const prepareSpecVolume = async (params: {
   toolchainFolderPath: string;
   imagePull: ImagePull;
   openingBound?: OpeningBound;
-  isInterrupted?: () => boolean;
 }): Promise<SpecPreparation> =>
 {
   let copyCount = 0;
@@ -81,7 +81,6 @@ const prepareSpecVolume = async (params: {
     image: IMAGE,
     imagePull: params.imagePull,
     openingBound: params.openingBound ?? null,
-    isInterrupted: params.isInterrupted ?? null,
     reportCopy: () =>
     {
       copyCount += 1;
@@ -304,18 +303,37 @@ exit 0`;
 
   it('starts nothing where the interrupt of the command came before', async () =>
   {
-    const { toolchain, docker } = await setUpVolume();
+    const { docker, prepare } = await setUpVolume();
 
-    const { error, copyCount } = await prepareSpecVolume({
-      dockerFolderPath: docker.folderPath,
-      toolchainFolderPath: toolchain.folderPath,
-      imagePull: 'missing',
-      isInterrupted: () => true,
-    });
+    const { error, copyCount } = await runInterruptibly(AbortSignal.abort(), () => prepare());
 
     expect(error).toMatchObject({ code: 'docker-run-failed' });
     expect(copyCount).toBe(0);
     await expect(loadSpecDockerCalls(docker.callsPath)).rejects.toThrow('ENOENT');
+  });
+
+  it('ends the copy at an interrupt of the scope it belongs to, and starts nothing after it but its clean-up', async () =>
+  {
+    const abortController = new AbortController();
+    const { toolchain, names, docker, prepare } = await setUpVolume(() =>
+    {
+      return `[ "$1" = cp ] && exec /bin/sleep 30
+exit 0`;
+    });
+    const copyCall = `cp ${toolchain.folderPath}${sep}. ${names.toolchain}-copy:/rattlebell/toolchain/`;
+    const preparation = runInterruptibly(abortController.signal, () => prepare());
+
+    await expect.poll(() => loadSpecDockerCalls(docker.callsPath).catch(() => [])).toContain(copyCall);
+    abortController.abort();
+
+    expect((await preparation).error).toMatchObject({ code: 'docker-run-failed', fix: 'Run `bell build` again.' });
+    expect(await listLastCalls(docker, 3)).toEqual([
+      copyCall,
+      `rm --force ${names.toolchain}-copy`,
+      `volume rm --force ${names.whole} ${names.toolchain}`,
+    ]);
+    expect(await listSpecDockerVolumes(docker)).toEqual([]);
+    expect(await readdir(toolchain.storeFolderPath)).toEqual(['digest']);
   });
 
   it('names the process that copies the same toolchain, and touches nothing of it', async () =>
