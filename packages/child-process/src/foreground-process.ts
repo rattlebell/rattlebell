@@ -1,3 +1,5 @@
+import type { ChildProcess } from 'node:child_process';
+
 import type { ChildProcessEnd, ChildProcessOutcome } from './child-process.ts';
 
 import { spawn } from 'node:child_process';
@@ -53,37 +55,51 @@ export const runForegroundProcess = (params: {
 
   return new Promise((resolve) =>
   {
-    const start = attemptChildStart(() =>
-    {
-      return spawn(executablePath, childArguments, {
-        cwd: params.folderPath,
-        env: params.env,
-        shell: false,
-        stdio: 'inherit',
-      });
-    });
-
-    if (!start.success)
-    {
-      resolve({ kind: 'not-started', errorCode: start.errorCode });
-
-      return;
-    }
-
-    const child = start.child;
-
+    // The child can run before spawn returns. Catch a stop before it can reach the group,
+    // or the default action ends bell even where the child handles the signal. Node runs
+    // the listener for a signal from the system once this turn has finished.
+    let child: ChildProcess | undefined;
     const stopForwardingSignals = forwardProcessSignals(stopSignals, (signal) =>
     {
       if (signal !== 'SIGINT' || !params.isInterruptShared)
       {
-        child.kill(signal);
+        child?.kill(signal);
       }
     });
+
+    try
+    {
+      const start = attemptChildStart(() =>
+      {
+        return spawn(executablePath, childArguments, {
+          cwd: params.folderPath,
+          env: params.env,
+          shell: false,
+          stdio: 'inherit',
+        });
+      });
+
+      if (!start.success)
+      {
+        resolve({ kind: 'not-started', errorCode: start.errorCode });
+
+        return;
+      }
+
+      child = start.child;
+    }
+    finally
+    {
+      if (child === undefined)
+      {
+        stopForwardingSignals();
+      }
+    }
 
     child.on('error', (error: NodeJS.ErrnoException) =>
     {
       // An error of a child that runs, such as a signal it may not get, is not its end.
-      if (child.pid === undefined)
+      if (child?.pid === undefined)
       {
         stopForwardingSignals();
         resolve({ kind: 'not-started', errorCode: error.code ?? error.message });

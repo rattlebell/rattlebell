@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -6,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { UnboundedProcessOutcome } from './foreground-process.ts';
 
 import { processEndToExitStatus, runForegroundProcess } from './foreground-process.ts';
+import { stopSignals } from './interrupt.ts';
 import { createTemporaryFolder } from './temporary-folder.fixtures.ts';
 
 const runSpecScript = (params: {
@@ -33,8 +35,56 @@ const readSignals = async (folderPath: string): Promise<string> =>
   return readFile(join(folderPath, 'signals'), 'utf8').catch(() => '');
 };
 
+const listenerCounts = (): number[] => stopSignals.map((signal) => process.listenerCount(signal));
+
 describe('runForegroundProcess', () =>
 {
+  it('already listens for a stop when Node creates the child, then lets go on exit', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const before = listenerCounts();
+    const during: number[][] = [];
+    // At this point spawn has not returned yet. Checking here needs no race between two processes.
+    const starts = channel('child_process');
+    const record = (): void =>
+    {
+      during.push(listenerCounts());
+    };
+
+    starts.subscribe(record);
+    try
+    {
+      const outcome = await runForegroundProcess({
+        command: [process.execPath, '-e', 'process.exitCode = 7'],
+        folderPath: folderPath,
+        env: {},
+        isInterruptShared: true,
+      });
+
+      expect(outcome).toEqual({ kind: 'exited', exitCode: 7 });
+    }
+    finally
+    {
+      starts.unsubscribe(record);
+    }
+
+    expect(during).toEqual([before.map((count) => count + 1)]);
+    expect(listenerCounts()).toEqual(before);
+  });
+
+  it('lets go of every signal when spawn throws synchronously', async () =>
+  {
+    const before = listenerCounts();
+
+    await expect(runForegroundProcess({
+      command: [process.execPath, 'bad\u0000argument'],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      isInterruptShared: false,
+    })).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' });
+    expect(listenerCounts()).toEqual(before);
+  });
+
   it('runs the child in the folder with the environment given alone, and answers its exit code', async () =>
   {
     const folderPath = await createTemporaryFolder();
@@ -58,6 +108,7 @@ process.exitCode = 3;`,
   it('answers the error code of a missing program', async () =>
   {
     const folderPath = await createTemporaryFolder();
+    const before = listenerCounts();
 
     const outcome = await runForegroundProcess({
       command: [join(folderPath, 'missing')],
@@ -67,6 +118,7 @@ process.exitCode = 3;`,
     });
 
     expect(outcome).toEqual({ kind: 'not-started', errorCode: 'ENOENT' });
+    expect(listenerCounts()).toEqual(before);
   });
 
   // The console of Windows gives the child the Ctrl+C, and a signal bell hands on would end the child at once.
