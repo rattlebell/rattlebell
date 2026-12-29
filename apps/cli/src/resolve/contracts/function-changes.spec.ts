@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest';
+
+import { buildSpecClause, buildSpecField, buildSpecFunction } from './contracts.fixtures.ts';
+import { compareFunctions } from './function-changes.ts';
+
+type FunctionFields = NonNullable<Parameters<typeof buildSpecFunction>[1]>;
+
+type FunctionChange = ReturnType<typeof compareFunctions>[number];
+
+const compareFields = (
+  before: FunctionFields,
+  after: FunctionFields,
+  haveCompilersChanged = false,
+): FunctionChange[] =>
+{
+  return compareFunctions({
+    before: buildSpecFunction('acme__shapes::f', before),
+    after: buildSpecFunction('acme__shapes::f', after),
+    haveCompilersChanged: haveCompilersChanged,
+  });
+};
+
+const listKinds = (changes: FunctionChange[]): string[] =>
+{
+  return changes.map(({ tier, detail, canStemFromCompilers }) =>
+  {
+    const subject = 'part' in detail ? ` ${detail.part.kind}` : '';
+    const promise = detail.kind === 'promise-changed' ? ` ${detail.promise}` : '';
+
+    return `${tier} ${detail.kind}${subject}${promise}${canStemFromCompilers ? ' (compilers?)' : ''}`;
+  });
+};
+
+const buildParameter = (written: string, resolved: string): NonNullable<FunctionFields['parameters']>[number] =>
+{
+  return { name: 'a', passing: 'value', type: buildSpecField('a', written, resolved).type };
+};
+
+const ioClause = buildSpecClause('ensures', 'calls ≡ []', { name: 'io' });
+const otherIoClause = buildSpecClause('ensures', 'calls ≡ [ read ]', { name: 'io' });
+const traitOwner = { kind: 'trait' as const, trait: 'acme__shapes::Shape' };
+
+describe('compareFunctions', () =>
+{
+  it('finds no change in another layout, place, or doc comment', () =>
+  {
+    const before = { signature: 'pub fn f(a: Side) -> u8', clauses: [buildSpecClause('ensures', 'A × B')] };
+    const after = {
+      signature: 'pub fn f(\n  a: Side,\n) -> u8',
+      clauses: [buildSpecClause('ensures', '(B)\n  × A -- both', { name: 'both' })],
+      docComment: 'It is new.',
+      place: { path: 'src/f.rt', line: 7, column: 1 },
+    };
+
+    expect(compareFields(before, after)).toEqual([]);
+  });
+
+  it('knows nothing of another signature', () =>
+  {
+    expect(compareFields({ signature: 'pub fn f(a: u8)' }, { signature: 'pub fn f(a: u16)' }, true)).toEqual([{
+      tier: 'unknown',
+      detail: {
+        kind: 'part-changed',
+        part: { kind: 'signature', name: null },
+        reading: 'written',
+        before: 'pub fn f(a: u8)',
+        after: 'pub fn f(a: u16)',
+      },
+      canStemFromCompilers: false,
+    }]);
+  });
+
+  it('sees that a name of the same signature stands for another type', () =>
+  {
+    const signature = 'pub fn f(a: Side, ...)';
+    const variadic = { name: null, passing: 'variadic' as const, type: null };
+    const before = { signature: signature, parameters: [buildParameter('Side', 'u8'), variadic] };
+    const after = { signature: signature, parameters: [buildParameter('Side', 'u16'), variadic] };
+
+    expect(compareFields(before, after, true)).toEqual([{
+      tier: 'unknown',
+      detail: {
+        kind: 'part-changed',
+        part: { kind: 'signature', name: null },
+        reading: 'resolved',
+        before: '(u8, ...) -> ()',
+        after: '(u16, ...) -> ()',
+      },
+      canStemFromCompilers: true,
+    }]);
+  });
+
+  it('sees another type of a const that only an impl writes', () =>
+  {
+    expect(listKinds(compareFields(
+      { generics: [{ kind: 'const', name: 'N', type: 'u8' }] },
+      { generics: [{ kind: 'const', name: 'N', type: 'u16' }] },
+    ))).toEqual(['unknown part-changed signature']);
+  });
+
+  it.each([
+    { bounds: [[], ['T: Ord']], haveCompilersChanged: false, change: 'weaker part-added bound' },
+    { bounds: [['T: Ord'], []], haveCompilersChanged: false, change: 'note part-removed bound' },
+    { bounds: [[], ['T: Ord']], haveCompilersChanged: true, change: 'unknown part-added bound (compilers?)' },
+    { bounds: [['T: Ord'], []], haveCompilersChanged: true, change: 'unknown part-removed bound (compilers?)' },
+  ])('judges the bounds $bounds as $change', ({ bounds, haveCompilersChanged, change }) =>
+  {
+    const [before = [], after = []] = bounds;
+
+    expect(listKinds(compareFields({ bounds: before }, { bounds: after }, haveCompilersChanged))).toEqual([change]);
+  });
+
+  it('takes one bound in the place of another for two changes, and one that stands twice for one', () =>
+  {
+    expect(listKinds(compareFields({ bounds: ['T: Ord'] }, { bounds: ['T: Copy', 'T: Copy'] }))).toEqual([
+      'weaker part-added bound',
+      'note part-removed bound',
+    ]);
+  });
+
+  it.each([
+    { title: 'came', before: [], after: [ioClause], changes: ['weaker promise-changed io'] },
+    { title: 'went', before: [ioClause], after: [], changes: ['added promise-changed io'] },
+    { title: 'changed', before: [ioClause], after: [otherIoClause], changes: ['unknown part-changed clause'] },
+  ])('tells once that the clauses on IO $title', ({ before, after, changes }) =>
+  {
+    expect(listKinds(compareFields({ clauses: before }, { clauses: after }))).toEqual(changes);
+  });
+
+  it('shows a clause on IO that came to a function that stays unconfined', () =>
+  {
+    const before = { isUnconfined: true };
+
+    expect(listKinds(compareFields(before, { ...before, clauses: [ioClause] }))).toEqual(['added part-added clause']);
+  });
+
+  it('compares the clauses only where both contracts read whole', () =>
+  {
+    const before = { isComplete: false, isTotal: true, clauses: [ioClause, buildSpecClause('requires', 'A')] };
+    const changes = ['weaker promise-changed termination', 'unknown contract-unread'];
+
+    expect(listKinds(compareFields(before, {}))).toEqual(changes);
+    expect(listKinds(compareFields({ ...before, isComplete: true }, { isComplete: false }))).toEqual(changes);
+    expect(listKinds(compareFields({ isComplete: false }, { isComplete: false }))).toEqual(['unknown contract-unread']);
+  });
+
+  it.each([
+    { title: 'the texts say the same', after: {}, canStem: true },
+    { title: 'the signature changed', after: { signature: 'pub fn f(a: u8)' }, canStem: false },
+    { title: 'a clause changed', after: { clauses: [buildSpecClause('ensures', 'A')] }, canStem: false },
+    // The clause is the text that shows the change.
+    { title: 'a clause on IO came', after: { clauses: [ioClause] }, canStem: false },
+  ])('says of a promise under two compilers whether it can stem from them where $title', ({ after, canStem }) =>
+  {
+    const changes = compareFields({ isPanicFree: true }, after, true);
+    const promiseChanges = changes.filter((change) => change.detail.kind === 'promise-changed');
+
+    expect(promiseChanges).not.toEqual([]);
+    expect(changes.every((change) => change.canStemFromCompilers === canStem)).toBe(true);
+  });
+
+  it('shows a renamed parameter alone where nothing else changed', () =>
+  {
+    const buildFields = (name: string): FunctionFields =>
+    {
+      return {
+        signature: `pub fn f<${name}>(a: ${name}) -> ${name}`,
+        generics: [{ kind: 'type', name: name }],
+        bounds: [`${name}: core::cmp::Ord`],
+        parameters: [buildParameter(name, name)],
+        resultType: { written: name, resolved: name },
+        clauses: [buildSpecClause('ensures', `sorted ${name} (${name}.now) × T₁`), buildSpecClause('spec', name)],
+      };
+    };
+
+    expect(compareFields(buildFields('T'), buildFields('U'), true)).toEqual([{
+      tier: 'note',
+      detail: { kind: 'generics-renamed', pathBefore: 'acme__shapes::f', renames: [{ before: 'T', after: 'U' }] },
+      canStemFromCompilers: false,
+    }]);
+  });
+
+  it('shows what else changed beside a renamed parameter', () =>
+  {
+    const before = { generics: [{ kind: 'type' as const, name: 'T' }], bounds: ['T: Ord'] };
+    const after = { generics: [{ kind: 'type' as const, name: 'U' }], bounds: ['U: Ord', 'U: Copy'] };
+
+    expect(listKinds(compareFields(before, after))).toEqual(['note generics-renamed', 'weaker part-added bound']);
+  });
+
+  it('knows nothing of what is new or gone in a function a trait declares, but a renaming', () =>
+  {
+    const before: FunctionFields = {
+      owner: traitOwner,
+      generics: [{ kind: 'type', name: 'T' }],
+      clauses: [buildSpecClause('requires', 'A')],
+    };
+    const after: FunctionFields = {
+      owner: traitOwner,
+      generics: [{ kind: 'type', name: 'U' }],
+      clauses: [buildSpecClause('ensures', 'B')],
+      isPanicFree: true,
+    };
+
+    expect(listKinds(compareFields(before, after))).toEqual([
+      'note generics-renamed',
+      'unknown promise-changed termination',
+      'unknown part-added clause',
+      'unknown part-removed clause',
+    ]);
+    // What is weaker for a caller stays so.
+    expect(listKinds(compareFields({ ...before, isTotal: true }, before))).toEqual([
+      'weaker promise-changed termination',
+    ]);
+  });
+});
