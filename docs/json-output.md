@@ -504,7 +504,7 @@ The command has [exit statuses of its own](/docs/installing#bell-audit).
 
 ### What a fix of the advisories did
 
-With [--fix](/docs/installing#bell-audit---fix), `fix` holds three lists, all empty where no advisory reached a locked version:
+With [--fix](/docs/installing#bell-audit---fix), `fix` holds `capabilities`, the packages that [gained a capability](#gained-capabilities) by the fix, and three lists, all empty where no advisory reached a locked version:
 
 - `changes`: each package that moved, with its `name` and a `kind`: `moved` with the `leftVersion` and the `tookVersion`, `added` with the `tookVersion`, or `removed` with the `leftVersion`. It is empty where the fix moved nothing and wrote nothing.
 - `resolved`: each advisory the new lockfile is rid of, with the `name`, the `version` that was locked, and the `advisory`.
@@ -596,7 +596,7 @@ Each entry of `packages` lists its own capabilities in `own`, and those of the p
 
 ### Gained capabilities
 
-The results of `bell add` and of `bell update` hold `capabilities`, what the command [read of the changed packages](/docs/capabilities#the-warning-of-bell-add-and-bell-update):
+The results of `bell add` and of `bell update` and the [`fix`](#what-a-fix-of-the-advisories-did) of `bell audit --fix` hold `capabilities`, what the command [read of the changed packages](/docs/capabilities#the-warning-of-a-gained-capability):
 
 - `gained`: each package that gained a capability, with its `name`, its `version`, and its `gains`, at least one. `previousVersion` is the version from before, and `null` for a package the project did not hold or held from a path; `isNew` is `true` only for one it did not hold.
 - `unread`: each package the compiler did not read, with its `name` and the `error`. Nobody knows whether it gained a capability, so it never stands in `gained`. The command succeeds all the same.

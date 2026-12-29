@@ -54,7 +54,7 @@ The dependencies a newer version needs move with it. Where the locked range of a
 
 `bell update` takes the newest versions, whether an advisory reaches them or not, and warns of those one reaches; [bell audit --fix](#bell-audit---fix) moves only what it has to, to versions no advisory reaches.
 
-Before it writes the lockfile, `bell update` also reads what the changed packages may do to your machine, where the toolchain is on it, and warns when one gained a capability, such as IO. It refuses nothing. See [Capabilities](/docs/capabilities#the-warning-of-bell-add-and-bell-update).
+Before it writes the lockfile, `bell update` also reads what the changed packages may do to your machine, where the toolchain is on it, and warns when one gained a capability, such as IO. It refuses nothing. See [Capabilities](/docs/capabilities#the-warning-of-a-gained-capability).
 
 ## bell outdated
 
@@ -169,6 +169,8 @@ json   1.2.0 → 1.4.2
 
 The findings and the exit status are those of the new lockfile, so they tell what is left.
 
+As `bell update` does, it warns before it writes the lockfile when a changed package gained a capability, such as IO, and goes on. See [Capabilities](/docs/capabilities#the-warning-of-a-gained-capability).
+
 It moves as little as it can: it takes the nearest newer version no advisory reaches, and moves another package only where the fix needs it. It takes every advisory, whatever `--severity` says, since that option sets the exit status alone. It also runs where the lockfile is frozen, as in CI.
 
 What it does not do:
@@ -240,11 +242,11 @@ Below them stands a `▲` block for each kind of thing that needs you, with a li
 - **Passed over versions**: each package whose locked version the install added or changed, with the newer versions of its range that it did not take and the reason, as `took foo 1.2.0, passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (proved, but younger than the minimum release age until <time>, in 2 days)`. A version held back because the platform has not accepted it together with another package is listed too, as `(the platform accepted http 1.0.0 only with json 1.0.0)`. A version that only the lockfile or a conflict of ranges kept out is not listed.
 - **Younger than the minimum release age**: a newer proved version was left out for its age alone, and the block says how to take it now; see [Minimum release age](/docs/dependencies#minimum-release-age).
 
-A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `deprecated`, `advisories`, `platform`, and `passedOver` included, as `install`; see [JSON output](/docs/json-output#versions-held-back). `bell update` and `bell fetch` warn of advisories too. `bell add` and `bell update` also name each package that [gained a capability](/docs/capabilities#the-warning-of-bell-add-and-bell-update), and each one they could not read. `bell add -g` and `bell update -g`, which [keep programs](/docs/published-programs#keep-a-program-as-a-command) without a project, warn of neither: read the advisories of such a package with `bell advisory ls <name>`. See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
+A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `deprecated`, `advisories`, `platform`, and `passedOver` included, as `install`; see [JSON output](/docs/json-output#versions-held-back). `bell update` and `bell fetch` warn of advisories too. `bell add` and `bell update` also name each package that [gained a capability](/docs/capabilities#the-warning-of-a-gained-capability), and each one they could not read. `bell add -g` and `bell update -g`, which [keep programs](/docs/published-programs#keep-a-program-as-a-command) without a project, warn of neither: read the advisories of such a package with `bell advisory ls <name>`. See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
 
 ## Nothing runs
 
-Installing executes nothing. Rattle has no build scripts, so a package can carry no code that runs when it is installed. The [scripts](/docs/running#scripts) of your own `rattlebell.json` do not run either: only `bell run <name>` starts one. `bell add` and `bell update` can start the compiler of the pinned toolchain, which reads the sources of the changed packages and runs none of their code; see [Security](/docs/security#nothing-runs-on-install).
+Installing executes nothing. Rattle has no build scripts, so a package can carry no code that runs when it is installed. The [scripts](/docs/running#scripts) of your own `rattlebell.json` do not run either: only `bell run <name>` starts one. `bell add`, `bell update`, and `bell audit --fix` can start the compiler of the pinned toolchain, which reads the sources of the changed packages and runs none of their code; see [Security](/docs/security#nothing-runs-on-install).
 
 ## bell ls
 

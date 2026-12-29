@@ -154,7 +154,7 @@ ${LAST_LINE}
       `warning  Could not read what 2 packages may do
   json, sqlite: The compiler ended early.
   Fix: Run \`bell capabilities\` again.
-warning  Could not check 1 package for a yank or the platform checks
+warning  Could not check 1 package for a yank, an advisory, or the platform checks
   http: its document did not load. The registry failed.
 ${LAST_LINE}
 `,

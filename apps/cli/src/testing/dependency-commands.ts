@@ -48,6 +48,7 @@ import type { ReviewingCommandText } from '../toolchain/host.ts';
 
 import { buildNotStoredError, formatDocumentText } from '../lib/offline.ts';
 import { createPackageStore } from '../lib/store.ts';
+import { emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import { parseJsonValue } from '../resolve/json-text.ts';
 import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
@@ -145,8 +146,6 @@ export const emptyInstallReport: InstallReport = {
   passedOver: [],
   releaseAgeExclusion: null,
 };
-
-export const emptyCapabilityReview: CapabilityReview = { gained: [], unread: [] };
 
 export type SpecWaivingLists = {
   unsafeDependencies?: Record<string, string>;

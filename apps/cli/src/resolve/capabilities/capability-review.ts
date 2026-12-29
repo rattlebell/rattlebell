@@ -24,12 +24,15 @@ export type GainedPackage = {
   gains: CapabilityGain[];
 };
 
-// The field capabilities of the --json results of bell add and bell update.
+// The field capabilities of the --json results of bell add and bell update, and of the fix of bell audit.
 export type CapabilityReview = {
   gained: GainedPackage[];
   // Those the compiler did not read, of which nobody knows whether they gained something.
   unread: UnansweredPackage[];
 };
+
+// Of a change that leaves no package of the registry to read.
+export const emptyCapabilityReview: CapabilityReview = { gained: [], unread: [] };
 
 export type ReviewedGraph = {
   // Of registry packages alone: what stood at a path was another package.
