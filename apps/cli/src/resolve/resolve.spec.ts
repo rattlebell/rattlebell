@@ -8,6 +8,7 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
 import type { SpecPackageCheck } from '@rattlebell/contract/package-document.fixtures';
+import type { SearchBudget } from '@rattlebell/resolver/search';
 import type { CandidateRefusal, YoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import type { SpecAgedVersion } from '../testing/package-documents.ts';
@@ -16,6 +17,7 @@ import type {
   LocalPackage,
   NeededReleaseAgeExclusions,
   PassedOverPackage,
+  ProjectGraph,
   Resolution,
 } from './resolve.ts';
 
@@ -24,6 +26,7 @@ import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import {
   buildSpecAcceptedCheck,
+  buildSpecVersionAdvisory,
   specAcceptedElsewhere,
   specCompiler,
   specOtherCompiler,
@@ -37,7 +40,7 @@ import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refus
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecAgedPackageDocument, buildSpecIntegrity, SPEC_OLD_HOURS_AGO } from '../testing/package-documents.ts';
-import { loadNeededReleaseAgeExclusions, resolveDependencies } from './resolve.ts';
+import { loadNeededReleaseAgeExclusions, resolveDependencies, searchProjectGraph } from './resolve.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 
@@ -1945,6 +1948,247 @@ const refusedByPin: SpecPackageCheck[] = [
   ...specAcceptedElsewhere,
   { compiler: specCompiler, state: 'refused' },
 ];
+
+describe('resolveDependencies on versions an advisory reaches', () =>
+{
+  const advisories = [buildSpecVersionAdvisory()];
+
+  it.each<{ title: string; root: ManifestFixture; versions: SpecAgedVersion[]; isReleased: boolean; taken: string; }>([
+    {
+      title: 'the newer version without an advisory before an affected one',
+      root: { dependencies: { json: '^1.0.0' } },
+      versions: [{ version: '1.0.0' }, { version: '1.1.0', advisories: advisories }, { version: '1.2.0' }],
+      isReleased: true,
+      taken: '1.2.0',
+    },
+    {
+      title: 'the affected version where it is the newest',
+      root: { dependencies: { json: '^1.0.0' } },
+      versions: [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0', advisories: advisories }],
+      isReleased: true,
+      taken: '1.2.0',
+    },
+    {
+      title: 'the accepted version of a waived package before a newer one without an advisory',
+      root: { unsafeDependencies: { json: '^1.0.0' } },
+      versions: [
+        { version: '1.0.0' },
+        { version: '1.1.0', advisories: advisories },
+        { version: '1.2.0', platform: 'pending' },
+      ],
+      isReleased: true,
+      taken: '1.1.0',
+    },
+    {
+      title: 'the affected lock of a package nobody released',
+      root: { dependencies: { json: '^1.0.0' } },
+      versions: [{ version: '1.0.0', advisories: advisories }, { version: '1.1.0' }],
+      isReleased: false,
+      taken: '1.0.0',
+    },
+  ])('takes $title', async ({ root, versions, isReleased, taken }) =>
+  {
+    const inputs = { root: buildManifest(root), documents: [buildPackageDocument('json', versions)] };
+    const relocked = await resolveWith({
+      ...inputs,
+      locked: buildLockfile({ json: { version: '1.0.0' } }),
+      released: isReleased ? ['json'] : [],
+    });
+
+    expect(findResolvedPackage(relocked, 'json')).toMatchObject({ version: taken });
+
+    if (isReleased)
+    {
+      expect(findResolvedPackage(await resolveWith(inputs), 'json')).toMatchObject({ version: taken });
+    }
+  });
+});
+
+describe('searchProjectGraph', () =>
+{
+  type GraphFixture = {
+    root: ManifestFixture;
+    documents: PackageDocument[];
+    locked?: Record<string, { version: string; }>;
+    locals?: Record<string, LocalPackage>;
+    young?: 'wait' | 'take';
+    targets?: string[];
+    liftedNames?: string[];
+    budget?: SearchBudget;
+  };
+
+  const loadGraph = (fixture: GraphFixture): Promise<BellResult<ProjectGraph | null>> =>
+  {
+    return searchProjectGraph({
+      root: buildManifest(fixture.root),
+      compiler: null,
+      locals: buildLocals(fixture.locals ?? {}),
+      loadDocument: buildRegistry(fixture.documents).loadDocument,
+      now: NOW,
+      locked: fixture.locked === undefined ? null : buildLockfile(fixture.locked),
+      young: fixture.young ?? 'wait',
+      targets: new Set((fixture.targets ?? []).map((name) => packageNameSchema.parse(name))),
+      liftedNames: new Set((fixture.liftedNames ?? []).map((name) => packageNameSchema.parse(name))),
+      arrangeVersions: (versions) => versions,
+      budget: fixture.budget ?? { versionTriesLeft: 1000 },
+    });
+  };
+
+  const getGraph = async (fixture: GraphFixture): Promise<ProjectGraph> =>
+  {
+    const graph = getSpecValue(await loadGraph(fixture));
+
+    if (graph === null)
+    {
+      throw new Error('Expected a graph, and the search found none.');
+    }
+
+    return graph;
+  };
+
+  const twoMajorsDocument = buildPackageDocument('json', [{ version: '1.0.0' }, { version: '2.0.0' }]);
+
+  it('moves the targets off their locks alone, and names every range of the graph', async () =>
+  {
+    const graph = await getGraph({
+      root: { dependencies: { json: '^1.0.0', yaml: '^1.0.0' } },
+      documents: ['json', 'yaml'].map((name) =>
+      {
+        return buildPackageDocument(name, [{ version: '1.0.0' }, { version: '1.1.0' }]);
+      }),
+      locked: { json: { version: '1.0.0' }, yaml: { version: '1.0.0' } },
+      targets: ['json'],
+    });
+
+    expect(graph.lockfile.packages).toMatchObject({ json: { version: '1.1.0' }, yaml: { version: '1.0.0' } });
+    expect(graph.requirements).toMatchObject([{ name: 'json', range: '^1.0.0' }, { name: 'yaml', range: '^1.0.0' }]);
+    expect(graph).toMatchObject({ rangeChanges: [], youngVersions: [] });
+    expect(graph.namesNeedingYoungVersion).toEqual(new Set());
+  });
+
+  it('tries the versions as the caller arranges them, and none it drops', async () =>
+  {
+    const search = {
+      root: buildManifest({ dependencies: { json: '*' } }),
+      compiler: null,
+      locals: {},
+      loadDocument: buildRegistry([twoMajorsDocument]).loadDocument,
+      now: NOW,
+      locked: null,
+      young: 'wait' as const,
+      targets: new Set<PackageName>(),
+      liftedNames: new Set<PackageName>(),
+      budget: { versionTriesLeft: 1000 },
+    };
+    const oldest = await searchProjectGraph({ ...search, arrangeVersions: (versions) => versions.toReversed() });
+    const none = await searchProjectGraph({ ...search, arrangeVersions: () => [] });
+
+    expect(getSpecValue(oldest)?.lockfile.packages).toMatchObject({ json: { version: '1.0.0' } });
+    expect(getSpecValue(none)).toBeNull();
+  });
+
+  it('names the declared range of the root and of a path dependency for a lifted name', async () =>
+  {
+    const graph = await getGraph({
+      root: { dependencies: { json: '^1.0.0', helper: { path: '../helper' } } },
+      documents: [twoMajorsDocument],
+      locals: {
+        helper: { manifest: buildManifest({ name: 'helper', dependencies: { json: '~1.0.0' } }), path: '../helper' },
+      },
+      liftedNames: ['json'],
+    });
+
+    expect(graph.rangeChanges).toMatchObject([
+      { kind: 'declared', requirement: { requester: { kind: 'root' } }, accepted: { name: 'json', version: '2.0.0' } },
+      { kind: 'declared', requirement: { requester: { kind: 'path', name: 'helper' } } },
+    ]);
+  });
+
+  it('names one override, and no range beside it, for a version a registry package keeps out', async () =>
+  {
+    const graph = await getGraph({
+      root: { dependencies: { json: '^1.0.0' }, unsafeDependencies: { http: '^1.0.0' } },
+      documents: [
+        buildPackageDocument('http', [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }]),
+        twoMajorsDocument,
+      ],
+      liftedNames: ['json'],
+    });
+
+    expect(graph.rangeChanges).toEqual([{ kind: 'override', accepted: { name: 'json', version: '2.0.0' } }]);
+  });
+
+  it('names the override of the project that keeps a lifted name out', async () =>
+  {
+    const graph = await getGraph({
+      root: { dependencies: { json: '^1.0.0' }, overrides: { json: '^1.0.0' } },
+      documents: [twoMajorsDocument],
+      liftedNames: ['json'],
+    });
+
+    expect(graph.rangeChanges).toEqual([{ kind: 'override', accepted: { name: 'json', version: '2.0.0' } }]);
+    expect(graph.lockfile.overrides).toEqual({ json: '^1.0.0' });
+  });
+
+  it('admits the locked prerelease of a lifted name', async () =>
+  {
+    const graph = await getGraph({
+      root: { dependencies: { json: '1.0.0-rc.1' } },
+      documents: [buildPackageDocument('json', [{ version: '1.0.0-rc.1' }, { version: '1.0.0' }])],
+      locked: { json: { version: '1.0.0-rc.1' } },
+      liftedNames: ['json'],
+    });
+
+    expect(graph.lockfile.packages).toMatchObject({ json: { version: '1.0.0-rc.1' } });
+    expect(graph.rangeChanges).toEqual([]);
+  });
+
+  it('takes a young version only where the graph needs it, and names who needs it', async () =>
+  {
+    const fixture: GraphFixture = {
+      root: { dependencies: { http: '^1.0.0', yaml: '^1.0.0' } },
+      documents: [
+        buildPackageDocument('http', [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }]),
+        buildPackageDocument('json', [{ version: '1.0.0', hoursAgo: 1 }]),
+        buildPackageDocument('yaml', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 1 }]),
+      ],
+    };
+    const graph = await getGraph({ ...fixture, young: 'take' });
+
+    expect(getSpecValue(await loadGraph(fixture))).toBeNull();
+    expect(graph.lockfile.packages).toMatchObject({ json: { version: '1.0.0' }, yaml: { version: '1.0.0' } });
+    expect(graph.youngVersions).toMatchObject([{ name: 'json', version: '1.0.0', reason: { kind: 'too-young' } }]);
+    expect(graph.namesNeedingYoungVersion).toEqual(new Set(['http']));
+  });
+
+  it('counts the budget of the caller down, and finds nothing once it is spent', async () =>
+  {
+    const budget: SearchBudget = { versionTriesLeft: 1 };
+    const fixture: GraphFixture = {
+      root: { dependencies: { json: '^1.0.0' } },
+      documents: [twoMajorsDocument],
+      budget: budget,
+    };
+
+    expect(getSpecValue(await loadGraph(fixture))).not.toBeNull();
+    expect(budget.versionTriesLeft).toBe(0);
+    expect(getSpecValue(await loadGraph(fixture))).toBeNull();
+  });
+
+  it.each([{ title: 'a package of the graph', liftedNames: [] }, { title: 'a lifted one', liftedNames: ['json'] }])(
+    'ends with the error of a document of $title that does not load',
+    async ({ liftedNames }) =>
+    {
+      const graph = await loadGraph({
+        root: { dependencies: { json: '^1.0.0' } },
+        documents: [],
+        liftedNames: liftedNames,
+      });
+
+      expect(getSpecError(graph)).toEqual(notFoundError);
+    },
+  );
+});
 
 describe('resolveDependencies with a pinned compiler', () =>
 {
