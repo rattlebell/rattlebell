@@ -1,3 +1,4 @@
+import type { CommandName } from '@rattlebell/contract/commands';
 import type { BellError } from '@rattlebell/contract/errors';
 
 import type { ErrorView } from './error-view.ts';
@@ -5,15 +6,57 @@ import type { ErrorView } from './error-view.ts';
 import { findClosestName } from '../lib/closest-name.ts';
 import { GENERAL_USAGE } from './help.ts';
 
+// Names from npm, pnpm and Cargo. These are suggestions only. In particular, never turn uninstall into install
+// just because the words look alike.
+const familiarCommands = new Map<string, { name: CommandName; words?: string; }>([
+  ['uninstall', { name: 'remove' }],
+  ['rm', { name: 'remove' }],
+  ['upgrade', { name: 'update' }],
+  ['up', { name: 'update' }],
+  ['list', { name: 'ls' }],
+  ['view', { name: 'info' }],
+  ['show', { name: 'info' }],
+  ['ci', { name: 'install', words: '--frozen-lockfile' }],
+  ['start', { name: 'run', words: 'start' }],
+  ['doc', { name: 'docs' }],
+  ['clippy', { name: 'lint' }],
+  ['format', { name: 'fmt' }],
+]);
+
+const findFamiliarCall = (unknownName: string, commandNames: string[], hasMachineFormFlag: boolean): string | null =>
+{
+  const command = familiarCommands.get(unknownName);
+
+  if (command === undefined)
+  {
+    return null;
+  }
+
+  const name = hasMachineFormFlag ? `${command.name} -g` : command.name;
+
+  if (!commandNames.includes(name))
+  {
+    return null;
+  }
+
+  return command.words === undefined ? name : `${name} ${command.words}`;
+};
+
 // The error of a name bell does not know, and how a person reads it, since its code says no more than that a request is
 // invalid.
 export const buildUnknownCommand = (
   unknownName: string,
   commandNames: string[],
+  hasMachineFormFlag: boolean,
 ): { error: BellError; view: ErrorView; } =>
 {
-  const closestName = findClosestName(unknownName, commandNames);
-  const call = closestName === null ? 'Call' : `Run \`bell ${closestName}\`, the closest one, or call`;
+  const familiar = findFamiliarCall(unknownName, commandNames, hasMachineFormFlag);
+  const closestName = familiar ?? findClosestName(unknownName, commandNames);
+  const call = familiar !== null
+    ? `Try \`bell ${familiar}\`, or call`
+    : closestName === null
+    ? 'Call'
+    : `Run \`bell ${closestName}\`, the closest one, or call`;
 
   return {
     error: {
