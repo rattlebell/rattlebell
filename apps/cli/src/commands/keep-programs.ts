@@ -1,7 +1,7 @@
-import { join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import type { DependencyCombination } from '@rattlebell/contract/checks';
+import type { DependencyCombination, ServedProgram } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
@@ -13,10 +13,12 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
-import type { KeptPackage, KeptPackageChanges, KeptPackageRecord, RequestedPrograms } from '../lib/kept-programs.ts';
+import type { CommandPlaceState } from '../lib/command-links.ts';
+import type { KeptCommand, KeptPackage, KeptPackageChanges, RequestedPrograms } from '../lib/kept-programs.ts';
 import type {
   CommandLinkPlan,
   CommandLook,
+  CommandOwner,
   PackageInError,
   ProgramCalls,
   ReadyCommand,
@@ -24,7 +26,7 @@ import type {
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { FindOtherWay, ProgramSupply } from '../resolve/published-program.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { LoadedPackage } from './published-program.ts';
+import type { LoadedPackage, PreparedPrograms } from './published-program.ts';
 
 import { findCommandPath, loadCommandPlaceState, placeCommandLink } from '../lib/command-links.ts';
 import { formatPackageCall } from '../lib/package-arguments.ts';
@@ -33,6 +35,7 @@ import {
   buildCommandTakenError,
   buildRefusedProgramError,
   buildRequestedProgramsGoneError,
+  findCommandState,
   formatKeptUpdateCall,
   formatRemoveCall,
   isCommandHeld,
@@ -45,7 +48,13 @@ import { formatResolvedPackage, isSameCombination } from '../resolve/published-p
 import { createOtherWaySearch, findProgramSupply, listPublishedProgramNames } from '../resolve/published-program.ts';
 import { findNativeProgramMachine } from '../toolchain/host.ts';
 import { deleteCommandLinks, getCommandPlace } from './kept-command-links.ts';
-import { bringPublishedPrograms, loadPublishedPackage, loadRunMachine } from './published-program.ts';
+import {
+  bringPreparedPrograms,
+  isVersionApproved,
+  loadPublishedPackage,
+  loadRunMachine,
+  preparePublishedPrograms,
+} from './published-program.ts';
 
 // The kept versions count as old enough, so no age moves a package back that a person took young, and no other young
 // version comes in with it.
@@ -110,11 +119,19 @@ export const loadPackageToKeep = async (params: {
   });
 };
 
-type PackageToKeep = {
+// The record of a package as far as a plan reads those of others.
+export type CommandOwnerRecord = {
+  name: PackageName;
+  // The error of a broken record.
+  keptPackage: BellResult<CommandOwner>;
+};
+
+type PackageToPlan = {
   context: CommandContext;
-  changes: KeptPackageChanges;
   // Of every package, this one included.
-  records: KeptPackageRecord[];
+  records: CommandOwnerRecord[];
+  // The links an earlier package of the same run would have taken away by now, where the run only plans.
+  vacatedLinkPaths: string[];
   // null where nothing of the package is kept yet.
   keptPackage: KeptPackage | null;
   loaded: LoadedPackage;
@@ -124,10 +141,14 @@ type PackageToKeep = {
   // --yes. A program that is kept already at the version needs no answer either, while its file is the kept one.
   isConfirmed: boolean;
   commandText: 'bell add -g' | 'bell update -g';
+};
+
+type PackageToKeep = Omit<PackageToPlan, 'vacatedLinkPaths'> & {
+  changes: KeptPackageChanges;
   confirmedCallText: string;
 };
 
-const buildProgramCalls = (params: PackageToKeep): ProgramCalls =>
+const buildProgramCalls = (params: PackageToPlan): ProgramCalls =>
 {
   const formatCall = (commandText: 'bell add -g' | 'bell x', name: ProgramName): string =>
   {
@@ -147,25 +168,33 @@ const buildProgramCalls = (params: PackageToKeep): ProgramCalls =>
   };
 };
 
-const loadCommandLook = async (params: PackageToKeep, name: ProgramName): Promise<BellResult<CommandLook>> =>
+const findOtherCommandPath = async (params: PackageToPlan, name: ProgramName): Promise<string | null> =>
+{
+  const entries = (params.context.env['PATH'] ?? '').split(delimiter).filter((entry) =>
+  {
+    return !params.vacatedLinkPaths.includes(resolve(params.context.cwd, entry, name));
+  });
+
+  return entries.length === 0
+    ? null
+    : findCommandPath({ name: name, pathVariable: entries.join(delimiter), currentFolderPath: params.context.cwd });
+};
+
+const loadCommandLook = async (params: PackageToPlan, name: ProgramName): Promise<BellResult<CommandLook>> =>
 {
   // RATTLEBELL_BIN_DIR may name another folder now than when the command was made.
   const held = params.keptPackage?.commands.find((command) => command.name === name);
   const linkPath = held?.path ?? join(params.context.commandFolderPath, name);
-  const placeState = await loadCommandPlaceState(getCommandPlace(params.context, { name: name, path: linkPath }));
+  const placeState: BellResult<CommandPlaceState> = params.vacatedLinkPaths.includes(linkPath)
+    ? { success: true, value: { kind: 'free' } }
+    : await loadCommandPlaceState(getCommandPlace(params.context, { name: name, path: linkPath }));
 
   if (!placeState.success)
   {
     return placeState;
   }
 
-  const pathCommandPath = held === undefined
-    ? await findCommandPath({
-      name: name,
-      pathVariable: params.context.env['PATH'] ?? '',
-      currentFolderPath: params.context.cwd,
-    })
-    : null;
+  const pathCommandPath = held === undefined ? await findOtherCommandPath(params, name) : null;
 
   return {
     success: true,
@@ -174,7 +203,7 @@ const loadCommandLook = async (params: PackageToKeep, name: ProgramName): Promis
 };
 
 const loadCommandLooks = async (
-  params: PackageToKeep,
+  params: PackageToPlan,
   names: ProgramName[],
 ): Promise<BellResult<CommandLook[]>> =>
 {
@@ -200,17 +229,21 @@ const getCombination = (resolved: ResolvedPackage): DependencyCombination =>
   return resolved.programSet.dependencies;
 };
 
+// Whether the package is kept from the program set this machine would get now.
+const isSameProgramSet = (params: PackageToPlan): boolean =>
+{
+  return params.keptPackage !== null
+    && params.keptPackage.version === params.loaded.resolved.version.version
+    && isSameCombination(params.keptPackage.dependencies, params.loaded.resolved.dependencies);
+};
+
 // The kept commands whose file is the one this machine would get now, and stands whole in the program store.
 const loadCurrentCommands = async (
-  params: PackageToKeep,
+  params: PackageToPlan,
   supplies: ProgramSupply[],
 ): Promise<BellResult<ReadyCommand[]>> =>
 {
-  if (
-    params.keptPackage === null
-    || params.keptPackage.version !== params.loaded.resolved.version.version
-    || !isSameCombination(params.keptPackage.dependencies, params.loaded.resolved.dependencies)
-  )
+  if (params.keptPackage === null || !isSameProgramSet(params))
   {
     return { success: true, value: [] };
   }
@@ -239,14 +272,14 @@ const loadCurrentCommands = async (
     : loaded;
 };
 
-const isVersionKept = (params: PackageToKeep): boolean =>
+const isVersionKept = (params: PackageToPlan): boolean =>
 {
   return params.keptPackage?.version === params.loaded.resolved.version.version;
 };
 
 // Whether the kept package holds the very file this machine would get now. A build has no listed file, so it counts
 // while it takes the sources of the kept combination.
-const isSupplyKept = (params: PackageToKeep, supply: ProgramSupply): boolean =>
+const isSupplyKept = (params: PackageToPlan, supply: ProgramSupply): boolean =>
 {
   const { keptPackage } = params;
 
@@ -263,63 +296,12 @@ const getSupplyName = (supply: ProgramSupply): ProgramName =>
 
 // Whether the question for the programs had its answer, whoever gave it: each of them is kept at this version, with the
 // file it has now. Another file of the same version, as a new combination brings it, had none.
-const isEveryProgramKept = (params: PackageToKeep, names: ProgramName[], supplies: ProgramSupply[]): boolean =>
+const isEveryProgramKept = (params: PackageToPlan, names: ProgramName[], supplies: ProgramSupply[]): boolean =>
 {
   return names.every((name) =>
   {
     return supplies.some((supply) => getSupplyName(supply) === name && isSupplyKept(params, supply));
   });
-};
-
-const bringMissingCommands = async (params: {
-  toKeep: PackageToKeep;
-  // Of the commands that are missing.
-  looks: CommandLook[];
-  // Of every program to keep.
-  supplies: ProgramSupply[];
-  findOtherWay: FindOtherWay;
-}): Promise<BellResult<ReadyCommand[]>> =>
-{
-  const names = params.looks.map((look) => look.name);
-  const programs = await bringPublishedPrograms({
-    context: params.toKeep.context,
-    loaded: params.toKeep.loaded,
-    names: names,
-    wantedTarget: null,
-    isConfirmed: params.toKeep.isConfirmed || isEveryProgramKept(params.toKeep, names, params.supplies),
-    isVersionKept: isVersionKept(params.toKeep) && names.some((name) => isCommandHeld(params.toKeep.keptPackage, name)),
-    commandText: params.toKeep.commandText,
-    confirmedCallText: params.toKeep.confirmedCallText,
-    findOtherWay: params.findOtherWay,
-  });
-
-  if (!programs.success)
-  {
-    return programs;
-  }
-
-  return {
-    success: true,
-    value: params.looks.map((look) =>
-    {
-      const program = programs.value.find((candidate) => candidate.name === look.name);
-
-      if (program === undefined)
-      {
-        throw new Error(`Nothing brought the program ${look.name} to this machine.`);
-      }
-
-      return {
-        command: {
-          name: program.name,
-          path: look.linkPath,
-          origin: program.origin,
-          integrity: program.integrity,
-        },
-        programPath: program.path,
-      };
-    }),
-  };
 };
 
 type SettledPrograms = {
@@ -330,7 +312,7 @@ type SettledPrograms = {
 };
 
 // Finds the programs to keep and the places of their commands, and refuses what this machine or the names do not allow.
-const settlePrograms = async (params: PackageToKeep): Promise<BellResult<SettledPrograms>> =>
+const settlePrograms = async (params: PackageToPlan): Promise<BellResult<SettledPrograms>> =>
 {
   const calls = buildProgramCalls(params);
   const findOtherWay = createOtherWaySearch({
@@ -438,6 +420,274 @@ const settlePrograms = async (params: PackageToKeep): Promise<BellResult<Settled
   };
 };
 
+const buildNewPackage = (params: PackageToPlan, readyCommands: ReadyCommand[]): KeptPackage =>
+{
+  return {
+    registryUrl: params.context.registryUrl,
+    name: params.loaded.resolved.name,
+    version: params.loaded.resolved.version.version,
+    dependencies: getCombination(params.loaded.resolved),
+    requestedPrograms: params.requestedPrograms,
+    commands: readyCommands.map((ready) => ready.command)
+      .toSorted((left, right) => compareCodeUnits(left.name, right.name)),
+  };
+};
+
+export type PackagePlan = {
+  settled: SettledPrograms;
+  // The commands whose files this machine holds already.
+  currentCommands: ReadyCommand[];
+  // The places of the others, whose programs are still to be brought.
+  looksToBring: CommandLook[];
+  prepared: PreparedPrograms | null;
+  // Whether a person has to allow code of the version first.
+  needsConfirmation: boolean;
+  // Whether to apply the plan changes anything: a file, a link, or the record.
+  isChanged: boolean;
+};
+
+// Decides what to do for the commands of the package to be the ones that are asked for, and refuses whatever can be
+// refused before a question. It reads alone: no lock, no file, no link, no record, and no question.
+export const planPackagePrograms = async (params: PackageToPlan): Promise<BellResult<PackagePlan>> =>
+{
+  const settled = await settlePrograms(params);
+
+  if (!settled.success)
+  {
+    return settled;
+  }
+
+  const currentCommands = await loadCurrentCommands(params, settled.value.supplies);
+
+  if (!currentCommands.success)
+  {
+    return currentCommands;
+  }
+
+  const currentNames = currentCommands.value.map((ready) => ready.command.name);
+  const looksToBring = settled.value.looks.filter((look) => !currentNames.includes(look.name));
+  const namesToBring = looksToBring.map((look) => look.name);
+  const prepared = await preparePublishedPrograms({
+    context: params.context,
+    loaded: params.loaded,
+    names: namesToBring,
+    findOtherWay: settled.value.findOtherWay,
+    wantedTarget: null,
+    commandText: params.commandText,
+  });
+
+  if (!prepared.success)
+  {
+    return prepared;
+  }
+
+  const isAnswered = namesToBring.length === 0
+    || params.isConfirmed
+    || isEveryProgramKept(params, namesToBring, settled.value.supplies)
+    || await isVersionApproved(params.context, params.loaded, prepared.value);
+  const links = planCommandLinks({
+    keptPackage: params.keptPackage,
+    readyCommands: currentCommands.value,
+    looks: settled.value.looks,
+  });
+
+  return {
+    success: true,
+    value: {
+      settled: settled.value,
+      currentCommands: currentCommands.value,
+      looksToBring: looksToBring,
+      prepared: prepared.value,
+      needsConfirmation: !isAnswered,
+      isChanged: looksToBring.length > 0
+        || !isDeepStrictEqual(buildNewPackage(params, currentCommands.value), params.keptPackage)
+        || links.linksToDelete.length + links.linksToPlace.length > 0,
+    },
+  };
+};
+
+// added: a command the package did not hold. updated: another file than before. restored: the file of the record, which
+// was gone from the program store or whose link did not lead to it. unchanged: the command stays as it stands.
+export type CommandChange = 'added' | 'updated' | 'restored' | 'unchanged';
+
+export type PlannedCommand = Omit<KeptCommand, 'integrity'> & {
+  // null for a program this machine has yet to build, whose file nobody knows before.
+  integrity: KeptCommand['integrity'] | null;
+  change: CommandChange;
+};
+
+export type ForeseenPackage = {
+  // Every command the package would hold, sorted by name.
+  commands: PlannedCommand[];
+  removedCommands: ProgramName[];
+  // Where something of others stands in the place of a command, which would stay.
+  leftPaths: string[];
+  // The links that would go.
+  vacatedLinkPaths: string[];
+};
+
+const isLinkedTo = (look: CommandLook, programPath: string): boolean =>
+{
+  return findCommandState(look.placeState, { kind: 'whole', path: programPath }) === 'linked';
+};
+
+const foreseeProvedCommand = async (
+  params: PackageToPlan,
+  look: CommandLook,
+  program: ServedProgram,
+): Promise<BellResult<PlannedCommand>> =>
+{
+  // Also refuses a changed file in the store, which stops the update as well.
+  const storedPath = await params.context.programs.loadProgram(program);
+
+  if (!storedPath.success)
+  {
+    return storedPath;
+  }
+
+  const held = params.keptPackage?.commands.find((command) => command.name === look.name);
+  const isSameFile = held?.origin === 'proved' && held.integrity === program.integrity;
+  const sameFileChange = storedPath.value !== null && isLinkedTo(look, storedPath.value) ? 'unchanged' : 'restored';
+  const heldChange = isSameFile ? sameFileChange : 'updated';
+
+  return {
+    success: true,
+    value: {
+      name: look.name,
+      path: look.linkPath,
+      origin: 'proved',
+      integrity: program.integrity,
+      change: held === undefined ? 'added' : heldChange,
+    },
+  };
+};
+
+const foreseeBuiltCommand = (params: PackageToPlan, look: CommandLook): PlannedCommand =>
+{
+  const held = params.keptPackage?.commands.find((command) => command.name === look.name);
+  const heldChange = held?.origin === 'built' && isSameProgramSet(params) ? 'restored' : 'updated';
+
+  return {
+    name: look.name,
+    path: look.linkPath,
+    origin: 'built',
+    integrity: null,
+    change: held === undefined ? 'added' : heldChange,
+  };
+};
+
+const foreseeCommand = async (
+  params: PackageToPlan,
+  plan: PackagePlan,
+  look: CommandLook,
+): Promise<BellResult<PlannedCommand>> =>
+{
+  const current = plan.currentCommands.find((ready) => ready.command.name === look.name);
+
+  if (current !== undefined)
+  {
+    const change = isLinkedTo(look, current.programPath) ? 'unchanged' : 'restored';
+
+    return { success: true, value: { ...current.command, change: change } };
+  }
+
+  const served = (plan.prepared?.supplies ?? []).flatMap((supply) => supply.kind === 'proved' ? [supply.program] : [])
+    .find((program) => program.name === look.name);
+
+  return served === undefined
+    ? { success: true, value: foreseeBuiltCommand(params, look) }
+    : foreseeProvedCommand(params, look, served);
+};
+
+// Says what the plan would leave behind, without a change. It cannot foresee a download or a build that fails, nor the
+// answer of a person.
+export const foreseePackagePrograms = async (
+  params: PackageToPlan,
+  plan: PackagePlan,
+): Promise<BellResult<ForeseenPackage>> =>
+{
+  const commands = await collectEachResult(plan.settled.looks, (look) => foreseeCommand(params, plan, look));
+
+  if (!commands.success)
+  {
+    return commands;
+  }
+
+  const lostCommands = (params.keptPackage?.commands ?? []).filter((command) =>
+  {
+    return !plan.settled.looks.some((look) => look.name === command.name);
+  });
+  const places = await collectEachResult(lostCommands, async (command) =>
+  {
+    const state = await loadCommandPlaceState(getCommandPlace(params.context, command));
+
+    return state.success ? { success: true, value: { command: command, kind: state.value.kind } } : state;
+  });
+
+  return places.success
+    ? {
+      success: true,
+      value: {
+        commands: commands.value.toSorted((left, right) => compareCodeUnits(left.name, right.name)),
+        removedCommands: places.value.filter(({ kind }) => kind !== 'taken').map(({ command }) => command.name),
+        leftPaths: places.value.filter(({ kind }) => kind === 'taken').map(({ command }) => command.path),
+        vacatedLinkPaths: places.value.filter(({ kind }) => kind === 'own-link').map(({ command }) => command.path),
+      },
+    }
+    : places;
+};
+
+const bringMissingCommands = async (
+  params: PackageToKeep,
+  plan: PackagePlan,
+): Promise<BellResult<ReadyCommand[]>> =>
+{
+  if (plan.looksToBring.length === 0)
+  {
+    return { success: true, value: [] };
+  }
+
+  const programs = await bringPreparedPrograms({
+    context: params.context,
+    loaded: params.loaded,
+    prepared: plan.prepared,
+    findOtherWay: plan.settled.findOtherWay,
+    isVersionKept: params.keptPackage?.version === params.loaded.resolved.version.version
+      && plan.looksToBring.some((look) => isCommandHeld(params.keptPackage, look.name)),
+    isConfirmed: !plan.needsConfirmation,
+    commandText: params.commandText,
+    confirmedCallText: params.confirmedCallText,
+  });
+
+  if (!programs.success)
+  {
+    return programs;
+  }
+
+  return {
+    success: true,
+    value: plan.looksToBring.map((look) =>
+    {
+      const program = programs.value.find((candidate) => candidate.name === look.name);
+
+      if (program === undefined)
+      {
+        throw new Error(`Nothing brought the program ${look.name} to this machine.`);
+      }
+
+      return {
+        command: {
+          name: program.name,
+          path: look.linkPath,
+          origin: program.origin,
+          integrity: program.integrity,
+        },
+        programPath: program.path,
+      };
+    }),
+  };
+};
+
 // Answers the names of the commands it took away. A record names every own link at every moment of this order, so the
 // next call finishes what a stop leaves open.
 const saveCommands = async (params: {
@@ -508,54 +758,27 @@ export type KeptPackageOutcome = {
 // person, and nothing changes before every program is on this machine.
 export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellResult<KeptPackageOutcome>> =>
 {
-  const settled = await settlePrograms(params);
+  const packageToPlan = { ...params, vacatedLinkPaths: [] };
+  const planned = await planPackagePrograms(packageToPlan);
 
-  if (!settled.success)
+  if (!planned.success)
   {
-    return settled;
+    return planned;
   }
 
-  const currentCommands = await loadCurrentCommands(params, settled.value.supplies);
-
-  if (!currentCommands.success)
-  {
-    return currentCommands;
-  }
-
-  const currentNames = currentCommands.value.map((ready) => ready.command.name);
-  const broughtCommands = await bringMissingCommands({
-    toKeep: params,
-    looks: settled.value.looks.filter((look) => !currentNames.includes(look.name)),
-    supplies: settled.value.supplies,
-    findOtherWay: settled.value.findOtherWay,
-  });
+  const plan = planned.value;
+  const broughtCommands = await bringMissingCommands(params, plan);
 
   if (!broughtCommands.success)
   {
     return broughtCommands;
   }
 
-  const readyCommands = [...currentCommands.value, ...broughtCommands.value]
+  const readyCommands = [...plan.currentCommands, ...broughtCommands.value]
     .toSorted((left, right) => compareCodeUnits(left.command.name, right.command.name));
-  const newPackage: KeptPackage = {
-    registryUrl: params.context.registryUrl,
-    name: params.loaded.resolved.name,
-    version: params.loaded.resolved.version.version,
-    dependencies: getCombination(params.loaded.resolved),
-    requestedPrograms: params.requestedPrograms,
-    commands: readyCommands.map((ready) => ready.command),
-  };
-  const plan = planCommandLinks({
-    keptPackage: params.keptPackage,
-    readyCommands: readyCommands,
-    looks: settled.value.looks,
-  });
+  const newPackage = buildNewPackage(packageToPlan, readyCommands);
 
-  if (
-    broughtCommands.value.length === 0
-    && isDeepStrictEqual(newPackage, params.keptPackage)
-    && plan.linksToDelete.length + plan.linksToPlace.length === 0
-  )
+  if (!plan.isChanged)
   {
     return { success: true, value: { keptPackage: newPackage, isChanged: false, removedCommands: [] } };
   }
@@ -564,8 +787,12 @@ export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellRe
     context: params.context,
     changes: params.changes,
     newPackage: newPackage,
-    plan: plan,
-    packageInError: settled.value.packageInError,
+    plan: planCommandLinks({
+      keptPackage: params.keptPackage,
+      readyCommands: readyCommands,
+      looks: plan.settled.looks,
+    }),
+    packageInError: plan.settled.packageInError,
   });
 
   return removedCommands.success

@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 import { answerBytes, answerRedirect } from '@rattlebell/child-process/spec-registry.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
+import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
+import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandContext } from '../command.ts';
 import type { UpdateGlobalResult } from './update-global.ts';
@@ -477,7 +479,7 @@ describe('bell update -g', () =>
     expect(getSpecError(await updateSpecPrograms({ context: published.context, names: names }))).toEqual({
       code: 'not-found',
       message: 'No program of @acme/other is kept; the kept packages are: @acme/http.',
-      fix: 'Run `bell update -g [--yes] [<name>...]` again with only names of kept packages: @acme/http.',
+      fix: 'Run `bell update -g [--dry-run] [--yes] [<name>...]` again with only names of kept packages: @acme/http.',
     });
     expect(published.registry.requests).toHaveLength(requestCount);
   });
@@ -487,7 +489,7 @@ describe('bell update -g', () =>
     const { context } = await setUpSpecPublishedPackage(firstContent);
     const result = getSpecValue(await updateSpecPrograms({ context: context }));
 
-    expect(result).toEqual({ packages: [] });
+    expect(result).toEqual({ isDryRun: false, packages: [] });
     expect(drawSpecResult(updateGlobalCommand, result).plain).toBe(
       'No programs are kept. `bell add -g <name>` keeps those of a package\n',
     );
@@ -611,6 +613,181 @@ describe('bell update -g', () =>
     expect(result.packages).toMatchObject([{ outcome: 'unchanged' }]);
     expect(proofSystem.buildRuns).toHaveLength(1);
     expect(drawSpecResult(updateGlobalCommand, result).plain).toContain('http  tested, not proved  ');
+  });
+});
+
+describe('bell update -g --dry-run', () =>
+{
+  it('names each command the update would leave, what it would remove, and the question it would ask', async () =>
+  {
+    const published = await setUpSpecPublishedPackage(firstContent);
+    const { context } = published;
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
+    published.republish(secondContent);
+
+    const result = getSpecValue(await updateSpecPrograms({ context: context, dryRun: true, yes: false }));
+
+    expect(result).toEqual({
+      isDryRun: true,
+      packages: [{
+        outcome: 'updated',
+        name: 'acme__http',
+        previousVersion: '1.2.0',
+        version: '1.3.0',
+        commands: [
+          {
+            name: 'http',
+            path: getSpecCommandPath(context, 'http'),
+            origin: 'proved',
+            integrity: newHttpFile.integrity,
+            change: 'updated',
+          },
+          {
+            name: 'serve',
+            path: getSpecCommandPath(context, 'serve'),
+            origin: 'proved',
+            integrity: newServeFile.integrity,
+            change: 'added',
+          },
+        ],
+        removedCommands: ['migrate'],
+        needsConfirmation: true,
+      }],
+    });
+
+    const drawn = drawSpecResult(updateGlobalCommand, result);
+
+    expect(drawn.person.replaceAll(context.commandFolderPath, '/bin')).toBe(`
+  ✓ An update would move @acme/http 1.2.0 → 1.3.0
+    It would remove migrate
+    It would ask whether to allow code of @acme/http 1.3.0, unless the call holds --yes
+
+    http    proved   /bin/http    updated
+    serve   proved   /bin/serve   added
+
+  Next   b update -g @acme/http
+`);
+    expect(drawn.plain.replaceAll(context.commandFolderPath, '/bin')).toBe(
+      `An update would move @acme/http 1.2.0 → 1.3.0
+  It would remove migrate
+  It would ask whether to allow code of @acme/http 1.3.0, unless the call holds \`--yes\`
+  http   proved  /bin/http   updated
+  serve  proved  /bin/serve  added
+`,
+    );
+  });
+
+  it('foresees no question with --yes or with approval for every file on this route', async () =>
+  {
+    const published = await setUpSpecPublishedPackage(firstContent);
+    const { context } = published;
+    const loadNeedsConfirmation = async (yes: boolean): Promise<unknown> =>
+    {
+      const { packages } = getSpecValue(await updateSpecPrograms({ context: context, dryRun: true, yes: yes }));
+
+      return packages.map((update) => 'needsConfirmation' in update ? update.needsConfirmation : null);
+    };
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
+    published.republish(secondContent);
+
+    expect(await loadNeedsConfirmation(true)).toEqual([false]);
+    expect(await loadNeedsConfirmation(false)).toEqual([true]);
+
+    const version = {
+      registryUrl: context.registryUrl,
+      name: packageNameSchema.parse('acme__http'),
+      version: versionSchema.parse('1.3.0'),
+    };
+    const files = { programs: [newHttpFile.integrity, newServeFile.integrity], sources: [] };
+
+    getSpecValue(await context.approvals.saveApproval(version, files, 'container'));
+    expect(await loadNeedsConfirmation(false)).toEqual([true]);
+    getSpecValue(
+      await context.approvals.saveApproval(version, { programs: [newHttpFile.integrity], sources: [] }, 'native'),
+    );
+    expect(await loadNeedsConfirmation(false)).toEqual([true]);
+    getSpecValue(await context.approvals.saveApproval(version, files, 'native'));
+    expect(await loadNeedsConfirmation(false)).toEqual([false]);
+  });
+
+  it('exits with 1 where the update would fail, with its error, and with 0 where it would change something', async () =>
+  {
+    const published = await setUpSpecPublishedPackage(firstContent);
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
+    published.republish(secondContent);
+
+    expect((await runSpecBellInContext(published.context, ['update', '-g', '--dry-run'])).exitStatus).toBe(0);
+
+    await writeFile(getSpecCommandPath(published.context, 'serve'), 'of the person');
+
+    const run = await runSpecBellInContext(published.context, ['update', '-g', '--dry-run']);
+
+    expect(run.exitStatus).toBe(1);
+    expect(run.stdout).toContain('An update of @acme/http would fail\n  @acme/http 1.3.0 needs command names');
+  });
+
+  it('says what the update would leave alone in the place of a lost command', async () =>
+  {
+    const published = await setUpSpecPublishedPackage(firstContent);
+    const migratePath = getSpecCommandPath(published.context, 'migrate');
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
+    published.republish(secondContent);
+    await rm(migratePath);
+    await writeFile(migratePath, 'of the person');
+    getSpecValue(await updateSpecPrograms({ context: published.context, dryRun: true }));
+
+    expect(published.reportedEvents).toContainEqual({
+      kind: 'notice',
+      text: `bell would leave ${migratePath} as it is, since it is no link of bell any more`,
+    });
+  });
+
+  it('builds nothing on a Mac, and says that what the update would build is tested, not proved', async () =>
+  {
+    const { published, context, proofSystem } = await setUpSpecMacPackage({
+      file: httpFile,
+      builtText: '#!/bin/sh\necho built\n',
+    });
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
+    await rm(published.programsFolderPath, { recursive: true });
+
+    const result = getSpecValue(await updateSpecPrograms({ context: context, dryRun: true, yes: false }));
+
+    // Nobody knows the file of a build before it.
+    expect(result.packages).toMatchObject([{
+      outcome: 'updated',
+      commands: [{ name: 'http', origin: 'built', integrity: null, change: 'restored' }],
+      needsConfirmation: false,
+    }]);
+    expect(proofSystem.buildRuns).toHaveLength(1);
+    expect(drawSpecResult(updateGlobalCommand, result).plain).toMatch(/http {2}tested, not proved {2}\S+ {2}restored/u);
+    expect(await updateOnly(context)).toMatchObject({ outcome: 'updated', commands: [{ origin: 'built' }] });
+    expect(proofSystem.buildRuns).toHaveLength(2);
+  });
+
+  it('fails on a Mac for what would stop the build, such as a missing Python', async () =>
+  {
+    const { published, context } = await setUpSpecMacPackage({
+      file: httpFile,
+      builtText: '#!/bin/sh\necho built\n',
+    });
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
+    await rm(published.programsFolderPath, { recursive: true });
+
+    const bareContext: CommandContext = {
+      ...context,
+      host: { ...context.host, loadPythonProbe: () => Promise.resolve({ kind: 'missing' }) },
+    };
+    const foreseen = getSpecValue(await updateSpecPrograms({ context: bareContext, dryRun: true }));
+
+    expect(foreseen.packages).toMatchObject([{ outcome: 'failed', error: { code: 'host-unsupported' } }]);
+    expect(getSpecValue(await updateSpecPrograms({ context: bareContext })).packages).toEqual(foreseen.packages);
   });
 });
 

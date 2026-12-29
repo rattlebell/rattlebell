@@ -4,29 +4,32 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { compareVersions } from '@rattlebell/contract/versions';
 
-import type { Command, CommandContext } from '../command.ts';
+import type { Command } from '../command.ts';
 import type { KeptCommand, KeptPackage, KeptPackageChanges, KeptPackageRecord } from '../lib/kept-programs.ts';
 import type { Block } from '../output/blocks.ts';
-import type { LoadDocument } from '../resolve/resolve.ts';
-import type { LoadedPackage } from './published-program.ts';
+import type { PlannedCommand } from './keep-programs.ts';
+import type { PlannedUpdate, UpdateRun, UpdateSelection } from './kept-package-updates.ts';
 
 import { formatPackageCall } from '../lib/package-arguments.ts';
-import { buildStatus } from '../output/blocks.ts';
-import { isVersionRefusalError } from '../resolve/published-package.ts';
-import { buildRunDocumentLoader } from './install.ts';
-import { keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
+import { buildAside, buildStatus, parseProse } from '../output/blocks.ts';
+import { keepPackagePrograms } from './keep-programs.ts';
 import {
   buildCommandTable,
   buildFailedPackageBlock,
+  listCommandCells,
   listRemovedLines,
+  listUpdateSteps,
   nothingKeptBlock,
 } from './kept-command-blocks.ts';
-import { findKeptRecords } from './kept-package-search.ts';
+import {
+  buildUpdateRun,
+  findRecordsToUpdate,
+  loadPackageUpdate,
+  planKeptPackageUpdates,
+  UPDATE_COMMAND_TEXT,
+} from './kept-package-updates.ts';
 import { parseReleasedNames } from './update.ts';
-
-const COMMAND_TEXT = 'bell update -g';
 
 type GlobalUpdateUpdated = {
   outcome: 'updated';
@@ -52,62 +55,34 @@ type GlobalUpdateFailed = {
 
 type GlobalUpdate = GlobalUpdateUpdated | GlobalUpdateUnchanged | GlobalUpdateFailed;
 
-export type UpdateGlobalResult = {
+// What the update of a package would do, in the words of the update itself.
+type ForeseenGlobalUpdateUpdated = Omit<GlobalUpdateUpdated, 'commands'> & {
+  commands: PlannedCommand[];
+  // Whether the update asks a person first whether to allow code of the version.
+  needsConfirmation: boolean;
+};
+
+type ForeseenGlobalUpdateUnchanged = Omit<GlobalUpdateUnchanged, 'commands'> & {
+  commands: PlannedCommand[];
+};
+
+type ForeseenGlobalUpdate = ForeseenGlobalUpdateUpdated | ForeseenGlobalUpdateUnchanged | GlobalUpdateFailed;
+
+type UpdateGlobalResultDone = {
+  isDryRun: false;
   packages: GlobalUpdate[];
 };
 
-type UpdateRun = {
-  context: CommandContext;
-  changes: KeptPackageChanges;
-  loadDocument: LoadDocument;
-  isConfirmed: boolean;
+type UpdateGlobalResultForeseen = {
+  isDryRun: true;
+  packages: ForeseenGlobalUpdate[];
 };
 
-// The newest version bell takes, or the kept one while that is newer: a prerelease is taken by its name alone, so it is
-// not among the versions the newest one comes from. A kept version bell refuses by now, such as after a yank, gives way
-// to what the search for the newest one answered: an older version, or its refusal.
-const loadUpdatedPackage = async (run: UpdateRun, keptPackage: KeptPackage): Promise<BellResult<LoadedPackage>> =>
-{
-  const addCall = formatPackageCall({
-    context: run.context,
-    commandText: 'bell add -g',
-    options: {},
-    name: keptPackage.name,
-    version: null,
-  });
-  const loadVersion = (version: Version | null): Promise<BellResult<LoadedPackage>> =>
-  {
-    return loadPackageToKeep({
-      context: run.context,
-      loadDocument: run.loadDocument,
-      keptPackage: keptPackage,
-      young: { kind: 'wait' },
-      name: keptPackage.name,
-      version: version,
-      // This command takes names alone.
-      otherVersionFix: `Run \`${addCall}@<version>\` to take another version; \`bell info ${
-        formatPackageDisplayName(keptPackage.name)
-      }\` lists them.`,
-      retryText: `\`${addCall}\``,
-    });
-  };
-  const newest = await loadVersion(null);
-  const isNewestTheAnswer = newest.success
-    ? compareVersions(newest.value.resolved.version.version, keptPackage.version) >= 0
-    : !isVersionRefusalError(newest.error);
-
-  if (isNewestTheAnswer)
-  {
-    return newest;
-  }
-
-  const kept = await loadVersion(keptPackage.version);
-
-  return !kept.success && isVersionRefusalError(kept.error) ? newest : kept;
-};
+export type UpdateGlobalResult = UpdateGlobalResultDone | UpdateGlobalResultForeseen;
 
 const updateKeptPackage = async (
   run: UpdateRun,
+  changes: KeptPackageChanges,
   keptPackage: KeptPackage,
 ): Promise<BellResult<GlobalUpdateUpdated | GlobalUpdateUnchanged>> =>
 {
@@ -119,27 +94,23 @@ const updateKeptPackage = async (
     return records;
   }
 
-  const loaded = await loadUpdatedPackage(run, keptPackage);
+  const update = await loadPackageUpdate(run, {
+    records: records.value,
+    vacatedLinkPaths: [],
+    keptPackage: keptPackage,
+  });
 
-  if (!loaded.success)
+  if (!update.success)
   {
-    return loaded;
+    return update;
   }
 
   const outcome = await keepPackagePrograms({
-    context: run.context,
-    changes: run.changes,
-    records: records.value,
-    keptPackage: keptPackage,
-    loaded: loaded.value,
-    requestedPrograms: keptPackage.requestedPrograms,
-    // Without a version, bell add -g would take the kept one.
-    suggestedVersion: loaded.value.resolved.version.version,
-    isConfirmed: run.isConfirmed,
-    commandText: COMMAND_TEXT,
+    ...update.value,
+    changes: changes,
     confirmedCallText: formatPackageCall({
       context: run.context,
-      commandText: COMMAND_TEXT,
+      commandText: UPDATE_COMMAND_TEXT,
       options: { yes: true },
       name: keptPackage.name,
       version: null,
@@ -168,15 +139,100 @@ const updateKeptPackage = async (
   };
 };
 
-const updateRecord = async (run: UpdateRun, record: KeptPackageRecord): Promise<GlobalUpdate> =>
+const updateRecord = async (
+  run: UpdateRun,
+  changes: KeptPackageChanges,
+  record: KeptPackageRecord,
+): Promise<GlobalUpdate> =>
 {
   const updated = record.keptPackage.success
-    ? await updateKeptPackage(run, record.keptPackage.value)
+    ? await updateKeptPackage(run, changes, record.keptPackage.value)
     : record.keptPackage;
 
   return updated.success
     ? updated.value
     : { outcome: 'failed', name: record.name, error: updated.error };
+};
+
+const updatePackages = (
+  run: UpdateRun,
+  selection: UpdateSelection,
+): Promise<BellResult<UpdateGlobalResult>> =>
+{
+  const { keptPrograms } = run.context;
+
+  return keptPrograms.runExclusively(async (changes) =>
+  {
+    const records = await keptPrograms.loadKeptPackages();
+
+    if (!records.success)
+    {
+      return records;
+    }
+
+    const recordsToUpdate = findRecordsToUpdate(records.value, selection);
+
+    if (!recordsToUpdate.success)
+    {
+      return recordsToUpdate;
+    }
+
+    const updates: GlobalUpdate[] = [];
+
+    // One after another, since each may ask a question.
+    for (const record of recordsToUpdate.value)
+    {
+      updates.push(await updateRecord(run, changes, record));
+    }
+
+    return { success: true, value: { isDryRun: false, packages: updates } };
+  });
+};
+
+const toForeseenUpdate = (planned: PlannedUpdate): ForeseenGlobalUpdate =>
+{
+  if (planned.kind === 'failed')
+  {
+    return { outcome: 'failed', name: planned.name, error: planned.error };
+  }
+
+  const { keptPackage, loaded, plan, foreseen } = planned;
+  const { version } = loaded.resolved.version;
+
+  return plan.isChanged
+    ? {
+      outcome: 'updated',
+      name: keptPackage.name,
+      previousVersion: keptPackage.version,
+      version: version,
+      commands: foreseen.commands,
+      removedCommands: foreseen.removedCommands,
+      needsConfirmation: plan.needsConfirmation,
+    }
+    : { outcome: 'unchanged', name: keptPackage.name, version: version, commands: foreseen.commands };
+};
+
+const foreseeUpdates = async (
+  run: UpdateRun,
+  selection: UpdateSelection,
+): Promise<BellResult<UpdateGlobalResult>> =>
+{
+  const planned = await planKeptPackageUpdates(run, selection);
+
+  if (!planned.success)
+  {
+    return planned;
+  }
+
+  for (const leftPath of planned.value.flatMap((update) => update.kind === 'ready' ? update.foreseen.leftPaths : []))
+  {
+    run.context.report({
+      kind: 'notice',
+      text: `bell would leave ${leftPath} as it is, since it is no link of bell any more`,
+    });
+  }
+
+  return { success: true, value: { isDryRun: true, packages: planned.value.map(toForeseenUpdate) } };
 };
 
 const buildUpdateBlock = (update: GlobalUpdate): Block =>
@@ -207,6 +263,60 @@ const buildUpdateBlock = (update: GlobalUpdate): Block =>
   }
 };
 
+const buildForeseenTable = (commands: PlannedCommand[]): Block =>
+{
+  return {
+    kind: 'table',
+    header: null,
+    rows: commands.map((command) =>
+    {
+      return [...listCommandCells(command), command.change === 'unchanged' ? buildAside('unchanged') : command.change];
+    }),
+  };
+};
+
+const buildForeseenBlock = (update: ForeseenGlobalUpdate): Block =>
+{
+  switch (update.outcome)
+  {
+    case 'updated':
+    {
+      const packageText = formatPackageVersionDisplayName(update.name, update.version);
+
+      return buildStatus({
+        state: 'done',
+        title: update.previousVersion === update.version
+          ? `An update would change the commands of ${packageText}`
+          : `An update would move ${
+            formatPackageDisplayName(update.name)
+          } ${update.previousVersion} → ${update.version}`,
+        lines: [
+          ...(update.removedCommands.length === 0 ? [] : [`It would remove ${update.removedCommands.join(', ')}`]),
+          ...(update.needsConfirmation
+            ? [parseProse(`It would ask whether to allow code of ${packageText}, unless the call holds \`--yes\``)]
+            : []),
+        ],
+        body: [buildForeseenTable(update.commands)],
+      });
+    }
+    case 'unchanged':
+      return buildStatus({
+        state: 'done',
+        title: `${formatPackageVersionDisplayName(update.name, update.version)} is up to date`,
+        body: [buildForeseenTable(update.commands)],
+      });
+    case 'failed':
+      return buildFailedPackageBlock(`An update of ${formatPackageDisplayName(update.name)} would fail`, update.error);
+  }
+};
+
+const buildForeseenBlocks = (updates: ForeseenGlobalUpdate[]): Block[] =>
+{
+  const changedNames = updates.filter((update) => update.outcome === 'updated').map((update) => update.name);
+
+  return [...updates.map(buildForeseenBlock), ...listUpdateSteps(changedNames)];
+};
+
 export const updateGlobalCommand: Command<'update -g', UpdateGlobalResult> = {
   run: async (input, context) =>
   {
@@ -218,41 +328,22 @@ export const updateGlobalCommand: Command<'update -g', UpdateGlobalResult> = {
       return names;
     }
 
-    return context.keptPrograms.runExclusively(async (changes) =>
-    {
-      const records = await context.keptPrograms.loadKeptPackages();
+    const run = buildUpdateRun(context, { isConfirmed: input.options.yes, isDryRun: input.options['dry-run'] });
+    const selection = { names: names.value, usage: usage };
 
-      if (!records.success)
-      {
-        return records;
-      }
-
-      const recordsToUpdate = names.value === null
-        ? records
-        : findKeptRecords({ records: records.value, names: names.value, usage: usage });
-
-      if (!recordsToUpdate.success)
-      {
-        return recordsToUpdate;
-      }
-
-      const run: UpdateRun = {
-        context: context,
-        changes: changes,
-        loadDocument: buildRunDocumentLoader(context),
-        isConfirmed: input.options.yes,
-      };
-      const updates: GlobalUpdate[] = [];
-
-      // One after another, since each may ask a question.
-      for (const record of recordsToUpdate.value)
-      {
-        updates.push(await updateRecord(run, record));
-      }
-
-      return { success: true, value: { packages: updates } };
-    });
+    return input.options['dry-run'] ? foreseeUpdates(run, selection) : updatePackages(run, selection);
   },
-  blocks: (result) => result.packages.length === 0 ? [nothingKeptBlock] : result.packages.map(buildUpdateBlock),
-  exitStatus: (result) => result.packages.some((update) => update.outcome === 'failed') ? 1 : 0,
+  blocks: (result) =>
+  {
+    if (result.packages.length === 0)
+    {
+      return [nothingKeptBlock];
+    }
+
+    return result.isDryRun ? buildForeseenBlocks(result.packages) : result.packages.map(buildUpdateBlock);
+  },
+  exitStatus: (result) =>
+  {
+    return result.packages.some((update: GlobalUpdate | ForeseenGlobalUpdate) => update.outcome === 'failed') ? 1 : 0;
+  },
 };

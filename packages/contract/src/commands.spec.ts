@@ -92,7 +92,7 @@ describe('commandCatalogue', () =>
     const flag = ` -${machineFormOptions.global.short}`;
     const machineNames = names.filter((name) => name.endsWith(flag));
 
-    expect(machineNames).toEqual(['add -g', 'ls -g', 'update -g', 'remove -g']);
+    expect(machineNames).toEqual(['add -g', 'ls -g', 'outdated -g', 'update -g', 'remove -g']);
     expect(names).toEqual(expect.arrayContaining(machineNames.map((name) => name.slice(0, -flag.length))));
   });
 
@@ -105,7 +105,7 @@ describe('commandCatalogue', () =>
       .filter(([, description]) => 'global' in description.options)
       .map(([name]) => name);
 
-    expect(namesWithFlagFirst).toEqual(['add -g', 'ls -g', 'update -g', 'remove -g']);
+    expect(namesWithFlagFirst).toEqual(['add -g', 'ls -g', 'outdated -g', 'update -g', 'remove -g']);
     expect(namesWithFlag).toEqual(namesWithFlagFirst);
   });
 
