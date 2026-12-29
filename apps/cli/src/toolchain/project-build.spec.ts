@@ -8,7 +8,7 @@ import type { BuildOutcome, BuildRun } from '@rattlebell/proof-system/proof-syst
 
 import { buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
-import { buildSpecRejectedError, buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import type { BuildCommand } from '../resolve/build-command.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
@@ -63,7 +63,7 @@ describe('buildPrograms', () =>
   it('words rejected sources as its caller says', async () =>
   {
     const error = await loadSpecBuildError(
-      buildSpecSourcesRejected(buildSpecRejectedError({ crateName: 'serve', message: 'expected `;`' })),
+      buildSpecSourcesRejected({ crateName: 'serve', message: 'expected `;`' }),
     );
 
     expect(error).toEqual({
@@ -305,9 +305,7 @@ describe('buildOpenedProject', () =>
         buildProject: () =>
         {
           return Promise.resolve(
-            buildSpecSourcesRejected(
-              buildSpecRejectedError({ crateName: testCase.crateName, message: 'expected `;`' }),
-            ),
+            buildSpecSourcesRejected({ crateName: testCase.crateName, message: 'expected `;`' }),
           );
         },
       }),

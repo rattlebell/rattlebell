@@ -48,6 +48,10 @@ export const buildUnreadableCause = (cause: string): string =>
 // Starts an error that the tool or the compiler prints for a person.
 export const ERROR_LINE_PREFIX = 'error: ';
 
+// The compiler names the code of an error that has one, such as `error[moved-value]: `.
+export const errorPrefixPattern = /error(?:\[[^\]]+\])?: /u;
+export const errorLineExpression = new RegExp(`^${errorPrefixPattern.source}(.*)$`, 'su');
+
 // What the lines of one command said so far.
 export type ToolReport<TFindings, TEnd> = {
   findings: TFindings;
@@ -357,15 +361,15 @@ type PlacedMessage = ToolPlace & { message: string; };
 
 const buildSourceError = (
   toolProject: ToolProject,
-  crateName: PackageName,
+  packageName: PackageName,
   placedMessage: PlacedMessage,
 ): ToolSourceError =>
 {
-  const place = findSourcePlace({ toolProject: toolProject, crateName: crateName, toolPlace: placedMessage });
+  const place = findSourcePlace({ toolProject: toolProject, packageName: packageName, toolPlace: placedMessage });
 
   return {
     ground: readErrorGround(placedMessage.message),
-    error: { crateName: crateName, message: placedMessage.message, place: place },
+    error: { crateName: packageName, message: placedMessage.message, place: place },
   };
 };
 

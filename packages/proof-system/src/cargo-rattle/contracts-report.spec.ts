@@ -7,7 +7,7 @@ import type { ToolRunEnd } from './diagnostic-lines.ts';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildSpecRejectedError, buildSpecSourcesRejected } from '../rejected-sources.fixtures.ts';
+import { buildSpecSourcesRejected } from '../rejected-sources.fixtures.ts';
 import {
   buildClause,
   buildCrateLine,
@@ -285,11 +285,11 @@ describe('readContractsOutcome', () =>
       ],
     });
 
-    expect(outcome).toEqual(buildSpecSourcesRejected(buildSpecRejectedError({
+    expect(outcome).toEqual(buildSpecSourcesRejected({
       crateName: 'acme__base',
       message: 'nothing named `missing` is in scope',
       place: { path: 'src/lib.rt', line: 2, column: 1 },
-    })));
+    }));
   });
 
   it.each([

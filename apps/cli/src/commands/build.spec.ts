@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
-import { buildSpecRejectedError, buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 import type { BuildResult } from './build.ts';
@@ -313,12 +313,12 @@ describe('buildCommand', () =>
       buildProject: () =>
       {
         return Promise.resolve(buildSpecSourcesRejected(
-          buildSpecRejectedError({
+          {
             crateName: 'geometry',
             message: 'expected `;`\nfound `}`',
             place: { path: 'src/lib.rt', line: 3, column: 7 },
-          }),
-          buildSpecRejectedError({ crateName: 'app', message: 'no such crate' }),
+          },
+          { crateName: 'app', message: 'no such crate' },
         ));
       },
     });

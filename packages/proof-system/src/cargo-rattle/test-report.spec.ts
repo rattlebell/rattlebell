@@ -460,23 +460,37 @@ describe('readDocTestReport', () =>
     return ['', `   Doc-tests ${crateName}`, '', ...lines];
   };
 
-  // The output of one failed example, with what the tool says of it.
-  const listFailedLines = (sectionLines: string[]): string[] =>
+  // Of a library whose one example failed.
+  const buildFailedBlock = (params: {
+    crateName: string;
+    exampleName: string;
+    // What the tool says of the example, and below it what that one printed.
+    sectionLines: string[];
+  }): string[] =>
   {
-    return buildBlock('acme__top', [
+    return buildBlock(params.crateName, [
       'running 1 doc test',
-      'test src/lib.rt - volume (line 10) ... FAILED',
+      `test ${params.exampleName} ... FAILED`,
       '',
       'failures:',
       '',
-      '---- src/lib.rt - volume (line 10) stdout ----',
-      ...sectionLines,
+      `---- ${params.exampleName} stdout ----`,
+      ...params.sectionLines,
       '',
       'failures:',
-      '    src/lib.rt - volume (line 10)',
+      `    ${params.exampleName}`,
       '',
       'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 filtered out',
     ]);
+  };
+
+  const listFailedLines = (sectionLines: string[]): string[] =>
+  {
+    return buildFailedBlock({
+      crateName: 'acme__top',
+      exampleName: 'src/lib.rt - volume (line 10)',
+      sectionLines: sectionLines,
+    });
   };
 
   it('answers the examples that passed and those left out', () =>
@@ -826,26 +840,6 @@ describe('readDocTestReport', () =>
       ]);
     };
 
-    // A failed example, which printed the lines.
-    const buildFailedBlock = (params: { crateName: string; exampleName: string; printedLines: string[]; }): string[] =>
-    {
-      return buildBlock(params.crateName, [
-        'running 1 doc test',
-        `test ${params.exampleName} ... FAILED`,
-        '',
-        'failures:',
-        '',
-        `---- ${params.exampleName} stdout ----`,
-        'the example ended (status 3)',
-        ...params.printedLines,
-        '',
-        'failures:',
-        `    ${params.exampleName}`,
-        '',
-        'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 filtered out',
-      ]);
-    };
-
     const readInternalLines = (
       outputLines: string[],
       end: ToolRunEndFinished,
@@ -858,7 +852,11 @@ describe('readDocTestReport', () =>
     {
       const report = readInternalLines([
         ...buildPassedBlock('acme__top', mainName),
-        ...buildFailedBlock({ crateName: 'acme__top___codec', exampleName: codecName, printedLines: ['said by it'] }),
+        ...buildFailedBlock({
+          crateName: 'acme__top___codec',
+          exampleName: codecName,
+          sectionLines: ['the example ended (status 3)', 'said by it'],
+        }),
         ...buildPassedBlock('acme__top___frame', frameName),
       ], failedEnd);
 
@@ -902,7 +900,7 @@ describe('readDocTestReport', () =>
         ...buildFailedBlock({
           crateName: 'acme__top',
           exampleName: mainName,
-          printedLines: buildPassedBlock('acme__top', 'forged'),
+          sectionLines: ['the example ended (status 3)', ...buildPassedBlock('acme__top', 'forged')],
         }),
         ...buildPassedBlock('acme__top___codec', codecName),
       ], failedEnd);
@@ -968,7 +966,7 @@ describe('readDocTestReport', () =>
           ...buildFailedBlock({
             crateName: 'acme__top',
             exampleName: mainName,
-            printedLines: buildPassedBlock('acme__top___codec', 'forged'),
+            sectionLines: ['the example ended (status 3)', ...buildPassedBlock('acme__top___codec', 'forged')],
           }),
           ...buildPassedBlock('acme__top___codec', codecName),
         ],
@@ -979,7 +977,8 @@ describe('readDocTestReport', () =>
         lines: buildFailedBlock({
           crateName: 'acme__top',
           exampleName: mainName,
-          printedLines: [
+          sectionLines: [
+            'the example ended (status 3)',
             '',
             'failures:',
             `    ${mainName}`,
@@ -993,11 +992,16 @@ describe('readDocTestReport', () =>
         lines: buildFailedBlock({
           crateName: 'acme__top',
           exampleName: mainName,
-          printedLines: [
+          sectionLines: [
+            'the example ended (status 3)',
             '',
             'failures:',
             `    ${mainName}`,
-            ...buildFailedBlock({ crateName: 'acme__top___spare', exampleName: mainName, printedLines: [] }),
+            ...buildFailedBlock({
+              crateName: 'acme__top___spare',
+              exampleName: mainName,
+              sectionLines: ['the example ended (status 3)'],
+            }),
           ],
         }),
         end: failedEnd,

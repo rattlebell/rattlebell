@@ -18,6 +18,7 @@ import { readSourcesRejected } from './build-answer.ts';
 import {
   buildLineReader,
   ERROR_LINE_PREFIX,
+  errorLineExpression,
   NO_MORE_TEXT,
   readPlaceLine,
   readSourceError,
@@ -190,9 +191,6 @@ const parseLintCount = (text: string, closings: LintClosing[]): LintCount | null
   return null;
 };
 
-// Some errors carry a code, which names no lint.
-const sourceErrorPattern = /^error(?:\[[^\]\n]*\])?: (.+)$/su;
-
 // What a block says once its place came: a lint of the step, or an error of the sources, which has no name of a lint.
 const readPlacedBlock = (params: {
   toolProject: ToolProject;
@@ -209,7 +207,7 @@ const readPlacedBlock = (params: {
     // The step lints no crate but one of the root, also where it reads the source of another.
     const place = findSourcePlace({
       toolProject: params.toolProject,
-      crateName: params.toolProject.rootPackage.name,
+      packageName: params.toolProject.rootPackage.name,
       toolPlace: params.toolPlace,
     });
     const lints = [...params.findings.lints, { ...lint, place: place }];
@@ -217,7 +215,7 @@ const readPlacedBlock = (params: {
     return { kind: 'found', findings: { ...params.findings, lints: lints, block: { kind: 'excerpt' } } };
   }
 
-  const errorMessage = sourceErrorPattern.exec(params.text)?.[1];
+  const errorMessage = errorLineExpression.exec(params.text)?.[1];
 
   if (errorMessage === undefined)
   {

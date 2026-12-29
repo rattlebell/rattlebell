@@ -6,7 +6,6 @@ import type { ContractClause, FunctionContract, FunctionsOutcome, SourceRange } 
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
-import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { z } from 'zod';
 
 import { readSourcesRejected } from './build-answer.ts';
@@ -18,6 +17,7 @@ import {
   toolErrorLineSchema,
   toolPlaceShape,
 } from './diagnostic-lines.ts';
+import { sortBySource } from './source-order.ts';
 import { findSourcePlace } from './tool-project.ts';
 
 const placeSchema = z.object({ file: z.string(), ...toolPlaceShape });
@@ -99,7 +99,7 @@ type ContractsLineEffect = ToolLineEffect<ContractsFindings, ContractsEnd>;
 
 const toContractClause = (params: {
   toolProject: ToolProject;
-  crateName: PackageName;
+  packageName: PackageName;
   clause: ClauseLine;
 }): ContractClause =>
 {
@@ -125,13 +125,13 @@ const toBodyRange = (line: FunctionLine): SourceRange | null =>
 
 const toFunctionContract = (params: {
   toolProject: ToolProject;
-  crateName: PackageName;
+  packageName: PackageName;
   place: SourcePlace;
   line: FunctionLine;
 }): FunctionContract =>
 {
   return {
-    crateName: params.crateName,
+    crateName: params.packageName,
     path: params.line.path,
     proofName: params.line.antt.name,
     place: params.place,
@@ -141,7 +141,7 @@ const toFunctionContract = (params: {
     resultType: params.line.result,
     clauses: params.line.clauses.map((clause) =>
     {
-      return toContractClause({ toolProject: params.toolProject, crateName: params.crateName, clause: clause });
+      return toContractClause({ toolProject: params.toolProject, packageName: params.packageName, clause: clause });
     }),
     isComplete: params.line.clauses_complete,
     isAssumed: params.line.implementation === 'foreign',
@@ -187,7 +187,7 @@ const takeFunctionLine = (params: {
 
   const place = findSourcePlace({
     toolProject: params.toolProject,
-    crateName: packageName.value,
+    packageName: packageName.value,
     toolPlace: params.line.at,
   });
 
@@ -198,7 +198,7 @@ const takeFunctionLine = (params: {
 
   const functionContract = toFunctionContract({
     toolProject: params.toolProject,
-    crateName: packageName.value,
+    packageName: packageName.value,
     place: place,
     line: params.line,
   });
@@ -233,26 +233,6 @@ export const buildFunctionsReportReader = (
           return { kind: 'ended', end: line };
       }
     },
-  });
-};
-
-// The tool lists the functions of a file in an order of its own.
-const sortBySource = (packageFunctions: FunctionContract[]): FunctionContract[] =>
-{
-  const filePaths = [...new Set(packageFunctions.map((entry) => entry.place.path))];
-  const filePositions = new Map(filePaths.map((filePath, position) => [filePath, position]));
-  const getFilePosition = (entry: FunctionContract): number =>
-  {
-    return filePositions.get(entry.place.path) ?? 0;
-  };
-
-  return packageFunctions.toSorted((left, right) =>
-  {
-    return getFilePosition(left) - getFilePosition(right)
-      || left.place.line - right.place.line
-      || left.place.column - right.place.column
-      // Those one macro wrote share its place.
-      || compareCodeUnits(left.path, right.path);
   });
 };
 
@@ -304,7 +284,10 @@ export const readFunctionsOutcome = (run: ContractsRun): Result<FunctionsOutcome
     };
   }
 
-  const functions = [...findings.functionsByPackage.values()].flatMap(sortBySource);
+  const functions = [...findings.functionsByPackage.values()].flatMap((packageFunctions) =>
+  {
+    return sortBySource(packageFunctions, (functionContract) => functionContract);
+  });
 
   return { success: true, value: { kind: 'loaded', functions: functions } };
 };

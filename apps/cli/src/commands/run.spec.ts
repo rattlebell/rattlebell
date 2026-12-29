@@ -19,7 +19,7 @@ import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { getRootCrate, listProgramNames } from '@rattlebell/proof-system/proof-project';
-import { buildSpecRejectedError, buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadProject, saveManifest } from '../lib/project.ts';
@@ -239,9 +239,7 @@ echo "${run.mode} $1"`,
       proofSystem: createSpecProofSystem({
         buildProject: () =>
         {
-          return Promise.resolve(
-            buildSpecSourcesRejected(buildSpecRejectedError({ crateName: 'app', message: 'expected `;`' })),
-          );
+          return Promise.resolve(buildSpecSourcesRejected({ crateName: 'app', message: 'expected `;`' }));
         },
       }),
     });
@@ -325,9 +323,7 @@ echo "${run.mode} $1"`,
         {
           const [fault] = run.project.programs.faults;
 
-          return Promise.resolve(
-            buildSpecSourcesRejected(buildSpecRejectedError({ crateName: 'app', message: fault ?? 'no fault' })),
-          );
+          return Promise.resolve(buildSpecSourcesRejected({ crateName: 'app', message: fault ?? 'no fault' }));
         },
       }),
     });
@@ -982,9 +978,7 @@ exit 1`);
       title: 'the compiler rejects the sources',
       buildProject: () =>
       {
-        return Promise.resolve(
-          buildSpecSourcesRejected(buildSpecRejectedError({ crateName: 'app', message: 'expected `;`' })),
-        );
+        return Promise.resolve(buildSpecSourcesRejected({ crateName: 'app', message: 'expected `;`' }));
       },
       code: 'build-failed',
     },
@@ -1347,9 +1341,7 @@ describe('runCommand with a program of a dependency', () =>
       proofSystem: createSpecProofSystem({
         buildProject: () =>
         {
-          return Promise.resolve(
-            buildSpecSourcesRejected(buildSpecRejectedError({ crateName: 'acme__http', message: 'expected `;`' })),
-          );
+          return Promise.resolve(buildSpecSourcesRejected({ crateName: 'acme__http', message: 'expected `;`' }));
         },
       }),
     });

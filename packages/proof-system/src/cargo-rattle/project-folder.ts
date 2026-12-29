@@ -21,7 +21,7 @@ import { TESTS_FOLDER_NAME } from '../package/tests.ts';
 import { crateRootFileNames, getFileName } from '../source-folders.ts';
 import { getRecipePath } from './proof-kit.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
-import { isProofSourcePath } from './tool-project.ts';
+import { isProofSourcePath, listSourceCrates } from './tool-project.ts';
 
 // The folders below the work folder of a run. The tool writes to no other place.
 export type ToolFolders = {
@@ -187,8 +187,7 @@ const computeProofInputDigest = (
   const packageEntries = toolProject.packages
     .toSorted((left, right) => compareCodeUnits(left.name, right.name))
     .map((entry) => [entry.name, entry.version, entry.unprovedModules, entry.axioms]);
-  const crateEntries = toolProject.crates
-    .filter((crate) => crate.kind !== 'generated-program')
+  const crateEntries = listSourceCrates(toolProject)
     .toSorted((left, right) => compareCodeUnits(left.name, right.name))
     .map((crate) =>
     {
@@ -255,7 +254,7 @@ export const writeToolProject = async (params: {
       const rootlessPackageNames: PackageName[] = [];
       const inputFiles: ProofInputFile[] = [];
 
-      for (const crate of params.toolProject.crates.filter((entry) => entry.kind !== 'generated-program'))
+      for (const crate of listSourceCrates(params.toolProject))
       {
         const crateFolderPath = join(params.folders.projectFolderPath, crate.toolFolderPath);
         const copiedPaths = await copyCrateSources({
