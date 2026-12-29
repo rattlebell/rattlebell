@@ -347,13 +347,18 @@ export const loadProjectContracts = async (
       const rooted = params.crateName === null
         ? opened
         : rootRunAtCrate(opened, { name: params.crateName, programs: noPackagePrograms });
+      const sourcesTexts = deriveSourcesTexts({
+        rootCrate: getRootCrate(rooted.run.project),
+        projectName: opened.project.manifest.name,
+        commandText: params.commandText,
+      });
 
       return buildDocument({
         proofSystem: rooted.proofSystem,
         run: rooted.run,
         context: params.context,
         workFolderPath: workFolderPath,
-        ...deriveSourcesTexts(rooted, params.commandText),
+        ...sourcesTexts,
         tooLargeFix: params.crateName === null
           ? `Offer fewer functions and types from the project, or shorten their contracts and doc comments, then run \`${params.commandText}\` again.`
           : `${

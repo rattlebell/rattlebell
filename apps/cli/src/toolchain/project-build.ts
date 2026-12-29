@@ -123,26 +123,28 @@ export const buildDependencySourcesTexts = (params: {
   };
 };
 
-// The root of the run where it is a crate below the project; null where it is the project itself.
-const findRootDependency = (opened: OpenedBuildRun): ProofCrate | null =>
+// The root of a run where it is a crate below the project; null where it is the project itself.
+const findRootDependency = (rootCrate: ProofCrate, projectName: PackageName): ProofCrate | null =>
 {
-  const rootCrate = getRootCrate(opened.run.project);
-
   // No package below a project can bear its name, because that would be a cycle.
-  return rootCrate.name === opened.project.manifest.name ? null : rootCrate;
+  return rootCrate.name === projectName ? null : rootCrate;
 };
 
-// Of the root of the run, the project or a crate below it.
-export const deriveSourcesTexts = (opened: OpenedBuildRun, commandText: CompilerCommandText): SourcesTexts =>
+export const deriveSourcesTexts = (params: {
+  // Of the run, the project or a crate below it.
+  rootCrate: ProofCrate;
+  projectName: PackageName;
+  commandText: CompilerCommandText;
+}): SourcesTexts =>
 {
-  const dependency = findRootDependency(opened);
+  const dependency = findRootDependency(params.rootCrate, params.projectName);
 
   return dependency === null
-    ? buildProjectSourcesTexts(commandText)
+    ? buildProjectSourcesTexts(params.commandText)
     : buildDependencySourcesTexts({
       name: dependency.name,
       version: dependency.version,
-      commandText: commandText,
+      commandText: params.commandText,
     });
 };
 
@@ -186,10 +188,17 @@ const buildDependencyPlaces = (dependency: ProofCrate, command: BuildCommand): B
 
 const deriveBuildSubject = (opened: OpenedBuildRun, command: BuildCommand): BuildSubject =>
 {
-  const dependency = findRootDependency(opened);
+  const rootCrate = getRootCrate(opened.run.project);
+  const projectName = opened.project.manifest.name;
+  const dependency = findRootDependency(rootCrate, projectName);
   const places = dependency === null ? buildProjectPlaces(command) : buildDependencyPlaces(dependency, command);
+  const sourcesTexts = deriveSourcesTexts({
+    rootCrate: rootCrate,
+    projectName: projectName,
+    commandText: command.text,
+  });
 
-  return { ...deriveSourcesTexts(opened, command.text), ...places };
+  return { ...sourcesTexts, ...places };
 };
 
 export const buildRejectedSourcesError = (params: SourcesTexts & { errors: SourceError[]; }): BellError =>
