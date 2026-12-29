@@ -160,9 +160,11 @@ describe('addCommand', () =>
         },
       },
     });
+    // The next step asks the registry of this call.
     expect(drawSpecResult(addCommand, getSpecValue(added)).plain).toContain(`
 warning  Reached by a security advisory: 1 package
   yaml 0.3.0: RATTLEBELL-2026-0001 (high), no version fixes it yet: A crafted path escapes the folder it is joined to.
+  \`bell audit --fix --registry https://r.test\` moves to a version no advisory reaches, where the ranges allow one
 `);
   });
 

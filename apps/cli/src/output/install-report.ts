@@ -13,6 +13,7 @@ import { formatRefusedVersions, formatVersionRefusal } from '@rattlebell/resolve
 
 import type { BroughtPackages, InstallReport, InstallResult } from '../commands/install.ts';
 import type {
+  AdvisoryReport,
   AffectedVersion,
   DeprecatedVersion,
   UncheckedPackage,
@@ -74,14 +75,16 @@ export const formatNamedPackageCount = (items: { name: PackageName; }[]): string
   return formatPackageCount(new Set(items.map((item) => item.name)).size);
 };
 
-const listAffectedBlocks = (affected: AffectedVersion[]): Block[] =>
+const listAffectedBlocks = ({ affected, fixCommand }: AdvisoryReport): Block[] =>
 {
   return listFindingBlocks({
     state: 'attention',
     items: affected,
     formatTitle: () => `Reached by a security advisory: ${formatNamedPackageCount(affected)}`,
     buildLines: (item) => [formatAffectedLine(item)],
-    note: parseAsideProse('`bell audit --fix` moves to a version no advisory reaches, where the ranges allow one'),
+    note: fixCommand === null
+      ? null
+      : parseAsideProse(`\`${fixCommand}\` moves to a version no advisory reaches, where the ranges allow one`),
   });
 };
 
@@ -176,7 +179,7 @@ export const listInstallAttentionBlocks = (report: InstallReport): Block[] =>
       buildLines: (yanked) => [formatYankedLine(yanked)],
       note: buildAside('A locked version stays installed, but a new resolution does not take it'),
     }),
-    ...listAffectedBlocks(report.advisories.affected),
+    ...listAffectedBlocks(report.advisories),
     ...listDeprecatedBlocks(report.deprecated),
     ...listUncheckedBlocks(report.yanks.unchecked),
     ...listFindingBlocks({

@@ -62,7 +62,6 @@ const reviewSpecStep = async (askPerson: AskPerson | null): Promise<{
   const events: CommandEvent[] = [];
   const reviewed = await reviewStep({
     context: { askPerson: askPerson, report: (event) => events.push(event) },
-    noticeText: 'json moves to 1.2.0.',
     question: { blocks: [buildNote('json moves to 1.2.0')], question: 'Install it? [y/N]' },
     step: 'the move of json',
     confirmation: 'Run the command again at a terminal.',
@@ -73,11 +72,11 @@ const reviewSpecStep = async (askPerson: AskPerson | null): Promise<{
 
 describe('reviewStep', () =>
 {
-  it('goes on without a person, and says what the step does', async () =>
+  it('goes on without a person, and shows what one reads before the question, without the question', async () =>
   {
     expect(await reviewSpecStep(null)).toEqual({
       reviewed: { success: true, value: null },
-      events: [{ kind: 'notice', text: 'json moves to 1.2.0.' }],
+      events: [{ kind: 'block-notice', blocks: [buildNote('json moves to 1.2.0')] }],
     });
   });
 

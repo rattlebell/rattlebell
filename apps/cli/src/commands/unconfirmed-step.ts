@@ -61,19 +61,17 @@ export const confirmStep = async (params: ConfirmStepParams): Promise<BellResult
   };
 };
 
-// For a step the call itself asks for: a person at a terminal can still stop it, and a run without one says what it does
-// and goes on.
+// For a step the call itself asks for: a person at a terminal can still stop it, and a run without one shows what the
+// person reads before they answer, and goes on.
 export const reviewStep = async (
   params: Pick<ConfirmStepParams, 'question' | 'step' | 'confirmation'> & {
     context: Pick<CommandContext, 'askPerson' | 'report'>;
-    // What the question shows, as the notice of a run without a person.
-    noticeText: string;
   },
 ): Promise<BellResult<null>> =>
 {
   if (params.context.askPerson === null)
   {
-    params.context.report({ kind: 'notice', text: params.noticeText });
+    params.context.report({ kind: 'block-notice', blocks: params.question.blocks });
 
     return { success: true, value: null };
   }

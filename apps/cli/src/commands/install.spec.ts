@@ -435,6 +435,7 @@ warning  Deprecated: 2 packages
     const advisories = {
       affected: [{ name: 'json', version: '1.2.0', advisory: advisory }],
       unserved: ['yaml'],
+      fixCommand: 'bell audit --fix --registry https://r.test',
     };
 
     expect(await runInstall(null)).toMatchObject({ success: true, value: { advisories: advisories } });
@@ -461,6 +462,7 @@ warning  Deprecated: 2 packages
           },
         ],
         unserved: [toSpecName('yaml')],
+        fixCommand: 'bell audit --fix',
       },
     });
 

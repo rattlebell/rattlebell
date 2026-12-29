@@ -1,9 +1,10 @@
 import type { AdvisorySeverity } from '@rattlebell/contract/advisories';
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import { compareSeverities } from '@rattlebell/contract/advisories';
+import { advisorySeverities, compareSeverities } from '@rattlebell/contract/advisories';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { formatLimitedList, formatReleaseAgeEnd, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
@@ -19,7 +20,7 @@ import type {
   UncheckedPackage,
 } from '../resolve/locked-versions.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { AuditFix, LockedGraph } from './audit-fix.ts';
+import type { AuditFix } from './audit-fix.ts';
 
 import { parseSeverityOption } from '../lib/advisory-fields.ts';
 import { collectShortestChains } from '../lib/dependency-chains.ts';
@@ -200,31 +201,36 @@ const loadGraphAudit = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
   manifest: ProjectManifest;
-  graph: LockedGraph;
+  lockfile: LockfileFormat2;
 }): Promise<GraphAudit> =>
 {
+  const registry = findRegistryOption(params.context);
   const locked = await loadAnsweredLockedVersions({
     loadDocument: params.loadDocument,
-    versions: listLockedRegistryVersions({ formatVersion: 2, packages: params.graph.packages }),
+    versions: listLockedRegistryVersions(params.lockfile),
   });
   const found = listLockedVersionFindings({
+    packages: params.lockfile.packages,
     locked: locked,
     root: params.manifest,
-    compiler: params.graph.compiler,
+    compiler: params.lockfile.toolchain?.compiler ?? null,
     now: params.context.now(),
-    registry: findRegistryOption(params.context),
+    registry: registry,
   });
 
   return {
     ...found,
-    advisories: buildAdvisoryReport(locked),
+    advisories: buildAdvisoryReport(locked, registry),
     isUnanswered: locked.length > 0 && found.unchecked.length === locked.length,
   };
 };
 
+// Without the option every advisory counts, so the least severe one does.
 const parseFailingSeverity = (severityOption: string | null): BellResult<AdvisorySeverity> =>
 {
-  return severityOption === null ? { success: true, value: 'low' } : parseSeverityOption(severityOption);
+  return severityOption === null
+    ? { success: true, value: advisorySeverities[0] }
+    : parseSeverityOption(severityOption);
 };
 
 export const auditCommand: Command<'audit', AuditResult> = {
@@ -245,10 +251,6 @@ export const auditCommand: Command<'audit', AuditResult> = {
     }
 
     const { project, lockfile } = files.value;
-    const lockedGraph: LockedGraph = {
-      packages: lockfile.packages,
-      compiler: lockfile.toolchain?.compiler ?? null,
-    };
     const runLoadDocument = buildRunDocumentLoader(context);
 
     context.report({ kind: 'activity', label: 'Checking the locked versions', progress: null });
@@ -261,7 +263,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
           context: context,
           loadDocument: loadDocument,
           manifest: project.manifest,
-          graph: lockedGraph,
+          lockfile: lockfile,
         });
         const [firstUnchecked] = audit.unchecked;
 
@@ -277,9 +279,9 @@ export const auditCommand: Command<'audit', AuditResult> = {
       return audited;
     }
 
-    const buildResult = (audit: GraphAudit, graph: LockedGraph, fix: AuditFix | null): AuditResult =>
+    const buildResult = (audit: GraphAudit, auditedLockfile: LockfileFormat2, fix: AuditFix | null): AuditResult =>
     {
-      const chains = collectShortestChains(project.manifest, graph.packages);
+      const chains = collectShortestChains(project.manifest, auditedLockfile.packages);
 
       return {
         projectName: project.manifest.name,
@@ -300,7 +302,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
     {
       return {
         success: true,
-        value: buildResult(audited.value, lockedGraph, input.options.fix ? emptyAuditFix : null),
+        value: buildResult(audited.value, lockfile, input.options.fix ? emptyAuditFix : null),
       };
     }
 
@@ -316,21 +318,15 @@ export const auditCommand: Command<'audit', AuditResult> = {
       return fixed;
     }
 
-    const { fix, installed } = fixed.value;
-
-    if (installed === null)
-    {
-      return { success: true, value: buildResult(audited.value, lockedGraph, fix) };
-    }
-
-    const left = await loadGraphAudit({
+    const { fix, lockfile: fixedLockfile } = fixed.value;
+    const left = fix.changes.length === 0 ? audited.value : await loadGraphAudit({
       context: context,
       loadDocument: runLoadDocument,
       manifest: project.manifest,
-      graph: installed,
+      lockfile: fixedLockfile,
     });
 
-    return { success: true, value: buildResult(left, installed, fix) };
+    return { success: true, value: buildResult(left, fixedLockfile, fix) };
   },
   blocks: (result) =>
   {

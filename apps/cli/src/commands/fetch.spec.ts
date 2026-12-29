@@ -136,6 +136,7 @@ Proof kit                          downloaded
     expect(fetched.advisories).toEqual({
       affected: [{ name: 'geometry', version: '1.0.0', advisory: advisory }],
       unserved: [],
+      fixCommand: 'bell audit --fix --registry https://r.test',
     });
     expect(drawSpecResult(fetchCommand, fetched).plain).toContain(`warning  Reached by a security advisory: 1 package
   geometry 1.0.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it is joined to.

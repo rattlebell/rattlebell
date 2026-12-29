@@ -387,6 +387,7 @@ const loadCheckedLockedVersions = async (params: {
       locked: answered,
       root: params.plan.manifest,
       compiler: params.plan.lockfile.toolchain?.compiler ?? null,
+      registry: findRegistryOption(params.context),
     }),
   };
 };
@@ -487,8 +488,9 @@ type CheckedInstallPlan = InstallPlan & {
 export type ProjectInstall = {
   // The files of the project as the install found them.
   previous: InstallFiles;
-  // The one the project holds now.
+  // Each the one the project holds now.
   manifest: ProjectManifest;
+  lockfile: LockfileFormat2;
   result: InstallResult;
   // The part of the result for a command whose own result leaves the packages out.
   report: InstallReport;
@@ -645,6 +647,7 @@ export const installProject = async (params: {
     value: {
       previous: previous,
       manifest: plan.manifest,
+      lockfile: plan.lockfile,
       result: {
         packages: plan.lockfile.packages,
         lockfileChanged: lockfileChanged,

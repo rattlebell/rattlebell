@@ -306,13 +306,6 @@ const listPinChangeLines = (report: UnprovedLockedVersions): string[] =>
   return [...unprovedLines, ...uncheckedLines];
 };
 
-const formatPinChangeReport = (report: UnprovedLockedVersions, compilerText: string): string =>
-{
-  return `${LOCKFILE_FILE_NAME} locks packages that are not known to be proved with ${compilerText}:
-${listPinChangeLines(report).map((line) => `  ${line}`).join('\n')}
-${PIN_CHANGE_EFFECT}`;
-};
-
 const buildPinChangeQuestion = (report: UnprovedLockedVersions, wanted: WantedToolchain): PersonQuestion =>
 {
   const lines = listPinChangeLines(report);
@@ -352,7 +345,6 @@ const reviewPinChange = async (params: {
 
   const reviewed = await reviewStep({
     context: params.context,
-    noticeText: formatPinChangeReport(report, formatCompilerText(params.wanted.toolchain.compiler)),
     question: buildPinChangeQuestion(report, params.wanted),
     step: `the change of the pin to ${params.wanted.pin}`,
     confirmation: `Run \`${formatInstallCommand(params.wanted)}\` again at a terminal and answer the question with y.`,
