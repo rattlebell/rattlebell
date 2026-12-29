@@ -5,10 +5,12 @@
 #   bash --login scripts/run-in-wsl2.sh install
 #   bash --login scripts/run-in-wsl2.sh project <folder>
 #   bash --login scripts/run-in-wsl2.sh clones <folder>
-#   bash --login scripts/run-in-wsl2.sh clock
+#   bash --login scripts/run-in-wsl2.sh wrong-clock
+#   bash --login scripts/run-in-wsl2.sh right-clock
 #
 # It needs apps/cli/dist/bell.mjs, which `pnpm --filter rattlebell run build` makes. A relative folder counts from the
-# home folder. It ends at the first command that fails. .github/workflows/wsl2.yml makes the clones between the stages.
+# home folder. It ends at the first command that fails. What Windows does between the stages, the clones by Git and
+# `wsl --shutdown` between the two clocks, stands in .github/workflows/wsl2.yml.
 #
 # A backtick is Markdown here, and what else stands in single quotes is for another shell to expand.
 # shellcheck disable=SC2016
@@ -118,15 +120,17 @@ check_clones() {
   require_text "$output" 'use LF line endings'
 }
 
-# As after a sleep of the machine, only longer.
-check_clock() {
+# As after a sleep of the machine, only longer. The clock stays wrong until WSL2 starts anew.
+check_wrong_clock() {
   local output
   sudo date --set='400 days ago'
   output="$(bell toolchain ls 2>&1 || true)"
-  sudo hwclock --hctosys
-  date
   printf '%s\n' "$output"
   require_text "$output" 'by the clock of this machine'
+}
+
+check_right_clock() {
+  date
   bell toolchain ls
 }
 
@@ -136,6 +140,7 @@ case "${1:-}" in
   install) install_bell ;;
   project) run_project "$2" ;;
   clones) check_clones "$2" ;;
-  clock) check_clock ;;
-  *) fail 'Name a stage: install, project <folder>, clones <folder>, or clock.' ;;
+  wrong-clock) check_wrong_clock ;;
+  right-clock) check_right_clock ;;
+  *) fail 'Name a stage: install, project <folder>, clones <folder>, wrong-clock, or right-clock.' ;;
 esac

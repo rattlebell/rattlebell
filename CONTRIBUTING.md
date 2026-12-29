@@ -69,7 +69,7 @@ The repository is a pnpm workspace.
 | `flake.nix`              | `bell` as a package of Nix                                        |
 | `plugins/rattlebell`     | the plugin for Claude Code: a skill and the MCP server            |
 | `.claude-plugin`         | the marketplace that offers this plugin                           |
-| `scripts`                | the check of the spelling of the name, a part of `lint`           |
+| `scripts`                | the check of the spelling of the name, and the run in WSL2        |
 | `.github`                | the workflows, the forms of issues, and the labels                |
 
 The registry behind [rattlebell.com](https://rattlebell.com), its API and its website, is not open source. An issue about it is welcome here all the same.
