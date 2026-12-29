@@ -24,7 +24,12 @@ import {
   specAppMacLockfile,
   specAppManifest,
 } from '../testing/project-crates.ts';
-import { buildSpecPrograms, createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import {
+  buildSpecPrograms,
+  buildSpecWorkFolderPattern,
+  createSpecProofSystem,
+  setUpSpecCompilerProject,
+} from '../testing/proof-system.ts';
 import { buildOpenedProject, buildPrograms } from './project-build.ts';
 import { openBuildRun, openStoredDependencyRun } from './project-run.ts';
 
@@ -214,7 +219,7 @@ describe('buildOpenedProject', () =>
 
     const [run] = proofSystem.buildRuns;
 
-    expect(run?.workFolderPath.split('/.work/')[1]?.replace(/^[0-9a-f]{64}\//u, '')).toBe(testCase.workFolderName);
+    expect(run?.workFolderPath).toMatch(buildSpecWorkFolderPattern(testCase.workFolderName));
     expect(messagesMeanwhile).toEqual([
       `Another \`${testCase.holderText}\` works on this project, the process ${process.pid}.`,
     ]);
