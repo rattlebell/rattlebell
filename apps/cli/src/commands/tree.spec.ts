@@ -16,7 +16,7 @@ import {
   resetSpecWorld,
   specWorld,
 } from '../testing/dependency-commands.ts';
-import { drawSpecResult } from '../testing/drawn-output.ts';
+import { drawSpecPlain, drawSpecResult } from '../testing/drawn-output.ts';
 import { treeCommand } from './tree.ts';
 
 const arrangeProject = (manifest: ProjectManifest, packages: Record<string, LockedPackage>): void =>
@@ -86,6 +86,24 @@ describe('bell tree', () =>
       },
     });
     expect(spec.requestedUrls).toEqual([]);
+  });
+
+  it('draws a long chain all the way to its last dependency in plain text', async () =>
+  {
+    const packages: Record<string, LockedPackage> = {};
+    const names = Array.from({ length: 5000 }, (_, index) => `part${index}`);
+
+    for (const [index, name] of names.entries())
+    {
+      const next = names[index + 1];
+      packages[name] = buildLockedRegistryPackage(name, '1.0.0', next === undefined ? [] : [next]);
+    }
+
+    arrangeProject(buildSpecManifest({ part0: '^1.0.0' }), packages);
+    const result = await loadTree();
+    const text = drawSpecPlain((reader) => treeCommand.blocks(result, reader));
+
+    expect(text).toBe(`app → ${names.map((name) => `${name} 1.0.0`).join(' → ')}\n`);
   });
 
   it('holds the whole graph also with a depth', async () =>

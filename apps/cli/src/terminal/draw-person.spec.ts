@@ -328,6 +328,36 @@ describe('drawPersonBlocks', () =>
 `);
   });
 
+  it('ends a branch at its last child and starts each new root at the left', () =>
+  {
+    const tree: Block = {
+      kind: 'tree',
+      roots: [
+        {
+          text: 'one',
+          children: [
+            { text: 'a', children: [{ text: 'b', children: [{ text: 'c', children: [] }] }] },
+            { text: 'd', children: [{ text: 'e', children: [] }] },
+          ],
+        },
+        { text: 'two', children: [{ text: 'f', children: [] }] },
+        { text: 'three', children: [] },
+      ],
+    };
+
+    expect(drawBlocks([tree])).toBe(`
+  one
+  ├─ a
+  │  └─ b
+  │     └─ c
+  └─ d
+     └─ e
+  two
+  └─ f
+  three
+`);
+  });
+
   it('writes a text for another program with nothing beside it, and without its control characters', () =>
   {
     expect(drawBlocks([{ kind: 'verbatim', text: '_bell()\n{\n\n  true\x1b[2J\n}\n' }])).toBe(
