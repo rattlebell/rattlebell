@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
+import { buildChildProcessEnv, gatherChildProcess } from '@rattlebell/child-process/child-process';
 
 import type { ProgramCommand } from '../update-notice/notice.ts';
 
@@ -40,7 +40,6 @@ export const runSpecBellProcess = async (params: {
   homeFolderPath: string | null;
 }): Promise<SpecBellEnd> =>
 {
-  const lines: Record<'stdout' | 'stderr', string[]> = { stdout: [], stderr: [] };
   const env = {
     ...buildChildProcessEnv(readProcessEnvironment()),
     RATTLEBELL_REGISTRY: params.registryUrl,
@@ -49,17 +48,16 @@ export const runSpecBellProcess = async (params: {
     CI: '',
   };
   const homeFolderPath = params.homeFolderPath ?? process.env['RATTLEBELL_HOME'];
-  const end = await runChildProcess({
+  const run = await gatherChildProcess({
     command: [...specBellCommand, '--json', ...params.argv],
     folderPath: params.folderPath,
     env: homeFolderPath === undefined ? env : { ...env, RATTLEBELL_HOME: homeFolderPath },
     timeout: null,
-    onLine: (stream, line) => lines[stream].push(line),
   });
 
   return {
-    exitStatus: end.kind === 'exited' ? end.exitCode : null,
-    outcome: JSON.parse(lines.stdout.join('\n')) as unknown,
-    events: lines.stderr.map((line) => JSON.parse(line) as unknown),
+    exitStatus: run.outcome.kind === 'exited' ? run.outcome.exitCode : null,
+    outcome: JSON.parse(run.outputLines.join('\n')) as unknown,
+    events: run.errorLines.map((line) => JSON.parse(line) as unknown),
   };
 };

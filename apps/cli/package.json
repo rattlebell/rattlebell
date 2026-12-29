@@ -39,7 +39,8 @@
     "check:package-managers": "node release/check-package-managers.ts",
     "prepack": "pnpm run build",
     "typecheck": "tsc --project tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "test:real-toolchain": "vitest run --no-file-parallelism .end-to-end.spec.ts"
   },
   "devDependencies": {
     "@rattlebell/archive": "workspace:*",
