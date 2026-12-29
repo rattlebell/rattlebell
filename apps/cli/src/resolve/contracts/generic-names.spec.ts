@@ -39,6 +39,9 @@ describe('toPositionalText', () =>
     ['acme::T, ::T, <U as X>:: T, self.T', 'acme::T, ::T, <U as X>:: T, self.T'],
     ["&'T T, 'T', b'T', \"T \\\" T\"", "&'T #0, 'T', b'T', \"T \\\" T\""],
     ['a: T /* T */, // T\nb: T', 'a: #0 /* T */, // T\nb: #0'],
+    ['fn f(a: u8 /* x /* y */ T */)', 'fn f(a: u8 /* x /* y */ T */)'],
+    [String.raw`[T; f(r"\", T)]`, String.raw`[#0; f(r"\", #0)]`],
+    ['acme:: /* T */ T, self. // T\n T, T', 'acme:: /* T */ T, self. // T\n T, #0'],
   ])('writes the parameters of the code %j by position', (text, positional) =>
   {
     expect(toPositionalText(text, positions).replaceAll('\0', '#')).toBe(positional);
@@ -51,6 +54,10 @@ describe('toPositionalWord', () =>
     ['T', '#0'],
     ['T.now', '#0.now'],
     ['T,WIDTH;T', '#0,#1;#0'],
+    // What a bound gives.
+    ['T-Ord.cmp', '#0-Ord.cmp'],
+    ['x,T-IntoIter', 'x,#0-IntoIter'],
+    ['types.T-Ord', 'types.T-Ord'],
     // Names of AnTT, each another one than T.
     ["T'", "T'"],
     ['T₁', 'T₁'],

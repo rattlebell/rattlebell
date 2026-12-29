@@ -50,7 +50,7 @@ const buildPart = (
   part: Pick<ComparedPart<TypePartKind>, 'kind' | 'name'> & Partial<ComparedPart<TypePartKind>>,
 ): ComparedPart<TypePartKind> =>
 {
-  return { pairKey: JSON.stringify([part.kind, part.name]), written: null, resolved: null, ...part };
+  return { written: null, resolved: null, ...part };
 };
 
 const listFieldPart = (field: OfferedField, positions: GenericPositions): ComparedPart<TypePartKind> =>
@@ -176,13 +176,16 @@ export const compareTypes = (params: {
       return [...listSharedParts(type, positions), ...listMemberParts(type, positions)];
     }
     : listSharedParts;
+  const tiers = isBuildableByCaller(params.before) ? buildableTypeTiers : closedTypeTiers;
 
   return [
     ...listRenameChanges(params.before.path, generics.renames),
     ...compareParts({
       before: listParts(params.before, generics.before),
       after: listParts(params.after, generics.after),
-      tiers: isBuildableByCaller(params.before) ? buildableTypeTiers : closedTypeTiers,
+      pairKeys: [(part) => JSON.stringify([part.kind, part.name])],
+      tiers: tiers,
+      getChangedTier: (_, after) => tiers[after.kind].changed,
       haveCompilersChanged: params.haveCompilersChanged,
     }),
   ];

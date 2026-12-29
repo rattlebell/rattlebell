@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import type { SpecFunctionFields } from './contracts.fixtures.ts';
+
 import { buildSpecClause, buildSpecFunction } from './contracts.fixtures.ts';
 import { comparePromises } from './promise-changes.ts';
 
-type FunctionFields = NonNullable<Parameters<typeof buildSpecFunction>[1]>;
-
-const listChanges = (before: FunctionFields, after: FunctionFields): string[] =>
+const listChanges = (before: SpecFunctionFields, after: SpecFunctionFields): string[] =>
 {
   return comparePromises({
     before: buildSpecFunction('acme__shapes::f', before),
@@ -19,6 +19,9 @@ const panicFree = { isPanicFree: true };
 const total = { isTotal: true, isPanicFree: true };
 const noIo = {};
 const confined = { clauses: [buildSpecClause('ensures', 'A', { name: 'io' })] };
+// It promises nothing on what its IO does.
+const demandAlone = { clauses: [buildSpecClause('requires', 'A', { name: 'io' })] };
+const alwaysConfined = { clauses: [...demandAlone.clauses, buildSpecClause('always', 'A', { name: 'io' })] };
 const unconfined = { isUnconfined: true };
 const unread = { isComplete: false };
 
@@ -35,6 +38,8 @@ describe('comparePromises', () =>
     { before: confined, after: unconfined, change: 'weaker: confined ⇒ unconfined' },
     { before: unconfined, after: confined, change: 'added: unconfined ⇒ confined' },
     { before: confined, after: noIo, change: 'added: confined ⇒ no-io' },
+    { before: noIo, after: demandAlone, change: 'weaker: no-io ⇒ unconfined' },
+    { before: demandAlone, after: alwaysConfined, change: 'added: unconfined ⇒ confined' },
     { before: {}, after: { isAssumed: true }, change: 'weaker: checked ⇒ assumed' },
     { before: { isAssumed: true }, after: {}, change: 'added: assumed ⇒ checked' },
     // It can hold a clause on IO that nobody read.
@@ -45,10 +50,11 @@ describe('comparePromises', () =>
     expect(listChanges(before, after)).toEqual([change]);
   });
 
-  it('says nothing of the IO of two confined functions where one did not read whole', () =>
+  it('says nothing of the IO of two functions no mark makes unconfined where one did not read whole', () =>
   {
     expect(listChanges({ ...unread, ...confined }, noIo)).toEqual([]);
     expect(listChanges(noIo, { ...unread, ...confined })).toEqual([]);
+    expect(listChanges(demandAlone, { ...unread, ...demandAlone })).toEqual([]);
   });
 
   it('compares each promise by itself', () =>

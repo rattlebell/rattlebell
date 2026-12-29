@@ -7,10 +7,13 @@ const noPositions = new Map<string, string>();
 // Each as `premise, premise ⊢ conclusion`; null where the text does not split.
 const listClaims = (text: string): string[] | null =>
 {
-  return parseConjuncts(text, noPositions)?.map((conjunct) =>
+  const { conjuncts, hasSplit } = parseConjuncts(text, noPositions);
+  const claims = conjuncts.map((conjunct) =>
   {
     return [conjunct.premises.join(', '), conjunct.conclusion].filter((part) => part !== '').join(' ⊢ ');
-  }) ?? null;
+  });
+
+  return hasSplit ? claims : null;
 };
 
 describe('parseConjuncts', () =>
@@ -26,6 +29,9 @@ describe('parseConjuncts', () =>
     // All behind a named part can use its name.
     ['A × (n : ℕ) × B', ['A', '( n : ℕ ) × B']],
     ['f λ x → A × B', ['f λ x → A × B']],
+    // So does ∀, and the names behind it are a premise of what follows.
+    ['A × ∀ n → B × C', ['A', '∀ n ⊢ B', '∀ n ⊢ C']],
+    ['P → ∀ n → Q → A', ['P, Q, ∀ n ⊢ A']],
     // Only a word of its own parts a clause.
     ['a→b×c', ['a→b×c']],
     ['A × f ⦃ B × C ⦄', ['A', 'f ⦃ B × C ⦄']],
@@ -40,14 +46,28 @@ describe('parseConjuncts', () =>
   it.each(['(A × B', 'A) × B', '(A] × B', 'A ⦃ B', 'A × "b', 'A × «b', 'A × B {- c'])('does not split %j', (text) =>
   {
     expect(listClaims(text)).toBeNull();
+    expect(parseConjuncts(text, noPositions).conjuncts).toMatchObject([{ premises: [], text: text }]);
   });
 
   it('gives each part with its premises as the source writes them', () =>
   {
-    expect(parseConjuncts('(P  x) →\n (A × B)', noPositions)?.map((conjunct) => conjunct.text)).toEqual([
-      '(P  x) → A',
-      '(P  x) → B',
-    ]);
+    const { conjuncts } = parseConjuncts('(P  x) →\n (A × B)', noPositions);
+
+    expect(conjuncts.map((conjunct) => conjunct.text)).toEqual(['(P  x) → A', '(P  x) → B']);
+  });
+
+  it.each([
+    ['(n : ℕ) → P n × A', [['n : ℕ'], []]],
+    ['{m n : ℕ} → Q n → A', [['{ m n : ℕ }']]],
+    ['⦃ n : ℕ ⦄ (m : ℕ) → P m.now', [['⦃ n : ℕ ⦄ ( m : ℕ )']]],
+    ['∀ m {n} (o : ℕ) → P o', [['∀ m { n } ( o : ℕ )']]],
+    // Another name, a name of the premise alone, and one that says that there is none.
+    ["(n : ℕ) → P n'", [[]]],
+    ['(f (n : ℕ)) → P n', [[]]],
+    ['(_ : A) → P _', [[]]],
+  ])('knows which premises of %j bind a name that something uses', (text, usedBinders) =>
+  {
+    expect(parseConjuncts(text, noPositions).conjuncts.map((conjunct) => conjunct.usedBinders)).toEqual(usedBinders);
   });
 
   it('does not split a clause into more than 300 parts', () =>

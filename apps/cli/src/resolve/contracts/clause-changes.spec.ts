@@ -3,7 +3,7 @@ import type { OfferedClause } from '@rattlebell/contract/contracts-document';
 import { describe, expect, it } from 'vitest';
 
 import { compareClauses } from './clause-changes.ts';
-import { buildSpecClause, buildSpecFunction } from './contracts.fixtures.ts';
+import { buildSpecClause, buildSpecFunction, formatSpecPartChange } from './contracts.fixtures.ts';
 
 const noPositions = new Map<string, string>();
 
@@ -13,8 +13,9 @@ const parseClauses = (texts: string[]): OfferedClause[] =>
   return buildSpecFunction('acme__shapes::f', {
     clauses: texts.map((clauseText) =>
     {
-      const [head = '', text = ''] = clauseText.split(': ');
+      const [head = '', ...textParts] = clauseText.split(': ');
       const [keyword = '', name = null] = head.split(' ');
+      const text = textParts.join(': ');
 
       return buildSpecClause(keyword.replace('*', ''), text, { name: name, isAboutRawMemory: keyword.endsWith('*') });
     }),
@@ -28,18 +29,7 @@ const listChanges = (before: string[], after: string[]): string[] =>
     { clauses: parseClauses(after), positions: noPositions },
   );
 
-  return changes.map(({ tier, detail }) =>
-  {
-    switch (detail.kind)
-    {
-      case 'part-added':
-        return `${tier}: ${detail.part.name} + ${detail.after}`;
-      case 'part-removed':
-        return `${tier}: ${detail.part.name} - ${detail.before}`;
-      case 'part-changed':
-        return `${tier}: ${detail.part.name} ${detail.before} ⇒ ${detail.after}`;
-    }
-  });
+  return changes.map(({ tier, detail }) => `${tier}: ${detail.part.name} ${formatSpecPartChange(detail)}`);
 };
 
 describe('compareClauses', () =>
@@ -95,6 +85,49 @@ describe('compareClauses', () =>
       before: ['ensures: P → A'],
       after: ['ensures: Q → A'],
       changes: ['unknown: ensures P → A ⇒ Q → A'],
+    },
+    // For every n is another claim than for one n, and neither more nor less by its text.
+    {
+      title: 'a demand that now holds for every value',
+      before: ['requires: P n'],
+      after: ['requires: (n : ℕ) → P n'],
+      changes: ['unknown: requires P n ⇒ (n : ℕ) → P n'],
+    },
+    {
+      title: 'a promise that held for every value',
+      before: ['ensures: (n : ℕ) → P n'],
+      after: ['ensures: P n'],
+      changes: ['unknown: ensures (n : ℕ) → P n ⇒ P n'],
+    },
+    {
+      title: 'names in brackets of any kind, which another premise uses',
+      before: ['ensures: A'],
+      after: ['ensures: {m n : ℕ} → ⦃ _ : Q ⦄ → R n.now → A'],
+      changes: ['unknown: ensures A ⇒ {m n : ℕ} → ⦃ _ : Q ⦄ → R n.now → A'],
+    },
+    {
+      title: 'several names in a row',
+      before: ['ensures: P n'],
+      after: ['ensures: (m : ℕ) (n : ℕ) → P n'],
+      changes: ['unknown: ensures P n ⇒ (m : ℕ) (n : ℕ) → P n'],
+    },
+    {
+      title: 'a quantifier',
+      before: ['requires: P n', 'always: Q n'],
+      after: ['requires: ∀ n → P n', 'always: ∀ {n} → Q n'],
+      changes: ['unknown: requires P n ⇒ ∀ n → P n', 'unknown: always Q n ⇒ ∀ {n} → Q n'],
+    },
+    {
+      title: 'a name that nothing uses, which is a premise like any other',
+      before: ['requires: A', 'ensures: A'],
+      after: ['requires: (n : P) → A', 'ensures: ∀ (n : P) → A'],
+      changes: ['note: requires A ⇒ (n : P) → A', 'weaker: ensures A ⇒ ∀ (n : P) → A'],
+    },
+    {
+      title: 'a premise beside a name that both use',
+      before: ['ensures: (n : ℕ) → P n'],
+      after: ['ensures: (n : ℕ) → Q n → P n'],
+      changes: ['weaker: ensures (n : ℕ) → P n ⇒ (n : ℕ) → Q n → P n'],
     },
     {
       title: 'another text of a promise',

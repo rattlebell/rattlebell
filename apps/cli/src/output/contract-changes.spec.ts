@@ -62,7 +62,7 @@ const newFunction: ContractChange = {
   subject: 'function',
   path: 'acme__slots::len',
   tier: 'added',
-  detail: { kind: 'added' },
+  detail: { kind: 'added', isInKnownTrait: false },
   canStemFromCompilers: false,
 };
 
@@ -212,8 +212,8 @@ ${LIMIT_LINES}`,
     },
     {
       title: 'a new function of a trait, which can burden an implementation',
-      change: { ...changedClause, detail: { kind: 'added' } },
-      lines: '  acme__slots::get: new in its trait, so whoever implements the trait may have to write it\n',
+      change: { ...newFunction, tier: 'unknown', detail: { kind: 'added', isInKnownTrait: true } },
+      lines: '  acme__slots::len: new in its trait, so whoever implements the trait may have to write it\n',
     },
     {
       title: 'a type no signature names any more, which the package can still offer',

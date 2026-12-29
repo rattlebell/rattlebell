@@ -87,19 +87,24 @@ export type SubjectChangeGenericsRenamed = {
   renames: GenericRename[];
 };
 
+export type SubjectChangeRemoved = {
+  kind: 'removed';
+};
+
 type SubjectChange<TPartKind extends FunctionPartKind | TypePartKind> =
-  | { kind: 'added'; }
-  | { kind: 'removed'; }
+  | SubjectChangeRemoved
   | SubjectChangeGenericsRenamed
   | PartChange<TPartKind>;
 
 export type FunctionChangeDetail =
+  // In a known trait, one that both versions have, whoever implements the trait lacks the new function.
+  | { kind: 'added'; isInKnownTrait: boolean; }
   | SubjectChange<FunctionPartKind>
   | PromiseChange
   // The contract of one of the two did not read whole, so its clauses are not compared.
   | { kind: 'contract-unread'; };
 
-export type TypeChangeDetail = SubjectChange<TypePartKind>;
+export type TypeChangeDetail = { kind: 'added'; } | SubjectChange<TypePartKind>;
 
 // A change before the function or the type it belongs to is named.
 export type JudgedChange<TDetail> = {
@@ -109,7 +114,7 @@ export type JudgedChange<TDetail> = {
   canStemFromCompilers: boolean;
 };
 
-type ContractChangeOf<TSubject extends string, TDetail> = JudgedChange<TDetail> & {
+export type ContractChangeOf<TSubject extends string, TDetail> = JudgedChange<TDetail> & {
   subject: TSubject;
   // Of the later version, and of the earlier one for what is gone.
   path: string;

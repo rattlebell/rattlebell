@@ -1,13 +1,17 @@
-import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
+import type { OfferedFunction, OfferedType } from '@rattlebell/contract/contracts-document';
 
 import { isSameCompiler } from '@rattlebell/contract/compilers';
 
 import type {
   ComparedContracts,
   ContractChange,
+  ContractChangeOf,
+  ContractChangeTier,
   ContractsComparison,
-  FunctionContractChange,
-  TypeContractChange,
+  FunctionChangeDetail,
+  JudgedChange,
+  SubjectChangeRemoved,
+  TypeChangeDetail,
 } from './contract-change.ts';
 
 import { contractChangeTiers } from './contract-change.ts';
@@ -15,13 +19,6 @@ import { compareFunctions } from './function-changes.ts';
 import { buildGenericKindsKey, buildGenericPositions, toPositionalText } from './generic-names.ts';
 import { pairEntries } from './pair-entries.ts';
 import { compareTypes } from './type-changes.ts';
-
-type SubjectComparison<TChange> = {
-  // Of each subject of the later version, in its order.
-  currentChanges: TChange[];
-  goneChanges: TChange[];
-  unchangedCount: number;
-};
 
 const buildPositionalPath = (offered: OfferedFunction): string =>
 {
@@ -39,15 +36,56 @@ const buildTraitKey = (offered: OfferedFunction): string | null =>
     : null;
 };
 
-const compareAllFunctions = (
-  before: ComparedContracts,
-  after: ComparedContracts,
-): SubjectComparison<FunctionContractChange> =>
+type SubjectComparison<TChange> = {
+  // Of each subject of the later version, in its order.
+  currentChanges: TChange[];
+  goneChanges: TChange[];
+  unchangedCount: number;
+};
+
+const compareSubjects = <TSubject extends string, TOffered extends { path: string; }, TDetail>(params: {
+  subject: TSubject;
+  before: TOffered[];
+  after: TOffered[];
+  pairKeys: ((offered: TOffered) => string)[];
+  comparePair: (before: TOffered, after: TOffered) => JudgedChange<TDetail>[];
+  judgeNew: (offered: TOffered) => Pick<JudgedChange<TDetail>, 'tier' | 'detail'>;
+  goneTier: ContractChangeTier;
+}): SubjectComparison<ContractChangeOf<TSubject, TDetail | SubjectChangeRemoved>> =>
+{
+  const { current, gone } = pairEntries({ before: params.before, after: params.after, pairKeys: params.pairKeys });
+  const changesBySubject = current.map(({ before, after }) =>
+  {
+    const changes = before === null
+      ? [{ ...params.judgeNew(after), canStemFromCompilers: false }]
+      : params.comparePair(before, after);
+
+    return changes.map((change) => ({ subject: params.subject, path: after.path, ...change }));
+  });
+
+  return {
+    currentChanges: changesBySubject.flat(),
+    goneChanges: gone.map((offered) =>
+    {
+      return {
+        subject: params.subject,
+        path: offered.path,
+        tier: params.goneTier,
+        detail: { kind: 'removed' },
+        canStemFromCompilers: false,
+      };
+    }),
+    unchangedCount: changesBySubject.filter((changes) => changes.length === 0).length,
+  };
+};
+
+export const compareContracts = (before: ComparedContracts, after: ComparedContracts): ContractsComparison =>
 {
   const haveCompilersChanged = !isSameCompiler(before.compiler, after.compiler);
   // A document names a trait only as the owner of its functions.
   const traitKeysBefore = new Set(before.functions.map(buildTraitKey));
-  const { current, gone } = pairEntries({
+  const functions = compareSubjects<'function', OfferedFunction, FunctionChangeDetail>({
+    subject: 'function',
     before: before.functions,
     after: after.functions,
     // Two functions can share the path a person reads, and the one of the compiler names an impl by its parameters.
@@ -56,100 +94,40 @@ const compareAllFunctions = (
       (offered) => offered.path,
       buildPositionalPath,
     ],
-  });
-  const changesByFunction = current.map((pair): FunctionContractChange[] =>
-  {
-    if (pair.before !== null)
+    comparePair: (functionBefore, functionAfter) =>
     {
       return compareFunctions({
-        before: pair.before,
-        after: pair.after,
+        before: functionBefore,
+        after: functionAfter,
         haveCompilersChanged: haveCompilersChanged,
-      }).map((change) => ({ subject: 'function', path: pair.after.path, ...change }));
-    }
-
-    const traitKey = buildTraitKey(pair.after);
-    // Whoever implements the trait lacks the new function.
-    const isNewInKnownTrait = traitKey !== null && traitKeysBefore.has(traitKey);
-
-    return [{
-      subject: 'function',
-      path: pair.after.path,
-      tier: isNewInKnownTrait ? 'unknown' : 'added',
-      detail: { kind: 'added' },
-      canStemFromCompilers: false,
-    }];
-  });
-
-  return {
-    currentChanges: changesByFunction.flat(),
-    goneChanges: gone.map((offered) =>
+      });
+    },
+    judgeNew: (offered) =>
     {
-      return {
-        subject: 'function',
-        path: offered.path,
-        tier: 'breaking',
-        detail: { kind: 'removed' },
-        canStemFromCompilers: false,
-      };
-    }),
-    unchangedCount: changesByFunction.filter((changes) => changes.length === 0).length,
-  };
-};
+      const traitKey = buildTraitKey(offered);
+      const isInKnownTrait = traitKey !== null && traitKeysBefore.has(traitKey);
 
-const compareAllTypes = (
-  before: ComparedContracts,
-  after: ComparedContracts,
-): SubjectComparison<TypeContractChange> =>
-{
-  const haveCompilersChanged = !isSameCompiler(before.compiler, after.compiler);
-  const { current, gone } = pairEntries({
+      return {
+        tier: isInKnownTrait ? 'unknown' : 'added',
+        detail: { kind: 'added', isInKnownTrait: isInKnownTrait },
+      };
+    },
+    goneTier: 'breaking',
+  });
+  const types = compareSubjects<'type', OfferedType, TypeChangeDetail>({
+    subject: 'type',
     before: before.types,
     after: after.types,
     // It names no parameter, so a renamed one changes no path.
     pairKeys: [(offered) => offered.path],
-  });
-  const changesByType = current.map((pair): TypeContractChange[] =>
-  {
-    if (pair.before !== null)
+    comparePair: (typeBefore, typeAfter) =>
     {
-      return compareTypes({
-        before: pair.before,
-        after: pair.after,
-        haveCompilersChanged: haveCompilersChanged,
-      }).map((change) => ({ subject: 'type', path: pair.after.path, ...change }));
-    }
-
-    return [{
-      subject: 'type',
-      path: pair.after.path,
-      tier: 'added',
-      detail: { kind: 'added' },
-      canStemFromCompilers: false,
-    }];
+      return compareTypes({ before: typeBefore, after: typeAfter, haveCompilersChanged: haveCompilersChanged });
+    },
+    judgeNew: () => ({ tier: 'added', detail: { kind: 'added' } }),
+    // The compiler lists a type only where a signature names it, so the package can offer it still.
+    goneTier: 'unknown',
   });
-
-  return {
-    currentChanges: changesByType.flat(),
-    goneChanges: gone.map((offered) =>
-    {
-      return {
-        subject: 'type',
-        path: offered.path,
-        // The compiler lists a type only where a signature names it, so the package can offer it still.
-        tier: 'unknown',
-        detail: { kind: 'removed' },
-        canStemFromCompilers: false,
-      };
-    }),
-    unchangedCount: changesByType.filter((changes) => changes.length === 0).length,
-  };
-};
-
-export const compareContracts = (before: ComparedContracts, after: ComparedContracts): ContractsComparison =>
-{
-  const functions = compareAllFunctions(before, after);
-  const types = compareAllTypes(before, after);
   const changes: ContractChange[] = [
     ...functions.currentChanges,
     ...types.currentChanges,
