@@ -219,6 +219,58 @@ describe('formatCompletionScript', () =>
     expect(completeInBash(script, ['bell', 'frobnicate', '--level', ''])).toEqual([]);
   });
 
+  it('offers the choices of a new option after a blank or an equal sign in bash', () =>
+  {
+    const example = buildSpecCommandEntry({
+      name: 'review',
+      summary: 'Review changes.',
+      options: {
+        level: {
+          type: 'string',
+          default: null,
+          valueName: 'level',
+          description: 'Choose a level.',
+          choices: ['whole', 'changed', 'checked_files'],
+        },
+      },
+    });
+    const script = formatBashScriptOf([example, frobnicateCommand]);
+
+    expect(completeInBash(script, ['bell', 'review', '--level', 'ch'])).toEqual(['changed', 'checked_files']);
+    expect(completeInBash(script, ['bell', 'review', '--level=ch'])).toEqual(['changed', 'checked_files']);
+    expect(completeInBash(script, ['bell', 'review', '--level='])).toEqual(['whole', 'changed', 'checked_files']);
+    expect(completeInBash(script, ['bell', 'frobnicate', '--level', ''])).toEqual([]);
+    expect(completeInBash(script, ['bell', 'review', '--', '--level', ''])).toEqual([]);
+  });
+
+  it.each(COMPLETION_SHELLS)('refuses a choice made up of two words in %s', (shell) =>
+  {
+    const example = buildSpecCommandEntry({
+      name: 'review',
+      summary: 'Review changes.',
+      options: {
+        level: { type: 'string', default: null, valueName: 'level', description: 'Level.', choices: ['two words'] },
+      },
+    });
+
+    expect(() => formatCompletionScript({ shell: shell, commands: [example], globalOptions: {} }))
+      .toThrow('"two words"');
+  });
+
+  it('offers global choices before or after a command in bash', () =>
+  {
+    const script = formatCompletionScript({
+      shell: 'bash',
+      commands: commands,
+      globalOptions: {
+        style: { type: 'string', default: null, valueName: 'style', description: 'Style.', choices: ['short', 'long'] },
+      },
+    });
+
+    expect(completeInBash(script, ['bell', '--style', ''])).toEqual(['short', 'long']);
+    expect(completeInBash(script, ['bell', 'docs', '--style=l'])).toEqual(['long']);
+  });
+
   it('describes a new command by its summary in zsh and fish, quoted for each', () =>
   {
     const zshScript = formatCompletionScript({
@@ -426,6 +478,12 @@ esac`,
       { line: 'bell toolchain ls ', offered: [], left: ['install', 'ls'] },
       { line: 'bell toolchain -- ', offered: [], left: ['install', 'ls'] },
       { line: 'bell completion --list ', offered: ['scripts', 'packages'], left: ['bash'] },
+      { line: 'bell search --sort ', offered: ['newest', 'score', 'stars', 'weekly-downloads'], left: ['--all'] },
+      { line: 'bell search --keyword web --sort s', offered: ['score', 'stars'], left: ['newest'] },
+      { line: 'bell build --target ', offered: ['x86_64-linux', 'aarch64-darwin'], left: ['--release'] },
+      { line: 'bell toolchain install --target ', offered: ['x86_64-linux', 'aarch64-darwin'], left: ['ls'] },
+      { line: 'bell docs --format ', offered: ['markdown', 'html'], left: ['--overwrite'] },
+      { line: 'bell audit --severity ', offered: ['low', 'medium', 'high', 'critical'], left: ['--fix'] },
       { line: 'bell add -', offered: ['-g', '--global', '--allow-young', '--unsafe', '--bin', '--yes'], left: [] },
       { line: 'bell add -g --', offered: ['--allow-young', '--unsafe', '--bin', '--yes', '--from'], left: [] },
       { line: 'bell -g add --', offered: ['--allow-young', '--unsafe', '--bin', '--yes'], left: [] },

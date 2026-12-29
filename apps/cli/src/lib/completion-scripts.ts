@@ -11,6 +11,8 @@ import { quotePosixShellText } from './shell-arguments.ts';
 // A name of the command table stands unquoted in the scripts: in a case pattern of bash, an option spec of zsh, and a
 // condition of fish.
 const plainWordPattern = /^[a-z][a-z0-9-]*$/;
+// Choices include compiler targets, such as x86_64-linux.
+const plainChoicePattern = /^[a-z0-9][a-z0-9_-]*$/;
 
 type CompletionFlag = {
   // Without its leading dashes, such as registry or no-frozen-lockfile.
@@ -19,6 +21,7 @@ type CompletionFlag = {
   short: string | null;
   takesValue: boolean;
   valueName?: string;
+  choices?: string;
 };
 
 type CompletionArgument =
@@ -58,7 +61,22 @@ const buildCompletionFlags = (options: CommandOptions): CompletionFlag[] =>
 
     if (option.type === 'string')
     {
-      return [{ name: name, short: null, takesValue: true, valueName: option.valueName }];
+      const flag: CompletionFlag = { name: name, short: null, takesValue: true, valueName: option.valueName };
+
+      if (option.choices !== undefined)
+      {
+        for (const choice of option.choices)
+        {
+          if (!plainChoicePattern.test(choice))
+          {
+            throw new Error(`The choice "${choice}" of --${name} cannot stand unquoted in a completion script.`);
+          }
+        }
+
+        flag.choices = option.choices.join(' ');
+      }
+
+      return [flag];
     }
 
     // command-line.ts parses with allowNegative, and --no-<name> differs from leaving the flag out only where no default
@@ -191,6 +209,15 @@ const needsCommandCase = (command: CompletionCommand): boolean =>
   return command.flags.length > 0 || command.endsFlagsAtFirstArgument || command.argument !== null;
 };
 
+const buildBashChoiceLines = (flags: CompletionFlag[], indent: string): string[] =>
+{
+  return flags.flatMap((flag) =>
+    flag.choices === undefined
+      ? []
+      : [`${indent}if [[ "$value_flag" == --${flag.name} ]]; then value_choices="${flag.choices}"; fi`]
+  );
+};
+
 const formatBashCommandCase = (command: CompletionCommand): string =>
 {
   const lines = [
@@ -203,6 +230,8 @@ const formatBashCommandCase = (command: CompletionCommand): string =>
   {
     lines.push(`          value_flags="$value_flags ${valueFlagWords}"`);
   }
+
+  lines.push(...buildBashChoiceLines(command.flags, '          '));
 
   if (command.endsFlagsAtFirstArgument)
   {
@@ -248,10 +277,16 @@ _bell_completion()
   local -a words
   read -ra words <<< "\${line:0:\${#line}-\${#current_part}}"
   local previous="\${words[\${#words[@]}-1]}"
+  local value_choices="" value_flag="$previous" value_prefix="$current"
+  if [[ "$current_part" == --*=* ]]; then
+    value_flag="\${current_part%%=*}"
+    value_prefix="\${current_part#*=}"
+  fi
   local command=""
   # The global options, which alone stand before the command. The command adds its own for the words behind it.
   local flags="${formatFlagWords(model.globalFlags)}"
   local value_flags="${formatValueFlagWords(model.globalFlags)}"
+${buildBashChoiceLines(model.globalFlags, '  ').join('\n')}
   local ends_flags_at_first_argument=0
   local choices="" list="" repeat=0 positionals=0 machine=0 program_selected=0
   local candidate prefix path_type=""
@@ -278,11 +313,15 @@ ${commandCases}
     fi
   done
 
+  if [[ -n "$value_choices" ]]; then
+    COMPREPLY=($(compgen -W "$value_choices" -- "$value_prefix"))
+    return 0
+  fi
+
   if [[ " $value_flags " == *" $previous "* ]]; then
     case "$previous" in
 ${pathCases}
       --package) list=packages; program_selected=0 ;;
-      --list) COMPREPLY=($(compgen -W "scripts packages" -- "$current")); return 0 ;;
       *) return 0 ;;
     esac
     if [[ -n "$path_type" ]]; then
@@ -330,8 +369,8 @@ const listZshFlagSpecs = (flag: CompletionFlag): string[] =>
       ? '_files'
       : flag.valueName === 'package'
       ? '_bell_project_names packages'
-      : flag.name === 'list'
-      ? '(scripts packages)'
+      : flag.choices !== undefined
+      ? `(${flag.choices})`
       : ' ';
 
     return [`'--${flag.name}=:${flag.name}:${action}'`];
@@ -447,8 +486,8 @@ const formatFishFlagLine = (flag: CompletionFlag, condition: string): string =>
     ? " --exclusive --arguments '(__fish_complete_directories)'"
     : flag.valueName === 'package'
     ? " --exclusive --arguments '(__bell_project_names packages)'"
-    : flag.name === 'list'
-    ? " --exclusive --arguments 'scripts packages'"
+    : flag.choices !== undefined
+    ? ` --exclusive --arguments '${flag.choices}'`
     : ' --exclusive';
 
   return `    complete --command $program${condition}${shortOption} --long-option ${flag.name}${valueOption}`;
