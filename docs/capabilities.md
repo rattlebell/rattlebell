@@ -82,7 +82,7 @@ A package can call the functions of the packages below it. So `through its depen
 
 ## The warning of bell add and bell update
 
-`bell add` and `bell update` compare what the changed packages may do with what they could do before. They read them after the download and before they write `rattlebell.json` and `rattlebell.lock`, and one line then names each package that gained a capability. After the install, a block says more:
+`bell add` and `bell update` compare what the changed packages may do with what they could do before. They read them after the download and before they write `rattlebell.json` and `rattlebell.lock`, and one line then names the packages that gained a capability, at most five of them. After the install, a block names every one:
 
 ```text
 Gained a capability: 2 packages
