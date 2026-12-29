@@ -10,7 +10,7 @@ import type { CombinationRefusal } from '@rattlebell/resolver/version-refusals';
 import type { PassedOverPackage } from '../resolve/resolve.ts';
 import type { InstallCommandResult } from './install.ts';
 
-import { specDeprecation } from '@rattlebell/contract/package-document.fixtures';
+import { buildSpecVersionAdvisory, specDeprecation } from '@rattlebell/contract/package-document.fixtures';
 
 import '../testing/dependency-command-mocks.ts';
 
@@ -424,6 +424,84 @@ warning  Deprecated: 2 packages
     });
   });
 
+  it('installs a version an advisory reaches and reports it, also from a frozen lockfile', async () =>
+  {
+    const advisory = buildSpecVersionAdvisory();
+
+    publishSpecPackage('json', ['1.2.0'], { advisories: { '1.2.0': [advisory] } });
+    publishSpecPackage('yaml', ['0.3.0'], { advisories: { '0.3.0': null } });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', yaml: '^0.3.0' });
+
+    const advisories = {
+      affected: [{ name: 'json', version: '1.2.0', advisory: advisory }],
+      unserved: ['yaml'],
+    };
+
+    expect(await runInstall(null)).toMatchObject({ success: true, value: { advisories: advisories } });
+    expect(await runInstall(true)).toMatchObject({ success: true, value: { advisories: advisories } });
+  });
+
+  it('shows each advisory on one line below the yanked packages, and counts the packages it reaches', () =>
+  {
+    const json = { name: toSpecName('json'), version: toSpecVersion('1.2.0') };
+    const result = buildSpecInstallResult({
+      yanks: { yanked: [{ ...json, yank: jsonYank }], unchecked: [] },
+      deprecated: [{ ...json, deprecation: specDeprecation }],
+      advisories: {
+        affected: [
+          { ...json, advisory: buildSpecVersionAdvisory() },
+          {
+            ...json,
+            advisory: buildSpecVersionAdvisory({
+              id: 'RATTLEBELL-2026-0002',
+              severity: 'low',
+              fixed: null,
+              message: 'Slow.\nerror  \u202eforged',
+            }),
+          },
+        ],
+        unserved: [toSpecName('yaml')],
+      },
+    });
+
+    expect(drawSpecResult(installCommand, result)).toEqual({
+      person: `
+  ✓ 2 packages   2 cached
+  ✓ Lockfile     unchanged
+
+  ▲ Yanked, but still locked: 1 package
+    json 1.2.0: Corrupts the cache on Windows; use 1.2.1.
+    A locked version stays installed, but a new resolution does not take it
+
+  ▲ Reached by a security advisory: 1 package
+    json 1.2.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it
+    is joined to.
+    json 1.2.0: RATTLEBELL-2026-0002 (low), no version fixes it yet: Slow. error forged
+    b audit --fix moves to a version no advisory reaches, where the ranges allow one
+
+  ▲ Deprecated: 1 package
+    json 1.2.0, succeeded by @acme/fetch: No longer maintained.
+    A deprecated version still installs as before
+
+  Next   b build
+`,
+      plain: `2 packages  2 cached
+Lockfile    unchanged
+Links       2 already in place in .rattlebell/crates
+warning  Yanked, but still locked: 1 package
+  json 1.2.0: Corrupts the cache on Windows; use 1.2.1.
+  A locked version stays installed, but a new resolution does not take it
+warning  Reached by a security advisory: 1 package
+  json 1.2.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it is joined to.
+  json 1.2.0: RATTLEBELL-2026-0002 (low), no version fixes it yet: Slow. error forged
+  \`bell audit --fix\` moves to a version no advisory reaches, where the ranges allow one
+warning  Deprecated: 1 package
+  json 1.2.0, succeeded by @acme/fetch: No longer maintained.
+  A deprecated version still installs as before
+`,
+    });
+  });
+
   it('shows the yanked and the unchecked packages, each kind as one block with a line per package', () =>
   {
     const result = buildSpecInstallResult({
@@ -445,7 +523,7 @@ warning  Deprecated: 2 packages
     @acme/file_path 2.1.0: Corrupts the cache on Windows; use 1.2.1.
     A locked version stays installed, but a new resolution does not take it
 
-  ▲ Could not check 2 packages for a yank or the platform checks
+  ▲ Could not check 2 packages for a yank, an advisory, or the platform checks
     json: its document did not load. Nothing at json.
     yaml: its document did not load. The registry failed.
 
@@ -457,7 +535,7 @@ Links       2 already in place in .rattlebell/crates
 warning  Yanked, but still locked: 1 package
   @acme/file_path 2.1.0: Corrupts the cache on Windows; use 1.2.1.
   A locked version stays installed, but a new resolution does not take it
-warning  Could not check 2 packages for a yank or the platform checks
+warning  Could not check 2 packages for a yank, an advisory, or the platform checks
   json: its document did not load. Nothing at json.
   yaml: its document did not load. The registry failed.
 `,
