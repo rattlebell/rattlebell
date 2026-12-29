@@ -15,7 +15,7 @@ import type { Block, OutputReader, RichText, TreeNode } from './blocks.ts';
 
 import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { formatLimitedList } from '@rattlebell/resolver/version-refusals';
+import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 
 import { formatSourcePlace } from '../resolve/answer-text.ts';
 import { buildAside, buildNote, parseAsideProse, shouldShowDetail } from './blocks.ts';
@@ -38,10 +38,7 @@ const unknownReasonTexts: Record<UnknownCapabilityReason, string> = {
 // A person reads this many names in a line without --verbose.
 const LISTED_NAME_MAX_COUNT = 5;
 
-type StatedCapability = {
-  capability: Capability;
-  state: 'present' | 'absent' | 'unknown';
-};
+type StatedCapability = Pick<CapabilityFinding, 'capability' | 'state'>;
 
 // What a line calls a capability that is absent or unknown. What is known of any IO holds for the IO of a contract too,
 // so that one gets no line of its own, null, and where it is present any IO is the rest.

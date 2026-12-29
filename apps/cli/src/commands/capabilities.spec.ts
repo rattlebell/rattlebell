@@ -7,18 +7,17 @@ import type { CommandContext } from '../command.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { packageNameSchema } from '@rattlebell/contract/names';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
 } from '@rattlebell/contract/package-document.fixtures';
-import { buildSpecFunctionContract } from '@rattlebell/proof-system/function-contract.fixtures';
+import { buildSpecCrateFunction } from '@rattlebell/proof-system/crate-function.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   buildSpecCrateAnswer,
-  buildSpecLoadedFunctions,
+  buildSpecLoadedCrateFunctions,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specAcceptedAnswer,
@@ -44,16 +43,7 @@ const geometryDocument = buildSpecPackageDocumentFromVersions({
   versions: [buildSpecPackageVersion({ name: 'geometry', version: '1.0.0' })],
 });
 
-const measuringFunction = buildSpecFunctionContract({
-  crateName: packageNameSchema.parse('geometry'),
-  path: 'geometry::measure',
-  proofName: 'measure',
-  place: { path: 'src/lib.rt', line: 4, column: 1 },
-  body: null,
-  signature: 'fn measure()',
-  resultType: { written: null, resolved: '()' },
-  isForeignCode: true,
-});
+const measuringFunction = buildSpecCrateFunction('geometry::measure', { isForeignCode: true });
 
 const setUpProject = async (params: {
   proofSystem?: SpecProofSystem;
@@ -62,9 +52,12 @@ const setUpProject = async (params: {
 {
   const project = await setUpSpecCompilerProject({
     proofSystem: params.proofSystem ?? createSpecProofSystem({
-      loadFunctions: () =>
+      loadCrateFunctions: () =>
       {
-        return Promise.resolve({ success: true, value: buildSpecLoadedFunctions([measuringFunction], sourcesDigest) });
+        return Promise.resolve({
+          success: true,
+          value: buildSpecLoadedCrateFunctions([measuringFunction], sourcesDigest),
+        });
       },
     }),
   });
@@ -122,7 +115,7 @@ describe('capabilitiesCommand', () =>
             {
               capability: 'foreign-code',
               state: 'present',
-              functions: [{ path: 'geometry::measure', place: { path: 'src/lib.rt', line: 4, column: 1 } }],
+              functions: [{ path: 'geometry::measure', place: { path: 'src/lib.rt', line: 1, column: 1 } }],
             },
           ],
           throughDependencies: [...absentIo, { capability: 'foreign-code', state: 'absent' }],
@@ -132,7 +125,7 @@ describe('capabilitiesCommand', () =>
       unchecked: [],
     });
     expect(drawSpecResult(capabilitiesCommand, listed).plain).toContain(
-      'geometry 1.0.0 → foreign code → geometry::measure in src/lib.rt:4:1\n',
+      'geometry 1.0.0 → foreign code → geometry::measure in src/lib.rt:1:1\n',
     );
     expect(project.reportedEvents).toEqual([
       { kind: 'activity', label: 'Reading what the packages may do', progress: null },
@@ -151,7 +144,10 @@ describe('capabilitiesCommand', () =>
   {
     const { context, project } = await setUpProject({
       proofSystem: createSpecProofSystem({
-        loadFunctions: () => Promise.resolve({ success: true, value: buildSpecLoadedFunctions([], sourcesDigest) }),
+        loadCrateFunctions: () =>
+        {
+          return Promise.resolve({ success: true, value: buildSpecLoadedCrateFunctions([], sourcesDigest) });
+        },
       }),
     });
     getSpecValue(
@@ -173,7 +169,7 @@ describe('capabilitiesCommand', () =>
   {
     const { context } = await setUpProject({
       proofSystem: createSpecProofSystem({
-        loadFunctions: () => Promise.resolve({ success: true, value: buildSpecLoadedFunctions([]) }),
+        loadCrateFunctions: () => Promise.resolve({ success: true, value: buildSpecLoadedCrateFunctions([]) }),
       }),
       document: { success: false, error: documentError },
     });
@@ -188,7 +184,7 @@ describe('capabilitiesCommand', () =>
   {
     const { context } = await setUpProject({
       proofSystem: createSpecProofSystem({
-        loadFunctions: () => Promise.resolve({ success: false, error: machineError }),
+        loadCrateFunctions: () => Promise.resolve({ success: false, error: machineError }),
       }),
     });
 
@@ -207,7 +203,7 @@ describe('capabilitiesCommand', () =>
 
     const failed = await capabilitiesCommand.run(INPUT, {
       ...context,
-      host: { ...context.host, platform: 'win32' },
+      host: { ...context.host, platform: 'win32', arch: 'arm64' },
     });
 
     expect(getSpecError(failed).code).toBe('host-unsupported');
