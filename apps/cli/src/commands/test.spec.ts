@@ -444,8 +444,8 @@ describe('the output of testCommand', () =>
 
     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-    ■ passed      2    100 %
-    ■ failed      0      0 %
+    ━ passed      2    100 %
+    ╱ failed      0      0 %
     ■ left out    0      0 %
 `,
       plain: `2 tests passed, on the inputs they try  2.1 s
@@ -471,10 +471,10 @@ describe('the output of testCommand', () =>
   ✗ 1 of 3 tests failed   2.1 s
     Nothing here is proved, as far as bell knows: b prove tries it
 
-    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━╱╱╱╱╱╱╱╱╱╱╱╱╱
 
-    ■ passed      2    67 %
-    ■ failed      1    33 %
+    ━ passed      2    67 %
+    ╱ failed      1    33 %
     ■ left out    0     0 %
 `,
       plain: `tests::rounds in the library failed
@@ -585,10 +585,10 @@ Left out:
   ▲ No test ran, 3 tests are left out   2.1 s
     Nothing here is proved, as far as bell knows: b prove tries it
 
-    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■
 
-    ■ passed      0      0 %
-    ■ failed      0      0 %
+    ━ passed      0      0 %
+    ╱ failed      0      0 %
     ■ left out    3    100 %
 
   2 tests are left out: the compiler builds each example in the docs as a crate named app, and the
@@ -612,10 +612,10 @@ Left out:
   ▲ No test ran, 3 tests are left out   2.1 s
     Nothing here is proved, as far as bell knows: b prove tries it
 
-    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■
 
-    ■ passed      0      0 %
-    ■ failed      0      0 %
+    ━ passed      0      0 %
+    ╱ failed      0      0 %
     ■ left out    3    100 %
 
   Left out

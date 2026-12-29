@@ -185,13 +185,13 @@ Not changed, since bell cannot read the body:
     expect(drawSpecResult(mutateCommand, mixed).person).toBe(`
   ▲ 1 change survived
 
-    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ━━━━━━━━╱╱╱╱╱╱╱╱■■■■■■■■════════╳╳╳╳╳╳╳╳
 
-    ■ caught          1    20 %
-    ■ survived        1    20 %
+    ━ caught          1    20 %
+    ╱ survived        1    20 %
     ■ undecided       1    20 %
-    ■ not compiled    1    20 %
-    ■ untried         1    20 %
+    ═ not compiled    1    20 %
+    ╳ untried         1    20 %
 
   Survived
     src/codec.rt:1:4 in codec::encode: \`*\` became \`/\`

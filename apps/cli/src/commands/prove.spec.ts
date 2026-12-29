@@ -290,7 +290,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-    ■ refused    2    100 %
+    ━ refused    2    100 %
 
   ✗ geometry 1.0.0   2 open goals
     src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
@@ -408,10 +408,10 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
   ✗ 2 of 2 packages are not proved
     2 open goals
 
-    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ━━━━━━━━━━━━━━━━━━━━╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱
 
-    ■ refused      1    50 %
-    ■ undecided    1    50 %
+    ━ refused      1    50 %
+    ╱ undecided    1    50 %
 
   ✗ app 1.0.0   2 open goals
     src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x

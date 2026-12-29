@@ -410,10 +410,10 @@ describe('buildCommand', () =>
 
   No proof behind this build
 
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱■■■■■■■■■■■■■■■■■■■■■■■
 
-  ■ proved                    0     0 %
-  ■ contract, no proof    1,606    43 %
+  ━ proved                    0     0 %
+  ╱ contract, no proof    1,606    43 %
   ■ no contract           2,145    57 %
 
   Next   b check   prove the contracts
@@ -487,12 +487,12 @@ no contract         2,145  57 %
 
   A proof behind 1 of 4 functions of this build
 
-  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  ━━━━━━━━━━╱╱╱╱╱╱╱╱╱╱■■■■■■■■■■══════════
 
-  ■ proved                1    25 %
-  ■ contract, no proof    1    25 %
+  ━ proved                1    25 %
+  ╱ contract, no proof    1    25 %
   ■ no contract           1    25 %
-  ■ foreign               1    25 %
+  ═ foreign               1    25 %
 
   Next   b check   prove the contracts
          b run     run it

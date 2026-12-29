@@ -245,10 +245,10 @@ crate1 1.0.0: accepted, on trust in the contracts of functions of another langua
       person: `
   ✗ 3 of 4 packages are not proved
 
-    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ━━━━━━━━━━╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱■■■■■■■■■■
 
-    ■ proved       1    25 %
-    ■ refused      2    50 %
+    ━ proved       1    25 %
+    ╱ refused      2    50 %
     ■ undecided    1    25 %
 
   ✗ geometry 1.0.0   refused, with 1 unproved goal
@@ -281,10 +281,10 @@ app 1.0.0: undecided, since the timeout of 5 seconds stopped the proof
       person: `
   ▲ 1 of 2 packages is not proved
 
-    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ━━━━━━━━━━━━━━━━━━━━╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱
 
-    ■ proved         1    50 %
-    ■ uncheckable    1    50 %
+    ━ proved         1    50 %
+    ╱ uncheckable    1    50 %
 
   ▲ crate1 1.0.0   uncheckable, since it uses what the proof system does not check: choice
 
