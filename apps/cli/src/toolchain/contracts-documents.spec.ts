@@ -148,10 +148,15 @@ const specFixes: VersionFixes = { notTaken: 'Take the other way.', sourceAtFault
 
 const loadSpecVersion = (
   context: CommandContext,
-  options: { version?: string; toolchains?: BellResult<ListedToolchain[]>; } = {},
+  options: {
+    version?: string;
+    toolchains?: BellResult<ListedToolchain[]>;
+    isInterrupted?: () => boolean;
+  } = {},
 ): Promise<BellResult<LoadedContracts>> =>
 {
   return loadVersionContracts({
+    isInterrupted: options.isInterrupted ?? (() => false),
     context: context,
     commandText: 'bell diff',
     name: toSpecName('acme__http'),
@@ -281,6 +286,17 @@ describe('loadVersionContracts of a build on this machine', () =>
     expect(run?.timeoutSeconds).toBeNull();
     expect(dirname(run?.workFolderPath ?? '')).toBe(machine.context.store.rootFolderPath);
     expect(await listLeftWorkFolders(machine.context.store)).toEqual([]);
+  });
+
+  it('hands the interrupt check of the caller to the proof system', async () =>
+  {
+    serveSpecPublished({});
+    serveSpecToolchain(specListedRelease);
+    const machine = await createSpecContractsMachine();
+
+    getSpecValue(await loadSpecVersion(machine.context, { isInterrupted: () => true }));
+
+    expect(machine.proofSystem.contractsRuns.map((run) => run.isInterrupted?.())).toEqual([true]);
   });
 
   it('downloads nothing again for a second call, also offline', async () =>

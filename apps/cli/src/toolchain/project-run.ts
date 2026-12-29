@@ -278,6 +278,8 @@ type CompilerOutput = {
   reportLine: ProjectRun['reportLine'];
   // Reports the lines held back until now.
   reportHeldLines: () => void;
+  // Forgets them, so none stands beside the failure of a later run.
+  dropHeldLines: () => void;
 };
 
 const createCompilerOutput = (context: CommandContext): CompilerOutput =>
@@ -304,20 +306,31 @@ const createCompilerOutput = (context: CommandContext): CompilerOutput =>
     {
       heldLines.splice(0).forEach(reportOutputLine);
     },
+    dropHeldLines: () =>
+    {
+      heldLines.splice(0);
+    },
   };
 };
 
 // The proof system, which reports what was held back of a run before it answers that the run failed. An error in the
 // sources is no such failure: it is an outcome, and names its places itself.
-const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () => void): ProofSystem =>
+const reportHeldLinesOnFailure = (
+  proofSystem: ProofSystem,
+  output: Pick<CompilerOutput, 'reportHeldLines' | 'dropHeldLines'>,
+): ProofSystem =>
 {
   const awaitRun = async <T>(run: Promise<BellResult<T>>): Promise<BellResult<T>> =>
   {
     const outcome = await run;
 
-    if (!outcome.success)
+    if (outcome.success)
     {
-      reportHeldLines();
+      output.dropHeldLines();
+    }
+    else
+    {
+      output.reportHeldLines();
     }
 
     return outcome;
@@ -414,7 +427,7 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
   return {
     success: true,
     value: {
-      proofSystem: reportHeldLinesOnFailure(proofSystem, output.reportHeldLines),
+      proofSystem: reportHeldLinesOnFailure(proofSystem, output),
       run: {
         toolchain: loaded.value.toolchain,
         reportLine: output.reportLine,
