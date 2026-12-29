@@ -158,6 +158,10 @@ export const COMPLETION_SHELLS = ['bash', 'zsh', 'fish'] as const;
 
 export type CompletionShell = (typeof COMPLETION_SHELLS)[number];
 
+export const COMPLETION_LISTS = ['scripts', 'packages', 'programs', 'tests'] as const;
+
+export type CompletionList = (typeof COMPLETION_LISTS)[number];
+
 // Such as "bash, zsh, or fish".
 export const completionShellChoices = formatChoices(COMPLETION_SHELLS);
 
@@ -1355,14 +1359,15 @@ export const commandCatalogue = {
     group: 'machine',
     alias: null,
     summary: `Print the completion script of bell for ${completionShellChoices}.`,
-    usage: `bell completion <${COMPLETION_SHELLS.join('|')}> | bell completion --list <scripts|packages>`,
+    usage: `bell completion <${COMPLETION_SHELLS.join('|')}> | bell completion --list <${COMPLETION_LISTS.join('|')}>`,
     options: {
       list: {
         type: 'string',
         default: null,
         valueName: 'kind',
-        choices: ['scripts', 'packages'],
-        description: 'List the scripts or direct packages of the nearest project for the shell, one name per line.',
+        choices: COMPLETION_LISTS,
+        description:
+          'List scripts, direct packages, programs, or test files of the nearest project for the shell, one name per line.',
       },
     },
     allowPositionals: true,

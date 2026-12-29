@@ -2,7 +2,7 @@ import type { TestFileName } from '@rattlebell/contract/names';
 import type { Dirent } from 'node:fs';
 
 import type { PackageEntry } from './package-entries.ts';
-import type { PackageTestFiles } from './proof-system.ts';
+import type { PackageEntries, PackageTestFiles } from './proof-system.ts';
 
 import { join, posix } from 'node:path';
 
@@ -105,18 +105,34 @@ const findNestedLinkFaults = async (packageFolderPath: string): Promise<string[]
     .map((linkPath) => `${formatEntryPath(linkPath)} is a link, and ${LINK_CLAUSE}`);
 };
 
-// Reads the names of the files alone. An error of the file system is thrown as it is.
-export const loadPackageTestFiles = async (packageFolderPath: string): Promise<PackageTestFiles> =>
+const loadTestEntries = (packageFolderPath: string): Promise<PackageEntries<TestFile>> =>
 {
-  const entries = await loadPackageEntries({
+  return loadPackageEntries({
     packageFolderPath: packageFolderPath,
     folderName: TESTS_FOLDER_NAME,
     linkClause: LINK_CLAUSE,
     readEntry: (entry) => readTestEntry(packageFolderPath, entry),
   });
+};
+
+const listTestNames = (entries: PackageEntries<TestFile>): TestFileName[] =>
+{
+  return [...new Set(entries.found.map((testFile) => testFile.name))];
+};
+
+// Shell completion needs only the target names. Leave the walk through every fixture for an actual test run.
+export const loadPackageTestNames = async (packageFolderPath: string): Promise<TestFileName[]> =>
+{
+  return listTestNames(await loadTestEntries(packageFolderPath));
+};
+
+// Reads the names of the files alone. An error of the file system is thrown as it is.
+export const loadPackageTestFiles = async (packageFolderPath: string): Promise<PackageTestFiles> =>
+{
+  const entries = await loadTestEntries(packageFolderPath);
 
   return {
-    found: [...new Set(entries.found.map((testFile) => testFile.name))],
+    found: listTestNames(entries),
     faults: [
       ...entries.faults,
       ...await findNestedLinkFaults(packageFolderPath),

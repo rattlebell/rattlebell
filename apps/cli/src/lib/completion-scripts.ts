@@ -1,4 +1,4 @@
-import type { CommandOptions, CompletionShell } from '@rattlebell/contract/commands';
+import type { CommandOptions, CompletionList, CompletionShell } from '@rattlebell/contract/commands';
 
 import type { CommandEntry } from '../command.ts';
 
@@ -21,6 +21,7 @@ type CompletionFlag = {
   short: string | null;
   takesValue: boolean;
   valueName?: string;
+  projectList?: CompletionList;
   choices?: string;
 };
 
@@ -53,7 +54,7 @@ const validatePlainWord = (name: string): void =>
   }
 };
 
-const buildCompletionFlags = (options: CommandOptions): CompletionFlag[] =>
+const buildCompletionFlags = (options: CommandOptions, command?: string): CompletionFlag[] =>
 {
   return Object.entries(options).flatMap(([name, option]): CompletionFlag[] =>
   {
@@ -62,6 +63,20 @@ const buildCompletionFlags = (options: CommandOptions): CompletionFlag[] =>
     if (option.type === 'string')
     {
       const flag: CompletionFlag = { name: name, short: null, takesValue: true, valueName: option.valueName };
+
+      // Other commands with --bin, such as x, take the program of a published package.
+      if (name === 'bin' && (command === 'run' || command === 'test'))
+      {
+        flag.projectList = 'programs';
+      }
+      else if (command === 'test' && name === 'test')
+      {
+        flag.projectList = 'tests';
+      }
+      else if (option.valueName === 'package')
+      {
+        flag.projectList = 'packages';
+      }
 
       if (option.choices !== undefined)
       {
@@ -162,7 +177,7 @@ const buildCompletionModel = (params: {
       validatePlainWord(word);
     }
 
-    const flags = entries.flatMap((entry) => buildCompletionFlags(entry.description.options));
+    const flags = entries.flatMap((entry) => buildCompletionFlags(entry.description.options, firstWord));
     const uniqueFlags = [...new Map(flags.map((flag) => [flag.name, flag])).values()];
 
     return {
@@ -212,7 +227,9 @@ const needsCommandCase = (command: CompletionCommand): boolean =>
 const buildBashChoiceLines = (flags: CompletionFlag[], indent: string): string[] =>
 {
   return flags.flatMap((flag) =>
-    flag.choices === undefined
+    flag.projectList !== undefined
+      ? [`${indent}if [[ "$value_flag" == --${flag.name} ]]; then value_list=${flag.projectList}; fi`]
+      : flag.choices === undefined
       ? []
       : [`${indent}if [[ "$value_flag" == --${flag.name} ]]; then value_choices="${flag.choices}"; fi`]
   );
@@ -260,7 +277,7 @@ const formatBashScript = (model: CompletionModel): string =>
     .join('\n');
   const commandNames = model.commands.map((command) => command.name).join(' ');
   const paths = model.commands.flatMap((command) => command.flags).filter((flag) =>
-    flag.valueName === 'folder' || flag.valueName === 'file'
+    flag.projectList === undefined && (flag.valueName === 'folder' || flag.valueName === 'file')
   );
   const pathCases = [...new Map(paths.map((flag) => [flag.name, flag])).values()].map((flag) =>
   {
@@ -277,7 +294,7 @@ _bell_completion()
   local -a words
   read -ra words <<< "\${line:0:\${#line}-\${#current_part}}"
   local previous="\${words[\${#words[@]}-1]}"
-  local value_choices="" value_flag="$previous" value_prefix="$current"
+  local value_choices="" value_list="" value_flag="$previous" value_prefix="$current"
   if [[ "$current_part" == --*=* ]]; then
     value_flag="\${current_part%%=*}"
     value_prefix="\${current_part#*=}"
@@ -288,14 +305,15 @@ _bell_completion()
   local value_flags="${formatValueFlagWords(model.globalFlags)}"
 ${buildBashChoiceLines(model.globalFlags, '  ').join('\n')}
   local ends_flags_at_first_argument=0
-  local choices="" list="" repeat=0 positionals=0 machine=0 program_selected=0
+  local choices="" list="" repeat=0 positionals=0 machine=0 program_selected=0 package_selected=0
   local candidate prefix path_type=""
   local index
   COMPREPLY=()
   for ((index = 1; index < \${#words[@]}; index++)); do
     case "\${words[index]}" in
       -g|--global) machine=1 ;;
-      --bin|--package|--bin=*|--package=*) program_selected=1 ;;
+      --bin|--bin=*) program_selected=1 ;;
+      --package|--package=*) package_selected=1; program_selected=1 ;;
     esac
     if [[ " $value_flags " == *" \${words[index]} "* ]]; then
       index=$((index + 1))
@@ -318,10 +336,15 @@ ${commandCases}
     return 0
   fi
 
-  if [[ " $value_flags " == *" $previous "* ]]; then
+  if [[ -n "$value_list" ]]; then
+    if [[ "$value_list" == programs && $package_selected == 1 ]]; then return 0; fi
+    list="$value_list"
+    program_selected=0
+    repeat=1
+    if [[ "$current_part" == --*=* ]]; then current_part="$value_prefix"; fi
+  elif [[ " $value_flags " == *" $previous "* ]]; then
     case "$previous" in
 ${pathCases}
-      --package) list=packages; program_selected=0 ;;
       *) return 0 ;;
     esac
     if [[ -n "$path_type" ]]; then
@@ -363,12 +386,12 @@ const listZshFlagSpecs = (flag: CompletionFlag): string[] =>
 {
   if (flag.takesValue)
   {
-    const action = flag.valueName === 'folder'
+    const action = flag.projectList !== undefined
+      ? `_bell_project_names ${flag.projectList}`
+      : flag.valueName === 'folder'
       ? '_files -/'
       : flag.valueName === 'file'
       ? '_files'
-      : flag.valueName === 'package'
-      ? '_bell_project_names packages'
       : flag.choices !== undefined
       ? `(${flag.choices})`
       : ' ';
@@ -431,6 +454,7 @@ _bell_project_names()
   argv[-1]=()
   if (( \${before[(Ie)-g]} || \${before[(Ie)--global]} )); then return 1; fi
   if [[ "$kind" == scripts && ( -n "$opt_args[--package]" || -n "$opt_args[--bin]" ) ]]; then return 1; fi
+  if [[ "$kind" == programs && -n "$opt_args[--package]" ]]; then return 1; fi
   local -a names
   names=("\${(@f)$(command "$program" completion --list "$kind" 2>/dev/null)}")
   compadd "$@" -a names
@@ -480,12 +504,12 @@ const formatFishFlagLine = (flag: CompletionFlag, condition: string): string =>
   const shortOption = flag.short === null ? '' : ` --short-option ${flag.short}`;
   const valueOption = !flag.takesValue
     ? ''
+    : flag.projectList !== undefined
+    ? ` --exclusive --arguments '(__bell_project_names ${flag.projectList})'`
     : flag.valueName === 'file'
     ? ' --require-parameter --force-files'
     : flag.valueName === 'folder'
     ? " --exclusive --arguments '(__fish_complete_directories)'"
-    : flag.valueName === 'package'
-    ? " --exclusive --arguments '(__bell_project_names packages)'"
     : flag.choices !== undefined
     ? ` --exclusive --arguments '${flag.choices}'`
     : ' --exclusive';
@@ -603,7 +627,13 @@ end
 
 function __bell_project_names
     set -l words (commandline -opc)
-    if string match -q -- '-*' (commandline -ct); or contains -- -- $words; or contains -- -g $words; or contains -- --global $words
+    if contains -- -- $words; or contains -- -g $words; or contains -- --global $words
+        return 1
+    end
+    if string match -q -- '-*' (commandline -ct); and not string match -qr -- '^--(bin|test|package)=' (commandline -ct)
+        return 1
+    end
+    if test "$argv[1]" = programs; and string match -qr -- '^--package(=|$)' $words
         return 1
     end
     if test "$argv[1]" = scripts; and string match -qr -- '^--(bin|package)(=|$)' $words
