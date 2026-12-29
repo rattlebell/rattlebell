@@ -163,21 +163,43 @@ export const buildFunctionsReportReader = (
 };
 
 // The compiler writes the functions of an allocator, by a macro of its own, into each crate with a main function.
-const isOutsideSources = (listed: ListedFunction): boolean =>
+const hasAllocatorForm = (listed: ListedFunction): boolean =>
 {
   return listed.line.from_macro
-    && listed.line.path.startsWith(`${listed.crateLine.crate}::__default_allocator::`);
+    && listed.line.path.startsWith(`${listed.crateLine.crate}::__default_allocator::unnamed-definition-`)
+    && !isForeignCode(listed.line)
+    && listed.line.marks.length === 0
+    && listed.line.clauses.length === 0;
+};
+
+const isSamePlace = (left: SourcePlace, right: SourcePlace): boolean =>
+{
+  return left.path === right.path && left.line === right.line && left.column === right.column;
+};
+
+// A package can write functions of the same form into a module it names so itself, which must not hide them. Those of
+// the compiler stand at the place of the main function, which a macro of the package shares only where it writes main.
+const removeCompilerFunctions = (packageFunctions: ListedFunction[]): ListedFunction[] =>
+{
+  const placeByPath = new Map(packageFunctions.map((listed) => [listed.line.path, listed.place]));
+
+  return packageFunctions.filter((listed) =>
+  {
+    const mainPlace = hasAllocatorForm(listed) ? (placeByPath.get(`${listed.crateLine.crate}::main`) ?? null) : null;
+
+    return mainPlace === null || !isSamePlace(mainPlace, listed.place);
+  });
 };
 
 // Those of one package that its sources hold, in the order of its sources.
 const listPackageFunctions = (functions: ListedFunction[], packageName: PackageName): ListedFunction[] =>
 {
-  const packageFunctions = functions.filter((listed) =>
-  {
-    return listed.crateName === packageName && !isOutsideSources(listed);
-  });
+  const packageFunctions = functions.filter((listed) => listed.crateName === packageName);
 
-  return sortBySource(packageFunctions, (listed) => ({ path: listed.line.path, place: listed.place }));
+  return sortBySource(
+    removeCompilerFunctions(packageFunctions),
+    (listed) => ({ path: listed.line.path, place: listed.place }),
+  );
 };
 
 const isWholeList = (findings: ContractsFindings, end: ContractsEnd): boolean =>
