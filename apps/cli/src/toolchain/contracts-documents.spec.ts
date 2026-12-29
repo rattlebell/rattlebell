@@ -8,6 +8,7 @@ import type { SpecPackageVersionParams } from '@rattlebell/contract/package-docu
 import type { ContractsOutcome } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
+import type { VersionsComparison } from '../resolve/contracts/contract-change.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { LoadedContracts, VersionFixes } from './contracts-documents.ts';
 
@@ -45,7 +46,7 @@ import {
   serveSpecToolchainList,
   serveSpecVersions,
 } from '../testing/served-answers.ts';
-import { loadProjectContracts, loadVersionContracts } from './contracts-documents.ts';
+import { loadContractsComparison, loadProjectContracts, loadVersionContracts } from './contracts-documents.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
@@ -367,6 +368,71 @@ describe('loadVersionContracts', () =>
     expect(error.message).not.toMatch(/[\u001b\u202e]/u);
     expect(error.fix).toContain('Leave the source, or read the contracts in the source of this one');
     expect(await listLeftWorkFolders(machine.context.store)).toEqual([]);
+  });
+});
+
+describe('loadContractsComparison', () =>
+{
+  type SpecSide = 'before' | 'after';
+
+  const loadSpecComparison = async (
+    failingSide: SpecSide | null,
+  ): Promise<{ outcome: BellResult<VersionsComparison>; loadedSides: SpecSide[]; }> =>
+  {
+    const loadedSides: SpecSide[] = [];
+    const loadSide = (side: SpecSide, contracts: LoadedContracts): Promise<BellResult<LoadedContracts>> =>
+    {
+      loadedSides.push(side);
+
+      return Promise.resolve(
+        side === failingSide
+          ? { success: false, error: { code: 'build-failed', message: `No ${side}.`, fix: 'Mend it.' } }
+          : { success: true, value: contracts },
+      );
+    };
+    const buildDocument = (version: string): LoadedContracts['document'] =>
+    {
+      return {
+        formatVersion: 1,
+        name: toSpecName('json'),
+        version: versionSchema.parse(version),
+        compiler: specLockedRelease.compiler,
+        functions: [],
+        types: [],
+      };
+    };
+
+    const outcome = await loadContractsComparison({
+      loadBefore: () => loadSide('before', { origin: 'version-build', document: buildDocument('1.0.0') }),
+      loadAfter: () => loadSide('after', { origin: 'project-build', document: buildDocument('1.1.0') }),
+    });
+
+    return { outcome: outcome, loadedSides: loadedSides };
+  };
+
+  it('loads the later side first, and names both versions beside what changed', async () =>
+  {
+    const { outcome, loadedSides } = await loadSpecComparison(null);
+
+    expect(loadedSides).toEqual(['after', 'before']);
+    expect(getSpecValue(outcome)).toEqual({
+      before: { version: '1.0.0', compiler: specLockedRelease.compiler, origin: 'version-build' },
+      after: { version: '1.1.0', compiler: specLockedRelease.compiler, origin: 'project-build' },
+      changes: [],
+      unchangedFunctionCount: 0,
+      unchangedTypeCount: 0,
+    });
+  });
+
+  it.each<{ failingSide: SpecSide; loadedSides: SpecSide[]; }>([
+    { failingSide: 'after', loadedSides: ['after'] },
+    { failingSide: 'before', loadedSides: ['after', 'before'] },
+  ])('passes on the error of the side $failingSide', async (testCase) =>
+  {
+    const { outcome, loadedSides } = await loadSpecComparison(testCase.failingSide);
+
+    expect(getSpecError(outcome).message).toBe(`No ${testCase.failingSide}.`);
+    expect(loadedSides).toEqual(testCase.loadedSides);
   });
 });
 

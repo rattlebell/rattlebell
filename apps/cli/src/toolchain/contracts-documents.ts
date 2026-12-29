@@ -7,12 +7,13 @@ import type { InstalledToolchain, ProofCrate } from '@rattlebell/proof-system/pr
 
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
-import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildContractsDocument } from '@rattlebell/proof-system/contracts-document';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
+import type { ComparedVersion, VersionsComparison } from '../resolve/contracts/contract-change.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
@@ -24,6 +25,7 @@ import { createFolder } from '../lib/file-system.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
+import { compareContracts } from '../resolve/contracts/compare-contracts.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildNoToolchainListedError, findVersionToolchain } from '../resolve/toolchain-lock.ts';
 import { buildProjectSourcesTexts, buildUnansweredRunError } from './project-build.ts';
@@ -31,9 +33,9 @@ import { openBuildRun, openLockedToolchain, runProjectCommand, toBuildKey } from
 import { installBuildToolchain } from './project-toolchain.ts';
 import { findMissingBuildTexts, loadPublishedProject, resolveReportedPackage } from './published-project.ts';
 
-export type LoadedContracts = {
-  // On this machine, from the source of a published version or of the project at hand.
-  origin: 'version-build' | 'project-build';
+export const DIFF_COMMAND_TEXT = 'bell diff';
+
+export type LoadedContracts = Pick<ComparedVersion, 'origin'> & {
   document: BuiltContractsDocument;
 };
 
@@ -49,6 +51,22 @@ export type VersionFixes = {
   notTaken: string;
   // A sentence without its full stop, for a source at fault; the way to that source is joined to it.
   sourceAtFault: string;
+};
+
+export const formatVersionCheckHint = (name: PackageName): string =>
+{
+  return `\`bell info ${formatPackageDisplayName(name)}\` shows the check of each`;
+};
+
+// For a version `bell diff` can name in its call, whichever command compares it.
+export const buildNamedVersionFixes = (name: PackageName): VersionFixes =>
+{
+  const nameText = formatPackageDisplayName(name);
+
+  return {
+    notTaken: `Name another version of ${nameText}, one the platform proved; ${formatVersionCheckHint(name)}.`,
+    sourceAtFault: `Run \`${DIFF_COMMAND_TEXT}\` with another version of ${nameText}`,
+  };
 };
 
 type VersionContractsParams = ContractsParams & {
@@ -296,4 +314,40 @@ export const loadProjectContracts = async (params: ContractsParams): Promise<Bel
   return document.success
     ? { success: true, value: { origin: 'project-build', document: document.value } }
     : document;
+};
+
+const toComparedVersion = ({ document, origin }: LoadedContracts): ComparedVersion =>
+{
+  return { version: document.version, compiler: document.compiler, origin: origin };
+};
+
+// One after the other, since the second one finds the toolchain and the packages the first one downloaded. The later one
+// comes first, since it can be the project at hand, whose faults are the ones its author can mend.
+export const loadContractsComparison = async (params: {
+  loadBefore: () => Promise<BellResult<LoadedContracts>>;
+  loadAfter: () => Promise<BellResult<LoadedContracts>>;
+}): Promise<BellResult<VersionsComparison>> =>
+{
+  const after = await params.loadAfter();
+
+  if (!after.success)
+  {
+    return after;
+  }
+
+  const before = await params.loadBefore();
+
+  if (!before.success)
+  {
+    return before;
+  }
+
+  return {
+    success: true,
+    value: {
+      before: toComparedVersion(before.value),
+      after: toComparedVersion(after.value),
+      ...compareContracts(before.value.document, after.value.document),
+    },
+  };
 };

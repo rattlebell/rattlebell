@@ -11,8 +11,9 @@ import type {
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
-import type { LockedArchives, LockedBuild } from '../lib/compiler-store.ts';
+import type { LockedArchives, LockedBuild, LockedRelease } from '../lib/compiler-store.ts';
 import type { InstalledCrates } from '../lib/crate-manifests.ts';
+import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
@@ -35,6 +36,7 @@ import { compareVersions } from '@rattlebell/contract/versions';
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { findNotStoredError } from '../lib/offline.ts';
+import { findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { formatTargetOption } from '../resolve/build-target.ts';
 import { formatInstallFix } from '../resolve/installed-packages.ts';
@@ -116,6 +118,9 @@ export type OpenedProofRun = OpenedRun<InstalledProofToolchain>;
 export type OpenedFormatRun = ToolchainRun<InstalledToolchain> & {
   project: Project;
 };
+
+// The run of a command that proves versions of its own choice with the toolchain of the project.
+export type OpenedLockedProofRun = ToolchainRun<InstalledProofToolchain>;
 
 const findPinnedToolchain = (
   files: InstalledProjectFiles,
@@ -610,7 +615,10 @@ export const openLockedToolchain = async <TKey extends LockedArchives, TToolchai
 // Refuses what the project decides alone before anything of the machine.
 const openPinnedToolchain = async <TKey extends LockedArchives, TToolchain extends InstalledToolchain>(
   files: InstalledProjectFiles,
-  params: RunSteps<TKey, TToolchain>,
+  params: RunSteps<TKey, TToolchain> & {
+    // The packages the command takes from the package store itself, whatever the last install left.
+    versions: LockedRegistryVersion[];
+  },
 ): Promise<BellResult<LockedToolchainRun<TToolchain>>> =>
 {
   const locked = findPinnedToolchain(files, params);
@@ -624,7 +632,13 @@ const openPinnedToolchain = async <TKey extends LockedArchives, TToolchain exten
     ...params,
     locked: locked.value,
     folderPath: files.project.folderPath,
-    findMissingFileTexts: (key) => findMissingArchiveTexts(params.context.compilers, key),
+    findMissingFileTexts: async (key) =>
+    {
+      const tarballTexts = await findMissingTarballTexts(params.context.store, params.versions);
+      const archiveTexts = await findMissingArchiveTexts(params.context.compilers, key);
+
+      return [...tarballTexts, ...archiveTexts];
+    },
   });
 };
 
@@ -650,7 +664,7 @@ const openRun = async <TKey extends LockedArchives, TToolchain extends Installed
   }
 
   const { installed, proofProject } = runProject.value;
-  const pinned = await openPinnedToolchain(installed, params);
+  const pinned = await openPinnedToolchain(installed, { ...params, versions: [] });
 
   if (!pinned.success)
   {
@@ -767,6 +781,7 @@ export const openStoredToolchain = async (params: {
       });
     },
     loadToolchain: installBuildToolchain,
+    versions: [],
   });
 
   return pinned.success
@@ -798,16 +813,17 @@ export const openStoredDependencyRun = async (
   };
 };
 
+const proofSteps: Omit<RunSteps<LockedRelease, InstalledProofToolchain>, keyof RunParams> = {
+  target: PROVING_COMPILER_TARGET,
+  firstCompilerVersion: null,
+  toKey: toLockedRelease,
+  refuseAbsent: null,
+  loadToolchain: installProofToolchain,
+};
+
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>
 {
-  return openRun({
-    ...params,
-    target: PROVING_COMPILER_TARGET,
-    firstCompilerVersion: null,
-    toKey: toLockedRelease,
-    refuseAbsent: null,
-    loadToolchain: installProofToolchain,
-  });
+  return openRun({ ...params, ...proofSteps });
 };
 
 // For a command that reads no installed package, so a stale install stops nothing.
@@ -830,6 +846,7 @@ export const openFormatRun = async (params: RunParams): Promise<BellResult<Opene
     },
     refuseAbsent: null,
     loadToolchain: installArchives,
+    versions: [],
   });
 
   return pinned.success
@@ -837,6 +854,28 @@ export const openFormatRun = async (params: RunParams): Promise<BellResult<Opene
       success: true,
       value: { proofSystem: pinned.value.proofSystem, run: pinned.value.run, project: files.value.project },
     }
+    : pinned;
+};
+
+// For a command that proves the project with other versions than the installed ones, so it reads no installed package.
+// Offline, the error names each of the versions the package store lacks beside the missing parts of the toolchain.
+export const openLockedProofRun = async (
+  params: RunParams & {
+    files: InstalledProjectFiles;
+    // Each once.
+    versions: LockedRegistryVersion[];
+  },
+): Promise<BellResult<OpenedLockedProofRun>> =>
+{
+  const pinned = await openPinnedToolchain(params.files, {
+    context: params.context,
+    commandText: params.commandText,
+    ...proofSteps,
+    versions: params.versions,
+  });
+
+  return pinned.success
+    ? { success: true, value: { proofSystem: pinned.value.proofSystem, run: pinned.value.run } }
     : pinned;
 };
 
