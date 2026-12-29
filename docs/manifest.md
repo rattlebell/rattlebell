@@ -97,7 +97,7 @@ A reader finds the package by an indexed keyword on the search page, `/packages?
 
 ### root
 
-The root file of the crate. Defaults to `src/lib.rt`. One package is one crate, beside which it can bring [programs](#programs). The tools of Rattle take four paths:
+The root file of the main crate, the one named like the package. Defaults to `src/lib.rt`. Beside its main crate, a package can bring [programs](#programs) and [internal crates](#internal-crates). The tools of Rattle take four paths:
 
 - `src/lib.rt` and `src/lib.rs` make a library;
 - `src/main.rt` and `src/main.rs` make a program.
@@ -115,6 +115,8 @@ What the publisher declares about the proofs of the crate. The website shows it 
 - `proved`: Whether the publisher declares the crate proved, `true` or `false`. Required.
 - `unprovedModules`: The modules without a proof. Defaults to `[]`.
 - `axioms`: The axioms the proofs rest on. Defaults to `[]`.
+
+The declaration speaks for the whole package, its [internal crates](#internal-crates) included. In both lists, write a module of an internal crate with the name of its crate in front, such as `acme__http___codec.net`.
 
 One entry in `unprovedModules` or `axioms` makes the package, and each one above it, `uncheckable` for `bell check` and for the platform, since the proof system checks neither. Such a package installs only through [unsafeDependencies](#unsafedependencies); see [The states](/docs/platform-checks#the-states).
 
@@ -194,7 +196,7 @@ bins/serve/src/main.rt
 bins/serve/proofs/Lib.antt
 ```
 
-- A program uses the `dependencies` of the package. Where the root is a library, it uses that too, by the name of its crate, such as `use acme__http::listen;`.
+- A program uses the `dependencies` of the package. Where the root is a library, it uses that too, by the name of its crate, such as `use acme__http::listen;`, and it can use the [internal crates](#internal-crates) of the package.
 - Its contracts and proofs stand in its own folder, in `specs/`, `lemmas/`, and `proofs/`, as those of the root stand beside `src/`.
 - A name has up to 64 characters: lower-case letters and digits, in segments joined by single underscores.
 - A package whose root file is `src/main.rt` is a program too, named like the package without its scope, so `http` for `@acme/http`. No folder below `bins/` can take that name.
@@ -203,3 +205,76 @@ bins/serve/proofs/Lib.antt
 Each command that [runs the compiler](/docs/building#where-the-compiler-runs), and the platform, take every program of the package, and [bell run](/docs/running#several-programs) starts one of them. So what looks like a program and is none is an error of the package: a folder without a root file, a `.rt` or `.rs` file right in `bins/`, a name no program can have, or a link. Any other file, such as a `README.md`, and a name that starts with a dot are left alone.
 
 The programs of a package you depend on are no part of your project, so a build, a proof, a lint run, a mutation run, and a publish leave them out. `bell run <name>` builds and starts [one of a direct dependency](/docs/running#a-program-of-a-dependency). [bell x](/docs/published-programs) runs a program of a published package.
+
+## Internal crates
+
+A package can divide its code into internal crates, which no other package can use. Each folder below `crates/` is one, with `src/lib.rt` or `src/lib.rs` as its root file. The folder names the crate, and no key of the manifest does:
+
+```text
+rattlebell.json
+src/lib.rt
+crates/codec/src/lib.rt
+crates/codec/specs/Lib.antt
+crates/codec/proofs/Lib.antt
+crates/wire/src/lib.rt
+bins/serve/src/main.rt
+```
+
+The name of an internal crate is that of the package and that of the folder, joined by three underscores: `crates/codec` of `@acme/http` is the crate `acme__http___codec`. A source writes that name, and can give it a short one:
+
+```text
+use acme__http___codec as codec;
+```
+
+- Its contracts and proofs stand in its own folder, in `specs/`, `lemmas/`, and `proofs/`. A proof imports them by the name of the crate, such as `Rattle.acme__http___codec.specs`.
+- The name of the folder is lower-case letters and digits, in segments joined by single underscores.
+- The whole name, such as `acme__http___codec`, has at most 64 characters.
+- The `dependencies` of the package count for all of its crates, so an internal crate can use each of them.
+- A package you pack or publish has at most 32 internal crates, and the platform holds it to that too. On your machine, a build, a check, and a proof set no limit.
+
+Each command that [runs the compiler](/docs/building#where-the-compiler-runs), and the platform, take every internal crate of the package, also one that nothing uses. An internal crate has no version, no check, and no answer of its own: it belongs to its package in all of them.
+
+A `bell` before version 0.13.0 knows no internal crates. It installs a version whose main crate uses one, and the build then ends with an error of the compiler.
+
+### Which crate can use which
+
+`bell` reads from the sources which internal crates a crate uses, so you declare it nowhere. A crate uses `acme__http___codec` when one of its `.rt`, `.rs`, or `.antt` files holds that name outside a comment and a string.
+
+- The main crate, each internal crate, and each [program](#programs) can use the internal crates of the package.
+- An internal crate can use the main crate too, where that is a library that does not use it, directly or through another crate. So two programs can share code that builds on the library, in a folder such as `crates/support`.
+- Internal crates that use each other in a circle are an error of the package, which names each step with its place.
+- Where a macro expands to the name of an internal crate, write the name once in the crate that calls the macro, such as in a `use`. `bell` does not see it otherwise.
+
+### What a dependent package sees
+
+A package that depends on yours sees your main crate alone, and the compiler refuses `use acme__http___codec` there. What an internal crate holds reaches it only where your main crate hands it on:
+
+- a type or a function by a line such as `pub use acme__http___codec::Frame;` in `src/`;
+- a spec by a line such as `pub from Rattle.acme__http___codec.specs use total` in `specs/`.
+
+A contract of your main crate can name a spec of an internal crate without that line, and a dependent package still proves with it. It needs the line only to write the name of the spec itself.
+
+A project builds and proves only those internal crates of a dependency that its main crate uses, directly or through another one.
+
+### What is no internal crate
+
+What looks like an internal crate and is none is an error of the package:
+
+- a folder without a root file, or with both;
+- a folder with `src/main.rt` or `src/main.rs`, which belongs below `bins/`;
+- a folder with a `crates/` or a `bins/` of its own;
+- a name no internal crate can have;
+- a `.rt`, `.rs`, or `.antt` file right in `crates/`;
+- a link.
+
+Any other file, such as a `README.md`, and a name that starts with a dot are left alone.
+
+A folder below `crates/` with a `rattlebell.json` of its own is a package of its own and no internal crate. Your package uses it as a [path dependency](/docs/dependencies#path-dependencies), and a publish [leaves it out](/docs/publishing#what-a-package-carries).
+
+To make a package of an internal crate:
+
+1. Create a `rattlebell.json` in its folder, with a name of its own such as `acme__codec` and the dependencies it uses.
+2. Add it to the `dependencies` of each package that uses it, such as `"acme__codec": { "path": "crates/codec", "version": "^1.0.0" }`.
+3. Write the new name in the sources, `acme__codec` in place of `acme__http___codec`.
+
+For the way back, remove its `rattlebell.json` and the path dependency, move its own dependencies into those of the package around it, and write the name with three underscores again.

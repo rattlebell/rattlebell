@@ -73,7 +73,7 @@ It changes the body of a function alone, never its contract, its proofs with the
 
 ## Functions it leaves out
 
-`bell mutate` takes the functions of the project itself, never those of a package it depends on. The output lists those of them it does not change, by the reason:
+`bell mutate` takes the functions of the project itself, with those of its [programs](/docs/manifest#programs) and [internal crates](/docs/manifest#internal-crates), never those of a package it depends on. The output lists those of them it does not change, by the reason:
 
 - **No contract.** Nothing says what the function should do, so every change would survive. Marks alone, `total` or `never_panics`, are no contract here: they promise an end and say nothing about the answer. A function with only a `requires` counts as one with a contract, and its survivors say what it lacks.
 - **No body in the source**, such as a method a trait only requires, a function a macro wrote, or one of another language.

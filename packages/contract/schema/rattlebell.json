@@ -87,7 +87,7 @@
     },
     "root": {
       "default": "src/lib.rt",
-      "description": "The root file of the crate.",
+      "description": "The root file of the main crate, the one named like the package.",
       "examples": [
         "src/lib.rt",
         "src/main.rt"

@@ -10,7 +10,7 @@ A lint is advice: the compiler takes the code and warns of it all the same. Some
 bell lint
 ```
 
-Run it in a project after `bell install`. `bell lint` compiles the project as far as its types, then asks the compiler for the lints of the project and of its [programs below `bins/`](/docs/manifest#programs). It never lints a dependency, and it proves nothing. It does warn where your code calls a `#[deprecated]` function of a dependency, or drops the result of a `#[must_use]` one. For the functions of the standard library the compiler has no such lint.
+Run it in a project after `bell install`. `bell lint` compiles the project as far as its types, then asks the compiler for the lints of the project, of its [internal crates](/docs/manifest#internal-crates), and of its [programs below `bins/`](/docs/manifest#programs). It never lints a dependency, and it proves nothing. It does warn where your code calls a `#[deprecated]` function of a dependency, or drops the result of a `#[must_use]` one. For the functions of the standard library the compiler has no such lint.
 
 It needs the pinned toolchain with its [proof kit](/docs/toolchains#proof-kits), which it downloads when the store lacks them, and a machine that [runs the compiler](/docs/building#where-the-compiler-runs), directly or in Docker.
 
@@ -89,7 +89,7 @@ In a job of GitHub Actions, `bell lint` also annotates the lines of the sources,
 
 ## The JSON result
 
-With `--json`, the result holds the lints of the contracts first, then those of the code. Within both, the lints of the package come before those of each program, in the order the compiler names them; `subject` and `level` tell the groups above apart:
+With `--json`, the result holds the lints of the contracts first, then those of the code. Within both, the lints of the main crate and of the internal crates, each crate after those it uses, come before those of each program. Those of one crate stand in the order the compiler names them; `subject` and `level` tell the groups above apart:
 
 ```json
 {
