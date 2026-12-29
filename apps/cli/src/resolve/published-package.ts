@@ -169,7 +169,7 @@ const formatOtherVersionFix = (request: Pick<PublishedPackageRequest, 'name' | '
     ?? `Name another version, or none to take the newest one that fits; ${formatInfoCommand(request.name)} lists them.`;
 };
 
-const buildNamedVersionMissingError = (params: {
+export const buildNamedVersionMissingError = (params: {
   name: PackageName;
   version: Version;
   otherVersionFix: string | null;

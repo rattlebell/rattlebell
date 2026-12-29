@@ -1,4 +1,4 @@
-import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compilers';
+import type { CompilerIdentity, CompilerPin, CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { CompilerArchiveKind, ImportedToolchain, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
@@ -155,16 +155,20 @@ export const toLockedToolchain = (toolchain: ImportedToolchain): LockedCompilerT
   return { compiler: toolchain.compiler, ...getToolchainIntegrities(toolchain) };
 };
 
-// The toolchain that builds a published version on a Mac. The very release that proved it is known to accept its source,
-// so a newer one stands in only where that one has none for a Mac.
-export const findMacBuildToolchain = (
-  toolchains: ListedToolchain[],
-  provedWith: CompilerIdentity,
-): LockedCompilerToolchain | null =>
+// The toolchain for the target that compiles a published version. The very release that proved it is known to accept its
+// source, so the newest one stands in only where that one is not listed for the target.
+export const findPublishedBuildToolchain = (params: {
+  toolchains: ListedToolchain[];
+  // null where nothing proved the version.
+  provedWith: CompilerIdentity | null;
+  target: CompilerTarget;
+}): LockedCompilerToolchain | null =>
 {
-  // Not findNewestMacToolchainPin: nothing here locks a toolchain of x86-64 Linux beside it.
-  const toolchain = findListedMacToolchain(toolchains, provedWith)
-    ?? findNewestInstallableToolchain(toolchains, 'aarch64-darwin');
+  const provingToolchain = params.provedWith === null
+    ? null
+    : findImportedToolchain(params.toolchains, { ...params.provedWith, target: params.target });
+  // Not findNewestMacToolchainPin for a Mac: nothing here locks a toolchain of x86-64 Linux beside it.
+  const toolchain = provingToolchain ?? findNewestInstallableToolchain(params.toolchains, params.target);
 
   return toolchain === null ? null : toLockedToolchain(toolchain);
 };

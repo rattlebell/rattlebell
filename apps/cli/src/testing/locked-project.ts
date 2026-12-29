@@ -2,6 +2,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { ContractsOutcome } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
 import type { SpecProofSystem } from './proof-system.ts';
@@ -17,6 +18,7 @@ import { createPackageStore, STORE_FOLDER_NAME } from '../lib/store.ts';
 import { getSpecValue } from './bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
 import { specListedMacBuild, specListedRelease } from './compiler-release.ts';
+import { specLoadedContracts } from './contracts.ts';
 import { buildSpecCrateManifest } from './project-crates.ts';
 import { buildSpecCrateAnswer, buildSpecProgram, createSpecProofSystem, specAcceptedAnswer } from './proof-system.ts';
 import { serveSpecArchives, serveSpecPackage, serveSpecToolchainList } from './served-answers.ts';
@@ -52,17 +54,20 @@ export type SpecMachine = {
   }) => CommandContext;
 };
 
-// A machine with an empty home of bell, whose toolchain builds, proves, and takes as formatted whatever it gets.
+// A machine with an empty home of bell, whose toolchain builds, proves, reads, and takes as formatted whatever it gets.
 export const createSpecMachine = async (params: {
   cwd: string;
   host?: CommandContext['host'] | undefined;
   env?: Record<string, string> | undefined;
+  // Left out, each crate offers specLoadedContracts.
+  contracts?: ContractsOutcome;
 }): Promise<SpecMachine> =>
 {
   const homeFolderPath = await createTemporaryFolder();
   const storeFolderPath = join(homeFolderPath, STORE_FOLDER_NAME);
   const proofSystem = createSpecProofSystem({
     buildProject: (run) => buildSpecProgram(run, 'program'),
+    loadContracts: () => Promise.resolve({ success: true, value: params.contracts ?? specLoadedContracts }),
     proveProject: (run) =>
     {
       return Promise.resolve({
@@ -133,6 +138,17 @@ const createSpecLockedProject = async (manifest: ProjectManifest): Promise<strin
 export type SpecCheckout = {
   folderPath: string;
   machine: SpecMachine;
+};
+
+// Installs what the lockfile of the project locks, on its machine.
+export const installSpecCheckout = async (checkout: SpecCheckout): Promise<void> =>
+{
+  getSpecValue(
+    await installCommand.run(
+      { options: { 'frozen-lockfile': true }, positionals: [] },
+      checkout.machine.buildContext({ isOffline: false }),
+    ),
+  );
 };
 
 // Such a project, specLockedAppManifest where none is given, on a machine that has run no command in it.

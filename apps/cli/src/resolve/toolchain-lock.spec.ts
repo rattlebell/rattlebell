@@ -23,9 +23,9 @@ import {
   findListedMacToolchain,
   findLockedMacToolchain,
   findLockedToolchain,
-  findMacBuildToolchain,
   findNewestMacToolchainPin,
   findNewestProvingToolchainPin,
+  findPublishedBuildToolchain,
   formatArchiveText,
   listPinnableToolchains,
   lockListedToolchain,
@@ -275,38 +275,65 @@ describe('the toolchain of a Mac', () =>
     expect(findNewestMacToolchainPin(testCase.toolchains)).toBe(testCase.newestPin);
   });
 
-  it.each([
-    {
-      title: 'the one of the very release that proved the version, also beside a newer one',
-      toolchains: [newerMac, olderMac],
-      chosen: olderMac,
-    },
-    {
-      title: 'the newest one where that release has none, also without its toolchain for x86-64 Linux',
-      toolchains: [
-        buildSpecListed(olderCompiler),
-        buildSpecListed(toMac(buildSpecFoundationCompiler('0.1.0-preview.1')), null),
-        newerMac,
-      ],
-      chosen: newerMac,
-    },
-  ])('builds a published version with $title', (testCase) =>
-  {
-    expect(findMacBuildToolchain(testCase.toolchains, olderCompiler)).toEqual(toLockedToolchain(testCase.chosen));
-  });
-
-  it('builds no published version while none is listed', () =>
-  {
-    const toolchains = [buildSpecListed(olderCompiler), buildSpecBuilt(toMac(olderCompiler))];
-
-    expect(findMacBuildToolchain(toolchains, olderCompiler)).toBeNull();
-  });
-
   it('is named with its target, unlike the one of every proof', () =>
   {
     expect(formatArchiveText('build', toMac(newerCompiler)))
       .toBe('the toolchain of Rattle Foundation 0.1.0-preview.3 for macOS on Apple silicon');
     expect(formatArchiveText('build', newerCompiler)).toBe('the toolchain of Rattle Foundation 0.1.0-preview.3');
+  });
+});
+
+describe('findPublishedBuildToolchain', () =>
+{
+  const olderMac = buildSpecListed(toMac(olderCompiler), null);
+  const newerMac = buildSpecListed(toMac(newerCompiler), null);
+  const older = buildSpecListed(olderCompiler);
+  const newer = buildSpecListed(newerCompiler);
+
+  it.each([
+    {
+      title: 'the one of the very release that proved the version, also beside a newer one',
+      toolchains: [newerMac, newer, olderMac, older],
+      provedWith: olderCompiler,
+      chosenForMac: olderMac,
+      chosenForLinux: older,
+    },
+    {
+      title: 'the newest one of the target where that release has none for it',
+      toolchains: [
+        buildSpecListed(toMac(buildSpecFoundationCompiler('0.1.0-preview.1')), null),
+        newerMac,
+        buildSpecListed(buildSpecFoundationCompiler('0.1.0-preview.1')),
+        newer,
+      ],
+      provedWith: olderCompiler,
+      chosenForMac: newerMac,
+      chosenForLinux: newer,
+    },
+    {
+      title: 'the newest one of the target where nothing proved the version',
+      toolchains: [olderMac, older, newerMac, newer],
+      provedWith: null,
+      chosenForMac: newerMac,
+      chosenForLinux: newer,
+    },
+  ])('takes $title', ({ toolchains, provedWith, chosenForMac, chosenForLinux }) =>
+  {
+    expect(
+      findPublishedBuildToolchain({ toolchains: toolchains, provedWith: provedWith, target: 'aarch64-darwin' }),
+    ).toEqual(toLockedToolchain(chosenForMac));
+    expect(
+      findPublishedBuildToolchain({ toolchains: toolchains, provedWith: provedWith, target: 'x86_64-linux' }),
+    ).toEqual(toLockedToolchain(chosenForLinux));
+  });
+
+  it('answers null while the registry lists none for the target that bell can install', () =>
+  {
+    const toolchains = [older, buildSpecBuilt(toMac(olderCompiler))];
+
+    expect(
+      findPublishedBuildToolchain({ toolchains: toolchains, provedWith: olderCompiler, target: 'aarch64-darwin' }),
+    ).toBeNull();
   });
 });
 

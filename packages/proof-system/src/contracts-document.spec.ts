@@ -10,7 +10,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { buildContractsDocument } from './contracts-document.ts';
+import { assembleContractsDocument, buildContractsDocument } from './contracts-document.ts';
 
 const identity: CheckIdentity = {
   name: packageNameSchema.parse('acme__shapes'),
@@ -49,6 +49,16 @@ const buildContractsOfSize = (sizeBytes: number): ContractsOutcomeLoaded =>
 
   return buildContracts('a'.repeat(sizeBytes - emptySizeBytes));
 };
+
+describe('assembleContractsDocument', () =>
+{
+  it('answers a document above the bound of the registry', () =>
+  {
+    const contracts = buildContractsOfSize(BUILT_CONTRACTS_DOCUMENT_MAX_BYTES + 1);
+
+    expect(assembleContractsDocument(identity, contracts)).toEqual(buildDocument(contracts));
+  });
+});
 
 describe('buildContractsDocument', () =>
 {
