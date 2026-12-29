@@ -16,3 +16,18 @@ export const getJsonByteCount = (value: unknown): number =>
 {
   return new TextEncoder().encode(JSON.stringify(value)).length;
 };
+
+// The first entries, as many as a JSON array holds within the bound.
+export const listFittingEntries = <TEntry>(entries: TEntry[], maxBytes: number): TEntry[] =>
+{
+  let entriesBytes = 0;
+  const overflowIndex = entries.findIndex((entry) =>
+  {
+    // The comma after it counts too.
+    entriesBytes += getJsonByteCount(entry) + 1;
+
+    return entriesBytes > maxBytes;
+  });
+
+  return overflowIndex === -1 ? entries : entries.slice(0, overflowIndex);
+};

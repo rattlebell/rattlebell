@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getJsonByteCount, parseJsonText } from './json-text.ts';
+import { getJsonByteCount, listFittingEntries, parseJsonText } from './json-text.ts';
 
 describe('parseJsonText', () =>
 {
@@ -22,5 +22,18 @@ describe('getJsonByteCount', () =>
   it('counts the bytes of UTF-8, without white space between the values', () =>
   {
     expect(getJsonByteCount({ text: 'a ≤ b' })).toBe('{"text":"a ≤ b"}'.length + 2);
+  });
+});
+
+describe('listFittingEntries', () =>
+{
+  it.each([
+    { name: 'every entry that fits', maxBytes: 100, expected: ['ab', 'cd', 'ef'] },
+    { name: 'every entry up to the bound, each with its comma', maxBytes: 15, expected: ['ab', 'cd', 'ef'] },
+    { name: 'the first ones, where the next passes the bound', maxBytes: 14, expected: ['ab', 'cd'] },
+    { name: 'none, where the first passes it', maxBytes: 4, expected: [] },
+  ])('lists $name', ({ maxBytes, expected }) =>
+  {
+    expect(listFittingEntries(['ab', 'cd', 'ef'], maxBytes)).toEqual(expected);
   });
 });
