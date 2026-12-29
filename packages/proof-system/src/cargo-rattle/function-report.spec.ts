@@ -1,32 +1,28 @@
-import type { SpecLine } from './spec-project.fixtures.ts';
+import type { LineFields } from './contracts-lines.fixtures.ts';
 
 import { describe, expect, it } from 'vitest';
 
+import {
+  buildClause,
+  buildCrateLine,
+  buildFinishedLine,
+  buildFunctionLine,
+  buildPlace,
+} from './contracts-lines.fixtures.ts';
 import { buildFunctionsReportReader, readFunctionsOutcome } from './function-report.ts';
 import { buildSpecToolRun, specProjectWithInternalCrates } from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
-const buildCrateLines = (crateName: string, clausePlace: object | null = null): SpecLine[] =>
+// A crate and its function size.
+const buildCrateLines = (crateName: string, clauses: LineFields[] = []): LineFields[] =>
 {
   return [
-    { reason: 'crate', crate: crateName },
-    {
-      reason: 'function',
+    buildCrateLine(crateName),
+    buildFunctionLine('size', {
       path: `${crateName}::size`,
-      at: { file: `${crateName}/src/lib.rt`, line: 2, column: 1 },
-      body: null,
-      antt: { name: 'size' },
-      const: false,
-      header: 'fn size() -> u8',
-      from_macro: false,
-      exported: true,
-      implementation: 'written',
-      result: { written: 'u8', resolved: 'u8' },
-      clauses: clausePlace === null
-        ? []
-        : [{ kind: 'ensures', name: null, text: '⊤', values: {}, starred: false, at: clausePlace }],
-      clauses_complete: true,
-    },
+      at: buildPlace(2, `${crateName}/src/lib.rt`),
+      clauses: clauses,
+    }),
   ];
 };
 
@@ -35,14 +31,14 @@ describe('readFunctionsOutcome', () =>
   it('answers a function of an internal crate for its package, with its places as they stand there', () =>
   {
     const reader = buildFunctionsReportReader(buildToolProject(specProjectWithInternalCrates));
-    const codecPlace = { file: 'acme__top___codec/src/lib.rt', line: 1, column: 1 };
+    const codecClause = buildClause({ at: buildPlace(1, 'acme__top___codec/src/lib.rt') });
     const run = buildSpecToolRun({
       reader: reader,
       lines: [
         ...buildCrateLines('acme__base___table'),
-        ...buildCrateLines('acme__top___codec', codecPlace),
-        ...buildCrateLines('acme__top', codecPlace),
-        { reason: 'contracts-finished', exit_status: 0, functions: 3, message: null },
+        ...buildCrateLines('acme__top___codec', [codecClause]),
+        ...buildCrateLines('acme__top', [codecClause]),
+        buildFinishedLine({ functions: 3 }),
       ],
       end: null,
     });

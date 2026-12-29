@@ -2,7 +2,7 @@ import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { CrateName, PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { RattleManifest } from '@rattlebell/contract/rattle-manifest';
 
-import type { PackageCrate } from '../proof-project.ts';
+import type { PackageCrate, PackageCrateRole } from '../proof-project.ts';
 import type { PackageTestFiles, ProofCrate, ProofProject, SourceError } from '../proof-system.ts';
 import type { SourcePathPredicate } from '../source-folders.ts';
 
@@ -31,27 +31,29 @@ type ToolProjectFile = {
   text: string;
 };
 
-type ToolCrateBase = {
-  // No other crate of the project has it.
-  name: CrateName;
+// No other crate of the project has the name.
+type ToolCrateBase = Pick<PackageCrate, 'name' | 'rootFilePath' | 'dependencyNames'> & {
   // The one that answers for the crate.
   package: ProofCrate;
-  // Relative to the folder of the crate.
-  rootFilePath: string;
-  // Without the library of the compiler.
-  dependencyNames: CrateName[];
   // Relative to the folder of the project.
   toolFolderPath: string;
 };
 
-type ToolCrateLibrary = ToolCrateBase & {
+export type ToolCrateLibrary = ToolCrateBase & {
   kind: 'library';
+  role: PackageCrateRole;
   // Relative to the package; SAME_FOLDER_PATH for its main crate.
   sourceFolderPath: string;
 };
 
-type ToolCrateProgram = ToolCrateBase & {
+type ProgramCrateRoleBelowBins = {
+  kind: 'below-bins';
+};
+
+export type ToolCrateProgram = ToolCrateBase & {
   kind: 'program';
+  // An internal crate is a library, so no program is one.
+  role: Extract<PackageCrateRole, { kind: 'main'; }> | ProgramCrateRoleBelowBins;
   // As the one of a library.
   sourceFolderPath: string;
   // As a person knows it.
@@ -175,6 +177,7 @@ const buildProgramCrates = (project: ProofProject): ToolCrateProgram[] =>
 
     return {
       kind: 'program',
+      role: { kind: 'below-bins' },
       name: crateName,
       package: rootPackage,
       rootFilePath: program.rootFilePath,
@@ -198,17 +201,14 @@ const toToolSourceCrate = (cratePackage: ProofCrate, packageCrate: PackageCrate)
   };
 
   return packageCrate.kind === 'library'
-    ? { kind: 'library', ...crate }
-    : { kind: 'program', ...crate, programName: getRootProgramName(cratePackage.name) };
+    ? { kind: 'library', role: packageCrate.role, ...crate }
+    : { kind: 'program', role: { kind: 'main' }, ...crate, programName: getRootProgramName(cratePackage.name) };
 };
 
-// The crates of a package as one that depends on it takes them: its main crate and those this one reaches, which
-// listPackageCrates puts in front.
+// The crates of a package as one that depends on it takes them: its main crate and those this one uses.
 const listDependencyCrates = (dependency: ProofCrate): PackageCrate[] =>
 {
-  const crates = listPackageCrates(dependency);
-
-  return crates.slice(0, crates.findIndex((crate) => crate.name === dependency.name) + 1);
+  return listPackageCrates(dependency).filter((crate) => crate.role.kind === 'main' || crate.role.isUsedByMain);
 };
 
 // Each crate in a folder of its name, those of the root last.
@@ -299,26 +299,17 @@ export const buildTestToolProject = (project: ProofProject, testFiles: PackageTe
   };
 };
 
-type LinkedProgram = {
-  crateName: CrateName;
-  // null for the generated program, which is none of the package.
-  name: ProgramName | null;
-};
-
-// Every program the tool links, each with a verdict of its own in a proof.
-export const listLinkedPrograms = (toolProject: ToolProject): LinkedProgram[] =>
+// The programs of the packages, without the one a proof generates.
+export const listPackagePrograms = (toolProject: ToolProject): ToolCrateProgram[] =>
 {
-  return toolProject.crates.filter((crate) => crate.kind !== 'library').map((crate) =>
-  {
-    return { crateName: crate.name, name: crate.kind === 'program' ? crate.programName : null };
-  });
+  return toolProject.crates.filter((crate) => crate.kind === 'program');
 };
 
-// The libraries of the root that stand below no program of the project.
+// The libraries of the root that stand below no program of its package.
 export const listUnlinkedLibraryNames = (toolProject: ToolProject): CrateName[] =>
 {
   const closures = buildCrateClosures(toolProject.crates);
-  const linkedNames = listLinkedPrograms(toolProject).flatMap(({ crateName }) => [...closures.get(crateName) ?? []]);
+  const linkedNames = listPackagePrograms(toolProject).flatMap((crate) => [...closures.get(crate.name) ?? []]);
 
   return toolProject.crates
     .filter((crate) => crate.package.name === toolProject.rootPackage.name && !linkedNames.includes(crate.name))
@@ -405,7 +396,7 @@ export const listUnsupportedSettings = (crate: ProofCrate): UnsupportedSettingNa
   return settings.filter(([, isDeclared]) => isDeclared).map(([name]) => name);
 };
 
-const listRootFileFaults = (crate: ProofCrate, rootlessCrateNames: PackageName[]): string[] =>
+const listRootFileFaults = (crate: ProofCrate, rootlessPackageNames: PackageName[]): string[] =>
 {
   if (!isKnownRootFilePath(crate))
   {
@@ -414,7 +405,7 @@ const listRootFileFaults = (crate: ProofCrate, rootlessCrateNames: PackageName[]
     return [`its root file is ${crate.rootFilePath}, and the tools of Rattle take ${knownPaths} alone`];
   }
 
-  return rootlessCrateNames.includes(crate.name)
+  return rootlessPackageNames.includes(crate.name)
     ? [`the package holds no regular file at ${crate.rootFilePath}, which it names as its root`]
     : [];
 };
@@ -422,8 +413,8 @@ const listRootFileFaults = (crate: ProofCrate, rootlessCrateNames: PackageName[]
 // The errors of the sources for which the tool reads no crate at all and names none as data.
 export const listProjectErrors = (params: {
   toolProject: ToolProject;
-  // The crates whose package holds no regular file at the path of its root.
-  rootlessCrateNames: PackageName[];
+  // As those of WrittenProject.
+  rootlessPackageNames: PackageName[];
 }): SourceError[] =>
 {
   const { packages, rootPackage, packageErrors, testFiles } = params.toolProject;
@@ -437,7 +428,7 @@ export const listProjectErrors = (params: {
         return `it depends on ${dependencyName}, which is a program, and a crate can depend on a library alone`;
       });
 
-    return [...listRootFileFaults(crate, params.rootlessCrateNames), ...dependencyFaults].map((fault) =>
+    return [...listRootFileFaults(crate, params.rootlessPackageNames), ...dependencyFaults].map((fault) =>
     {
       return { crateName: crate.name, message: fault, place: null };
     });
@@ -449,7 +440,7 @@ export const listProjectErrors = (params: {
 };
 
 // The package of the project that answers for a crate the tool names; null for a crate that is none of the project.
-export const findAnsweringCrateName = (toolProject: ToolProject, toolCrateName: string): PackageName | null =>
+export const findAnsweringPackageName = (toolProject: ToolProject, toolCrateName: string): PackageName | null =>
 {
   return toolProject.crates.find((crate) => crate.name === toolCrateName)?.package.name ?? null;
 };
@@ -490,8 +481,8 @@ const findCrateFile = (toolProject: ToolProject, toolFilePath: string): CrateFil
   return null;
 };
 
-// The crate that answers for a file as the tool prints it, relative to the folder of the project.
-export const findAnsweringCrateNameOfFile = (toolProject: ToolProject, filePath: string): PackageName | null =>
+// The package that answers for a file as the tool prints it, relative to the folder of the project.
+export const findAnsweringPackageNameOfFile = (toolProject: ToolProject, filePath: string): PackageName | null =>
 {
   return findCrateFile(toolProject, filePath)?.crate.package.name ?? null;
 };

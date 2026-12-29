@@ -29,6 +29,12 @@ export type SamplePackage = {
   files: Record<string, string>;
 };
 
+// The package with the text of each file, by its path; one it already holds is replaced.
+export const addFiles = (samplePackage: SamplePackage, files: Record<string, string>): SamplePackage =>
+{
+  return { ...samplePackage, files: { ...samplePackage.files, ...files } };
+};
+
 const buildSamplePackage = (params: {
   name: PackageName;
   rootFilePath: string;
@@ -93,21 +99,16 @@ export const greetingWithoutTextPackage = buildGreetingPackage(`pub fn greeting_
 }
 `);
 
-export const greetingTextPackage: SamplePackage = {
-  ...greetingWithoutTextPackage,
-  files: { ...greetingWithoutTextPackage.files, 'src/greeting.txt': 'Good morning\n' },
-};
-
-const greetingWithoutBazelFilePackage = buildGreetingPackage(`pub fn greeting_text() -> &'static str {
-    include_str!("BUILD")
-}
-`);
+export const greetingTextPackage = addFiles(greetingWithoutTextPackage, { 'src/greeting.txt': 'Good morning\n' });
 
 // Its code takes in a file with a name of Bazel, on which a proof stops.
-export const greetingBazelFilePackage: SamplePackage = {
-  ...greetingWithoutBazelFilePackage,
-  files: { ...greetingWithoutBazelFilePackage.files, 'src/BUILD': 'Good morning\n' },
-};
+export const greetingBazelFilePackage = addFiles(
+  buildGreetingPackage(`pub fn greeting_text() -> &'static str {
+    include_str!("BUILD")
+}
+`),
+  { 'src/BUILD': 'Good morning\n' },
+);
 
 export const buildShoutPackage = (rootText: string): SamplePackage =>
 {
@@ -131,18 +132,14 @@ pub fn shout_volume() -> u8
 export const shoutPackage = buildShoutPackage(SHOUT_TEXT);
 
 // One file for each rule by which a proof leaves a file of a package out of the project of the tool.
-export const shoutWithLeftOutFilesPackage: SamplePackage = {
-  ...shoutPackage,
-  files: {
-    ...shoutPackage.files,
-    'README.md': '# acme__shout\n',
-    'src/main.rt': 'fn main() {}\n',
-    'src/BUILD.bazel': 'exports_files(["lib.rt"])\n',
-    'specs/NOTES.md': 'The volume is ten times the greeting.\n',
-    'proofs/.draft.antt': 'a draft\n',
-    'src/.draft/a.rt': 'a draft\n',
-  },
-};
+export const shoutWithLeftOutFilesPackage = addFiles(shoutPackage, {
+  'README.md': '# acme__shout\n',
+  'src/main.rt': 'fn main() {}\n',
+  'src/BUILD.bazel': 'exports_files(["lib.rt"])\n',
+  'specs/NOTES.md': 'The volume is ten times the greeting.\n',
+  'proofs/.draft.antt': 'a draft\n',
+  'src/.draft/a.rt': 'a draft\n',
+});
 
 export const buildShoutPackageWith = (addedText: string): SamplePackage =>
 {
@@ -167,10 +164,7 @@ const addCrates = (params: {
     ];
   });
 
-  return {
-    ...params.samplePackage,
-    files: { ...params.samplePackage.files, ...Object.fromEntries(crateFiles) },
-  };
+  return addFiles(params.samplePackage, Object.fromEntries(crateFiles));
 };
 
 // The package with the programs, by their names, each with the text of its root file.
@@ -273,15 +267,11 @@ pub fn shout_volume() -> u8
 export const buildShoutPackageWithInternalCrates = (scaleText: string): SamplePackage =>
 {
   return addInternalCrates(
-    {
-      ...shoutAboveScalePackage,
-      files: {
-        ...shoutAboveScalePackage.files,
-        [PROOFS_ROOT_PATH]: `-- from Rattle.acme__shout___finale.specs use total
+    addFiles(shoutAboveScalePackage, {
+      [PROOFS_ROOT_PATH]: `-- from Rattle.acme__shout___finale.specs use total
 {- {- in it -} -- from Rattle.acme__shout___finale.specs use total -}
 ${DEFAULT_TACTIC_PROOFS_TEXT}`,
-      },
-    },
+    }),
     {
       scale: scaleText,
       tens: 'pub const TEN: u8 = 10;\n',
@@ -314,13 +304,9 @@ fn main() -> u8 {
 });
 
 // Its proofs name an internal crate of the package below it, which its code does not.
-export const shoutWithForeignInternalCrateProofsPackage: SamplePackage = {
-  ...shoutPackage,
-  files: {
-    ...shoutPackage.files,
-    [PROOFS_ROOT_PATH]: `from Rattle.acme__greeting___tone.specs use total\n${DEFAULT_TACTIC_PROOFS_TEXT}`,
-  },
-};
+export const shoutWithForeignInternalCrateProofsPackage = addFiles(shoutPackage, {
+  [PROOFS_ROOT_PATH]: `from Rattle.acme__greeting___tone.specs use total\n${DEFAULT_TACTIC_PROOFS_TEXT}`,
+});
 
 // The compiler advises against its code, which it denies itself, and against its contract.
 export const greetingLintedPackage = buildGreetingPackage(`#![deny(unused_variables)]
@@ -407,11 +393,8 @@ fn main() -> u8 {
 `);
 
 // It has tests and an example of its own, all of which fail, and none of which runs for a package above it.
-export const greetingWithTestsPackage: SamplePackage = {
-  ...greetingPackage,
-  files: {
-    ...greetingPackage.files,
-    'src/lib.rt': `/// \`\`\`
+export const greetingWithTestsPackage = addFiles(greetingPackage, {
+  'src/lib.rt': `/// \`\`\`
 /// assert_eq!(acme__greeting::raise(1), 1);
 /// \`\`\`
 pub fn raise(volume: u8) -> u8 {
@@ -423,13 +406,12 @@ fn fails_below() {
     assert_eq!(raise(1), 1);
 }
 `,
-    'tests/below.rt': `#[test]
+  'tests/below.rt': `#[test]
 fn fails_below() {
     panic!("a dependency ran its tests");
 }
 `,
-  },
-};
+});
 
 const shoutWithProgramTestsPackage = addPrograms(
   buildShoutPackage(`//! \`\`\`
@@ -491,21 +473,17 @@ fn plays() {}
 );
 
 // Tests of each outcome, in each place the tool looks for them.
-export const shoutWithTestsPackage: SamplePackage = {
-  ...shoutWithProgramTestsPackage,
-  files: {
-    ...shoutWithProgramTestsPackage.files,
-    'tests/From-Outside.rt': `mod volumes;
+export const shoutWithTestsPackage = addFiles(shoutWithProgramTestsPackage, {
+  'tests/From-Outside.rt': `mod volumes;
 
 #[test]
 fn hears_the_shout() {
     assert_eq!(acme__shout::shout_volume(volumes::QUIET), 101);
 }
 `,
-    'tests/volumes.rt': 'pub const QUIET: u8 = 1;\n',
-    'tests/.draft.rt': 'a draft\n',
-  },
-};
+  'tests/volumes.rt': 'pub const QUIET: u8 = 1;\n',
+  'tests/.draft.rt': 'a draft\n',
+});
 
 const shoutWithInternalCrateDocsPackage = addInternalCrates(
   buildShoutPackage(`use acme__greeting::greeting_volume;
@@ -552,23 +530,19 @@ fn ends_louder() {
 );
 
 // Tests and examples in the library and in its internal crates, one of which uses the library.
-export const shoutWithInternalCrateTestsPackage: SamplePackage = {
-  ...shoutWithInternalCrateDocsPackage,
-  files: {
-    ...shoutWithInternalCrateDocsPackage.files,
-    'tests/volumes.rt': `use acme__shout___scale as scale;
+export const shoutWithInternalCrateTestsPackage = addFiles(shoutWithInternalCrateDocsPackage, {
+  'tests/volumes.rt': `use acme__shout___scale as scale;
 
 #[test]
 fn raises_what_it_hears() {
     assert_eq!(scale::raise(acme__shout::shout_volume()), 100);
 }
 `,
-  },
-};
+});
 
 export const buildShoutPackageWithTestFile = (fileText: string): SamplePackage =>
 {
-  return { ...shoutPackage, files: { ...shoutPackage.files, 'tests/volume.rt': fileText } };
+  return addFiles(shoutPackage, { 'tests/volume.rt': fileText });
 };
 
 export const appWithTestsPackage = buildAppPackage(`fn main() {}

@@ -34,7 +34,7 @@ import { readCheckErrors } from './check-report.ts';
 import { isProofRejection, readReportEnd } from './diagnostic-lines.ts';
 import { acceptedFindings, buildRefusedFindings, unknownFindings } from './proof-findings.ts';
 import { listFindingsOfKind } from './prove-report.ts';
-import { findAnsweringCrateName, listLinkedPrograms, listUnsupportedSettings } from './tool-project.ts';
+import { findAnsweringPackageName, listPackagePrograms, listUnsupportedSettings } from './tool-project.ts';
 
 const buildUnsupportedAnswer = (settings: UnsupportedSettingName[]): CheckAnswer =>
 {
@@ -202,7 +202,9 @@ const buildNoVerdictJudgement = (message: string): ProofJudgementUndecided =>
 // tool skipped never reads as proved.
 const findRecordFault = (toolProject: ToolProject, record: ProofRecord): string | null =>
 {
-  const programNames: string[] = listLinkedPrograms(toolProject).map(({ crateName }) => crateName);
+  const programNames: string[] = toolProject.crates
+    .filter((crate) => crate.kind !== 'library')
+    .map((crate) => crate.name);
   const recordedNames = Object.keys(record.programs);
 
   if (new Set(programNames).symmetricDifference(new Set(recordedNames)).size > 0)
@@ -313,7 +315,7 @@ const buildAcceptedAnswers = (toolProject: ToolProject, end: ProveEnd): CrateAns
     const closure = closures.get(crate.name);
     const assumed = toReportedNames(end.assumed.filter((functionName) =>
     {
-      const declaringName = findAnsweringCrateName(toolProject, functionName.split('::')[0] ?? functionName);
+      const declaringName = findAnsweringPackageName(toolProject, functionName.split('::')[0] ?? functionName);
 
       // A function of a crate outside the project counts for each, since nothing says which one calls it.
       return declaringName === null || closure?.has(declaringName) === true;
@@ -467,13 +469,13 @@ export type ProvedToolProgram = Omit<ProvedProgram, 'filePath'> & { crateName: C
 
 const listProvedPrograms = (toolProject: ToolProject, record: ProofRecord): ProvedToolProgram[] =>
 {
-  return listLinkedPrograms(toolProject).flatMap(({ crateName, name }) =>
+  return listPackagePrograms(toolProject).flatMap((crate) =>
   {
-    const verdict = record.programs[crateName]?.verdict;
+    const verdict = record.programs[crate.name]?.verdict;
 
-    return name === null || verdict === undefined
+    return verdict === undefined
       ? []
-      : [{ name: name, crateName: crateName, integrity: sha256HexToIntegrity(verdict) }];
+      : [{ name: crate.programName, crateName: crate.name, integrity: sha256HexToIntegrity(verdict) }];
   });
 };
 

@@ -15,7 +15,13 @@ import type { ToolPlace, ToolProject } from './tool-project.ts';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
 import { readSourcesRejected } from './build-answer.ts';
-import { buildLineReader, ERROR_LINE_PREFIX, NO_MORE_TEXT, readSourceError } from './diagnostic-lines.ts';
+import {
+  buildLineReader,
+  ERROR_LINE_PREFIX,
+  NO_MORE_TEXT,
+  readPlaceLine,
+  readSourceError,
+} from './diagnostic-lines.ts';
 import { findSourcePlace } from './tool-project.ts';
 
 // The steps of the compiler that lint one crate each. They print for a person: a lint is a text over one or more lines,
@@ -157,15 +163,6 @@ export type LintRun = ToolReportRun<LintFindings, LintCount>;
 
 const blockStartPattern = /^(?:warning|error)\b/u;
 
-const placePattern = /^ +--> (.+):(\d+):(\d+)$/u;
-
-const parseToolPlace = (text: string): ToolPlace | null =>
-{
-  const [, file, line, column] = placePattern.exec(text) ?? [];
-
-  return file === undefined ? null : { file: file, line: Number(line), column: Number(column) };
-};
-
 const parseLint = (text: string, subject: SourceLint['subject']): Omit<SourceLint, 'place'> | null =>
 {
   const { level, name, message, suggestion } = lintSteps[subject].lintPattern.exec(text)?.groups ?? {};
@@ -264,7 +261,7 @@ export const buildLintReportReader = (
 
       if (block?.kind === 'text')
       {
-        const toolPlace = parseToolPlace(text);
+        const toolPlace = readPlaceLine(text);
 
         if (toolPlace === null)
         {
