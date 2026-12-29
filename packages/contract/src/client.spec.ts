@@ -174,6 +174,7 @@ describe('createRegistryClient', () =>
     { cause: 'ENOTFOUND', message: 'host name', fix: 'registry URL' },
     { cause: 'EAI_AGAIN', message: 'host name', fix: 'registry URL' },
     { cause: 'ECONNREFUSED', message: 'refused', fix: 'port' },
+    { cause: 'ERR_PROXY_INVALID_CONFIG', message: 'proxy', fix: 'HTTPS_PROXY' },
     { cause: 'SELF_SIGNED_CERT_IN_CHAIN', message: 'certificate', fix: 'NODE_EXTRA_CA_CERTS' },
     { cause: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', message: 'certificate', fix: 'NODE_EXTRA_CA_CERTS' },
   ])('explains $cause without printing the cause or the query of a download', async (testCase) =>

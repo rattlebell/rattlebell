@@ -500,7 +500,7 @@ const removeRegistryToken = (env: Record<string, string>): Record<string, string
   return Object.fromEntries(Object.entries(env).filter(([name]) => name !== 'RATTLEBELL_TOKEN'));
 };
 
-const buildProtocolHost = (settings: RunSettings): ProtocolHost =>
+const buildProtocolHost = (settings: RunSettings, fetchRegistry: typeof fetch): ProtocolHost =>
 {
   const callSettings: RunSettings = { ...settings, env: removeRegistryToken(settings.env) };
 
@@ -516,7 +516,7 @@ const buildProtocolHost = (settings: RunSettings): ProtocolHost =>
         cwd: call.folderPath,
         token: null,
         credentials: callCredentials,
-        fetch: buildEndingFetch(buildRegistryFetch(fetch, callSettings.registryUrl), call.signal),
+        fetch: buildEndingFetch(fetchRegistry, call.signal),
         report: (event) =>
         {
           call.report(toDocumentedEvent(event));
@@ -532,7 +532,10 @@ const buildProtocolHost = (settings: RunSettings): ProtocolHost =>
   };
 };
 
-export const buildProcessContext: BuildCommandContext = async (params) =>
+export const buildProcessContext = async (
+  params: Parameters<BuildCommandContext>[0],
+  startRequest: typeof fetch = fetch,
+): Promise<BellResult<CommandContext>> =>
 {
   const credentials = createProcessCredentials(params.env);
   const token = await loadRegistryToken({
@@ -547,6 +550,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
   }
 
   const settings: RunSettings = { env: params.env, registryUrl: params.registryUrl, isOffline: params.isOffline };
+  const fetchRegistry = buildRegistryFetch(startRequest, settings.registryUrl);
 
   return {
     success: true,
@@ -555,13 +559,13 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       cwd: process.cwd(),
       token: token.value,
       credentials: credentials,
-      fetch: buildRegistryFetch(fetch, settings.registryUrl),
+      fetch: fetchRegistry,
       report: params.report,
       reportsRoutineLines: params.reportsRoutineLines,
       loadStdin: loadProcessStdin,
       askPerson: params.askPerson,
       programTerminal: params.programTerminal,
-      protocolHost: params.isJson ? null : buildProtocolHost(settings),
+      protocolHost: params.isJson ? null : buildProtocolHost(settings, fetchRegistry),
     }),
   };
 };
@@ -583,7 +587,7 @@ export type BellCopy = {
   programCommand: ProgramCommand;
 };
 
-export const runBellProcess = async (copy: BellCopy): Promise<void> =>
+export const runBellProcess = async (copy: BellCopy, startRequest: typeof fetch): Promise<void> =>
 {
   const env = readProcessEnvironment();
   const updateNotice = createUpdateNoticeSources({
@@ -604,7 +608,7 @@ export const runBellProcess = async (copy: BellCopy): Promise<void> =>
     programName: findProgramName({ env: env, calledPath: process.argv[1] ?? '' }),
     animationSeed: Math.random(),
     install: copy.install,
-    buildContext: buildProcessContext,
+    buildContext: (params) => buildProcessContext(params, startRequest),
     updateNotice: updateNotice,
   });
 };
