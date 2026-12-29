@@ -1,9 +1,27 @@
+import type { z } from 'zod';
+
+import type { ProjectManifest } from './manifest.ts';
+
 import {
   SPEC_ANTHROPIC_COMMIT,
   SPEC_FOUNDATION_COMMIT,
   SPEC_FOUNDATION_VERSION,
   SPEC_PIN,
 } from './compilers.fixtures.ts';
+import { projectManifestSchema } from './manifest.ts';
+
+export type SpecProjectManifestFields = Partial<Omit<z.input<typeof projectManifestSchema>, 'name'>>;
+
+export const buildSpecProjectManifest = (name: string, fields: SpecProjectManifestFields = {}): ProjectManifest =>
+{
+  return projectManifestSchema.parse({
+    name: name,
+    version: '1.0.0',
+    description: 'A package of a spec.',
+    license: 'MIT',
+    ...fields,
+  });
+};
 
 // The texts of each rule run through the schema that owns the rule, in its own spec, and through the JSON Schema of the
 // manifest, in manifest-json-schema.spec.ts, so a new text tests both.
