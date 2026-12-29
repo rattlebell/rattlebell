@@ -10,7 +10,8 @@ describe('listLackedDependencyDecisions', () =>
 {
   it('names each dependency the package lacks', () =>
   {
-    const dependencies = [demo, bits, ...['args', 'text'].map((name) => buildForeignDependency({ crateName: name }))];
+    const lackedNames = ['args', 'text', 'paths', 'words', 'time', 'json', 'http'];
+    const dependencies = [demo, bits, ...lackedNames.map((name) => buildForeignDependency({ crateName: name }))];
 
     expect(listLackedDependencyDecisions({
       crateName: 'cli',
@@ -19,7 +20,7 @@ describe('listLackedDependencyDecisions', () =>
     })).toEqual([{
       key: 'dependencies',
       text:
-        'The crate "cli" in the same folder also depends on "args", "text", so add what it needs if you keep it in this package',
+        'The crate "cli" in the same folder also depends on "args", "text", "paths", "words", "time", "json", "http", so add what it needs if you keep it in this package',
     }]);
   });
 
