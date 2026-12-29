@@ -14,9 +14,9 @@ import { createSpecDocker, loadSpecDockerCalls } from '../../testing/docker.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import {
   DOCKER_PROBE_TIMEOUT_MS,
-  findDockerFault,
   loadMounts,
-  openDockerDesktop,
+  openDockerEngine,
+  probeDockerEngine,
   probeDockerImage,
   pullDockerImage,
   runDockerContainer,
@@ -82,13 +82,13 @@ const loadSpecCalls = async (callsPath: string): Promise<string[]> =>
   });
 };
 
-describe('findDockerFault', () =>
+describe('probeDockerEngine', () =>
 {
   it('returns null when the engine answers', async () =>
   {
     const docker = await createSpecDocker('exit 1');
 
-    const fault = await findDockerFault({
+    const result = await probeDockerEngine({
       commandText: 'bell check',
       platform: 'linux',
       folderPath: docker.folderPath,
@@ -96,7 +96,7 @@ describe('findDockerFault', () =>
       timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
     });
 
-    expect(fault).toBeNull();
+    expect(result).toEqual({ answered: true, fault: null });
     expect(await loadSpecCalls(docker.callsPath)).toEqual(['version --format {{.Server.Os}}']);
   });
 
@@ -104,7 +104,7 @@ describe('findDockerFault', () =>
   {
     const dockerFolderPath = await createSpecProgram('docker', 'echo windows');
 
-    const fault = await findDockerFault({
+    const { fault, answered } = await probeDockerEngine({
       commandText: 'bell check',
       platform: 'win32',
       folderPath: dockerFolderPath,
@@ -112,6 +112,7 @@ describe('findDockerFault', () =>
       timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
     });
 
+    expect(answered).toBe(true);
     expect(fault?.code).toBe('docker-not-running');
     expect(fault?.fix).toContain('docker desktop engine use linux');
   });
@@ -120,7 +121,7 @@ describe('findDockerFault', () =>
   {
     const emptyFolderPath = await createTemporaryFolder();
 
-    const fault = await findDockerFault({
+    const { fault, answered } = await probeDockerEngine({
       commandText: 'bell check',
       platform: 'linux',
       folderPath: emptyFolderPath,
@@ -128,6 +129,7 @@ describe('findDockerFault', () =>
       timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
     });
 
+    expect(answered).toBe(false);
     expect(fault?.code).toBe('docker-not-found');
     expect(fault?.fix).toContain('bell check');
   });
@@ -194,7 +196,7 @@ describe('pullDockerImage', () =>
   });
 });
 
-describe('openDockerDesktop', () =>
+describe('openDockerEngine', () =>
 {
   it.each([
     { script: '[ "$*" = "-a Docker" ]', isOpening: true },
@@ -203,7 +205,14 @@ describe('openDockerDesktop', () =>
   {
     const folderPath = await createSpecProgram('open', testCase.script);
 
-    expect(await openDockerDesktop({ folderPath: folderPath, env: { PATH: folderPath } })).toBe(testCase.isOpening);
+    expect(
+      await openDockerEngine({
+        folderPath: folderPath,
+        env: { PATH: folderPath },
+        command: ['open', '-a', 'Docker'],
+        timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
+      }),
+    ).toBe(testCase.isOpening);
   });
 });
 

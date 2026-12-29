@@ -147,9 +147,15 @@ describe('the compiler in bell doctor', () =>
     const dockerFolderPath = await createSpecProgram('docker', 'exit 1');
     const context = await setUpHost(SPEC_MAC_HOST, dockerFolderPath);
     const person = buildSpecPerson('');
-    const { result, exitStatus } = await examine({ ...context, askPerson: person.askPerson });
+    const env = {
+      ...context.env,
+      HOME: dockerFolderPath,
+      DOCKER_HOST: `unix://${dockerFolderPath}/.orbstack/run/docker.sock`,
+    };
+    const { result, exitStatus, plain } = await examine({ ...context, env: env, askPerson: person.askPerson });
 
     expect(result.compiler).toMatchObject({ state: 'problem', error: { code: 'docker-not-running' } });
+    expect(plain).toContain('orb start');
     expect(result.nativePrograms.state).toBe('ok');
     expect(exitStatus).toBe(1);
     expect(person.questions).toEqual([]);

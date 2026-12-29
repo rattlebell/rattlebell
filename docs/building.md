@@ -104,7 +104,7 @@ On either route the tool gets a fixed set of variables, never the environment of
 
 For each of the [commands that run the toolchain](#where-the-compiler-runs), in Docker:
 
-- It needs Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` it ends with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. On macOS, at a terminal, `bell` first offers to open Docker: Enter opens it, and the command goes on by itself once the engine answers, for which it waits up to 2 minutes. A container that Docker cannot start ends `bell build` with `build-failed` and the others with `docker-run-failed`; what Docker printed stands before the error.
+- It needs Docker with its engine running. Without `docker` on the `PATH` it ends with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. On a Mac it can [offer to start the engine](#start-an-engine-on-a-mac). If Docker cannot start a container, `bell build` ends with `build-failed` and the other commands with `docker-run-failed`. What Docker printed stands before the error.
 - The container is a public image with Python on Debian, pinned by its digest. It holds no shell, and Docker downloads it on the first run, but never for `bell run` with [the name of a program](/docs/running#a-program-by-its-name) and never with [--offline](/docs/offline).
 - The image has no C compiler. If the program calls foreign code and linking needs a C compiler, build directly on x86-64 Linux with AVX2, Python 3.11 or later and `cc`, `gcc` or `clang` on the `PATH`. Installing a C compiler on the host leaves the image unchanged.
 - The container has no network and no capability, its own files are read-only, and it runs as your user and group, so the files it writes belong to you.
@@ -113,6 +113,14 @@ For each of the [commands that run the toolchain](#where-the-compiler-runs), in 
 The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux the compiler runs under the x86-64 emulation of Docker. The toolchain has built, proved, and refused in this image on x86-64 Linux; no run has shown it under emulation.
 
 Without `--target`, a program `bell build` leaves is one for x86-64 Linux on every machine. Where the machine does not run it, `bell build` says so, and [bell run](/docs/running#where-the-program-runs) runs it in a container of its own, which has a network.
+
+### Start an engine on a Mac
+
+When `docker version` reaches no engine, `bell` checks which engine your Docker client uses. A [Docker context](https://docs.docker.com/engine/manage-resources/contexts/) selected with [`DOCKER_CONTEXT`](https://docs.docker.com/reference/cli/docker/) takes precedence over `DOCKER_HOST`.
+
+At a terminal, press Enter to start the engine in the offer. Where it recognizes the local socket, `bell` can open Docker Desktop, start an existing [Colima profile](https://www.colima.run/docs/profiles/), start [OrbStack](https://docs.orbstack.dev/headless) or start the selected [Podman machine](https://docs.podman.io/en/latest/markdown/podman-machine-start.1.html). The command continues once the engine answers. It waits up to two minutes.
+
+With a remote engine or an unrecognized socket, check `docker context show` and `DOCKER_HOST`. Start that engine yourself and run the command again when `docker version` shows a Server. [bell doctor](/docs/install-the-cli#look-for-problems-with-bell-doctor) gives advice without starting anything.
 
 ### On Windows
 
