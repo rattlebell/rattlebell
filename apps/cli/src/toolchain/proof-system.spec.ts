@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { BuildRun, ProofRun, ProofSystem } from '@rattlebell/proof-system/proof-system';
 
-import type { CompilerCommandText, CompilerRoute } from './host.ts';
+import type { CompilerCommandText, CompilerRouteContainer } from './host.ts';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
@@ -16,12 +16,14 @@ import { specLockedRelease } from '../testing/compiler-release.ts';
 import { createSpecDocker, loadSpecDockerCalls } from '../testing/docker.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { compilerImage } from './compiler-image.ts';
+import { buildToolchainVolumeNames } from './docker/toolchain-volume.ts';
 import { createRouteProofSystem } from './proof-system.ts';
 
-const containerRoute: CompilerRoute = {
+const containerRoute: CompilerRouteContainer = {
   kind: 'container',
   user: { userId: 501, groupId: 20 },
   imagePull: 'missing',
+  toolchainPlace: 'folder',
   pythonFault: null,
 };
 
@@ -150,6 +152,7 @@ ${toolScript}`,
         route: { kind: 'native', pythonPath: join(python, 'python3') },
         commandText: 'bell build',
         platform: 'linux',
+        folderPath: python,
         env: { PATH: '/usr/bin:/bin' },
       }),
       countStarts: async () =>
@@ -171,6 +174,7 @@ env > "\${0%/*}/env"`,
       route: { kind: 'native', pythonPath: join(python, 'python3') },
       commandText: 'bell build',
       platform: 'linux',
+      folderPath: python,
       env: { PATH: '/usr/bin:/bin', ...specSecretEnv },
     });
 
@@ -349,6 +353,8 @@ describe('createRouteProofSystem on the container route', () =>
   const setUpContainerRun = async (params: {
     runScript: string;
     commandText?: CompilerCommandText;
+    route?: CompilerRouteContainer;
+    platform?: string;
   }): Promise<
     SpecRun & { proofSystem: ReturnType<typeof createRouteProofSystem>; loadRunCalls: () => Promise<string[]>; }
   > =>
@@ -358,9 +364,10 @@ describe('createRouteProofSystem on the container route', () =>
     return {
       ...await setUpRun(),
       proofSystem: createRouteProofSystem({
-        route: containerRoute,
+        route: params.route ?? containerRoute,
         commandText: params.commandText ?? 'bell build',
-        platform: 'darwin',
+        platform: params.platform ?? 'darwin',
+        folderPath: docker.folderPath,
         env: { PATH: `${docker.folderPath}:/usr/bin:/bin`, ...specSecretEnv },
       }),
       loadRunCalls: async () =>
@@ -370,9 +377,36 @@ describe('createRouteProofSystem on the container route', () =>
     };
   };
 
-  it('starts the tool in the image as the user, without a network, with its folders alone', async () =>
+  it.each<{
+    title: string;
+    platform: string;
+    route: CompilerRouteContainer;
+    toToolchainSource: (folderPath: string) => Promise<string>;
+  }>([
+    {
+      title: 'a Mac',
+      platform: 'darwin',
+      route: containerRoute,
+      toToolchainSource: async (folderPath) => `type=bind,source=${await realpath(folderPath)}`,
+    },
+    {
+      title: 'Windows, with the toolchain in its volume',
+      platform: 'win32',
+      route: { ...containerRoute, user: { userId: 65_532, groupId: 65_532 }, toolchainPlace: 'volume' },
+      toToolchainSource: (folderPath) =>
+      {
+        return Promise.resolve(`type=volume,source=${buildToolchainVolumeNames(folderPath).toolchain}`);
+      },
+    },
+  ])('starts the tool in the image as the user, without a network, with its folders alone, on $title', async (
+    { platform, route, toToolchainSource },
+  ) =>
   {
-    const { run, proofSystem, loadRunCalls } = await setUpContainerRun({ runScript: 'exit 0' });
+    const { run, proofSystem, loadRunCalls } = await setUpContainerRun({
+      runScript: 'exit 0',
+      route: route,
+      platform: platform,
+    });
 
     getSpecValue(await proofSystem.buildProject(run));
 
@@ -380,16 +414,43 @@ describe('createRouteProofSystem on the container route', () =>
     const mounts = [...call?.matchAll(/--mount (\S+)/gu) ?? []].map((match) => match[1]);
 
     expect(furtherCalls).toEqual([]);
-    expect(call).toContain('--network none');
-    expect(call).toContain('--read-only');
-    expect(call).toContain('--user 501:20');
-    expect(call).toContain('--env PATH=/usr/bin:/bin ');
-    expect(call).toContain(`--entrypoint /usr/bin/python3 ${compilerImage.reference} -I `);
+    expect(call).toContain(' --init ');
+    expect(call).toContain(
+      ` --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user ${route.user.userId}:${route.user.groupId} --workdir /rattlebell/work/project `,
+    );
+    expect(call).toContain(' --env PATH=/usr/bin:/bin --env HOME=/rattlebell/work/home ');
+    expect(call).toContain(
+      ` --entrypoint /usr/bin/python3 ${compilerImage.reference} -I /rattlebell/toolchain/cargo-rattle build `,
+    );
     expect(call).not.toContain('secret-of-the-spec');
     expect(mounts).toEqual([
-      `type=bind,source=${await realpath(run.toolchain.folderPath)},target=${run.toolchain.folderPath},readonly`,
-      `type=bind,source=${await realpath(run.workFolderPath)},target=${run.workFolderPath}`,
+      `${await toToolchainSource(run.toolchain.folderPath)},target=/rattlebell/toolchain,readonly`,
+      `type=bind,source=${await realpath(run.workFolderPath)},target=/rattlebell/work`,
     ]);
+  });
+
+  it('starts each docker client in the folder of the command, and none in the work folder', async () =>
+  {
+    const dockerFolderPath = await createSpecProgram(
+      'docker',
+      `printf '%s %s\\n' "$1" "$(pwd -P)" >> "\${0%/*}/places"`,
+    );
+    const commandFolderPath = await createTemporaryFolder();
+    const { run } = await setUpRun();
+    const proofSystem = createRouteProofSystem({
+      route: containerRoute,
+      commandText: 'bell check',
+      platform: 'win32',
+      folderPath: commandFolderPath,
+      env: { PATH: `${dockerFolderPath}:/usr/bin:/bin` },
+    });
+
+    getSpecValue(await proofSystem.buildProject(run));
+
+    const places = (await readFile(join(dockerFolderPath, 'places'), 'utf8')).trimEnd().split('\n');
+    const realCommandFolderPath = await realpath(commandFolderPath);
+
+    expect(places).toEqual([`rm ${realCommandFolderPath}`, `run ${realCommandFolderPath}`]);
   });
 
   it('hands the tool in the container the option of a release build', async () =>
@@ -402,7 +463,7 @@ describe('createRouteProofSystem on the container route', () =>
     getSpecValue(await proofSystem.buildProject({ ...run, mode: 'release' }));
 
     expect(await loadRunCalls()).toEqual([
-      expect.stringContaining(` ${run.toolchain.folderPath}/cargo-rattle build --release `),
+      expect.stringContaining(' /rattlebell/toolchain/cargo-rattle build --release '),
     ]);
   });
 

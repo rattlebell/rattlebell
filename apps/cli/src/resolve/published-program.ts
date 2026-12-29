@@ -190,7 +190,7 @@ const formatOwnBuildFix = (machineKind: ProgramMachine['kind'], sourceUrl: strin
     case 'builds-only':
       return `Build the program from its source at ${sourceUrl} to run it on this machine.`;
     case 'neither':
-      return `Build the program from its source at ${sourceUrl} on a machine that runs the Rattle compiler: macOS or Linux, where x86-64 Linux needs AVX2.`;
+      return `Build the program from its source at ${sourceUrl} on a machine that runs the Rattle compiler: macOS, Linux, or Windows on x86-64, where a processor of x86-64 needs AVX2.`;
   }
 };
 

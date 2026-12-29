@@ -35,8 +35,8 @@ describe('planDockerRun', () =>
       env: { HOME: '/work/app/home', USER: 'bell' },
       folderPath: '/work/app',
       mounts: [
-        { source: '/home/user/app', containerPath: '/work/app', isReadOnly: false },
-        { source: '/home/user/toolchain', containerPath: '/toolchain', isReadOnly: true },
+        { kind: 'bind', sourcePath: '/home/user/app', containerPath: '/work/app', isReadOnly: false },
+        { kind: 'volume', volumeName: 'spec-toolchain', containerPath: '/toolchain', isReadOnly: true },
       ],
       reach: isolatedDockerReach,
       command: ['/usr/bin/python3', '/toolchain/cargo_rattle.py', 'prove'],
@@ -72,7 +72,7 @@ describe('planDockerRun', () =>
       '--mount',
       'type=bind,source=/home/user/app,target=/work/app',
       '--mount',
-      'type=bind,source=/home/user/toolchain,target=/toolchain,readonly',
+      'type=volume,source=spec-toolchain,target=/toolchain,readonly',
       '--entrypoint',
       '/usr/bin/python3',
       'example.com/image@sha256:abc',
@@ -92,20 +92,35 @@ describe('planDockerRun', () =>
   });
 
   it.each([
-    { title: 'a comma', source: '/home/my,app', field: '"source=/home/my,app"' },
-    { title: 'a double quote', source: '/home/my"app', field: '"source=/home/my""app"' },
-    { title: 'a line feed', source: '/home/my\napp', field: '"source=/home/my\napp"' },
-    { title: 'a carriage return', source: '/home/my\rapp', field: '"source=/home/my\rapp"' },
+    { title: 'a comma', sourcePath: '/home/my,app', field: '"source=/home/my,app"' },
+    { title: 'a double quote', sourcePath: '/home/my"app', field: '"source=/home/my""app"' },
+    { title: 'a line feed', sourcePath: '/home/my\napp', field: '"source=/home/my\napp"' },
+    { title: 'a carriage return', sourcePath: '/home/my\rapp', field: '"source=/home/my\rapp"' },
+    { title: 'a comma on a drive', sourcePath: String.raw`D:\my,app`, field: String.raw`"source=D:\my,app"` },
   ])('quotes the field of a mount whose path holds $title, and no other field', (testCase) =>
   {
-    expect(planMountOption({ source: testCase.source, containerPath: '/work', isReadOnly: true }))
-      .toBe(`type=bind,${testCase.field},target=/work,readonly`);
+    expect(
+      planMountOption({ kind: 'bind', sourcePath: testCase.sourcePath, containerPath: '/work', isReadOnly: true }),
+    ).toBe(`type=bind,${testCase.field},target=/work,readonly`);
+  });
+
+  it.each([
+    { title: 'a drive', sourcePath: String.raw`D:\work\app` },
+    { title: 'a space', sourcePath: String.raw`C:\Users\Ada Lovelace\my app` },
+    { title: 'more than 260 characters', sourcePath: `C:\\${'folder\\'.repeat(40)}app` },
+    { title: 'a folder of WSL2', sourcePath: String.raw`\\wsl.localhost\Ubuntu\home\me` },
+    { title: 'a network share', sourcePath: String.raw`\\server\share\my app` },
+  ])('hands Docker a path of Windows with $title as Windows writes it', ({ sourcePath }) =>
+  {
+    expect(planMountOption({ kind: 'bind', sourcePath: sourcePath, containerPath: '/work', isReadOnly: false }))
+      .toBe(`type=bind,source=${sourcePath},target=/work`);
   });
 
   it('quotes the path in the container too', () =>
   {
-    expect(planMountOption({ source: '/home/app', containerPath: '/work/my,app', isReadOnly: false }))
-      .toBe('type=bind,source=/home/app,"target=/work/my,app"');
+    expect(
+      planMountOption({ kind: 'bind', sourcePath: '/home/app', containerPath: '/work/my,app', isReadOnly: false }),
+    ).toBe('type=bind,source=/home/app,"target=/work/my,app"');
   });
 
   it('throws on an empty command', () =>

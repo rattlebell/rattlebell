@@ -3,11 +3,13 @@ import type { Result } from '@rattlebell/contract/errors';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
 import type { FormatAnswerUnformatted, SourceText, SourceTextPlace } from '../proof-system.ts';
+import type { ToolPath } from './tool-places.ts';
 
 import { cutMessage } from '@rattlebell/contract/reported-text';
 import { decodeUtf8Text } from '@rattlebell/contract/utf8-text';
 
 import { NO_MORE_TEXT } from './diagnostic-lines.ts';
+import { joinToolPath } from './tool-places.ts';
 
 type Formatter = {
   // At the root of the toolchain.
@@ -127,19 +129,20 @@ export const restoreText = (
 
 // The text of an antt-project.json, off which antt finds the modules a text uses.
 export const buildAnttProject = (params: {
-  toolchainFolderPath: string;
+  toolchainFolderPath: ToolPath;
   name: string;
-  sourceFolderPath: string;
+  // A dot stands for the folder of the text itself.
+  sourceFolderPath: ToolPath | '.';
   // By the name of the module, the folder that holds its own antt-project.json.
-  moduleProjectPaths: Record<string, string>;
+  moduleProjectPaths: Record<string, ToolPath>;
 }): string =>
 {
   return JSON.stringify({
     name: params.name,
     src: params.sourceFolderPath,
     mounts: {
-      std: `${params.toolchainFolderPath}/lib`,
-      native: `${params.toolchainFolderPath}/lib/native`,
+      std: joinToolPath(params.toolchainFolderPath, 'lib'),
+      native: joinToolPath(params.toolchainFolderPath, 'lib/native'),
       ...params.moduleProjectPaths,
     },
   });

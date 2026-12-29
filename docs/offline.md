@@ -25,7 +25,7 @@ A toolchain with its proof kit takes about 3.3 GB. What the machine holds alread
 
 A project without a [pin](/docs/toolchains#the-pin) gets its packages alone, and one whose lockfile locks no proof kit cannot be checked offline. `bell fetch` says so in both cases. With `--json`, the result names all it loaded; see [What a fetch loaded](/docs/json-output#what-a-fetch-loaded).
 
-On a machine that cannot run the compiler, such as one with Windows or one where Docker does not answer, `bell fetch` in a project with a pin ends with that error. By then it has loaded the documents, the tarballs, and the list of the toolchains, so `bell install --offline` works there all the same.
+On a machine that cannot run the compiler, such as one with Windows on ARM or one where Docker does not answer, `bell fetch` in a project with a pin ends with that error. By then it has loaded the documents, the tarballs, and the list of the toolchains, so `bell install --offline` works there all the same.
 
 ## --offline
 

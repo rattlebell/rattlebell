@@ -41,7 +41,8 @@ import { buildDependencyProofProject, buildInstalledProofProject } from '../reso
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { compilerImage } from './compiler-image.ts';
 import { buildImageMissingError, COMPILER_IMAGE_TEXT } from './docker/faults.ts';
-import { loadDockerImageState, prepareDocker } from './docker/start.ts';
+import { loadDockerImageState, prepareDocker, toDockerCall } from './docker/start.ts';
+import { prepareToolchainVolume } from './docker/toolchain-volume.ts';
 import {
   buildPythonUnusableError,
   compilerRouteToProgramRoute,
@@ -327,6 +328,43 @@ const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () 
   };
 };
 
+// Null once the toolchain stands where the route has a container find it.
+const prepareToolchainPlace = async (
+  params: RunParams & {
+    route: CompilerRoute;
+    toolchainFolderPath: string;
+    reportLine: ProjectRun['reportLine'];
+  },
+): Promise<BellError | null> =>
+{
+  if (params.route.kind === 'native' || params.route.toolchainPlace === 'folder')
+  {
+    return null;
+  }
+
+  const dockerCall = toDockerCall({
+    context: params.context,
+    commandText: params.commandText,
+    folderPath: params.context.cwd,
+  });
+
+  return prepareToolchainVolume({
+    ...dockerCall,
+    toolchainFolderPath: params.toolchainFolderPath,
+    image: compilerImage.reference,
+    imagePull: params.route.imagePull,
+    reportCopy: () =>
+    {
+      params.context.report({
+        kind: 'activity',
+        label: 'Copying the toolchain into a Docker volume, once for this toolchain',
+        progress: null,
+      });
+    },
+    onLine: (_, line) => params.reportLine(line, false),
+  });
+};
+
 // Loads the toolchain and readies the proof system on a route that was settled before. It asks for no project of the
 // user: what the run works on may come from anywhere.
 export const openToolchainRun = async <TKey extends LockedArchives, TToolchain extends InstalledToolchain>(
@@ -350,6 +388,19 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
   }
 
   const output = createCompilerOutput(params.context);
+  const placeFault = await prepareToolchainPlace({
+    context: params.context,
+    commandText: params.commandText,
+    route: params.route,
+    toolchainFolderPath: loaded.value.toolchain.folderPath,
+    reportLine: output.reportLine,
+  });
+
+  if (placeFault !== null)
+  {
+    return { success: false, error: placeFault };
+  }
+
   const proofSystem = params.context.buildProofSystem({ route: params.route, commandText: params.commandText });
 
   return {

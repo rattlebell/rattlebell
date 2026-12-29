@@ -3,6 +3,7 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import type { SourceError, TestAnswer, TestAnswerTarget, TestFailure, TestTarget } from '../proof-system.ts';
 import type { ToolRunEndFinished } from './diagnostic-lines.ts';
+import type { ToolPath } from './tool-places.ts';
 import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
@@ -481,7 +482,7 @@ const isExampleCrateNameTaken = (params: {
 // cause for which its output does not count.
 export const readDocTestReport = (params: {
   toolProject: ToolProject;
-  projectFolderPath: string;
+  projectFolderPath: ToolPath;
   compilerVersion: Version | null;
   end: ToolRunEndFinished;
   // What it wrote to stdout.

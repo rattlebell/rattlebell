@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildSpecCrate } from '../proof-crate.fixtures.ts';
 import { listCrateInterfaces } from './crate-interfaces.ts';
+import { toolPathSchema } from './tool-places.ts';
 
 describe('listCrateInterfaces', () =>
 {
@@ -22,8 +23,8 @@ describe('listCrateInterfaces', () =>
   ])('names what a $kind sees of the library, then each crate it depends on', (testCase) =>
   {
     const interfaces = listCrateInterfaces({
-      toolchainFolderPath: '/toolchain',
-      targetFolderPath: '/work/target',
+      toolchainFolderPath: toolPathSchema.parse('/toolchain'),
+      targetFolderPath: toolPathSchema.parse('/work/target'),
       crate: buildSpecCrate('acme__top', { kind: testCase.kind, dependencyNames: ['acme__base'] }),
     });
 

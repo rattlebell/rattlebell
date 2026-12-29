@@ -29,6 +29,7 @@ import {
   SPEC_CONTAINER_HOST,
   SPEC_MAC_HOST,
   SPEC_SUPPORTED_HOST,
+  SPEC_WINDOWS_HOST,
 } from '../testing/command-context.ts';
 import { specListedMacBuild, specLockedMacBuild } from '../testing/compiler-release.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
@@ -280,8 +281,14 @@ describe('what refuses a program before the question', () =>
       code: 'docker-not-found',
     },
     {
-      title: 'Windows',
-      host: { ...SPEC_SUPPORTED_HOST, platform: 'win32', user: null },
+      title: 'Windows on x86-64 without Docker',
+      host: SPEC_WINDOWS_HOST,
+      options: {},
+      code: 'docker-not-found',
+    },
+    {
+      title: 'Windows on ARM',
+      host: { ...SPEC_WINDOWS_HOST, arch: 'arm64' },
       options: {},
       code: 'host-unsupported',
     },

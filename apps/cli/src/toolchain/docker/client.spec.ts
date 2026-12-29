@@ -14,7 +14,7 @@ import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import {
   DOCKER_PROBE_TIMEOUT_MS,
   findDockerFault,
-  loadBindMounts,
+  loadMounts,
   openDockerDesktop,
   probeDockerImage,
   pullDockerImage,
@@ -44,7 +44,8 @@ const runSpecContainer = async (params: {
     containerName: CONTAINER_NAME,
     user: { userId: 1000, groupId: 1000 },
     env: {},
-    folderPath: await createTemporaryFolder(),
+    // Of the container alone, so the docker client may not start in it.
+    folderPath: '/rattlebell/spec',
     mounts: [],
     reach: isolatedDockerReach,
     command: ['/bin/tool'],
@@ -54,6 +55,7 @@ const runSpecContainer = async (params: {
     run: run,
     commandText: 'bell check',
     platform: 'linux',
+    folderPath: await createTemporaryFolder(),
     // No folder of the system, which may hold a real docker.
     env: { PATH: params.dockerFolderPath },
     timeout: params.timeout ?? null,
@@ -92,7 +94,23 @@ describe('findDockerFault', () =>
     });
 
     expect(fault).toBeNull();
-    expect(await loadSpecCalls(docker.callsPath)).toEqual(['version --format {{.Server.Version}}']);
+    expect(await loadSpecCalls(docker.callsPath)).toEqual(['version --format {{.Server.Os}}']);
+  });
+
+  it('answers docker-not-running for an engine that runs containers of Windows', async () =>
+  {
+    const dockerFolderPath = await createSpecProgram('docker', 'echo windows');
+
+    const fault = await findDockerFault({
+      commandText: 'bell check',
+      platform: 'win32',
+      folderPath: dockerFolderPath,
+      env: { PATH: dockerFolderPath },
+      timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
+    });
+
+    expect(fault?.code).toBe('docker-not-running');
+    expect(fault?.fix).toContain('docker desktop engine use linux');
   });
 
   it('answers docker-not-found when the PATH holds no docker', async () =>
@@ -186,9 +204,9 @@ describe('openDockerDesktop', () =>
   });
 });
 
-describe('loadBindMounts', () =>
+describe('loadMounts', () =>
 {
-  it('takes the real path of a link as the source and keeps the path in the container', async () =>
+  it('takes the real path of a link as the source, and keeps a volume, the paths in the container, and the order', async () =>
   {
     const folderPath = await realpath(await createTemporaryFolder());
     const targetPath = join(folderPath, 'target');
@@ -197,16 +215,18 @@ describe('loadBindMounts', () =>
     await mkdir(targetPath);
     await symlink(targetPath, linkPath);
 
-    const mounts = await loadBindMounts([
-      { path: linkPath, isReadOnly: true },
-      { path: folderPath, isReadOnly: false },
+    const mounts = await loadMounts([
+      { kind: 'path', path: linkPath, containerPath: linkPath, isReadOnly: true },
+      { kind: 'volume', volumeName: 'spec-toolchain', containerPath: '/rattlebell/toolchain', isReadOnly: true },
+      { kind: 'path', path: folderPath, containerPath: '/rattlebell/work', isReadOnly: false },
     ]);
 
     expect(mounts).toEqual({
       success: true,
       value: [
-        { source: targetPath, containerPath: linkPath, isReadOnly: true },
-        { source: folderPath, containerPath: folderPath, isReadOnly: false },
+        { kind: 'bind', sourcePath: targetPath, containerPath: linkPath, isReadOnly: true },
+        { kind: 'volume', volumeName: 'spec-toolchain', containerPath: '/rattlebell/toolchain', isReadOnly: true },
+        { kind: 'bind', sourcePath: folderPath, containerPath: '/rattlebell/work', isReadOnly: false },
       ],
     });
   });
@@ -215,7 +235,9 @@ describe('loadBindMounts', () =>
   {
     const missingPath = join(await createTemporaryFolder(), 'missing');
 
-    const mounts = await loadBindMounts([{ path: missingPath, isReadOnly: true }]);
+    const mounts = await loadMounts([
+      { kind: 'path', path: missingPath, containerPath: '/rattlebell/work', isReadOnly: true },
+    ]);
 
     expect(mounts).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
     expect(mounts.success ? '' : mounts.error.message).toContain(missingPath);

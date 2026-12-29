@@ -1,11 +1,28 @@
 import type { HostUser, ImagePull } from '../host.ts';
 
-export type DockerMount = {
-  // The real path of a folder or a file of the host.
-  source: string;
+// Where every container of the compiler finds the two folders of its run, on each system alike.
+export const compilerContainerFolders = {
+  toolchainFolderPath: '/rattlebell/toolchain',
+  workFolderPath: '/rattlebell/work',
+} as const;
+
+export type DockerMountTarget = {
   containerPath: string;
   isReadOnly: boolean;
 };
+
+type DockerMountBind = DockerMountTarget & {
+  kind: 'bind';
+  // The real path of a folder or a file of the host, as the host writes it.
+  sourcePath: string;
+};
+
+export type DockerMountVolume = DockerMountTarget & {
+  kind: 'volume';
+  volumeName: string;
+};
+
+export type DockerMount = DockerMountBind | DockerMountVolume;
 
 // What a container has beyond the folders it mounts.
 export type DockerReach = {
@@ -40,7 +57,7 @@ export type DockerRun = {
   containerName: string;
   user: HostUser;
   env: Record<string, string>;
-  // The folder the program runs in; it exists on the host as well, where the docker client runs in it.
+  // The folder of the container the program runs in.
   folderPath: string;
   mounts: DockerMount[];
   reach: DockerReach;
@@ -62,9 +79,20 @@ const quoteCsvField = (field: string): string =>
   return `"${field.replaceAll('"', '""')}"`;
 };
 
+const getMountSource = (mount: DockerMount): string =>
+{
+  switch (mount.kind)
+  {
+    case 'bind':
+      return mount.sourcePath;
+    case 'volume':
+      return mount.volumeName;
+  }
+};
+
 const formatMountOption = (mount: DockerMount): string =>
 {
-  const fields = ['type=bind', `source=${mount.source}`, `target=${mount.containerPath}`];
+  const fields = [`type=${mount.kind}`, `source=${getMountSource(mount)}`, `target=${mount.containerPath}`];
 
   if (mount.isReadOnly)
   {
@@ -96,6 +124,26 @@ const planReachArguments = (reach: DockerReach): string[] =>
     ...reach.memoryFolderPaths.flatMap((folderPath) => ['--tmpfs', folderPath]),
     ...reach.passedVariableNames.flatMap((name) => ['--env', name]),
     ...stdinArguments[reach.stdin],
+  ];
+};
+
+// The arguments of `docker create` for a container which never runs: `docker cp` fills its mount.
+export const planDockerCopy = (
+  copy: Pick<DockerRun, 'image' | 'imagePull' | 'containerName'> & { mount: DockerMount; },
+): string[] =>
+{
+  return [
+    '--name',
+    copy.containerName,
+    '--quiet',
+    ...imagePullArguments[copy.imagePull],
+    '--platform',
+    DOCKER_PLATFORM,
+    '--network',
+    'none',
+    '--mount',
+    formatMountOption(copy.mount),
+    copy.image,
   ];
 };
 

@@ -10,47 +10,82 @@ type ContainerSubject = 'the proof system' | 'the program';
 
 const AMD64_EMULATION_COMMAND = 'docker run --privileged --rm tonistiigi/binfmt --install amd64';
 
+const formatDockerProduct = (platform: string): string =>
+{
+  switch (platform)
+  {
+    case 'linux':
+      return 'Docker Engine';
+    case 'win32':
+      return 'Docker Desktop with its WSL2 engine';
+    default:
+      return 'Docker Desktop';
+  }
+};
+
+const formatDockerStartFix = (platform: string, commandText: CompilerCommandText): string =>
+{
+  return platform === 'linux'
+    ? `Start the Docker engine and wait until \`docker version\` shows a Server. If Docker reports a permission denied on its socket, add the user to the group docker. Then run \`${commandText}\` again.`
+    : `Start ${
+      formatDockerProduct(platform)
+    } and wait until \`docker version\` shows a Server. Then run \`${commandText}\` again.`;
+};
+
 export const buildDockerUnavailableError = (params: {
   outcome: ChildProcessOutcome;
-  dockerCommandText: 'docker version' | 'docker image inspect' | 'docker pull' | 'docker run';
+  // As DockerCommand names it.
+  dockerCommandName: string;
   commandText: CompilerCommandText;
   platform: string;
 }): BellError =>
 {
-  const isLinux = params.platform === 'linux';
-
   if (params.outcome.kind === 'not-started' && params.outcome.errorCode === 'ENOENT')
   {
     return {
       code: 'docker-not-found',
       message: `\`${params.commandText}\` needs Docker on this machine, and no \`docker\` is on the PATH.`,
       fix: `Install ${
-        isLinux ? 'Docker Engine' : 'Docker Desktop'
+        formatDockerProduct(params.platform)
       }, so that \`docker\` is on the PATH, then run \`${params.commandText}\` again.`,
     };
   }
 
   return {
     code: 'docker-not-running',
-    message: `\`${params.dockerCommandText}\` ${formatChildProcessOutcome(params.outcome)}`,
-    fix: isLinux
-      ? `Start the Docker engine and wait until \`docker version\` shows a Server. If Docker reports a permission denied on its socket, add the user to the group docker. Then run \`${params.commandText}\` again.`
-      : `Start Docker Desktop and wait until \`docker version\` shows a Server. Then run \`${params.commandText}\` again.`,
+    message: `\`docker ${params.dockerCommandName}\` ${formatChildProcessOutcome(params.outcome)}`,
+    fix: formatDockerStartFix(params.platform, params.commandText),
   };
 };
 
+// What `docker version` names as the system of an engine that runs containers of Windows alone.
+const WINDOWS_ENGINE_SYSTEM = 'windows';
+
 export const dockerProbeOutcomeToError = (params: {
   outcome: ChildProcessOutcome;
+  // What the docker client wrote on stdout, the system of the engine.
+  outputLines: string[];
   commandText: CompilerCommandText;
   platform: string;
 }): BellError | null =>
 {
-  if (hasSucceeded(params.outcome))
+  if (!hasSucceeded(params.outcome))
+  {
+    return buildDockerUnavailableError({ ...params, dockerCommandName: 'version' });
+  }
+
+  if (!params.outputLines.some((line) => line.trim() === WINDOWS_ENGINE_SYSTEM))
   {
     return null;
   }
 
-  return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker version' });
+  return {
+    code: 'docker-not-running',
+    message:
+      `\`${params.commandText}\` needs an engine of Docker for Linux containers, and the one that answers is for Windows containers.`,
+    fix:
+      `Switch Docker to Linux containers, with the entry "Switch to Linux containers..." in the menu of the Docker Desktop icon in the taskbar or with \`docker desktop engine use linux\`, then run \`${params.commandText}\` again.`,
+  };
 };
 
 type DockerImagePresent = {
@@ -85,7 +120,7 @@ export const imageProbeOutcomeToState = (params: {
     ? { kind: 'missing' }
     : {
       kind: 'unavailable',
-      error: buildDockerUnavailableError({ ...params, dockerCommandText: 'docker image inspect' }),
+      error: buildDockerUnavailableError({ ...params, dockerCommandName: 'image inspect' }),
     };
 };
 
@@ -102,7 +137,25 @@ export const buildImageMissingError = (commandText: CompilerCommandText): BellEr
   };
 };
 
-export const imagePullOutcomeToError = (params: {
+// What bell has Docker do beside its runs.
+type DockerTask = 'image-pull' | 'toolchain-copy';
+
+const dockerTaskTexts: Record<DockerTask, { failure: string; causeExamples: string; }> = {
+  'image-pull': {
+    failure: 'Docker could not download the image the Rattle compiler runs in',
+    causeExamples: 'the network, a proxy Docker does not know, or a full disk',
+  },
+  'toolchain-copy': {
+    failure: 'Docker could not copy the toolchain into a volume',
+    causeExamples: 'a full disk of Docker, or the network where it downloads its image',
+  },
+};
+
+// Null once the command of docker did its part of the task.
+export const dockerTaskOutcomeToError = (params: {
+  task: DockerTask;
+  // As DockerCommand names it.
+  dockerCommandName: string;
   outcome: ChildProcessOutcome;
   // What the docker client wrote on stderr.
   errorLines: string[];
@@ -117,19 +170,21 @@ export const imagePullOutcomeToError = (params: {
 
   if (params.outcome.kind === 'not-started')
   {
-    return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker pull' });
+    return buildDockerUnavailableError(params);
   }
 
+  const taskTexts = dockerTaskTexts[params.task];
   const causeText = params.errorLines.map((line) => line.trim()).filter((line) => line !== '').join(' ');
-  const endText = `Docker could not download the image the Rattle compiler runs in: \`docker pull\` ${
-    formatChildProcessOutcome(params.outcome)
-  }.`;
+  const outcomeText = formatChildProcessOutcome(params.outcome);
+  const endText = `${taskTexts.failure}: \`docker ${params.dockerCommandName}\` ${outcomeText}.`;
 
   return {
     code: 'docker-run-failed',
     message: causeText === '' ? endText : `${endText} Docker says: ${causeText}`,
-    fix:
-      `Mend what Docker names, such as the network, a proxy Docker does not know, or a full disk, then run \`${params.commandText}\` again.`,
+    // A signal, such as that of Ctrl+C, leaves nothing to mend.
+    fix: params.outcome.kind === 'killed'
+      ? `Run \`${params.commandText}\` again.`
+      : `Mend what Docker names, such as ${taskTexts.causeExamples}, then run \`${params.commandText}\` again.`,
   };
 };
 
@@ -185,17 +240,22 @@ const isRunFailedExitCode = (exitCode: number): boolean =>
 
 const buildRunRefusedError = (params: {
   commandText: CompilerCommandText;
+  platform: string;
   subject: ContainerSubject;
   exitCode: number;
 }): BellError =>
 {
+  const outputFix =
+    `Read the Docker output ${params.commandText} reported before this error, fix its cause, then run \`${params.commandText}\` again.`;
+
   return {
     // docs/errors.md names a container Docker did not start for bell build as build-failed.
     code: params.commandText.startsWith('bell build') ? 'build-failed' : 'docker-run-failed',
     message:
       `Docker could not run ${params.subject} in the container: docker run exited with the code ${params.exitCode}.`,
-    fix:
-      `Read the Docker output ${params.commandText} reported before this error, fix its cause, then run \`${params.commandText}\` again.`,
+    fix: params.platform === 'win32'
+      ? `${outputFix} Where Docker refuses to mount a folder, such as one of a network share, take one on a drive of this machine in its place; RATTLEBELL_HOME names the folder of bell itself.`
+      : outputFix,
   };
 };
 
@@ -234,7 +294,7 @@ export const dockerRunOutcomeToEnd = (params: {
       success: false,
       error: buildDockerUnavailableError({
         outcome: params.outcome,
-        dockerCommandText: 'docker run',
+        dockerCommandName: 'run',
         commandText: params.commandText,
         platform: params.platform,
       }),
@@ -263,6 +323,7 @@ export const dockerRunOutcomeToEnd = (params: {
       success: false,
       error: buildRunRefusedError({
         commandText: params.commandText,
+        platform: params.platform,
         subject: 'the proof system',
         exitCode: params.outcome.exitCode,
       }),
@@ -290,6 +351,18 @@ export const findIllegalInstructionError = (params: {
   if (!isProgramStopped && !params.hasIllegalInstructionBelow)
   {
     return null;
+  }
+
+  // On Windows bell starts a container on x86-64 alone, so nothing emulates the processor there.
+  if (params.platform === 'win32')
+  {
+    return {
+      code: 'host-unsupported',
+      message:
+        `In the container, ${params.subject} stopped on an instruction the processor of this machine lacks, most likely AVX2.`,
+      fix:
+        `Run \`${params.commandText}\` on a machine whose x86-64 processor has AVX2: a container shares the processor of this one, so no setting of Docker helps.`,
+    };
   }
 
   const emulationFix = params.platform === 'darwin'

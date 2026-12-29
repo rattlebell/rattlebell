@@ -86,9 +86,9 @@ The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that d
 
 - On x86-64 Linux with AVX2 and a `python3` of version 3.11 or later on the `PATH`, they run directly, with the rights of your user.
 - On x86-64 Linux with AVX2 and without such a Python, they run in Docker, and a line says so. Where Docker does not answer either, the command ends with `host-unsupported` and names both ways.
-- On macOS and on Linux on any other processor, they run in Docker.
+- On macOS, on Linux on any other processor, and on Windows on x86-64, they run in Docker; see [On Windows](#on-windows) for what differs there.
 - On x86-64 Linux without AVX2, the command ends with `host-unsupported`. A container shares the processor of the machine, so it brings no AVX2.
-- On Windows, the command ends with `host-unsupported` too. Linux in WSL2 may run it, but nobody has tested that yet. The commands that manage packages need no compiler and work on Windows itself.
+- On Windows on ARM, the command ends with `host-unsupported` too. Linux in WSL2 may run it, but nobody has tested that yet. The commands that manage packages need no compiler and work there all the same.
 
 On a Mac with Apple silicon, `bell build` and `bell run` can take a compiler for the Mac instead; see [Build natively on a Mac](#build-natively-on-a-mac).
 
@@ -103,11 +103,31 @@ For each of the [commands that run the toolchain](#where-the-compiler-runs), in 
 - It needs Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` it ends with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. On macOS, at a terminal, `bell` first offers to open Docker: Enter opens it, and the command goes on by itself once the engine answers, for which it waits up to 2 minutes. A container that Docker cannot start ends `bell build` with `build-failed` and the others with `docker-run-failed`; what Docker printed stands before the error.
 - The container is a public image with Python on Debian, pinned by its digest. It holds no shell, and Docker downloads it on the first run, but never for `bell run` with [the name of a program](/docs/running#a-program-by-its-name) and never with [--offline](/docs/offline).
 - The container has no network and no capability, its own files are read-only, and it runs as your user and group, so the files it writes belong to you.
-- It mounts two folders of your machine, each at the path it has there: the folder of the toolchain, read-only, and the [work folder of the command](#where-it-keeps-its-files), to which `bell` copied the sources. It sees nothing else of the project, of the store, or of your home folder.
+- It sees two folders: the toolchain at `/rattlebell/toolchain`, read-only, and at `/rattlebell/work` the [work folder of the command](#where-it-keeps-its-files), to which `bell` copied the sources. Both are mounted from your machine, but for the toolchain [on Windows](#on-windows). It sees nothing else of the project, of the store, or of your home folder.
 
 The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux the compiler runs under the x86-64 emulation of Docker. The toolchain has built, proved, and refused in this image on x86-64 Linux; no run has shown it under emulation.
 
 Without `--target`, a program `bell build` leaves is one for x86-64 Linux on every machine. Where the machine does not run it, `bell build` says so, and [bell run](/docs/running#where-the-program-runs) runs it in a container of its own, which has a network.
+
+### On Windows
+
+On Windows on x86-64, `bell` needs Docker Desktop with its WSL2 engine, set to Linux containers. An engine for Windows containers ends the command with `docker-not-running`, and the fix names the switch.
+
+What was run: the commands of a new project, `bell prove`, `bell lint`, `bell mutate`, `bell run`, also with a program that listens on a port, and `bell x`, on Windows Server with a Linux engine of Docker in WSL2. What was not run: Docker Desktop itself, `bell diff`, a program at an interactive terminal, a path of more than 260 characters, and a link in the project folder.
+
+- **The user.** The container runs as `nonroot`, the user 65532 of the image. The files it writes belong to you all the same.
+- **The toolchain.** `bell` copies it into a volume of Docker before its first use, since a folder of Windows is slow for the many small files of a toolchain: with both folders mounted from Windows, a proof took more than ten times as long. The build part and the whole toolchain with its proof kit, about 3.3 GB, [stand in a folder each](/docs/toolchains#the-store), and each folder is copied once, or anew after it was deleted from the store and installed again.
+- **Paths.** A project can stand on any drive of the machine. `bell` hands a UNC path, such as one below `\\wsl.localhost\`, to Docker as it is, which was not run.
+- **Letter case.** Docker opens a file of Windows also by a name that differs in case alone. So a module whose file has another case compiles on Windows and fails on the platform.
+- **Line ends.** The compiler takes a `.rt` file with the line ends of Windows (CRLF), and the prover refuses an `.antt` file with them. To turn an older project to LF, write the line `* text=auto eol=lf` into its `.gitattributes`, run `git add .gitattributes` and `git add --renormalize .`, and commit. The files in your folder stay as they are until Git writes them again: delete the `.antt` files and bring them back with `git checkout -- "*.antt"`.
+
+The volumes hold the public archives of the toolchain and nothing of yours. Each is called `rattlebell-toolchain-<digest>`, with an empty one beside it, `rattlebell-toolchain-<digest>-whole`, which marks the copy as whole. No command of `bell` removes them. This one of Docker does, in PowerShell:
+
+```powershell
+docker volume rm $(docker volume ls --quiet --filter label=com.rattlebell.toolchain)
+```
+
+The next command that needs the toolchain copies it again.
 
 ### Faults of the emulation
 

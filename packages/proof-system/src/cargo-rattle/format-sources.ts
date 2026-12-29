@@ -3,7 +3,7 @@ import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
 import type { FormatAnswer, FormatAnswerUnformatted, FormatRun } from '../proof-system.ts';
 import type { FormatterLine, PreparedTextReady } from './format-answer.ts';
-import type { ToolFolders } from './project-folder.ts';
+import type { ToolFolders, ToolPath } from './tool-places.ts';
 import type { ToolHost } from './tool-run.ts';
 
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -21,17 +21,15 @@ import {
   restoreText,
 } from './format-answer.ts';
 import { buildOutsideCauseError } from './outside-cause-error.ts';
-import {
-  attemptRead,
-  attemptReadTolerating,
-  getToolFolders,
-  loadRecipeText,
-  writeProjectAnew,
-} from './project-folder.ts';
+import { attemptRead, attemptReadTolerating, loadRecipeText, writeProjectAnew } from './project-folder.ts';
 import { getProofKitPath, parseKitModuleFolders } from './proof-kit.ts';
+import { getToolFolders, getToolPlaces, joinToolPath } from './tool-places.ts';
 import { startToolchainProgram } from './tool-run.ts';
 
 const ANTT_PROJECT_FILE_NAME = 'antt-project.json';
+
+// Below the work folder. It holds a project for each module of the proof kit.
+const KIT_MODULES_FOLDER_NAME = 'kit-modules';
 
 // One container at a time works on a work folder, so the formatters run one after the other. Object.keys widens the keys
 // of the table to string; the table itself declares them.
@@ -83,22 +81,28 @@ const findFormatterError = async (run: FormatRun, language: SourceLanguage): Pro
   };
 };
 
-// An error of the file system is thrown as it is.
+// Writes the projects to the folders of this machine, with the paths antt finds in them. An error of the file system is
+// thrown as it is.
 const writeAnttProjects = async (params: {
-  toolchainFolderPath: string;
-  // By the name of each module of the proof kit, the folder of its sources.
-  kitModuleFolders: Record<string, string>;
-  copiesFolderPath: string;
-  kitModulesFolderPath: string;
+  host: ToolHost;
+  run: FormatRun;
+  // Of the proof kit.
+  recipeText: string | null;
+  folders: ToolFolders;
 }): Promise<void> =>
 {
-  const kitModuleProjectPaths: Record<string, string> = {};
+  const { toolchainFolderPath, folders: toolFolders } = getToolPlaces(params.host, params.run);
+  const kitModuleFolders = parseKitModuleFolders(
+    params.recipeText,
+    getProofKitPath(toolchainFolderPath, joinToolPath),
+  );
+  const kitModuleProjectPaths: Record<string, ToolPath> = {};
 
-  for (const [name, sourceFolderPath] of Object.entries(params.kitModuleFolders))
+  for (const [name, sourceFolderPath] of Object.entries(kitModuleFolders))
   {
-    const projectPath = join(params.kitModulesFolderPath, name);
+    const projectPath = join(params.folders.workFolderPath, KIT_MODULES_FOLDER_NAME, name);
     const projectText = buildAnttProject({
-      toolchainFolderPath: params.toolchainFolderPath,
+      toolchainFolderPath: toolchainFolderPath,
       name: name,
       sourceFolderPath: sourceFolderPath,
       // No other module of the kit, since antt refuses the cycle of mounts that makes.
@@ -108,13 +112,13 @@ const writeAnttProjects = async (params: {
     await mkdir(projectPath, { recursive: true });
     await writeFile(join(projectPath, ANTT_PROJECT_FILE_NAME), projectText);
 
-    kitModuleProjectPaths[name] = projectPath;
+    kitModuleProjectPaths[name] = joinToolPath(toolFolders.workFolderPath, `${KIT_MODULES_FOLDER_NAME}/${name}`);
   }
 
   await writeFile(
-    join(params.copiesFolderPath, ANTT_PROJECT_FILE_NAME),
+    join(params.folders.projectFolderPath, ANTT_PROJECT_FILE_NAME),
     buildAnttProject({
-      toolchainFolderPath: params.toolchainFolderPath,
+      toolchainFolderPath: toolchainFolderPath,
       name: 'sources',
       sourceFolderPath: '.',
       moduleProjectPaths: kitModuleProjectPaths,
@@ -123,17 +127,18 @@ const writeAnttProjects = async (params: {
 };
 
 // Writes the copies in place of those an earlier run left.
-const writeCopies = async (
-  run: FormatRun,
-  copies: SourceCopy[],
-  folders: ToolFolders,
-): Promise<BellResult<null>> =>
+const writeCopies = async (params: {
+  host: ToolHost;
+  run: FormatRun;
+  copies: SourceCopy[];
+  folders: ToolFolders;
+}): Promise<BellResult<null>> =>
 {
-  const toolchainFolderPath = run.toolchain.folderPath;
-  const proofKitPath = getProofKitPath(toolchainFolderPath);
-  const hasAnttCopy = copies.some((copy) => copy.language === 'antt');
+  const hasAnttCopy = params.copies.some((copy) => copy.language === 'antt');
   // null without an AnTT copy; for a toolchain without a proof kit its value is null.
-  const anttRecipe = hasAnttCopy ? await loadRecipeText(proofKitPath) : null;
+  const anttRecipe = hasAnttCopy
+    ? await loadRecipeText(getProofKitPath(params.run.toolchain.folderPath, join))
+    : null;
 
   if (anttRecipe !== null && !anttRecipe.success)
   {
@@ -141,27 +146,25 @@ const writeCopies = async (
   }
 
   return writeProjectAnew({
-    folders: folders,
+    folders: params.folders,
     subject: 'the sources',
-    likelyCauses: `missing permissions or a full disk at ${folders.workFolderPath}`,
+    likelyCauses: `missing permissions or a full disk at ${params.folders.workFolderPath}`,
     write: async () =>
     {
-      const kitModulesFolderPath = join(folders.workFolderPath, 'kit-modules');
+      await rm(join(params.folders.workFolderPath, KIT_MODULES_FOLDER_NAME), { recursive: true, force: true });
 
-      await rm(kitModulesFolderPath, { recursive: true, force: true });
-
-      for (const copy of copies)
+      for (const copy of params.copies)
       {
-        await writeFile(join(folders.projectFolderPath, copy.name), copy.prepared.content);
+        await writeFile(join(params.folders.projectFolderPath, copy.name), copy.prepared.content);
       }
 
       if (anttRecipe !== null)
       {
         await writeAnttProjects({
-          toolchainFolderPath: toolchainFolderPath,
-          kitModuleFolders: parseKitModuleFolders(anttRecipe.value, proofKitPath),
-          copiesFolderPath: folders.projectFolderPath,
-          kitModulesFolderPath: kitModulesFolderPath,
+          host: params.host,
+          run: params.run,
+          recipeText: anttRecipe.value,
+          folders: params.folders,
         });
       }
 
@@ -176,10 +179,11 @@ const runFormatter = async (params: {
   run: FormatRun;
   language: SourceLanguage;
   copies: SourceCopy[];
-  folders: ToolFolders;
 }): Promise<BellResult<ReadonlyMap<string, FormatAnswerUnformatted>>> =>
 {
   const formatter = formatters[params.language];
+  const { toolchainFolderPath } = getToolPlaces(params.host, params.run);
+  const formatterPath: ToolPath = joinToolPath(toolchainFolderPath, formatter.fileName);
   const copyNames = params.copies.map((copy) => copy.name);
   const knownNames = new Set(copyNames);
   const lines: FormatterLine[] = [];
@@ -187,13 +191,8 @@ const runFormatter = async (params: {
 
   const started = await startToolchainProgram({
     host: params.host,
-    toolchain: params.run.toolchain,
-    folders: params.folders,
-    command: [
-      join(params.run.toolchain.folderPath, formatter.fileName),
-      ...formatter.commandArguments,
-      ...copyNames,
-    ],
+    run: params.run,
+    command: [formatterPath, ...formatter.commandArguments, ...copyNames],
     timeout: null,
     onLine: (stream, text) =>
     {
@@ -279,8 +278,8 @@ const formatCopies = async (
     }
   }
 
-  const folders = getToolFolders(run.workFolderPath);
-  const written = await writeCopies(run, copies, folders);
+  const folders = getToolFolders(run.workFolderPath, join);
+  const written = await writeCopies({ host: host, run: run, copies: copies, folders: folders });
 
   if (!written.success)
   {
@@ -296,7 +295,6 @@ const formatCopies = async (
       run: run,
       language: language,
       copies: copies.filter((copy) => copy.language === language),
-      folders: folders,
     });
 
     if (!refused.success)

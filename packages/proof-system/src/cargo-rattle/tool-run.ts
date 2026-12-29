@@ -1,9 +1,9 @@
 import type { ChildProcessLineReporter, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import type { InstalledToolchain, ProjectRun } from '../proof-system.ts';
+import type { ProjectRun, RunFolders } from '../proof-system.ts';
 import type { ToolReportReader, ToolReportRun, ToolRunEnd, ToolRunEndFinished } from './diagnostic-lines.ts';
-import type { ToolFolders } from './project-folder.ts';
+import type { ContainerFolders, ToolFolders, ToolPath } from './tool-places.ts';
 
 import { join } from 'node:path';
 
@@ -13,14 +13,17 @@ import { cutMessage } from '@rattlebell/contract/reported-text';
 
 import { toolPythonText } from '../tool-python.ts';
 import { ERROR_LINE_PREFIX } from './diagnostic-lines.ts';
+import { getToolPlaces, joinToolPath } from './tool-places.ts';
 
 // How the tool starts, which differs between a machine that runs it itself and one that runs it in a container. It reads
 // the folder of the toolchain and writes the work folder of the run, and no other of this machine. An error is a fault
 // of that way, such as a container engine that does not answer, and ends the run as it is. It asks isInterrupted right
 // before it starts the child, with no await between, because a SIGINT that came earlier never reaches the child.
 export type StartTool = (
-  params: Omit<Parameters<typeof runChildProcess>[0], 'user'> & Pick<ProjectRun, 'isInterrupted'> & {
-    // Both absolute, and holding every path of the command.
+  params: Omit<Parameters<typeof runChildProcess>[0], 'user' | 'folderPath'> & Pick<ProjectRun, 'isInterrupted'> & {
+    // Where the program runs. The command and the environment name each path as the tool does too.
+    folderPath: ToolPath;
+    // Both absolute and of this machine, whatever the tool calls them.
     toolchainFolderPath: string;
     workFolderPath: string;
   },
@@ -42,6 +45,8 @@ export type ToolHost = {
   pythonPath: string;
   // The PATH of the tool, on which it finds a C compiler for a program with C code.
   pathVariable: string;
+  // Where the tool finds the folders of a run; null where it finds each at its path of this machine.
+  containerFolders: ContainerFolders | null;
   startTool: StartTool;
 };
 
@@ -56,7 +61,7 @@ export const buildRunHost = (host: ToolHost, run: Pick<ProjectRun, 'isInterrupte
 };
 
 // The whole environment of a program of the toolchain, which gets no variable of this process.
-const buildToolEnv = (host: ToolHost, folders: ToolFolders): Record<string, string> =>
+const buildToolEnv = (host: ToolHost, folders: ToolFolders<ToolPath>): Record<string, string> =>
 {
   return {
     PATH: host.pathVariable,
@@ -131,8 +136,8 @@ export type ToolRun = {
 
 type ProgramRunParams = {
   host: ToolHost;
-  toolchain: InstalledToolchain;
-  folders: ToolFolders;
+  // The folders of this machine.
+  run: RunFolders;
 };
 
 // Starts a program of the toolchain in the folder of the project. An error is a fault of the way it starts.
@@ -140,14 +145,16 @@ export const startToolchainProgram = async (
   params: ProgramRunParams & Pick<Parameters<StartTool>[0], 'command' | 'timeout' | 'onLine'>,
 ): Promise<BellResult<ChildProcessOutcome>> =>
 {
+  const { folders } = getToolPlaces(params.host, params.run);
+
   return params.host.startTool({
     command: params.command,
-    folderPath: params.folders.projectFolderPath,
-    env: buildToolEnv(params.host, params.folders),
+    folderPath: folders.projectFolderPath,
+    env: buildToolEnv(params.host, folders),
     timeout: params.timeout,
     onLine: params.onLine,
-    toolchainFolderPath: params.toolchain.folderPath,
-    workFolderPath: params.folders.workFolderPath,
+    toolchainFolderPath: params.run.toolchain.folderPath,
+    workFolderPath: params.run.workFolderPath,
   });
 };
 
@@ -177,8 +184,7 @@ const runBounded = async (
 
   const started = await startToolchainProgram({
     host: params.host,
-    toolchain: params.toolchain,
-    folders: params.folders,
+    run: params.run,
     command: params.command,
     timeout: secondsLeft === null ? null : { afterMs: secondsLeft * 1000, graceMs: TOOL_STOP_GRACE_MS },
     onLine: params.onLine,
@@ -226,6 +232,8 @@ export const runTool = async (
 {
   const errorLines: string[] = [];
   const trailingArguments = params.trailingArguments ?? [];
+  const { toolchainFolderPath, folders } = getToolPlaces(params.host, params.run);
+  const toolPath: ToolPath = joinToolPath(toolchainFolderPath, TOOL_FILE_NAME);
   const end = await runBounded({
     ...params,
     buildStartError: (errorCode) => buildPythonError(params.host, `the system answered ${errorCode}`),
@@ -233,13 +241,13 @@ export const runTool = async (
       params.host.pythonPath,
       // Python reads no variable and no module from outside its own installation.
       '-I',
-      join(params.toolchain.folderPath, TOOL_FILE_NAME),
+      toolPath,
       ...params.toolArguments,
       '--offline',
       '--compiler',
-      params.toolchain.folderPath,
+      toolchainFolderPath,
       '--target-dir',
-      params.folders.targetFolderPath,
+      folders.targetFolderPath,
       // The tool reads no option of its own behind the two hyphens.
       ...(trailingArguments.length === 0 ? [] : ['--', ...trailingArguments]),
     ],
@@ -311,14 +319,17 @@ export const runCompiler = async <TFindings, TEnd>(
   },
 ): Promise<BellResult<ToolReportRun<TFindings, TEnd>>> =>
 {
-  const compilerPath = join(params.toolchain.folderPath, RELEASE_COMPILER_PATH);
+  const { toolchainFolderPath } = getToolPlaces(params.host, params.run);
+  const compilerPath: ToolPath = joinToolPath(toolchainFolderPath, RELEASE_COMPILER_PATH);
   let report = params.reader.emptyReport;
 
   const end = await runBounded({
     ...params,
     buildStartError: (errorCode) =>
     {
-      return buildToolchainError(`the system could not start ${compilerPath} and answered ${errorCode}`);
+      const installedCompilerPath = join(params.run.toolchain.folderPath, RELEASE_COMPILER_PATH);
+
+      return buildToolchainError(`the system could not start ${installedCompilerPath} and answered ${errorCode}`);
     },
     command: [compilerPath, ...params.compilerArguments],
     onLine: (stream, line) =>

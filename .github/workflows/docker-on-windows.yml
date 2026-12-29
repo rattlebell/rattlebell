@@ -1,0 +1,152 @@
+name: Docker on Windows
+
+# Runs the commands of bell that need the compiler on Windows, where it runs in Docker. The engine of the runner runs
+# Windows containers alone, so a Linux engine starts in WSL2. Docker Desktop itself runs on no runner. Weekly too, since the
+# registry, the image of the runner, and Docker change without a commit here.
+on:
+  pull_request:
+    paths: &paths
+      - .github/actions/**
+      - .github/windows-docker/**
+      - .github/workflows/docker-on-windows.yml
+      - apps/cli/src/commands/new-project.end-to-end.spec.ts
+      - apps/cli/src/toolchain/**
+      - docs/building.md
+      - packages/child-process/**
+      - packages/proof-system/**
+  push:
+    branches: [main]
+    paths: *paths
+  schedule:
+    - cron: '23 4 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-on-windows-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  bell:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # On another drive than the projects, whose folder has a space in its name.
+      RATTLEBELL_HOME: C:\rattlebell
+      PROJECTS_FOLDER: D:\bell projects
+    steps:
+      # The prover refuses a carriage return, which Git on Windows writes by default.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-workspace
+      - id: cli
+        uses: ./.github/actions/install-packed-cli
+      - name: Create the projects
+        id: projects
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Set-Location (New-Item -ItemType Directory -Path $env:PROJECTS_FOLDER)
+          foreach ($name in 'my_program', 'print_arguments', 'wait_long', 'answer_once') { bell new --bin $name }
+          Copy-Item "$env:GITHUB_WORKSPACE\.github\windows-docker\arguments.rt" print_arguments\src\main.rt
+          Copy-Item "$env:GITHUB_WORKSPACE\.github\windows-docker\waiting.rt" wait_long\src\main.rt
+          Copy-Item "$env:GITHUB_WORKSPACE\.github\windows-docker\answering.rt" answer_once\src\main.rt
+      - name: Refuse the engine for Windows containers
+        working-directory: ${{ env.PROJECTS_FOLDER }}\my_program
+        run: |
+          # The service of the engine may not run yet when a job starts.
+          Start-Service docker
+          $system = docker version --format '{{.Server.Os}}'
+          if ($system -ne 'windows') { throw "the engine of the runner is for $system containers" }
+          $refusal = (bell build --json | ConvertFrom-Json).error
+          $refusal | Format-List
+          if ($refusal.code -ne 'docker-not-running' -or $refusal.fix -notmatch 'Linux containers') {
+            throw 'the error names no switch to Linux containers'
+          }
+          # The step would end with the exit code of the refusal.
+          exit 0
+      - name: Start a Linux engine in WSL2
+        id: engine
+        if: ${{ !cancelled() && steps.projects.outcome == 'success' }}
+        run: .\.github\windows-docker\start-engine.ps1
+      # Each check below needs the engine and no other check, so one run names everything that is broken.
+      - name: Run the end-to-end cases of a new project
+        if: &engine-runs ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        env:
+          RATTLEBELL_END_TO_END: '1'
+          TEMP: ${{ env.PROJECTS_FOLDER }}
+          TMP: ${{ env.PROJECTS_FOLDER }}
+        run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/src/commands/new-project.end-to-end.spec.ts"
+      - name: Prove and lint
+        if: *engine-runs
+        working-directory: ${{ env.PROJECTS_FOLDER }}\my_program
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          bell prove
+          bell lint
+      - name: Test the contracts
+        if: *engine-runs
+        working-directory: ${{ env.PROJECTS_FOLDER }}\my_program
+        run: bell mutate --fail-on-survivors
+      - name: Build and run for release
+        if: *engine-runs
+        working-directory: ${{ env.PROJECTS_FOLDER }}\my_program
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          bell build --release
+          $printed = bell run --release
+          if ($printed -cne 'Twice 21 is 42.') { throw "the program printed: $printed" }
+      - name: Run a published program
+        if: *engine-runs
+        working-directory: ${{ env.PROJECTS_FOLDER }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Set-Content -LiteralPath notes.txt -Value 'one two'
+          $printed = bell x --yes ratwc notes.txt
+          if ($printed -notmatch 'notes\.txt$') { throw "the program printed: $printed" }
+      - name: Hand arguments to the program from each shell
+        if: *engine-runs
+        working-directory: ${{ env.PROJECTS_FOLDER }}\print_arguments
+        env:
+          BELL_PATH: ${{ steps.cli.outputs.bell-path }}
+        run: '& "$env:GITHUB_WORKSPACE\.github\windows-docker\check-arguments.ps1"'
+      - name: Reach a port of the program
+        if: *engine-runs
+        working-directory: ${{ env.PROJECTS_FOLDER }}\answer_once
+        timeout-minutes: 5
+        env:
+          BELL_PATH: ${{ steps.cli.outputs.bell-path }}
+        run: '& "$env:GITHUB_WORKSPACE\.github\windows-docker\check-port.ps1"'
+      - name: End a run with one Ctrl+C
+        if: *engine-runs
+        working-directory: ${{ env.PROJECTS_FOLDER }}\wait_long
+        timeout-minutes: 5
+        env:
+          BELL_PATH: ${{ steps.cli.outputs.bell-path }}
+        run: |
+          $logs = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\ctrl-c"
+          $script = "$env:GITHUB_WORKSPACE\.github\windows-docker\ctrl-c.ps1"
+          $console = Start-Process pwsh -WindowStyle Hidden -Wait -PassThru -ArgumentList '-File', $script, $logs
+          Get-ChildItem $logs | ForEach-Object { "== $($_.Name)"; Get-Content $_ }
+          if ($console.ExitCode -ne 0) { throw 'one Ctrl+C did not end the run' }
+      - name: Build with the line ends of Windows
+        if: *engine-runs
+        working-directory: ${{ env.PROJECTS_FOLDER }}\my_program
+        run: '& "$env:GITHUB_WORKSPACE\.github\windows-docker\check-line-ends.ps1"'
+      - name: Copy the toolchain once and remove it as the docs say
+        if: *engine-runs
+        working-directory: ${{ env.PROJECTS_FOLDER }}\my_program
+        run: '& "$env:GITHUB_WORKSPACE\.github\windows-docker\check-volumes.ps1"'
+      - name: Leave no container and no file the person cannot delete
+        if: *engine-runs
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $containers = docker ps --all --quiet
+          if ($containers) { throw "containers stay: $containers" }
+          Remove-Item -Recurse -Force -LiteralPath $env:PROJECTS_FOLDER, "$env:RATTLEBELL_HOME\store\.work"
+      - name: Show the log of the engine
+        if: ${{ failure() && steps.engine.outcome != 'skipped' }}
+        run: wsl -d engine -- tail -n 100 /var/log/dockerd.log

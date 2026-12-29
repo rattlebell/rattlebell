@@ -8,7 +8,7 @@ This page explains how `bell x` runs a program of a published package without a 
 bell x [--allow-young] [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]
 ```
 
-`bell x` downloads the finished file of a program from the registry, checks it, and starts it in the current folder. It needs no project and no compiler. On x86-64 Linux it needs no Docker either; on a Mac, and on Linux on another processor, it runs the same file [in Docker](#in-docker):
+`bell x` downloads the finished file of a program from the registry, checks it, and starts it in the current folder. It needs no project and no compiler. On x86-64 Linux it needs no Docker either; on a Mac, on Linux on another processor, and on Windows on x86-64, it runs the same file [in Docker](#in-docker):
 
 ```sh
 bell x ratwc notes.txt
@@ -184,15 +184,15 @@ The files stand in `<RATTLEBELL_HOME>/programs/`, by default `~/.rattlebell/prog
 The registry serves programs for `x86_64-linux`, which need a processor with AVX2. Where `bell x` runs such a file depends on the machine:
 
 - **On x86-64 Linux with AVX2**, it starts the file itself.
-- **On macOS, and on Linux on another processor**, it runs the same file [in Docker](#in-docker).
-- **On x86-64 Linux without AVX2, on Windows, and on any other system**, it ends with `host-unsupported` before the question and before any download of a file. A program [without a file for any target](#when-there-is-no-file) ends with that reason instead. The program cannot be built there either, so the fix names machines that run it, such as x86-64 Linux with AVX2. For Linux in WSL2, see [Where the compiler runs](/docs/building#where-the-compiler-runs).
+- **On macOS, on Linux on another processor, and on Windows on x86-64**, it runs the same file [in Docker](#in-docker).
+- **On x86-64 Linux without AVX2, on Windows on ARM, and on any other system**, it ends with `host-unsupported` before the question and before any download of a file. A program [without a file for any target](#when-there-is-no-file) ends with that reason instead. The program cannot be built there either, so the fix names machines that run it, such as x86-64 Linux with AVX2. For Linux in WSL2, see [Where the compiler runs](/docs/building#where-the-compiler-runs).
 
 ### In Docker
 
-On a Mac, `bell x` runs the proved file for x86-64 Linux in a container, by the rules of [bell run](/docs/running#where-the-program-runs). It needs Docker, such as Docker Desktop, and neither a project nor a compiler:
+On such a machine, `bell x` runs the proved file for x86-64 Linux in a container, by the rules of [bell run](/docs/running#where-the-program-runs). It needs Docker, such as Docker Desktop, and neither a project nor a compiler. What Docker needs on Windows, and what was run there, is on [Building](/docs/building#on-windows):
 
 - **It stays the proved file.** `bell` compares its SHA-256 before each start, and the container cannot write it.
-- **The program reaches the current folder alone**, at the path it has on your machine, and can write to it. So start it in the folder it is to work in: a path that leads out of there does not exist for it.
+- **The program reaches the current folder alone**, at the path it has on your machine, or on Windows at `/rattlebell/project`, and can write to it. So start it in the folder it is to work in: a path that leads out of there does not exist for it, and on Windows none that names a drive.
 - **It reaches the network.** Each port it listens on [opens on your machine too](/docs/running#ports-of-the-program), and `bell` writes a line with the address. A service on your machine is [`host.docker.internal`](/docs/running#services-on-your-machine) for it.
 - **The first run downloads an image**, the one that also runs the compiler, and `bell` says so in a line.
 
@@ -208,7 +208,7 @@ A command `bell add -g` keeps is a link to the file of the program, which starts
 
 - **On x86-64 Linux with AVX2**, the proved file.
 - **On a Mac with Apple silicon**, a program they build from its source when they bring it, not when you start it. They and `bell ls -g` name such a program "tested, not proved" each time.
-- **Everywhere else**, nothing: they end with `host-unsupported`.
+- **Everywhere else**, on Windows too, nothing: they end with `host-unsupported`.
 
 Where they bring nothing on a machine that runs the proved file in Docker, the error names the call of `bell x` that does.
 
@@ -225,7 +225,7 @@ Only a program with a file can run. Otherwise `bell x`, `bell add -g`, and `bell
 - **There is no program for the target you named.** The message lists the targets that have one: those the registry serves a file for, and `aarch64-darwin` on a Mac that would build the program.
 - **There is no program for this machine.** The machine could run a program for its target, and the version has none for it. The message lists the targets that have one, and the fix links the source.
 
-Where no target has a program, `bell` names the reason the registry gives, whatever `--target` says and whatever machine it runs on. For a license that is not open, a missing license text, or a file the registry does not hold, the fix links the source to build the program from: on this machine where it [can build](/docs/building#where-the-compiler-runs), and else on one that runs the compiler, which is macOS or Linux, on x86-64 with AVX2.
+Where no target has a program, `bell` names the reason the registry gives, whatever `--target` says and whatever machine it runs on. For a license that is not open, a missing license text, or a file the registry does not hold, the fix links the source to build the program from: on this machine where it [can build](/docs/building#where-the-compiler-runs), and else on one that runs the compiler, such as x86-64 Linux with AVX2.
 
 On a Mac with Apple silicon, `bell x` never builds a program in place of a missing file by itself, since the built one is not proved. Where a build can bring the program, the fix names `--target aarch64-darwin`.
 

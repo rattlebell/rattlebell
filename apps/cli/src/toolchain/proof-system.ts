@@ -1,45 +1,64 @@
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { StartTool, ToolHost } from '@rattlebell/proof-system/cargo-rattle';
 import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
+import type { DockerMount } from './docker/run.ts';
 import type { CompilerCommandText, CompilerRoute, CompilerRouteContainer } from './host.ts';
-
-import { createHash } from 'node:crypto';
 
 import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 import { createCargoRattle, isIllegalInstructionLine, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
 
 import { compilerImage } from './compiler-image.ts';
-import { loadBindMounts, runDockerContainer } from './docker/client.ts';
+import { buildFolderDigest, loadMounts, runDockerContainer } from './docker/client.ts';
 import { findIllegalInstructionError } from './docker/faults.ts';
-import { isolatedDockerReach } from './docker/run.ts';
+import { compilerContainerFolders, isolatedDockerReach } from './docker/run.ts';
+import { buildToolchainVolumeNames } from './docker/toolchain-volume.ts';
 
 // The first compiler the proof system runs tests with.
 export { cargoRattleFirstTestingVersion as firstTestingCompilerVersion } from '@rattlebell/proof-system/cargo-rattle';
 
-const FOLDER_DIGEST_LENGTH = 12;
-
 // One container at a time works on each work folder, and a run removes the one a killed run left.
 const buildContainerName = (userId: number, workFolderPath: string): string =>
 {
-  const digest = createHash('sha256').update(workFolderPath).digest('hex');
+  return `rattlebell-${userId}-${buildFolderDigest(workFolderPath)}`;
+};
 
-  return `rattlebell-${userId}-${digest.slice(0, FOLDER_DIGEST_LENGTH)}`;
+const loadToolMounts = async (
+  route: CompilerRouteContainer,
+  tool: Pick<Parameters<StartTool>[0], 'toolchainFolderPath' | 'workFolderPath'>,
+): Promise<BellResult<DockerMount[]>> =>
+{
+  const toolchainTarget = { containerPath: compilerContainerFolders.toolchainFolderPath, isReadOnly: true };
+  const toolchainEntry = route.toolchainPlace === 'volume'
+    ? {
+      ...toolchainTarget,
+      kind: 'volume' as const,
+      volumeName: buildToolchainVolumeNames(tool.toolchainFolderPath).toolchain,
+    }
+    : { ...toolchainTarget, kind: 'path' as const, path: tool.toolchainFolderPath };
+
+  return loadMounts([
+    toolchainEntry,
+    {
+      kind: 'path',
+      path: tool.workFolderPath,
+      containerPath: compilerContainerFolders.workFolderPath,
+      isReadOnly: false,
+    },
+  ]);
 };
 
 const buildContainerToolStart = (params: {
   route: CompilerRouteContainer;
   commandText: CompilerCommandText;
   platform: string;
+  folderPath: string;
   env: Record<string, string>;
 }): StartTool =>
 {
   return async (tool) =>
   {
-    // Each at the path it has here, because the command and the output of the tool name them.
-    const mounts = await loadBindMounts([
-      { path: tool.toolchainFolderPath, isReadOnly: true },
-      { path: tool.workFolderPath, isReadOnly: false },
-    ]);
+    const mounts = await loadToolMounts(params.route, tool);
 
     if (!mounts.success)
     {
@@ -66,6 +85,7 @@ const buildContainerToolStart = (params: {
       },
       commandText: params.commandText,
       platform: params.platform,
+      folderPath: params.folderPath,
       env: buildChildProcessEnv(params.env),
       timeout: tool.timeout,
       onLine: (stream, line) =>
@@ -101,6 +121,8 @@ type RouteProofSystemParams = {
   // The command an error of the route runs again.
   commandText: CompilerCommandText;
   platform: string;
+  // Of the docker client, as DockerClientPlace names it; the native tool runs in a folder of its own.
+  folderPath: string;
   env: Record<string, string>;
 };
 
@@ -112,12 +134,14 @@ const buildToolHost = (params: RouteProofSystemParams): ToolHost =>
       return {
         pythonPath: params.route.pythonPath,
         pathVariable: params.env['PATH'] ?? '',
+        containerFolders: null,
         startTool: startNativeTool,
       };
     case 'container':
       return {
         pythonPath: compilerImage.pythonPath,
         pathVariable: compilerImage.pathVariable,
+        containerFolders: compilerContainerFolders,
         startTool: buildContainerToolStart({ ...params, route: params.route }),
       };
   }

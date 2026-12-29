@@ -4,6 +4,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { ProofCrate } from '../proof-system.ts';
+import type { ToolFolders } from './tool-places.ts';
 import type { SourcePathPredicate, ToolProject } from './tool-project.ts';
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -18,27 +19,6 @@ import { TESTS_FOLDER_NAME } from '../package-tests.ts';
 import { getRecipePath } from './proof-kit.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
 import { getCrateFolderPath, isProofSourcePath } from './tool-project.ts';
-
-// The folders below the work folder of a run. The tool writes to no other place.
-export type ToolFolders = {
-  workFolderPath: string;
-  projectFolderPath: string;
-  targetFolderPath: string;
-  // Where the tool keeps its cache and its seal of the proof kit, which make a later run faster.
-  homeFolderPath: string;
-  temporaryFolderPath: string;
-};
-
-export const getToolFolders = (workFolderPath: string): ToolFolders =>
-{
-  return {
-    workFolderPath: workFolderPath,
-    projectFolderPath: join(workFolderPath, 'project'),
-    targetFolderPath: join(workFolderPath, 'target'),
-    homeFolderPath: join(workFolderPath, 'home'),
-    temporaryFolderPath: join(workFolderPath, 'temporary'),
-  };
-};
 
 // Answers the paths of the copied files within the package. An error of the file system is thrown as it is.
 export const copyCrateSources = async (params: {
@@ -366,5 +346,5 @@ export const loadToolText = async (params: {
 // null for a toolchain without a proof kit, or with one that holds no recipe.
 export const loadRecipeText = async (proofKitPath: string): Promise<BellResult<string | null>> =>
 {
-  return loadToolText({ subject: 'the recipe of the proof kit', path: getRecipePath(proofKitPath) });
+  return loadToolText({ subject: 'the recipe of the proof kit', path: getRecipePath(proofKitPath, join) });
 };

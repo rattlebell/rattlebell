@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type {
   ChildProcessEnd,
   ChildProcessLineReporter,
@@ -8,7 +10,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CompilerCommandText } from '../host.ts';
 import type { DockerImageState } from './faults.ts';
-import type { DockerMount, DockerRun } from './run.ts';
+import type { DockerMount, DockerMountTarget, DockerMountVolume, DockerRun } from './run.ts';
 
 import { hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
 import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
@@ -18,8 +20,8 @@ import { loadRealPath } from '../../lib/file-system.ts';
 import {
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
+  dockerTaskOutcomeToError,
   imageProbeOutcomeToState,
-  imagePullOutcomeToError,
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
@@ -35,46 +37,57 @@ const dockerOpeningTimeout: ChildProcessTimeout = { afterMs: 30_000, graceMs: 10
 // of the run it follows by much.
 const containerRemovalTimeout: ChildProcessTimeout = { afterMs: 20_000, graceMs: 1000 };
 
-// A command of bell that calls docker, and where.
-export type DockerCall = {
-  commandText: CompilerCommandText;
-  platform: string;
+// The place of the docker client on this machine.
+export type DockerClientPlace = {
+  // The folder it runs in, which only has to exist: every path it gets is absolute. Never one bell makes below another,
+  // such as a work folder: Windows starts no process in a folder whose path is longer than about 260 characters.
   folderPath: string;
   env: Record<string, string>;
+};
+
+// A command of bell that calls docker, and where.
+export type DockerCall = DockerClientPlace & {
+  commandText: CompilerCommandText;
+  platform: string;
 };
 
 type DockerProbe = DockerCall & {
   timeoutMs: number;
 };
 
+export type DockerCommand = {
+  // The words behind `docker`, such as `volume rm`, which an error names too.
+  name: string;
+  arguments: string[];
+};
+
 type DockerCommandEnd = {
   outcome: ChildProcessOutcome;
-  // What the docker client wrote on stderr.
+  // What the docker client wrote on stdout.
+  outputLines: string[];
+  // What it wrote on stderr.
   errorLines: string[];
 };
 
-// For a command of docker whose stdout tells nothing.
-const runDockerCommand = async (
-  params: { folderPath: string; env: Record<string, string>; timeout: ChildProcessTimeout | null; },
-  dockerArguments: string[],
+// For a command of docker that answers in a few lines.
+export const runDockerCommand = async (
+  params: DockerClientPlace & { timeout: ChildProcessTimeout | null; },
+  command: DockerCommand,
 ): Promise<DockerCommandEnd> =>
 {
-  const errorLines: string[] = [];
+  const lines: Record<'stdout' | 'stderr', string[]> = { stdout: [], stderr: [] };
   const outcome = await runChildProcess({
-    command: ['docker', ...dockerArguments],
+    command: ['docker', ...command.name.split(' '), ...command.arguments],
     folderPath: params.folderPath,
     env: params.env,
     onLine: (stream, line) =>
     {
-      if (stream === 'stderr')
-      {
-        errorLines.push(line);
-      }
+      lines[stream].push(line);
     },
     timeout: params.timeout,
   });
 
-  return { outcome: outcome, errorLines: errorLines };
+  return { outcome: outcome, outputLines: lines.stdout, errorLines: lines.stderr };
 };
 
 const toProbeTimeout = (timeoutMs: number): ChildProcessTimeout =>
@@ -82,16 +95,17 @@ const toProbeTimeout = (timeoutMs: number): ChildProcessTimeout =>
   return { afterMs: timeoutMs, graceMs: 1000 };
 };
 
-// Null when `docker` is on the PATH and its engine answers.
+// Null when `docker` is on the PATH and its engine answers for Linux containers.
 export const findDockerFault = async (params: DockerProbe): Promise<BellError | null> =>
 {
   const probe = await runDockerCommand(
     { folderPath: params.folderPath, env: params.env, timeout: toProbeTimeout(params.timeoutMs) },
-    ['version', '--format', '{{.Server.Version}}'],
+    { name: 'version', arguments: ['--format', '{{.Server.Os}}'] },
   );
 
   return dockerProbeOutcomeToError({
     outcome: probe.outcome,
+    outputLines: probe.outputLines,
     commandText: params.commandText,
     platform: params.platform,
   });
@@ -102,7 +116,7 @@ export const probeDockerImage = async (params: DockerProbe & { image: string; })
 {
   const probe = await runDockerCommand(
     { folderPath: params.folderPath, env: params.env, timeout: toProbeTimeout(params.timeoutMs) },
-    ['image', 'inspect', '--format', '{{.Id}}', params.image],
+    { name: 'image inspect', arguments: ['--format', '{{.Id}}', params.image] },
   );
 
   return imageProbeOutcomeToState({
@@ -115,23 +129,23 @@ export const probeDockerImage = async (params: DockerProbe & { image: string; })
 // Null once the image is on the machine. It has no timeout, since only the network says how long the download takes.
 export const pullDockerImage = async (params: DockerCall & { image: string; }): Promise<BellError | null> =>
 {
+  const command: DockerCommand = { name: 'pull', arguments: ['--platform', DOCKER_PLATFORM, params.image] };
   const pull = await runDockerCommand(
     { folderPath: params.folderPath, env: params.env, timeout: null },
-    ['pull', '--platform', DOCKER_PLATFORM, params.image],
+    command,
   );
 
-  return imagePullOutcomeToError({
+  return dockerTaskOutcomeToError({
     ...pull,
+    task: 'image-pull',
+    dockerCommandName: command.name,
     commandText: params.commandText,
     platform: params.platform,
   });
 };
 
 // Opens Docker Desktop on macOS; answers false when the system could not.
-export const openDockerDesktop = async (params: {
-  folderPath: string;
-  env: Record<string, string>;
-}): Promise<boolean> =>
+export const openDockerDesktop = async (params: DockerClientPlace): Promise<boolean> =>
 {
   const outcome = await runChildProcess({
     command: ['open', '-a', 'Docker'],
@@ -147,14 +161,30 @@ export const openDockerDesktop = async (params: {
   return hasSucceeded(outcome);
 };
 
-// Each folder or file stands in the container at its path on the host, which the command and the output name. Docker
-// Desktop shares both by their real path, so each mount names that as its source.
-export const loadBindMounts = (
-  entries: { path: string; isReadOnly: boolean; }[],
-): Promise<BellResult<DockerMount[]>> =>
+const FOLDER_DIGEST_LENGTH = 12;
+
+// Names what Docker keeps for a folder of this machine, such as its container.
+export const buildFolderDigest = (folderPath: string): string =>
+{
+  return createHash('sha256').update(folderPath).digest('hex').slice(0, FOLDER_DIGEST_LENGTH);
+};
+
+// A folder or a file of this machine to mount, by any path that leads to it.
+type DockerMountPath = DockerMountTarget & {
+  kind: 'path';
+  path: string;
+};
+
+// Docker Desktop shares a folder or a file by its real path, so the mount of one names that as its source.
+export const loadMounts = (entries: (DockerMountPath | DockerMountVolume)[]): Promise<BellResult<DockerMount[]>> =>
 {
   return collectEachResult(entries, async (entry): Promise<BellResult<DockerMount>> =>
   {
+    if (entry.kind === 'volume')
+    {
+      return { success: true, value: entry };
+    }
+
     const source = await loadRealPath(entry.path);
 
     if (!source.success)
@@ -164,26 +194,29 @@ export const loadBindMounts = (
 
     return {
       success: true,
-      value: { source: source.value, containerPath: entry.path, isReadOnly: entry.isReadOnly },
+      value: {
+        kind: 'bind',
+        sourcePath: source.value,
+        containerPath: entry.containerPath,
+        isReadOnly: entry.isReadOnly,
+      },
     };
   });
 };
 
-// Ends the container that has the name of the run, if one does. A removal that fails is reported and stops nothing: a
+// Removes the container of the name, if one stands, running or not. A removal that fails is reported and stops nothing: a
 // run that follows it ends with the refusal of Docker, which names the container. Answers whether a SIGINT reached bell
 // meanwhile.
-export const removeDockerContainer = (params: {
-  run: DockerRun;
-  env: Record<string, string>;
-  onLine: ChildProcessLineReporter;
-}): Promise<boolean> =>
+export const removeDockerContainer = (
+  params: DockerClientPlace & { containerName: string; onLine: ChildProcessLineReporter; },
+): Promise<boolean> =>
 {
   // The docker client may catch the SIGINT and exit with a code of its own, so its outcome does not show it.
   return runNotingInterrupt(async (isInterrupted) =>
   {
     const removal = await runDockerCommand(
-      { folderPath: params.run.folderPath, env: params.env, timeout: containerRemovalTimeout },
-      ['rm', '--force', params.run.containerName],
+      { folderPath: params.folderPath, env: params.env, timeout: containerRemovalTimeout },
+      { name: 'rm', arguments: ['--force', params.containerName] },
     );
 
     if (!hasSucceeded(removal.outcome))
@@ -201,18 +234,22 @@ export const removeDockerContainer = (params: {
 // Runs the container to its end and reports each line. A container outlives a docker client that a signal or a forced
 // exit ended, so it is removed then; after a client that saw the end of its container, also within the grace of the
 // timeout, its name may already belong to the container of another bell.
-export const runDockerContainer = async (params: {
-  run: DockerRun;
-  commandText: CompilerCommandText;
-  platform: string;
-  env: Record<string, string>;
-  timeout: ChildProcessTimeout | null;
-  onLine: ChildProcessLineReporter;
-}): Promise<BellResult<ChildProcessEnd>> =>
+export const runDockerContainer = async (
+  params: DockerCall & {
+    run: DockerRun;
+    timeout: ChildProcessTimeout | null;
+    onLine: ChildProcessLineReporter;
+  },
+): Promise<BellResult<ChildProcessEnd>> =>
 {
+  const removeOwnContainer = (): Promise<boolean> =>
+  {
+    return removeDockerContainer({ ...params, containerName: params.run.containerName });
+  };
+
   // The new run takes the name on purpose, also from a container another bell still runs, whose run ends by it: the
   // name stands for work only one container at a time may do.
-  const interrupted = await removeDockerContainer(params);
+  const interrupted = await removeOwnContainer();
 
   if (interrupted)
   {
@@ -224,7 +261,7 @@ export const runDockerContainer = async (params: {
   let hasForcedClientExit = false;
   const outcome = await runChildProcess({
     command: planDockerRun(params.run),
-    folderPath: params.run.folderPath,
+    folderPath: params.folderPath,
     env: params.env,
     onLine: (stream, line) =>
     {
@@ -249,7 +286,7 @@ export const runDockerContainer = async (params: {
     || (outcome.kind === 'timed-out' && outcome.exitCode === null)
   )
   {
-    await removeDockerContainer(params);
+    await removeOwnContainer();
   }
 
   return dockerRunOutcomeToEnd({

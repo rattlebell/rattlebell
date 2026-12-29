@@ -10,7 +10,7 @@ import { buildNext, buildNote, buildStatus, parseAsideProse, parseProse } from '
 // An error as a person reads it, in place of its message and its fix, which speak to an agent.
 export type ErrorView = {
   headline: string;
-  // What to do, or what happened, in one sentence.
+  // What to do, or what happened, in a few sentences at most.
   sentence: string;
   // The command that follows, without the name of the program; null where none clearly does.
   next: string | null;
@@ -19,24 +19,25 @@ export type ErrorView = {
 type ErrorCall = {
   // The command the person ran, without the name of the program.
   command: string;
-  platform: string;
 };
 
 type BuildErrorView = (error: BellError, call: ErrorCall) => ErrorView;
 
-const buildUnavailableView = (headline: string): BuildErrorView =>
+const buildView = (params: {
+  headline: string;
+  // The field of the error a person reads below the headline.
+  sentenceField: 'message' | 'fix';
+  // The command itself, once more, where the entry names none.
+  next?: string;
+}): BuildErrorView =>
 {
   return (error, call) =>
   {
-    return { headline: headline, sentence: error.message, next: call.command };
-  };
-};
-
-const buildMessageView = (headline: string, next: string): BuildErrorView =>
-{
-  return (error) =>
-  {
-    return { headline: headline, sentence: error.message, next: next };
+    return {
+      headline: params.headline,
+      sentence: error[params.sentenceField],
+      next: params.next ?? call.command,
+    };
   };
 };
 
@@ -44,26 +45,10 @@ const TOOLCHAIN_INSTALL_COMMAND = 'toolchain install';
 
 // A code whose fix differs from case to case, such as docker-run-failed, has no entry, so its own fix stands.
 const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
-  'docker-not-found': (_, call) =>
-  {
-    return {
-      headline: 'Docker is not installed',
-      sentence: call.platform === 'linux'
-        ? 'Install Docker Engine, then run it again'
-        : 'Install Docker Desktop, then run it again',
-      next: call.command,
-    };
-  },
-  'docker-not-running': (_, call) =>
-  {
-    return {
-      headline: 'Docker is not running',
-      sentence: call.platform === 'linux'
-        ? 'Start Docker, or add your user to the group docker, then run it again'
-        : 'Start Docker Desktop, then run it again',
-      next: call.command,
-    };
-  },
+  // The advice for Docker differs from system to system, which the fix alone knows.
+  'docker-not-found': buildView({ headline: 'Docker is not installed', sentenceField: 'fix' }),
+  // It stands for an engine that runs containers of Windows alone too.
+  'docker-not-running': buildView({ headline: 'Docker is not ready', sentenceField: 'fix' }),
   'toolchain-not-pinned': () =>
   {
     return {
@@ -72,9 +57,20 @@ const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
       next: TOOLCHAIN_INSTALL_COMMAND,
     };
   },
-  'toolchain-not-found': buildMessageView('The registry lists no such toolchain', 'toolchain ls'),
-  'toolchain-unavailable': buildUnavailableView('The toolchain cannot be downloaded right now'),
-  'proof-kit-not-found': buildMessageView('There is no proof kit for this toolchain', 'toolchain ls'),
+  'toolchain-not-found': buildView({
+    headline: 'The registry lists no such toolchain',
+    sentenceField: 'message',
+    next: 'toolchain ls',
+  }),
+  'toolchain-unavailable': buildView({
+    headline: 'The toolchain cannot be downloaded right now',
+    sentenceField: 'message',
+  }),
+  'proof-kit-not-found': buildView({
+    headline: 'There is no proof kit for this toolchain',
+    sentenceField: 'message',
+    next: 'toolchain ls',
+  }),
   'proof-kit-not-installed': () =>
   {
     return {
@@ -83,7 +79,10 @@ const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
       next: `${TOOLCHAIN_INSTALL_COMMAND} --proof-kit`,
     };
   },
-  'proof-kit-unavailable': buildUnavailableView('The proof kit cannot be downloaded right now'),
+  'proof-kit-unavailable': buildView({
+    headline: 'The proof kit cannot be downloaded right now',
+    sentenceField: 'message',
+  }),
   'lockfile-frozen': (error, call) =>
   {
     const installCommand = call.command.startsWith(TOOLCHAIN_INSTALL_COMMAND) ? TOOLCHAIN_INSTALL_COMMAND : 'install';
@@ -94,8 +93,8 @@ const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
       next: `${installCommand} --no-frozen-lockfile`,
     };
   },
-  'not-installed': buildMessageView('The project needs an install', 'install'),
-  'not-logged-in': buildMessageView('You are not logged in', 'login'),
+  'not-installed': buildView({ headline: 'The project needs an install', sentenceField: 'message', next: 'install' }),
+  'not-logged-in': buildView({ headline: 'You are not logged in', sentenceField: 'message', next: 'login' }),
   'unauthenticated': () =>
   {
     return {
@@ -123,9 +122,9 @@ const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
       next: call.command,
     };
   },
-  'github-unreachable': buildUnavailableView('GitHub does not answer right now'),
-  'rate-limited': buildUnavailableView('Too many requests for now'),
-  'upload-failed': buildUnavailableView('The upload was refused'),
+  'github-unreachable': buildView({ headline: 'GitHub does not answer right now', sentenceField: 'message' }),
+  'rate-limited': buildView({ headline: 'Too many requests for now', sentenceField: 'message' }),
+  'upload-failed': buildView({ headline: 'The upload was refused', sentenceField: 'message' }),
   'manifest-not-found': () =>
   {
     return {
@@ -169,7 +168,7 @@ export const buildErrorBlocks = (params: {
 }): Block[] =>
 {
   const view = params.view
-    ?? errorViews[params.error.code]?.(params.error, { command: params.command, platform: params.reader.platform })
+    ?? errorViews[params.error.code]?.(params.error, { command: params.command })
     ?? null;
 
   if (view === null)

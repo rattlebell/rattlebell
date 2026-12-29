@@ -85,6 +85,8 @@ On Windows, npm starts `bell` through launchers of its own, `bell.ps1` for Power
 - `bell.cmd`, called from PowerShell, loses the `^` of a range without a word, and `bell add` then takes another range than you wrote. Do not call it with such a range from PowerShell.
 - In cmd, whatever the install, a range with `^` stands in double quotes: `bell add "@acme/strings@^2.1.0"`.
 
+Windows PowerShell itself, whatever the install, drops an empty argument and the double quotes in one before any program gets them; PowerShell 7 hands both on.
+
 ## Homebrew
 
 The CLI comes from the Homebrew tap [`homebrew-rattlebell`](https://github.com/rattlebell/homebrew-rattlebell), with the Node.js of Homebrew:
