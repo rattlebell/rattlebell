@@ -14,6 +14,8 @@ import { findPasswdEntry } from '../passwd-entry.ts';
 // environment of the runner, which alone holds the credentials of the task.
 export type CheckerUser = PasswdEntry & {
   name: string;
+  // What starts a command as that user, with the uid, the gid, and the command after it.
+  startCommand: [string, ...string[]];
 };
 
 export type CheckerHomePaths = {
@@ -32,6 +34,8 @@ export type CheckerCommandRun = {
 export const CHECKER_USER_NAME = 'checker';
 
 const PASSWD_PATH = '/etc/passwd';
+// The image holds start-confined.py here, which takes the network from a command before it sets the user.
+const START_PROGRAM_PATH = '/opt/rattlebell/start-confined.py';
 const STDOUT_MAX_BYTES = 16 * 1024 * 1024;
 
 // The end of the processes runs whatever the deadline left, and bash with one builtin needs no more.
@@ -59,7 +63,7 @@ export const findCheckerUser = async (): Promise<Result<CheckerUser, 'passwd-unr
     return { success: false, error: 'root' };
   }
 
-  return { success: true, value: { name: CHECKER_USER_NAME, uid: entry.uid, gid: entry.gid, home: entry.home } };
+  return { success: true, value: { ...entry, name: CHECKER_USER_NAME, startCommand: [START_PROGRAM_PATH] } };
 };
 
 export const buildCheckerHomePaths = (home: string): CheckerHomePaths =>
@@ -84,7 +88,13 @@ export const createCheckerFolders = async (user: CheckerUser): Promise<void> =>
   }
 };
 
-// Started by root, the command keeps none of the groups of root beside the gid of the user.
+// Every process of the user starts by this command. One that started another way could have the network, and a process a
+// package left alive could take it over, since both have one uid.
+const buildStartCommand = (user: CheckerUser, command: string[]): string[] =>
+{
+  return [...user.startCommand, String(user.uid), String(user.gid), ...command];
+};
+
 export const runAsCheckerUser = async (params: {
   user: CheckerUser;
   pathVariable: string;
@@ -98,7 +108,7 @@ export const runAsCheckerUser = async (params: {
   let stdoutBytes = 0;
 
   const end = await runChildProcess({
-    command: params.command,
+    command: buildStartCommand(params.user, params.command),
     folderPath: paths.workFolderPath,
     // An allowlist, so no variable of the runner, such as one of AWS or ECS, reaches the user.
     env: {
@@ -125,7 +135,6 @@ export const runAsCheckerUser = async (params: {
       }
     },
     timeout: params.timeout,
-    user: { uid: params.user.uid, gid: params.user.gid },
   });
 
   return { end: end, stdoutLines: stdoutBytes <= STDOUT_MAX_BYTES ? stdoutLines : null };
@@ -134,22 +143,25 @@ export const runAsCheckerUser = async (params: {
 // One signal to every process of the user, one that left the group of the prover process among them: run as that user,
 // kill -1 reaches only the processes of its UID, atomically against a fork. kill answers ESRCH when no process is left,
 // which is no fault, so the script exits 0 once kill ran.
-export const endCheckerUserProcesses = (user: CheckerUser): Promise<ChildProcessOutcome> =>
+export const endCheckerUserProcesses = (
+  user: CheckerUser,
+  onStderrLine: (line: string) => void,
+): Promise<ChildProcessOutcome> =>
 {
-  if (user.uid === 0)
+  if (user.uid === process.getuid?.())
   {
-    throw new Error('The checker user is root, whose processes the runner never signals.');
+    throw new Error('The checker user is the user of the runner, whose processes the runner never ends.');
   }
 
   return runChildProcess({
-    command: ['/bin/bash', '-c', 'kill -KILL -1 2>/dev/null; exit 0'],
+    command: buildStartCommand(user, ['/bin/bash', '-c', 'kill -KILL -1 2>/dev/null; exit 0']),
     folderPath: user.home,
     env: {},
-    onLine: () =>
+    // The script writes no line, so a line is one of the start program, which says why the script did not start.
+    onLine: (_stream, line) =>
     {
-      // The script writes no line.
+      onStderrLine(line);
     },
     timeout: PROCESSES_END_TIMEOUT,
-    user: { uid: user.uid, gid: user.gid },
   });
 };

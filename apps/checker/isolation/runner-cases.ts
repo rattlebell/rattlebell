@@ -33,7 +33,7 @@ export const runnerCases: Record<string, () => Promise<void>> = {
     const run = await runSpecCheck({
       outputFields: { programs: [buildReportedProgram('serve', 'a server')] },
       programTexts: { serve: 'a server' },
-      processesEnd: { kind: 'timed-out', exitCode: null },
+      processes: { kind: 'own', end: { kind: 'timed-out', exitCode: null } },
     });
 
     assert.deepEqual(run.savedPrograms, []);

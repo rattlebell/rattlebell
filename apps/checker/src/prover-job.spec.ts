@@ -1,11 +1,13 @@
+import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 
+import { buildNoVerdictAnswer } from '@rattlebell/contract/reported-text';
 import { describe, expect, it } from 'vitest';
 
 import type { ProverReport } from './prover-job.ts';
 
 import { acceptedAnswer, specIntegrities } from './checked-packages.fixtures.ts';
-import { parseProverReport } from './prover-job.ts';
+import { decideProverReport, parseProverReport } from './prover-job.ts';
 
 const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 3600 } };
 
@@ -104,5 +106,68 @@ describe('parseProverReport', () =>
     };
 
     expect(parseProverReport(testCase.stdoutLines)).toEqual(expected);
+  });
+});
+
+describe('decideProverReport', () =>
+{
+  const succeeded: ChildProcessOutcome = { kind: 'exited', exitCode: 0 };
+  const failed: ChildProcessOutcome = { kind: 'exited', exitCode: 1 };
+  const timedOut: ChildProcessOutcome = { kind: 'timed-out', exitCode: null };
+
+  it.each<{
+    title: string;
+    proverEnd: ChildProcessOutcome;
+    processesEnd: ChildProcessOutcome;
+    answer: CheckAnswer;
+  }>([
+    {
+      title: 'the printed answer where both succeed',
+      proverEnd: succeeded,
+      processesEnd: succeeded,
+      answer: acceptedAnswer,
+    },
+    {
+      title: 'timed-out where the prover process timed out and the end succeeds',
+      proverEnd: timedOut,
+      processesEnd: succeeded,
+      answer: timedOutAnswer,
+    },
+    {
+      title: 'the fault of the prover process where the end succeeds',
+      proverEnd: failed,
+      processesEnd: succeeded,
+      answer: buildNoVerdictAnswer('the prover process exited with the code 1'),
+    },
+    {
+      title: 'the fault of the end where the prover process succeeds',
+      proverEnd: succeeded,
+      processesEnd: timedOut,
+      answer: buildNoVerdictAnswer('the end of the processes of the checker user was stopped by its timeout'),
+    },
+    {
+      title: 'the fault of the end alone where the prover process timed out',
+      proverEnd: timedOut,
+      processesEnd: failed,
+      answer: buildNoVerdictAnswer('the end of the processes of the checker user exited with the code 1'),
+    },
+    {
+      title: 'both faults, that of the prover process first, where both fail',
+      proverEnd: failed,
+      processesEnd: failed,
+      answer: buildNoVerdictAnswer(
+        'the prover process exited with the code 1, and the end of the processes of the checker user exited with the code 1',
+      ),
+    },
+  ])('answers $title', (testCase) =>
+  {
+    const report = decideProverReport({
+      proverEnd: testCase.proverEnd,
+      stdoutLines: [buildReportLine({ answer: acceptedAnswer })],
+      processesEnd: testCase.processesEnd,
+      timeoutSeconds: 3600,
+    });
+
+    expect(report).toEqual({ answer: testCase.answer, programs: [] });
   });
 });

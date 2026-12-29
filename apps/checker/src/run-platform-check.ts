@@ -19,7 +19,6 @@ import { join } from 'node:path';
 
 import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
-import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { collectResults } from '@rattlebell/contract/errors';
@@ -35,7 +34,7 @@ import { buildCheckCombination, listCheckedVersions } from './check/versions.ts'
 import { buildCheckerHomePaths, createCheckerFolders, runAsCheckerUser } from './checker/user.ts';
 import { loadProvingToolchain } from './load-proving-toolchain.ts';
 import { loadProvedProgram } from './proved-program.ts';
-import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, parseProverReport } from './prover-job.ts';
+import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, decideProverReport } from './prover-job.ts';
 import { prepareToolchainFolder } from './toolchain-folder.ts';
 
 export type PlatformCheckRunEnd = 'result-saved' | 'result-not-saved' | 'toolchain-not-listed';
@@ -52,7 +51,7 @@ type PlatformCheckRunParams = {
   programCommand: string[];
   toolchainsFolderPath: string;
   bellVersion: Version;
-  endCheckerProcesses: () => Promise<ChildProcessOutcome>;
+  endCheckerProcesses: (onStderrLine: (line: string) => void) => Promise<ChildProcessOutcome>;
   now: () => number;
   log: CheckerLog;
 };
@@ -234,6 +233,10 @@ const runProver = async (check: ListedCheck): Promise<ProverReport> =>
     return buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds));
   }
 
+  const logStderrLine = (line: string): void =>
+  {
+    check.run.log('prover-stderr', { line: line });
+  };
   const prover = await runAsCheckerUser({
     user: check.run.checkerUser,
     pathVariable: check.run.pathVariable,
@@ -243,32 +246,17 @@ const runProver = async (check: ListedCheck): Promise<ProverReport> =>
       buildCheckerHomePaths(check.run.checkerUser.home).jobFilePath,
     ],
     timeout: timeout,
-    onStderrLine: (line) =>
-    {
-      check.run.log('prover-stderr', { line: line });
-    },
+    onStderrLine: logStderrLine,
   });
   // The prover process has ended, but a process below it may live on.
-  const processesEnd = await check.run.endCheckerProcesses();
+  const processesEnd = await check.run.endCheckerProcesses(logStderrLine);
 
-  if (!hasSucceeded(processesEnd))
-  {
-    return buildNoVerdictReport(
-      `the end of the processes of the checker user ${formatChildProcessOutcome(processesEnd)}`,
-    );
-  }
-
-  if (prover.end.kind === 'timed-out')
-  {
-    return buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds));
-  }
-
-  if (!hasSucceeded(prover.end))
-  {
-    return buildNoVerdictReport(`the prover process ${formatChildProcessOutcome(prover.end)}`);
-  }
-
-  return parseProverReport(prover.stdoutLines);
+  return decideProverReport({
+    proverEnd: prover.end,
+    stdoutLines: prover.stdoutLines,
+    processesEnd: processesEnd,
+    timeoutSeconds: check.run.environment.timeoutSeconds,
+  });
 };
 
 const proveCheck = async (check: ListedCheck): Promise<ProverReport> =>

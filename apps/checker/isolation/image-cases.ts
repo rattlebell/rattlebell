@@ -1,6 +1,4 @@
-import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
-
-import type { CheckerCommandRun, CheckerUser } from '../src/checker/user.ts';
+import type { CheckerUser } from '../src/checker/user.ts';
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -11,10 +9,12 @@ import { promisify } from 'node:util';
 
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
-import { endCheckerUserProcesses, runAsCheckerUser } from '../src/checker/user.ts';
+import { endCheckerUserProcesses } from '../src/checker/user.ts';
 import { buildReportedProgram, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
 import { getReadyFolderPath, prepareSpecToolchain } from '../src/spec-toolchain.fixtures.ts';
 import { TOOLCHAINS_FOLDER_PATH } from '../src/toolchain-folder.ts';
+import { loadCommandLines, runImageCommand } from './image-commands.ts';
+import { networkCases } from './network-cases.ts';
 
 const CHECKER_BUNDLE_PATH = '/opt/rattlebell/checker.mjs';
 
@@ -22,45 +22,6 @@ const PROCESSES_GONE_POLL_COUNT = 50;
 const PROCESSES_GONE_POLL_INTERVAL_MS = 100;
 
 const runCommand = promisify(execFile);
-
-type ImageCommandRun = CheckerCommandRun & {
-  stderrLines: string[];
-};
-
-const runImageCommand = async (params: {
-  user: CheckerUser;
-  command: string[];
-  timeout?: ChildProcessTimeout;
-}): Promise<ImageCommandRun> =>
-{
-  const stderrLines: string[] = [];
-  const run = await runAsCheckerUser({
-    user: params.user,
-    pathVariable: '/usr/bin:/bin',
-    command: params.command,
-    timeout: params.timeout ?? { afterMs: 60_000, graceMs: 1000 },
-    onStderrLine: (line) =>
-    {
-      stderrLines.push(line);
-    },
-  });
-
-  return { ...run, stderrLines: stderrLines };
-};
-
-// The lines of a command that ended well and wrote none to stderr.
-const loadCommandLines = async (user: CheckerUser, command: string[]): Promise<string[]> =>
-{
-  const run = await runImageCommand({ user: user, command: command });
-
-  assert.deepEqual({ end: run.end, stderrLines: run.stderrLines }, {
-    end: { kind: 'exited', exitCode: 0 },
-    stderrLines: [],
-  });
-  assert.ok(run.stdoutLines !== null);
-
-  return run.stdoutLines;
-};
 
 // A field of /proc/<process id>/status, whose line is its name, a colon, and its values between blanks.
 const getStatusValues = (statusLines: string[], fieldName: string): string[] =>
@@ -115,6 +76,14 @@ const holdOwnIds = async (user: CheckerUser): Promise<void> =>
   assert.deepEqual(getStatusValues(statusLines, 'Groups'), []);
 };
 
+// Python ignores two signals, and what it starts goes on to ignore them unless it resets them.
+const holdNoIgnoredSignal = async (user: CheckerUser): Promise<void> =>
+{
+  const statusLines = await loadCommandLines(user, ['/bin/cat', '/proc/self/status']);
+
+  assert.deepEqual(getStatusValues(statusLines, 'SigIgn'), ['0000000000000000']);
+};
+
 const holdEnvironmentOfRoot = async (user: CheckerUser): Promise<void> =>
 {
   // The control: the user reads its own environment this way, so the refusal below is the boundary and nothing else.
@@ -142,7 +111,14 @@ const holdProcessesEnd = async (user: CheckerUser): Promise<void> =>
 
   assert.equal(run.end.kind, 'timed-out');
   assert.deepEqual(await listCommandLines(user.uid), ['sleep 61']);
-  assert.deepEqual(await endCheckerUserProcesses(user), { kind: 'exited', exitCode: 0 });
+
+  const stderrLines: string[] = [];
+  const end = await endCheckerUserProcesses(user, (line) =>
+  {
+    stderrLines.push(line);
+  });
+
+  assert.deepEqual({ end: end, stderrLines: stderrLines }, { end: { kind: 'exited', exitCode: 0 }, stderrLines: [] });
   assert.deepEqual(await waitForProcessesGone(user.uid), []);
 };
 
@@ -189,7 +165,7 @@ const holdRootFilesUnchangeable = async (user: CheckerUser): Promise<void> =>
 const holdProverDrop = async (user: CheckerUser): Promise<void> =>
 {
   const run = await runSpecCheck({
-    proverUser: { uid: user.uid, gid: user.gid },
+    processes: { kind: 'of-the-image', user: user },
     outputFields: {
       programs: [buildReportedProgram('migrate', 'a tool'), buildReportedProgram('serve', 'a server')],
     },
@@ -212,4 +188,6 @@ export const imageCases: Record<string, (user: CheckerUser) => Promise<void>> = 
   'image-holds-no-setuid-or-setgid-binary': holdNoSetuidBinary,
   'checker-can-change-nothing-root-runs': holdRootFilesUnchangeable,
   'runner-drops-the-prover-and-takes-files-of-checker-alone': holdProverDrop,
+  'prover-starts-with-no-signal-ignored': holdNoIgnoredSignal,
+  ...networkCases,
 };

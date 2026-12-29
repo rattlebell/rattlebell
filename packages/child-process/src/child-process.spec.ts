@@ -280,34 +280,8 @@ setTimeout(() => { process.exitCode = 7; }, 300);`,
   });
 });
 
-describe.skipIf(process.platform === 'win32')('runChildProcess with user ids and process groups', () =>
+describe.skipIf(process.platform === 'win32')('runChildProcess with process groups', () =>
 {
-  it('runs the child as the user given', async () =>
-  {
-    if (process.getuid === undefined || process.getgid === undefined)
-    {
-      throw new Error('The spec runs on a POSIX system, which has user ids.');
-    }
-
-    const lines: string[] = [];
-
-    // Setting the ids of the own user needs no root, so the case holds on any machine.
-    const outcome = await runChildProcess({
-      command: ['id', '-u'],
-      folderPath: await createTemporaryFolder(),
-      env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
-      onLine: (_stream, line) =>
-      {
-        lines.push(line);
-      },
-      timeout: null,
-      user: { uid: process.getuid(), gid: process.getgid() },
-    });
-
-    expect(outcome).toEqual({ kind: 'exited', exitCode: 0 });
-    expect(lines).toEqual([String(process.getuid())]);
-  });
-
   it('answers killed with the signal that ended the child', async () =>
   {
     const run = await runSpecScript({

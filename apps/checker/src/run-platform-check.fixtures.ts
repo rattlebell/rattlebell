@@ -1,10 +1,11 @@
-import type { ChildProcessOutcome, ChildProcessUser } from '@rattlebell/child-process/child-process';
+import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { CheckResultDocument } from '@rattlebell/contract/checks';
 import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
 
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
 import type { CheckerLogEvent, CheckerLogFacts } from './checker/log.ts';
+import type { CheckerUser } from './checker/user.ts';
 import type { CheckObjectSave, ProgramFile, RegistryObjectLoad } from './platform-check-storage.ts';
 import type { ProverJob } from './prover-job.ts';
 import type { PlatformCheckRunEnd } from './run-platform-check.ts';
@@ -32,7 +33,7 @@ import {
   textName,
 } from './checked-packages.fixtures.ts';
 import { parseCheckerEnvironment } from './checker/environment.ts';
-import { buildCheckerHomePaths } from './checker/user.ts';
+import { buildCheckerHomePaths, CHECKER_USER_NAME, endCheckerUserProcesses } from './checker/user.ts';
 import { proverJobSchema } from './prover-job.ts';
 import { runPlatformCheck } from './run-platform-check.ts';
 import { listedToolchain, toolchainArchives } from './spec-toolchain.fixtures.ts';
@@ -41,8 +42,8 @@ export const STARTED_AT_MS = Date.UTC(2026, 11, 21, 9, 0);
 export const compilerKey = formatCompilerKey(checkIdentity.compiler);
 
 // Stands for this program under its command prove: it keeps its ids, its env, its stdin, and its arguments, writes a
-// line to stderr, leaves the programs the spec left for it in the work folder, and prints the output the spec left for
-// it.
+// line to stderr, leaves the programs the spec left for it in the work folder, prints the output the spec left for it,
+// and exits with the code the spec left, or waits for its timeout where that is null.
 const FAKE_PROGRAM_SCRIPT = `spec_folder="$1"
 shift
 id -u > "$spec_folder/uid"
@@ -53,7 +54,16 @@ printf '%s\\n' "$@" > "$spec_folder/arguments"
 echo 'a line of the tool' >&2
 cp -R "$spec_folder/programs" "$HOME/work/programs"
 cat "$spec_folder/output"
-exit "$(cat "$spec_folder/exit")"
+exit_code="$(cat "$spec_folder/exit")"
+[ "$exit_code" != null ] || exec sleep 60
+exit "$exit_code"
+`;
+
+// Stands for the start program of the image, which needs root and Linux: it starts the command where the ids it got are
+// the ones it runs as.
+const FAKE_START_PROGRAM_SCRIPT = `[ "$1" = "$(id -u)" ] && [ "$2" = "$(id -g)" ] || exit 1
+shift 2
+exec "$@"
 `;
 
 export const runningCheck = {
@@ -69,7 +79,9 @@ type SpecLogEntry = {
   facts: CheckerLogFacts;
 };
 
-type SpecProver = ChildProcessUser & {
+type UserIds = Pick<CheckerUser, 'uid' | 'gid'>;
+
+type SpecProver = UserIds & {
   argumentsText: string;
   stdinText: string;
   // The file its arguments name, and what the schema read from it.
@@ -80,6 +92,20 @@ type SpecProver = ChildProcessUser & {
   // The file VERSION of the toolchain of the job.
   toolchainVersionText: string;
 };
+
+// The prover process runs as the user of the image, whose processes the run ends as a check does.
+type SpecProcessesOfImage = {
+  kind: 'of-the-image';
+  user: CheckerUser;
+};
+
+// It runs as the own user, whose processes live on, and the run takes the end as that of their end.
+type SpecProcessesOwn = {
+  kind: 'own';
+  end: ChildProcessOutcome;
+};
+
+type SpecProcesses = SpecProcessesOfImage | SpecProcessesOwn;
 
 type SpecRun = {
   end: PlatformCheckRunEnd;
@@ -126,7 +152,7 @@ const buildRegistryObjects = (checkedPackages: CheckedPackage[]): Map<string, Bu
   ]);
 };
 
-const getOwnIds = (): ChildProcessUser =>
+const getOwnIds = (): UserIds =>
 {
   if (process.getuid === undefined || process.getgid === undefined)
   {
@@ -134,6 +160,17 @@ const getOwnIds = (): ChildProcessUser =>
   }
 
   return { uid: process.getuid(), gid: process.getgid() };
+};
+
+const buildOwnUser = (home: string): CheckerUser =>
+{
+  return {
+    ...getOwnIds(),
+    name: CHECKER_USER_NAME,
+    home: home,
+    // The shell takes the word after the script as $0, so the ids are $1 and $2.
+    startCommand: ['/bin/sh', '-c', FAKE_START_PROGRAM_SCRIPT, 'start'],
+  };
 };
 
 const hasProverRun = async (programFolderPath: string): Promise<boolean> =>
@@ -183,15 +220,16 @@ const loadProver = async (programFolderPath: string): Promise<SpecProver | null>
 // Runs a check whose prover process is a script. It loads without vitest, since the image runs it too, so its folders
 // go with the run and not with a test.
 export const runSpecCheck = async (params: {
-  // The user the prover process runs as, which takes root for another than the own one; left out, the own one.
-  proverUser?: ChildProcessUser;
+  // Left out, those of the own user with a clean end.
+  processes?: SpecProcesses;
   // The answer the prover process prints.
   answer?: unknown;
   // What it prints beside its answer.
   outputFields?: Record<string, unknown>;
   // The programs it leaves in the work folder, each text by its name.
   programTexts?: Record<string, string>;
-  exitCode?: number;
+  // null for a prover process that runs until its timeout.
+  exitCode?: number | null;
   parserTarball?: Buffer;
   toolchainAnswer?: FakeRegistryAnswer;
   checkAnswer?: FakeRegistryAnswer;
@@ -202,22 +240,24 @@ export const runSpecCheck = async (params: {
   save?: CheckObjectSave;
   // null for a program that is saved.
   saveProgram?: (program: ProgramFile, signal: AbortSignal) => CheckObjectSave | null;
-  // Runs at the moment the processes of the user end, with the folder the prover process left its programs in.
-  onProcessesEnd?: (programsFolderPath: string) => Promise<void>;
-  processesEnd?: ChildProcessOutcome;
+  // Runs at the moment the processes of the user end, with the folder the prover process left its programs in and what
+  // takes a line the end writes to stderr.
+  onProcessesEnd?: (programsFolderPath: string, onStderrLine: (line: string) => void) => Promise<void>;
 }): Promise<SpecRun> =>
 {
-  // Setting the ids of the own user needs no root.
-  const proverUser = params.proverUser ?? getOwnIds();
   const folderPathPrefix = join(tmpdir(), 'rattlebell-checker-spec-');
   await using programFolder = await mkdtempDisposable(folderPathPrefix);
   await using homeFolder = await mkdtempDisposable(folderPathPrefix);
   await using toolchainsFolder = await mkdtempDisposable(folderPathPrefix);
   const programPath = join(programFolder.path, 'program.sh');
+  const processes: SpecProcesses = params.processes ?? { kind: 'own', end: { kind: 'exited', exitCode: 0 } };
+  const checkerUser: CheckerUser = processes.kind === 'of-the-image'
+    ? { ...processes.user, home: homeFolder.path }
+    : buildOwnUser(homeFolder.path);
 
   for (const folder of [programFolder, homeFolder])
   {
-    await chown(folder.path, proverUser.uid, proverUser.gid);
+    await chown(folder.path, checkerUser.uid, checkerUser.gid);
   }
 
   await writeFile(programPath, FAKE_PROGRAM_SCRIPT);
@@ -231,7 +271,7 @@ export const runSpecCheck = async (params: {
     await writeFile(join(programFolder.path, 'programs', name), text);
   }
 
-  await writeFile(join(programFolder.path, 'exit'), String(params.exitCode ?? 0));
+  await writeFile(join(programFolder.path, 'exit'), String(params.exitCode === undefined ? 0 : params.exitCode));
 
   const packages = buildParserPackages();
   const parserTarball = params.parserTarball ?? packages.parser.tarball;
@@ -298,20 +338,25 @@ export const runSpecCheck = async (params: {
       },
     },
     fetch: registry.fetch,
-    checkerUser: { name: 'checker', uid: proverUser.uid, gid: proverUser.gid, home: homeFolder.path },
+    checkerUser: checkerUser,
     pathVariable: process.env['PATH'] ?? '/usr/bin:/bin',
     programCommand: ['/bin/sh', programPath, programFolder.path],
     toolchainsFolderPath: toolchainsFolder.path,
     bellVersion: versionSchema.parse('0.9.0'),
-    endCheckerProcesses: async () =>
+    endCheckerProcesses: async (onStderrLine) =>
     {
       atProcessesEnd = {
         hasProverRun: await hasProverRun(programFolder.path),
         hasSavedDocument: savedDocuments.length > 0,
       };
-      await params.onProcessesEnd?.(join(buildCheckerHomePaths(homeFolder.path).workFolderPath, 'programs'));
+      await params.onProcessesEnd?.(
+        join(buildCheckerHomePaths(homeFolder.path).workFolderPath, 'programs'),
+        onStderrLine,
+      );
 
-      return params.processesEnd ?? { kind: 'exited', exitCode: 0 };
+      return processes.kind === 'of-the-image'
+        ? endCheckerUserProcesses(checkerUser, onStderrLine)
+        : processes.end;
     },
     now: () => STARTED_AT_MS,
     log: (event, facts) =>

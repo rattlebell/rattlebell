@@ -1,6 +1,6 @@
 # Platform checker
 
-This page explains how the registry checks a published version: the steps of a check, the answers it gives, what keeps a package away from the credentials and the result, what the image of the checker holds, and how you make the same check yourself.
+This page explains how the registry checks a published version: the steps of a check, the answers it gives, what keeps a package away from the credentials, the network, and the result, what the image of the checker holds, and how you make the same check yourself.
 
 The registry decides each [platform check](/docs/platform-checks) by a proof it makes itself, with `cargo-rattle`, the tool each compiler release of the Rattle Foundation carries. For each check it starts one container, and in it the platform checker. The checker is public source, in `apps/checker` of the repository [rattlebell/rattlebell](https://github.com/rattlebell/rattlebell), and the registry builds its image from that source with the `Dockerfile` beside it.
 
@@ -12,9 +12,9 @@ The checker starts as root and makes the proof as the user `checker`. One check 
 2. It loads the check from the registry, which must be running and name the same package, version, and compiler, and then what the registry lists of the version and of every version below it. The versions below are part of the check, each one exact.
 3. It puts the toolchain in place: the build archive and the proof kit, unpacked into one folder that belongs to root. A folder the image was built with serves as it stands; otherwise both archives come from the storage of the registry, each compared with the integrity the registry lists.
 4. It loads the tarball of every version from that storage and compares it with its integrity. As root, it opens none of them.
-5. It starts itself again as `checker`. This second process unpacks the tarballs, reads each `rattlebell.json`, writes one project in which every package is a crate with its dependencies by path, and so is each [program](/docs/manifest#programs) of the version under check, and runs `cargo-rattle prove` on it, with a deadline that leaves room for the steps after it. The tool gives its full verdict to a program alone, so a library without a program is proved below a small generated one that depends on it and does nothing else.
-6. As root again, it kills every process of `checker`.
-7. It reads the one line the second process printed as text nobody vouches for.
+5. It starts itself again as `checker`, [without a network](#the-isolation). This second process unpacks the tarballs, reads each `rattlebell.json`, writes one project in which every package is a crate with its dependencies by path, and so is each [program](/docs/manifest#programs) of the version under check, and runs `cargo-rattle prove` on it, with a deadline that leaves room for the steps after it. The tool gives its full verdict to a program alone, so a library without a program is proved below a small generated one that depends on it and does nothing else.
+6. It kills every process of `checker`, by a command it starts as `checker` in the same way.
+7. As root again, it reads the one line the second process printed as text nobody vouches for.
 8. Where that line accepts the version, it stores the file the proof left of each program. It takes a regular file of the user `checker` alone, of at most 50 MB, and only one whose SHA-256 is that of the proof.
 9. It stores one answer for the check, which lists the stored programs and names each one it could not store. Such a program changes no answer.
 
@@ -41,7 +41,7 @@ Every answer carries its provenance: the integrity of the compiler and of both a
 The checker prints its log to stdout, one JSON object per line, each with its `time`, the `runId` of the check, and its `event`. These tell how a check went:
 
 - `step-ended` follows each step, `toolchain`, `tarballs`, `proof`, and, for an accepted version with programs, `programs`, with its `durationMs`.
-- `prover-stderr` carries each line the process of the proof printed to stderr. Where the run stopped below the version, a line names each package it stopped at and why that one is undecided.
+- `prover-stderr` carries each line the process of the proof printed to stderr. Where the run stopped below the version, a line names each package it stopped at and why that one is undecided. Where a process of `checker` did not start, such as without its network filter, a line names the cause.
 - `check-undecided` names the reason of an answer without a verdict.
 - `check-answered` names the state and the kind of its cause.
 - `program-not-saved` names a proved program whose file the checker did not store, and why.
@@ -58,16 +58,30 @@ The checker prints its log to stdout, one JSON object per line, each with its `t
 
 ## The isolation
 
-The boundary between the checker and the package is the user ID. The checker runs as root; what unpacks a tarball, `cargo-rattle`, the compiler, and the prover run as `checker`, with the user ID 10001. It holds four things:
+Two boundaries stand between the checker and the package: the user ID and a network filter. The checker runs as root and reaches the network; what unpacks a tarball, `cargo-rattle`, the compiler, and the prover run as `checker`, with the user ID 10001, and reach none. The user ID holds four things:
 
 - **The credentials of the task.** They live in the environment of the checker alone. The kernel lets no other user read the environment of a root process, and `checker` starts with a short list of variables: `PATH`, `HOME`, `USER`, `TMPDIR`, and `LANG`. No credential is written to a file or passed as an argument.
 - **The place of the answer and of the programs.** Only root writes them, and only after every process of `checker` is dead.
 - **What root runs, and the toolchain.** The checker, Node.js, Python, and the toolchain belong to root, so nothing a check starts can change the compiler or the prover that judges it. In the image, `checker` can write to its home and the folders for temporary files alone.
 - **The other checks.** Each check has a container of its own, so nothing one check leaves behind reaches another.
 
+The network filter leaves `checker` nothing but local sockets, those of the family `AF_UNIX`. The program `start-confined.py` of the image starts every process of `checker`: as root, it sets the filter, then becomes `checker`, and only then starts the command. It is a seccomp filter of the Linux kernel, for which the container needs no privilege. It holds for the command and all it starts, and none of them can take it off. It closes three ways out:
+
+- **A socket of a network.** The kernel refuses to make a socket of any other family, for TCP, UDP, and raw sockets, over IPv4 and IPv6. Without one, no name can be looked up either.
+- **A call the filter would not see.** The kernel ends a process that makes a system call of 32-bit x86 or of x32, which number their calls in another way. It refuses `io_uring`, which works on sockets without those calls, and `request_key`, which can have the kernel look up a name.
+- **A socket somebody else opened.** The command starts with its three standard streams and no other open file. The kernel refuses `recvmsg`, `recvmmsg`, and `pidfd_getfd`, the calls that take over an open file of another process.
+
+The proof needs none of what is refused. Where the filter cannot be set, the command does not start, and the check ends as `undecided`.
+
+The filter does not cover these:
+
+- **What the proof prints.** The log and the answer carry text a package can decide, such as that of a goal or an error, and they leave the container. So does the file of a proved program. All of them can hold only what `checker` can read, and no credential is among that.
+- **Local sockets.** A process of `checker` can connect to one that another process of the container opened. The checker opens none.
+- **What the kernel tells of the network.** `checker` can read the addresses and the open connections of the container in `/proc/net`.
+
 ## What the container cannot rely on
 
-A proof reads what the publisher wrote, and the authors of `cargo-rattle` leave sources written to deceive the tool [outside of what it defends against](https://github.com/rattle-foundation/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#the-adversary). The process that unpacks a package also reports its answer, and the container reaches the network. So the isolation above is made to hold on its own: whatever a package gets the tool to do can touch the answer and the programs of that one check, but not the credentials of the task, the place of the answer, or the toolchain.
+A proof reads what the publisher wrote, and the authors of `cargo-rattle` leave sources written to deceive the tool [outside of what it defends against](https://github.com/rattle-foundation/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#the-adversary). The process that unpacks a package also reports its answer. So the isolation above is made to hold on its own: whatever a package gets the tool to do can touch the answer and the programs of that one check, but not the credentials of the task, the place of the answer, the toolchain, or the network. It rests on the Linux kernel, so a fault of the kernel can open it.
 
 An accepted version proves what its contracts say, and says nothing on whether they say enough. Read the contracts of a package before you rely on them.
 
@@ -76,7 +90,8 @@ An accepted version proves what its contracts say, and says nothing on whether t
 The image builds from `apps/checker/Dockerfile`, on Debian 13 pinned by digest, for linux/amd64. It holds:
 
 - the checker at `/opt/rattlebell/checker.mjs`, which the image starts through `tini` as root, and the executable of Node.js 24 that runs it;
-- Python 3.13, since `cargo-rattle` needs Python 3.11 or later;
+- the program `/opt/rattlebell/start-confined.py`, which starts a command as `checker` below the network filter;
+- Python 3.13, which runs that program and `cargo-rattle`, which needs Python 3.11 or later;
 - the user `checker`, with the user ID and group ID 10001 and the home `/home/checker`;
 - `LICENSE` and `NOTICE` of rattlebell, the licence of Node.js as `LICENSE-node`, and the notices of the packages bundled into the checker as `THIRD-PARTY-NOTICES`, all in `/opt/rattlebell/`.
 

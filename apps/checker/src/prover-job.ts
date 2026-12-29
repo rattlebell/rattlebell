@@ -1,6 +1,8 @@
+import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { ProgramName } from '@rattlebell/contract/names';
 
+import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 import {
   checkAnswerSchema,
   checkedProgramSchema,
@@ -11,7 +13,7 @@ import { compilerIdentitySchema } from '@rattlebell/contract/compilers';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { buildNoVerdictAnswer } from '@rattlebell/contract/reported-text';
+import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
@@ -96,4 +98,35 @@ export const parseProverReport = (stdoutLines: string[] | null): ProverReport =>
   const report = proverReportSchema.safeParse(parseJsonText(line));
 
   return report.success ? report.data : buildNoVerdictReport('the prover process printed no answer');
+};
+
+// A failed end of the processes wins over a timeout, since a process that lives on could change what the runner takes.
+export const decideProverReport = (params: {
+  proverEnd: ChildProcessOutcome;
+  stdoutLines: string[] | null;
+  processesEnd: ChildProcessOutcome;
+  timeoutSeconds: number;
+}): ProverReport =>
+{
+  const isTimedOut = params.proverEnd.kind === 'timed-out';
+  const faults: string[] = [];
+
+  if (!isTimedOut && !hasSucceeded(params.proverEnd))
+  {
+    faults.push(`the prover process ${formatChildProcessOutcome(params.proverEnd)}`);
+  }
+
+  if (!hasSucceeded(params.processesEnd))
+  {
+    faults.push(`the end of the processes of the checker user ${formatChildProcessOutcome(params.processesEnd)}`);
+  }
+
+  if (faults.length > 0)
+  {
+    return buildNoVerdictReport(faults.join(', and '));
+  }
+
+  return isTimedOut
+    ? buildAnswerReport(buildTimedOutAnswer(params.timeoutSeconds))
+    : parseProverReport(params.stdoutLines);
 };
