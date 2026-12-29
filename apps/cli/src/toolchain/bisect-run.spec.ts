@@ -21,6 +21,10 @@ import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
+import {
+  buildContradictingDependencies,
+  buildContradictingRootRanges,
+} from '@rattlebell/resolver/contradicting-packages.fixtures';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
 import { buildSpecClause, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
@@ -552,26 +556,50 @@ describe('bisectProject', () =>
     expect(project.proofSystem.proofRuns).toHaveLength(testCase.proofCount);
   });
 
-  it('records why no proof was possible where the earlier versions fit into no graph', async () =>
-  {
-    const project = await createSpecBisectProject(proveBroken(() => true));
-
-    const result = getSpecValue(
-      await project.run({
+  it.each<{ title: string; moves: SpecMoves; reason: string; }>([
+    {
+      title: 'the earlier versions fit into no graph',
+      moves: {
         packages: { ...geometryAlone.packages, text: [{ version: '1.0.0', state: 'unpublished' }] },
         earlier: { geometry: '1.0.0', text: '1.0.0' },
         current: { geometry: '3.0.0', text: '1.0.0' },
-      }),
-    );
+      },
+      reason: 'No versions of the other packages fit together with these.',
+    },
+    {
+      title: 'the search for the graph of the earlier versions gave up',
+      moves: {
+        packages: {
+          geometry: [{ version: '1.0.0', dependencies: buildContradictingRootRanges(13) }, { version: '3.0.0' }],
+          ...Object.fromEntries(
+            Object.entries(buildContradictingDependencies(13)).map(([name, versions]) =>
+            {
+              return [
+                name,
+                Object.entries(versions).map(([version, dependencies]) =>
+                {
+                  return { version: version, dependencies: dependencies };
+                }),
+              ];
+            }),
+          ),
+        },
+        earlier: geometryAlone.earlier,
+        current: geometryAlone.current,
+      },
+      reason:
+        'The search for versions of the other packages that fit together with these gave up, so nobody knows whether there are any.',
+    },
+  ])('records why no proof was possible where $title', async ({ moves, reason }) =>
+  {
+    const project = await createSpecBisectProject(proveBroken(() => true));
+
+    const result = getSpecValue(await project.run(moves));
 
     expect(result.outcome).toEqual({ kind: 'earlier-unanswered' });
     expect(result.states).toMatchObject([
       { kind: 'proved', answer: 'refused' },
-      {
-        kind: 'not-proved',
-        versions: [{ name: 'geometry', version: '1.0.0' }],
-        reason: 'No versions of the other packages fit together with these.',
-      },
+      { kind: 'not-proved', versions: [{ name: 'geometry', version: '1.0.0' }], reason: reason },
     ]);
   });
 
@@ -770,6 +798,27 @@ describe('bisectProject', () =>
     expect(result.states).toMatchObject([{ answer: 'refused' }, { answer: 'accepted' }]);
     expect(proofSystem.proofRuns).toHaveLength(3);
     expect(interrupts).toEqual([false, true]);
+    await expectNoWorkFolder(project);
+  });
+
+  it('answers with no state where an interrupt ends the first proof', async () =>
+  {
+    const project = await createSpecBisectProject(proveBroken(isGeometryBroken));
+
+    const result = getSpecValue(
+      await project.run(geometryAlone, {
+        onEvent: (event) =>
+        {
+          if (event.kind === 'activity' && event.label.startsWith('Proof 1 '))
+          {
+            interruptProcess();
+          }
+        },
+      }),
+    );
+
+    expect(result).toMatchObject({ states: [], outcome: { kind: 'interrupted' } });
+    expect(project.proofSystem.proofRuns).toHaveLength(1);
     await expectNoWorkFolder(project);
   });
 

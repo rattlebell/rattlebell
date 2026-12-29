@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 
 import { buildSpecCrateAnswer, specAcceptedAnswer, specDependencyRefusedAnswer } from '../testing/proof-system.ts';
-import { isEveryPackageAccepted, isTimedOutPackage, isUnreachedPackage } from './package-answers.ts';
+import {
+  isEveryPackageAccepted,
+  isTimedOutPackage,
+  isUnreachedPackage,
+  listReachedPackages,
+} from './package-answers.ts';
 
 const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 60 } };
 const notReachedAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
@@ -35,5 +40,18 @@ describe('isUnreachedPackage and isTimedOutPackage', () =>
 
     expect(isUnreachedPackage(crate)).toBe(isUnreached);
     expect(isTimedOutPackage(crate)).toBe(isTimedOut);
+  });
+});
+
+describe('listReachedPackages', () =>
+{
+  const unreached = buildSpecCrateAnswer('geometry', notReachedAnswer);
+  const timedOut = buildSpecCrateAnswer('app', timedOutAnswer);
+
+  it('leaves out what the run did not reach, but where it reached none', () =>
+  {
+    expect(listReachedPackages([unreached, timedOut])).toEqual([timedOut]);
+    expect(listReachedPackages([unreached])).toEqual([unreached]);
+    expect(listReachedPackages([])).toEqual([]);
   });
 });

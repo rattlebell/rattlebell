@@ -24,7 +24,7 @@ import { formatCount } from '../lib/format-count.ts';
 import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { describeCheckAnswer } from '../resolve/answer-text.ts';
 import { recordToAnswer } from '../resolve/bisect/bisect-result.ts';
-import { isTimedOutPackage, isUnreachedPackage } from '../resolve/package-answers.ts';
+import { isTimedOutPackage, listReachedPackages } from '../resolve/package-answers.ts';
 import {
   buildNext,
   buildNote,
@@ -417,9 +417,7 @@ const listMissingAnswerLines = (record: BisectStateRecord): RichText[] =>
     return [parseProse(toOneLine(record.reason))];
   }
 
-  const reached = record.unproved.filter((crate) => !isUnreachedPackage(crate));
-
-  return (reached.length === 0 ? record.unproved : reached).map((crate) =>
+  return listReachedPackages(record.unproved).map((crate) =>
   {
     return `${formatPackageVersionDisplayName(crate.name, crate.version)}: ${describeCheckAnswer(crate.answer).clause}`;
   });
