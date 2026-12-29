@@ -1,7 +1,7 @@
 import type { Socket } from 'node:net';
 
 import { once } from 'node:events';
-import { connect, createServer } from 'node:net';
+import { connect, createServer, Server } from 'node:net';
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -90,21 +90,36 @@ const startSpecRelay = (launcherHostPort: number | null): SpecRelay =>
   return { relay: relay, reportedPorts: reportedPorts };
 };
 
+// The launcher, the program or another process may take the port findFreeSpecPort just released.
+const waitForHostPort = async (reportedPorts: RelayedPort[], containerPort: number): Promise<number> =>
+{
+  await vi.waitFor(() => expect(reportedPorts).toHaveLength(1), WAIT_LIMIT_MS);
+  const hostPort = reportedPorts[0]?.hostPort ?? 0;
+
+  expect(reportedPorts[0]?.containerPort).toBe(containerPort);
+  expect(hostPort).toBeGreaterThanOrEqual(containerPort);
+
+  return hostPort;
+};
+
 describe('startPortRelay', () =>
 {
-  it('opens the port of the program on this machine and carries each connection both ways', async () =>
+  it('tries the port of the program first and carries each connection both ways', async () =>
   {
     const containerPort = await findFreeSpecPort();
     const launcherPort = await startSpecLauncher(new Map([[containerPort, await startSpecProgram()]]));
+    const listen = vi.spyOn(Server.prototype, 'listen');
+    onTestFinished(() => listen.mockRestore());
 
     const { relay, reportedPorts } = startSpecRelay(launcherPort);
-    await vi.waitFor(() => expect(reportedPorts).toHaveLength(1), WAIT_LIMIT_MS);
+    const hostPort = await waitForHostPort(reportedPorts, containerPort);
 
-    expect(reportedPorts).toEqual([{ containerPort: containerPort, hostPort: containerPort }]);
+    expect(listen).toHaveBeenNthCalledWith(1, { host: '127.0.0.1', port: containerPort });
+    expect(listen).toHaveBeenCalledTimes(hostPort - containerPort + 1);
     expect(relay.hasAnswered()).toBe(true);
 
     const questions = Array.from({ length: 50 }, (_, i) => `question ${i}`);
-    const answers = await Promise.all(questions.map((question) => exchangeSpecText(containerPort, question)));
+    const answers = await Promise.all(questions.map((question) => exchangeSpecText(hostPort, question)));
 
     expect(answers).toEqual(questions.map((question) => `answer to ${question}`));
     expect(reportedPorts).toHaveLength(1);
@@ -116,11 +131,8 @@ describe('startPortRelay', () =>
     const launcherPort = await startSpecLauncher(new Map([[takenPort, await startSpecProgram()]]));
 
     const { reportedPorts } = startSpecRelay(launcherPort);
-    await vi.waitFor(() => expect(reportedPorts).toHaveLength(1), WAIT_LIMIT_MS);
+    const hostPort = await waitForHostPort(reportedPorts, takenPort);
 
-    const hostPort = reportedPorts[0]?.hostPort ?? 0;
-
-    expect(reportedPorts[0]?.containerPort).toBe(takenPort);
     expect(hostPort).toBeGreaterThan(takenPort);
     expect(await exchangeSpecText(hostPort, 'moved')).toBe('answer to moved');
   });
@@ -136,10 +148,8 @@ describe('startPortRelay', () =>
     const containerPort = await findFreeSpecPort();
     ports.set(containerPort, await startSpecProgram());
 
-    await vi.waitFor(
-      () => expect(reportedPorts).toEqual([{ containerPort: containerPort, hostPort: containerPort }]),
-      WAIT_LIMIT_MS,
-    );
+    const hostPort = await waitForHostPort(reportedPorts, containerPort);
+    expect(await exchangeSpecText(hostPort, 'later')).toBe('answer to later');
   });
 
   it('closes its ports once it stops, also under a connection the client leaves open', async () =>
@@ -147,9 +157,9 @@ describe('startPortRelay', () =>
     const containerPort = await findFreeSpecPort();
     const launcherPort = await startSpecLauncher(new Map([[containerPort, await startSpecProgram()]]));
     const { relay, reportedPorts } = startSpecRelay(launcherPort);
-    await vi.waitFor(() => expect(reportedPorts).toHaveLength(1), WAIT_LIMIT_MS);
+    const hostPort = await waitForHostPort(reportedPorts, containerPort);
 
-    const client = connect({ host: '127.0.0.1', port: containerPort });
+    const client = connect({ host: '127.0.0.1', port: hostPort });
     const closed = new Promise((resolve) => client.on('close', resolve));
     client.on('error', () => undefined);
     await once(client, 'connect');
@@ -157,7 +167,7 @@ describe('startPortRelay', () =>
     await relay.stop();
     await closed;
 
-    await expect(exchangeSpecText(containerPort, 'late')).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+    await expect(exchangeSpecText(hostPort, 'late')).rejects.toMatchObject({ code: 'ECONNREFUSED' });
   });
 
   it('has no answer while no container runs', async () =>
