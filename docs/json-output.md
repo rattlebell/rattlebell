@@ -992,8 +992,44 @@ Beside the kinds under [Versions held back](#versions-held-back), a reason here 
             "lastGoodVersion": "1.1.0",
             "firstBadVersion": "1.2.0",
             "comparison": {
-              "kind": "not-compared",
-              "reason": "The run was interrupted before this was known."
+              "kind": "compared",
+              "before": {
+                "version": "1.1.0",
+                "compiler": {
+                  "distribution": "rattle-foundation",
+                  "version": "0.1.0-preview.4",
+                  "commit": "0123456789abcdef0123456789abcdef01234567",
+                  "target": "x86_64-linux"
+                },
+                "origin": "version-build"
+              },
+              "after": {
+                "version": "1.2.0",
+                "compiler": {
+                  "distribution": "rattle-foundation",
+                  "version": "0.1.0-preview.4",
+                  "commit": "0123456789abcdef0123456789abcdef01234567",
+                  "target": "x86_64-linux"
+                },
+                "origin": "version-build"
+              },
+              "changes": [
+                {
+                  "subject": "function",
+                  "path": "greeting::greeting_volume",
+                  "tier": "unknown",
+                  "detail": {
+                    "kind": "part-changed",
+                    "part": { "kind": "clause", "name": "ensures" },
+                    "reading": "written",
+                    "before": "result ≡ 1",
+                    "after": "result < 3"
+                  },
+                  "canStemFromCompilers": false
+                }
+              ],
+              "unchangedFunctionCount": 0,
+              "unchangedTypeCount": 0
             }
           }
         ],
@@ -1007,9 +1043,9 @@ Beside the kinds under [Versions held back](#versions-held-back), a reason here 
                 "kind": "goals-unproved",
                 "goals": [
                   {
-                    "place": { "path": "src/main.rt", "line": 5, "column": 5 },
-                    "functionName": "announce",
-                    "message": "returns : ⟦result ≡ 1⟧"
+                    "place": { "path": "src/lib.rt", "line": 8, "column": 5 },
+                    "functionName": "morning_volume",
+                    "message": "returns : ⟦result ≡ 2⟧ where result = echo_volume.result + 1"
                   }
                 ],
                 "goalCount": 1
@@ -1023,7 +1059,7 @@ Beside the kinds under [Versions held back](#versions-held-back), a reason here 
     "openPartners": [],
     "restore": {
       "kind": "command",
-      "command": "bell add greeting@=1.1.0",
+      "command": "bell add greeting@1.1.0",
       "addsDependencies": [],
       "movesAlong": []
     }
@@ -1031,7 +1067,7 @@ Beside the kinds under [Versions held back](#versions-held-back), a reason here 
 }
 ```
 
-This example is shortened: `states` holds an entry for each set of versions, and the run was interrupted before it compared the two versions, whose comparison would stand in `comparison`.
+This example is shortened: `states` holds an entry for each set of versions, 6 in this run, and `unproved` also names `bells`, `echoes`, and `greeting`, each `undecided` with a cause of the kind `not-reached`, since the proof ended before it decided them.
 
 A newer `bell` can tell more kinds apart here too, so let a script pass over a `kind` it does not know.
 

@@ -15,6 +15,7 @@ import {
   advisoryWithdrawCommand,
 } from './advisory.ts';
 import { auditCommand } from './audit.ts';
+import { bisectCommand } from './bisect.ts';
 import { buildCommand } from './build.ts';
 import { capabilitiesCommand } from './capabilities.ts';
 import { checkCommand } from './check.ts';
@@ -84,6 +85,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   run: bindCatalogueCommand('run', runCommand),
   test: bindCatalogueCommand('test', testCommand),
   check: bindCatalogueCommand('check', checkCommand),
+  bisect: bindCatalogueCommand('bisect', bisectCommand),
   prove: bindCatalogueCommand('prove', proveCommand),
   mutate: bindCatalogueCommand('mutate', mutateCommand),
   fmt: bindCatalogueCommand('fmt', fmtCommand),
