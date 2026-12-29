@@ -6,65 +6,26 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
-import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
 import { startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
-import { readProcessEnvironment } from './lib/process-environment.ts';
-import { specBellCommand } from './testing/bell-process.ts';
+import type { SpecBellEnd } from './testing/bell-process.ts';
+
+import { runSpecBellProcess } from './testing/bell-process.ts';
 import { specListedRelease } from './testing/compiler-release.ts';
 import { buildSpecCrateManifest } from './testing/project-crates.ts';
-import { answerBytes, answerSpecPackage } from './testing/published-programs.ts';
-import { buildSpecTarball } from './testing/tarballs.ts';
+import { answerBytes, answerSpecReleases } from './testing/published-programs.ts';
 import { createTemporaryFolder } from './testing/temporary-folder.ts';
 
 // Each case starts several processes, and a runner of Windows takes a while for each.
 const CASE_TIMEOUT_MS = 120_000;
-
-type SpecRelease = {
-  version: string;
-  dependencies?: Record<string, string>;
-};
-
-// The document of the package with each release, and the tarball of each, whose source names its version.
-const answerReleases = (name: string, releases: SpecRelease[]): Record<string, RequestListener> =>
-{
-  const published = releases.map((release) =>
-  {
-    const tarball = buildSpecTarball({
-      manifest: buildSpecCrateManifest({ name: name, root: 'src/lib.rt', ...release }),
-      files: { 'src/lib.rt': `// ${name} ${release.version}\n` },
-    });
-
-    return {
-      version: { ...release, integrity: tarball.version.integrity },
-      tarballPath: buildTarballPath(tarball.version.name, tarball.version.version),
-      tarballAnswer: answerBytes(tarball.bytes),
-    };
-  });
-
-  return {
-    ...answerSpecPackage(name, published.map((release) => release.version)),
-    ...Object.fromEntries(published.map((release) => [release.tarballPath, release.tarballAnswer])),
-  };
-};
-
-type SpecBellEnd = {
-  exitStatus: number | null;
-  // The outcome of --json.
-  outcome: unknown;
-  // The events of --json.
-  events: unknown[];
-};
 
 type SpecProject = {
   folderPath: string;
   requestPaths: () => string[];
   // Adds the answers to those of the registry, in the place of one it had for a path.
   publish: (answers: Record<string, RequestListener>) => void;
-  // Ends the spec where the command writes anything but its JSON.
   runBell: (argv: string[]) => Promise<SpecBellEnd>;
 };
 
@@ -74,8 +35,8 @@ const setUpSpecProject = async (
 ): Promise<SpecProject> =>
 {
   const answers = {
-    ...answerReleases('algebra', [{ version: '1.0.0' }]),
-    ...answerReleases('geometry', [
+    ...answerSpecReleases('algebra', [{ version: '1.0.0' }]),
+    ...answerSpecReleases('geometry', [
       { version: '1.0.0', dependencies: { algebra: '^1.0.0' } },
       { version: '1.2.0', dependencies: { algebra: '^1.0.0' } },
       { version: '2.0.0' },
@@ -90,11 +51,6 @@ const setUpSpecProject = async (
     'src/lib.rt': '// app\n',
   });
 
-  const env = buildChildProcessEnv(readProcessEnvironment());
-
-  // In CI an install takes a frozen lockfile.
-  delete env['CI'];
-
   return {
     folderPath: folderPath,
     requestPaths: () => registry.requests.map((request) => request.path),
@@ -102,27 +58,14 @@ const setUpSpecProject = async (
     {
       Object.assign(answers, added);
     },
-    runBell: async (argv) =>
+    runBell: (argv) =>
     {
-      const lines: Record<'stdout' | 'stderr', string[]> = { stdout: [], stderr: [] };
-      const end = await runChildProcess({
-        command: [...specBellCommand, '--json', ...argv],
+      return runSpecBellProcess({
         folderPath: folderPath,
-        env: {
-          ...env,
-          RATTLEBELL_HOME: homeFolderPath,
-          RATTLEBELL_REGISTRY: registry.url,
-          RATTLEBELL_UPDATE_NOTICE: 'off',
-        },
-        timeout: null,
-        onLine: (stream, line) => lines[stream].push(line),
+        argv: argv,
+        registryUrl: registry.url,
+        homeFolderPath: homeFolderPath,
       });
-
-      return {
-        exitStatus: end.kind === 'exited' ? end.exitCode : null,
-        outcome: JSON.parse(lines.stdout.join('\n')) as unknown,
-        events: lines.stderr.map((line) => JSON.parse(line) as unknown),
-      };
     },
   };
 };
@@ -185,7 +128,7 @@ describe('bell as a process of its own', { timeout: CASE_TIMEOUT_MS }, () =>
     const project = await setUpSpecProject({ dependencies: { algebra: '^1.0.0' } });
 
     expect((await project.runBell(['install'])).exitStatus).toBe(0);
-    project.publish(answerReleases('algebra', [{ version: '1.0.0' }, { version: '1.1.0' }]));
+    project.publish(answerSpecReleases('algebra', [{ version: '1.0.0' }, { version: '1.1.0' }]));
 
     const outdated = await project.runBell(['outdated']);
     const sourceBefore = await loadInstalledSource(project, 'algebra');

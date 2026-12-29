@@ -78,8 +78,13 @@ export const serveSpecHttp = (): ResolvedPackage =>
   return buildSpecResolvedPackage(http, [json, text]);
 };
 
-// What a run left in the package store beside the packages and the saved answers of the registry.
+// The saved answers of the registry, and the record of each project an install links.
+const keptFolderNames = ['.registry', '.projects'];
+
+// What a run left in the package store beside the packages and what the store keeps.
 export const listLeftWorkFolders = async (store: PackageStore): Promise<string[]> =>
 {
-  return (await readdir(store.rootFolderPath)).filter((name) => name.startsWith('.') && name !== '.registry');
+  const names = await readdir(store.rootFolderPath);
+
+  return names.filter((name) => name.startsWith('.') && !keptFolderNames.includes(name));
 };

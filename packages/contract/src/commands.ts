@@ -246,6 +246,10 @@ const publishedProgramsGuide = {
   slug: 'published-programs',
 } as const satisfies CommandGuide;
 const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies CommandGuide;
+const findingABrokenUpdateGuide = {
+  title: 'Finding a broken update',
+  slug: 'finding-a-broken-update',
+} as const satisfies CommandGuide;
 const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
 const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
 const mutatingGuide = { title: 'Mutating', slug: 'mutating' } as const satisfies CommandGuide;
@@ -621,6 +625,33 @@ export const commandCatalogue = {
     guide: checkingGuide,
     note:
       'It exits with 0 when every package is accepted, 2 when any is refused, and 3 when none is refused and any is undecided or uncheckable.',
+  },
+  bisect: {
+    group: 'project',
+    alias: null,
+    summary:
+      'Find which updated dependency, and which version of it, broke the proof of the project, and change no file.',
+    usage: 'bell bisect --good <commit or lockfile> [--timeout <seconds>]',
+    options: {
+      good: {
+        type: 'string',
+        default: null,
+        valueName: 'commit or lockfile',
+        description:
+          'An earlier rattlebell.lock the project was proved with: the path of the file, or a commit of git that holds it, such as HEAD~1. Only the versions of the packages move back to it; the sources stay as they are now. Required.',
+      },
+      timeout: {
+        type: 'string',
+        default: null,
+        valueName: 'seconds',
+        description:
+          'Stop each proof after this many seconds, a whole number from 1; a proof that was stopped gives no answer. Each step is a full proof, and without this option it runs until it ends.',
+      },
+    },
+    allowPositionals: false,
+    guide: findingABrokenUpdateGuide,
+    note:
+      'It proves the sources as they are now with other versions of the packages. It changes no file of the project and nothing in git, and names the call of bell add that goes back. Each step is a full proof, as bell check makes it, so a large project can take an hour or more. It exits with 0 when the project proves as it stands, 2 when it found what broke the proof, 3 when a proof it needs gave no answer or the earlier versions cannot all be taken any more, 4 when the change lies in the project itself, 130 when Ctrl-C ended it, and 1 when the command failed.',
   },
   prove: {
     group: 'project',

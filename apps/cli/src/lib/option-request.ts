@@ -44,6 +44,13 @@ export const formatNoticeTextFix = (option: string): string =>
   return `Write the ${option} as one line of visible text with at most ${VERSION_NOTICE_MESSAGE_MAX_LENGTH} characters, then run the command again.`;
 };
 
+export const parseRequiredOption = (call: CommandCall, option: RequiredOption<string>): BellResult<string> =>
+{
+  return option.text === null
+    ? { success: false, error: buildCallError(call, `needs the option --${option.name}, which ${option.purpose}`) }
+    : { success: true, value: option.text };
+};
+
 // Parses the request of a route from the arguments of a call. Each issue message of the contract ends a sentence that
 // starts with the refused option, or with the call as a whole where the issue names no field.
 export const parseOptionRequest = <TSchema extends z.ZodType<unknown, object>>(
@@ -58,14 +65,14 @@ export const parseOptionRequest = <TSchema extends z.ZodType<unknown, object>>(
   },
 ): BellResult<z.output<TSchema>> =>
 {
-  const missing = params.requiredOptions.find((option) => option.text === null);
-
-  if (missing !== undefined)
+  for (const option of params.requiredOptions)
   {
-    return {
-      success: false,
-      error: buildCallError(params, `needs the option --${missing.name}, which ${missing.purpose}`),
-    };
+    const text = parseRequiredOption(params, option);
+
+    if (!text.success)
+    {
+      return text;
+    }
   }
 
   if (!params.fields.success)

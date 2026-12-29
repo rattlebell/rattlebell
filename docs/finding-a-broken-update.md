@@ -35,11 +35,14 @@ bell bisect --good HEAD~1
 
   Not proved with greeting 1.2.0
     ✗ town_crier 1.0.0   refused, with 1 unproved goal
-      src/main.rt:5:5 in announce: returns : ⟦result ≡ 1⟧
+      src/lib.rt:8:5 in morning_volume: returns : ⟦result ≡ 2⟧ where result = echo_volume.result +
+      1
+
+    The proof ended there, before it decided 3 packages
 
   What changed from greeting 1.1.0 to 1.2.0
     ▲ Unknown: 1 change
-      greeting::greet: clause ensures changed
+      greeting::greeting_volume: clause ensures changed
         was: result ≡ 1
         now: result < 3
       The texts differ, and nothing proves that a caller, or whoever implements a trait, keeps what
@@ -55,12 +58,12 @@ bell bisect --good HEAD~1
   The search stopped here and did not judge every other update: if bell check still refuses the
   project after the way back, one more bell bisect finds the next
 
-  Next   bell add greeting@=1.1.0   go back to the last version that proves
+  Next   bell add greeting@1.1.0   go back to the last version that proves
 ```
 
 1. The first lines name the first version that breaks the proof and the last one that does not.
-2. **Not proved with** lists the open goals, as `bell check` [shows them](/docs/checking#the-four-answers).
-3. **What changed** compares the two versions as [bell diff](/docs/comparing-contracts#read-the-output) does. Here `greeting` promises something else than before, and `town_crier` relied on the old promise.
+2. **Not proved with** lists the open goals, as `bell check` [shows them](/docs/checking#the-four-answers). Here `morning_volume` promises 2, one more than the volume of `greeting`.
+3. **What changed** compares the two versions as [bell diff](/docs/comparing-contracts#read-the-output) does. Here `greeting_volume` promised exactly 1, and now only a volume below 3, so `town_crier` can no longer rely on it.
 4. **Next** is the way back: one call of `bell add` that pins the last version that proves.
 
 Where the project does not list the package itself, the call makes it a direct dependency, and the output says so. It also lists what else the call moves. Where no call brings the project back, such as for a last good version that is [yanked](/docs/unpublishing#yanking), the output says why.
@@ -98,8 +101,11 @@ The package with the most versions between counts, and packages that only fit to
 Before the first proof, `bell bisect` says this number for your project:
 
 ```text
-At most 7 proofs where one package is at fault; packages that fail only together, and proofs without an answer, add more.
+▲ At most 7 proofs where one package is at fault; packages that fail only together, and proofs
+  without an answer, add more.
 ```
+
+The run above needed 6 of these 7 proofs, and took 91 seconds on an x86-64 Linux machine with 4 CPUs that held the toolchain already.
 
 `--timeout <seconds>` bounds each proof, not the whole run. Without it, a proof runs until it ends.
 
