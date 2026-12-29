@@ -1,12 +1,12 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
+import type { PackageName, ProgramName } from '@rattlebell/contract/names';
+import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { compareVersions } from '@rattlebell/contract/versions';
 
-import type { Command, ReportCommandEvent } from '../command.ts';
+import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
 import type { LinkedProject, LinkedProjectGone, PackageStore, StoredEntry } from '../lib/store.ts';
 import type { Block } from '../output/blocks.ts';
 
@@ -14,6 +14,7 @@ import { startCountedActivity } from '../lib/counted-activity.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { loadCrateLinkTargets } from '../lib/links.ts';
+import { deleteStoredProgram, planProgramPrune } from '../lib/program-prune.ts';
 import { buildAside, buildNext, buildStatus, shouldShowDetail } from '../output/blocks.ts';
 
 type StorePruneRemovalVersion = {
@@ -29,12 +30,31 @@ type StorePruneRemovalRemains = {
   sizeBytes: number;
 };
 
-type StorePruneRemoval = StorePruneRemovalVersion | StorePruneRemovalRemains;
+type ProgramRemoval = {
+  kind: 'program';
+  name: ProgramName;
+  integrity: Integrity;
+  sizeBytes: number;
+};
 
-export type StorePruneResult = {
+type PackageRemoval = StorePruneRemovalVersion | StorePruneRemovalRemains;
+type StorePruneRemoval = PackageRemoval | ProgramRemoval;
+
+type ProgramPruneResult = {
+  isDryRun: boolean;
+  totalBytes: number;
+  keptBytes: number;
+  keptProgramCount: number;
+  removals: ProgramRemoval[];
+  freedBytes: number;
+};
+
+export type StorePruneResult = ProgramPruneResult | PackagePruneResult;
+
+type PackagePruneResult = {
   isDryRun: boolean;
   // Removed, or with a dry run the ones it would remove, in the order of the plan.
-  removals: StorePruneRemoval[];
+  removals: PackageRemoval[];
   freedBytes: number;
   keptVersionCount: number;
   linkedProjectCount: number;
@@ -44,13 +64,13 @@ export type StorePruneResult = {
 
 type StoredEntriesRemovalRemoved = {
   kind: 'removed';
-  removals: StorePruneRemoval[];
+  removals: PackageRemoval[];
 };
 
 type StoredEntriesRemovalFailed = {
   kind: 'failed';
   // The removals before the failure.
-  removals: StorePruneRemoval[];
+  removals: PackageRemoval[];
   error: BellError;
 };
 
@@ -142,7 +162,7 @@ const loadLinkTargetPaths = async (linkedProjects: LinkedProject[]): Promise<Bel
   return { success: true, value: targetPaths };
 };
 
-const toStorePruneRemoval = (entry: StoredEntry, sizeBytes: number): StorePruneRemoval =>
+const toStorePruneRemoval = (entry: StoredEntry, sizeBytes: number): PackageRemoval =>
 {
   switch (entry.kind)
   {
@@ -166,7 +186,7 @@ const removeStoredEntries = async (params: {
   report: ReportCommandEvent;
 }): Promise<StoredEntriesRemoval> =>
 {
-  const removals: StorePruneRemoval[] = [];
+  const removals: PackageRemoval[] = [];
   const countRemovedEntry = startCountedActivity({
     report: params.report,
     label: params.isDryRun ? 'Measuring packages' : 'Removing packages',
@@ -219,6 +239,11 @@ const deleteForgottenProjects = async (params: {
 
 const formatRemovalSubject = (removal: StorePruneRemoval): string =>
 {
+  if (removal.kind === 'program')
+  {
+    return `${removal.name} ${removal.integrity}`;
+  }
+
   const displayName = formatPackageDisplayName(removal.name);
 
   switch (removal.kind)
@@ -271,6 +296,15 @@ const buildPruneFailureError = (params: {
 
 const formatKeptText = (result: StorePruneResult): string =>
 {
+  if ('keptBytes' in result)
+  {
+    const kept = formatCount(result.keptProgramCount, 'program', 'programs');
+
+    return `Kept ${kept} (${formatByteSize(result.keptBytes)}) of ${
+      formatByteSize(result.totalBytes)
+    } in the program store`;
+  }
+
   const versions = formatCount(result.keptVersionCount, 'version', 'versions');
   const projects = formatCount(result.linkedProjectCount, 'project links', 'projects link');
 
@@ -283,15 +317,21 @@ const buildSummaryBlock = (result: StorePruneResult): Block =>
 
   if (result.removals.length === 0)
   {
-    return buildStatus({ state: 'done', title: 'The store holds nothing to remove', lines: lines });
+    const title = 'keptBytes' in result
+      ? 'The program store holds nothing to remove'
+      : 'The store holds nothing to remove';
+
+    return buildStatus({ state: 'done', title: title, lines: lines });
   }
 
-  const packages = formatCount(result.removals.length, 'package', 'packages');
+  const entries = 'keptBytes' in result
+    ? formatCount(result.removals.length, 'program', 'programs')
+    : formatCount(result.removals.length, 'package', 'packages');
   const size = formatByteSize(result.freedBytes);
 
   const title = result.isDryRun
-    ? `A prune would remove ${packages} and free ${size}`
-    : `Removed ${packages}, freed ${size}`;
+    ? `A prune would remove ${entries} and free ${size}`
+    : `Removed ${entries}, freed ${size}`;
 
   return buildStatus({ state: 'done', title: title, lines: lines });
 };
@@ -303,7 +343,7 @@ const buildRemovalTable = (removals: StorePruneRemoval[]): Block =>
   return { kind: 'table', header: null, rows: rows };
 };
 
-const listForgottenBlocks = (result: StorePruneResult): Block[] =>
+const listForgottenBlocks = (result: PackagePruneResult): Block[] =>
 {
   const paths = result.forgottenProjectFolderPaths;
 
@@ -323,9 +363,71 @@ const listForgottenBlocks = (result: StorePruneResult): Block[] =>
   ];
 };
 
+const prunePrograms = async (context: CommandContext, isDryRun: boolean): Promise<BellResult<ProgramPruneResult>> =>
+{
+  context.report({ kind: 'activity', label: 'Checking stored programs', progress: null });
+
+  const plan = await planProgramPrune(context);
+
+  if (!plan.success)
+  {
+    return plan;
+  }
+
+  const removals: ProgramRemoval[] = [];
+  const count = startCountedActivity({
+    report: context.report,
+    label: isDryRun ? 'Listing programs' : 'Removing programs',
+    total: plan.value.removals.length,
+  });
+
+  for (const program of plan.value.removals)
+  {
+    if (!isDryRun)
+    {
+      const removed = await deleteStoredProgram(program);
+
+      if (!removed.success)
+      {
+        return {
+          success: false,
+          error: buildPruneFailureError({ error: removed.error, removalsBefore: removals }),
+        };
+      }
+    }
+
+    removals.push({ kind: 'program', name: program.name, integrity: program.integrity, sizeBytes: program.stats.size });
+    count();
+  }
+
+  const freedBytes = sumRemovalBytes(removals);
+
+  return {
+    success: true,
+    value: {
+      isDryRun: isDryRun,
+      totalBytes: plan.value.keptBytes + freedBytes,
+      keptBytes: plan.value.keptBytes,
+      keptProgramCount: plan.value.keptProgramCount,
+      removals: removals,
+      freedBytes: freedBytes,
+    },
+  };
+};
+
 export const storePruneCommand: Command<'store prune', StorePruneResult> = {
   run: async (input, context) =>
   {
+    if (input.options.programs)
+    {
+      // Preview is a read-only snapshot. For deletion, exclude both global changes and bell x from planning through unlink.
+      return input.options['dry-run']
+        ? prunePrograms(context, true)
+        : context.keptPrograms.runExclusively(() =>
+          context.programs.runWithPrograms('prune', () => prunePrograms(context, false))
+        );
+    }
+
     context.report({ kind: 'activity', label: 'Reading the store', progress: null });
 
     // First, so a version an install adds after this listing is never considered.
@@ -404,12 +506,13 @@ export const storePruneCommand: Command<'store prune', StorePruneResult> = {
   {
     // A dry run is there to say which, a prune how much.
     const listsRemovals = result.isDryRun || shouldShowDetail(reader);
+    const command = 'keptBytes' in result ? 'store prune --programs' : 'store prune';
 
     return [
       buildSummaryBlock(result),
       ...(listsRemovals ? [buildRemovalTable(result.removals)] : []),
-      ...listForgottenBlocks(result),
-      ...(result.isDryRun && result.removals.length > 0 ? [buildNext({ command: 'store prune', text: null })] : []),
+      ...('keptBytes' in result ? [] : listForgottenBlocks(result)),
+      ...(result.isDryRun && result.removals.length > 0 ? [buildNext({ command: command, text: null })] : []),
     ];
   },
 };

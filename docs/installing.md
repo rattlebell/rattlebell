@@ -213,6 +213,21 @@ Mind these limits before you prune:
 - Do not prune while an install runs. A package that install fetched can be removed before it links to it; the next `bell install` there fetches it again.
 - A project on a volume that is not mounted during the prune counts as gone: the prune forgets it and removes its packages. Its next `bell install` fetches them again and records it.
 
+### The program store
+
+The package prune leaves [published programs](/docs/published-programs) alone. To see how much space they take in `<RATTLEBELL_HOME>/programs/`, run the first command. To remove the listed files, run the second.
+
+```sh
+bell store prune --programs --dry-run
+bell store prune --programs
+```
+
+`--programs` works offline and touches only the program store. It keeps the files recorded for global commands, including native Mac builds, even if a link is missing. If an interrupted update left a link to the previous file, both files stay. A matching link in the current command folder also protects its target. Other files, including programs downloaded for `bell x`, can go. The next run downloads or builds what it needs again.
+
+The report counts the sizes of regular program files under their SHA-256 folders. It skips work folders, links and unknown entries. With `--json`, `totalBytes` is the size before pruning, `keptBytes` covers the `keptProgramCount` files that stay, and `freedBytes` sums the files in `removals`. Each removal names the program, its integrity and its size in bytes. Disk space recovered can differ from file sizes.
+
+A dry run leaves both stores untouched. To also suppress the usual [update notice](/docs/environment-variables#rattlebell_update_notice) and its cache write in a terminal, set `RATTLEBELL_UPDATE_NOTICE=off`. The second command checks again under a claim that excludes other program prunes, `bell x` and changes to global commands. If another call holds the claim, wait for it to finish and try again. A broken record or a candidate whose SHA-256 has changed stops the prune before it removes any files.
+
 ## What an install reports
 
 While it works, `bell install` says what it does now: resolving the dependencies, checking the locked versions for a yank and against the platform checks, downloading with a count such as `Downloading 3/12`, and linking the packages. It ends with a summary:

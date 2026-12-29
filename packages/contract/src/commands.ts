@@ -1159,9 +1159,14 @@ export const commandCatalogue = {
   'store prune': {
     group: 'machine',
     alias: null,
-    summary: 'Remove the packages of the store that no project links to.',
-    usage: 'bell store prune [--dry-run]',
+    summary: 'Remove unlinked packages or unused program files.',
+    usage: 'bell store prune [--programs] [--dry-run]',
     options: {
+      programs: {
+        type: 'boolean',
+        default: false,
+        description: 'Prune only stored programs. Keep the files of global commands. Use --dry-run to see space usage.',
+      },
       'dry-run': {
         type: 'boolean',
         default: false,

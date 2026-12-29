@@ -85,7 +85,7 @@ const runStorePruneOutcome = async (params: {
     },
   });
 
-  return storePruneCommand.run({ options: { 'dry-run': params.isDryRun }, positionals: [] }, context);
+  return storePruneCommand.run({ options: { 'dry-run': params.isDryRun, programs: false }, positionals: [] }, context);
 };
 
 const runStorePrune = async (params: {

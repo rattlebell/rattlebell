@@ -54,15 +54,15 @@ const buildHeldError = (held: HeldFolderTexts, claim: FolderClaimHeld): BellErro
   };
 };
 
-const getClaimFilePrefix = (folderPath: string): string =>
+const getClaimFilePrefix = (folderPath: string, shared: boolean): string =>
 {
-  return `${basename(folderPath)}.claim-`;
+  return `${basename(folderPath)}.claim-${shared ? 'shared-' : ''}`;
 };
 
-const createClaimFile = async (folderPath: string, owner: EntryOwner): Promise<BellResult<string>> =>
+const createClaimFile = async (folderPath: string, owner: EntryOwner, shared: boolean): Promise<BellResult<string>> =>
 {
   const randomEnd = randomBytes(3).toString('hex');
-  const claimFileName = `${buildOwnedNamePrefix(getClaimFilePrefix(folderPath), owner)}${randomEnd}`;
+  const claimFileName = `${buildOwnedNamePrefix(getClaimFilePrefix(folderPath, shared), owner)}${randomEnd}`;
   const claimFilePath = join(dirname(folderPath), claimFileName);
 
   return attemptFileSystemCall({
@@ -81,6 +81,7 @@ const createClaimFile = async (folderPath: string, owner: EntryOwner): Promise<B
 const findOtherHolder = async (params: {
   folderPath: string;
   ownClaimFilePath: string;
+  shared: boolean;
   owner: EntryOwner;
 }): Promise<BellResult<FolderClaimHeld | null>> =>
 {
@@ -99,7 +100,9 @@ const findOtherHolder = async (params: {
   for (const name of names.value)
   {
     const claimFilePath = join(parentFolderPath, name);
-    const claimOwner = parseEntryOwner(getClaimFilePrefix(params.folderPath), name);
+    // Shared users only conflict with an exclusive claim. An exclusive user sees both kinds.
+    const claimOwner = parseEntryOwner(getClaimFilePrefix(params.folderPath, false), name)
+      ?? (params.shared ? null : parseEntryOwner(getClaimFilePrefix(params.folderPath, true), name));
 
     if (claimOwner === null || claimFilePath === params.ownClaimFilePath)
     {
@@ -127,10 +130,9 @@ const findOtherHolder = async (params: {
   return { success: true, value: null };
 };
 
-// Claims the folder for this call alone, also against another one of this process. The own claim is
-// written before the others are read, so of two calls at least one sees the other. Both may see each other and both be
-// held off, which is safe, and nobody ever deletes the claim of a living owner, so no takeover can race.
-const claimFolder = async (folderPath: string): Promise<BellResult<FolderClaim>> =>
+// Write the claim before reading others, so of two conflicting calls at least one sees the other. Both may see each
+// other and both be held off, which is safe. Nobody deletes a living owner's claim, so no takeover can race.
+const claimFolder = async (folderPath: string, shared: boolean): Promise<BellResult<FolderClaim>> =>
 {
   const owner = await loadCurrentEntryOwner();
 
@@ -139,7 +141,7 @@ const claimFolder = async (folderPath: string): Promise<BellResult<FolderClaim>>
     return owner;
   }
 
-  const claimFilePath = await createClaimFile(folderPath, owner.value);
+  const claimFilePath = await createClaimFile(folderPath, owner.value, shared);
 
   if (!claimFilePath.success)
   {
@@ -149,6 +151,7 @@ const claimFolder = async (folderPath: string): Promise<BellResult<FolderClaim>>
   const otherHolder = await findOtherHolder({
     folderPath: folderPath,
     ownClaimFilePath: claimFilePath.value,
+    shared: shared,
     owner: owner.value,
   });
 
@@ -169,11 +172,13 @@ const claimFolder = async (folderPath: string): Promise<BellResult<FolderClaim>>
   return { success: true, value: { kind: 'taken', claimFilePath: claimFilePath.value } };
 };
 
-// Holds the folder for this run alone and gives it back whatever the run answers or throws. The run never starts while
-// another holder lives.
+// Holds the folder for this run and gives it back whatever the run answers or throws. The run never starts while
+// a conflicting holder lives.
 export const runInClaimedFolder = async <T>(params: {
   // Its parent stands already. Only the name, not the folder itself, is needed for the claim.
   folderPath: string;
+  // Shared runs may overlap one another, but never an exclusive run.
+  shared?: boolean;
   held: HeldFolderTexts;
   // Only for short writes. A build or a prompt gives a second caller an answer at once.
   waitMs?: number;
@@ -181,13 +186,13 @@ export const runInClaimedFolder = async <T>(params: {
 }): Promise<BellResult<T>> =>
 {
   const until = performance.now() + (params.waitMs ?? 0);
-  let claim = await claimFolder(params.folderPath);
+  let claim = await claimFolder(params.folderPath, params.shared ?? false);
 
   while (claim.success && claim.value.kind === 'held' && performance.now() < until)
   {
     // Two writers can both see the other. Give them different chances to go first next time.
     await waitFor(20 + Math.floor(Math.random() * 40));
-    claim = await claimFolder(params.folderPath);
+    claim = await claimFolder(params.folderPath, params.shared ?? false);
   }
 
   if (!claim.success)
