@@ -894,13 +894,19 @@ export const commandCatalogue = {
     group: 'publish',
     alias: null,
     summary: 'Pack the project and publish it to the registry.',
-    usage: 'bell publish [--dry-run]',
+    usage: 'bell publish [--dry-run] [--wait]',
     options: {
       'dry-run': { type: 'boolean', default: false, description: 'Pack and check the package and publish nothing.' },
+      'wait': {
+        type: 'boolean',
+        default: false,
+        description: 'Wait up to ten minutes for the platform to accept the published version.',
+      },
     },
     allowPositionals: false,
     guide: publishingGuide,
-    note: null,
+    note:
+      'With --wait, a published version without an acceptance gives exit status 2. The version is already published. A dry run skips the wait.',
   },
   unpublish: {
     group: 'publish',

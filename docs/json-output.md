@@ -900,6 +900,19 @@ The result of [bell mutate](/docs/mutating) holds:
 }
 ```
 
+## The result of bell publish
+
+The result holds `name`, `version`, `integrity`, `sizeBytes` and `isDryRun`. A dry run lists `entryPaths`. A publication gives `publishedAt`.
+
+With [bell publish --wait](/docs/publishing#wait-for-the-platform-check), a publication also gives `platformCheck`. Its `infoCommand` names the same version and registry for a later lookup. Its `state` is the [state of the check](/docs/platform-checks#the-states) once it leaves `pending`, or one of the following.
+
+- `timed-out` means the ten minutes elapsed without an answer.
+- `unavailable` means the lookup failed. The same object holds the `error`.
+- `unpublished` means the version has since been withdrawn.
+- `mismatch` means the receipt or package document reports a different package, version or archive hash.
+
+After publication, `ok` is `true` even if the check fails. The exit status is 0 for `accepted` and 2 for every other outcome of the wait.
+
 ## What a comparison of contracts finds
 
 The result of [bell diff](/docs/comparing-contracts) has a `kind`. `no-published-version` stands for a project with nothing to compare with, and holds its `name` and its `version` alone. `compared` holds:
@@ -1144,6 +1157,8 @@ A newer `bell` can tell more kinds apart here too, so let a script pass over a `
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
 Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell diff](/docs/comparing-contracts#exit-status), [bell bisect](/docs/finding-a-broken-update#exit-status), and [bell audit](/docs/installing#bell-audit). Such a status stands for what the command found. The command then prints `ok: true` and its result; `ok: false` stands for an error of the command alone.
+
+[bell publish --wait](#the-result-of-bell-publish) exits with 2 and `ok: true` after publication if it could not confirm acceptance.
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. With `--dry-run` it does so when a package would fail, and `bell outdated -g` does the same. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 

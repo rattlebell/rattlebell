@@ -10,6 +10,18 @@ bell publish
 
 `bell publish` packs the project and publishes it to the registry. You need to be [logged in](/docs/logging-in), or to publish from a job of GitHub Actions through a [trusted publisher](/docs/ci#publishing-without-a-stored-token) of the package, and the name must be yours: see [Package names](/docs/package-names).
 
+### Wait for the platform check
+
+```sh
+bell publish --wait
+```
+
+Use `--wait` in a release job that needs the [platform check](/docs/platform-checks#the-states) to accept this version. Once the registry confirms publication, `bell` prints a notice and reads the package document every ten seconds for up to ten minutes. It looks for the version and archive it just published and uses the same check as `bell info` without a compiler pin.
+
+An accepted version gives exit status 0. **Exit status 2 means publication succeeded but acceptance could not be confirmed.** This includes a refusal, a timeout and an error reading the check. Run the suggested [`bell info <name>@<version>`](/docs/finding-packages#the-check-of-one-version) command to see the latest check. A second publish cannot reuse the version number.
+
+With `--json`, the [publication result](/docs/json-output#the-result-of-bell-publish) keeps its receipt in either case. Without `--wait`, the command ends as soon as the registry confirms publication. A dry run always skips the wait.
+
 ## Publish a command
 
 Start with a program that prints `Twice 21 is 42.`. Replace `acme` with [your scope](/docs/package-names#who-owns-a-name) throughout. The package `@acme/hello_bell` goes in the folder `acme__hello_bell`. Its command is called `hello_bell`.
