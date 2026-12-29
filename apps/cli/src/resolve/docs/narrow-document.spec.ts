@@ -3,8 +3,8 @@ import type { ContractsDocument } from '@rattlebell/contract/contracts-document'
 import { describe, expect, it } from 'vitest';
 
 import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
-import { recordedDocuments } from '@rattlebell/proof-system/recorded-documents.fixtures';
 
+import { recordedDocuments } from '../../testing/recorded-documents.ts';
 import { narrowDocument } from './narrow-document.ts';
 
 const { shapes, base64, hex } = recordedDocuments;

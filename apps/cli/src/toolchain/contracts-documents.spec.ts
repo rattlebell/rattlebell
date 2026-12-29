@@ -2,22 +2,26 @@ import { dirname } from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ImportedToolchain, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
+import type { PackageName } from '@rattlebell/contract/names';
 import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
 import type { ContractsOutcome } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
-import type { SpecProofSystem } from '../testing/proof-system.ts';
-import type { LoadedContracts, VersionFixes } from './contracts-documents.ts';
+import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
+import type { VersionFixes } from '../resolve/version-fixes.ts';
+import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 
-import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { foreignLineSchema, foreignTextSchema } from '@rattlebell/contract/foreign-text';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { buildSpecAcceptedCheck } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { buildNotStoredError } from '../lib/offline.ts';
+import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_CONTAINER_HOST, SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
 import {
@@ -27,11 +31,18 @@ import {
   specLockedRelease,
   specLockedTestingRelease,
 } from '../testing/compiler-release.ts';
+import { buildSpecContractsDocument, buildSpecContractsRoute } from '../testing/contracts.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
 import { createSpecDocker } from '../testing/docker.ts';
 import { createSpecMachine } from '../testing/locked-project.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
-import { specAppManifest } from '../testing/project-crates.ts';
+import {
+  buildSpecAppLockfile,
+  buildSpecCrateManifest,
+  buildSpecRegistryEntry,
+  specAppManifest,
+  specPulledAppLockfile,
+} from '../testing/project-crates.ts';
 import {
   buildStoreWorkFolderPattern,
   createSpecProofSystem,
@@ -72,12 +83,16 @@ const rejectedOutcome: ContractsOutcome = {
   }],
 };
 
+const HTTP_CONTRACTS_ROUTE = buildSpecContractsRoute('acme__http', '1.0.0');
+
 type SpecPublishedFields = {
   httpFields?: Partial<SpecPackageVersionParams>;
   jsonFields?: Partial<SpecPackageVersionParams>;
+  // Of the programs @acme/http holds beside its library.
+  programNames?: string[];
 };
 
-// @acme/http 1.0.0, a library proved with json 1.0.0.
+// @acme/http 1.0.0, a library proved with json 1.0.0, whose contracts the registry does not hold.
 const serveSpecPublished = (fields: SpecPublishedFields): void =>
 {
   const json = serveSpecVersion({ name: 'json', rootFilePath: 'src/lib.rt' });
@@ -85,8 +100,10 @@ const serveSpecPublished = (fields: SpecPublishedFields): void =>
     name: 'acme__http',
     rootFilePath: 'src/lib.rt',
     dependencies: { json: '^1.0.0' },
+    programNames: fields.programNames ?? [],
   });
 
+  fakeRegistry.answerRoute(HTTP_CONTRACTS_ROUTE, [buildJsonAnswer(200, { state: 'none' })]);
   serveSpecVersions([{ ...fields.jsonFields, ...json }]);
   serveSpecVersions([{
     dependencies: { json: '^1.0.0' },
@@ -152,12 +169,82 @@ const listDownloadPaths = (): string[] =>
   return fakeRegistry.requests.map((request) => request.path).filter((path) => !path.startsWith('/api/v1/'));
 };
 
+const notFoundAnswer = buildJsonAnswer(404, { code: 'not-found', message: 'No such route.', fix: 'Name another.' });
+
 beforeEach(() =>
 {
   fakeRegistry.reset();
 });
 
-describe('loadVersionContracts', () =>
+describe('loadVersionContracts of the registry', () =>
+{
+  it('answers the document of the registry without its state, and asks for nothing else', async () =>
+  {
+    const builtDocument = buildSpecContractsDocument({ name: 'acme__http', version: '1.0.0' });
+    const document = {
+      ...builtDocument,
+      functions: builtDocument.functions.map((entry) =>
+      {
+        return { ...entry, findings: [{ claim: 'terminates', state: 'proved' }] };
+      }),
+    };
+    fakeRegistry.answerRoute(HTTP_CONTRACTS_ROUTE, [buildJsonAnswer(200, { state: 'available', ...document })]);
+    const machine = await createSpecContractsMachine();
+
+    expect(getSpecValue(await loadSpecVersion(machine.context))).toEqual({ origin: 'registry', document: document });
+    expect(fakeRegistry.requests.map((request) => `${request.method} ${request.path}`)).toEqual([
+      HTTP_CONTRACTS_ROUTE,
+    ]);
+    expect(machine.proofSystem.starts).toEqual([]);
+  });
+
+  it.each<{ title: string; answer: FakeRegistryAnswer; }>([
+    { title: 'has one on its way', answer: buildJsonAnswer(200, { state: 'pending' }) },
+    { title: 'has none', answer: buildJsonAnswer(200, { state: 'none' }) },
+    { title: 'answers not-found, as one without the route does', answer: notFoundAnswer },
+  ])('builds the document where the registry $title', async ({ answer }) =>
+  {
+    serveSpecPublished({});
+    serveSpecToolchain(specListedRelease);
+    fakeRegistry.answerRoute(HTTP_CONTRACTS_ROUTE, [answer]);
+    const machine = await createSpecContractsMachine();
+
+    expect(getSpecValue(await loadSpecVersion(machine.context)).origin).toBe('version-build');
+  });
+
+  it.each<{ code: string; answer: FakeRegistryAnswer; }>([
+    { code: 'registry-unreachable', answer: UNREACHABLE_ANSWER },
+    {
+      code: 'rate-limited',
+      answer: buildJsonAnswer(429, { code: 'rate-limited', message: 'Slow.', fix: 'Wait.' }),
+    },
+  ])('ends with the error $code, and builds nothing', async ({ code, answer }) =>
+  {
+    serveSpecPublished({});
+    fakeRegistry.answerRoute(HTTP_CONTRACTS_ROUTE, [answer]);
+    const machine = await createSpecContractsMachine();
+
+    expect(getSpecError(await loadSpecVersion(machine.context)).code).toBe(code);
+    expect(machine.proofSystem.starts).toEqual([]);
+  });
+
+  it('asks the registry for no contracts offline', async () =>
+  {
+    serveSpecPublished({});
+    serveSpecToolchain(specListedRelease);
+    const machine = await createSpecContractsMachine();
+    getSpecValue(await loadSpecVersion(machine.context));
+    fakeRegistry.requests.splice(0);
+
+    getSpecValue(await loadSpecVersion(toOfflineContext(machine.context)));
+
+    expect(fakeRegistry.requests.map((request) => `${request.method} ${request.path}`)).not.toContain(
+      HTTP_CONTRACTS_ROUTE,
+    );
+  });
+});
+
+describe('loadVersionContracts of a build on this machine', () =>
 {
   it('builds the document with the compiler that proved the version, and leaves no work folder', async () =>
   {
@@ -238,6 +325,7 @@ describe('loadVersionContracts', () =>
   it('refuses a version the registry does not list and one the platform did not accept, before a download', async () =>
   {
     serveSpecPublished({ httpFields: { platform: 'pending' } });
+    fakeRegistry.answerRoute(buildSpecContractsRoute('acme__http', '1.2.0'), [notFoundAnswer]);
     const machine = await createSpecContractsMachine();
 
     expect(getSpecError(await loadSpecVersion(machine.context, { version: '1.2.0' })))
@@ -257,10 +345,22 @@ describe('loadVersionContracts', () =>
 
   it('passes on an error of the registry', async () =>
   {
+    serveSpecPublished({});
     fakeRegistry.answerRoute(buildSpecDocumentRoute('acme__http'), [UNREACHABLE_ANSWER]);
     const machine = await createSpecContractsMachine();
 
     expect(getSpecError(await loadSpecVersion(machine.context)).code).toBe('registry-unreachable');
+  });
+
+  it('hands over no program of the package', async () =>
+  {
+    serveSpecPublished({ programNames: ['serve'] });
+    serveSpecToolchain(specListedRelease);
+    const machine = await createSpecContractsMachine();
+
+    getSpecValue(await loadSpecVersion(machine.context));
+
+    expect(machine.proofSystem.contractsRuns[0]?.project.programs).toEqual({ found: [], faults: [] });
   });
 
   it('answers toolchain-not-found where the registry lists none bell installs', async () =>
@@ -370,6 +470,20 @@ describe('loadVersionContracts', () =>
   });
 });
 
+// null for the project itself.
+const loadSpecProject = (
+  context: CommandContext,
+  crateName: PackageName | null = null,
+): Promise<BellResult<LoadedContracts>> =>
+{
+  return loadProjectContracts({
+    context: context,
+    commandText: 'bell diff',
+    crateName: crateName,
+    workFolderName: crateName === null ? 'contracts' : `dependency-docs/${crateName}`,
+  });
+};
+
 describe('loadProjectContracts', () =>
 {
   it('builds the document of the project in its kept work folder, with the toolchain it pins', async () =>
@@ -377,7 +491,7 @@ describe('loadProjectContracts', () =>
     const proofSystem = answerContracts(emptyContracts);
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
 
-    const loaded = getSpecValue(await loadProjectContracts({ context: project.context, commandText: 'bell diff' }));
+    const loaded = getSpecValue(await loadSpecProject(project.context));
 
     expect(loaded).toMatchObject({
       origin: 'project-build',
@@ -395,16 +509,14 @@ describe('loadProjectContracts', () =>
       projectManifest: { ...specAppManifest, rattle: null },
     });
 
-    const loaded = await loadProjectContracts({ context: project.context, commandText: 'bell diff' });
-
-    expect(getSpecError(loaded).code).toBe('toolchain-not-pinned');
+    expect(getSpecError(await loadSpecProject(project.context)).code).toBe('toolchain-not-pinned');
   });
 
   it('sends the user of a rejected source to the places in it', async () =>
   {
     const project = await setUpSpecCompilerProject({ proofSystem: answerContracts(rejectedOutcome) });
 
-    const error = getSpecError(await loadProjectContracts({ context: project.context, commandText: 'bell diff' }));
+    const error = getSpecError(await loadSpecProject(project.context));
 
     expect(error.code).toBe('build-failed');
     expect(error.message).toContain('The compiler rejects the sources of the project:');
@@ -431,7 +543,7 @@ describe('loadProjectContracts', () =>
       }),
     });
 
-    const error = getSpecError(await loadProjectContracts({ context: project.context, commandText: 'bell diff' }));
+    const error = getSpecError(await loadSpecProject(project.context));
 
     expect(error.code).toBe('build-failed');
     expect(error.message).toMatch(
@@ -452,7 +564,7 @@ describe('loadProjectContracts', () =>
           throw new Error('The spec set no context.');
         }
 
-        const second = await loadProjectContracts({ context: context, commandText: 'bell diff' });
+        const second = await loadSpecProject(context);
 
         return second.success ? { success: true, value: emptyContracts } : second;
       },
@@ -460,8 +572,82 @@ describe('loadProjectContracts', () =>
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
     waiting.context = project.context;
 
-    const loaded = await loadProjectContracts({ context: project.context, commandText: 'bell diff' });
+    expect(getSpecError(await loadSpecProject(project.context)).code).toBe('project-busy');
+  });
+});
 
-    expect(getSpecError(loaded).code).toBe('project-busy');
+// app depends on @acme/http of the registry and on the folder shapes below it, and both need numbers.
+const setUpSpecDependencies = (proofSystem: SpecProofSystem): Promise<SpecCompilerProject> =>
+{
+  return setUpSpecCompilerProject({
+    proofSystem: proofSystem,
+    projectManifest: buildSpecCrateManifest({
+      name: 'app',
+      root: 'src/main.rt',
+      dependencies: { acme__http: '^1.0.0', shapes: { path: './shapes' } },
+      rattle: specAppManifest.rattle ?? null,
+    }),
+    lockfile: buildSpecAppLockfile({
+      acme__http: buildSpecRegistryEntry(['numbers'], '1.2.0'),
+      numbers: buildSpecRegistryEntry([]),
+      shapes: { source: 'path', path: 'shapes', dependencies: ['numbers'] },
+    }),
+    crateManifests: {
+      acme__http: buildSpecCrateManifest({
+        name: 'acme__http',
+        version: '1.2.0',
+        dependencies: { numbers: '^1.0.0' },
+      }),
+      numbers: buildSpecCrateManifest({ name: 'numbers' }),
+      shapes: buildSpecCrateManifest({ name: 'shapes', version: '0.1.0', dependencies: { numbers: '^1.0.0' } }),
+    },
+  });
+};
+
+describe('loadProjectContracts of a crate below the project', () =>
+{
+  it.each([
+    { title: 'a package of the registry', name: 'acme__http', version: '1.2.0', below: ['numbers'] },
+    { title: 'a path dependency', name: 'shapes', version: '0.1.0', below: ['numbers'] },
+    { title: 'a package below a dependency', name: 'numbers', version: '1.0.0', below: [] },
+  ])('reads $title through its link, with the toolchain the project pins', async (testCase) =>
+  {
+    const proofSystem = answerContracts(emptyContracts);
+    const project = await setUpSpecDependencies(proofSystem);
+    const name = toSpecName(testCase.name);
+
+    expect(getSpecValue(await loadSpecProject(project.context, name))).toMatchObject({
+      origin: 'project-build',
+      document: { name: testCase.name, version: testCase.version, compiler: specLockedRelease.compiler },
+    });
+
+    const [run] = proofSystem.contractsRuns;
+
+    expect(run?.project.crates.map((crate) => crate.name)).toEqual([...testCase.below, testCase.name]);
+    expect(run?.project.crates.at(-1)?.folderPath).toBe(buildCrateLinkFolderPath(project.projectFolderPath, name));
+    expect(run?.project.programs).toEqual({ found: [], faults: [] });
+  });
+
+  it('sends the user of a rejected source to another version, or to the place in a path dependency', async () =>
+  {
+    const project = await setUpSpecDependencies(answerContracts(rejectedOutcome));
+
+    const error = getSpecError(await loadSpecProject(project.context, toSpecName('acme__http')));
+
+    expect(error.code).toBe('build-failed');
+    expect(error.message).toContain('The compiler rejects the source of @acme/http 1.2.0 or of a package below it:');
+    expect(error.fix).toBe(
+      'Install another version of the package each error names, or, where that one is a path dependency, fix the error at its place, then run `bell diff` again.',
+    );
+  });
+
+  it('answers not-installed after a pull that moved the version', async () =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: answerContracts(emptyContracts),
+      installedLockfile: specPulledAppLockfile,
+    });
+
+    expect(getSpecError(await loadSpecProject(project.context, toSpecName('geometry'))).code).toBe('not-installed');
   });
 });

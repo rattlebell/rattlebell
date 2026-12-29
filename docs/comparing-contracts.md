@@ -14,7 +14,7 @@ bell diff [--fail-on-weaker] [<name>@<version> [<name>@<version>]]
 - With one version, it compares it with the newest one that is published and not yanked, the one [bell info](/docs/finding-packages#bell-info) shows.
 - Without a version, in a project, it compares the project as its files stand with its newest published version. Run it before a [publish](/docs/publishing).
 
-It changes nothing: no `rattlebell.json`, no `rattlebell.lock`, and no installed package. It takes [yanked versions and versions younger than the minimum release age](/docs/security#comparing-two-versions) too.
+It changes nothing: no `rattlebell.json`, no `rattlebell.lock`, and no installed package. It takes [yanked versions and versions younger than the minimum release age](/docs/security#reading-the-contracts-of-a-version) too.
 
 A project needs what `bell build` needs, [a current install](/docs/building#a-current-install) and a pin. A private project, or one that nobody published, has nothing to compare with: `bell diff` says so and ends with 0.
 
@@ -105,11 +105,11 @@ An unknown change can break a caller or not. Where that decides the version, the
 
 ## Where the contracts come from
 
-`bell diff` builds the list of contracts on this machine, from the source of each version. For that it needs a machine that [runs the compiler](/docs/building#where-the-compiler-runs), directly or in Docker, and downloads what the store lacks: the version, the packages below it, and the [toolchain](/docs/toolchains), without its proof kit. It proves nothing, and it starts no program of a package. With all of that in the store, comparing two versions of a small package takes about two seconds.
+`bell diff` asks the registry first for the [contracts document](/docs/contracts-document) of each published version. The project, and a version the registry holds no document of, it builds on this machine from the source, and with [--offline](/docs/offline) every version. For a build it needs a machine that [runs the compiler](/docs/building#where-the-compiler-runs), directly or in Docker, and downloads what the store lacks: the version, the packages below it, and the [toolchain](/docs/toolchains), without its proof kit. It proves nothing, and it starts no program of a package. With all of that in the store, comparing two versions of a small package takes about two seconds.
 
-The compiler that proved a version also reads it, and the pinned one reads the project. Where the registry no longer lists that compiler, the newest one takes its place. So two compilers can read the two versions. They can print the same source in different ways, so the output then names both, and marks each change that no text of the source shows as one that can stem from the compiler alone.
+In a build, the compiler that proved a version also reads it, and the pinned one reads the project. Where the registry no longer lists that compiler, the newest one takes its place. So two compilers can read the two versions. They can print the same source in different ways, so the output then names both, and marks each change that no text of the source shows as one that can stem from the compiler alone.
 
-A version the [platform](/docs/platform-checks) has not accepted cannot be read: the command ends with `version-not-accepted`. That holds for a version whose check still runs too. In a project, run `bell diff` again once the platform accepted the newest version; until then, name two published versions to compare those.
+A version the [platform](/docs/platform-checks) has not accepted cannot be built: the command ends with `version-not-accepted`. That holds for a version whose check still runs too. In a project, run `bell diff` again once the platform accepted the newest version; until then, name two published versions to compare those.
 
 ## Exit status
 

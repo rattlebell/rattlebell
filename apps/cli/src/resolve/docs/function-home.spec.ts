@@ -5,8 +5,8 @@ import type { FunctionHome } from './function-home.ts';
 import { expect, it } from 'vitest';
 
 import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
-import { recordedDocuments } from '@rattlebell/proof-system/recorded-documents.fixtures';
 
+import { recordedDocuments } from '../../testing/recorded-documents.ts';
 import { findFunctionHome } from './function-home.ts';
 
 const { shapes } = recordedDocuments;

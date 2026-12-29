@@ -26,7 +26,7 @@ It protects against a run in CI that installs something other than what the lock
 
 It protects against a version published a moment ago, such as one an attacker pushed with a stolen account, before anyone had time to notice it.
 
-`bell` installs no version younger than `minimumReleaseAgeHours`, 72 hours by default; when no version of a range is old enough, the install fails with `release-age-unmet`. `minimumReleaseAgeExclude` lifts the rule for a package by its name, or for every package of a scope as `scope__*`, and `0` turns it off. The settings of your project decide for the whole graph. [--allow-young](/docs/dependencies#take-a-young-version-now) takes a young version on your word: `bell add` writes the entry for it, and `bell x` and `bell add -g` lift the rule for the one call. No other option implies it, `--yes` included. The rule is about what an install takes: [bell diff](#comparing-two-versions) reads a young version too.
+`bell` installs no version younger than `minimumReleaseAgeHours`, 72 hours by default; when no version of a range is old enough, the install fails with `release-age-unmet`. `minimumReleaseAgeExclude` lifts the rule for a package by its name, or for every package of a scope as `scope__*`, and `0` turns it off. The settings of your project decide for the whole graph. [--allow-young](/docs/dependencies#take-a-young-version-now) takes a young version on your word: `bell add` writes the entry for it, and `bell x` and `bell add -g` lift the rule for the one call. No other option implies it, `--yes` included. The rule is about what an install takes: `bell diff` and `bell docs` [read a young version](#reading-the-contracts-of-a-version) too.
 
 `bell` applies the rule when it chooses a version, not the registry. A frozen install takes the versions of the lockfile as they stand, so the rule held when the lockfile was written. See [Dependencies](/docs/dependencies#minimum-release-age).
 
@@ -48,9 +48,9 @@ The packages are taken as they are linked in `.rattlebell/crates/`, and `bell` d
 
 ## Building and proving a package
 
-Here the protection ends where the trust in a package does: each command that builds, proves, or lints hands the sources of every package to the compiler, and `bell check`, `bell prove`, and `bell mutate` hand them to the prover as well. [bell docs](/docs/documenting#where-the-document-comes-from) hands them to the compiler where the registry holds no document of a version, also those of a package no project of yours installed, and asks no question before it.
+Here the protection ends where the trust in a package does: each command that builds, proves, or lints hands the sources of every package to the compiler, and `bell check`, `bell prove`, and `bell mutate` hand them to the prover as well. `bell diff` and `bell docs` can hand over [a package no project of yours installed](#reading-the-contracts-of-a-version).
 
-None of these commands starts a program of a package. They run the tool, the compiler, and the prover of the pinned toolchain alone, whose archives `bell` checked against the integrities of the lockfile, or for a published version of `bell diff` against those the registry lists. But these programs read whatever a package holds, and the publisher of Rattle calls the release an early preview that nobody audited, to be used only on code you trust. A source written to exploit a fault in them can make them do what its author wants.
+None of these commands starts a program of a package. They run the tool, the compiler, and the prover of the pinned toolchain alone, whose archives `bell` checked against the integrities of the lockfile, or, for a published version `bell diff` or `bell docs` builds outside a project, against those the registry lists. But these programs read whatever a package holds, and the publisher of Rattle calls the release an early preview that nobody audited, to be used only on code you trust. A source written to exploit a fault in them can make them do what its author wants.
 
 What such a source could reach depends on [where the compiler runs](/docs/building#where-the-compiler-runs):
 
@@ -69,11 +69,11 @@ So for a package you do not trust:
 - Build, test, and prove it in Docker or on a machine you can throw away, with nothing on it you would miss. On x86-64 Linux with Python 3.11 or later, `bell` never chooses Docker by itself: run `bell` itself in a container you start, or in a virtual machine. On a Mac, leave out `--target`.
 - Take the answer of `bell check` as what the proof says of honest sources, not as a judgment on a package written to deceive.
 
-### Comparing two versions
+### Reading the contracts of a version
 
-[bell diff](/docs/comparing-contracts) hands the source of a published version, and of the packages below it, to the compiler as well, though never to the prover. The archives are checked against the integrities the registry lists, and the compiler reaches what the section above says.
+[bell diff](/docs/comparing-contracts) and [bell docs](/docs/documenting) read the contracts of a published version, also of a package no project of yours installed. Where the registry holds no document of them, both commands hand the source of the version, and of the packages below it, to the compiler as well, though never to the prover. The archives are checked against the integrities the registry lists, and the compiler reaches what the section above says.
 
-It takes a yanked version, and one younger than the minimum release age, and asks no question. It installs nothing, writes nothing into a project, and starts no program of the package, and it is there for the look at a version before you take it: which contracts the fresh one weakens, or what a yanked one promised that you still use. It takes no version the platform has not accepted.
+Both take a yanked version, and one younger than the minimum release age, and ask no question. They install nothing and start no program of the package, and they are there for the look at a version before you take it: what it offers, which contracts the fresh one weakens, or what a yanked one promised that you still use. They build no version the platform has not accepted, unless the project locks it: `bell docs` then builds what is installed.
 
 ## Running a published program
 

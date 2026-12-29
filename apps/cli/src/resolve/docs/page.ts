@@ -308,7 +308,8 @@ const buildOriginText = (origin: ContractsOrigin, compilerText: string): string 
   {
     case 'registry':
       return `This comes from the registry, read from the sources with ${compilerText}.`;
-    case 'built':
+    case 'version-build':
+    case 'project-build':
       return `This was built on this machine from the sources with ${compilerText}.`;
   }
 };
@@ -342,7 +343,8 @@ const buildFindingsNote = (origin: ContractsOrigin): string =>
   {
     case 'registry':
       return 'A claim without a finding is open: Rattle proved neither the claim nor its opposite.';
-    case 'built':
+    case 'version-build':
+    case 'project-build':
       return 'Nobody was asked what Rattle proved, so no finding means "not asked" and not "not proved".';
   }
 };

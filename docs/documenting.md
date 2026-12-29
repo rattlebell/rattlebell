@@ -50,13 +50,13 @@ The first lines of the output say which of the two it is:
 - **From the registry.** `bell docs` asks it first for each published version. Its [contracts document](/docs/contracts-document) also says what Rattle proved or refuted of each function. A claim without a finding is open: Rattle proved neither the claim nor its opposite.
 - **Built on this machine**, for the project, for a path dependency, and for a version the registry holds no document of. Nobody was asked then what Rattle proved, so a missing finding means "not asked", not "not proved".
 
-A build needs a machine that [runs the compiler](/docs/building#where-the-compiler-runs). It downloads the toolchain when the store lacks it, but no [proof kit](/docs/toolchains#proof-kits). The compiler then reads the sources of the package and of those below it, without a question before; [Security](/docs/security#building-and-proving-a-package) says what that means for a package you do not trust. A source the compiler rejects ends the command with [build-failed](/docs/errors#toolchain-errors).
+A build needs a machine that [runs the compiler](/docs/building#where-the-compiler-runs). It downloads the toolchain when the store lacks it, but no [proof kit](/docs/toolchains#proof-kits). The compiler then reads the sources of the package and of those below it, without a question before; [Security](/docs/security#reading-the-contracts-of-a-version) says what that means for a package you do not trust. A source the compiler rejects ends the command with [build-failed](/docs/errors#toolchain-errors).
 
 ### What a build takes
 
 For the project, for a path dependency, and for the version of a package the project locks, a build takes the pinned toolchain and the installed packages, so it needs [a current install](/docs/building#a-current-install). In a project without a pin, a locked version is built like any other published version.
 
-Any other published version is built as the platform accepted it: with the exact versions below it that a check accepted, also where one of them is yanked since, and with the toolchain of that check, or with the newest one where the registry does not list that toolchain. So a version that depends on others and that no check accepted cannot be built, and ends with [version-not-accepted](/docs/errors#documenting-errors): nothing says which versions below it it compiles with. A version without dependencies needs no accepted check.
+Any other published version is built as the platform accepted it: with the exact versions below it that a check accepted, also where one of them is yanked since, and with the toolchain of that check, or with the newest one where the registry does not list that toolchain. So a version that no check accepted, or none yet, cannot be built, and ends with [version-not-accepted](/docs/errors#documenting-errors).
 
 ## What it does not list
 

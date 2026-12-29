@@ -17,6 +17,7 @@ import { createPackageStore, STORE_FOLDER_NAME } from '../lib/store.ts';
 import { getSpecValue } from './bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
 import { specListedMacBuild, specListedRelease } from './compiler-release.ts';
+import { specLoadedContracts } from './contracts.ts';
 import { buildSpecCrateManifest } from './project-crates.ts';
 import { buildSpecCrateAnswer, buildSpecProgram, createSpecProofSystem, specAcceptedAnswer } from './proof-system.ts';
 import { serveSpecArchives, serveSpecPackage, serveSpecToolchainList } from './served-answers.ts';
@@ -56,6 +57,7 @@ const createWillingProofSystem = (): SpecProofSystem =>
 {
   return createSpecProofSystem({
     buildProject: (run) => buildSpecProgram(run, 'program'),
+    loadContracts: () => Promise.resolve({ success: true, value: specLoadedContracts }),
     proveProject: (run) =>
     {
       return Promise.resolve({
@@ -81,7 +83,7 @@ export const createSpecMachine = async (params: {
   cwd: string;
   host?: CommandContext['host'] | undefined;
   env?: Record<string, string> | undefined;
-  // Left out, one that builds, proves, and takes as formatted whatever it gets.
+  // Left out, one that builds, proves, and takes as formatted whatever it gets, and reads specLoadedContracts in it.
   proofSystem?: SpecProofSystem | undefined;
 }): Promise<SpecMachine> =>
 {
@@ -148,6 +150,17 @@ const createSpecLockedProject = async (manifest: ProjectManifest): Promise<strin
 export type SpecCheckout = {
   folderPath: string;
   machine: SpecMachine;
+};
+
+// Installs what the lockfile of the project locks, on its machine.
+export const installSpecCheckout = async (checkout: SpecCheckout): Promise<void> =>
+{
+  getSpecValue(
+    await installCommand.run(
+      { options: { 'frozen-lockfile': true }, positionals: [] },
+      checkout.machine.buildContext({ isOffline: false }),
+    ),
+  );
 };
 
 // Such a project, specLockedAppManifest where none is given, on a machine that has run no command in it.

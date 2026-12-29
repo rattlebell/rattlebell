@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest';
 
 import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
 import { scoredDimensions } from '@rattlebell/contract/package-scores';
-import { recordedDocuments } from '@rattlebell/proof-system/recorded-documents.fixtures';
 
+import { recordedDocuments } from '../../testing/recorded-documents.ts';
 import { narrowDocument } from './narrow-document.ts';
 import { buildDocsPage } from './page.ts';
 
@@ -90,7 +90,7 @@ describe('the frame of a page', () =>
 
   it('says of a built and narrowed document what narrowed it, and that nobody was asked', () =>
   {
-    const page = buildDocsPage({ origin: 'built', document: narrowOrThrow(shapes, 'Ten'), path: 'Ten' });
+    const page = buildDocsPage({ origin: 'project-build', document: narrowOrThrow(shapes, 'Ten'), path: 'Ten' });
 
     expect({ lead: page.lead, notes: page.notes }).toEqual({
       lead: [

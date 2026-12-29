@@ -14,12 +14,14 @@ import {
 } from '../../testing/project-crates.ts';
 import { findDocsSubject, parseDocsArguments } from './subject.ts';
 
+const projectLockfile = buildSpecAppLockfile({
+  geometry: buildSpecRegistryEntry([], '1.2.0'),
+  shapes: { source: 'path', path: '../shapes', dependencies: [] },
+});
+
 const projectFiles: ProjectFiles = {
   project: { folderPath: '/project', manifest: specAppManifest },
-  lockfile: buildSpecAppLockfile({
-    geometry: buildSpecRegistryEntry([], '1.2.0'),
-    shapes: { source: 'path', path: '../shapes', dependencies: [] },
-  }),
+  lockfile: projectLockfile,
 };
 
 describe('parseDocsArguments', () =>
@@ -69,13 +71,13 @@ describe('findDocsSubject', () =>
       title: 'the project for a call without a package',
       name: null,
       files: null,
-      expected: { kind: 'installed', name: null },
+      expected: { kind: 'project' },
     },
     {
       title: 'the project for its own name',
       name: 'app',
       files: projectFiles,
-      expected: { kind: 'installed', name: null },
+      expected: { kind: 'project' },
     },
     {
       title: 'the published version for the name of the project with a version',
@@ -88,7 +90,7 @@ describe('findDocsSubject', () =>
       title: 'the folder of a path dependency',
       name: 'shapes',
       files: projectFiles,
-      expected: { kind: 'installed', name: packageNameSchema.parse('shapes') },
+      expected: { kind: 'installed', name: packageNameSchema.parse('shapes'), publishedVersion: null },
     },
     {
       title: 'the folder of a path dependency no install locked yet, not a package of the registry with its name',
@@ -100,7 +102,7 @@ describe('findDocsSubject', () =>
         },
         lockfile: null,
       },
-      expected: { kind: 'installed', name: packageNameSchema.parse('shapes') },
+      expected: { kind: 'installed', name: packageNameSchema.parse('shapes'), publishedVersion: null },
     },
     {
       title: 'the published version for a path dependency with a version',
@@ -110,9 +112,37 @@ describe('findDocsSubject', () =>
       expected: { kind: 'published', name: packageNameSchema.parse('shapes'), version: versionSchema.parse('2.0.0') },
     },
     {
-      title: 'the locked version of a package of the registry',
+      title: 'the installed version of a package of the registry',
       name: 'geometry',
       files: projectFiles,
+      expected: {
+        kind: 'installed',
+        name: packageNameSchema.parse('geometry'),
+        publishedVersion: versionSchema.parse('1.2.0'),
+      },
+    },
+    {
+      title: 'the installed version where the call names it',
+      name: 'geometry',
+      version: '1.2.0',
+      files: projectFiles,
+      expected: {
+        kind: 'installed',
+        name: packageNameSchema.parse('geometry'),
+        publishedVersion: versionSchema.parse('1.2.0'),
+      },
+    },
+    {
+      title: 'the published version where the call names another one than the lockfile',
+      name: 'geometry',
+      version: '1.3.0',
+      files: projectFiles,
+      expected: { kind: 'published', name: packageNameSchema.parse('geometry'), version: versionSchema.parse('1.3.0') },
+    },
+    {
+      title: 'the published version for a locked one in a project without a toolchain to read it with',
+      name: 'geometry',
+      files: { ...projectFiles, lockfile: { formatVersion: 2, packages: projectLockfile.packages } },
       expected: { kind: 'published', name: packageNameSchema.parse('geometry'), version: versionSchema.parse('1.2.0') },
     },
     {
