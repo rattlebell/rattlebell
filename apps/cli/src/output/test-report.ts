@@ -47,6 +47,8 @@ const formatTarget = (target: TestAnswerTarget): string =>
       return `the program ${target.name}`;
     case 'test-file':
       return `tests/${target.name}`;
+    case 'internal-crate':
+      return `the internal crate ${target.name}`;
     case 'documentation':
       return 'the docs';
   }

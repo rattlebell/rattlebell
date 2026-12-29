@@ -2,23 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
-import { programNameSchema } from '@rattlebell/contract/names';
-import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
+import { buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
 
-import type { InstalledCrates } from '../lib/crate-manifests.ts';
+import type { InstalledCrates } from '../lib/installed-crates.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecCrateManifest, specAppLockfile } from '../testing/project-crates.ts';
+import { buildSpecCrateManifest, buildSpecInstalledCrates } from '../testing/project-crates.ts';
 import { buildDependencyProofProject, buildInstalledProofProject } from './proof-project.ts';
 
 const buildInstalled = (rootManifest: ProjectManifest, lockedManifests: ProjectManifest[]): InstalledCrates =>
 {
-  return {
-    project: { folderPath: '/work/app', manifest: rootManifest },
-    lockfile: specAppLockfile,
-    crateManifests: Object.fromEntries(lockedManifests.map((manifest) => [manifest.name, manifest])),
-    programs: noPackagePrograms,
-  };
+  return buildSpecInstalledCrates(
+    rootManifest,
+    Object.fromEntries(lockedManifests.map((manifest) => [manifest.name, manifest])),
+  );
 };
 
 const buildApp = (dependencies: Record<string, unknown>): ProjectManifest =>
@@ -48,10 +45,7 @@ describe('buildInstalledProofProject', () =>
 
   it('takes the programs beside the root', () =>
   {
-    const programs = {
-      found: [{ name: programNameSchema.parse('serve'), folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
-      faults: [],
-    };
+    const programs = { found: [buildSpecProgram('serve')], faults: [] };
     const installed = { ...buildInstalled(buildApp({}), []), programs: programs };
 
     expect(getSpecValue(buildInstalledProofProject(installed, 'bell build')).programs).toEqual(programs);
@@ -80,6 +74,15 @@ describe('buildInstalledProofProject', () =>
     expect(error.message).toBe('The crates depend on each other in a cycle: app → geometry → app.');
   });
 
+  it('takes a crate once where the folder of another one bears its name too', () =>
+  {
+    const geometry = buildSpecCrateManifest({ name: 'geometry' });
+    const installed = buildSpecInstalledCrates(buildApp({ geometry: '^1.0.0' }), { geometry: geometry, zz: geometry });
+    const project = getSpecValue(buildInstalledProofProject(installed, 'bell build'));
+
+    expect(project.crates.map((crate) => crate.name)).toEqual(['geometry', 'app']);
+  });
+
   it('names a locked crate nothing depends on any more', () =>
   {
     const installed = buildInstalled(buildApp({}), [buildSpecCrateManifest({ name: 'geometry' })]);
@@ -94,10 +97,7 @@ describe('buildInstalledProofProject', () =>
 
 describe('buildDependencyProofProject', () =>
 {
-  const programs = {
-    found: [{ name: programNameSchema.parse('serve'), folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
-    faults: [],
-  };
+  const programs = { found: [buildSpecProgram('serve')], faults: [] };
 
   it('takes the dependency as the root in its link, with the crates below it alone and its own programs', () =>
   {

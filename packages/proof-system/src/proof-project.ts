@@ -169,8 +169,8 @@ export const listProgramNames = (project: ProofProject): ProgramName[] =>
   return joinProgramNames(rootProgramName, project.programs);
 };
 
-// Orders the packages below the root, each after those it depends on. The dependencies are every package below the root,
-// each once.
+// Orders the packages below the root, each after those it depends on. The dependencies are every package below the root;
+// of two that bear one name, the last one counts.
 export const buildProofProject = (params: {
   root: ProofCrate;
   // Of the root, as loadProofPrograms of proof-crate.ts reads them.
@@ -197,7 +197,7 @@ export const buildProofProject = (params: {
     return orderedCrates.error;
   }
 
-  const unreachedCrate = params.dependencies.find((crate) => !orderedCrates.value.includes(crate));
+  const unreachedCrate = [...cratesByName.values()].find((crate) => !orderedCrates.value.includes(crate));
 
   if (unreachedCrate !== undefined)
   {

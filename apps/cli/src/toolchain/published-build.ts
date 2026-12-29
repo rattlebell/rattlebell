@@ -4,14 +4,15 @@ import { Readable } from 'node:stream';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { ProgramName } from '@rattlebell/contract/names';
-import type { ProofPackage, ProofProjectResult } from '@rattlebell/proof-system/proof-project';
-import type { BuiltProgram, ProofProject } from '@rattlebell/proof-system/proof-system';
+import type { ProofProjectResult } from '@rattlebell/proof-system/proof-project';
+import type { BuiltProgram, ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compilerTargetTexts } from '@rattlebell/contract/compilers';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { dependencyRules } from '@rattlebell/proof-system/package-rules';
 import { buildProofProject, listProgramNames } from '@rattlebell/proof-system/proof-project';
 
 import type { CommandContext } from '../command.ts';
@@ -21,8 +22,8 @@ import type { FindOtherWay, ReadyProgram } from '../resolve/published-program.ts
 import type { CompilerCommandText, CompilerRouteNative } from './host.ts';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
-import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { attemptFileSystemCall } from '../lib/file-system.ts';
+import { loadPackageCrate, loadPackagePrograms } from '../lib/installed-crates.ts';
 import { TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import { downloadMissingTarballs, findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { loadInstalledManifest } from '../lib/project.ts';
@@ -100,7 +101,7 @@ const formatProjectFault = (fault: Exclude<ProofProjectResult, { kind: 'built'; 
 const loadStoredPackage = async (
   params: PublishedBuildParams,
   version: LockedRegistryVersion,
-): Promise<BellResult<ProofPackage>> =>
+): Promise<BellResult<ProofCrate>> =>
 {
   const folderPath = params.context.store.getPackageFolderPath(version);
   const manifest = await loadInstalledManifest(folderPath);
@@ -128,34 +129,44 @@ const loadStoredPackage = async (
     return { success: false, error: buildSourceMismatchError(params, fault) };
   }
 
-  return { success: true, value: { manifest: manifest.value, folderPath: folderPath } };
+  return loadPackageCrate({ manifest: manifest.value, folderPath: folderPath, rules: dependencyRules });
 };
 
 // The crates of the build, each in its folder of the package store.
 const loadPublishedProject = async (
   params: PublishedBuildParams,
-  root: LockedRegistryVersion,
+  rootVersion: LockedRegistryVersion,
 ): Promise<BellResult<ProofProject>> =>
 {
-  const packages = await collectEachResult([...params.resolved.dependencies, root], (version) =>
+  const dependencies = await collectEachResult(params.resolved.dependencies, (version) =>
   {
     return loadStoredPackage(params, version);
   });
 
-  if (!packages.success)
+  if (!dependencies.success)
   {
-    return packages;
+    return dependencies;
   }
 
-  const rootFolderPath = params.context.store.getPackageFolderPath(root);
-  const programs = await loadFolderPrograms(rootFolderPath);
+  const root = await loadStoredPackage(params, rootVersion);
+
+  if (!root.success)
+  {
+    return root;
+  }
+
+  const programs = await loadPackagePrograms(root.value, dependencyRules);
 
   if (!programs.success)
   {
     return programs;
   }
 
-  const built = buildProofProject({ rootName: root.name, packages: packages.value, programs: programs.value });
+  const built = buildProofProject({
+    root: root.value,
+    programs: programs.value,
+    dependencies: dependencies.value,
+  });
 
   return built.kind === 'built'
     ? { success: true, value: built.project }
