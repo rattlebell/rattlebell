@@ -543,6 +543,36 @@ describe('readProofAnswers', () =>
     });
   });
 
+  // The process agrees with the last line about its exit status. The record covers both programs and every crate.
+  // Each of these contradictions alone must keep the programs out of the answer.
+  it.each([
+    {
+      title: 'the tool and its report agree on a nonzero exit status',
+      end: { ...specProvedEnd, exit_status: 101 },
+      message: 'cargo-rattle says proved, but not without a goal or an error',
+    },
+    {
+      title: 'the last line counts an error that never arrived',
+      end: { ...specProvedEnd, errors: 1 },
+      message: 'the output of cargo-rattle lacks some of the goals or errors it counts',
+    },
+    {
+      title: 'the last line counts a goal that never arrived',
+      end: { ...specProvedEnd, goals: 1 },
+      message: 'the output of cargo-rattle lacks some of the goals or errors it counts',
+    },
+  ])('leaves every crate undecided despite a proved verdict where $title', ({ end, message }) =>
+  {
+    const run = buildSpecToolRun({ reader: buildProveReportReader(toolProjectWithPrograms), lines: [end], end: null });
+    const proof = { ...buildSpecRun({ record: programsRecord }), ...run, toolProject: toolProjectWithPrograms };
+    const answer: CheckAnswer = { state: 'undecided', cause: { kind: 'no-verdict', message: message } };
+
+    expect(readProofAnswers(proof, SPEC_COMPILER_INTEGRITY)).toMatchObject({
+      success: true,
+      value: { crates: [{ answer: answer }, { answer: answer }, { answer: answer }], programs: [] },
+    });
+  });
+
   it('answers no program where the tool refuses the project', () =>
   {
     const proof = {
