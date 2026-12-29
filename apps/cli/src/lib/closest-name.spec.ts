@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { findClosestName } from './closest-name.ts';
+import { findClosestName, findClosestPath } from './closest-name.ts';
 
 const names = ['init', 'install', 'build', 'publish', 'unpublish', 'toolchain install', 'toolchain ls', 'store prune'];
 
@@ -26,5 +26,20 @@ describe('findClosestName', () =>
   it('answers nothing where there is no name', () =>
   {
     expect(findClosestName('build', [])).toBeNull();
+  });
+});
+
+describe('findClosestPath', () =>
+{
+  const paths = ['geometry::codec', 'geometry::codec::encode', 'geometry::area'];
+
+  it.each([
+    { path: 'encod', closest: 'geometry::codec::encode' },
+    { path: 'codex::encode', closest: 'geometry::codec::encode' },
+    { path: 'geometri::area', closest: 'geometry::area' },
+    { path: 'parse', closest: null },
+  ])('answers $closest for $path, by an end of as many segments', (example) =>
+  {
+    expect(findClosestPath(example.path, paths)).toBe(example.closest);
   });
 });
