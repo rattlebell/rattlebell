@@ -13,13 +13,17 @@ import type { OpenedBuildRun } from '../toolchain/project-run.ts';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { loadPackageTestFiles } from '@rattlebell/proof-system/package-tests';
-import { listEntryErrors } from '@rattlebell/proof-system/proof-project';
+import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { attemptFileSystemCall } from '../lib/file-system.ts';
 import { findKnownProof } from '../lib/known-proof.ts';
 import { listTestBlocks } from '../output/test-report.ts';
 import { chooseTestTarget, parseTestCall } from '../resolve/test-choice.ts';
-import { buildProjectSourcesTexts, buildRejectedSourcesError } from '../toolchain/project-build.ts';
+import {
+  buildFolderFaultsError,
+  buildProjectSourcesTexts,
+  buildRejectedSourcesError,
+} from '../toolchain/project-build.ts';
 import { openTestRun } from '../toolchain/project-run.ts';
 
 export type TestResult = {
@@ -95,6 +99,7 @@ const runTests = async (params: {
         success: false,
         error: buildRejectedSourcesError({
           ...buildProjectSourcesTexts(COMMAND_TEXT),
+          project: run.project,
           errors: outcome.value.errors,
         }),
       };
@@ -141,19 +146,18 @@ export const testCommand: Command<'test', TestResult> = {
 
     if (!target.success)
     {
-      const entryErrors = [run.project.programs, testFiles.value].flatMap((entries) =>
-      {
-        return listEntryErrors(project.manifest.name, entries);
-      });
+      const { internalCrates } = getRootCrate(run.project);
+      const folders = [internalCrates, run.project.programs, testFiles.value];
 
-      // A fault below bins/ or tests/ can be why the target is missing.
-      return entryErrors.length === 0
+      // A fault below crates/, bins/, or tests/ can be why the target is missing.
+      return folders.every((entries) => entries.faults.length === 0)
         ? target
         : {
           success: false,
-          error: buildRejectedSourcesError({
+          error: buildFolderFaultsError({
             ...buildProjectSourcesTexts(COMMAND_TEXT),
-            errors: entryErrors,
+            packageName: project.manifest.name,
+            folders: folders,
           }),
         };
     }

@@ -18,12 +18,7 @@ import { collectEachResult } from '@rattlebell/contract/errors';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, listPackageNames, scriptNameSchema } from '@rattlebell/contract/names';
 import { dependencyRules } from '@rattlebell/proof-system/package-rules';
-import {
-  getRootCrate,
-  listEntryErrors,
-  listProgramNames,
-  namePackagePrograms,
-} from '@rattlebell/proof-system/proof-project';
+import { getRootCrate, listProgramNames, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
 
 import { loadFolderPrograms, loadPackagePrograms } from '../lib/installed-crates.ts';
 import { formatPackageCall, parsePackageArgument, parsePackageNameArgument } from '../lib/package-arguments.ts';
@@ -51,9 +46,9 @@ import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { isStartInterruptShared } from '../toolchain/program-start.ts';
 import {
   buildDependencySourcesTexts,
+  buildFolderFaultsError,
   buildOpenedProject,
   buildProjectSourcesTexts,
-  buildRejectedSourcesError,
 } from '../toolchain/project-build.ts';
 import {
   loadInstalledRunProject,
@@ -499,13 +494,14 @@ const runPackageProgram = async (params: {
     case 'faulty':
       return {
         success: false,
-        error: buildRejectedSourcesError({
+        error: buildFolderFaultsError({
           ...buildDependencySourcesTexts({
             name: dependency.name,
             version: dependency.version,
             command: namedRun.value.command,
           }),
-          errors: listEntryErrors(dependency.name, dependency.programs),
+          packageName: dependency.name,
+          folders: [dependency.programs],
         }),
       };
   }
@@ -579,9 +575,10 @@ const runByName = async (params: {
   {
     return {
       success: false,
-      error: buildRejectedSourcesError({
+      error: buildFolderFaultsError({
         ...buildProjectSourcesTexts(namedRun.value.command.text),
-        errors: listEntryErrors(manifest.name, programs),
+        packageName: manifest.name,
+        folders: [programs],
       }),
     };
   }

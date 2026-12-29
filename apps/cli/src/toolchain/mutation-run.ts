@@ -192,6 +192,7 @@ const loadFunctions = async (run: MutationRun): Promise<BellResult<FunctionContr
         success: false,
         error: buildRejectedSourcesError({
           ...buildProjectSourcesTexts(MUTATE_COMMAND_TEXT),
+          project: run.copy.project,
           errors: outcome.value.errors,
         }),
       };

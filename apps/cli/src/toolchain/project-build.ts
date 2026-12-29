@@ -7,8 +7,11 @@ import type {
   BuildOutcome,
   FunctionCounts,
   InstalledToolchain,
+  PackageEntries,
   ProjectRunUnanswered,
   ProofCrate,
+  ProofProject,
+  RejectedSourceError,
   SourceError,
 } from '@rattlebell/proof-system/proof-system';
 
@@ -27,11 +30,12 @@ import {
   formatPackageVersionDisplayName,
   getRootProgramName,
 } from '@rattlebell/contract/names';
-import { getRootCrate } from '@rattlebell/proof-system/proof-project';
+import { getRootCrate, listEntryErrors } from '@rattlebell/proof-system/proof-project';
 
 import { attemptFileSystemCall, createProjectFolder, replaceFileWhole } from '../lib/file-system.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
 import { buildNamedRunCommand, toBuildCall } from '../resolve/build-command.ts';
+import { explainUnknownInternalCrates } from '../resolve/unknown-internal-crates.ts';
 
 type ProjectProgram = {
   name: ProgramName;
@@ -171,25 +175,54 @@ const deriveBuildSubject = (opened: OpenedBuildRun, command: BuildCommand): Buil
     : buildDependencySubject(rootCrate, command);
 };
 
-export const buildRejectedSourcesError = (params: SourcesTexts & { errors: SourceError[]; }): BellError =>
+const buildSourcesError = (params: { sourcesText: string; errors: SourceError[]; fix: string; }): BellError =>
 {
   return {
     code: 'build-failed',
     message: `The compiler rejects ${params.sourcesText}:
 ${params.errors.map(formatSourceError).join('\n')}`,
-    fix: params.rejectedFix,
+    fix: params.fix,
   };
 };
 
+type RejectedSources = SourcesTexts & {
+  // What the run compiled.
+  project: Pick<ProofProject, 'crates'>;
+};
+
+export const buildRejectedSourcesError = (
+  params: RejectedSources & { errors: RejectedSourceError[]; },
+): BellError =>
+{
+  return buildSourcesError({
+    sourcesText: params.sourcesText,
+    errors: params.errors,
+    fix: [...explainUnknownInternalCrates(params.errors, params.project), params.rejectedFix].join(' '),
+  });
+};
+
+// The faults of folders of a package, such as bins/, found before any run, in the words of a run that would end at them.
+export const buildFolderFaultsError = (
+  params: SourcesTexts & { packageName: PackageName; folders: PackageEntries<unknown>[]; },
+): BellError =>
+{
+  return buildSourcesError({
+    sourcesText: params.sourcesText,
+    errors: params.folders.flatMap((entries) => listEntryErrors(params.packageName, entries)),
+    fix: params.rejectedFix,
+  });
+};
+
 // The error of a run that sets no timeout and ended without its answer.
-export const buildUnansweredRunError = (outcome: ProjectRunUnanswered, texts: SourcesTexts): BellError =>
+export const buildUnansweredRunError = (outcome: ProjectRunUnanswered, sources: RejectedSources): BellError =>
 {
   switch (outcome.kind)
   {
     case 'sources-rejected':
       return buildRejectedSourcesError({
-        sourcesText: texts.sourcesText,
-        rejectedFix: texts.rejectedFix,
+        sourcesText: sources.sourcesText,
+        rejectedFix: sources.rejectedFix,
+        project: sources.project,
         errors: outcome.errors,
       });
     case 'timed-out':
@@ -225,7 +258,14 @@ export const buildPrograms = async (
 
   return outcome.value.kind === 'built'
     ? { success: true, value: outcome.value }
-    : { success: false, error: buildUnansweredRunError(outcome.value, params) };
+    : {
+      success: false,
+      error: buildUnansweredRunError(outcome.value, {
+        sourcesText: params.sourcesText,
+        rejectedFix: params.rejectedFix,
+        project: params.run.project,
+      }),
+    };
 };
 
 // The program of the root file keeps the whole name of its package, so no program below bins/ can take its place.

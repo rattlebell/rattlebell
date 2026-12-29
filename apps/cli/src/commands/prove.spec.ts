@@ -3,19 +3,21 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { CheckAnswer, UnprovedGoal } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { ProveResult } from './prove.ts';
 
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { writeSpecInternalCrates } from '../testing/internal-crates.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   buildSpecCrateAnswer,
@@ -42,21 +44,19 @@ const NO_PROOFS_NOTICE =
 
 const proofInputDigest = buildSpecIntegrity('s');
 
-const goalsOpenAnswer: CheckAnswer = {
-  state: 'refused',
-  cause: {
-    kind: 'goals-unproved',
-    goals: [
-      specOpenGoal,
-      {
-        place: { ...specOpenGoal.place, line: 9 },
-        functionName: 'area',
-        message: 'returns : ⟦0 ≤ result⟧\nwhere a = args.a',
-      },
-    ],
-    goalCount: 2,
-  },
+const buildGoalsOpenAnswer = (goals: UnprovedGoal[]): CheckAnswer =>
+{
+  return { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: goals.length } };
 };
+
+const goalsOpenAnswer = buildGoalsOpenAnswer([
+  specOpenGoal,
+  {
+    place: { ...specOpenGoal.place, line: 9 },
+    functionName: 'area',
+    message: 'returns : ⟦0 ≤ result⟧\nwhere a = args.a',
+  },
+]);
 const sourceRejectedAnswer: CheckAnswer = {
   state: 'refused',
   cause: { kind: 'source-rejected', message: 'expected `;`', place: specOpenGoal.place },
@@ -279,6 +279,68 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
     getSpecValue(await proveCommand.run(PROVE, project.context));
 
     expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([]);
+  });
+
+  it('writes the root of the proofs of each crate of the project that lacks one with --default-tactic', async () =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer)),
+    });
+    await writeSpecInternalCrates(project.projectFolderPath);
+    await writeFolderFiles(project.projectFolderPath, {
+      'crates/text/src/lib.rt': '',
+      'crates/text/proofs/Lib.antt': 'own proofs',
+      'crates/wire/src/lib.rt': '',
+      'crates/wire/elsewhere/README.md': '',
+      'bins/serve/src/main.rt': '',
+    });
+    await symlink('elsewhere', join(project.projectFolderPath, 'crates/wire/proofs'));
+
+    getSpecValue(await proveCommand.run(PROVE_WITH_DEFAULT_TACTIC, project.context));
+
+    const loadProofs = (folderPath: string): Promise<string> =>
+    {
+      return readFile(join(project.projectFolderPath, folderPath, PROOFS_ROOT_PATH), 'utf8');
+    };
+
+    expect(await loadProofs('crates/codec')).toBe(await loadProofs('.'));
+    expect(await loadProofs('crates/text')).toBe('own proofs');
+    expect(await readdir(join(project.projectFolderPath, 'crates/wire/elsewhere'))).toEqual(['README.md']);
+    expect(await readdir(join(project.projectFolderPath, 'bins/serve'))).toEqual(['src']);
+    expect(
+      await isPathPresent(join(project.projectFolderPath, '.rattlebell/crates/geometry/crates/codec/proofs')),
+    ).toBe(false);
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([
+      'Wrote proofs/Lib.antt, whose default tactic tries every goal.',
+      'Wrote crates/codec/proofs/Lib.antt, whose default tactic tries every goal.',
+      'crates/text/proofs/Lib.antt exists, so --default-tactic leaves it as it is.',
+      'crates/wire/proofs is a link, and bell reads no link, so no proof it leads to counts. Put the files themselves in its place.',
+    ]);
+  });
+
+  it('names the missing file of each crate with an open goal, the main one for a program below bins/', async () =>
+  {
+    const goals = ['crates/codec/src/lib.rt', 'crates/text/src/lib.rt', 'bins/serve/src/main.rt'].map((path) =>
+    {
+      return { ...specOpenGoal, place: { ...specOpenGoal.place, path: path } };
+    });
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(specAcceptedAnswer, buildGoalsOpenAnswer(goals))),
+    });
+    await writeSpecInternalCrates(project.projectFolderPath);
+    await writeFolderFiles(project.projectFolderPath, {
+      'crates/text/src/lib.rt': '',
+      'crates/text/proofs/Lib.antt': 'own proofs',
+      'crates/wire/src/lib.rt': '',
+      'bins/serve/src/main.rt': '',
+    });
+
+    getSpecValue(await proveCommand.run(PROVE, project.context));
+
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([
+      NO_PROOFS_NOTICE,
+      NO_PROOFS_NOTICE.replace('proofs/Lib.antt', 'crates/codec/proofs/Lib.antt'),
+    ]);
   });
 
   it('lists the open goals and what depends on them, and says which command gives the verdict', () =>

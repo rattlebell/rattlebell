@@ -1,10 +1,11 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
-import type { PackageName, ProgramName } from '@rattlebell/contract/names';
+import type { InternalCrateName, PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { PackageRules } from '@rattlebell/proof-system/package-rules';
 import type { CrateFolder, PackageEntries, PackagePrograms, ProofCrate } from '@rattlebell/proof-system/proof-system';
 
 import { listSortedPackageEntries } from '@rattlebell/contract/names';
+import { loadInternalCrateFolders } from '@rattlebell/proof-system/internal-crates';
 import { loadProgramFolders } from '@rattlebell/proof-system/package-programs';
 import { dependencyRules, projectRules } from '@rattlebell/proof-system/package-rules';
 import { loadProofCrate, loadProofPrograms } from '@rattlebell/proof-system/proof-crate';
@@ -28,10 +29,12 @@ export type InstalledCrates = InstalledProjectFiles & {
   programs: PackagePrograms;
 };
 
+const INTERNAL_CRATES_ACTION = 'read the internal crates of';
+
 export const loadPackageCrate = (params: Parameters<typeof loadProofCrate>[0]): Promise<BellResult<ProofCrate>> =>
 {
   return attemptFileSystemCall({
-    action: 'read the internal crates of',
+    action: INTERNAL_CRATES_ACTION,
     path: params.folderPath,
     call: () => loadProofCrate(params),
   });
@@ -60,6 +63,26 @@ export const loadFolderPrograms = (
     action: PROGRAMS_ACTION,
     path: folderPath,
     call: () => loadProgramFolders(folderPath, projectRules),
+  });
+};
+
+// The internal crates of that folder, also before it has a manifest that names its package.
+export const loadFolderInternalCrates = (
+  folderPath: string,
+  packageName: PackageName,
+): Promise<BellResult<PackageEntries<CrateFolder<InternalCrateName>>>> =>
+{
+  return attemptFileSystemCall({
+    action: INTERNAL_CRATES_ACTION,
+    path: folderPath,
+    call: () =>
+    {
+      return loadInternalCrateFolders({
+        packageName: packageName,
+        packageFolderPath: folderPath,
+        rules: projectRules,
+      });
+    },
   });
 };
 

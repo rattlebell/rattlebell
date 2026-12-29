@@ -257,7 +257,11 @@ describe('mutateProject', () =>
 
   it('ends with the errors of the compiler where the sources do not compile', async () =>
   {
-    const error = buildSpecRejectedError({ crateName: 'app', message: 'expected `;`' });
+    const error = buildSpecRejectedError({
+      crateName: 'app',
+      message: 'expected `;`',
+      unknownInternalCrateName: 'app___codec',
+    });
     const project = await setUpSpecMutatedProject(createSpecMutationProver({
       loadFunctions: () =>
       {
@@ -268,7 +272,7 @@ describe('mutateProject', () =>
     expect(getSpecError(await runMutation(project))).toMatchObject({
       code: 'build-failed',
       message: 'The compiler rejects the sources of the project:\n  app: expected `;`',
-      fix: expect.stringContaining('then run `bell mutate` again') as unknown,
+      fix: expect.stringMatching(/^app has no internal crate app___codec: .* then run `bell mutate` again/u) as unknown,
     });
   });
 

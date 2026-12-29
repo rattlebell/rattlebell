@@ -81,6 +81,23 @@ describe('buildPrograms', () =>
     });
   });
 
+  it('says why an internal crate is not in reach before the fix of its caller', async () =>
+  {
+    const error = await loadSpecBuildError({
+      success: true,
+      value: {
+        kind: 'sources-rejected',
+        errors: [
+          buildSpecRejectedError({ crateName: 'serve', message: 'an error', unknownInternalCrateName: 'json___codec' }),
+        ],
+      },
+    });
+
+    expect(error.fix).toBe(
+      'The crate json___codec is internal to json: only that package can use it, and any other one uses what the main crate json offers. Run it on x86-64 Linux.',
+    );
+  });
+
   it('passes on a failed release build where its caller has no other fix', async () =>
   {
     const failure = { code: 'build-failed', message: 'The disk is full.', fix: 'Free some space.' } as const;

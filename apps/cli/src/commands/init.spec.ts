@@ -20,10 +20,11 @@ import {
   buildFakeRegistrySpecContext,
   buildSpecCommandContextFromFetch,
   countTerminalWrites,
+  listSpecNoticeTexts,
 } from '../testing/command-context.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { buildSpecRegistryEntry } from '../testing/project-crates.ts';
+import { buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { initCommand } from './init.ts';
 
@@ -311,6 +312,7 @@ describe('bell init in a folder with sources', () =>
     { sourcePath: 'src/lib.rs', root: 'src/lib.rs' },
     { sourcePath: 'src/main.rt', root: 'src/main.rt' },
     { sourcePath: 'bins/serve/src/main.rt', root: 'src/lib.rt' },
+    { sourcePath: 'crates/codec/src/lib.rt', root: 'src/lib.rt' },
   ])('writes the manifest with the root $root and the lockfile alone beside $sourcePath', async (sources) =>
   {
     const folderPath = await createSpecProjectFolder('my_thing');
@@ -323,6 +325,59 @@ describe('bell init in a folder with sources', () =>
     expect(result.files).toEqual({ written: PROJECT_FILE_PATHS, kept: [] });
     expect(getSpecValue(await loadManifest(folderPath)).root).toBe(sources.root);
     expect(await listSpecProjectFiles(folderPath)).toEqual([sources.sourcePath, ...PROJECT_FILE_PATHS].toSorted());
+  });
+});
+
+describe('bell init in a folder of another package', () =>
+{
+  const setUpOuterPackage = async (
+    folderPath: string,
+    manifestText: string,
+  ): Promise<{ outerFolderPath: string; spec: FakeRegistrySpecContext; }> =>
+  {
+    const outerFolderPath = await createTemporaryFolder();
+
+    await writeFolderFiles(outerFolderPath, {
+      'rattlebell.json': manifestText,
+      [`${folderPath}/src/lib.rt`]: 'fn main() {}\n',
+    });
+
+    return { outerFolderPath: outerFolderPath, spec: await buildSpecContext(join(outerFolderPath, folderPath)) };
+  };
+
+  const outerManifestText = JSON.stringify(buildSpecCrateManifest({ name: 'acme__http' }));
+
+  it('says that an internal crate leaves its package, and leaves the manifest of that one alone', async () =>
+  {
+    const { outerFolderPath, spec } = await setUpOuterPackage('crates/codec', outerManifestText);
+
+    expect(getSpecValue(await runSpecInit(spec)).name).toBe('codec');
+    expect(listSpecNoticeTexts(spec.reportedEvents)).toEqual([
+      expect.stringMatching(/^crates\/codec leaves @acme\/http .* name it codec .* in place of acme__http___codec\.$/u),
+    ]);
+    expect(await readFile(join(outerFolderPath, 'rattlebell.json'), 'utf8')).toBe(outerManifestText);
+  });
+
+  it.each([
+    { title: 'a folder that is no internal crate', folderPath: 'tools/codec', manifestText: outerManifestText },
+    { title: 'a manifest that names no package', folderPath: 'crates/codec', manifestText: '{}' },
+  ])('says nothing for $title', async ({ folderPath, manifestText }) =>
+  {
+    const { spec } = await setUpOuterPackage(folderPath, manifestText);
+
+    getSpecValue(await runSpecInit(spec));
+
+    expect(listSpecNoticeTexts(spec.reportedEvents)).toEqual([]);
+  });
+
+  it('says nothing where the folder does not become a package', async () =>
+  {
+    const { spec } = await setUpOuterPackage('crates/codec', outerManifestText);
+
+    vi.mocked(createManifest).mockResolvedValueOnce({ success: false, error: specWriteError });
+
+    expect(getSpecError(await runSpecInit(spec))).toEqual(specWriteError);
+    expect(listSpecNoticeTexts(spec.reportedEvents)).toEqual([]);
   });
 });
 

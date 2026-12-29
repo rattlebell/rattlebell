@@ -32,7 +32,7 @@ import type { CommandContext, CommandEvent } from '../command.ts';
 import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 
 import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
-import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { internalCrateNameSchema, packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
@@ -63,19 +63,22 @@ export const buildSpecCrateAnswer = (name: string, answer: CheckAnswer): CrateAn
   return { name: packageNameSchema.parse(name), version: specCrateVersion, answer: answer };
 };
 
-// An error of the compiler that names no internal crate out of its reach.
 export const buildSpecRejectedError = (params: {
   crateName: string;
   message: string;
   // Left out, the error is of the whole crate.
   place?: SourcePlace;
+  // Left out, the error misses no internal crate.
+  unknownInternalCrateName?: string;
 }): RejectedSourceError =>
 {
   return {
     crateName: packageNameSchema.parse(params.crateName),
     message: params.message,
     place: params.place ?? null,
-    unknownInternalCrateName: null,
+    unknownInternalCrateName: params.unknownInternalCrateName === undefined
+      ? null
+      : internalCrateNameSchema.parse(params.unknownInternalCrateName),
   };
 };
 

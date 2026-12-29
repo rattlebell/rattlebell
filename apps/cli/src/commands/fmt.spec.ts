@@ -157,6 +157,27 @@ describe('fmtCommand on a project', () =>
     expect(project.reportedEvents).toEqual([{ kind: 'activity', label: 'Formatting 5 files', progress: null }]);
   });
 
+  it('formats the internal crates of the project, and no package below crates/', async () =>
+  {
+    const project = await setUp({
+      files: {
+        'src/lib.rt': ' loose',
+        'crates/codec/src/lib.rt': ' loose',
+        'crates/codec/proofs/Lib.antt': 'unknown',
+        'crates/tool/rattlebell.json': '{}',
+        'crates/tool/src/lib.rt': ' loose',
+      },
+    });
+
+    expect(getSpecValue(await fmtCommand.run(formatInput, project.context))).toMatchObject({
+      fileCount: 3,
+      changed: ['crates/codec/src/lib.rt', 'src/lib.rt'],
+      skipped: [{ path: 'crates/codec/proofs/Lib.antt' }],
+    });
+    expect(await project.loadText('crates/codec/src/lib.rt')).toBe('loose');
+    expect(await project.loadText('crates/tool/src/lib.rt')).toBe(' loose');
+  });
+
   it('works in a new folder of the store, and deletes it', async () =>
   {
     const project = await setUp({ files: { 'src/lib.rt': 'tidy' } });
