@@ -5,7 +5,7 @@ import type { LockedPackage } from '@rattlebell/contract/lockfile';
 import { findOwnEntry, packageNameSchema } from '@rattlebell/contract/names';
 
 import { buildSpecAppLockfile, buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
-import { collectShortestChains } from './dependency-chains.ts';
+import { buildShortestChainFinder } from './dependency-chains.ts';
 
 // The dependencies of http stand out of order, so the first chain by name does not follow from the lockfile.
 const { packages } = buildSpecAppLockfile({
@@ -30,7 +30,7 @@ const getLockedEntry = (name: string): LockedPackage =>
   return locked;
 };
 
-describe('collectShortestChains', () =>
+describe('buildShortestChainFinder', () =>
 {
   it.each([
     { title: 'a direct dependency as a chain of itself', starts: ['http', 'json'], target: 'json', chain: ['json'] },
@@ -61,7 +61,8 @@ describe('collectShortestChains', () =>
       name: 'app',
       dependencies: Object.fromEntries(example.starts.map((name) => [name, '^1.0.0'])),
     });
-    const chain = collectShortestChains(manifest, packages).get(packageNameSchema.parse(example.target)) ?? null;
+    const findChain = buildShortestChainFinder(manifest, packages);
+    const chain = findChain(packageNameSchema.parse(example.target));
 
     expect(chain).toEqual(example.chain?.map((name) => ({ name: name, locked: getLockedEntry(name) })) ?? null);
   });

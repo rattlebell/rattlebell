@@ -71,11 +71,11 @@ const arrangeInstalledProject = (): void =>
   arrangeProjectFiles({ project: project, lockfile: lockfile });
 };
 
-const runWhy = (positionals: string[]): ReturnType<typeof whyCommand.run> =>
+const runWhy = (positionals: string[], shortest = false): ReturnType<typeof whyCommand.run> =>
 {
   const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
 
-  return whyCommand.run({ options: {}, positionals: positionals }, spec.context);
+  return whyCommand.run({ options: { shortest: shortest }, positionals: positionals }, spec.context);
 };
 
 const runWhyChainNames = async (positionals: string[]): Promise<string[][]> =>
@@ -97,7 +97,7 @@ describe('bell why', () =>
     arrangeInstalledProject();
     const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
 
-    const outcome = await whyCommand.run({ options: {}, positionals: ['serde'] }, spec.context);
+    const outcome = await whyCommand.run({ options: { shortest: false }, positionals: ['serde'] }, spec.context);
 
     expect(outcome).toEqual({
       success: true,
@@ -130,6 +130,40 @@ describe('bell why', () =>
     ]);
   });
 
+  it('shows just the first shortest chain on request, including when several tie', async () =>
+  {
+    arrangeInstalledProject();
+
+    const result = getSpecValue(await runWhy(['itoa'], true));
+    const all = getSpecValue(await runWhy(['itoa']));
+
+    expect(result).toEqual({ ...all, shortestOnly: true, chains: all.chains.slice(0, 1) });
+    expect(drawSpecResult(whyCommand, result)).toEqual({
+      person: `
+  A shortest chain from app to itoa 0.4.0
+
+  app
+  └─ json 1.0.0
+     └─ itoa 0.4.0
+`,
+      plain: `A shortest chain from app to itoa 0.4.0
+app → json 1.0.0 → itoa 0.4.0
+`,
+    });
+  });
+
+  it('can select a direct path dependency or leave an unreached entry without a chain', async () =>
+  {
+    arrangeInstalledProject();
+
+    const direct = getSpecValue(await runWhy(['@acme/file_path'], true));
+    const stale = getSpecValue(await runWhy(['stale'], true));
+
+    expect(direct.chains).toEqual([[{ name: 'acme__file_path', locked: lockedFilePath }]]);
+    expect(stale).toMatchObject({ chains: [], shortestOnly: true });
+    expect(drawSpecResult(whyCommand, stale).plain).toContain('no dependency of app leads to it');
+  });
+
   it('ends a chain at a package already on it, so a cycle in the lockfile ends', async () =>
   {
     const cyclicLockfile = lockfileFormat2Schema.parse({
@@ -143,6 +177,7 @@ describe('bell why', () =>
     arrangeProjectFiles({ project: buildProject({ left: '^1.0.0' }), lockfile: cyclicLockfile });
 
     expect(await runWhyChainNames(['leaf'])).toEqual([['left', 'right', 'leaf']]);
+    expect(getSpecValue(await runWhy(['leaf'], true)).chains).toEqual(getSpecValue(await runWhy(['leaf'])).chains);
     expect(await runWhyChainNames(['left'])).toEqual([['left']]);
   });
 

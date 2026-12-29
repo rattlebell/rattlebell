@@ -30,7 +30,7 @@ import type { LoadDocument } from '../resolve/resolve.ts';
 import type { AuditFix } from './audit-fix.ts';
 
 import { parseSeverityOption } from '../lib/advisory-fields.ts';
-import { collectShortestChains } from '../lib/dependency-chains.ts';
+import { buildShortestChainFinder } from '../lib/dependency-chains.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { nameEachMissingDocument } from '../lib/offline.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
@@ -344,7 +344,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
       fix: AuditFix | null;
     }): AuditResult =>
     {
-      const chains = collectShortestChains(project.manifest, params.lockfile.packages);
+      const findChain = buildShortestChainFinder(project.manifest, params.lockfile.packages);
 
       return {
         projectName: project.manifest.name,
@@ -353,7 +353,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
           return buildAuditFinding({
             finding: finding,
             heldFixes: params.heldFixes,
-            chain: chains.get(finding.name) ?? [],
+            chain: findChain(finding.name) ?? [],
           });
         }),
         unchecked: params.audit.unchecked,

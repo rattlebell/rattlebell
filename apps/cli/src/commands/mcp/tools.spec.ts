@@ -25,7 +25,7 @@ describe('tools', () =>
       get_contracts: ['package', 'path', 'folder', 'start'],
       prove: ['function', 'folder', 'start'],
       check: ['timeoutSeconds', 'folder', 'start'],
-      why_package: ['package', 'folder', 'start'],
+      why_package: ['package', 'shortest', 'folder', 'start'],
       get_capabilities: ['package', 'folder', 'start'],
       audit: ['package', 'folder', 'start'],
       add_package: ['package', 'range', 'folder'],

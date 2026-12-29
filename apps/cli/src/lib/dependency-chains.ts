@@ -11,27 +11,34 @@ export type DependencyChainLink = {
   locked: LockedPackage;
 };
 
-// The shortest chain to each locked package the direct dependencies reach, the first by name among equals. It has to stay
-// the one compareChains of bell why puts first, as the docs of bell audit promise.
-export const collectShortestChains = (
+// The first chain compareChains of bell why would list. Keep one predecessor per package and follow them back for the
+// packages a caller asks about, so a long chain costs no copy of every prefix along it.
+export const buildShortestChainFinder = (
   manifest: ManifestDependencyLists,
   packages: LockfileFormat2['packages'],
-): Map<PackageName, DependencyChainLink[]> =>
+): (name: PackageName) => DependencyChainLink[] | null =>
 {
-  const chains = new Map<PackageName, DependencyChainLink[]>();
+  const reachedFrom = collectNamesReachableFromManifest(manifest, packages);
 
-  // Breadth-first, so the chain of the name that reached a package stands before the package takes its turn.
-  for (const [name, reachedFromName] of collectNamesReachableFromManifest(manifest, packages))
+  return (name) =>
   {
-    const locked = findOwnEntry(packages, name);
+    const chain: DependencyChainLink[] = [];
+    let current: PackageName | null = name;
 
-    if (locked !== null)
+    while (current !== null)
     {
-      const chainBefore = reachedFromName === null ? [] : chains.get(reachedFromName) ?? [];
+      const locked = findOwnEntry(packages, current);
+      const previous = reachedFrom.get(current);
 
-      chains.set(name, [...chainBefore, { name: name, locked: locked }]);
+      if (locked === null || previous === undefined)
+      {
+        return null;
+      }
+
+      chain.push({ name: current, locked: locked });
+      current = previous;
     }
-  }
 
-  return chains;
+    return chain.reverse();
+  };
 };

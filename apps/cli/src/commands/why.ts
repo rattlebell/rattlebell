@@ -1,6 +1,6 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
-import type { DependencyListName } from '@rattlebell/contract/manifest';
+import type { DependencyListName, ManifestDependencyLists } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -14,6 +14,7 @@ import type { DependencyChainLink } from '../lib/dependency-chains.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { TreeNode } from '../output/blocks.ts';
 
+import { buildShortestChainFinder } from '../lib/dependency-chains.ts';
 import { isUnsafeList } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { collectNamesLeadingTo } from '../lib/locked-packages.ts';
@@ -30,6 +31,8 @@ export type WhyResult = {
   list: DependencyListName | null;
   // Whether that list is unsafeDependencies.
   isUnsafe: boolean;
+  // Present only when --shortest asked for the first chain alone.
+  shortestOnly?: true;
   // Each chain runs from a direct dependency of the project to the package; empty when no chain reaches it.
   chains: DependencyChainLink[][];
 };
@@ -81,13 +84,22 @@ const compareChains = (left: DependencyChainLink[], right: DependencyChainLink[]
   return compareCodeUnits(formatChainKey(left), formatChainKey(right));
 };
 
-// Every chain without a repeated package from a direct dependency of the project to the target.
+// Every chain without a repeated package from a direct dependency of the project to the target, or the first alone.
 const findDependencyChains = (params: {
-  rootDependencyNames: PackageName[];
+  manifest: ManifestDependencyLists;
   packages: LockfileFormat2['packages'];
   targetName: PackageName;
+  shortest: boolean;
 }): DependencyChainLink[][] =>
 {
+  if (params.shortest)
+  {
+    const findChain = buildShortestChainFinder(params.manifest, params.packages);
+    const chain = findChain(params.targetName);
+
+    return chain === null ? [] : [chain];
+  }
+
   // Only a package that leads to the target can carry a chain, so the walk enters no other.
   const leadingNames = collectNamesLeadingTo(params.packages, params.targetName);
 
@@ -115,7 +127,7 @@ const findDependencyChains = (params: {
       .flatMap((dependencyName) => findChainsFrom(dependencyName, chain));
   };
 
-  return params.rootDependencyNames
+  return listPackageNames(getDirectDependencies(params.manifest))
     .filter((name) => leadingNames.has(name))
     .flatMap((name) => findChainsFrom(name, []))
     .toSorted(compareChains);
@@ -125,6 +137,16 @@ const findDependencyChains = (params: {
 // holds it once, so none is the start of another.
 const buildChainNodes = (chains: DependencyChainLink[][]): TreeNode[] =>
 {
+  const [only] = chains;
+
+  if (chains.length === 1 && only !== undefined)
+  {
+    return only.reduceRight<TreeNode[]>((children, link) =>
+    {
+      return [{ text: buildPackageText(link.name, link.locked), children: children }];
+    }, []);
+  }
+
   const chainsByStart = Map.groupBy(chains.filter((chain) => chain.length > 0), (chain) => chain[0]?.name);
 
   return [...chainsByStart.values()].flatMap((started): TreeNode[] =>
@@ -150,7 +172,9 @@ export const whyCommand: Command<'why', WhyResult> = {
       return name;
     }
 
-    const commandLine = `bell why ${formatPackageDisplayName(name.value)}`;
+    const commandLine = `bell why ${formatPackageDisplayName(name.value)}${
+      input.options.shortest ? ' --shortest' : ''
+    }`;
     const files = await loadInstalledProjectFiles(context.cwd, commandLine);
 
     if (!files.success)
@@ -166,11 +190,11 @@ export const whyCommand: Command<'why', WhyResult> = {
     }
 
     const { project, lockfile } = files.value;
-    const rootDependencyNames = listPackageNames(getDirectDependencies(project.manifest));
     const chains = findDependencyChains({
-      rootDependencyNames: rootDependencyNames,
+      manifest: project.manifest,
       packages: lockfile.packages,
       targetName: name.value,
+      shortest: input.options.shortest,
     });
 
     const list = findDependencyList(project.manifest, name.value);
@@ -183,6 +207,7 @@ export const whyCommand: Command<'why', WhyResult> = {
         locked: locked.value,
         list: list,
         isUnsafe: isUnsafeList(list),
+        ...(input.options.shortest ? { shortestOnly: true } : {}),
         chains: chains,
       },
     };
@@ -206,10 +231,15 @@ export const whyCommand: Command<'why', WhyResult> = {
     }
 
     const chains = formatCount(result.chains.length, 'chain', 'chains');
-    const chainsStatement = ` is in the graph of ${projectName} through ${chains}`;
+    const summary = result.shortestOnly === true
+      ? buildNote([{ role: 'content', text: `A shortest chain from ${projectName} to ` }, ...target, waivingSpan])
+      : buildNote([...target, waivingSpan, {
+        role: 'content',
+        text: ` is in the graph of ${projectName} through ${chains}`,
+      }]);
 
     return [
-      buildNote([...target, waivingSpan, { role: 'content', text: chainsStatement }]),
+      summary,
       { kind: 'tree', roots: [{ text: projectName, children: buildChainNodes(result.chains) }] },
     ];
   },

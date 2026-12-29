@@ -94,6 +94,7 @@ A client that starts an MCP server over stdio takes the command `bell` with the 
 What a tool answers comes from the [`--json` result](/docs/json-output) of its command, and a field it takes over keeps its name. Each result holds at most one long list, so `prove` and `check` answer the packages of that result as `answers`: one entry for each open goal, and one for each package without one. An error is the error of `bell`, with its [code and its fix](/docs/errors).
 
 - **`folder`**, on each tool, picks a project inside the folder of the server.
+- **`shortest`**, set to `true` on `why_package`, asks for one shortest chain. This is the first chain [`bell why`](/docs/dependencies#why-a-package-is-in-the-graph) lists.
 - **`start`**, on each tool with a list, is the number of entries to skip. Each call of `prove` and `check` proves again, so naming a `function` is faster than reading on.
 - **`function`**, of `prove`, is the name a goal gives its function, such as `Point-scale` for `geometry::Point::scale`. The whole project is proved all the same.
 - **`package`** is one of `rattlebell.lock`, or for most tools the project itself. For any other, a tool ends with `not-in-graph` before it runs anything. `add_package` alone takes a new one, by the rules below.
