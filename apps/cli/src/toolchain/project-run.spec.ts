@@ -21,10 +21,11 @@ import {
   SPEC_MAC_HOST,
   SPEC_SUPPORTED_HOST,
   SPEC_UNSUPPORTED_HOST,
+  SPEC_WINDOWS_HOST,
 } from '../testing/command-context.ts';
 import { SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
 import { SPEC_COMPILER_TEXT, specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
-import { createSpecDocker } from '../testing/docker.ts';
+import { createSpecDocker, listSpecDockerVolumes } from '../testing/docker.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
 import {
   specAppLockfile,
@@ -34,6 +35,7 @@ import {
 } from '../testing/project-crates.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
 import { SPEC_TOOLCHAIN_LIST_ROUTE } from '../testing/served-answers.ts';
+import { buildToolchainVolumeNames } from './docker/toolchain-volume.ts';
 import { openBuildRun, openFormatRun, openProofRun, openStoredBuildRun } from './project-run.ts';
 
 type SpecBuildRun = ReturnType<typeof openBuildRun>;
@@ -273,12 +275,49 @@ describe('openBuildRun', () =>
       kind: 'container',
       user: { userId: 501, groupId: 20 },
       imagePull: 'missing',
+      hostSystem: 'posix',
     });
     expect(project.proofSystem.starts).toEqual([{
-      route: { kind: 'container', user: { userId: 501, groupId: 20 }, imagePull: 'missing', pythonFault: null },
+      route: {
+        kind: 'container',
+        user: { userId: 501, groupId: 20 },
+        imagePull: 'missing',
+        toolchainPlace: 'folder',
+        pythonFault: null,
+      },
       commandText: 'bell build',
     }]);
     expect(project.reportedEvents).toEqual([]);
+  });
+
+  it('copies the toolchain into a volume on Windows before the first run alone, and says so', async () =>
+  {
+    const docker = await createSpecDocker('exit 0');
+    const project = await setUp({ host: SPEC_WINDOWS_HOST, env: { PATH: `${docker.folderPath}:/usr/bin:/bin` } });
+
+    const opened = getSpecValue(await openSpecBuildRun(project.context));
+    const names = buildToolchainVolumeNames(opened.run.toolchain.folderPath);
+
+    getSpecValue(await openSpecBuildRun(project.context));
+
+    expect(await listSpecDockerVolumes(docker)).toEqual([names.toolchain, names.whole]);
+    expect(project.reportedEvents).toEqual([
+      {
+        kind: 'activity',
+        label: 'Copying the toolchain into a Docker volume, once for this toolchain',
+        progress: null,
+      },
+    ]);
+    expect(opened.programRoute).toMatchObject({ kind: 'container', hostSystem: 'windows' });
+  });
+
+  it('starts no proof system where Docker does not take the copy of the toolchain', async () =>
+  {
+    const docker = await createSpecDocker('exit 1');
+    const project = await setUp({ host: SPEC_WINDOWS_HOST, env: { PATH: `${docker.folderPath}:/usr/bin:/bin` } });
+
+    expect(getSpecError(await openSpecBuildRun(project.context)).code).toBe('docker-run-failed');
+    expect(project.proofSystem.starts).toEqual([]);
   });
 
   it('answers the fault of Docker on another platform', async () =>

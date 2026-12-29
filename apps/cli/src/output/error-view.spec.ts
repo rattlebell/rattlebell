@@ -7,48 +7,46 @@ import { buildErrorBlocks } from './error-view.ts';
 
 const drawSpecError = (
   error: BellError,
-  options: { command?: string; platform?: string; isVerbose?: boolean; } = {},
+  options: { command?: string; isVerbose?: boolean; } = {},
 ): string =>
 {
   return drawSpecPerson(
     (reader) => buildErrorBlocks({ error: error, view: null, command: options.command ?? 'build', reader: reader }),
-    { isVerbose: options.isVerbose ?? false, platform: options.platform ?? 'darwin' },
+    { isVerbose: options.isVerbose ?? false, platform: 'darwin' },
   );
 };
 
 const dockerError: BellError = {
   code: 'docker-not-running',
   message: '`docker version` exited with the code 1',
-  fix: 'Start Docker, then run `bell build` again.',
+  fix: 'Start Docker and wait for it. Then run `bell build` again.',
 };
 
 describe('buildErrorBlocks', () =>
 {
-  it('gives a known code a headline, one sentence, and the command to run again', () =>
+  it.each(
+    [
+      { code: 'docker-not-running', headline: 'Docker is not ready' },
+      { code: 'docker-not-found', headline: 'Docker is not installed' },
+    ] as const,
+  )('gives $code a headline, its own fix, and the command to run again', ({ code, headline }) =>
   {
-    expect(drawSpecError(dockerError)).toBe(`
-  ✗ Docker is not running
-    Start Docker Desktop, then run it again
+    expect(drawSpecError({ ...dockerError, code: code })).toBe(`
+  ✗ ${headline}
+    Start Docker and wait for it. Then run b build again.
 
   Next   b build
 `);
   });
 
-  it('gives no advice for Linux on a Mac, and none for a Mac on Linux', () =>
-  {
-    expect(drawSpecError(dockerError)).not.toContain('group docker');
-    expect(drawSpecError(dockerError, { platform: 'linux' })).toContain('group docker');
-    expect(drawSpecError(dockerError, { platform: 'linux' })).not.toContain('Docker Desktop');
-  });
-
   it('shows the message and the fix too with --verbose', () =>
   {
     expect(drawSpecError(dockerError, { isVerbose: true })).toBe(`
-  ✗ Docker is not running
-    Start Docker Desktop, then run it again
+  ✗ Docker is not ready
+    Start Docker and wait for it. Then run b build again.
 
   docker version exited with the code 1
-  Start Docker, then run b build again.
+  Start Docker and wait for it. Then run b build again.
 
   Next   b build
 `);

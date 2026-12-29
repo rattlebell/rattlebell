@@ -719,7 +719,8 @@ export const saveLink = async (params: {
     action: 'create the link',
     path: temporaryLinkPath,
     // On Windows a junction, which needs no privilege and leads to a folder alone. The link of a kept command leads to a
-    // program file, but no published program runs on Windows, so bell saves none there. Elsewhere the type is ignored.
+    // program file, but Windows runs a published program in Docker alone, so bell saves none there. Elsewhere the type is
+    // ignored.
     call: () => symlink(params.targetPath, temporaryLinkPath, 'junction'),
   });
 
