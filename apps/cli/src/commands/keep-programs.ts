@@ -121,7 +121,7 @@ type PackageToKeep = {
   requestedPrograms: RequestedPrograms;
   // The version a call of `bell add -g` or `bell x` that an error suggests names; null names none.
   suggestedVersion: Version | null;
-  // --yes. A program that is kept already at the version needs no answer either.
+  // --yes. A program that is kept already at the version needs no answer either, while its file is the kept one.
   isConfirmed: boolean;
   commandText: 'bell add -g' | 'bell update -g';
   confirmedCallText: string;
@@ -239,17 +239,44 @@ const loadCurrentCommands = async (
     : loaded;
 };
 
-// Whether the question for the programs had its answer, whoever gave it, when each of them was kept at this version.
-const isEveryProgramKept = (params: PackageToKeep, names: ProgramName[]): boolean =>
+const isVersionKept = (params: PackageToKeep): boolean =>
 {
-  return params.keptPackage?.version === params.loaded.resolved.version.version
-    && names.every((name) => isCommandHeld(params.keptPackage, name));
+  return params.keptPackage?.version === params.loaded.resolved.version.version;
+};
+
+// Whether the kept package holds the very file this machine would get now. A build has no listed file, so it counts
+// while it takes the sources of the kept combination.
+const isSupplyKept = (params: PackageToKeep, supply: ProgramSupply): boolean =>
+{
+  const { keptPackage } = params;
+
+  return keptPackage !== null
+    && isVersionKept(params)
+    && keptPackage.commands.some((command) => isCommandSupplied(command, supply))
+    && (supply.kind === 'proved' || isSameCombination(keptPackage.dependencies, params.loaded.resolved.dependencies));
+};
+
+const getSupplyName = (supply: ProgramSupply): ProgramName =>
+{
+  return supply.kind === 'proved' ? supply.program.name : supply.name;
+};
+
+// Whether the question for the programs had its answer, whoever gave it: each of them is kept at this version, with the
+// file it has now. Another file of the same version, as a new combination brings it, had none.
+const isEveryProgramKept = (params: PackageToKeep, names: ProgramName[], supplies: ProgramSupply[]): boolean =>
+{
+  return names.every((name) =>
+  {
+    return supplies.some((supply) => getSupplyName(supply) === name && isSupplyKept(params, supply));
+  });
 };
 
 const bringMissingCommands = async (params: {
   toKeep: PackageToKeep;
   // Of the commands that are missing.
   looks: CommandLook[];
+  // Of every program to keep.
+  supplies: ProgramSupply[];
   findOtherWay: FindOtherWay;
 }): Promise<BellResult<ReadyCommand[]>> =>
 {
@@ -259,7 +286,8 @@ const bringMissingCommands = async (params: {
     loaded: params.toKeep.loaded,
     names: names,
     wantedTarget: null,
-    isConfirmed: params.toKeep.isConfirmed || isEveryProgramKept(params.toKeep, names),
+    isConfirmed: params.toKeep.isConfirmed || isEveryProgramKept(params.toKeep, names, params.supplies),
+    isVersionKept: isVersionKept(params.toKeep) && names.some((name) => isCommandHeld(params.toKeep.keptPackage, name)),
     commandText: params.toKeep.commandText,
     confirmedCallText: params.toKeep.confirmedCallText,
     findOtherWay: params.findOtherWay,
@@ -498,6 +526,7 @@ export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellRe
   const broughtCommands = await bringMissingCommands({
     toKeep: params,
     looks: settled.value.looks.filter((look) => !currentNames.includes(look.name)),
+    supplies: settled.value.supplies,
     findOtherWay: settled.value.findOtherWay,
   });
 

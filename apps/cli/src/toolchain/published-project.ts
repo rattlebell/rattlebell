@@ -45,7 +45,8 @@ const getRootVersion = (resolved: ResolvedPackage): LockedRegistryVersion =>
   return { name: resolved.name, version: resolved.version.version, integrity: resolved.version.integrity };
 };
 
-const listSourceVersions = (resolved: ResolvedPackage): LockedRegistryVersion[] =>
+// The version and every one below it, whose sources a build takes.
+export const listSourceVersions = (resolved: ResolvedPackage): LockedRegistryVersion[] =>
 {
   return [getRootVersion(resolved), ...resolved.dependencies];
 };

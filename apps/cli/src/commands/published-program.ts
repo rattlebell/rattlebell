@@ -1,10 +1,11 @@
 import type { ServedProgram } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
+import type { Integrity, Version } from '@rattlebell/contract/versions';
 import type { CandidateContext, YoungVersion } from '@rattlebell/resolver/version-refusals';
 
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
@@ -15,6 +16,7 @@ import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
 import { formatRefusedVersion, projectlessRoot } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
+import type { ApprovalState, ApprovedFiles, NeededFiles } from '../lib/program-approvals.ts';
 import type { Fact } from '../output/blocks.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { FindOtherWay, ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
@@ -32,7 +34,7 @@ import { COMPILER_IMAGE_TEXT } from '../toolchain/docker/faults.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
 import { prepareProgramRoute } from '../toolchain/program-run.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
-import { findMissingBuildTexts, resolveReportedPackage } from '../toolchain/published-project.ts';
+import { findMissingBuildTexts, listSourceVersions, resolveReportedPackage } from '../toolchain/published-project.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { confirmStep, isYesAnswer } from './unconfirmed-step.ts';
 
@@ -199,6 +201,8 @@ type VersionToConfirm = {
   supplies: ProgramSupply[];
   // How the programs will run.
   routeKind: ProgramRouteKind;
+  // Whether programs of this version stand on this machine already, so that the question comes for other files.
+  isVersionKept: boolean;
   confirmedCallText: string;
 };
 
@@ -267,19 +271,34 @@ const routeTexts: Record<ProgramRouteKind, RouteTexts> = {
   native: {
     title: 'with the rights of your user',
     reach: null,
-    approval: 'A yes counts for every program of this version, and bell does not ask again.',
+    approval:
+      'A yes counts for every program of this version as the registry lists them now. bell asks again only when their files change.',
   },
   container: {
     title: 'in Docker',
     reach:
       'In Docker the program reaches the current folder, which it can change, the variables of your shell without those of bell, and the network with the services of this machine. It reaches nothing else of this machine.',
     approval:
-      'A yes counts for every program of this version in Docker, and bell does not ask again there. It asks before one runs with the rights of your user.',
+      'A yes counts for every program of this version in Docker as the registry lists them now. bell asks again there only when their files change. It asks before one runs with the rights of your user.',
   },
 };
 
-const buildVersionQuestion = (params: VersionToConfirm): PersonQuestion =>
+// Why the question comes for a version a person agreed to before; null for a version nobody agreed to.
+const repeatTexts: Record<Exclude<ApprovalState, 'approved'>, string | null> = {
+  changed:
+    'The program files of this version changed since you agreed to run it: the registry lists other files for it now, as it does once the version is proved with a new version of a package below it.',
+  unrecorded:
+    'You agreed to this version with an older bell, which did not keep which program files a yes covers. So bell asks once more.',
+  none: null,
+};
+
+const buildVersionQuestion = (
+  params: VersionToConfirm,
+  approvalState: Exclude<ApprovalState, 'approved'>,
+): PersonQuestion =>
 {
+  const repeatText = repeatTexts[approvalState];
+
   const supplyKinds = [...new Set(params.supplies.map((supply) => supply.kind))];
   const texts = routeTexts[params.routeKind];
 
@@ -289,6 +308,7 @@ const buildVersionQuestion = (params: VersionToConfirm): PersonQuestion =>
         state: 'attention',
         title: `Code of ${formatResolvedPackage(params.loaded.resolved)} will run ${texts.title}`,
         body: [
+          ...(repeatText === null ? [] : [buildNote(repeatText)]),
           buildFactTable(listVersionFacts(params)),
           buildNote(...supplyKinds.map((kind) => proofTexts[kind].meaning)),
           ...(texts.reach === null ? [] : [buildNote(texts.reach)]),
@@ -300,7 +320,37 @@ const buildVersionQuestion = (params: VersionToConfirm): PersonQuestion =>
   };
 };
 
-// Ends the command unless a person agrees to the version, or did so before.
+const sortIntegrities = (integrities: Integrity[]): Integrity[] =>
+{
+  return [...new Set(integrities)].toSorted(compareCodeUnits);
+};
+
+// What a yes to the version covers: every file the registry serves of its programs now, those of the call among them,
+// and the sources a build takes.
+const listFilesToApprove = (params: VersionToConfirm, needed: NeededFiles): ApprovedFiles =>
+{
+  const { resolved } = params.loaded;
+  const servedPrograms = (resolved.programSet?.programs ?? []).filter((program) => program.state === 'served');
+
+  return {
+    programs: sortIntegrities([...servedPrograms.map((program) => program.integrity), ...needed.programs]),
+    sources: sortIntegrities(listSourceVersions(resolved).map((version) => version.integrity)),
+  };
+};
+
+const listNeededFiles = (params: VersionToConfirm): NeededFiles =>
+{
+  const sourceVersions = listSourceVersions(params.loaded.resolved);
+
+  return {
+    programs: params.supplies.flatMap((supply) => supply.kind === 'proved' ? [supply.program.integrity] : []),
+    sources: params.supplies.some((supply) => supply.kind === 'built')
+      ? sortIntegrities(sourceVersions.map((version) => version.integrity))
+      : null,
+  };
+};
+
+// Ends the command unless a person agrees to the files of the version, or did so before.
 const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null>> =>
 {
   const { resolved } = params.loaded;
@@ -309,15 +359,21 @@ const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null
     name: resolved.name,
     version: resolved.version.version,
   };
+  const needed = listNeededFiles(params);
+  const approvalState = await params.context.approvals.findApproval(version, needed, params.routeKind);
 
-  if (await params.context.approvals.hasApproval(version, params.routeKind))
+  if (approvalState === 'approved')
   {
     return { success: true, value: null };
   }
 
   const confirmed = await confirmStep({
     askPerson: params.context.askPerson,
-    question: buildVersionQuestion(params),
+    // The programs that are kept had an answer, which no file of the approvals may hold.
+    question: buildVersionQuestion(
+      params,
+      approvalState === 'none' && params.isVersionKept ? 'changed' : approvalState,
+    ),
     isConfirming: isYesAnswer,
     expectedAnswer: 'yes',
     step: `the run of code of ${formatResolvedPackage(resolved)}`,
@@ -330,7 +386,11 @@ const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null
     return confirmed;
   }
 
-  const saved = await params.context.approvals.saveApproval(version, params.routeKind);
+  const saved = await params.context.approvals.saveApproval(
+    version,
+    listFilesToApprove(params, needed),
+    params.routeKind,
+  );
 
   if (!saved.success)
   {
@@ -480,6 +540,8 @@ export const bringPublishedPrograms = async (params: {
   wantedTarget: string | null;
   // Whether the caller holds an answer to the question already.
   isConfirmed: boolean;
+  // Whether the caller holds programs of this version already, others than it brings now.
+  isVersionKept: boolean;
   commandText: CompilerCommandText;
   // The whole call that passes without the question, such as `bell x --bin migrate --yes @acme/http@1.0.0`.
   confirmedCallText: string;
@@ -564,6 +626,7 @@ export const bringPublishedPrograms = async (params: {
       loaded: params.loaded,
       supplies: supplies.value,
       routeKind: route.kind,
+      isVersionKept: params.isVersionKept,
       confirmedCallText: params.confirmedCallText,
     });
 

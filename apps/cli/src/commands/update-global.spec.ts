@@ -272,7 +272,7 @@ describe('bell update -g', () =>
     expect(await runSpecShell(published.context, 'http; migrate')).toBe('http 1.2.0\nmigrate 1.2.0');
   });
 
-  it('takes the programs of a new combination of the same version without a question', async () =>
+  it('takes the programs of a new combination of the same version only once somebody agrees to them', async () =>
   {
     const oldSet = { dependencies: { acme__io: '1.0.0' }, programs: [httpFile.program] };
     const combinedFile = buildSpecVersionFile('http', '1.2.0-with-io-1.1.0');
@@ -291,13 +291,47 @@ describe('bell update -g', () =>
       answers: answerSpecPackage('acme__io', [{ version: '1.0.0' }, { version: '1.1.0' }]),
     });
 
-    // Nobody is there to answer.
-    expect(await updateOnly(published.context, { yes: false })).toMatchObject({
+    // Nobody is there to answer for the other file.
+    expect(getFailure(await updateOnly(published.context, { yes: false })).code).toBe('confirmation-required');
+    expect(await runSpecShell(published.context, 'http')).toBe('http 1.2.0');
+
+    expect(await updateOnly(published.context)).toMatchObject({
       outcome: 'updated',
       previousVersion: '1.2.0',
       version: '1.2.0',
     });
     expect(await runSpecShell(published.context, 'http')).toBe('http 1.2.0-with-io-1.1.0');
+  });
+
+  it('asks before it moves a command to another file of the kept version, and says that the files changed', async () =>
+  {
+    const laterFile = buildSpecVersionFile('http', '1.2.0-listed-later');
+    const published = await setUpSpecPublishedPackage({ files: [httpFile] });
+    const person = buildSpecPerson('y');
+    const context = { ...published.context, askPerson: person.askPerson };
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
+    published.republish({ files: [laterFile] });
+
+    expect(getFailure(await updateOnly(published.context, { yes: false })).code).toBe('confirmation-required');
+    expect(listSpecFileRequests(published.registry)).toHaveLength(1);
+    expect(await runSpecShell(published.context, 'http')).toBe('http 1.2.0');
+
+    expect(await updateOnly(context, { yes: false })).toMatchObject({ outcome: 'updated', version: '1.2.0' });
+    expect(person.questions).toHaveLength(1);
+    expect(person.questions[0]).toContain('The program files of this version changed since you agreed to run it');
+    expect(await runSpecShell(published.context, 'http')).toBe('http 1.2.0-listed-later');
+
+    // The yes is kept with the file, so nobody has to be there for it again.
+    await rm(published.programsFolderPath, { recursive: true });
+    published.republish({ files: [httpFile] });
+
+    expect(getFailure(await updateOnly(published.context, { yes: false })).code).toBe('confirmation-required');
+
+    published.republish({ files: [laterFile] });
+
+    expect(await updateOnly(published.context, { yes: false })).toMatchObject({ outcome: 'updated' });
+    expect(person.questions).toHaveLength(1);
   });
 
   it('fails a package whose new program finds its name taken, and leaves the old links', async () =>

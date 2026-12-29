@@ -107,6 +107,7 @@ export const xCommand: Command<'x', XResult> = {
       names: [programName.value],
       wantedTarget: input.options.target,
       isConfirmed: input.options.yes,
+      isVersionKept: false,
       commandText: COMMAND_TEXT,
       confirmedCallText: formatChangedCall({ yes: true }),
       findOtherWay: createOtherWaySearch({
