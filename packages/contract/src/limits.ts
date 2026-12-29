@@ -95,7 +95,7 @@ export const OIDC_TOKEN_LIFETIME_MINUTES = 15;
 export const OIDC_TOKEN_MAX_LENGTH = 16_384;
 
 // Of one scope. No schema enforces a count, since a released reader would refuse a whole list once it rises. The registry
-// refuses the versions past their count of a day with rate-limited, and what passes another count with invalid-request.
+// refuses a version over the daily count with rate-limited, and anything over one of the other counts with invalid-request.
 export const PRIVATE_PACKAGE_MAX_COUNT = 50;
 export const PRIVATE_VERSION_DAILY_MAX_COUNT = 30;
 export const SCOPE_READER_MAX_COUNT = 50;
@@ -107,8 +107,8 @@ export const DEVICE_CODE_LIFETIME_SECONDS = 900;
 export const DEVICE_CODE_POLL_INTERVAL_SECONDS = 5;
 export const UPLOAD_URL_LIFETIME_SECONDS = 900;
 
-// How long the organizations GitHub named at the last check of an account stand. A route that needs a check within them
-// says so and refuses with organization-check-due.
+// How long the organizations GitHub named at the last check of an account stand. A route that needs a check no older than
+// this says so and refuses with organization-check-due.
 export const ORGANIZATION_CHECK_LIFETIME_HOURS = 24;
 // The packages of one addTrustedPublisherToPackages and the scopes of one addOrganizations.
 export const ACCOUNT_BATCH_MAX_COUNT = 100;

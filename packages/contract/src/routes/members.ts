@@ -16,7 +16,7 @@ import { tokensRoutes, tokenViewSchema } from './tokens.ts';
 
 import type { JsonRouteEntry, RouteGroup, TokenKind } from './entry.ts';
 
-const memberReadTokenKinds: TokenKind[] = ['session', 'cli', 'read'];
+const readingRouteTokenKinds: TokenKind[] = ['session', 'cli', 'read'];
 
 // The route that answers a member what the public one answers everybody. The bound names maxAgeSeconds?: never, since
 // a cache time of a public entry must never reach a private answer.
@@ -27,7 +27,7 @@ const buildMemberRoute = <TRoute extends JsonRouteEntry & { method: 'GET'; maxAg
   return {
     ...publicRoute,
     path: `/members${publicRoute.path}`,
-    accepts: memberReadTokenKinds,
+    accepts: readingRouteTokenKinds,
   };
 };
 
@@ -53,12 +53,12 @@ const githubLoginSchema = z.string().max(GITHUB_LOGIN_MAX_LENGTH).regex(/^[A-Za-
 // right to as well as for one that does not exist, so no answer tells the two apart.
 export const membersRoutes = {
   // The scopes the caller reads private packages of; empty when there is none. So not-found says here that the registry
-  // has no member routes.
+  // does not serve this group yet, and holds no private package. Once it serves the group, it serves every route of it.
   listMemberScopes: {
     kind: 'json',
     method: 'GET',
     path: '/members/scopes',
-    accepts: memberReadTokenKinds,
+    accepts: readingRouteTokenKinds,
     request: z.object({}),
     response: z.object({ scopes: z.array(z.object({ scope: scopeSchema })) }),
   },
@@ -67,7 +67,7 @@ export const membersRoutes = {
     kind: 'json',
     method: 'GET',
     path: '/members/packages',
-    accepts: memberReadTokenKinds,
+    accepts: readingRouteTokenKinds,
     request: z.object({ cursor: packageListingCursorSchema }),
     response: packageListingPageSchema.extend({ packages: z.array(memberPackageListingSchema) }),
   },
@@ -83,7 +83,7 @@ export const membersRoutes = {
     kind: 'json',
     method: 'GET',
     path: '/members/packages/:name/versions/:version/tarball',
-    accepts: memberReadTokenKinds,
+    accepts: readingRouteTokenKinds,
     request: z.object({ name: packageNameSchema, version: versionSchema }),
     response: z.object({ url: z.url(), expiresAt: z.iso.datetime(), integrity: integritySchema }),
   },

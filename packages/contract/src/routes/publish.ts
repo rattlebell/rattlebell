@@ -45,8 +45,7 @@ const unscopedPrivateRefusal = {
 
 export const publishRoutes = {
   // Checks name, owner, version, and size, and answers with where to PUT the tarball: exactly these bytes, or the
-  // bucket refuses them. It also fixes the visibility of the version: null takes the one the package has, and public for
-  // a new name; another one than the package has is refused with invalid-request, to a caller who may publish it alone.
+  // bucket refuses them. It also fixes the visibility of the version.
   startPublish: {
     kind: 'json',
     method: 'POST',
@@ -57,6 +56,9 @@ export const publishRoutes = {
       version: versionSchema,
       sizeBytes: z.number().int().positive().max(ARCHIVE_COMPRESSED_MAX_BYTES),
       integrity: integritySchema,
+      // null takes the one the package has, and public for a new name. invalid-request refuses another one than the
+      // package has, but only to a caller who may publish it: everybody else is refused for the missing right, so the
+      // answer does not tell them the visibility.
       visibility: publishVisibilitySchema,
     }).refine(isVisibilityOfName, unscopedPrivateRefusal),
     response: z.object({
