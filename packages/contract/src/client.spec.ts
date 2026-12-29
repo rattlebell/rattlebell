@@ -148,7 +148,7 @@ describe('createRegistryClient', () =>
     expect(await client.system.getHealth({})).toEqual({ success: false, error: error });
   });
 
-  it('answers registry-unreachable when the request fails, and internal for a body it does not read', async () =>
+  it('tells a broken connection and a bad gateway from an unreadable success', async () =>
   {
     const { client } = createSpecClient([
       new Error('network down'),
@@ -165,7 +165,28 @@ describe('createRegistryClient', () =>
     expect(unreachable.success ? '' : unreachable.error.code).toBe('registry-unreachable');
     expect(unreadable.success ? '' : unreadable.error.code).toBe('internal');
     expect(notJson.success ? '' : notJson.error.code).toBe('internal');
-    expect(gateway.success ? '' : gateway.error.code).toBe('internal');
+    expect(gateway.success ? '' : gateway.error.code).toBe('registry-unreachable');
+    expect(gateway.success ? '' : gateway.error.message).toContain('502');
+    expect(gateway.success ? '' : gateway.error.fix).toContain('later');
+  });
+
+  it.each([
+    { cause: 'ENOTFOUND', message: 'host name', fix: 'registry URL' },
+    { cause: 'EAI_AGAIN', message: 'host name', fix: 'registry URL' },
+    { cause: 'ECONNREFUSED', message: 'refused', fix: 'port' },
+    { cause: 'SELF_SIGNED_CERT_IN_CHAIN', message: 'certificate', fix: 'NODE_EXTRA_CA_CERTS' },
+    { cause: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', message: 'certificate', fix: 'NODE_EXTRA_CA_CERTS' },
+  ])('explains $cause without printing the cause or the query of a download', async (testCase) =>
+  {
+    const cause = Object.assign(new Error('private details'), { code: testCase.cause });
+    const { client } = createSpecClient([new TypeError('fetch failed', { cause: cause })]);
+
+    const answer = await client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT });
+
+    expect(answer.success ? '' : answer.error.code).toBe('registry-unreachable');
+    expect(answer.success ? '' : answer.error.message).toContain(testCase.message);
+    expect(answer.success ? '' : answer.error.fix).toContain(testCase.fix);
+    expect(JSON.stringify(answer)).not.toMatch(/private details|\?/u);
   });
 
   it.each<{ code: string; address: string; call: (client: RegistryClient) => Promise<BellResult<unknown>>; }>([
@@ -268,6 +289,39 @@ describe('createRegistryClient', () =>
     expect(found.success ? await found.value.text() : '').toBe('bytes');
     expect(missing.success ? '' : missing.error.code).toBe('toolchain-not-found');
     expect(seen[0]?.url).toBe(`https://r.test/registry/toolchains/x86_64-linux/${'a'.repeat(40)}.tgz`);
+  });
+
+  it.each([
+    { status: 410, tarball: 'not-found', archive: 'toolchain-not-found' },
+    { status: 403, tarball: 'internal', archive: 'internal' },
+    { status: 408, tarball: 'registry-unreachable', archive: 'registry-unreachable' },
+    { status: 429, tarball: 'rate-limited', archive: 'rate-limited' },
+    { status: 503, tarball: 'registry-unreachable', archive: 'registry-unreachable' },
+  ])('does not mistake a refusal for a missing file on status $status', async (testCase) =>
+  {
+    const refusal = new Response('refused', { status: testCase.status });
+    const { client } = createSpecClient([refusal, refusal.clone()]);
+
+    const tarball = await client.fetchTarball({
+      name: parseNameOrThrow('json'),
+      version: versionSchema.parse('1.2.3'),
+    });
+    const archive = await client.fetchToolchainArchive(proofKit);
+
+    expect(tarball).toMatchObject({ success: false, error: { code: testCase.tarball } });
+    expect(archive).toMatchObject({ success: false, error: { code: testCase.archive } });
+    if (testCase.status !== 410)
+    {
+      expect(JSON.stringify([tarball, archive])).not.toMatch(/unpublished|lockfile|toolchain ls/u);
+    }
+  });
+
+  it('keeps the explanation of a refusal the registry gives as JSON', async () =>
+  {
+    const error = { code: 'rate-limited', message: 'Too many requests.', fix: 'Wait a minute.' };
+    const { client } = createSpecClient([Response.json(error, { status: 429 })]);
+
+    expect(await client.fetchToolchainArchive(proofKit)).toEqual({ success: false, error: error });
   });
 
   it('reads a proof kit archive at the path of the registry layout', async () =>
