@@ -6,7 +6,7 @@ rattlebell is a security-first package manager and registry for the language Rat
 
 ## What you need
 
-The commands that manage packages run wherever `bell` does, on Windows too. Those that run the toolchain of a project, such as `bell build`, need x86-64 Linux with AVX2 and Python 3.11 or later, or else Docker; [Where the compiler runs](/docs/building#where-the-compiler-runs) lists them. On a Mac with Apple silicon, `bell build` and `bell run` can also do without Docker; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac). On Windows on x86-64, Docker needs [its WSL2 engine and Linux containers](/docs/building#on-windows); on Windows on ARM, the compiler does not run.
+The commands that manage packages run wherever `bell` does, on Windows too. Those that run the toolchain of a project, such as `bell build`, need x86-64 Linux with AVX2 and Python 3.11 or later, or else Docker; [Where the compiler runs](/docs/building#where-the-compiler-runs) lists them. On a Mac with Apple silicon, `bell build` and `bell run` can also do without Docker; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac). On Windows on x86-64, Docker needs [its WSL2 engine and Linux containers](/docs/building#on-windows); on Windows on ARM, the compiler does not run. [Windows](/docs/windows) leads from an empty machine to a proved package, also without Docker.
 
 You install no compiler yourself: `bell` downloads the release your project pins when a command such as `bell build` first needs it.
 

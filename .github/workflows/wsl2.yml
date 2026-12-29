@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: wsl2-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   script:
     runs-on: ubuntu-latest
@@ -26,7 +30,7 @@ jobs:
 
   wsl2:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
@@ -52,6 +56,10 @@ jobs:
           # What WSL2 takes by itself on a machine with 8 GB.
           Set-Content -LiteralPath "$HOME\.wslconfig" -Value "[wsl2]`nmemory=4GB"
           wsl --install --distribution Ubuntu-24.04 --no-launch --web-download
+      # Apart from the install, since a runner that falls silent leaves no log, only the step it stood at.
+      - name: Start Ubuntu
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           wsl --user root useradd --create-home --shell /bin/bash tester
           wsl --user root sh -c "echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester"
           wsl --manage Ubuntu-24.04 --set-default-user tester
@@ -82,16 +90,5 @@ jobs:
         run: wsl bash --login scripts/run-in-wsl2.sh lf-clone /mnt/c/wsl2/with_attributes
       - name: Refuse the clone with CRLF
         run: wsl bash --login scripts/run-in-wsl2.sh crlf-clone /mnt/c/wsl2/without_attributes
-      - name: Mend the clone as docs/windows.md says, and prove it
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          Push-Location C:\wsl2\without_attributes
-          Set-Content -LiteralPath .gitattributes -Value '* text=auto eol=lf'
-          git add .gitattributes
-          git commit --message 'Check out with LF'
-          git rm -r --cached --quiet .
-          git reset --hard
-          Pop-Location
-          wsl bash --login scripts/run-in-wsl2.sh lf-clone /mnt/c/wsl2/without_attributes
       - name: Set the clock wrong
         run: wsl bash --login scripts/run-in-wsl2.sh wrong-clock

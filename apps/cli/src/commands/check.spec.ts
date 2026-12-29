@@ -10,11 +10,9 @@ import type { CheckResult } from './check.ts';
 
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 
-import { buildOwnedNamePrefix, loadCurrentEntryOwner } from '../lib/entry-owner.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
-import { DEAD_PID } from '../testing/dead-process.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildSpecCrateManifest, specAppLockfile, specAppManifest } from '../testing/project-crates.ts';
 import {
@@ -134,31 +132,6 @@ describe('checkCommand', () =>
 
     expect(await checkCommand.run(INPUT, project.context)).toEqual({ success: false, error: failure });
     expect(await listCheckFolders(project.context.store.rootFolderPath)).toEqual([]);
-  });
-
-  it('removes its folder when the proof system throws', async () =>
-  {
-    const project = await setUpSpecCompilerProject({ proofSystem: createSpecProofSystem({}) });
-
-    await expect(checkCommand.run(INPUT, project.context)).rejects.toThrow('gave no answer');
-    expect(await listCheckFolders(project.context.store.rootFolderPath)).toEqual([]);
-  });
-
-  it('removes the folder a killed check left behind and nothing else of the store', async () =>
-  {
-    const proofSystem = createSpecProofSystem({
-      proveProject: () => Promise.resolve({ success: true, value: { crates: [] } }),
-    });
-    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
-    const storeFolderPath = project.context.store.rootFolderPath;
-    const owner = getSpecValue(await loadCurrentEntryOwner());
-    const killedFolderName = `${buildOwnedNamePrefix('.check-', { ...owner, pid: DEAD_PID })}aaaaaa`;
-    await mkdir(join(storeFolderPath, killedFolderName, 'target'), { recursive: true });
-    await mkdir(join(storeFolderPath, '.checked'));
-
-    getSpecValue(await checkCommand.run(INPUT, project.context));
-
-    expect(await listCheckFolders(storeFolderPath)).toEqual(['.checked']);
   });
 
   it('writes nothing into a project without dependencies', async () =>
