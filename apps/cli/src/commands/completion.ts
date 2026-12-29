@@ -1,9 +1,10 @@
-import type { CompletionShell } from '@rattlebell/contract/commands';
+import type { CompletionList, CompletionShell } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import {
   commandCatalogue,
+  COMPLETION_LISTS,
   COMPLETION_SHELLS,
   completionShellChoices,
   globalCommandOptions,
@@ -11,6 +12,7 @@ import {
 import { formatPackageDisplayName, listPackageNames } from '@rattlebell/contract/names';
 
 import type { Command, CommandEntry, FolderContext } from '../command.ts';
+import type { Project } from '../lib/project.ts';
 
 import { formatCompletionScript } from '../lib/completion-scripts.ts';
 
@@ -18,8 +20,57 @@ export type CompletionResult = {
   shell: CompletionShell;
   script: string;
 } | {
-  list: 'scripts' | 'packages';
+  list: CompletionList;
   names: string[];
+};
+
+const isCompletionList = (value: string): value is CompletionList =>
+{
+  return COMPLETION_LISTS.some((list) => list === value);
+};
+
+const listProjectNames = async (project: Project, list: CompletionList): Promise<string[]> =>
+{
+  const { manifest, folderPath } = project;
+
+  switch (list)
+  {
+    case 'scripts':
+      return Object.keys(manifest.scripts);
+    case 'packages':
+    {
+      const { getDirectDependencies } = await import('@rattlebell/contract/manifest');
+
+      return listPackageNames(getDirectDependencies(manifest)).map(formatPackageDisplayName);
+    }
+    case 'programs':
+    {
+      const { loadFolderPrograms } = await import('../lib/crate-manifests.ts');
+      const { namePackagePrograms } = await import('@rattlebell/proof-system/proof-project');
+      const programs = await loadFolderPrograms(folderPath);
+
+      if (!programs.success)
+      {
+        return [];
+      }
+
+      const { programNames } = namePackagePrograms({ manifest: manifest, programs: programs.value });
+
+      return [...new Set(programNames)];
+    }
+    case 'tests':
+    {
+      const { loadPackageTestNames } = await import('@rattlebell/proof-system/package-tests');
+      const { attemptFileSystemCall } = await import('../lib/file-system.ts');
+      const names = await attemptFileSystemCall({
+        action: 'read the test files of',
+        path: folderPath,
+        call: () => loadPackageTestNames(folderPath),
+      });
+
+      return names.success ? names.value : [];
+    }
+  }
 };
 
 const isCompletionShell = (value: string): value is CompletionShell =>
@@ -61,21 +112,20 @@ export const buildCompletionCommand = (
 
       if (list !== null)
       {
-        if ((list !== 'scripts' && list !== 'packages') || input.positionals.length > 0)
+        if (!isCompletionList(list) || input.positionals.length > 0)
         {
           return {
             success: false,
             error: {
               code: 'invalid-request',
               message: 'A completion list takes one kind of name and no shell.',
-              fix: 'Run `bell completion --list scripts` or `bell completion --list packages`.',
+              fix: `Run \`bell completion --list <${COMPLETION_LISTS.join('|')}>\`.`,
             },
           };
         }
 
         // A shell that only loads the script at startup needs no project schemas.
         const { loadProject } = await import('../lib/project.ts');
-        const { getDirectDependencies } = await import('@rattlebell/contract/manifest');
 
         // A missing or half-written manifest is ordinary while completing. Only validated names reach the shell.
         const project = await loadProject(context.cwd);
@@ -85,10 +135,7 @@ export const buildCompletionCommand = (
           return { success: true, value: { list: list, names: [] } };
         }
 
-        const manifest = project.value.manifest;
-        const names = list === 'scripts'
-          ? Object.keys(manifest.scripts)
-          : listPackageNames(getDirectDependencies(manifest)).map(formatPackageDisplayName);
+        const names = await listProjectNames(project.value, list);
 
         return { success: true, value: { list: list, names: names.toSorted(compareCodeUnits) } };
       }

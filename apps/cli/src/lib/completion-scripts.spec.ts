@@ -432,6 +432,24 @@ end`);
       { line: 'bell run ', offered: ['test:all', 'verify'], left: ['json'] },
       { line: 'bell run --release ', offered: ['test:all', 'verify'], left: ['json'] },
       { line: 'bell run --package ', offered: ['@acme/file_path', 'json'], left: ['verify'] },
+      { line: 'bell run --bin ', offered: ['serve', 'worker'], left: ['verify', 'volume'] },
+      {
+        line: 'bell run --bin=se',
+        offered: shell === 'fish' ? ['--bin=serve', '--bin=serve_dev'] : ['serve', 'serve_dev'],
+        left: ['--bin=worker', 'worker', 'verify'],
+      },
+      { line: 'bell run --package json --bin ', offered: [], left: ['serve', 'worker', 'verify'] },
+      { line: 'bell run --package=json --bin ', offered: [], left: ['serve', 'worker', 'verify'] },
+      { line: 'bell run verify --bin ', offered: [], left: ['serve', 'worker'] },
+      { line: 'bell x --bin ', offered: [], left: ['serve', 'worker'] },
+      { line: 'bell test --bin ', offered: ['serve', 'worker'], left: ['verify', 'volume'] },
+      { line: 'bell test --test ', offered: ['volume', 'Extra-Case'], left: ['serve', 'volume.rt'] },
+      {
+        line: 'bell test --test=vol',
+        offered: shell === 'fish' ? ['--test=volume', '--test=voltage'] : ['volume', 'voltage'],
+        left: ['--test=Extra-Case', 'Extra-Case', 'volume.rt'],
+      },
+      { line: 'bell test -- --test ', offered: [], left: ['volume', 'Extra-Case'] },
       { line: 'bell run --bin serve ', offered: [], left: ['verify'] },
       { line: 'bell run --package json ', offered: [], left: ['verify'] },
       { line: 'bell run -- ', offered: [], left: ['verify'] },
@@ -448,6 +466,8 @@ end`);
         `case "$*" in
   'completion --list scripts') printf '%s\\n' test:all verify ;;
   'completion --list packages') printf '%s\\n' @acme/file_path json ;;
+  'completion --list programs') printf '%s\\n' serve serve_dev worker ;;
+  'completion --list tests') printf '%s\\n' volume voltage Extra-Case ;;
   *) exit 1 ;;
 esac`,
       );
@@ -477,7 +497,7 @@ esac`,
       { line: 'rattlebell completion ', offered: ['bash', 'zsh', 'fish'], left: ['ls'] },
       { line: 'bell toolchain ls ', offered: [], left: ['install', 'ls'] },
       { line: 'bell toolchain -- ', offered: [], left: ['install', 'ls'] },
-      { line: 'bell completion --list ', offered: ['scripts', 'packages'], left: ['bash'] },
+      { line: 'bell completion --list ', offered: ['scripts', 'packages', 'programs', 'tests'], left: ['bash'] },
       { line: 'bell search --sort ', offered: ['newest', 'score', 'stars', 'weekly-downloads'], left: ['--all'] },
       { line: 'bell search --keyword web --sort s', offered: ['score', 'stars'], left: ['newest'] },
       { line: 'bell build --target ', offered: ['x86_64-linux', 'aarch64-darwin'], left: ['--release'] },

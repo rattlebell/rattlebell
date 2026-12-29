@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -56,6 +56,8 @@ describe('completionCommand', () =>
 
     expect(await run('--list', 'scripts')).toEqual({ exitStatus: 0, stdout: 'verify\n', stderr: '' });
     expect(await run('--list', 'packages')).toEqual({ exitStatus: 0, stdout: '@acme/file_path\n', stderr: '' });
+    expect(await run('--list', 'programs')).toEqual({ exitStatus: 0, stdout: '', stderr: '' });
+    expect(await run('--list', 'tests')).toEqual({ exitStatus: 0, stdout: '', stderr: '' });
     expect((await run('fish')).stdout).toContain('--arguments mutate');
     expect((await run('--list', 'unknown')).exitStatus).toBe(1);
     expect((await run('--list', 'scripts', '--registry', 'no-url')).exitStatus).toBe(1);
@@ -90,10 +92,32 @@ describe('completionCommand', () =>
     const command = buildCompletionCommand(() => commands);
 
     await mkdir(cwd);
+    for (
+      const path of [
+        'src/main.rt',
+        'bins/serve/src/main.rt',
+        'bins/worker/src/main.rs',
+        'bins/Bad-Name/src/main.rt',
+        'bins/notes/main.rt',
+        'tests/volume.rt',
+        'tests/Extra-Case/main.rt',
+        'tests/small.rs',
+        'tests/common/mod.rt',
+        'tests/invalid name.rt',
+        'tests/data/shared/main.rt',
+      ]
+    )
+    {
+      const file = join(directory, path);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, '');
+    }
+
     await writeFile(
       join(directory, 'rattlebell.json'),
       JSON.stringify({
-        name: 'project',
+        name: 'acme__project',
+        root: 'src/main.rt',
         description: 'A project.',
         version: '0.1.0',
         license: 'MIT',
@@ -105,10 +129,15 @@ describe('completionCommand', () =>
     );
 
     for (
-      const [list, text] of [['scripts', 'test:all\nverify\n'], [
-        'packages',
-        '@acme/file_path\nglob\njson\ntext\n',
-      ]] as const
+      const [list, text] of [
+        ['scripts', 'test:all\nverify\n'],
+        [
+          'packages',
+          '@acme/file_path\nglob\njson\ntext\n',
+        ],
+        ['programs', 'project\nserve\nworker\n'],
+        ['tests', 'Extra-Case\nsmall\nvolume\n'],
+      ] as const
     )
     {
       const answer = await command.run({ options: { list: list }, positionals: [] }, spec.context);
@@ -117,9 +146,12 @@ describe('completionCommand', () =>
     }
 
     await writeFile(join(cwd, 'rattlebell.json'), '{');
-    const broken = await command.run({ options: { list: 'scripts' }, positionals: [] }, spec.context);
+    for (const list of ['scripts', 'packages', 'programs', 'tests'])
+    {
+      const broken = await command.run({ options: { list: list }, positionals: [] }, spec.context);
 
-    expect(drawSpecResult(command, getSpecValue(broken)).plain).toBe('');
+      expect(drawSpecResult(command, getSpecValue(broken)).plain).toBe('');
+    }
     expect(spec.requestedUrls).toEqual([]);
     expect(spec.reportedEvents).toEqual([]);
   });
