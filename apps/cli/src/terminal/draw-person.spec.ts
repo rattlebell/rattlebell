@@ -125,6 +125,20 @@ describe('drawPersonBlocks', () =>
 `);
   });
 
+  it('wraps the details of a line one step deeper, and leaves a line of source among them as it is', () =>
+  {
+    const lines = [{ text: 'a goal', details: ['known: one, two, three, four', 'a\n    b is a long line of source'] }];
+
+    expect(drawBlocks([buildStatus({ state: 'broken', title: 'app', lines: lines })], 27)).toBe(`
+  ✗ app
+    a goal
+      known: one, two,
+      three, four
+      a
+          b is a long line of source
+`);
+  });
+
   it('leaves a line that starts with an indent of its own as it is, and every line where no width is known', () =>
   {
     const long = 'word '.repeat(40).trimEnd();

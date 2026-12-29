@@ -94,7 +94,7 @@ const runTests = async (params: {
       return {
         success: false,
         error: buildRejectedSourcesError({
-          ...buildProjectSourcesTexts({ text: COMMAND_TEXT }),
+          ...buildProjectSourcesTexts(COMMAND_TEXT),
           errors: outcome.value.errors,
         }),
       };
@@ -152,7 +152,7 @@ export const testCommand: Command<'test', TestResult> = {
         : {
           success: false,
           error: buildRejectedSourcesError({
-            ...buildProjectSourcesTexts({ text: COMMAND_TEXT }),
+            ...buildProjectSourcesTexts(COMMAND_TEXT),
             errors: entryErrors,
           }),
         };

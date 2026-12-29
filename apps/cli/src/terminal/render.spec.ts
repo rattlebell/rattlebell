@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CommandEvent, CommandOutcome } from '../command.ts';
+import type { CommandEvent, CommandOutcome, OfflineAge } from '../command.ts';
 import type { RecordedTerminalOutput } from '../testing/terminal-output.ts';
 import type { PersonScreens, TerminalRenderer } from './render.ts';
 
@@ -14,7 +14,27 @@ const success: CommandOutcome = {
     result: { name: 'file_path', version: '1.2.0' },
     blocks: () => [buildStatus({ state: 'done', title: 'Added file_path 1.2.0' })],
     exitStatus: 0,
+    annotations: [],
   },
+};
+
+const annotatedSuccess: CommandOutcome = {
+  success: true,
+  value: {
+    result: null,
+    blocks: () => [buildNote('Two findings')],
+    exitStatus: 2,
+    annotations: [
+      {
+        level: 'error',
+        title: 'always_true',
+        message: 'It promises\nnothing.\x1b[2J',
+        place: { filePath: '/work/app/src/lib.rt', line: 3, column: 7 },
+      },
+      { level: 'warning', message: '::error::no command of its own' },
+    ],
+  },
+  offlineAge: null,
 };
 
 const failure: CommandOutcome = {
@@ -25,6 +45,12 @@ const failure: CommandOutcome = {
     fix: 'Check the name with `bell search`.',
   },
   view: null,
+  offlineAge: null,
+};
+
+const offlineAge: OfflineAge = {
+  asOf: new Date('2026-12-20T14:03:00.000Z'),
+  text: 'Offline: what the registry said comes from the store, as of 2026-12-20 14:03 UTC, 8 days ago.',
 };
 
 const screen = { getColumns: () => 80, hasColors: false };
@@ -34,6 +60,7 @@ const personScreens: PersonScreens = { stdout: screen, stderr: screen };
 
 const setUpRenderer = (
   screens: PersonScreens,
+  isActionsJob = false,
 ): { renderer: TerminalRenderer; recorded: RecordedTerminalOutput; } =>
 {
   const recorded = buildRecordedTerminalOutput();
@@ -41,6 +68,7 @@ const setUpRenderer = (
     output: recorded.output,
     screens: screens,
     call: { programName: 'b', command: 'add file_path', isVerbose: false, platform: 'linux' },
+    isActionsJob: isActionsJob,
   });
 
   return { renderer: renderer, recorded: recorded };
@@ -72,10 +100,32 @@ describe('createTextRenderer', () =>
     {
       const { renderer, recorded } = setUpRenderer(screens);
 
-      renderer.renderOutcome({ success: true, value: { result: null, blocks: () => [], exitStatus: 0 } });
+      renderer.renderOutcome({
+        success: true,
+        value: { result: null, blocks: () => [], exitStatus: 0, annotations: [] },
+        offlineAge: null,
+      });
 
       expect(recorded).toMatchObject({ stdout: [], stderr: [] });
     }
+  });
+
+  it('writes each annotation as a line on stderr in a job of GitHub Actions, and none elsewhere', () =>
+  {
+    const inJob = setUpRenderer(plainScreens, true);
+    const elsewhere = setUpRenderer(plainScreens);
+
+    inJob.renderer.renderOutcome(annotatedSuccess);
+    elsewhere.renderer.renderOutcome(annotatedSuccess);
+
+    expect(inJob.recorded).toMatchObject({
+      stdout: ['Two findings\n'],
+      stderr: [
+        '::error file=/work/app/src/lib.rt,line=3,col=7,title=always_true::It promises%0Anothing.\n',
+        '::warning::::error::no command of its own\n',
+      ],
+    });
+    expect(elsewhere.recorded).toMatchObject({ stdout: ['Two findings\n'], stderr: [] });
   });
 
   it('writes an error on stderr with its code, its cause, and its fix for an agent', () =>
@@ -161,10 +211,12 @@ fix    Check the name with \`bell search\`.
       success: false,
       error: { code: 'not-found', message: 'No\x1b[1A package.', fix: 'Check\x08 the name.' },
       view: null,
+      offlineAge: null,
     });
     renderer.renderOutcome({
       success: true,
-      value: { result: null, blocks: () => [buildNote('one\x1b[2J\ntwo\x9b1A')], exitStatus: 0 },
+      value: { result: null, blocks: () => [buildNote('one\x1b[2J\ntwo\x9b1A')], exitStatus: 0, annotations: [] },
+      offlineAge: null,
     });
 
     expect(recorded.stderr).toEqual([
@@ -175,6 +227,18 @@ fix    Check the name.
 `,
     ]);
     expect(recorded.stdout).toEqual(['one\ntwo\n']);
+  });
+
+  it.each([
+    { title: 'a result', outcome: success, stderr: [`${offlineAge.text}\n`] },
+    { title: 'an error', outcome: failure, stderr: [expect.stringMatching(/^error /u), `${offlineAge.text}\n`] },
+  ])('writes how old the saved answers of a run offline are on stderr after $title', ({ outcome, stderr }) =>
+  {
+    const { renderer, recorded } = setUpRenderer(plainScreens);
+
+    renderer.renderOutcome({ ...outcome, offlineAge: offlineAge });
+
+    expect(recorded.stderr).toEqual(stderr);
   });
 
   it('writes nothing when it closes', () =>
@@ -200,6 +264,15 @@ describe('createJsonRenderer', () =>
     expect(recorded.stderr).toEqual([]);
   });
 
+  it('writes no annotation, since stderr holds JSON lines alone', () =>
+  {
+    const recorded = buildRecordedTerminalOutput();
+
+    createJsonRenderer(recorded.output).renderOutcome(annotatedSuccess);
+
+    expect(recorded).toMatchObject({ stdout: ['{"ok":true,"result":null}\n'], stderr: [] });
+  });
+
   it('writes an error as one JSON object on stdout', () =>
   {
     const recorded = buildRecordedTerminalOutput();
@@ -216,6 +289,19 @@ describe('createJsonRenderer', () =>
     });
     expect(recorded.stderr).toEqual([]);
   });
+
+  it.each([{ outcome: success, ok: true }, { outcome: failure, ok: false }])(
+    'writes the time of the saved answers as asOf beside ok $ok, and no event for it',
+    ({ outcome, ok }) =>
+    {
+      const recorded = buildRecordedTerminalOutput();
+
+      createJsonRenderer(recorded.output).renderOutcome({ ...outcome, offlineAge: offlineAge });
+
+      expect(JSON.parse(recorded.stdout.join(''))).toMatchObject({ ok: ok, asOf: '2026-12-20T14:03:00.000Z' });
+      expect(recorded.stderr).toEqual([]);
+    },
+  );
 
   it.each<{ event: CommandEvent; line: string; }>([
     {

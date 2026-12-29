@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
@@ -118,6 +119,8 @@ export const breakSpecRecord = async (published: SpecRecordHome, name: string): 
 // What a shell prints that has the command folder in its PATH; it fails for a command it does not find.
 export const runSpecShell = async (context: CommandContext, commandText: string): Promise<string> =>
 {
+  skipWithoutPosixShell();
+
   const { stdout } = await promisify(execFile)('/bin/sh', ['-c', commandText], {
     env: { PATH: `${context.commandFolderPath}:/usr/bin:/bin` },
   });

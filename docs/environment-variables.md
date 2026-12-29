@@ -8,6 +8,7 @@ This page lists the environment variables `bell` reads: the ones you set, in the
 | `RATTLEBELL_REGISTRY`      | The registry, when `--registry` is left out.                                              |
 | `RATTLEBELL_HOME`          | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. |
 | `RATTLEBELL_BIN_DIR`       | The folder of the commands `bell add -g` keeps, by default `~/.local/bin`.                |
+| `RATTLEBELL_OFFLINE`       | Set to `1` to send no request, as with `--offline`.                                       |
 | `RATTLEBELL_ANIMATION`     | Set to `off` for plain lines on a terminal, in place of the animated line.                |
 | `RATTLEBELL_UPDATE_NOTICE` | Set to `off` to stop the check for a newer `bell` and its notice.                         |
 
@@ -21,13 +22,17 @@ The registry, when `--registry` is left out. With neither set, `bell` uses `http
 
 ## RATTLEBELL_HOME
 
-The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. A relative path counts from the folder the command runs in. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, the programs of [bell x](/docs/published-programs) and [bell add -g](/docs/published-programs#keep-a-program-as-a-command) under `<RATTLEBELL_HOME>/programs/`, and the records of what `bell add -g` keeps under `<RATTLEBELL_HOME>/kept-programs/`. The [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
+The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. A relative path counts from the folder the command runs in. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, the programs of [bell x](/docs/published-programs) and [bell add -g](/docs/published-programs#keep-a-program-as-a-command) under `<RATTLEBELL_HOME>/programs/`, and the records of what `bell add -g` keeps under `<RATTLEBELL_HOME>/kept-programs/`. The install with [curl](/docs/install-the-cli#curl) or [PowerShell](/docs/install-the-cli#powershell) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
 
 ## RATTLEBELL_BIN_DIR
 
-The folder in which [bell add -g](/docs/published-programs#keep-a-program-as-a-command) makes the commands it keeps, by default `~/.local/bin`. A relative path counts from the folder the command runs in, and an empty value counts as not set. The script of the [install with curl](/docs/install-the-cli#curl) reads the variable too, and links `bell` itself into that folder.
+The folder in which [bell add -g](/docs/published-programs#keep-a-program-as-a-command) makes the commands it keeps, by default `~/.local/bin`. A relative path counts from the folder the command runs in, and an empty value counts as not set. The script of the install with [curl](/docs/install-the-cli#curl) or [PowerShell](/docs/install-the-cli#powershell) reads the variable too, and puts `bell` itself into that folder.
 
 A change of the variable moves no command that is kept already: `bell update -g` and `bell remove -g` find each one where it was made. To move the commands of a package, run `bell remove -g <name>`, then `bell add -g <name>` with the new value.
+
+## RATTLEBELL_OFFLINE
+
+Set to `1`, every command works as with `--offline`: `bell` sends no request and takes everything from your machine; see [Offline](/docs/offline). An empty value, `0`, `false`, and `off` count as not set, and every other value counts as `1`. `--no-offline` uses the network for one call all the same. `bell run --offline <name>` sets the variable for the [script](/docs/running#variables-of-a-script) it starts, and `--no-offline` takes it away from the script.
 
 ## RATTLEBELL_ANIMATION
 
@@ -39,7 +44,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 
 `bell --version` keeps to no such limit: it asks on every call, waits up to 2 seconds for the answer once the version is printed, and names a newer version each time.
 
-`bell` never asks in CI, under `--json`, when stderr is no terminal, or for `bell completion`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`. Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the line, for `bell --version` too.
+`bell` never asks in CI, [offline](/docs/offline), under `--json`, when stderr is no terminal, or for `bell completion`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`. Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the line, for `bell --version` too.
 
 ## RATTLEBELL_RUNNING_SCRIPTS
 
@@ -61,9 +66,9 @@ The [commands that run the toolchain](/docs/building#where-the-compiler-runs), s
 
 ## Variables of GitHub Actions
 
-GitHub Actions sets these in a job, and `bell publish` reads them when it has no token; you set none of them yourself:
+GitHub Actions sets these in a job; you set none of them yourself:
 
-- `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, set in a job with the permission `id-token: write`, from which `bell publish` requests the OIDC token of the job.
-- `GITHUB_ACTIONS`, set to `true` in every job, so that `bell publish` names the ways to publish from a job when it finds no token.
+- `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, set in a job with the permission `id-token: write`, from which `bell publish` requests the OIDC token of the job when it has no token.
+- `GITHUB_ACTIONS`, set to `true` in every job, so that `bell publish` names the ways to publish from a job when it finds no token, and `bell lint` [annotates the lines of the sources](/docs/linting#in-ci).
 
 See [CI](/docs/ci#publishing-without-a-stored-token).

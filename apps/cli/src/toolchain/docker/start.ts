@@ -2,6 +2,7 @@ import type { BellError } from '@rattlebell/contract/errors';
 
 import type { AskPerson, CommandContext, PersonQuestion, ReportCommandEvent } from '../../command.ts';
 import type { CompilerCommandText } from '../host.ts';
+import type { DockerCall } from './client.ts';
 import type { DockerImageState } from './faults.ts';
 
 import { setTimeout as waitFor } from 'node:timers/promises';
@@ -97,19 +98,23 @@ type DockerUse = {
   folderPath: string;
 };
 
+export const toDockerCall = (params: DockerUse): DockerCall =>
+{
+  return {
+    commandText: params.commandText,
+    platform: params.context.host.platform,
+    folderPath: params.folderPath,
+    env: buildChildProcessEnv(params.context.env),
+  };
+};
+
 // Null once Docker answers, also where a person had bell open it.
 export const prepareDocker = async (params: DockerUse): Promise<BellError | null> =>
 {
-  const env = buildChildProcessEnv(params.context.env);
+  const dockerCall = toDockerCall(params);
   const findFault = (timeoutMs: number): Promise<BellError | null> =>
   {
-    return findDockerFault({
-      commandText: params.commandText,
-      platform: params.context.host.platform,
-      folderPath: params.folderPath,
-      env: env,
-      timeoutMs: timeoutMs,
-    });
+    return findDockerFault({ ...dockerCall, timeoutMs: timeoutMs });
   };
   const fault = await findFault(DOCKER_PROBE_TIMEOUT_MS);
 
@@ -124,7 +129,7 @@ export const prepareDocker = async (params: DockerUse): Promise<BellError | null
     askPerson: params.context.askPerson,
     report: params.context.report,
     machine: {
-      openDocker: () => openDockerDesktop({ folderPath: params.folderPath, env: env }),
+      openDocker: () => openDockerDesktop({ folderPath: params.folderPath, env: dockerCall.env }),
       findFault: findFault,
       now: params.context.now,
       wait: waitFor,
@@ -136,11 +141,8 @@ export const prepareDocker = async (params: DockerUse): Promise<BellError | null
 export const loadDockerImageState = async (params: DockerUse & { image: string; }): Promise<DockerImageState> =>
 {
   return probeDockerImage({
+    ...toDockerCall(params),
     image: params.image,
-    commandText: params.commandText,
-    platform: params.context.host.platform,
-    folderPath: params.folderPath,
-    env: buildChildProcessEnv(params.context.env),
     timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
   });
 };

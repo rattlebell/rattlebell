@@ -76,7 +76,7 @@ The install also makes the folder `.rattlebell/`, so add that line to your `.git
 
 ## Without the registry
 
-When the registry does not answer or lists no release, `bell new` and `bell init` write the project without a pin and say why, and `bell toolchain install` sets the pin later. When the install fails, the files of the project stay, and the output says why. Mend that, then run `bell install`.
+When the registry does not answer or lists no release, `bell new` and `bell init` write the project without a pin and say why, and `bell toolchain install` sets the pin later. With [--offline](/docs/offline), they take the pin from the list of the toolchains your machine holds, and write the project without one where it holds none. When the install fails, the files of the project stay, and the output says why. Mend that, then run `bell install`.
 
 ## The JSON result
 

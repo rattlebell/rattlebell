@@ -19,10 +19,12 @@ import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   buildSpecCrateAnswer,
+  buildSpecGoalsAnswer,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specAcceptedAnswer,
   specDependencyRefusedAnswer,
+  specDetailedGoal,
   specOpenGoal,
   specTrustingAnswer,
 } from '../testing/proof-system.ts';
@@ -66,6 +68,8 @@ const uncheckableAnswer: CheckAnswer = {
   cause: { kind: 'setting-unsupported', settings: ['root'] },
 };
 
+const detailedAnswer = buildSpecGoalsAnswer([specDetailedGoal, specOpenGoal]);
+
 const buildCrateAnswers = (geometry: CheckAnswer, app: CheckAnswer): CrateAnswer[] =>
 {
   return [buildSpecCrateAnswer('geometry', geometry), buildSpecCrateAnswer('app', app)];
@@ -73,7 +77,9 @@ const buildCrateAnswers = (geometry: CheckAnswer, app: CheckAnswer): CrateAnswer
 
 const createAnsweringProofSystem = (crates: CrateAnswer[]): SpecProofSystem =>
 {
-  return createSpecProofSystem({ proveProject: () => Promise.resolve({ success: true, value: { crates: crates } }) });
+  return createSpecProofSystem({
+    proveProjectInDetail: () => Promise.resolve({ success: true, value: { crates: crates } }),
+  });
 };
 
 const createProofsRoot = async (projectFolderPath: string): Promise<void> =>
@@ -92,7 +98,7 @@ describe('proveCommand', () =>
 
     expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
     expect(proofSystem.proofRuns).toMatchObject([{
-      workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/prove$/u) as unknown,
+      workFolderPath: expect.stringMatching(/[/\\]\.work[/\\][0-9a-f]{64}[/\\]prove$/u) as unknown,
       timeoutSeconds: null,
     }]);
     expect(await readdir(project.projectFolderPath)).toEqual(['.rattlebell']);
@@ -129,7 +135,7 @@ describe('proveCommand', () =>
     const outcomesMeanwhile: BellResult<ProveResult>[] = [];
     const recordTexts: string[] = [];
     const proofSystem: SpecProofSystem = createSpecProofSystem({
-      proveProject: async (run) =>
+      proveProjectInDetail: async (run) =>
       {
         const recordPath = join(run.workFolderPath, 'record');
         await writeFile(recordPath, `of run ${proofSystem.proofRuns.length}`);
@@ -168,7 +174,7 @@ describe('proveCommand', () =>
   {
     const writtenTexts: string[] = [];
     const proofSystem = createSpecProofSystem({
-      proveProject: async (run) =>
+      proveProjectInDetail: async (run) =>
       {
         writtenTexts.push(await readFile(join(getRootCrate(run.project).folderPath, PROOFS_ROOT_PATH), 'utf8'));
 
@@ -302,11 +308,53 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 geometry 1.0.0: 2 open goals:
   src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
   src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
-    where a = args.a
+      where a = args.a
 app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
 Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 `,
     });
+  });
+
+  it('hands on what the proof system says of each open goal', async () =>
+  {
+    const crates = buildCrateAnswers(specAcceptedAnswer, detailedAnswer);
+    const project = await setUpSpecCompilerProject({ proofSystem: createAnsweringProofSystem(crates) });
+
+    expect(getSpecValue(await proveCommand.run(PROVE, project.context))).toEqual({ packages: crates });
+  });
+
+  it('puts what breaks a goal and what is known at it below the goal, whole with --verbose', () =>
+  {
+    const result: ProveResult = { packages: buildCrateAnswers(specAcceptedAnswer, detailedAnswer) };
+    const drawn = drawSpecResult(proveCommand, result);
+    const drawnWhole = drawSpecResult(proveCommand, result, { isVerbose: true });
+
+    expect(drawn.person).toContain(`
+    src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)
+      fails at a = 2147483648, b = 2147483648
+      known: this-call, requires
+    src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
+`);
+    expect(drawn.plain).toContain(`app 1.0.0: 2 open goals:
+  src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)
+    fails at a = 2147483648, b = 2147483648
+    known: this-call, requires
+  src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
+`);
+    expect(drawnWhole.person).toContain(`
+      fails at a = 2147483648, b = 2147483648
+      known: this-call : ThisCall
+      known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b
+      known: requires : { a : ℕ;
+            b : ℕ; }
+`);
+    expect(drawnWhole.plain).toContain(`
+    fails at a = 2147483648, b = 2147483648
+    known: this-call : ThisCall
+    known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b
+    known: requires : { a : ℕ;
+          b : ℕ; }
+`);
   });
 
   it('says without a ring that no goal is open, and nothing of an accepted package', () =>
@@ -383,7 +431,7 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 app 1.0.0: 2 open goals:
   src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
   src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
-    where a = args.a
+      where a = args.a
 The proof ended there, before it decided 1 package: geometry 1.0.0
 Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 `,

@@ -3,10 +3,9 @@ import type { IncomingMessage, RequestListener } from 'node:http';
 import type { Version } from '@rattlebell/contract/versions';
 
 import type { FakeUpdateNoticeSources } from '../testing/update-notice-sources.ts';
-import type { ProgramCommand, UpdateNoticeSources } from './notice.ts';
+import type { UpdateNoticeSources } from './notice.ts';
 import type { UpdateCheck, UpdateCheckPace } from './rules.ts';
 
-import { once } from 'node:events';
 import { rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -15,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
+import { specBellCommand } from '../testing/bell-process.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildFakeUpdateNoticeSources } from '../testing/update-notice-sources.ts';
 import { createUpdateNoticeSources, startUpdateNotice } from './notice.ts';
@@ -172,20 +172,13 @@ describe('startUpdateNotice', () =>
 
 describe('createUpdateNoticeSources', () =>
 {
-  // The flag starts a .ts file on the lowest Node.js the CLI takes too.
-  const SPEC_PROGRAM_COMMAND: ProgramCommand = [
-    process.execPath,
-    '--experimental-strip-types',
-    join(import.meta.dirname, '../bell.ts'),
-  ];
-
   const buildSpecFileSources = (checkFilePath: string): UpdateNoticeSources =>
   {
     return createUpdateNoticeSources({
       checkFilePath: checkFilePath,
       distTagsUrl: 'http://127.0.0.1/',
       env: {},
-      programCommand: SPEC_PROGRAM_COMMAND,
+      programCommand: specBellCommand,
     });
   };
 
@@ -199,7 +192,7 @@ describe('createUpdateNoticeSources', () =>
         // Fails the request of a process that got a variable of bell.
         NODE_OPTIONS: '--import=data:text/javascript,if(process.env.RATTLEBELL_TOKEN)process.exit(1)',
       },
-      programCommand: SPEC_PROGRAM_COMMAND,
+      programCommand: specBellCommand,
     });
   };
 
@@ -264,7 +257,8 @@ describe('createUpdateNoticeSources', () =>
     expect(await sources.fetchLatestVersion(new AbortController().signal)).toBeNull();
   });
 
-  it('answers the version from a working folder that was removed', async () =>
+  // Windows removes no folder a process works in.
+  it.skipIf(process.platform === 'win32')('answers the version from a working folder that was removed', async () =>
   {
     const sources = await startSpecNpm((_request, response) =>
     {
@@ -295,7 +289,11 @@ describe('createUpdateNoticeSources', () =>
     const controller = new AbortController();
     const answer = sources.fetchLatestVersion(controller.signal);
     const request = await received.promise;
-    const closing = once(request.socket, 'close');
+    // Not through once, which throws for the reset that ends the connection of a killed process on Windows.
+    const closing = new Promise((resolve) =>
+    {
+      request.socket.on('close', resolve);
+    });
 
     controller.abort();
 

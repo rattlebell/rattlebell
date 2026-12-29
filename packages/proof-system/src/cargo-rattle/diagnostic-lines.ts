@@ -45,6 +45,9 @@ export const buildUnreadableCause = (cause: string): string =>
   return `the output of cargo-rattle cannot be read: ${cause}`;
 };
 
+// Starts an error that the tool or the compiler prints for a person.
+export const ERROR_LINE_PREFIX = 'error: ';
+
 // What the lines of one command said so far.
 export type ToolReport<TFindings, TEnd> = {
   findings: TFindings;
@@ -52,6 +55,9 @@ export type ToolReport<TFindings, TEnd> = {
   end: TEnd | null;
   // The sentence that says why the output cannot be read; null while it can. No later line counts after that.
   unreadableCause: string | null;
+  // The last line, where it has no form the command is known to write, such as one of the program that starts it; null
+  // after any other line.
+  strayLine: string | null;
 };
 
 export type ToolReportReader<TFindings, TEnd> = {
@@ -76,12 +82,63 @@ type ToolLineEffectUnreadable = {
   cause: string;
 };
 
+// The line is none of the command, and changes nothing of what it said.
+type ToolLineEffectStray = {
+  kind: 'stray';
+};
+
 export type ToolLineEffect<TFindings, TEnd> =
   | ToolLineEffectFound<TFindings>
   | ToolLineEffectEnded<TEnd>
-  | ToolLineEffectUnreadable;
+  | ToolLineEffectUnreadable
+  | ToolLineEffectStray;
+
+// Folds the lines a command writes into its report, whatever their form.
+export const buildLineReader = <TFindings, TEnd>(params: {
+  // The command that writes them, as a sentence names it.
+  commandText: string;
+  noFindings: TFindings;
+  readLine: (report: ToolReport<TFindings, TEnd>, text: string) => ToolLineEffect<TFindings, TEnd>;
+}): ToolReportReader<TFindings, TEnd> =>
+{
+  const takeLine = (report: ToolReport<TFindings, TEnd>, text: string): ToolReport<TFindings, TEnd> =>
+  {
+    if (report.unreadableCause !== null)
+    {
+      return report;
+    }
+
+    const effect = params.readLine(report, text);
+
+    switch (effect.kind)
+    {
+      case 'found':
+        return { ...report, findings: effect.findings, strayLine: null };
+      case 'ended':
+        return { ...report, end: effect.end, strayLine: null };
+      case 'unreadable':
+        return {
+          ...report,
+          unreadableCause: `the output of ${params.commandText} cannot be read: ${effect.cause}`,
+          strayLine: null,
+        };
+      case 'stray':
+        return { ...report, strayLine: text };
+    }
+  };
+
+  return {
+    emptyReport: { findings: params.noFindings, end: null, unreadableCause: null, strayLine: null },
+    takeLine: takeLine,
+  };
+};
 
 type ToolLineOption = z.ZodObject<{ reason: z.ZodLiteral<string>; }>;
+
+export const buildUnknownFormCause = (reason: string): string =>
+{
+  return `a line "${reason}" of it has a form that is not known`;
+};
 
 // Reads the lines whose reason an option of the schema names, and skips every other reason, as the form of the tool asks
 // of a reader. A line of a version it does not know, or of another form, makes the whole output unreadable.
@@ -93,62 +150,41 @@ export const buildReportReader = <TOptions extends [ToolLineOption, ...ToolLineO
 {
   const knownReasons = params.schema.options.map((option) => option.shape.reason.value);
 
-  const buildUnreadableReport = (report: ToolReport<TFindings, TEnd>, cause: string): ToolReport<TFindings, TEnd> =>
-  {
-    return { ...report, unreadableCause: buildUnreadableCause(cause) };
-  };
-
-  const takeLine = (report: ToolReport<TFindings, TEnd>, text: string): ToolReport<TFindings, TEnd> =>
-  {
-    if (report.unreadableCause !== null)
+  return buildLineReader({
+    commandText: 'cargo-rattle',
+    noFindings: params.noFindings,
+    readLine: (report, text) =>
     {
-      return report;
-    }
+      const json = parseJsonText(text);
+      const envelope = toolLineEnvelopeSchema.safeParse(json);
 
-    const json = parseJsonText(text);
-    const envelope = toolLineEnvelopeSchema.safeParse(json);
+      if (!envelope.success)
+      {
+        return { kind: 'unreadable', cause: 'a line of it is no JSON object with a reason and a version' };
+      }
 
-    if (!envelope.success)
-    {
-      return buildUnreadableReport(report, 'a line of it is no JSON object with a reason and a version');
-    }
+      if (envelope.data.version !== TOOL_LINE_VERSION)
+      {
+        return { kind: 'unreadable', cause: `a line of it has the version ${envelope.data.version}` };
+      }
 
-    if (envelope.data.version !== TOOL_LINE_VERSION)
-    {
-      return buildUnreadableReport(report, `a line of it has the version ${envelope.data.version}`);
-    }
+      if (report.end !== null)
+      {
+        return { kind: 'unreadable', cause: 'a line of it follows the one that ends it' };
+      }
 
-    if (report.end !== null)
-    {
-      return buildUnreadableReport(report, 'a line of it follows the one that ends it');
-    }
+      if (!knownReasons.includes(envelope.data.reason))
+      {
+        return { kind: 'found', findings: report.findings };
+      }
 
-    if (!knownReasons.includes(envelope.data.reason))
-    {
-      return report;
-    }
+      const line = params.schema.safeParse(json);
 
-    const line = params.schema.safeParse(json);
-
-    if (!line.success)
-    {
-      return buildUnreadableReport(report, `a line "${envelope.data.reason}" of it has a form that is not known`);
-    }
-
-    const effect = params.readLine(report.findings, line.data);
-
-    switch (effect.kind)
-    {
-      case 'found':
-        return { ...report, findings: effect.findings };
-      case 'ended':
-        return { ...report, end: effect.end };
-      case 'unreadable':
-        return buildUnreadableReport(report, effect.cause);
-    }
-  };
-
-  return { emptyReport: { findings: params.noFindings, end: null, unreadableCause: null }, takeLine: takeLine };
+      return line.success
+        ? params.readLine(report.findings, line.data)
+        : { kind: 'unreadable', cause: buildUnknownFormCause(envelope.data.reason) };
+    },
+  });
 };
 
 export type ToolRunEndFinished = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;

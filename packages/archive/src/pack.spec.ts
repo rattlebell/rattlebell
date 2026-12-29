@@ -14,7 +14,8 @@ import type { ReadEntry, WriteEntry } from 'tar';
 import { create, Parser } from 'tar';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PACKAGE_MANIFEST, refusedReadmes, writeFolderFiles } from './archive.fixtures.ts';
+import { PACKAGE_MANIFEST, refusedReadmes } from './archive.fixtures.ts';
+import { writeFolderFiles } from './folder-files.ts';
 import { readArchiveEntries } from './inspect.ts';
 import { formatArchiveFileName, packPackageFolder } from './pack.ts';
 import { isLegalFileName, isPackableFileName, packageArchiveRules, parsePublishedManifestText } from './rules.ts';

@@ -59,7 +59,7 @@ What the command does from now until its next activity or its outcome, such as t
 
 ### compiler-output
 
-One line a program of the toolchain, such as its compiler or its prover, printed for a person during one of the [commands that run the toolchain](/docs/building#where-the-compiler-runs), and during `bell x --target aarch64-darwin`, `bell add -g`, or `bell update -g` on a Mac with Apple silicon. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
+One line a program of the toolchain, such as its compiler or its prover, printed for a person during one of the [commands that run the toolchain](/docs/building#where-the-compiler-runs), and during `bell x --target aarch64-darwin`, `bell add -g`, or `bell update -g` on a Mac with Apple silicon. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result.
 
 ```json
 { "kind": "compiler-output", "stream": "stderr", "line": "a line the compiler printed" }
@@ -122,6 +122,24 @@ Every error code is listed in [Errors](/docs/errors).
 `bell --help` and `bell --version` succeed too: with `--json`, their result is the text they print.
 
 These examples are spread over several lines to be read; `bell` prints each object on one line.
+
+## The age of an answer
+
+With [--offline](/docs/offline), a command takes what the registry said from the store. The outcome then holds `asOf` beside `ok`, the time at which the oldest answer it took was loaded, for a success and for an error alike:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "not-stored",
+    "message": "This run is offline, and this machine does not hold the document of file_path.",
+    "fix": "Once the network is there, run `bell fetch --no-offline` in the project, which loads everything rattlebell.lock names, then run the command again. For what no lockfile names, run the command itself once with --no-offline in place of --offline."
+  },
+  "asOf": "2026-12-20T14:03:12.418Z"
+}
+```
+
+The field is absent where the command took no answer from the store, as on every run online.
 
 ## A new project
 
@@ -224,7 +242,7 @@ The result of [bell outdated](/docs/installing#bell-outdated) holds every outdat
 
 ## Deprecated versions
 
-The result of `bell install`, of `bell update`, and of `bell outdated` lists in `deprecated` each package whose locked version its owner [deprecated](/docs/deprecating), with its `name`, its `version`, and the `deprecation`: the `message`, the `successor`, which is `null` when the owner named none, and `deprecatedAt`. The result of `bell add` and of `bell remove` holds the same under `install`.
+The result of `bell install`, of `bell fetch`, of `bell update`, and of `bell outdated` lists in `deprecated` each package whose locked version its owner [deprecated](/docs/deprecating), with its `name`, its `version`, and the `deprecation`: the `message`, the `successor`, which is `null` when the owner named none, and `deprecatedAt`. The result of `bell add` and of `bell remove` holds the same under `install`.
 
 ```json
 {
@@ -413,6 +431,17 @@ More kinds can join, so let a script pass over a `kind` it does not know. Every 
 
 The command has [exit statuses of its own](/docs/installing#bell-audit).
 
+## What a fetch loaded
+
+The result of [bell fetch](/docs/offline#bell-fetch) holds:
+
+- `packages`: each package as the lockfile locks it, by its name.
+- `downloaded`: the names of the packages this run downloaded; the store held the others.
+- `yanks`, `deprecated`, and `platform`: what the result of `bell install` holds under the same names.
+- `toolchain`: the toolchain of the pin, with the fields `toolchain`, `installed`, and `proofKit` of `bell toolchain install`; `null` for a project without a pin. `proofKit` is `null` where the lockfile locks none.
+- `macToolchain`: the same for the toolchain [for a Mac](/docs/lockfile#mactoolchain); `null` where the lockfile locks none, and on every other machine.
+- `image`: the Docker image of the compiler, with its `reference` and whether this run pulled it as `isPulled`; `null` on a machine that runs the compiler without Docker, and for a project without a pin.
+
 ## What a build leaves
 
 The result of `bell build` holds:
@@ -532,6 +561,59 @@ Each entry of `packages` in the result of `bell check` and of `bell prove`, and 
 
 The result of `bell check` also names the `compiler` and, in `provenance`, what the answers were made with. That of `bell prove` names neither, since it gives no verdict.
 
+### What is known of an open goal
+
+In the result of `bell prove` alone, each entry of `goals` holds five more fields beside its `place`, its `functionName`, and its `message`:
+
+- `brokenBy`: values for which everything known at the goal holds and the goal does not, or `null` when the toolchain names none, which says nothing about the goal. The [default tactic](/docs/proving#--default-tactic) finds them as it tries the goal, so a goal it does not try has `null`, as each one of a project without a default tactic. Its `values` hold at least one entry, each with a `value` and the `name` of a parameter, such as `a` or `balance.old`, of a variable of a loop, such as `now.i`, or of a step of the function. The toolchain names whole numbers alone, and only those it has such a name for. So more values can belong to them, and `null` can stand where the prover found some; `notes` may hold them in its own terms. Its `caveat` says why the values mean less than that, and is `null` when the toolchain names no reason. The values hint that the code, its contract, or an invariant lacks something; no run of the program needs to reach them.
+- `facts`: what holds at the goal, so its proof may use it, each with a `name` and a `text`. Two facts can have the same name.
+- `givens`: what the proof of the function takes from `proofs/Invariants.antt`, such as the invariant of a loop, each with a `name` and the `type` it has to have. A given is no fact, and does not say whether you wrote it yet.
+- `notes`: what the prover said of its attempt, in its own terms and in no fixed form.
+- `pastes`: texts for the proofs of the package, each with a `purpose`, a `destination`, and the `text`.
+
+```json
+{
+  "place": { "path": "src/lib.rt", "line": 4, "column": 5 },
+  "functionName": "midpoint",
+  "message": "overflow_add-result : (args.a + args.b) < (2 ^ 32)",
+  "brokenBy": {
+    "values": [
+      { "name": "a", "value": "2147483648" },
+      { "name": "b", "value": "2147483648" }
+    ],
+    "caveat": null
+  },
+  "facts": [{ "name": "requires", "text": "⟦a ≤ b⟧ where a = args.a, b = args.b" }],
+  "givens": [],
+  "notes": ["does not hold"],
+  "pastes": []
+}
+```
+
+This example is shortened: the run names more facts and notes, and a paste.
+
+The `purpose` of a paste says what its text is:
+
+- `answer`: a file with its header that states the answer to the goal, with a tactic to start from. Nothing says that the tactic proves the goal.
+- `default-tactic`: one line to add to the file.
+- `invariants`: a file with its header, and `..` in each place where you have to write.
+- `other`: a text of which `bell` knows nothing more.
+
+The `destination` of a paste is a `path` relative to the folder of the package, without a slash at its end, and its `kind`: `file` for that file, or `folder` where any module in the folder will do. For a [program below `bins/`](/docs/manifest#programs) it starts with `bins/<program>/`.
+
+An `answer` is whole as a new `proofs/Lib.antt`. When that file exists, there are two ways:
+
+- Give the answer a file of its own, such as `proofs/Answers.antt`: write `mod Answers` in place of `mod proofs` in the text, and add the line `pub mod Answers` to `proofs/Lib.antt`. The compiler rejects a file no such line names.
+- Add the text to `proofs/Lib.antt`: its header, the lines up to `mod proofs … where`, at the top, unless the file starts with one, and the rest at the end. A file with the line of a `default-tactic` alone has no header and needs none until it holds an answer.
+
+`null` and an empty list mean that the toolchain names none. The compiler prints an `answer` for one goal of a function at a time, so the `pastes` of its other goals hold none and can be empty.
+
+A field is absent for one reason alone: the toolchain did not give it in a form this `bell` knows. `facts` and `givens` come from one list of the toolchain, so they are absent together. The goal and its other fields stand all the same.
+
+## What a lint run finds
+
+The result of `bell lint` holds the `projectName`, the `projectFolder`, and the `lints`, those of a contract first. [The JSON result](/docs/linting#the-json-result) of the command explains their fields. A newer compiler can bring more lints, so let a script pass over a `name` it does not know.
+
 ## Exit status
 
 | Status | Outcome     |
@@ -541,7 +623,7 @@ The result of `bell check` also names the `compiler` and, in `provenance`, what 
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-`bell test`, `bell check`, `bell prove`, `bell fmt`, and `bell audit` have statuses of their own; see [Testing](/docs/testing#exit-status), [Checking](/docs/checking#exit-status), [Proving](/docs/proving#exit-status), [Formatting](/docs/formatting#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell test` that ends with 2 because a test failed prints `ok: true` and its result. A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell audit` that ends with 2 or 3, or with 1 for a package it could not check, prints `ok: true` and its findings. So read `ok` to tell a finding in the project from an error of the command.
+Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell test` that ends with 2 because a test failed prints `ok: true` and its result. A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell lint` that ends with 2 or 3, and a `bell audit` that ends so or with 1 for a package it could not check, print `ok: true` and their findings. So read `ok` to tell a finding in the project from an error of the command.
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 

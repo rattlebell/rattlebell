@@ -200,13 +200,20 @@ export const globalCommandOptions = {
   verbose: {
     type: 'boolean',
     default: false,
-    description: 'Print every line of the compiler and every package, where a count stands otherwise.',
+    description:
+      'Print every line of the compiler and every package, where a count stands otherwise, and each known fact of an open goal whole.',
   },
   registry: {
     type: 'string',
     default: null,
     valueName: 'url',
     description: `The registry, by default RATTLEBELL_REGISTRY or ${DEFAULT_REGISTRY_URL}.`,
+  },
+  offline: {
+    type: 'boolean',
+    default: null,
+    description: 'Send no request and take everything from this machine, by default when RATTLEBELL_OFFLINE is set.',
+    negatedDescription: 'Use the network, also when RATTLEBELL_OFFLINE is set.',
   },
   help: {
     type: 'boolean',
@@ -226,6 +233,7 @@ const startingAProjectGuide = {
 } as const satisfies CommandGuide;
 const dependenciesGuide = { title: 'Dependencies', slug: 'dependencies' } as const satisfies CommandGuide;
 const installingGuide = { title: 'Installing', slug: 'installing' } as const satisfies CommandGuide;
+const offlineGuide = { title: 'Offline', slug: 'offline' } as const satisfies CommandGuide;
 const buildingGuide = { title: 'Building', slug: 'building' } as const satisfies CommandGuide;
 const runningGuide = { title: 'Running', slug: 'running' } as const satisfies CommandGuide;
 const testingGuide = { title: 'Testing', slug: 'testing' } as const satisfies CommandGuide;
@@ -236,6 +244,7 @@ const publishedProgramsGuide = {
 const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies CommandGuide;
 const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
 const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
+const lintingGuide = { title: 'Linting', slug: 'linting' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
@@ -330,6 +339,18 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: installingGuide,
     note: 'The option has no default: left out, the lockfile is frozen when the environment sets CI.',
+  },
+  fetch: {
+    group: 'packages',
+    alias: null,
+    summary:
+      'Load all that a later run with --offline needs: packages, their documents, the toolchain, and the proof kit.',
+    usage: 'bell fetch',
+    options: {},
+    allowPositionals: false,
+    guide: offlineGuide,
+    note:
+      'It takes rattlebell.lock as it stands and changes no file of the project. The toolchain and its proof kit take several gigabytes. On a machine that runs the compiler in Docker, it also pulls the image. What this machine holds already is not loaded again, except the documents and the list of the toolchains, which can change.',
   },
   update: {
     group: 'packages',
@@ -594,6 +615,17 @@ export const commandCatalogue = {
     note:
       'It touches the files of the project alone, never a dependency. With --check it exits with 0 when every file is formatted, 2 when some are not and nothing else is wrong, and 1 for anything else, such as a file with a syntax error.',
   },
+  lint: {
+    group: 'project',
+    alias: null,
+    summary: 'Show the lints of the compiler for the project, first the contracts that say less than they seem to.',
+    usage: 'bell lint',
+    options: {},
+    allowPositionals: false,
+    guide: lintingGuide,
+    note:
+      'It lints the project and its programs, never a dependency, and needs the proof kit of the toolchain. It exits with 0 when there is no lint, 2 when there is one on a contract or one the project denies, 3 when there are only warnings on the code, and 1 when the command failed, such as for a mistake in the sources.',
+  },
   'toolchain install': {
     group: 'toolchain',
     alias: null,
@@ -612,7 +644,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Install the proof kit of the toolchain too, which bell check and bell prove need; it takes several gigabytes.',
+          'Install the proof kit of the toolchain too, which bell check, bell prove, and bell lint need; it takes several gigabytes.',
       },
       'frozen-lockfile': {
         type: 'boolean',

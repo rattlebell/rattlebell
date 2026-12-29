@@ -8,15 +8,13 @@ import type { Version } from './versions.ts';
 import { advisoryIdSchema, advisorySeveritySchema, findAffectedRange } from './advisories.ts';
 import { knownPackageCheckMarkerSchema, packageCheckSchema } from './checks.ts';
 import { DEFAULT_COMPILER_DISTRIBUTION, isSameCompiler, sortCompilersNewestFirst } from './compilers.ts';
+import { lineRefusedCharacters } from './foreign-text.ts';
 import { buildKnownListSchema } from './known-values.ts';
 import { listPackageNames, packageNameSchema, scopeSchema } from './names.ts';
 import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from './versions.ts';
 
-// The characters no message of a notice holds: each could forge a line, an escape sequence, or a reordered text where the
-// message is shown, a run of the blank braille pattern U+2800 or of a Hangul filler by the empty cells it draws. The
-// joiners of Join_Control do none of it, and Persian, Indic scripts, and emoji need them.
-export const versionNoticeRefusedCharacters =
-  /(?!\p{Join_Control})[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u2800\u3164\uFFA0]/gu;
+// The message of a notice is one line.
+export const versionNoticeRefusedCharacters = lineRefusedCharacters;
 
 // The same for a text of several lines, such as the details of an advisory, which keeps its line feeds and tabs: whoever
 // shows it sets each line apart from its own.

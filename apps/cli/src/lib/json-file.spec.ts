@@ -7,7 +7,7 @@ import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
+import { buildUnreadableFileError, loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
 
 describe('loadJsonFile', () =>
 {
@@ -89,6 +89,25 @@ describe('loadJsonFile', () =>
     const outcome = await loadJsonFile({ filePath: filePath, schema: lockfileSchema });
 
     expect(outcome.kind === 'invalid' && outcome.issueList).toMatch(/^\(root\): /u);
+  });
+});
+
+describe('buildUnreadableFileError', () =>
+{
+  it('names the file, the system code, and the remedy', () =>
+  {
+    const error = buildUnreadableFileError({
+      filePath: '/store/file.json',
+      systemCode: 'EACCES',
+      fileText: 'its list',
+      remedyText: 'Delete /store/file.json',
+    });
+
+    expect(error).toEqual({
+      code: 'file-system-failed',
+      message: 'rattlebell could not read its list /store/file.json: the file system answered EACCES.',
+      fix: 'Delete /store/file.json, then run the same command again.',
+    });
   });
 });
 

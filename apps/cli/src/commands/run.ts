@@ -575,7 +575,7 @@ const runByName = async (params: {
     return {
       success: false,
       error: buildRejectedSourcesError({
-        ...buildProjectSourcesTexts(namedRun.value.command),
+        ...buildProjectSourcesTexts(namedRun.value.command.text),
         errors: listEntryErrors(manifest.name, programs),
       }),
     };

@@ -28,7 +28,7 @@ import {
   loadFreeDiskBytes,
   loadLinkTarget,
   loadRealPath,
-  saveLinkAtomically,
+  saveLink,
 } from './file-system.ts';
 import { runInClaimedFolder } from './folder-claim.ts';
 import { loadJsonFile, saveJsonFileInPrivateFolder } from './json-file.ts';
@@ -96,7 +96,7 @@ type BuildTargetEnding = '' | '-aarch64-darwin';
 // the same holder for it.
 export type ProjectWorkFolder = {
   // Below the work folders of the project.
-  name: 'prove' | 'test' | `build${BuildTargetEnding}` | `dependency-build${BuildTargetEnding}/${PackageName}`;
+  name: 'prove' | 'lint' | 'test' | `build${BuildTargetEnding}` | `dependency-build${BuildTargetEnding}/${PackageName}`;
   // The call project-busy names as the one that holds the folder, since nothing records which call that is.
   holderText: string;
 };
@@ -412,25 +412,9 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     }
 
     const recordName = toRecordName(realProjectFolderPath.value);
-    const recordPath = join(linkedProjectsFolderPath, recordName);
-    // Null for a project not yet recorded and for an entry that is no link, which the save replaces.
-    const currentTarget = await loadLinkTarget(recordPath);
-
-    if (!currentTarget.success)
-    {
-      return currentTarget;
-    }
-
-    // Windows refuses to rename a junction onto an existing one, so a record that stands is never written again.
-    if (currentTarget.value === realProjectFolderPath.value)
-    {
-      return { success: true, value: recordName };
-    }
-
     // An interrupted call leaves its dot link behind, which loadLinkedProjects skips.
-    const saved = await saveLinkAtomically({
-      linkPath: recordPath,
-      temporaryLinkPath: join(linkedProjectsFolderPath, `.${recordName}.${randomUUID()}`),
+    const saved = await saveLink({
+      linkPath: join(linkedProjectsFolderPath, recordName),
       targetPath: realProjectFolderPath.value,
     });
 

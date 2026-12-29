@@ -1,0 +1,36 @@
+{
+  "commands": [
+    {
+      "name": "check",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"checks\",\"proved\":false,\"exit_status\":0,\"errors\":0,\"warnings\":0,\"seconds\":0.231,\"message\":null}"
+      ],
+      "stderr": [
+        "note: nothing was proved: this read the code and checked its types, not its contracts; `cargo-rattle prove` proves them."
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "theorem",
+      "end": {
+        "kind": "exited",
+        "exitCode": 1
+      },
+      "stdout": [],
+      "stderr": [
+        "error: computing this constant faulted: LossyCast",
+        " --> acme__greeting/src/lib.rt:1:1",
+        "  |",
+        "1 | pub const LOW: u8 = 0x1234_u16 as u8;",
+        "  | ^",
+        "",
+        "found 1 error"
+      ],
+      "proofRecord": null
+    }
+  ]
+}

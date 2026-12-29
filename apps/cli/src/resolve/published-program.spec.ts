@@ -30,6 +30,8 @@ import { buildProjectlessContext } from './version-refusals.ts';
 
 const SOURCE_URL = 'https://rattlebell.com/packages/@acme/http/1.2.0/source';
 const BUILD_FIX = `Build the program from its source at ${SOURCE_URL} to run it on this machine.`;
+const BUILD_ELSEWHERE_FIX =
+  `Build the program from its source at ${SOURCE_URL} on a machine that runs the Rattle compiler: macOS or Linux, where x86-64 Linux needs AVX2.`;
 
 const linuxMachine: ProgramMachine = { kind: 'runs', targets: ['x86_64-linux'] };
 // One that starts its programs itself, as a kept program does.
@@ -37,9 +39,14 @@ const macMachine: ProgramMachine = { kind: 'runs', targets: ['aarch64-darwin'] }
 // What `bell x` runs there, the file for x86-64 Linux in Docker.
 const dockerMacMachine: ProgramMachine = { kind: 'runs', targets: ['x86_64-linux', 'aarch64-darwin'] };
 const intelMacMachine: ProgramMachine = { kind: 'runs', targets: ['x86_64-linux'] };
-const otherMachine: ProgramMachine = {
-  kind: 'runs-none',
-  reason: 'this machine is x86-64 Linux without AVX2, which published programs need',
+const buildingMachine: ProgramMachine = {
+  kind: 'builds-only',
+  reason: 'this machine is Linux on arm64, and published programs for Linux run on x86-64 alone',
+};
+const idleMachine: ProgramMachine = {
+  kind: 'neither',
+  reason: 'this machine is Windows, for which there are no published programs',
+  runElsewhereFix: 'Run the command on another machine.',
 };
 
 // The version 1.2.0 of @acme/http with these programs; null for a version whose registry lists no set.
@@ -372,7 +379,8 @@ describe('findProgramSupply', () =>
       { title: 'a Mac with an Intel processor', machine: intelMacMachine, outcomes: example.linux },
       { title: 'a Mac with Apple silicon that starts its programs itself', machine: macMachine, outcomes: example.mac },
       { title: 'a Mac with Apple silicon and Docker', machine: dockerMacMachine, outcomes: example.dockerMac },
-      { title: 'a machine that runs none', machine: otherMachine, outcomes: example.other },
+      { title: 'a machine that only builds', machine: buildingMachine, outcomes: example.other },
+      { title: 'a machine that neither runs nor builds', machine: idleMachine, outcomes: example.other },
     ])('answers $title for each --target', async ({ machine, outcomes }) =>
     {
       const wantedTargets = [null, 'x86_64-linux', 'aarch64-darwin', 'riscv64-linux'];
@@ -389,7 +397,7 @@ describe('findProgramSupply', () =>
   it.each([
     { machine: linuxMachine, targets: 'x86_64-linux' },
     { machine: macMachine, targets: 'x86_64-linux, aarch64-darwin' },
-    { machine: otherMachine, targets: 'x86_64-linux' },
+    { machine: buildingMachine, targets: 'x86_64-linux' },
   ])('refuses a target nobody has before anything else, and lists $targets', async (example) =>
   {
     const error = getSpecError(
@@ -405,15 +413,40 @@ describe('findProgramSupply', () =>
 
   it('says why a machine runs none, and links the source', async () =>
   {
-    const error = getSpecError(await findSupply({ programs: [servedProgram], machine: otherMachine }));
+    const error = getSpecError(await findSupply({ programs: [servedProgram], machine: buildingMachine }));
 
     expect(error).toEqual({
       code: 'host-unsupported',
       message:
-        'bell x cannot run the program http of @acme/http 1.2.0 here: this machine is x86-64 Linux without AVX2, which published programs need.',
+        'bell x cannot run the program http of @acme/http 1.2.0 here: this machine is Linux on arm64, and published programs for Linux run on x86-64 alone.',
       fix: BUILD_FIX,
     });
   });
+
+  it('names machines that run a served program where this one cannot build it either', async () =>
+  {
+    const error = getSpecError(await findSupply({ programs: [servedProgram], machine: idleMachine }));
+
+    expect(error).toEqual({
+      code: 'host-unsupported',
+      message:
+        'bell x cannot run the program http of @acme/http 1.2.0 here: this machine is Windows, for which there are no published programs.',
+      fix: 'Run the command on another machine.',
+    });
+  });
+
+  it.each([closedLicense, missingLicenseText, missingFile])(
+    'advises a build of a program withheld for $kind here only where this machine can build',
+    async (cause) =>
+    {
+      const fixes = await Promise.all([linuxMachine, buildingMachine, idleMachine].map(async (machine) =>
+      {
+        return getSpecError(await findSupply({ programs: [withhold(cause)], machine: machine })).fix;
+      }));
+
+      expect(fixes).toEqual([BUILD_FIX, BUILD_FIX, BUILD_ELSEWHERE_FIX]);
+    },
+  );
 
   it('says that there is no program for the machine where it exists for another one alone', async () =>
   {
@@ -481,7 +514,7 @@ describe('findProgramSupply', () =>
     {
       title: 'Docker where a link starts nothing',
       programs: [servedProgram],
-      machine: otherMachine,
+      machine: buildingMachine,
       runMachine: intelMacMachine,
       wantedTarget: null,
       fix: `${DOCKER_WAY} ${BUILD_FIX}`,
@@ -497,7 +530,7 @@ describe('findProgramSupply', () =>
     {
       title: 'nothing but the source where Docker has no file either',
       programs: [withhold(closedLicense)],
-      machine: otherMachine,
+      machine: buildingMachine,
       runMachine: intelMacMachine,
       wantedTarget: null,
       fix: BUILD_FIX,

@@ -1,4 +1,3 @@
-import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
@@ -19,7 +18,6 @@ import {
   prepareText,
   readFormatterLine,
   readFormatterRun,
-  readKitModuleFolders,
   restoreText,
 } from './format-answer.ts';
 import { buildOutsideCauseError } from './outside-cause-error.ts';
@@ -27,10 +25,11 @@ import {
   attemptRead,
   attemptReadTolerating,
   getToolFolders,
-  PROOF_KIT_FOLDER_NAME,
+  loadRecipeText,
   writeProjectAnew,
 } from './project-folder.ts';
-import { buildToolEnv } from './tool-run.ts';
+import { getProofKitPath, parseKitModuleFolders } from './proof-kit.ts';
+import { startToolchainProgram } from './tool-run.ts';
 
 const ANTT_PROJECT_FILE_NAME = 'antt-project.json';
 
@@ -84,37 +83,24 @@ const findFormatterError = async (run: FormatRun, language: SourceLanguage): Pro
   };
 };
 
-// null for a toolchain without a proof kit.
-const loadRecipeText = async (toolchainFolderPath: string): Promise<BellResult<string | null>> =>
-{
-  const recipePath = join(toolchainFolderPath, PROOF_KIT_FOLDER_NAME, 'recipe.json');
-
-  return attemptReadTolerating({
-    subject: 'the recipe of the proof kit',
-    path: recipePath,
-    toleratedSystemCodes: ['ENOENT'],
-    read: () => readFile(recipePath, 'utf8'),
-  });
-};
-
 // An error of the file system is thrown as it is.
 const writeAnttProjects = async (params: {
   toolchainFolderPath: string;
-  recipeText: string | null;
+  // By the name of each module of the proof kit, the folder of its sources.
+  kitModuleFolders: Record<string, string>;
   copiesFolderPath: string;
   kitModulesFolderPath: string;
 }): Promise<void> =>
 {
-  const moduleFolders = params.recipeText === null ? {} : readKitModuleFolders(params.recipeText);
   const kitModuleProjectPaths: Record<string, string> = {};
 
-  for (const [name, relativePath] of Object.entries(moduleFolders))
+  for (const [name, sourceFolderPath] of Object.entries(params.kitModuleFolders))
   {
     const projectPath = join(params.kitModulesFolderPath, name);
     const projectText = buildAnttProject({
       toolchainFolderPath: params.toolchainFolderPath,
       name: name,
-      sourceFolderPath: join(params.toolchainFolderPath, PROOF_KIT_FOLDER_NAME, 'source', relativePath),
+      sourceFolderPath: sourceFolderPath,
       // No other module of the kit, since antt refuses the cycle of mounts that makes.
       moduleProjectPaths: {},
     });
@@ -144,9 +130,10 @@ const writeCopies = async (
 ): Promise<BellResult<null>> =>
 {
   const toolchainFolderPath = run.toolchain.folderPath;
+  const proofKitPath = getProofKitPath(toolchainFolderPath);
   const hasAnttCopy = copies.some((copy) => copy.language === 'antt');
   // null without an AnTT copy; for a toolchain without a proof kit its value is null.
-  const anttRecipe = hasAnttCopy ? await loadRecipeText(toolchainFolderPath) : null;
+  const anttRecipe = hasAnttCopy ? await loadRecipeText(proofKitPath) : null;
 
   if (anttRecipe !== null && !anttRecipe.success)
   {
@@ -172,7 +159,7 @@ const writeCopies = async (
       {
         await writeAnttProjects({
           toolchainFolderPath: toolchainFolderPath,
-          recipeText: anttRecipe.value,
+          kitModuleFolders: parseKitModuleFolders(anttRecipe.value, proofKitPath),
           copiesFolderPath: folders.projectFolderPath,
           kitModulesFolderPath: kitModulesFolderPath,
         });
@@ -198,14 +185,15 @@ const runFormatter = async (params: {
   const lines: FormatterLine[] = [];
   let lastLine: string | null = null;
 
-  const started: BellResult<ChildProcessOutcome> = await params.host.startTool({
+  const started = await startToolchainProgram({
+    host: params.host,
+    toolchain: params.run.toolchain,
+    folders: params.folders,
     command: [
       join(params.run.toolchain.folderPath, formatter.fileName),
       ...formatter.commandArguments,
       ...copyNames,
     ],
-    folderPath: params.folders.projectFolderPath,
-    env: buildToolEnv(params.host, params.folders),
     timeout: null,
     onLine: (stream, text) =>
     {

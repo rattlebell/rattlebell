@@ -1,4 +1,4 @@
-import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { describe, expect, it } from 'vitest';
 
 import { getSpecValue } from '../testing/bell-result.ts';

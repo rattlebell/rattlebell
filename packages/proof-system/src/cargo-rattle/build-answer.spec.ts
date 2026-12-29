@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { readBuildRefusal, readTestRefusal } from './build-answer.ts';
+import { readBuildRefusal, readCheckOutcome, readTestRefusal } from './build-answer.ts';
 import {
   buildSpecCheck,
   checkRefusedLine,
@@ -19,6 +19,34 @@ const missingMainMessages = [
   'no object defines `global::extern-allocate`; the program has no allocator, which it gets by depending on `std` directly or from `#[global_allocator]`',
   "the linked program doesn't start at `fn serve::main() -> u8`",
 ];
+
+describe('readCheckOutcome', () =>
+{
+  it.each([
+    { title: 'passes the sources', check: passedCheck, kind: 'passed' },
+    { title: 'rejects them', check: buildSpecCheck([specErrorLine, checkRefusedLine]), kind: 'sources-rejected' },
+    { title: 'refuses them without an error', check: buildSpecCheck([checkRefusedLine]), kind: 'without-verdict' },
+    { title: 'ends before its last line', check: buildSpecCheck([specErrorLine]), kind: 'without-verdict' },
+    {
+      title: 'meets its timeout',
+      check: buildSpecCheck([specErrorLine], { kind: 'timed-out', timeoutSeconds: 60 }),
+      kind: 'timed-out',
+    },
+  ])('answers $kind for a check that $title', (testCase) =>
+  {
+    expect(readCheckOutcome(testCase.check)).toMatchObject({ success: true, value: { kind: testCase.kind } });
+  });
+
+  it('fails with an error that is no fault of the sources', () =>
+  {
+    const [message = ''] = machineFaultMessages;
+
+    expect(readCheckOutcome(buildSpecCheck([{ ...specErrorLine, message: message }, checkRefusedLine]))).toEqual({
+      success: false,
+      error: message,
+    });
+  });
+});
 
 describe('readBuildRefusal', () =>
 {

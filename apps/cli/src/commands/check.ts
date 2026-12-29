@@ -14,12 +14,13 @@ import { rememberProof } from '../lib/known-proof.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
 import { buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
+import { getFindingsExitStatus } from '../output/finding-blocks.ts';
 import {
   buildProvedBlock,
   buildUnprovedBlock,
-  countAnswers,
   isEveryPackageAccepted,
   listPackageLines,
+  listPackageRowStates,
   listPersonPackageBlocks,
 } from '../output/proof-report.ts';
 import { countUnprovedGoals, describeCheckAnswer } from '../resolve/answer-text.ts';
@@ -151,11 +152,6 @@ export const checkCommand: Command<'check', CheckResult> = {
   },
   exitStatus: (result) =>
   {
-    if (countAnswers(result.packages, 'refused') > 0)
-    {
-      return 2;
-    }
-
-    return isEveryPackageAccepted(result.packages) ? 0 : 3;
+    return getFindingsExitStatus(listPackageRowStates(result.packages));
   },
 };

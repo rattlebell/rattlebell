@@ -61,6 +61,13 @@ describe('commandCatalogue', () =>
     );
   });
 
+  it('says that bell lint exits with 3 only where nothing but warnings on the code is found', () =>
+  {
+    expect(commandCatalogue.lint.note).toContain(
+      '0 when there is no lint, 2 when there is one on a contract or one the project denies, 3 when there are only warnings on the code',
+    );
+  });
+
   it('says that a timeout of bell check leaves every package undecided, one with an open goal too', () =>
   {
     expect(commandCatalogue.check.options.timeout.description).toContain(

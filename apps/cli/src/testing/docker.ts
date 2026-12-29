@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
@@ -23,4 +24,10 @@ ${runScript}`,
   );
 
   return { folderPath: folderPath, callsPath: join(folderPath, 'calls') };
+};
+
+// The lines of callsPath, once there was a call.
+export const loadSpecDockerCalls = async (callsPath: string): Promise<string[]> =>
+{
+  return (await readFile(callsPath, 'utf8')).trimEnd().split('\n');
 };

@@ -22,7 +22,11 @@ export const specMacBuildBytes = buildZstdArchive([
   { path: 'README-macos.txt', type: 'File', mode: 0o644, body: 'builds programs alone\n' },
 ]);
 
-// The release of the two archives as a lockfile locks it for SPEC_PIN of @rattlebell/contract/compilers.fixtures.
+// What a text of bell calls the compiler of SPEC_PIN of @rattlebell/contract/compilers.fixtures, written out so a spec
+// does not share the code that builds it.
+export const SPEC_COMPILER_TEXT = 'Rattle Foundation 0.1.0-preview.3';
+
+// The release of the two archives as a lockfile locks it for the same SPEC_PIN.
 export const specLockedRelease: LockedRelease = {
   compiler: buildSpecFoundationCompiler(),
   compilerIntegrity: SPEC_COMPILER_INTEGRITY,

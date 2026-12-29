@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { loadPackageTestFiles } from '../package-tests.ts';
 import { getRootCrate } from '../proof-project.ts';
-import { getToolFolders, loadProofRecordText, writeToolProject } from './project-folder.ts';
+import { getToolFolders, loadSourceTexts, loadToolText, writeToolProject } from './project-folder.ts';
 import {
   addPrograms,
   appPackage,
@@ -160,7 +160,6 @@ describe('writeToolProject', () =>
 
     expect(await readdir(folders.projectFolderPath)).not.toContain('acme__old');
     expect(await listFolderFilePaths(folders.targetFolderPath)).toEqual(['prove/cache']);
-    expect(await loadProofRecordText(folders)).toEqual({ success: true, value: null });
   });
 
   it('copies a file a proof stops on for every other command, also over the project of a proof', async () =>
@@ -374,16 +373,61 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
   });
 });
 
-describe('loadProofRecordText', () =>
+describe('loadSourceTexts', () =>
 {
-  it('says that the record cannot be read, with its path and the system code', async () =>
+  it('reads each file out of the project the tool read, by the path the tool names it by', async () =>
+  {
+    const { project, folders } = await createSpecProject();
+
+    await writeSpecProject(buildToolProject(project), folders);
+
+    expect(await loadSourceTexts(folders, ['acme__shout/src/lib.rt'])).toEqual({
+      success: true,
+      value: new Map([['acme__shout/src/lib.rt', shoutPackage.files['src/lib.rt']]]),
+    });
+  });
+
+  it('says that a file cannot be read, with its path and the system code', async () =>
   {
     const folders = getToolFolders(await createTemporaryFolder());
-    const recordPath = join(folders.targetFolderPath, 'prove', 'record.json');
+    const filePath = join(folders.projectFolderPath, 'acme__shout', 'src', 'lib.rt');
 
-    await mkdir(recordPath, { recursive: true });
+    expect(await loadSourceTexts(folders, ['acme__shout/src/lib.rt'])).toMatchObject({
+      success: false,
+      error: {
+        code: 'file-system-failed',
+        message: `rattlebell could not read the source file ${filePath}: the file system answered ENOENT.`,
+      },
+    });
+  });
+});
 
-    expect(await loadProofRecordText(folders)).toMatchObject({
+describe('loadToolText', () =>
+{
+  it('answers the text of the file, and null where there is none', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const recordPath = join(folderPath, 'record.json');
+
+    await writeFile(recordPath, '{}');
+
+    expect(await loadToolText({ subject: 'the record of the proof', path: recordPath })).toEqual({
+      success: true,
+      value: '{}',
+    });
+    expect(await loadToolText({ subject: 'the recipe', path: join(folderPath, 'recipe.json') })).toEqual({
+      success: true,
+      value: null,
+    });
+  });
+
+  it('says that the file cannot be read, with its path and the system code', async () =>
+  {
+    const recordPath = join(await createTemporaryFolder(), 'record.json');
+
+    await mkdir(recordPath);
+
+    expect(await loadToolText({ subject: 'the record of the proof', path: recordPath })).toMatchObject({
       success: false,
       error: {
         code: 'file-system-failed',

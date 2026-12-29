@@ -12,9 +12,12 @@ import type {
   BuildRun,
   BuiltProgram,
   CrateAnswer,
+  DetailedAnswer,
   FormatAnswer,
   FormatRun,
   FunctionCounts,
+  LintOutcome,
+  OpenGoal,
   ProofRun,
   ProofSystem,
   TestOutcome,
@@ -24,6 +27,7 @@ import type {
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 
+import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
@@ -72,6 +76,27 @@ export const specOpenGoal: UnprovedGoal = {
   message: 'returns : ⟦result ≡ x + x + 1⟧ where x = args.x',
 };
 
+// With all a proof system can say of a goal; two of its facts share a name, and one has two lines.
+export const specDetailedGoal: OpenGoal = {
+  place: { path: 'src/lib.rt', line: 8, column: 6 },
+  functionName: 'midpoint',
+  message: 'overflow_add-result : (args.a + args.b) < (2 ^ 32)',
+  brokenBy: { values: [{ name: 'a', value: '2147483648' }, { name: 'b', value: '2147483648' }], caveat: null },
+  facts: [
+    { name: 'this-call', text: 'ThisCall' },
+    { name: 'requires', text: '⟦a ≤ b⟧ where a = args.a, b = args.b' },
+    { name: 'requires', text: '{ a : ℕ;\n  b : ℕ; }' },
+  ],
+  givens: [{ name: 'loop-step', type: 'midpoint-loop-step → Type κ' }],
+  notes: ['does not hold'],
+  pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
+};
+
+export const buildSpecGoalsAnswer = (goals: OpenGoal[], goalCount: number = goals.length): DetailedAnswer =>
+{
+  return { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: goalCount } };
+};
+
 // Of a package above geometry.
 export const specDependencyRefusedAnswer: CheckAnswer = {
   state: 'refused',
@@ -86,10 +111,12 @@ export type SpecProofSystem = {
   buildProofSystem: CommandContext['buildProofSystem'];
   // What each command asked for, in order.
   starts: SpecProofSystemStart[];
+  // Of both kinds of proof.
   proofRuns: ProofRun[];
   buildRuns: BuildRun[];
   testRuns: TestRun[];
   formatRuns: FormatRun[];
+  lintRuns: ProofRun[];
 };
 
 type SpecProof = {
@@ -98,16 +125,36 @@ type SpecProof = {
   proofInputDigest?: Integrity | null;
 };
 
+type SpecDetailedProof = {
+  crates: CrateAnswer<DetailedAnswer>[];
+  proofInputDigest?: Integrity | null;
+};
+
 type SpecProofSystemAnswers = {
   proveProject?: (run: ProofRun) => Promise<BellResult<SpecProof>>;
+  proveProjectInDetail?: (run: ProofRun) => Promise<BellResult<SpecDetailedProof>>;
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
   testProject?: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
+  lintProject?: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
 };
 
 const refuseSpecRun = (): Promise<never> =>
 {
   return Promise.reject(new Error('The spec gave no answer for this run of the proof system.'));
+};
+
+const answerRecorded = <TRun, TAnswer>(
+  runs: TRun[],
+  answer: ((run: TRun) => Promise<TAnswer>) | undefined,
+): (run: TRun) => Promise<TAnswer> =>
+{
+  return (run) =>
+  {
+    runs.push(run);
+
+    return (answer ?? refuseSpecRun)(run);
+  };
 };
 
 // A proof system that records each run and answers it as the spec says.
@@ -118,39 +165,32 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const buildRuns: BuildRun[] = [];
   const testRuns: TestRun[] = [];
   const formatRuns: FormatRun[] = [];
+  const lintRuns: ProofRun[] = [];
+  const answerProofRun = answerRecorded(proofRuns, answers.proveProject);
+  const answerDetailedProofRun = answerRecorded(proofRuns, answers.proveProjectInDetail);
 
   const proofSystem: ProofSystem = {
     identity: specProofSystemIdentity,
     proveProject: async (run) =>
     {
-      proofRuns.push(run);
-
-      const outcome = await (answers.proveProject ?? refuseSpecRun)(run);
+      const outcome = await answerProofRun(run);
 
       // No command reads the proved programs.
       return outcome.success
         ? { success: true, value: { proofInputDigest: null, ...outcome.value, programs: [] } }
         : outcome;
     },
-    buildProject: (run) =>
+    proveProjectInDetail: async (run) =>
     {
-      buildRuns.push(run);
+      const outcome = await answerDetailedProofRun(run);
 
-      return (answers.buildProject ?? refuseSpecRun)(run);
+      return outcome.success ? { success: true, value: { proofInputDigest: null, ...outcome.value } } : outcome;
     },
-    testProject: (run) =>
-    {
-      testRuns.push(run);
-
-      return (answers.testProject ?? refuseSpecRun)(run);
-    },
+    buildProject: answerRecorded(buildRuns, answers.buildProject),
+    testProject: answerRecorded(testRuns, answers.testProject),
     loadContracts: refuseSpecRun,
-    formatSources: (run) =>
-    {
-      formatRuns.push(run);
-
-      return (answers.formatSources ?? refuseSpecRun)(run);
-    },
+    formatSources: answerRecorded(formatRuns, answers.formatSources),
+    lintProject: answerRecorded(lintRuns, answers.lintProject),
   };
 
   return {
@@ -165,6 +205,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     buildRuns: buildRuns,
     testRuns: testRuns,
     formatRuns: formatRuns,
+    lintRuns: lintRuns,
   };
 };
 
@@ -182,6 +223,8 @@ export const buildSpecPrograms = async (
   contentsByName: Record<string, string>,
 ): Promise<BellResult<BuildOutcome>> =>
 {
+  skipWithoutPosixShell();
+
   const programs: BuiltProgram[] = [];
 
   for (const [name, content] of Object.entries(contentsByName))

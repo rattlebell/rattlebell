@@ -19,5 +19,7 @@ apps/checker/isolation/tool-starts.ts: it records the same starts over the same 
 apps/checker/src/checked-packages.fixtures.ts: the image holds no fixture, and a package of a spec holds the same files as before.
 apps/checker/src/proved-program.fixtures.ts: the image holds no fixture, and only the function that makes its folder changed.
 apps/checker/src/run-platform-check.fixtures.ts: the image holds no fixture, and the check runs with the same values; its folders now go with the run.
-apps/checker/src/prove-package.ts: it hands the proof system its host as a function that answers the same host for every run, and asks for the proof alone; it starts the tool as before, and takes the same answer from it.
+apps/checker/isolation/tool-starts.ts: a start now names the folders of the toolchain and of the work beside its command, which holds both paths already, and the checker reads neither.
+apps/checker/src/prove-package.ts: only the type of a parameter names less of the proof system, so a check runs the same code as before.
+packages/child-process/src/child-process.ts: the change starts, signals, and stops a child in another way on Windows alone, and the checker runs on Linux, where each of them stays as it was.
 ```

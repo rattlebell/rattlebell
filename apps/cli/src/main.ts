@@ -14,6 +14,7 @@ import type {
   CommandEntry,
   CommandOutcome,
   CommandOutput,
+  OfflineAge,
   ProgramStreams,
   ProgramTerminal,
   ReportCommandEvent,
@@ -31,11 +32,13 @@ import { commands } from './commands/index.ts';
 import { COMPILERS_FOLDER_NAME, createCompilerStore } from './lib/compiler-store.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
 import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from './lib/kept-programs.ts';
+import { formatOfflineAge, isOfflineChosen } from './lib/offline.ts';
 import { readProcessEnvironment } from './lib/process-environment.ts';
 import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from './lib/program-approvals.ts';
 import { findProgramName, PROGRAM_NAME } from './lib/program-name.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from './lib/program-store.ts';
-import { buildRegistryClient, parseRegistryUrl } from './lib/registry.ts';
+import { openRegistryAccess } from './lib/registry-access.ts';
+import { parseRegistryUrl } from './lib/registry.ts';
 import { quoteShellArgument } from './lib/shell-arguments.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
 import { buildNote } from './output/blocks.ts';
@@ -70,6 +73,7 @@ const runningVersion = versionSchema.parse(manifest.version);
 type BuildCommandContext = (params: {
   env: Record<string, string>;
   registryUrl: string;
+  isOffline: boolean;
   report: ReportCommandEvent;
   reportsRoutineLines: boolean;
   askPerson: AskPerson | null;
@@ -83,13 +87,28 @@ const buildTextOutcome = (buildBlocks: (reader: OutputReader) => Block[]): Comma
 
   return {
     success: true,
-    value: { result: drawPlainBlocks(plainBlocks).trimEnd(), blocks: buildBlocks, exitStatus: 0 },
+    value: {
+      result: drawPlainBlocks(plainBlocks).trimEnd(),
+      blocks: buildBlocks,
+      exitStatus: 0,
+      annotations: [],
+    },
+    offlineAge: null,
   };
 };
 
-const toCommandOutcome = (result: BellResult<CommandOutput>): CommandOutcome =>
+const toCommandOutcome = (result: BellResult<CommandOutput>, offlineAge: OfflineAge | null): CommandOutcome =>
 {
-  return result.success ? result : { ...result, view: null };
+  return result.success
+    ? { ...result, offlineAge: offlineAge }
+    : { ...result, view: null, offlineAge: offlineAge };
+};
+
+const findOfflineAge = (context: Pick<CommandContext, 'offline' | 'now'>): OfflineAge | null =>
+{
+  const loadedAt = context.offline?.getOldestLoadTime() ?? null;
+
+  return loadedAt === null ? null : { asOf: loadedAt, text: formatOfflineAge(loadedAt, context.now()) };
 };
 
 const buildVersionText = (form: OutputReader['form'], install: BellInstall): string =>
@@ -107,6 +126,7 @@ const buildVersionText = (form: OutputReader['form'], install: BellInstall): str
 const dispatchCommand = async (params: {
   commandLine: CommandLine;
   env: Record<string, string>;
+  isOffline: boolean;
   commandEntries: CommandEntry[];
   install: BellInstall;
   buildContext: BuildCommandContext;
@@ -141,7 +161,11 @@ const dispatchCommand = async (params: {
     const startsCommandName = params.commandEntries.some((candidate) => candidate.name.startsWith(`${firstWord} `));
     const unknownName = startsCommandName ? commandWords.join(' ') : firstWord;
 
-    return { success: false, ...buildUnknownCommand(unknownName, params.commandEntries.map((known) => known.name)) };
+    return {
+      success: false,
+      ...buildUnknownCommand(unknownName, params.commandEntries.map((known) => known.name)),
+      offlineAge: null,
+    };
   }
 
   if (globals.help)
@@ -156,7 +180,7 @@ const dispatchCommand = async (params: {
 
   if (!commandArguments.success)
   {
-    return toCommandOutcome(commandArguments);
+    return toCommandOutcome(commandArguments, null);
   }
 
   const registryUrl = parseRegistryUrl(
@@ -165,12 +189,13 @@ const dispatchCommand = async (params: {
 
   if (!registryUrl.success)
   {
-    return toCommandOutcome(registryUrl);
+    return toCommandOutcome(registryUrl, null);
   }
 
   const context = await params.buildContext({
     env: params.env,
     registryUrl: registryUrl.value,
+    isOffline: params.isOffline,
     report: params.report,
     reportsRoutineLines: globals.json || globals.verbose,
     askPerson: params.askPerson,
@@ -179,10 +204,13 @@ const dispatchCommand = async (params: {
 
   if (!context.success)
   {
-    return toCommandOutcome(context);
+    return toCommandOutcome(context, null);
   }
 
-  return toCommandOutcome(await entry.execute(commandArguments.value.input, context.value));
+  const result = await entry.execute(commandArguments.value.input, context.value);
+
+  // Read once the command ended, since each saved answer it took counts.
+  return toCommandOutcome(result, findOfflineAge(context.value));
 };
 
 export const runBell = async (params: {
@@ -205,9 +233,10 @@ export const runBell = async (params: {
 {
   const commandLine = readCommandLine(params.argv, params.commandEntries);
   const { globals, commandWords } = commandLine;
+  const isOffline = isOfflineChosen(globals.offline, params.env);
   const personScreens = findPersonScreens({ isJson: globals.json, screens: params.screens, env: params.env });
   const noticeWanted = personScreens.stderr !== null
-    && isUpdateNoticeWanted({ env: params.env, commandWords: commandWords });
+    && isUpdateNoticeWanted({ env: params.env, commandWords: commandWords, isOffline: isOffline });
   const startedNotice = noticeWanted
     ? await startUpdateNotice({
       sources: params.updateNotice,
@@ -242,6 +271,7 @@ export const runBell = async (params: {
   const outcome = await dispatchCommand({
     commandLine: commandLine,
     env: params.env,
+    isOffline: isOffline,
     commandEntries: params.commandEntries,
     install: params.install,
     buildContext: params.buildContext,
@@ -312,7 +342,7 @@ const findRattlebellHomePath = (env: Record<string, string>): string =>
   return resolve(env['RATTLEBELL_HOME'] ?? join(homedir(), '.rattlebell'));
 };
 
-// The folder install.sh links bell into, by the same rule: an empty variable counts as not set.
+// The folder install.sh and install.ps1 put bell into, by the same rule: an empty variable counts as not set.
 const findCommandFolderPath = (env: Record<string, string>): string =>
 {
   const folderPath = env['RATTLEBELL_BIN_DIR'] ?? '';
@@ -331,6 +361,9 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
     return token;
   }
 
+  const storeFolderPath = join(rattlebellHomePath, STORE_FOLDER_NAME);
+  const readClock = (): Date => new Date();
+
   return {
     success: true,
     value: {
@@ -338,11 +371,18 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       env: params.env,
       bellVersion: runningVersion,
       registryUrl: params.registryUrl,
-      registry: buildRegistryClient({ registryUrl: params.registryUrl, fetch: fetch }, token.value),
       token: token.value,
-      fetch: fetch,
+      ...openRegistryAccess({
+        registryUrl: params.registryUrl,
+        token: token.value,
+        fetch: fetch,
+        now: readClock,
+        report: params.report,
+        storeFolderPath: storeFolderPath,
+        isOffline: params.isOffline,
+      }),
       credentials: credentials,
-      store: createPackageStore(join(rattlebellHomePath, STORE_FOLDER_NAME)),
+      store: createPackageStore(storeFolderPath),
       compilers: createCompilerStore(join(rattlebellHomePath, COMPILERS_FOLDER_NAME)),
       programs: createProgramStore(join(rattlebellHomePath, PROGRAMS_FOLDER_NAME)),
       approvals: createProgramApprovals(join(rattlebellHomePath, PROGRAM_APPROVALS_FILE_NAME)),
@@ -364,7 +404,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
         loadPythonProbe: () => loadPythonProbe(params.env),
         user: findProcessUser(),
       },
-      now: () => new Date(),
+      now: readClock,
       report: params.report,
       reportsRoutineLines: params.reportsRoutineLines,
       loadStdin: loadProcessStdin,

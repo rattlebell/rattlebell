@@ -1,0 +1,87 @@
+{
+  "commands": [
+    {
+      "name": "check",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"checks\",\"proved\":false,\"exit_status\":0,\"errors\":0,\"warnings\":0,\"seconds\":0.284,\"message\":null}"
+      ],
+      "stderr": [
+        "note: nothing was proved: this read the code and checked its types, not its contracts; `cargo rattle prove` proves them."
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "theorem",
+      "end": {
+        "kind": "exited",
+        "exitCode": 1
+      },
+      "stdout": [],
+      "stderr": [
+        "note: --lint-contracts found nothing to warn of",
+        "error: can't read acme__shout/src/lib.rt/none: Not a directory (os error 20)"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "theorem",
+      "end": {
+        "kind": "exited",
+        "exitCode": 1
+      },
+      "stdout": [],
+      "stderr": [
+        "note: --lint-contracts found nothing to warn of",
+        "error: can't read program/src/main.rt/none: Not a directory (os error 20)"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "theorem",
+      "end": {
+        "kind": "exited",
+        "exitCode": 1
+      },
+      "stdout": [],
+      "stderr": [
+        "note: --lint-contracts found nothing to warn of",
+        "error: can't read serve/src/main.rt/none: Not a directory (os error 20)"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "lint",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [],
+      "stderr": [],
+      "proofRecord": null
+    },
+    {
+      "name": "lint",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [],
+      "stderr": [],
+      "proofRecord": null
+    },
+    {
+      "name": "lint",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [],
+      "stderr": [],
+      "proofRecord": null
+    }
+  ]
+}

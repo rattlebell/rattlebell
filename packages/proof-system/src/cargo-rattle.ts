@@ -3,26 +3,34 @@ import type { BellError, BellResult, Result } from '@rattlebell/contract/errors'
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import type { CheckRun } from './cargo-rattle/check-report.ts';
-import type { ToolRunEndFinished } from './cargo-rattle/diagnostic-lines.ts';
+import type { ToolRunEnd, ToolRunEndFinished } from './cargo-rattle/diagnostic-lines.ts';
+import type { CrateRootFile } from './cargo-rattle/lint-steps.ts';
 import type { ToolFolders } from './cargo-rattle/project-folder.ts';
 import type { ToolTestTarget } from './cargo-rattle/test-report.ts';
+import type { CheckedLogic } from './cargo-rattle/proof-kit.ts';
 import type { ToolProject } from './cargo-rattle/tool-project.ts';
-import type { BuildToolHost, RunBound, ToolHost, ToolRun } from './cargo-rattle/tool-run.ts';
+import type { RunBound, ToolHost, ToolRun } from './cargo-rattle/tool-run.ts';
 import type {
   BuildMode,
   BuildOutcome,
   BuildRun,
   BuiltProgram,
   ContractsOutcome,
+  CrateAnswer,
+  DetailedProofOutcome,
   InstalledProofToolchain,
   InstalledToolchain,
+  LintOutcome,
   ProjectRun,
   ProjectRunTimedOut,
+  ProjectRunUnanswered,
+  ProofCrate,
   ProofOutcome,
   ProofRun,
   ProofSystem,
   RunFolders,
   SourceError,
+  SourceLint,
   SourcesRejected,
   TestAnswer,
   TestOutcome,
@@ -35,26 +43,36 @@ import { join } from 'node:path';
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { compareVersions, versionSchema } from '@rattlebell/contract/versions';
 
-import { readBuildRefusal, readTestRefusal, toSourcesRejected } from './cargo-rattle/build-answer.ts';
+import { readBuildRefusal, readCheckOutcome, readTestRefusal, toSourcesRejected } from './cargo-rattle/build-answer.ts';
 import { buildCheckReportReader } from './cargo-rattle/check-report.ts';
-import { buildContractsReportReader, readContractsOutcome } from './cargo-rattle/contracts-report.ts';
+import {
+  addDocComments,
+  buildContractsReportReader,
+  listSourceFilePaths,
+  readContractsOutcome,
+} from './cargo-rattle/contracts-report.ts';
 import {
   buildRejectedCrateAnswers,
   findUnsupportedCrateAnswers,
   readProofAnswers,
+  toCheckAnswer,
 } from './cargo-rattle/crate-answers.ts';
+import { listCrateInterfaces } from './cargo-rattle/crate-interfaces.ts';
 import { NO_MORE_TEXT } from './cargo-rattle/diagnostic-lines.ts';
 import { formatSources } from './cargo-rattle/format-sources.ts';
+import { buildLintReportReader, lintSteps, readStepLints } from './cargo-rattle/lint-steps.ts';
 import { buildOutsideCauseError } from './cargo-rattle/outside-cause-error.ts';
 import { findFunctionCounts, isRoutineLine } from './cargo-rattle/printed-lines.ts';
 import {
   attemptReadTolerating,
   getToolFolders,
-  loadProofRecordText,
-  PROOF_KIT_FOLDER_NAME,
+  loadRecipeText,
+  loadSourceTexts,
+  loadToolText,
   writeToolProject,
 } from './cargo-rattle/project-folder.ts';
-import { parseProofRecord, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
+import { getProofKitPath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
+import { parseProofRecord, PROOF_RECORD_PATH, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
 import { listToolTestTargets, readDocTestReport, readTestReport } from './cargo-rattle/test-report.ts';
 import {
@@ -65,7 +83,14 @@ import {
   listLinkedPrograms,
   listProjectErrors,
 } from './cargo-rattle/tool-project.ts';
-import { isToolInterrupted, runReportingTool, runTool, startRunBound } from './cargo-rattle/tool-run.ts';
+import {
+  buildToolchainError,
+  isToolInterrupted,
+  runCompiler,
+  runReportingTool,
+  runTool,
+  startRunBound,
+} from './cargo-rattle/tool-run.ts';
 
 export type { StartTool, ToolHost } from './cargo-rattle/tool-run.ts';
 export { isIllegalInstructionLine, startNativeTool } from './cargo-rattle/tool-run.ts';
@@ -82,24 +107,16 @@ export const canCompilerRunTests = (compilerVersion: Version | null): boolean =>
   return compilerVersion !== null && compareVersions(compilerVersion, cargoRattleFirstTestingVersion) >= 0;
 };
 
-const buildToolchainError = (cause: string): BellError =>
+// The command is one of the tool or a step of the compiler, as a person starts it.
+const buildToolError = (commandText: string, cause: string): BellError =>
 {
-  return {
-    code: 'toolchain-not-installed',
-    message: `The toolchain cannot answer: ${cause}.`,
-    fix: 'Install the toolchain again, then run the same command again.',
-  };
-};
-
-const buildToolError = (commandName: string, cause: string): BellError =>
-{
-  return buildOutsideCauseError({ code: 'build-failed', programText: `cargo-rattle ${commandName}`, cause: cause });
+  return buildOutsideCauseError({ code: 'build-failed', programText: commandText, cause: cause });
 };
 
 // The tool takes the proof kit from the folder of its compiler alone, and refuses a link to one.
 const findProofKitError = async (toolchain: InstalledProofToolchain): Promise<BellError | null> =>
 {
-  const proofKitPath = join(toolchain.folderPath, PROOF_KIT_FOLDER_NAME);
+  const proofKitPath = getProofKitPath(toolchain.folderPath);
   const stats = await attemptReadTolerating({
     subject: 'the proof kit',
     path: proofKitPath,
@@ -196,13 +213,29 @@ const reportToolLine = (run: Pick<ProjectRun, 'reportLine'>, line: string): void
   run.reportLine(line, isRoutineLine(line));
 };
 
-// Runs check over a project another command of the tool refused, for what that command does not say.
+// How a command that something stopped from outside ends the whole run; null for one that ended by itself.
+const findRunStop = (commandText: string, end: ToolRunEnd): BellResult<ProjectRunTimedOut> | null =>
+{
+  if (end.kind === 'timed-out')
+  {
+    return { success: true, value: end };
+  }
+
+  return isToolInterrupted(end)
+    ? { success: false, error: buildToolError(commandText, `it ${formatChildProcessOutcome(end)}`) }
+    : null;
+};
+
+const CHECK_COMMAND_TEXT = 'cargo-rattle check';
+
+// Whether the compiler takes the sources, which leaves the interface of each crate in the target folder.
 const checkSources = async (params: {
   host: ToolHost;
   toolchain: InstalledToolchain;
   prepared: PreparedProject;
   bound: RunBound;
-}): Promise<BellResult<CheckRun>> =>
+  reportLine: (line: string) => void;
+}): Promise<BellResult<ToolRun & CheckRun>> =>
 {
   return runReportingTool({
     host: params.host,
@@ -210,13 +243,14 @@ const checkSources = async (params: {
     folders: params.prepared.folders,
     toolArguments: ['check', '--warnings', 'allow'],
     bound: params.bound,
-    reportLine: () =>
-    {
-      // It says nothing to a person the other command did not.
-    },
+    reportLine: params.reportLine,
     reader: buildCheckReportReader(params.prepared.toolProject),
   });
 };
+
+// For a check over a project another command refused: it says nothing to a person that command did not.
+const ignoreToolLine = (): void =>
+{};
 
 // Runs check after a proof that could not read a file the code includes, over the project with the files a proof stops on,
 // since the file can be one of them. It removes the record of the proof.
@@ -238,13 +272,20 @@ const checkIncludedFiles = async (params: {
     toolchain: params.run.toolchain,
     prepared: prepared.value,
     bound: params.bound,
+    reportLine: ignoreToolLine,
   });
 };
 
-const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<ProofOutcome>> =>
+type ProofRunOutcome = Pick<ProofOutcome, 'programs'> & DetailedProofOutcome;
+
+const runProof = async (params: {
+  host: ToolHost;
+  run: ProofRun;
+  options: string[];
+}): Promise<BellResult<ProofRunOutcome>> =>
 {
-  const bound = startRunBound(run.timeoutSeconds);
-  const crates = run.project.crates;
+  const bound = startRunBound(params.run.timeoutSeconds);
+  const crates = params.run.project.crates;
   const unsupportedAnswers = findUnsupportedCrateAnswers(crates);
 
   if (unsupportedAnswers !== null)
@@ -252,14 +293,14 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     return { success: true, value: { crates: unsupportedAnswers, programs: [], proofInputDigest: null } };
   }
 
-  const proofKitError = await findProofKitError(run.toolchain);
+  const proofKitError = await findProofKitError(params.run.toolchain);
 
   if (proofKitError !== null)
   {
     return { success: false, error: proofKitError };
   }
 
-  const prepared = await prepareProject(buildProofToolProject(run.project), run);
+  const prepared = await prepareProject(buildProofToolProject(params.run.project), params.run);
 
   if (!prepared.success)
   {
@@ -281,15 +322,14 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
   }
 
   const proof = await runReportingTool({
-    host: host,
-    toolchain: run.toolchain,
+    host: params.host,
+    toolchain: params.run.toolchain,
     folders: folders,
-    // Without its two searches for a hint, which no answer holds and which take time.
-    toolArguments: ['prove', '--no-unfold', '--no-values'],
+    toolArguments: ['prove', ...params.options],
     bound: bound,
     reportLine: (line) =>
     {
-      reportToolLine(run, correctProvingLine(toolProject, line));
+      reportToolLine(params.run, correctProvingLine(toolProject, line));
     },
     reader: buildProveReportReader(toolProject),
   });
@@ -299,7 +339,10 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     return proof;
   }
 
-  const recordText = await loadProofRecordText(folders);
+  const recordText = await loadToolText({
+    subject: 'the record of the proof',
+    path: join(folders.targetFolderPath, PROOF_RECORD_PATH),
+  });
 
   if (!recordText.success)
   {
@@ -307,7 +350,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
   }
 
   const check = lacksIncludedFile(proof.value.report)
-    ? await checkIncludedFiles({ host: host, run: run, bound: bound })
+    ? await checkIncludedFiles({ host: params.host, run: params.run, bound: bound })
     : null;
 
   if (check !== null && !check.success)
@@ -322,7 +365,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     check: check?.value ?? null,
     record: parseProofRecord(recordText.value),
     lastErrorLine: proof.value.errorLines.at(-1) ?? NO_MORE_TEXT,
-  }, run.toolchain.integrities.compilerIntegrity);
+  }, params.run.toolchain.integrities.compilerIntegrity);
 
   if (!answers.success)
   {
@@ -338,6 +381,44 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     success: true,
     value: { crates: answers.value.crates, programs: programs, proofInputDigest: proofInputDigest },
   };
+};
+
+// Without the search of the tool for an unfolded spec, a hint that no answer holds and that takes time.
+const NO_UNFOLD_OPTION = '--no-unfold';
+// Without its search for the values that break a goal, which the answer of a check does not hold either.
+const NO_VALUES_OPTION = '--no-values';
+
+const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<ProofOutcome>> =>
+{
+  const outcome = await runProof({ host: host, run: run, options: [NO_UNFOLD_OPTION, NO_VALUES_OPTION] });
+
+  if (!outcome.success)
+  {
+    return outcome;
+  }
+
+  const crates = outcome.value.crates.map((crate): CrateAnswer =>
+  {
+    return { ...crate, answer: toCheckAnswer(crate.answer) };
+  });
+
+  const { programs, proofInputDigest } = outcome.value;
+
+  return { success: true, value: { crates: crates, programs: programs, proofInputDigest: proofInputDigest } };
+};
+
+const proveProjectInDetail = async (host: ToolHost, run: ProofRun): Promise<BellResult<DetailedProofOutcome>> =>
+{
+  const outcome = await runProof({ host: host, run: run, options: [NO_UNFOLD_OPTION] });
+
+  if (!outcome.success)
+  {
+    return outcome;
+  }
+
+  const { crates, proofInputDigest } = outcome.value;
+
+  return { success: true, value: { crates: crates, proofInputDigest: proofInputDigest } };
 };
 
 type ToolMode = {
@@ -386,9 +467,9 @@ const listBuiltPrograms = (toolProject: ToolProject, folders: ToolFolders, mode:
 };
 
 // null where the command ended by itself, whatever its status says.
-const findInterruptionError = (commandName: string, end: ToolRunEndFinished): BellError | null =>
+const findInterruptionError = (commandText: string, end: ToolRunEndFinished): BellError | null =>
 {
-  return isToolInterrupted(end) ? buildToolError(commandName, `it ${formatChildProcessOutcome(end)}`) : null;
+  return isToolInterrupted(end) ? buildToolError(commandText, `it ${formatChildProcessOutcome(end)}`) : null;
 };
 
 // Why a command of a build did not end well: the errors of the sources, the timeout, or an error of the machine.
@@ -397,22 +478,16 @@ const explainFailedBuild = async (params: {
   run: ProjectRun;
   prepared: PreparedProject;
   bound: RunBound;
-  commandName: string;
+  // The one that did not end well.
+  commandText: string;
   build: ToolRun;
-}): Promise<BellResult<SourcesRejected | ProjectRunTimedOut>> =>
+}): Promise<BellResult<ProjectRunUnanswered>> =>
 {
-  const { end, errorLines } = params.build;
+  const stop = findRunStop(params.commandText, params.build.end);
 
-  if (end.kind === 'timed-out')
+  if (stop !== null)
   {
-    return { success: true, value: end };
-  }
-
-  const interruptionError = findInterruptionError(params.commandName, end);
-
-  if (interruptionError !== null)
-  {
-    return { success: false, error: interruptionError };
+    return stop;
   }
 
   const check = await checkSources({
@@ -420,6 +495,7 @@ const explainFailedBuild = async (params: {
     toolchain: params.run.toolchain,
     prepared: params.prepared,
     bound: params.bound,
+    reportLine: ignoreToolLine,
   });
 
   if (!check.success)
@@ -429,13 +505,13 @@ const explainFailedBuild = async (params: {
 
   const refusal = readBuildRefusal({
     toolProject: params.prepared.toolProject,
-    buildErrorLines: errorLines,
+    buildErrorLines: params.build.errorLines,
     check: check.value,
   });
 
   return refusal.success
     ? refusal
-    : { success: false, error: buildToolError(params.commandName, refusal.error) };
+    : { success: false, error: buildToolError(params.commandText, refusal.error) };
 };
 
 const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<BuildOutcome>> =>
@@ -478,7 +554,7 @@ const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<B
         run: run,
         prepared: opened.prepared,
         bound: bound,
-        commandName: command.name,
+        commandText: `cargo-rattle ${command.name}`,
         build: build.value,
       });
     }
@@ -609,7 +685,7 @@ const runTestCommand = async (params: {
     throw new Error('A run of tests ended at a timeout, and it has none.');
   }
 
-  const interruptionError = findInterruptionError('test', end);
+  const interruptionError = findInterruptionError('cargo-rattle test', end);
 
   if (interruptionError !== null)
   {
@@ -620,7 +696,7 @@ const runTestCommand = async (params: {
 
   if (!answers.success)
   {
-    return { success: false, error: buildToolError('test', answers.error) };
+    return { success: false, error: buildToolError('cargo-rattle test', answers.error) };
   }
 
   if (answers.value !== null)
@@ -634,7 +710,7 @@ const runTestCommand = async (params: {
     errorLines: errorLines,
   });
 
-  return refusal.success ? refusal : { success: false, error: buildToolError('test', refusal.error) };
+  return refusal.success ? refusal : { success: false, error: buildToolError('cargo-rattle test', refusal.error) };
 };
 
 const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<TestOutcome>> =>
@@ -705,22 +781,191 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
 
   if (!outcome.success)
   {
-    return { success: false, error: buildToolError('contracts', outcome.error) };
+    return { success: false, error: buildToolError('cargo-rattle contracts', outcome.error) };
   }
 
-  return outcome;
+  if (outcome.value.kind !== 'listed')
+  {
+    return { success: true, value: outcome.value };
+  }
+
+  const sourceTexts = await loadSourceTexts(opened.prepared.folders, listSourceFilePaths(outcome.value));
+
+  return sourceTexts.success
+    ? { success: true, value: addDocComments(outcome.value, sourceTexts.value) }
+    : sourceTexts;
+};
+
+const buildCrateRootFile = (crate: ProofCrate): CrateRootFile =>
+{
+  return { name: crate.name, rootFilePath: `${crate.name}/${crate.rootFilePath}` };
+};
+
+// The lints of the root and its programs, once a check left the interfaces of the crates they depend on in the target
+// folder.
+const lintCheckedSources = async (params: {
+  host: ToolHost;
+  run: ProofRun;
+  prepared: PreparedProject;
+  logic: CheckedLogic;
+  bound: RunBound;
+}): Promise<BellResult<LintOutcome>> =>
+{
+  const { toolProject, folders } = params.prepared;
+  const crates = [toolProject.rootCrate, ...toolProject.programs.map((program) => program.crate)];
+  const lints: SourceLint[] = [];
+
+  for (const subject of ['contract', 'code'] as const)
+  {
+    const { commandText, buildArguments } = lintSteps[subject];
+
+    for (const crate of crates)
+    {
+      const step = await runCompiler({
+        host: params.host,
+        toolchain: params.run.toolchain,
+        folders: folders,
+        bound: params.bound,
+        compilerArguments: buildArguments({
+          ...buildCrateRootFile(crate),
+          otherCrates: toolProject.crates.filter((entry) => entry.name !== crate.name).map(buildCrateRootFile),
+          outputPath: join(folders.temporaryFolderPath, 'linted'),
+          logic: params.logic,
+          interfaces: listCrateInterfaces({
+            toolchainFolderPath: params.run.toolchain.folderPath,
+            targetFolderPath: folders.targetFolderPath,
+            crate: crate,
+          }),
+        }),
+        // The outcome holds what a line of a known form says, and no other line.
+        reportLine: (line, isKnown) => params.run.reportLine(line, isKnown),
+        reader: buildLintReportReader(toolProject, subject),
+      });
+
+      if (!step.success)
+      {
+        return step;
+      }
+
+      const stop = findRunStop(commandText, step.value.end);
+
+      if (stop !== null)
+      {
+        return stop;
+      }
+
+      const stepLints = readStepLints(subject, step.value);
+
+      if (!stepLints.success)
+      {
+        return { success: false, error: buildToolError(commandText, stepLints.error) };
+      }
+
+      if (stepLints.value.kind === 'sources-rejected')
+      {
+        return { success: true, value: stepLints.value };
+      }
+
+      lints.push(...stepLints.value.lints);
+    }
+  }
+
+  return { success: true, value: { kind: 'linted', lints: lints } };
+};
+
+const lintProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<LintOutcome>> =>
+{
+  const bound = startRunBound(run.timeoutSeconds);
+  const proofKitError = await findProofKitError(run.toolchain);
+
+  if (proofKitError !== null)
+  {
+    return { success: false, error: proofKitError };
+  }
+
+  const proofKitPath = getProofKitPath(run.toolchain.folderPath);
+  const recipeText = await loadRecipeText(proofKitPath);
+
+  if (!recipeText.success)
+  {
+    return recipeText;
+  }
+
+  const logic = parseCheckedLogic(recipeText.value, proofKitPath);
+
+  if (!logic.success)
+  {
+    return { success: false, error: buildToolchainError(logic.error) };
+  }
+
+  const opened = await openProject(buildToolProject(run.project), run);
+
+  if (opened.kind === 'ended')
+  {
+    return opened.result;
+  }
+
+  const check = await checkSources({
+    host: host,
+    toolchain: run.toolchain,
+    prepared: opened.prepared,
+    bound: bound,
+    reportLine: (line) => reportToolLine(run, line),
+  });
+
+  if (!check.success)
+  {
+    return check;
+  }
+
+  const stop = findRunStop(CHECK_COMMAND_TEXT, check.value.end);
+
+  if (stop !== null)
+  {
+    return stop;
+  }
+
+  const checkOutcome = readCheckOutcome(check.value);
+
+  if (!checkOutcome.success)
+  {
+    return { success: false, error: buildToolError(CHECK_COMMAND_TEXT, checkOutcome.error) };
+  }
+
+  switch (checkOutcome.value.kind)
+  {
+    case 'passed':
+      return lintCheckedSources({
+        host: host,
+        run: run,
+        prepared: opened.prepared,
+        logic: logic.value,
+        bound: bound,
+      });
+    case 'without-verdict':
+    {
+      const lastErrorLine = check.value.errorLines.at(-1) ?? NO_MORE_TEXT;
+
+      return { success: false, error: buildToolError(CHECK_COMMAND_TEXT, lastErrorLine) };
+    }
+    case 'sources-rejected':
+    case 'timed-out':
+      return { success: true, value: checkOutcome.value };
+  }
 };
 
 // The proof system of a release of the Rattle Foundation: the tool cargo-rattle, which stands beside its compiler in the
 // folder of the toolchain.
-export const createCargoRattle = (buildHost: BuildToolHost): ProofSystem =>
+export const createCargoRattle = (host: ToolHost): ProofSystem =>
 {
   return {
     identity: cargoRattleIdentity,
-    proveProject: (run) => proveProject(buildHost(run), run),
-    buildProject: (run) => buildProject(buildHost(run), run),
-    testProject: (run) => testProject(buildHost(run), run),
-    loadContracts: (run) => loadContracts(buildHost(run), run),
-    formatSources: (run) => formatSources(buildHost(run), run),
+    proveProject: (run) => proveProject(host, run),
+    proveProjectInDetail: (run) => proveProjectInDetail(host, run),
+    buildProject: (run) => buildProject(host, run),
+    testProject: (run) => testProject(host, run),
+    loadContracts: (run) => loadContracts(host, run),
+    formatSources: (run) => formatSources(host, run),
+    lintProject: (run) => lintProject(host, run),
   };
 };

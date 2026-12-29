@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
@@ -89,6 +90,8 @@ describe('bell x', () =>
 {
   it('runs the only program in the folder the person stands in, and answers its exit status', async () =>
   {
+    skipWithoutPosixShell();
+
     const file = buildScriptFile('serve', 'pwd; exit 3');
     const published = await setUpSpecPublishedPackage({ files: [file] });
 
@@ -115,6 +118,8 @@ describe('bell x', () =>
 
   it('hands the program every argument behind the package unread', async () =>
   {
+    skipWithoutPosixShell();
+
     const published = await setUpSpecPublishedPackage({ files: [buildScriptFile('http', 'printf "%s\\n" "$@"')] });
     const programArguments = ['--help', '--', '--yes', '--json', 'a b', '', '--bin=other', '--'];
 
@@ -126,6 +131,8 @@ describe('bell x', () =>
 
   it('runs the program --bin names, and without it the one named like the package', async () =>
   {
+    skipWithoutPosixShell();
+
     const published = await setUpSpecPublishedPackage({
       files: [buildScriptFile('http', 'echo http'), buildScriptFile('migrate', 'echo migrate')],
     });
@@ -268,6 +275,8 @@ describe('bell x', () =>
 
   it('answers 128 plus the signal that ended the program', async () =>
   {
+    skipWithoutPosixShell();
+
     const published = await setUpSpecPublishedPackage({ files: [buildScriptFile('http', 'kill -TERM $$')] });
 
     expect((await runJsonX(published.context, ['--yes', 'acme__http'])).exitStatus).toBe(143);
@@ -289,6 +298,8 @@ describe('bell x', () =>
 
   it('writes nothing of its own to stdout without --json, and hands the program no variable of bell', async () =>
   {
+    skipWithoutPosixShell();
+
     const published = await setUpSpecPublishedPackage({
       files: [buildScriptFile('http', 'env > seen')],
       env: { PATH: '/usr/bin:/bin', PORT: '8000', RATTLEBELL_TOKEN: 'bell_ci_spec' },
@@ -411,6 +422,8 @@ describe('bell x of a young version', () =>
 
   it('runs the newest accepted one with the option, with the young package below it, and writes no file', async () =>
   {
+    skipWithoutPosixShell();
+
     const oldFile = buildScriptFile('old', 'echo old');
     const published = await setUpSpecPublishedPackage({
       files: [httpFile, oldFile],
@@ -475,6 +488,8 @@ describe('bell x of a young version', () =>
 
   it('asks nothing again after a yes, and still wants the option', async () =>
   {
+    skipWithoutPosixShell();
+
     const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: SPEC_YOUNG_FIELDS });
     const person = buildSpecPerson('y');
 

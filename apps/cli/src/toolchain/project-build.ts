@@ -7,6 +7,7 @@ import type {
   BuildOutcome,
   FunctionCounts,
   InstalledToolchain,
+  ProjectRunUnanswered,
   ProofCrate,
   SourceError,
 } from '@rattlebell/proof-system/proof-system';
@@ -97,12 +98,12 @@ type SourcesTexts = {
   rejectedFix: string;
 };
 
-export const buildProjectSourcesTexts = (command: { text: CompilerCommandText; }): SourcesTexts =>
+export const buildProjectSourcesTexts = (commandText: CompilerCommandText): SourcesTexts =>
 {
   return {
     sourcesText: 'the sources of the project',
     rejectedFix:
-      `Fix each error at the place it names, or, in an installed package, install another version of it, then run \`${command.text}\` again.`,
+      `Fix each error at the place it names, or, in an installed package, install another version of it, then run \`${commandText}\` again.`,
   };
 };
 
@@ -133,7 +134,7 @@ type BuildSubject = SourcesTexts & {
 const buildProjectSubject = (command: BuildCommand): BuildSubject =>
 {
   return {
-    ...buildProjectSourcesTexts(command),
+    ...buildProjectSourcesTexts(command.text),
     outputSubfolderPath: '',
     workFolder: {
       name: `build${folderEndingsByTarget[command.target].workFolderEnding}`,
@@ -180,6 +181,22 @@ ${params.errors.map(formatSourceError).join('\n')}`,
   };
 };
 
+// The error of a run that sets no timeout and ended without its answer.
+export const buildUnansweredRunError = (outcome: ProjectRunUnanswered, texts: SourcesTexts): BellError =>
+{
+  switch (outcome.kind)
+  {
+    case 'sources-rejected':
+      return buildRejectedSourcesError({
+        sourcesText: texts.sourcesText,
+        rejectedFix: texts.rejectedFix,
+        errors: outcome.errors,
+      });
+    case 'timed-out':
+      throw new Error('A run without a timeout was stopped by one.');
+  }
+};
+
 // Builds the programs of the crates of the run, wherever they come from, and leaves them in the work folder.
 export const buildPrograms = async (
   params: CompilerRun<InstalledToolchain> & SourcesTexts & {
@@ -206,22 +223,9 @@ export const buildPrograms = async (
       : outcome;
   }
 
-  switch (outcome.value.kind)
-  {
-    case 'sources-rejected':
-      return {
-        success: false,
-        error: buildRejectedSourcesError({
-          sourcesText: params.sourcesText,
-          rejectedFix: params.rejectedFix,
-          errors: outcome.value.errors,
-        }),
-      };
-    case 'timed-out':
-      throw new Error('A build without a timeout was stopped by one.');
-    case 'built':
-      return { success: true, value: outcome.value };
-  }
+  return outcome.value.kind === 'built'
+    ? { success: true, value: outcome.value }
+    : { success: false, error: buildUnansweredRunError(outcome.value, params) };
 };
 
 // The program of the root file keeps the whole name of its package, so no program below bins/ can take its place.

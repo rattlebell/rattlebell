@@ -23,8 +23,9 @@ import {
   SPEC_UNSUPPORTED_HOST,
 } from '../testing/command-context.ts';
 import { SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
-import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
+import { SPEC_COMPILER_TEXT, specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { createSpecDocker } from '../testing/docker.ts';
+import { specOfflineRun } from '../testing/offline-run.ts';
 import {
   specAppLockfile,
   specAppMacLockfile,
@@ -32,6 +33,7 @@ import {
   specPulledAppLockfile,
 } from '../testing/project-crates.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import { SPEC_TOOLCHAIN_LIST_ROUTE } from '../testing/served-answers.ts';
 import { openBuildRun, openFormatRun, openProofRun, openStoredBuildRun } from './project-run.ts';
 
 type SpecBuildRun = ReturnType<typeof openBuildRun>;
@@ -61,6 +63,11 @@ const setUp = async (
   const proofSystem = createSpecProofSystem({});
 
   return { ...await setUpSpecCompilerProject({ ...params, proofSystem: proofSystem }), proofSystem: proofSystem };
+};
+
+const toOfflineProject = <TProject extends SpecCompilerProject>(project: TProject): TProject =>
+{
+  return { ...project, context: { ...project.context, offline: specOfflineRun } };
 };
 
 const openSpecBuildRun = (context: CommandContext): SpecBuildRun =>
@@ -244,7 +251,7 @@ describe('openBuildRun', () =>
   it('asks the registry for a toolchain the store lacks, and passes on its failure', async () =>
   {
     fakeRegistry.reset();
-    fakeRegistry.answerRoute('GET /api/v1/toolchain-list', [UNREACHABLE_ANSWER]);
+    fakeRegistry.answerRoute(SPEC_TOOLCHAIN_LIST_ROUTE, [UNREACHABLE_ANSWER]);
     const project = await setUp({ fetch: fakeRegistry.fetch });
 
     const error = getSpecError(await openSpecBuildRun(project.context));
@@ -342,6 +349,57 @@ describe('openBuildRun', () =>
   });
 });
 
+describe('a run of the compiler offline', () =>
+{
+  it('names the image and each archive that is absent in one error, before it sends or starts anything', async () =>
+  {
+    fakeRegistry.reset();
+    const project = toOfflineProject(
+      await setUp({ host: SPEC_CONTAINER_HOST, env: await createDockerEnv(), fetch: fakeRegistry.fetch }),
+    );
+
+    const proof = getSpecError(await openProofRun({ context: project.context, commandText: 'bell check' }));
+    const build = getSpecError(await openSpecBuildRun(project.context));
+
+    expect(proof.code).toBe('not-stored');
+    expect(proof.message).toContain(
+      `does not hold the Docker image the Rattle compiler runs in, the toolchain of ${SPEC_COMPILER_TEXT}, and the proof kit of ${SPEC_COMPILER_TEXT}.`,
+    );
+    expect(build.message).toContain(
+      `does not hold the Docker image the Rattle compiler runs in and the toolchain of ${SPEC_COMPILER_TEXT}.`,
+    );
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(project.proofSystem.starts).toEqual([]);
+  });
+
+  it('keeps Docker from downloading the image where nothing is absent', async () =>
+  {
+    const docker = await createSpecDocker('[ "$1" = image ]');
+    const project = toOfflineProject(
+      await setUp({ host: SPEC_CONTAINER_HOST, env: { PATH: `${docker.folderPath}:/usr/bin:/bin` } }),
+    );
+
+    const opened = getSpecValue(await openProofRun({ context: project.context, commandText: 'bell check' }));
+
+    expect(opened.programRoute).toMatchObject({ kind: 'container', imagePull: 'never' });
+    expect(project.proofSystem.starts).toMatchObject([{ route: { kind: 'container', imagePull: 'never' } }]);
+  });
+
+  it('answers proof-kit-not-found where the lockfile locks none, which no network mends', async () =>
+  {
+    const project = toOfflineProject(
+      await setUp({
+        lockfile: { ...specAppLockfile, toolchain: { ...specLockedRelease, proofKitIntegrity: null } },
+        fetch: fakeRegistry.fetch,
+      }),
+    );
+
+    const error = getSpecError(await openProofRun({ context: project.context, commandText: 'bell check' }));
+
+    expect(error.code).toBe('proof-kit-not-found');
+  });
+});
+
 describe('openStoredBuildRun', () =>
 {
   const openSpecStoredRun = (
@@ -373,17 +431,54 @@ describe('openStoredBuildRun', () =>
     expect(opened.programRoute).toEqual({ kind: 'native' });
   });
 
-  it('answers toolchain-not-installed for an empty store, without a request', async () =>
+  it.each<{
+    host: CommandContext['host'];
+    target: CompilerTarget;
+    callText: string;
+    toolchainText: string;
+    installCall: string;
+  }>([
+    {
+      host: SPEC_SUPPORTED_HOST,
+      target: 'x86_64-linux',
+      callText: 'bell run serve',
+      toolchainText: SPEC_COMPILER_TEXT,
+      installCall: 'bell toolchain install',
+    },
+    {
+      host: SPEC_MAC_HOST,
+      target: 'aarch64-darwin',
+      callText: 'bell run --target aarch64-darwin serve',
+      toolchainText: `${SPEC_COMPILER_TEXT} for macOS on Apple silicon`,
+      installCall: 'bell toolchain install --target aarch64-darwin',
+    },
+  ])('names $installCall for an empty store, without a request', async (testCase) =>
   {
     fakeRegistry.reset();
-    const project = await setUp({ fetch: fakeRegistry.fetch });
+    const project = await setUp({
+      lockfile: specAppMacLockfile,
+      host: testCase.host,
+      fetch: fakeRegistry.fetch,
+    });
 
-    const error = getSpecError(await openSpecStoredRun(project));
-
-    expect(error.code).toBe('toolchain-not-installed');
-    expect(error.fix).toContain('run `bell run serve` again');
+    expect(getSpecError(await openSpecStoredRun(project, testCase.target))).toEqual({
+      code: 'toolchain-not-installed',
+      message:
+        `The store does not hold the toolchain of ${testCase.toolchainText}, and \`${testCase.callText}\` downloads nothing.`,
+      fix: `Run \`${testCase.installCall}\` in ${project.projectFolderPath}, then run \`${testCase.callText}\` again.`,
+    });
     expect(fakeRegistry.requests).toEqual([]);
     expect(project.proofSystem.starts).toEqual([]);
+  });
+
+  it('answers not-stored in a run offline, as every other run does', async () =>
+  {
+    const project = await setUp({ fetch: fakeRegistry.fetch });
+
+    const error = getSpecError(await openSpecStoredRun(toOfflineProject(project)));
+
+    expect(error.code).toBe('not-stored');
+    expect(error.message).toContain(`does not hold the toolchain of ${SPEC_COMPILER_TEXT}.`);
   });
 
   it('keeps Docker from downloading the image, for the compiler and for the program', async () =>
@@ -454,6 +549,31 @@ describe('openFormatRun', () =>
 
     expect(getSpecError(await openSpecFormatRun(pinned.context)).code).toBe('host-unsupported');
     expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('names no proof kit among what is absent offline, since it formats without one', async () =>
+  {
+    fakeRegistry.reset();
+    const project = toOfflineProject(await setUp({ fetch: fakeRegistry.fetch }));
+
+    const error = getSpecError(await openSpecFormatRun(project.context));
+
+    expect(error.code).toBe('not-stored');
+    expect(error.message).toContain(`does not hold the toolchain of ${SPEC_COMPILER_TEXT}.`);
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('takes the release of the store offline, and keeps Docker from downloading the image', async () =>
+  {
+    const docker = await createSpecDocker('[ "$1" = image ]');
+    const project = toOfflineProject(
+      await setUp({ host: SPEC_CONTAINER_HOST, env: { PATH: `${docker.folderPath}:/usr/bin:/bin` } }),
+    );
+
+    const opened = getSpecValue(await openSpecFormatRun(project.context));
+
+    expect(opened.run.toolchain.folderPath).toBe(project.compilers.getFolderPath(specLockedRelease));
+    expect(project.proofSystem.starts).toMatchObject([{ route: { kind: 'container', imagePull: 'never' } }]);
   });
 });
 

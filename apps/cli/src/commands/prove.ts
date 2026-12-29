@@ -1,9 +1,10 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
+import type { CrateAnswer, DetailedAnswer, ProofRun } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, ReportCommandEvent } from '../command.ts';
 import type { PackageStore } from '../lib/store.ts';
 import type { Block, OutputReader } from '../output/blocks.ts';
+import type { AnswerDescription } from '../resolve/answer-text.ts';
 import type { OpenedProofRun } from '../toolchain/project-run.ts';
 
 import { join } from 'node:path';
@@ -25,14 +26,12 @@ import {
   listUnreachedBlocks,
 } from '../output/proof-report.ts';
 import { countUnprovedGoals, describeProofAnswer, formatTrust } from '../resolve/answer-text.ts';
-import { openProofRun } from '../toolchain/project-run.ts';
+import { runProofKitCommand } from '../toolchain/project-run.ts';
 
 export type ProveResult = {
   // One per package of the project, each after the packages it depends on, the project itself last.
-  packages: CrateAnswer[];
+  packages: CrateAnswer<DetailedAnswer>[];
 };
-
-const COMMAND_TEXT = 'bell prove';
 
 // Answers the entry on the way to the root of the proofs that is a link, for which it writes nothing; null when none is.
 const createDefaultTacticProofs = async (
@@ -145,13 +144,18 @@ const buildSummaryBlock = (packages: CrateAnswer[]): Block =>
     : buildUnprovedBlock(packages, [buildAside(formatGoalCounts(packages))]);
 };
 
-const listPackageBlocks = (packages: CrateAnswer[], reader: OutputReader): Block[] =>
+const listPackageBlocks = (packages: CrateAnswer<DetailedAnswer>[], reader: OutputReader): Block[] =>
 {
+  const describeAnswer = (answer: DetailedAnswer): AnswerDescription =>
+  {
+    return describeProofAnswer(answer, reader.isVerbose);
+  };
+
   if (reader.form === 'person')
   {
     return listPersonPackageBlocks({
       packages: packages,
-      describeAnswer: describeProofAnswer,
+      describeAnswer: describeAnswer,
       isVerbose: reader.isVerbose,
     });
   }
@@ -163,13 +167,13 @@ const listPackageBlocks = (packages: CrateAnswer[], reader: OutputReader): Block
       : !isUnreachedPackage(crate);
   });
 
-  return [...listPackageLines(named, describeProofAnswer), ...listUnreachedBlocks(packages, true)];
+  return [...listPackageLines(named, describeAnswer), ...listUnreachedBlocks(packages, true)];
 };
 
 const proveInWorkFolder = async (params: {
   opened: OpenedProofRun;
   store: PackageStore;
-  workFolderPath: string;
+  proofRun: ProofRun;
   isDefaultTacticWanted: boolean;
   report: ReportCommandEvent;
 }): Promise<BellResult<ProveResult>> =>
@@ -187,11 +191,7 @@ const proveInWorkFolder = async (params: {
 
   params.report({ kind: 'activity', label: 'Trying the goals of the project', progress: null });
 
-  const outcome = await params.opened.proofSystem.proveProject({
-    ...params.opened.run,
-    workFolderPath: params.workFolderPath,
-    timeoutSeconds: null,
-  });
+  const outcome = await params.opened.proofSystem.proveProjectInDetail(params.proofRun);
 
   if (!outcome.success)
   {
@@ -201,7 +201,7 @@ const proveInWorkFolder = async (params: {
   await rememberProof({
     store: params.store,
     projectFolderPath: params.opened.project.folderPath,
-    provedBy: COMMAND_TEXT,
+    provedBy: 'bell prove',
     outcome: outcome.value,
     report: params.report,
   });
@@ -217,7 +217,7 @@ const proveInWorkFolder = async (params: {
     params.report({
       kind: 'notice',
       text:
-        `The project has no ${PROOFS_ROOT_PATH}. Run \`${COMMAND_TEXT} --default-tactic\` to write it, so that a tactic tries every goal.`,
+        `The project has no ${PROOFS_ROOT_PATH}. Run \`bell prove --default-tactic\` to write it, so that a tactic tries every goal.`,
     });
   }
 
@@ -227,23 +227,15 @@ const proveInWorkFolder = async (params: {
 export const proveCommand: Command<'prove', ProveResult> = {
   run: async (input, context) =>
   {
-    const opened = await openProofRun({ context: context, commandText: COMMAND_TEXT });
-
-    if (!opened.success)
-    {
-      return opened;
-    }
-
-    return context.store.runInProjectWorkFolder({
-      projectFolderPath: opened.value.project.folderPath,
-      workFolder: { name: 'prove', holderText: COMMAND_TEXT },
-      commandText: COMMAND_TEXT,
-      run: (workFolderPath) =>
+    return runProofKitCommand({
+      context: context,
+      name: 'prove',
+      run: (opened, proofRun) =>
       {
         return proveInWorkFolder({
-          opened: opened.value,
+          opened: opened,
           store: context.store,
-          workFolderPath: workFolderPath,
+          proofRun: proofRun,
           isDefaultTacticWanted: input.options['default-tactic'],
           report: context.report,
         });

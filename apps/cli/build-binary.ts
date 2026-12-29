@@ -1,3 +1,5 @@
+import type { OtherProgram } from './release/binary-names.ts';
+
 import { copyFile, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
@@ -18,7 +20,7 @@ const BUNDLE_PATH = 'dist-binary/bell.cjs';
 
 const contentFolderPath = join(binaryBuildFolderPath, 'content');
 
-const writeOtherProgramFile = async (program: { name: string; fileName: string; }): Promise<void> =>
+const writeOtherProgramFile = async (program: OtherProgram): Promise<void> =>
 {
   const filePath = join(contentFolderPath, program.fileName);
 

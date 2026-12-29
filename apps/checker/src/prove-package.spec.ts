@@ -2,9 +2,9 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type {
   CrateAnswer,
+  ProjectProver,
   ProofOutcome,
   ProofRun,
-  ProofSystem,
   ProvedProgram,
 } from '@rattlebell/proof-system/proof-system';
 
@@ -44,7 +44,7 @@ type SpecProof = ProverReport & {
 // The proof system leaves its programs below the work folder of a run.
 type AnswerSpecRun = (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
 
-const buildSpecProofSystem = (runs: ProofRun[], answerRun: AnswerSpecRun): Pick<ProofSystem, 'proveProject'> =>
+const buildSpecProofSystem = (runs: ProofRun[], answerRun: AnswerSpecRun): ProjectProver =>
 {
   return {
     proveProject: (run) =>
@@ -61,6 +61,7 @@ const proveSpecPackages = async (params: {
   dependencyAnswer?: CheckAnswer;
   rootAnswer?: CheckAnswer;
   outcome?: BellResult<ProofOutcome>;
+  // The proof system leaves its programs below the work folder of a run.
   proveSpecPrograms?: (run: ProofRun) => Promise<ProvedProgram[]>;
   msLeft?: number;
 }): Promise<SpecProof> =>
@@ -84,15 +85,19 @@ const proveSpecPackages = async (params: {
   const reportedLines: string[] = [];
   const report = await proveJob({
     job: job,
-    proofSystem: buildSpecProofSystem(runs, async (run) =>
-    {
-      const programs = await params.proveSpecPrograms?.(run) ?? [];
+    proofSystem: {
+      proveProject: async (run) =>
+      {
+        runs.push(run);
 
-      return params.outcome ?? {
-        success: true,
-        value: { crates: crates, programs: programs, proofInputDigest: null },
-      };
-    }),
+        const programs = await params.proveSpecPrograms?.(run) ?? [];
+
+        return params.outcome ?? {
+          success: true,
+          value: { crates: crates, programs: programs, proofInputDigest: null },
+        };
+      },
+    },
     now: () => NOW_MS,
     reportLine: (line) =>
     {

@@ -8,7 +8,8 @@ import type { StartTool, ToolHost } from './tool-run.ts';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-import { writeEmptyFolderFiles, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeEmptyFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it } from 'vitest';
 
@@ -145,6 +146,8 @@ describe('formatSources', () =>
       },
       timeout: null,
       onLine: expect.any(Function) as unknown,
+      toolchainFolderPath: run.toolchain.folderPath,
+      workFolderPath: run.workFolderPath,
     };
 
     expect(starts).toEqual([
@@ -181,7 +184,7 @@ describe('formatSources', () =>
     const run = await createSpecRun([buildSource('antt', 'a\n')]);
     const toolchainFolderPath = run.toolchain.folderPath;
     const moduleFolderPath = join(run.workFolderPath, 'kit-modules', 'RattleSep');
-    const baseMounts = { std: join(toolchainFolderPath, 'lib'), native: join(toolchainFolderPath, 'lib', 'native') };
+    const baseMounts = { std: `${toolchainFolderPath}/lib`, native: `${toolchainFolderPath}/lib/native` };
 
     await writeFolderFiles(toolchainFolderPath, {
       'prove/recipe.json': JSON.stringify([{ args: ['RattleSep=logic/sep/src'] }]),

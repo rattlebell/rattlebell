@@ -1,5 +1,5 @@
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { Version } from '@rattlebell/contract/versions';
 import type {
@@ -7,10 +7,12 @@ import type {
   InstalledToolchain,
   ProjectRun,
   ProofProject,
+  ProofRun,
   ProofSystem,
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
+import type { LockedArchives, LockedBuild } from '../lib/compiler-store.ts';
 import type { InstalledCrates } from '../lib/crate-manifests.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
@@ -29,14 +31,16 @@ import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { compareVersions } from '@rattlebell/contract/versions';
 
+import { toLockedBuild } from '../lib/compiler-store.ts';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
+import { findNotStoredError } from '../lib/offline.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { formatTargetOption } from '../resolve/build-target.ts';
 import { formatInstallFix } from '../resolve/installed-packages.ts';
 import { buildDependencyProofProject, buildInstalledProofProject } from '../resolve/proof-project.ts';
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { compilerImage } from './compiler-image.ts';
-import { buildImageMissingError } from './docker/faults.ts';
+import { buildImageMissingError, COMPILER_IMAGE_TEXT } from './docker/faults.ts';
 import { loadDockerImageState, prepareDocker } from './docker/start.ts';
 import {
   buildPythonUnusableError,
@@ -49,10 +53,12 @@ import {
   pythonToMacRoute,
 } from './host.ts';
 import {
-  findStoredBuildToolchain,
+  findFormatArchives,
+  findMissingArchiveTexts,
+  installArchives,
   installBuildToolchain,
-  installFormatToolchain,
   installProofToolchain,
+  toLockedRelease,
 } from './project-toolchain.ts';
 import { firstTestingCompilerVersion } from './proof-system.ts';
 
@@ -82,9 +88,9 @@ export type CompilerRun<TToolchain extends InstalledToolchain> = ToolchainRun<TT
   run: { project: ProofProject; };
 };
 
-// Installs the toolchain, or finds it in the store alone.
-type LoadToolchain<TToolchain extends InstalledToolchain> = (
-  install: ToolchainInstallParams,
+// Downloads the toolchain where the store lacks it.
+type LoadToolchain<TKey extends LockedArchives, TToolchain extends InstalledToolchain> = (
+  install: ToolchainInstallParams<TKey>,
 ) => Promise<BellResult<{ toolchain: TToolchain; }>>;
 
 // The run of a command on an installed project.
@@ -196,7 +202,7 @@ const findPinnedToolchain = (
 };
 
 // The route of this machine, once everything it needs of the machine answers.
-const loadCompilerRoute = async (
+export const loadCompilerRoute = async (
   params: TargetedRunParams,
   folderPath: string,
 ): Promise<BellResult<CompilerRoute>> =>
@@ -311,20 +317,22 @@ const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () 
   return {
     identity: proofSystem.identity,
     proveProject: (run) => awaitRun(proofSystem.proveProject(run)),
+    proveProjectInDetail: (run) => awaitRun(proofSystem.proveProjectInDetail(run)),
     buildProject: (run) => awaitRun(proofSystem.buildProject(run)),
     testProject: (run) => awaitRun(proofSystem.testProject(run)),
     loadContracts: (run) => awaitRun(proofSystem.loadContracts(run)),
     formatSources: (run) => awaitRun(proofSystem.formatSources(run)),
+    lintProject: (run) => awaitRun(proofSystem.lintProject(run)),
   };
 };
 
 // Loads the toolchain and readies the proof system on a route that was settled before. It asks for no project of the
 // user: what the run works on may come from anywhere.
-export const openToolchainRun = async <TToolchain extends InstalledToolchain>(
+export const openToolchainRun = async <TKey extends LockedArchives, TToolchain extends InstalledToolchain>(
   params: RunParams & {
     route: CompilerRoute;
-    toolchain: LockedCompilerToolchain;
-    loadToolchain: LoadToolchain<TToolchain>;
+    key: TKey;
+    loadToolchain: LoadToolchain<TKey, TToolchain>;
   },
 ): Promise<BellResult<ToolchainRun<TToolchain>>> =>
 {
@@ -332,7 +340,7 @@ export const openToolchainRun = async <TToolchain extends InstalledToolchain>(
     compilers: params.context.compilers,
     registry: params.context.registry,
     report: params.context.report,
-    toolchain: params.toolchain,
+    key: params.key,
   });
 
   if (!loaded.success)
@@ -381,20 +389,92 @@ export const loadInstalledRunProject = async (
     : proofProject;
 };
 
-type RunSteps<TToolchain extends InstalledToolchain> = PinnedRunParams & {
-  // The route the run takes in place of the one of this machine, or why it takes none.
-  readyRoute: (route: CompilerRoute, projectFolderPath: string) => Promise<BellResult<CompilerRoute>>;
-  loadToolchain: (
-    install: ToolchainInstallParams,
-    projectFolderPath: string,
-  ) => ReturnType<LoadToolchain<TToolchain>>;
+// A run whose route and archives are settled, before anything of them is looked for.
+type SettledRunParams = RunParams & {
+  route: CompilerRoute;
+  key: LockedArchives;
+  projectFolderPath: string;
+};
+
+// What a run on the route needs and this machine lacks.
+type AbsentRunParts = {
+  // false on a native route, which needs none.
+  isImageAbsent: boolean;
+  // What an error calls each archive.
+  archiveTexts: string[];
+};
+
+const findAbsentRunParts = async (params: SettledRunParams): Promise<BellResult<AbsentRunParts>> =>
+{
+  const imageState = params.route.kind === 'native' ? null : await loadDockerImageState({
+    context: params.context,
+    commandText: params.commandText,
+    folderPath: params.projectFolderPath,
+    image: compilerImage.reference,
+  });
+
+  if (imageState?.kind === 'unavailable')
+  {
+    return { success: false, error: imageState.error };
+  }
+
+  return {
+    success: true,
+    value: {
+      isImageAbsent: imageState?.kind === 'missing',
+      archiveTexts: await findMissingArchiveTexts(params.context.compilers, params.key),
+    },
+  };
+};
+
+// null where nothing the run needs is absent.
+type RefuseAbsentParts = (absent: AbsentRunParts, projectFolderPath: string) => BellError | null;
+
+// For a run offline, whatever the command does about an absent part online.
+const buildPartsNotStoredError: RefuseAbsentParts = (absent) =>
+{
+  return findNotStoredError([...(absent.isImageAbsent ? [COMPILER_IMAGE_TEXT] : []), ...absent.archiveTexts]);
+};
+
+// The route of a run that downloads nothing, or why it cannot start.
+const findStoredRoute = async (
+  params: SettledRunParams & { refuseAbsent: RefuseAbsentParts; },
+): Promise<BellResult<CompilerRoute>> =>
+{
+  const absent = await findAbsentRunParts(params);
+
+  if (!absent.success)
+  {
+    return absent;
+  }
+
+  const refusal = params.refuseAbsent(absent.value, params.projectFolderPath);
+
+  if (refusal !== null)
+  {
+    return { success: false, error: refusal };
+  }
+
+  // The image may go between the look at it and the run.
+  return {
+    success: true,
+    value: params.route.kind === 'native' ? params.route : { ...params.route, imagePull: 'never' },
+  };
+};
+
+type RunSteps<TKey extends LockedArchives, TToolchain extends InstalledToolchain> = PinnedRunParams & {
+  // Which archives the run needs of what the lockfile locks.
+  toKey: (locked: LockedCompilerToolchain) => BellResult<TKey> | Promise<BellResult<TKey>>;
+  // null where the run may download what is absent, which no run offline may.
+  refuseAbsent: RefuseAbsentParts | null;
+  loadToolchain: LoadToolchain<TKey, TToolchain>;
 };
 
 // One order for every command that runs a program of the toolchain, so the same fault comes first in each, and nothing
 // is downloaded before every refusal the project and the machine decide alone.
-const openPinnedToolchain = async <TToolchain extends InstalledToolchain>(
+const openPinnedToolchain = async <TKey extends LockedArchives, TToolchain extends InstalledToolchain>(
   files: InstalledProjectFiles,
-  params: RunSteps<TToolchain>,
+  params: RunSteps<TKey, TToolchain>,
 ): Promise<BellResult<ToolchainRun<TToolchain> & { route: CompilerRoute; }>> =>
 {
   const projectFolderPath = files.project.folderPath;
@@ -412,7 +492,25 @@ const openPinnedToolchain = async <TToolchain extends InstalledToolchain>(
     return machineRoute;
   }
 
-  const route = await params.readyRoute(machineRoute.value, projectFolderPath);
+  // Before the look at what is absent, since no download brings a proof kit the lockfile does not lock.
+  const key = await params.toKey(locked.value);
+
+  if (!key.success)
+  {
+    return key;
+  }
+
+  const refuseAbsent = params.context.offline === null ? params.refuseAbsent : buildPartsNotStoredError;
+  const route = refuseAbsent === null
+    ? machineRoute
+    : await findStoredRoute({
+      context: params.context,
+      commandText: params.commandText,
+      route: machineRoute.value,
+      key: key.value,
+      projectFolderPath: projectFolderPath,
+      refuseAbsent: refuseAbsent,
+    });
 
   if (!route.success)
   {
@@ -423,8 +521,8 @@ const openPinnedToolchain = async <TToolchain extends InstalledToolchain>(
     context: params.context,
     commandText: params.commandText,
     route: route.value,
-    toolchain: locked.value,
-    loadToolchain: (install) => params.loadToolchain(install, projectFolderPath),
+    key: key.value,
+    loadToolchain: params.loadToolchain,
   });
 
   return toolchainRun.success
@@ -432,8 +530,8 @@ const openPinnedToolchain = async <TToolchain extends InstalledToolchain>(
     : toolchainRun;
 };
 
-const openRun = async <TToolchain extends InstalledToolchain>(
-  params: RunSteps<TToolchain>,
+const openRun = async <TKey extends LockedArchives, TToolchain extends InstalledToolchain>(
+  params: RunSteps<TKey, TToolchain>,
 ): Promise<BellResult<OpenedRun<TToolchain>>> =>
 {
   // Before the project, since nothing in it helps a machine that is no Mac.
@@ -472,38 +570,9 @@ const openRun = async <TToolchain extends InstalledToolchain>(
   };
 };
 
-const keepMachineRoute = (route: CompilerRoute): Promise<BellResult<CompilerRoute>> =>
+const toBuildKey = (locked: LockedCompilerToolchain): BellResult<LockedBuild> =>
 {
-  return Promise.resolve({ success: true, value: route });
-};
-
-// The route with an image that is on this machine and that Docker never downloads.
-const readyStoredRoute = async (
-  params: RunParams & { route: CompilerRoute; projectFolderPath: string; },
-): Promise<BellResult<CompilerRoute>> =>
-{
-  if (params.route.kind === 'native')
-  {
-    return { success: true, value: params.route };
-  }
-
-  const imageState = await loadDockerImageState({
-    context: params.context,
-    commandText: params.commandText,
-    folderPath: params.projectFolderPath,
-    image: compilerImage.reference,
-  });
-
-  switch (imageState.kind)
-  {
-    case 'present':
-      // The image may go between the look at it and the run.
-      return { success: true, value: { ...params.route, imagePull: 'never' } };
-    case 'missing':
-      return { success: false, error: buildImageMissingError(params.commandText) };
-    case 'unavailable':
-      return { success: false, error: imageState.error };
-  }
+  return { success: true, value: toLockedBuild(locked) };
 };
 
 export const openBuildRun = async (params: TargetedRunParams): Promise<BellResult<OpenedBuildRun>> =>
@@ -511,7 +580,8 @@ export const openBuildRun = async (params: TargetedRunParams): Promise<BellResul
   return openRun({
     ...params,
     firstCompilerVersion: null,
-    readyRoute: keepMachineRoute,
+    toKey: toBuildKey,
+    refuseAbsent: null,
     loadToolchain: installBuildToolchain,
   });
 };
@@ -523,7 +593,8 @@ export const openTestRun = async (params: RunParams): Promise<BellResult<OpenedB
     ...params,
     target: PROVING_COMPILER_TARGET,
     firstCompilerVersion: firstTestingCompilerVersion,
-    readyRoute: keepMachineRoute,
+    toKey: toBuildKey,
+    refuseAbsent: null,
     loadToolchain: installBuildToolchain,
   });
 };
@@ -534,24 +605,26 @@ export const openStoredBuildRun = async (params: TargetedRunParams): Promise<Bel
   return openRun({
     ...params,
     firstCompilerVersion: null,
-    readyRoute: (route, projectFolderPath) =>
+    toKey: toBuildKey,
+    refuseAbsent: (absent, projectFolderPath) =>
     {
-      return readyStoredRoute({
-        context: params.context,
-        commandText: params.commandText,
-        route: route,
-        projectFolderPath: projectFolderPath,
-      });
+      if (absent.isImageAbsent)
+      {
+        return buildImageMissingError(params.commandText);
+      }
+
+      const [archiveText] = absent.archiveTexts;
+
+      return archiveText === undefined ? null : {
+        code: 'toolchain-not-installed',
+        message: `The store does not hold ${archiveText}, and \`${params.commandText}\` downloads nothing.`,
+        fix: `Run \`bell toolchain install${
+          formatTargetOption(params.target)
+        }\` in ${projectFolderPath}, then run \`${params.commandText}\` again.`,
+      };
     },
-    loadToolchain: (install, projectFolderPath) =>
-    {
-      return findStoredBuildToolchain({
-        compilers: install.compilers,
-        toolchain: install.toolchain,
-        projectFolderPath: projectFolderPath,
-        commandText: params.commandText,
-      });
-    },
+    // Downloads nothing here, since refuseAbsent ended a run whose archive the store lacks.
+    loadToolchain: installBuildToolchain,
   });
 };
 
@@ -585,7 +658,8 @@ export const openProofRun = async (params: RunParams): Promise<BellResult<Opened
     ...params,
     target: PROVING_COMPILER_TARGET,
     firstCompilerVersion: null,
-    readyRoute: keepMachineRoute,
+    toKey: toLockedRelease,
+    refuseAbsent: null,
     loadToolchain: installProofToolchain,
   });
 };
@@ -604,8 +678,12 @@ export const openFormatRun = async (params: RunParams): Promise<BellResult<Opene
     ...params,
     target: PROVING_COMPILER_TARGET,
     firstCompilerVersion: null,
-    readyRoute: keepMachineRoute,
-    loadToolchain: installFormatToolchain,
+    toKey: async (locked) =>
+    {
+      return { success: true, value: await findFormatArchives(params.context.compilers, locked) };
+    },
+    refuseAbsent: null,
+    loadToolchain: installArchives,
   });
 
   return pinned.success
@@ -614,4 +692,30 @@ export const openFormatRun = async (params: RunParams): Promise<BellResult<Opene
       value: { proofSystem: pinned.value.proofSystem, run: pinned.value.run, project: files.value.project },
     }
     : pinned;
+};
+
+// Opens the run of a command that needs the proof kit and keeps its work folder, which bears its name.
+export const runProofKitCommand = async <T>(params: {
+  context: CommandContext;
+  name: 'prove' | 'lint';
+  run: (opened: OpenedProofRun, proofRun: ProofRun) => Promise<BellResult<T>>;
+}): Promise<BellResult<T>> =>
+{
+  const commandText = `bell ${params.name}` as const;
+  const opened = await openProofRun({ context: params.context, commandText: commandText });
+
+  if (!opened.success)
+  {
+    return opened;
+  }
+
+  return params.context.store.runInProjectWorkFolder({
+    projectFolderPath: opened.value.project.folderPath,
+    workFolder: { name: params.name, holderText: commandText },
+    commandText: commandText,
+    run: (workFolderPath) =>
+    {
+      return params.run(opened.value, { ...opened.value.run, workFolderPath: workFolderPath, timeoutSeconds: null });
+    },
+  });
 };

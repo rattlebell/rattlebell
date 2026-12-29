@@ -15,11 +15,9 @@ import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/sys
 
 import { findFolderFilePaths, findSourceFolderFilePaths } from '../package-sources.ts';
 import { TESTS_FOLDER_NAME } from '../package-tests.ts';
+import { getRecipePath } from './proof-kit.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
 import { getCrateFolderPath, isProofSourcePath } from './tool-project.ts';
-
-// Below the folder of a toolchain that holds its proof kit.
-export const PROOF_KIT_FOLDER_NAME = 'prove';
 
 // The folders below the work folder of a run. The tool writes to no other place.
 export type ToolFolders = {
@@ -339,15 +337,51 @@ export const attemptReadTolerating = async <T>(params: {
   });
 };
 
-// null where the run wrote none.
-export const loadProofRecordText = async (folders: ToolFolders): Promise<BellResult<string | null>> =>
+// The text of each file by its path, as the tool names it, relative to the folder of the project. It reads the copies the
+// tool read, so the text is the one the places of the tool count in.
+export const loadSourceTexts = async (
+  folders: ToolFolders,
+  toolFilePaths: string[],
+): Promise<BellResult<Map<string, string>>> =>
 {
-  const recordPath = join(folders.targetFolderPath, PROOF_RECORD_PATH);
+  const sourceTexts = new Map<string, string>();
 
+  for (const toolFilePath of toolFilePaths)
+  {
+    const filePath = join(folders.projectFolderPath, toolFilePath);
+    const sourceText = await attemptRead({
+      subject: 'the source file',
+      path: filePath,
+      read: () => readFile(filePath, 'utf8'),
+    });
+
+    if (!sourceText.success)
+    {
+      return sourceText;
+    }
+
+    sourceTexts.set(toolFilePath, sourceText.value);
+  }
+
+  return { success: true, value: sourceTexts };
+};
+
+// The text of a file the tool or its proof kit may hold; null where there is none.
+export const loadToolText = async (params: {
+  subject: string;
+  path: string;
+}): Promise<BellResult<string | null>> =>
+{
   return attemptReadTolerating({
-    subject: 'the record of the proof',
-    path: recordPath,
+    subject: params.subject,
+    path: params.path,
     toleratedSystemCodes: ['ENOENT'],
-    read: () => readFile(recordPath, 'utf8'),
+    read: () => readFile(params.path, 'utf8'),
   });
+};
+
+// null for a toolchain without a proof kit, or with one that holds no recipe.
+export const loadRecipeText = async (proofKitPath: string): Promise<BellResult<string | null>> =>
+{
+  return loadToolText({ subject: 'the recipe of the proof kit', path: getRecipePath(proofKitPath) });
 };

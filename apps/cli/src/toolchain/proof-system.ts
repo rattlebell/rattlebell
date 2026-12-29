@@ -1,5 +1,5 @@
 import type { StartTool, ToolHost } from '@rattlebell/proof-system/cargo-rattle';
-import type { ProofSystem, RunFolders } from '@rattlebell/proof-system/proof-system';
+import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
 import type { CompilerCommandText, CompilerRoute, CompilerRouteContainer } from './host.ts';
 
@@ -31,15 +31,14 @@ const buildContainerToolStart = (params: {
   commandText: CompilerCommandText;
   platform: string;
   env: Record<string, string>;
-  run: RunFolders;
 }): StartTool =>
 {
   return async (tool) =>
   {
     // Each at the path it has here, because the command and the output of the tool name them.
     const mounts = await loadBindMounts([
-      { path: params.run.toolchain.folderPath, isReadOnly: true },
-      { path: params.run.workFolderPath, isReadOnly: false },
+      { path: tool.toolchainFolderPath, isReadOnly: true },
+      { path: tool.workFolderPath, isReadOnly: false },
     ]);
 
     if (!mounts.success)
@@ -52,7 +51,7 @@ const buildContainerToolStart = (params: {
       run: {
         image: compilerImage.reference,
         imagePull: params.route.imagePull,
-        containerName: buildContainerName(params.route.user.userId, params.run.workFolderPath),
+        containerName: buildContainerName(params.route.user.userId, tool.workFolderPath),
         user: params.route.user,
         env: tool.env,
         folderPath: tool.folderPath,
@@ -100,7 +99,7 @@ type RouteProofSystemParams = {
   env: Record<string, string>;
 };
 
-const buildToolHost = (params: RouteProofSystemParams & { run: RunFolders; }): ToolHost =>
+const buildToolHost = (params: RouteProofSystemParams): ToolHost =>
 {
   switch (params.route.kind)
   {
@@ -123,5 +122,5 @@ const buildToolHost = (params: RouteProofSystemParams & { run: RunFolders; }): T
 // since it runs downloaded code.
 export const createRouteProofSystem = (params: RouteProofSystemParams): ProofSystem =>
 {
-  return createCargoRattle((run) => buildToolHost({ ...params, run: run }));
+  return createCargoRattle(buildToolHost(params));
 };
