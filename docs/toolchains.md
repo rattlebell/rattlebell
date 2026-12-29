@@ -55,6 +55,8 @@ You need it to pin a toolchain or to change the pin. The [commands that run the 
 
 A toolchain the store holds under the hashes of the lockfile is taken as it stands, without asking the registry. Before a download, the command compares the lockfile with the registry, and ends with `integrity-mismatch` where the two hold different hashes for the same release. It does so too, download or not, while the lockfile locks no proof kit, since it then asks the registry for one. It checks the SHA-256 of each archive it downloads, and only then unpacks it. It works on every machine, also where the compiler cannot run.
 
+If the connection breaks while an archive is coming in, `bell` asks for the remaining bytes up to twice in the same run. It stops if a retry brings no new bytes. A server that sends the whole archive again works too. The check of the size and SHA-256 covers the whole file, including the bytes received before the break.
+
 With `--proof-kit` it installs the proof kit too. For a toolchain the registry lists without one, it ends with `proof-kit-not-found` before it downloads or writes anything.
 
 With a frozen lockfile, as in CI, it changes no file and installs what the lockfile names. It ends with `lockfile-frozen` where the project pins no toolchain, or the lockfile holds none or another one.

@@ -365,6 +365,16 @@ describe('createRegistryClient', () =>
     expect(seen[0]?.init.headers).toBeUndefined();
   });
 
+  it('asks the registry for the rest of the same compiler archive without sending a token', async () =>
+  {
+    const { client, seen } = createSpecClient([new Response('end', { status: 206 })], 'bell_cli_x');
+
+    const answer = await client.fetchCompilerArchive(compilerArchive, 1024);
+
+    expect(answer.success ? await answer.value.text() : '').toBe('end');
+    expect(seen).toEqual([{ url: COMPILER_ARCHIVE_URL, init: { headers: { range: 'bytes=1024-' } } }]);
+  });
+
   it.each([
     { code: 'toolchain-not-found', status: bellErrorStatus['toolchain-not-found'] },
     { code: 'toolchain-unavailable', status: bellErrorStatus['toolchain-unavailable'] },

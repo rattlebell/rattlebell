@@ -2,12 +2,14 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { Readable } from 'node:stream';
 
-// The file the registry client answered, as a stream; a failed answer stays as it is.
-export const toServedFileStream = (params: {
+type ServedFile = {
   answer: BellResult<Response>;
   // Such as "the toolchain of Rattle <rattle> for <target>".
   fileText: string;
-}): BellResult<Readable> =>
+};
+
+// Keep a refusal from the registry and name the file if the answer came without a body.
+export const toServedFileBody = (params: ServedFile): BellResult<ReadableStream<Uint8Array>> =>
 {
   if (!params.answer.success)
   {
@@ -29,7 +31,19 @@ export const toServedFileStream = (params: {
     };
   }
 
-  const stream = Readable.fromWeb(body);
+  return { success: true, value: body };
+};
+
+export const toServedFileStream = (params: ServedFile): BellResult<Readable> =>
+{
+  const body = toServedFileBody(params);
+
+  if (!body.success)
+  {
+    return body;
+  }
+
+  const stream = Readable.fromWeb(body.value);
 
   // A body that breaks off before the caller reads emits its error to nobody, and an error event without a listener ends
   // the process. The stream still answers the error to its reader.
