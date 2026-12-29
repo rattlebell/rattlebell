@@ -18,6 +18,7 @@ export const watchedPaths: string[] = [
   'apps/checker/isolation/',
   'apps/checker/src/',
   'packages/child-process/src/child-process.ts',
+  'packages/child-process/src/interrupt.ts',
 ];
 
 // Each file by its exact path, never by a pattern, which would exempt a file nobody has looked at. The specs of src are

@@ -193,7 +193,7 @@ The fix of such an error can name a command with an option such as `--allow-youn
 
 ## What it never does
 
-No tool publishes, yanks, deprecates, unpublishes, logs in, or changes a trusted publisher or a token. No tool takes `--unsafe`, `--allow-failed-proof`, or any other option that lowers a check, and none passes free arguments on to `bell`. The server reads no token: its requests to the registry go out without one, so nothing it does can write to your account.
+No tool publishes, yanks, deprecates, unpublishes, logs in, or changes a trusted publisher or a token. No tool takes `--unsafe`, `--allow-failed-proof`, or any other option that lowers a check, and none passes free arguments on to `bell`. No call of a tool gets your token: its requests to the registry go out without one, so nothing a tool does can write to your account.
 
 An agent that also has a shell can run any command there. What it may run is up to the permissions of its client.
 

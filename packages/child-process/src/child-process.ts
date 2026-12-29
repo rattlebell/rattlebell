@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
-import { forwardProcessSignals, getInterruptScope, isWindows } from './interrupt.ts';
+import { forwardProcessSignals, getInterruptScope, isWindows, stopWithGrace } from './interrupt.ts';
 
 type ChildProcessEndExited = {
   kind: 'exited';
@@ -205,7 +205,7 @@ const runReportingOutput = (
 
     let openReaderCount = 2;
     let timedOut = false;
-    let killTimer: NodeJS.Timeout | null = null;
+    let cancelKill: (() => void) | null = null;
     let settleTimer: NodeJS.Timeout | null = null;
     let settled = false;
     let exitOutcome: ChildProcessOutcome | null = null;
@@ -238,11 +238,7 @@ const runReportingOutput = (
       : setTimeout(() =>
       {
         timedOut = true;
-        signalChildGroup('SIGINT');
-        killTimer = setTimeout(() =>
-        {
-          signalChildGroup('SIGKILL');
-        }, timeout.graceMs);
+        cancelKill = stopWithGrace(signalChildGroup, timeout.graceMs);
       }, timeout.afterMs);
 
     const stopWatchingChild = (): void =>
@@ -271,10 +267,7 @@ const runReportingOutput = (
         clearTimeout(settleTimer);
       }
 
-      if (killTimer !== null)
-      {
-        clearTimeout(killTimer);
-      }
+      cancelKill?.();
 
       for (const reader of readers)
       {

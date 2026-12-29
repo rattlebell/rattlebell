@@ -7,6 +7,7 @@ import { text } from 'node:stream/consumers';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
+import { isProcessRunning } from '@rattlebell/child-process/process-state.fixtures';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 
 import type { SpecMcpClient } from '../../testing/mcp-client.ts';
@@ -75,20 +76,6 @@ const callChildTool = async (client: SpecMcpClient['client'], toolName: string):
   answer.catch(() => undefined);
 
   return { childPid: Number(await firstLine), canceller: canceller, answer: answer };
-};
-
-const isProcessRunning = (pid: number): boolean =>
-{
-  try
-  {
-    process.kill(pid, 0);
-
-    return true;
-  }
-  catch
-  {
-    return false;
-  }
 };
 
 describe('bell mcp as a process of its own', { timeout: CASE_TIMEOUT_MS }, () =>

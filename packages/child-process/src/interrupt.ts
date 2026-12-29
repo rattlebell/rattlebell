@@ -3,6 +3,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // Windows has no process groups and no signals: a signal sent there ends its receiver at once.
 export const isWindows = process.platform === 'win32';
 
+// The signals that ask bell to stop: Ctrl+C, a request of another process, and a terminal that closes.
+export const stopSignals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
 type SendSignal = (signal: NodeJS.Signals) => void;
 
 // Hands each of the signals this process receives on, in place of its default, until the function it answers is called.
@@ -28,6 +31,22 @@ export const forwardProcessSignals = (signals: NodeJS.Signals[], forwardSignal: 
     {
       process.removeListener(signal, receiveSignal);
     }
+  };
+};
+
+// Sends SIGINT now, and SIGKILL once the grace passed, unless the function it answers is called before.
+export const stopWithGrace = (sendSignal: SendSignal, graceMs: number): () => void =>
+{
+  sendSignal('SIGINT');
+
+  const killTimer = setTimeout(() =>
+  {
+    sendSignal('SIGKILL');
+  }, graceMs);
+
+  return () =>
+  {
+    clearTimeout(killTimer);
   };
 };
 
@@ -64,14 +83,10 @@ const buildAbortScope = (abortSignal: AbortSignal): InterruptScope =>
     signal: abortSignal,
     listen: (_signals, sendSignal) =>
     {
-      let killTimer: NodeJS.Timeout | null = null;
+      let cancelKill: (() => void) | null = null;
       const sendInterrupt = (): void =>
       {
-        sendSignal('SIGINT');
-        killTimer = setTimeout(() =>
-        {
-          sendSignal('SIGKILL');
-        }, KILL_GRACE_MS);
+        cancelKill = stopWithGrace(sendSignal, KILL_GRACE_MS);
       };
 
       abortSignal.addEventListener('abort', sendInterrupt, { once: true });
@@ -79,11 +94,7 @@ const buildAbortScope = (abortSignal: AbortSignal): InterruptScope =>
       return () =>
       {
         abortSignal.removeEventListener('abort', sendInterrupt);
-
-        if (killTimer !== null)
-        {
-          clearTimeout(killTimer);
-        }
+        cancelKill?.();
       };
     },
   };
