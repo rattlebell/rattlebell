@@ -309,6 +309,7 @@ describe('choosePublishedProgram', () =>
       resolved: await resolveWithPrograms(names.map((name) => buildSpecServedProgram({ name: name }))),
       wantedName: wantedName,
       formatCall: (programName) => `bell x --bin ${programName} @acme/http`,
+      keptArgumentsClause: '',
       registry: null,
     });
   };
@@ -324,7 +325,7 @@ describe('choosePublishedProgram', () =>
     expect(getSpecError(await choose(['http', 'serve'], 'server'))).toEqual({
       code: 'program-not-found',
       message: '@acme/http 1.2.0 has no program "server". It has http, serve.',
-      fix: 'Name one of them, such as `bell x --bin http @acme/http`.',
+      fix: 'Run `bell x --bin serve @acme/http`, the closest name.',
     });
   });
 

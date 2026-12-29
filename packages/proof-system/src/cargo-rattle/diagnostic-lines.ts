@@ -3,7 +3,7 @@ import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import type { ProjectRunTimedOut, SourceError } from '../proof-system.ts';
-import type { ToolProject } from './tool-project.ts';
+import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { parseJsonText } from '@rattlebell/contract/json-text';
@@ -38,6 +38,12 @@ export type ToolErrorLine = z.output<typeof toolErrorLineSchema>;
 
 // Stands where the tool wrote nothing that says why it ended.
 export const NO_MORE_TEXT = 'it says no more';
+
+// The sentence for an output that has no form this adapter knows; the cause continues it.
+export const buildUnreadableCause = (cause: string): string =>
+{
+  return `the output of cargo-rattle cannot be read: ${cause}`;
+};
 
 // Starts an error that the tool or the compiler prints for a person.
 export const ERROR_LINE_PREFIX = 'error: ';
@@ -251,7 +257,13 @@ export const removeQuotedText = (message: string): string =>
   return message.replaceAll(/`[^`]*`/gu, '``');
 };
 
-const compilerBugPattern = /^internal: |compiler bug|internal error: /u;
+// The tool names some files of the project by their absolute path, whose folder says nothing to a person.
+export const removeProjectFolderPath = (text: string, projectFolderPath: string): string =>
+{
+  return text.replaceAll(`${projectFolderPath}/`, '');
+};
+
+const compilerBugPattern = /^internal: |compiler bug|bug in the compiler|internal error: /u;
 
 // The compiler says on a later line that this is a bug of its own, unless a larger depth helps.
 const mirRefusedPattern = /^the MIR of `[^`]*` fails its type check with `--max-type-depth \d+`/u;
@@ -268,7 +280,13 @@ const machineFaultPatterns = [
 ];
 
 // The path of a module leads to no file, by the codes of Linux ENOENT, ENOTDIR, EISDIR, ENAMETOOLONG, and ELOOP.
-const missingFilePattern = /^can't read .*: .* \(os error (?:2|20|21|36|40)\)$/u;
+const missingFilePattern = /^can't read (.*): .* \(os error (?:2|20|21|36|40)\)$/u;
+
+// The path that leads to no file; null for any other message.
+export const findMissingFilePath = (message: string): string | null =>
+{
+  return missingFilePattern.exec(message)?.[1] ?? null;
+};
 
 // How the proof checker of the compiler words such a call on its own cache, a folder whose name ends in `.cache`. It gives
 // other reasons in the same sentences, so each pattern asks for the error of the system.
@@ -283,7 +301,7 @@ const cacheFaultPatterns = [
 
 const isMachineFault = (message: string): boolean =>
 {
-  if (missingFilePattern.test(message))
+  if (findMissingFilePath(message) !== null)
   {
     return false;
   }
@@ -325,43 +343,46 @@ export const readCrateName = (toolProject: ToolProject, toolCrateName: string): 
   return { success: true, value: crateName };
 };
 
-// By what the tool says of the error, else by its file, else the root.
-const readErrorCrateName = (
+type PlacedMessage = ToolPlace & { message: string; };
+
+const buildSourceError = (
   toolProject: ToolProject,
-  line: Pick<ToolErrorLine, 'crate' | 'file'>,
-): Result<PackageName, string> =>
+  crateName: PackageName,
+  placedMessage: PlacedMessage,
+): ToolSourceError =>
 {
-  if (line.crate !== null)
-  {
-    return readCrateName(toolProject, line.crate);
-  }
+  const place = findSourcePlace({ toolProject: toolProject, crateName: crateName, toolPlace: placedMessage });
 
-  const crateNameOfFile = line.file === null ? null : findAnsweringCrateNameOfFile(toolProject, line.file);
+  return {
+    ground: readErrorGround(placedMessage.message),
+    error: { crateName: crateName, message: placedMessage.message, place: place },
+  };
+};
 
-  return { success: true, value: crateNameOfFile ?? toolProject.rootCrate.name };
+// An error for which the tool names no crate: of the crate that holds its file, else of the root.
+export const locateSourceError = (toolProject: ToolProject, placedMessage: PlacedMessage): ToolSourceError =>
+{
+  const { file } = placedMessage;
+  const crateNameOfFile = file === null ? null : findAnsweringCrateNameOfFile(toolProject, file);
+
+  return buildSourceError(toolProject, crateNameOfFile ?? toolProject.rootCrate.name, placedMessage);
 };
 
 export const readSourceError = (
   toolProject: ToolProject,
-  line: Pick<ToolErrorLine, 'crate' | 'message' | 'file' | 'line' | 'column'>,
+  line: PlacedMessage & Pick<ToolErrorLine, 'crate'>,
 ): Result<ToolSourceError, string> =>
 {
-  const crateName = readErrorCrateName(toolProject, line);
-
-  if (!crateName.success)
+  if (line.crate === null)
   {
-    return crateName;
+    return { success: true, value: locateSourceError(toolProject, line) };
   }
 
-  const place = findSourcePlace({ toolProject: toolProject, crateName: crateName.value, toolPlace: line });
+  const crateName = readCrateName(toolProject, line.crate);
 
-  return {
-    success: true,
-    value: {
-      ground: readErrorGround(line.message),
-      error: { crateName: crateName.value, message: line.message, place: place },
-    },
-  };
+  return crateName.success
+    ? { success: true, value: buildSourceError(toolProject, crateName.value, line) }
+    : crateName;
 };
 
 // The errors of a command that only collects them; a warning decides nothing.

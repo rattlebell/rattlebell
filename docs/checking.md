@@ -2,7 +2,7 @@
 
 This page explains how `bell check` proves the project and its dependencies, what it answers for each package, and what it needs on the machine.
 
-`bell build` compiles. `bell check` proves: that each function keeps its contract, for the project and for every package it depends on. It is the one command that gives a verdict. The verdict is about the contracts as they stand, so a contract that promises nothing is accepted too; [bell lint](/docs/linting) finds such a contract.
+`bell build` compiles. `bell check` proves: that each function keeps its contract, for the project and for every package it depends on. It is the one command that gives a verdict. The verdict is about the contracts as they stand, so a contract that promises nothing is accepted too; [bell lint](/docs/linting) finds such a contract. It runs no test; [bell test](/docs/testing) does, and says beside its count what an earlier proof of the same sources showed.
 
 ## bell check
 
@@ -43,6 +43,8 @@ When every package is accepted, `bell check` says so, and on a terminal rings it
 
     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     36 of 36 packages proved
+
+  bell check runs no test, bell test does
 ```
 
 Otherwise it counts the packages by their answer and names each one that is not accepted, with its cause and a line for each goal:
@@ -59,6 +61,8 @@ Otherwise it counts the packages by their answer and names each one that is not 
     src/main.rt:4:5 in add_one: overflow_add-result : (args.count + 1) < (2 ^ 8)
 
   The proof ended there, before it decided 1 package
+
+  bell check runs no test, bell test does
 
   Next   bell prove   work on the open goals
 ```

@@ -19,10 +19,12 @@ import { unpackArchive } from '@rattlebell/archive/unpack';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
+import type { KnownProof } from '../resolve/known-proof.ts';
 import type { ProjectWorkFolder } from './store.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { findWritableEntryPaths, loadPermissionBits } from '../testing/permission-bits.ts';
+import { buildSpecCrateAnswer, specAcceptedAnswer } from '../testing/proof-system.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createPackageStore, fromPackageFolderPath, fromVersionFolderName, STORE_FOLDER_NAME } from './store.ts';
 
@@ -580,12 +582,24 @@ describe('the work folders of a project', () =>
 
     await writeFile(join(buildFolderPath, 'record'), 'of the first run');
 
-    expect(buildFolderPath.startsWith(join(testFolderPath, 'store', '.work'))).toBe(true);
+    expect(buildFolderPath.startsWith(join(await realpath(testFolderPath), 'store', '.work'))).toBe(true);
     expect(await createWorkFolder(otherSpellingPath, buildFolder)).toBe(buildFolderPath);
     expect(await readdir(buildFolderPath)).toEqual(['record']);
     expect(await createWorkFolder(projectFolderPath, proveFolder)).not.toBe(buildFolderPath);
     expect(await createWorkFolder(await createProjectFolder('other'), buildFolder)).not.toBe(buildFolderPath);
     expect(await readdir(projectFolderPath)).toEqual([]);
+  });
+
+  it('hands the run a path without links where one leads to the store', async () =>
+  {
+    const diskFolderPath = join(testFolderPath, 'disk');
+
+    await mkdir(diskFolderPath);
+    await symlink(diskFolderPath, join(testFolderPath, 'store'));
+
+    const workFolderPath = await createWorkFolder(await createProjectFolder('project'), buildFolder);
+
+    expect(workFolderPath.startsWith(join(await realpath(diskFolderPath), '.work'))).toBe(true);
   });
 
   it.skipIf(process.platform === 'win32')('opens them to the user alone', async () =>
@@ -686,9 +700,10 @@ describe('the work folders of a project', () =>
         return { success: true, value: folderPath };
       }),
     );
-    const [recordName] = await readdir(join(testFolderPath, 'store', '.work'));
+    const workFoldersPath = join(await realpath(testFolderPath), 'store', '.work');
+    const [recordName] = await readdir(workFoldersPath);
 
-    expect(workFolderPath).toBe(join(testFolderPath, 'store', '.work', recordName ?? '', 'dependency-build', 'http'));
+    expect(workFolderPath).toBe(join(workFoldersPath, recordName ?? '', 'dependency-build', 'http'));
     expect(await readdir(dirname(workFolderPath))).toEqual(['http', 'http_2']);
   });
 
@@ -766,6 +781,108 @@ describe('the work folders of a project', () =>
     expect(await store.deleteLinkedProject(goneProject)).toEqual({ success: true, value: null });
     expect(await readdir(join(testFolderPath, 'store', '.work'))).toEqual([basename(dirname(keptWorkFolderPath))]);
     expect(getSpecValue(await store.loadLinkedProjects())).toMatchObject([{ kind: 'present' }]);
+  });
+});
+
+describe('the known proof of a project', () =>
+{
+  const checkedProof: KnownProof = {
+    proofInputDigest: goodIntegrity,
+    provedBy: 'bell check',
+    packages: [buildSpecCrateAnswer('app', specAcceptedAnswer)],
+  };
+
+  const getKnownProofFilePath = async (): Promise<string> =>
+  {
+    const [recordName] = await readdir(join(testFolderPath, 'store', '.work'));
+
+    return join(testFolderPath, 'store', '.work', recordName ?? '', 'known-proof.json');
+  };
+
+  it('loads the one saved last, for two spellings of one project the same', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const projectFolderPath = await createProjectFolder('project');
+    const otherSpellingPath = join(testFolderPath, 'spelling');
+    const laterProof: KnownProof = { ...checkedProof, proofInputDigest: otherIntegrity, provedBy: 'bell prove' };
+
+    await symlink(projectFolderPath, otherSpellingPath);
+
+    expect(await store.saveKnownProof(projectFolderPath, checkedProof)).toEqual({ success: true, value: null });
+    expect(await store.loadKnownProof(otherSpellingPath)).toEqual(checkedProof);
+    expect(await store.saveKnownProof(otherSpellingPath, laterProof)).toEqual({ success: true, value: null });
+    expect(await store.loadKnownProof(projectFolderPath)).toEqual(laterProof);
+    expect(await readdir(dirname(await getKnownProofFilePath()))).toEqual(['known-proof.json']);
+  });
+
+  it.skipIf(process.platform === 'win32')('stands in a folder of the user alone', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+
+    getSpecValue(await store.saveKnownProof(await createProjectFolder('project'), checkedProof));
+
+    expect(await loadPermissionBits(join(testFolderPath, 'store', '.work'))).toBe(0o700);
+  });
+
+  it.each([
+    { title: 'no JSON', content: '{ "provedBy": ' },
+    { title: 'JSON of another form', content: '{ "provedBy": "bell build" }' },
+  ])('reads a file that holds $title as none, and the next save replaces it', async (testCase) =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const projectFolderPath = await createProjectFolder('project');
+
+    getSpecValue(await store.saveKnownProof(projectFolderPath, checkedProof));
+    await writeFile(await getKnownProofFilePath(), testCase.content);
+
+    expect(await store.loadKnownProof(projectFolderPath)).toBeNull();
+
+    getSpecValue(await store.saveKnownProof(projectFolderPath, checkedProof));
+
+    expect(await store.loadKnownProof(projectFolderPath)).toEqual(checkedProof);
+  });
+
+  it('reads an unreadable file as none, and answers an error where it cannot replace it', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const projectFolderPath = await createProjectFolder('project');
+
+    getSpecValue(await store.saveKnownProof(projectFolderPath, checkedProof));
+
+    const filePath = await getKnownProofFilePath();
+    await rm(filePath);
+    await mkdir(filePath);
+
+    expect(await store.loadKnownProof(projectFolderPath)).toBeNull();
+    expect(getSpecError(await store.saveKnownProof(projectFolderPath, checkedProof)).code).toBe('file-system-failed');
+  });
+
+  it('knows none of a project never recorded or not there, and creates nothing for the question', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+
+    expect(await store.loadKnownProof(await createProjectFolder('project'))).toBeNull();
+    expect(await store.loadKnownProof(join(testFolderPath, 'missing'))).toBeNull();
+    expect(await readdir(testFolderPath)).toEqual(['project']);
+  });
+
+  it('records the project, and goes with the record once the project is gone', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const projectFolderPath = await createProjectFolder('project');
+
+    getSpecValue(await store.saveKnownProof(projectFolderPath, checkedProof));
+    await rm(projectFolderPath, { recursive: true });
+
+    const [goneProject] = getSpecValue(await store.loadLinkedProjects());
+
+    if (goneProject?.kind !== 'gone')
+    {
+      throw new Error('the spec expected one gone project');
+    }
+
+    expect(await store.deleteLinkedProject(goneProject)).toEqual({ success: true, value: null });
+    expect(await readdir(join(testFolderPath, 'store', '.work'))).toEqual([]);
   });
 });
 

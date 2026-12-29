@@ -298,6 +298,22 @@ describe('chooseDependencyProgram', () =>
     ).toMatchObject(testCase.error);
   });
 
+  it('leads a mistyped name to the closest program of the package, and says that the arguments stay', () =>
+  {
+    const error = getSpecError(
+      chooseDependencyProgram({
+        call: fullCall,
+        packageName: files.name,
+        wantedName: 'snyc',
+        dependencies: dependencies,
+      }),
+    );
+
+    expect(error.fix).toBe(
+      'Run `bell run --release --target aarch64-darwin --registry https://registry.example.com --package @acme/files sync`, the closest name, with the same arguments.',
+    );
+  });
+
   it.each([
     { title: 'a program beside a fault', programNames: ['serve'], kind: 'found' },
     { title: 'a missing one beside a fault', programNames: ['sync'], kind: 'faulty' },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { readBuildRefusal, readCheckOutcome } from './build-answer.ts';
+import { readBuildRefusal, readCheckOutcome, readTestRefusal } from './build-answer.ts';
 import {
   buildSpecCheck,
   checkRefusedLine,
@@ -8,8 +8,9 @@ import {
   machineFaultMessages,
   specErrorLine,
   specProject,
+  specProjectWithPrograms,
 } from './spec-project.fixtures.ts';
-import { buildToolProject } from './tool-project.ts';
+import { buildTestToolProject, buildToolProject } from './tool-project.ts';
 
 const toolProject = buildToolProject(specProject);
 const passedCheck = buildSpecCheck([{ reason: 'check-finished', verdict: 'checks', exit_status: 0 }]);
@@ -255,5 +256,203 @@ describe('readBuildRefusal', () =>
     });
 
     expect(refusal).toMatchObject({ success: false });
+  });
+});
+
+describe('readTestRefusal', () =>
+{
+  const testToolProject = buildTestToolProject(specProjectWithPrograms, { found: [], faults: [] });
+
+  const readSpecRefusal = (errorLines: string[]): ReturnType<typeof readTestRefusal> =>
+  {
+    return readTestRefusal({
+      toolProject: testToolProject,
+      projectFolderPath: '/work/project',
+      errorLines: errorLines,
+    });
+  };
+
+  it('takes each error the compiler prints, for the crate that holds its file', () =>
+  {
+    const refusal = readSpecRefusal([
+      '   Compiling acme__top v1.0.0 (/work/project)',
+      'warning: unused variable: `volume`',
+      ' --> src/lib.rt:1:1',
+      'error: nothing named `missing` is in scope',
+      '  --> src/lib.rt:84:9',
+      '   |',
+      '84 |         missing();',
+      '   |         ^^^^^^^',
+      '',
+      'error: expected `u8`, found `&str`',
+      ' --> dependencies/acme__base/src/lib.rt:2:11',
+      '  |',
+      '2 |     error: ',
+      '',
+      'error: nothing named `gone` is in scope',
+      ' --> bins/2048/src/main.rt:2:5',
+      '',
+      'error: nothing named `quiet` is in scope',
+      ' --> tests/volume.rt:3:5',
+      '',
+      'error: a macro of the compiler went wrong',
+      ' --> /toolchain/std/core.rt:3:5',
+      '',
+      'found 5 errors',
+      'error: could not compile `acme__top`',
+    ]);
+
+    expect(refusal).toEqual({
+      success: true,
+      value: {
+        kind: 'sources-rejected',
+        errors: [
+          {
+            crateName: 'acme__top',
+            message: 'nothing named `missing` is in scope',
+            place: { path: 'src/lib.rt', line: 84, column: 9 },
+          },
+          {
+            crateName: 'acme__base',
+            message: 'expected `u8`, found `&str`',
+            place: { path: 'src/lib.rt', line: 2, column: 11 },
+          },
+          {
+            crateName: 'acme__top',
+            message: 'nothing named `gone` is in scope',
+            place: { path: 'bins/2048/src/main.rt', line: 2, column: 5 },
+          },
+          {
+            crateName: 'acme__top',
+            message: 'nothing named `quiet` is in scope',
+            place: { path: 'tests/volume.rt', line: 3, column: 5 },
+          },
+          { crateName: 'acme__top', message: 'a macro of the compiler went wrong', place: null },
+        ],
+      },
+    });
+  });
+
+  const movedValueLines = ['error[moved-value]: this value may have been moved', ' --> src/lib.rt:3:5'];
+  const movedValueError = {
+    crateName: 'acme__top',
+    message: 'this value may have been moved',
+    place: { path: 'src/lib.rt', line: 3, column: 5 },
+  };
+
+  it.each([
+    {
+      title: 'an error with a code',
+      errorLines: [...movedValueLines, 'found 1 error', 'error: could not compile `acme__top`'],
+      errors: [movedValueError],
+    },
+    {
+      title: 'an error with a code beside one without',
+      errorLines: [
+        ...movedValueLines,
+        '',
+        'error: nothing named `missing` is in scope',
+        ' --> src/lib.rt:4:5',
+        '',
+        'found 2 errors',
+        'error: could not compile `acme__top`',
+      ],
+      errors: [
+        movedValueError,
+        {
+          crateName: 'acme__top',
+          message: 'nothing named `missing` is in scope',
+          place: { path: 'src/lib.rt', line: 4, column: 5 },
+        },
+      ],
+    },
+  ])('takes $title', ({ errorLines, errors }) =>
+  {
+    expect(readSpecRefusal(errorLines)).toEqual({
+      success: true,
+      value: { kind: 'sources-rejected', errors: errors },
+    });
+  });
+
+  it('fails in the words of the compiler, without the code, for an error with one that names no source', () =>
+  {
+    expect(readSpecRefusal(['error[lost-value]: the disk is gone'])).toEqual({
+      success: false,
+      error: 'the disk is gone',
+    });
+  });
+
+  it.each([
+    { filePath: 'tests/common.rt', crateName: 'acme__top' },
+    { filePath: 'dependencies/acme__base/src/gone.rt', crateName: 'acme__base' },
+  ])('rejects $crateName for its missing module $filePath', ({ filePath, crateName }) =>
+  {
+    const message = `can't read ${filePath}: No such file or directory (os error 2)`;
+
+    expect(readSpecRefusal([`error: ${message}`, 'error: could not compile `volume`'])).toEqual({
+      success: true,
+      value: { kind: 'sources-rejected', errors: [{ crateName: crateName, message: message, place: null }] },
+    });
+  });
+
+  it('rejects the root for an error without a place that build knows too', () =>
+  {
+    const message = '`acme__top::volume` is defined twice';
+
+    expect(readSpecRefusal([`error: ${message}`, 'error: could not compile `volume`'])).toEqual({
+      success: true,
+      value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__top', message: message, place: null }] },
+    });
+  });
+
+  const harnessMessage =
+    "tests/own.rt has a `fn main` and no `#[test]`: a test program with a harness of its own (Cargo's `harness = false`) is not supported. Put the checks in a `#[test]` function";
+
+  it.each([
+    { line: `cargo-rattle: ${harnessMessage}`, message: harnessMessage },
+    { line: `cargo rattle: ${harnessMessage}`, message: harnessMessage },
+    {
+      line:
+        'cargo-rattle: two test programs are named `volume`: /work/project/tests/volume.rt and /work/project/tests/Volume.rt',
+      message: 'two test programs are named `volume`: tests/volume.rt and tests/Volume.rt',
+    },
+    {
+      line:
+        'cargo-rattle: /work/project/tests/a_b.rt: a test program is a crate, named with lowercase letters, digits and `_`: rename it',
+      message: 'tests/a_b.rt: a test program is a crate, named with lowercase letters, digits and `_`: rename it',
+    },
+  ])('rejects the root for what the tool itself refuses: $line', ({ line, message }) =>
+  {
+    expect(readSpecRefusal(['   Compiling acme__top v1.0.0 (/work/project)', line])).toEqual({
+      success: true,
+      value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__top', message: message, place: null }] },
+    });
+  });
+
+  it.each(compilerBugMessages)('fails for a bug the compiler names as its own: %s', (message) =>
+  {
+    expect(readSpecRefusal([`error: ${message}`, ' --> src/lib.rt:2:1'])).toEqual({ success: false, error: message });
+  });
+
+  it.each(machineFaultMessages)('fails for a fault of the machine: %s', (message) =>
+  {
+    expect(readSpecRefusal([`error: ${message}`])).toEqual({ success: false, error: message });
+  });
+
+  it.each([
+    {
+      title: 'a file outside the project that is missing',
+      errorLines: ["error: can't read /toolchain/std/core.rt: No such file or directory (os error 2)"],
+      error: "can't read /toolchain/std/core.rt: No such file or directory (os error 2)",
+    },
+    {
+      title: 'another refusal of the tool',
+      errorLines: ['cargo-rattle: the folder of the compiler holds no std'],
+      error: 'cargo-rattle: the folder of the compiler holds no std',
+    },
+    { title: 'a tool that says nothing', errorLines: [], error: 'it says no more' },
+  ])('fails in the words of the tool for $title', ({ errorLines, error }) =>
+  {
+    expect(readSpecRefusal(errorLines)).toEqual({ success: false, error: error });
   });
 });

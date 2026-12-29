@@ -34,6 +34,13 @@ export const specLockedRelease: LockedRelease = {
   proofKitIntegrity: computeIntegrity(specProofKitBytes),
 };
 
+// The first release that runs tests, of the same two archives.
+export const specLockedTestingRelease: LockedRelease = {
+  ...specLockedRelease,
+  compiler: buildSpecFoundationCompiler('0.1.0-preview.4'),
+  compilerIntegrity: buildSpecIntegrity('t'),
+};
+
 const listedArchives = {
   build: { integrity: specLockedRelease.buildIntegrity, sizeBytes: specBuildBytes.length },
   proofKit: { integrity: specLockedRelease.proofKitIntegrity, sizeBytes: specProofKitBytes.length },

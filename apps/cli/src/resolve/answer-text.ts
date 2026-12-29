@@ -19,11 +19,17 @@ export const formatSourcePlace = (place: SourcePlace): string =>
 // Each character some terminal starts a line at or goes back in one.
 const LINE_BREAK_EXPRESSION = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/gu;
 
+// The lines of a text somebody else wrote, such as what a test printed, each without a character nobody sees.
+export const splitForeignLines = (text: string): string[] =>
+{
+  return removeUnseenCharacters(text).split(LINE_BREAK_EXPRESSION);
+};
+
 // A message of the compiler or the prover, which quotes the source. Each further line stands deeper than the line that
 // names it, also where that one is indented itself.
 export const formatSourceMessage = (message: string): string =>
 {
-  return removeUnseenCharacters(message).replaceAll(LINE_BREAK_EXPRESSION, '\n    ');
+  return splitForeignLines(message).join('\n    ');
 };
 
 // What the proof of an accepted package takes on trust; null where it takes nothing, or for another answer.

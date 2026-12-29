@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildNoVerdictAnswer, cutMessage, toReportedName, toReportedNames } from './reported-text.ts';
+import { buildNoVerdictAnswer, cutMessage, cutToMessageEnd, toReportedName, toReportedNames } from './reported-text.ts';
 
 describe('cutMessage', () =>
 {
@@ -13,6 +13,20 @@ describe('cutMessage', () =>
   {
     expect(cutMessage('a'.repeat(5000))).toHaveLength(4096);
     expect(cutMessage(`${'a'.repeat(4095)}𝓁`)).toBe('a'.repeat(4095));
+  });
+});
+
+describe('cutToMessageEnd', () =>
+{
+  it('keeps a text within the bound of a message as it is', () =>
+  {
+    expect(cutToMessageEnd('⟦result ≡ 2⟧')).toBe('⟦result ≡ 2⟧');
+  });
+
+  it('keeps the end of a longer one, and never starts inside a character of two code units', () =>
+  {
+    expect(cutToMessageEnd(`start${'a'.repeat(4096)}`)).toBe('a'.repeat(4096));
+    expect(cutToMessageEnd(`𝓁${'a'.repeat(4095)}`)).toBe('a'.repeat(4095));
   });
 });
 

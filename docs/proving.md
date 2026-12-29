@@ -2,7 +2,7 @@
 
 This page explains how `bell prove` shows the open goals of your project while you write its contracts and proofs, and how to read what it prints.
 
-`bell prove` tries every goal of the project and of the packages it depends on, and prints each one that stays open. It gives no verdict: it keeps its folder between two runs to be faster, and what an earlier run left there can take part in what it shows. The verdict comes from [bell check](/docs/checking) alone, which starts from an empty folder. So work with `bell prove`, and run `bell check` before you publish. Neither says whether a contract is worth its proof; [bell lint](/docs/linting) finds one that promises nothing.
+`bell prove` tries every goal of the project and of the packages it depends on, and prints each one that stays open. It gives no verdict: it keeps its folder between two runs to be faster, and what an earlier run left there can take part in what it shows. The verdict comes from [bell check](/docs/checking) alone, which starts from an empty folder. So work with `bell prove`, and run `bell check` before you publish. Neither says whether a contract is worth its proof; [bell lint](/docs/linting) finds one that promises nothing. Neither runs a test; [Testing](/docs/testing#what-a-test-shows-and-what-a-proof-shows) says what each of the two shows.
 
 ## bell prove
 
@@ -40,7 +40,7 @@ pub fn answer() -> u8
     src/lib.rt:4:5 in answer: returns : ⟦result ≡ 42⟧ where result = 42
       known: this-call
 
-  Only bell check gives the verdict
+  Only bell check gives the verdict, and bell test runs the tests
 ```
 
 Since the project has no `proofs/Lib.antt`, a line on stderr names `--default-tactic`, which writes one. Once the code and its proofs hold, `bell prove` ends with:
@@ -51,7 +51,7 @@ Since the project has no `proofs/Lib.antt`, a line on stderr names `--default-ta
     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     1 of 1 package proved
 
-  Only bell check gives the verdict
+  Only bell check gives the verdict, and bell test runs the tests
 
   Next   bell check   get the verdict
 ```

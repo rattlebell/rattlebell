@@ -8,6 +8,8 @@ import type { BellError } from '@rattlebell/contract/errors';
 
 import type { CheckResult } from './check.ts';
 
+import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
+
 import { buildOwnedNamePrefix, loadCurrentEntryOwner } from '../lib/entry-owner.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
@@ -23,6 +25,7 @@ import {
   specDependencyRefusedAnswer,
   specOpenGoal,
   specProofSystemIdentity,
+  specTrustingAnswer,
 } from '../testing/proof-system.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { checkCommand } from './check.ts';
@@ -32,10 +35,8 @@ vi.mock('../lib/project-files.ts', { spy: true });
 
 const INPUT = { options: { timeout: null }, positionals: [] };
 
-const trustingAnswer: CheckAnswer = {
-  state: 'accepted',
-  cause: { kind: 'proved', assumed: { functionNames: ['clock::now'], isComplete: true } },
-};
+const proofInputDigest = buildSpecIntegrity('s');
+
 const refusedAnswer: CheckAnswer = {
   state: 'refused',
   cause: { kind: 'goals-unproved', goals: [specOpenGoal], goalCount: 1 },
@@ -95,6 +96,27 @@ describe('checkCommand', () =>
     });
     expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
     expect(project.reportedEvents[0]).toEqual({ kind: 'activity', label: 'Proving 2 packages', progress: null });
+  });
+
+  it('remembers the proof of the sources as one of bell check', async () =>
+  {
+    const crates = [buildSpecCrateAnswer('geometry', specAcceptedAnswer), buildSpecCrateAnswer('app', refusedAnswer)];
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        proveProject: () =>
+        {
+          return Promise.resolve({ success: true, value: { crates: crates, proofInputDigest: proofInputDigest } });
+        },
+      }),
+    });
+
+    getSpecValue(await checkCommand.run(INPUT, project.context));
+
+    expect(await project.context.store.loadKnownProof(project.projectFolderPath)).toEqual({
+      proofInputDigest: proofInputDigest,
+      provedBy: 'bell check',
+      packages: crates,
+    });
   });
 
   it('removes its folder and passes on the error when the proof system fails', async () =>
@@ -198,18 +220,21 @@ describe('checkCommand', () =>
 
     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     2 of 2 packages proved
+
+  b check runs no test, b test does
 \x07`,
       plain: `Every contract holds
   2 of 2 packages proved
 crate0 1.0.0: accepted
 crate1 1.0.0: accepted
+\`bell check\` runs no test, \`bell test\` does
 `,
     });
   });
 
   it('keeps what an accepted package takes on trust in both forms', () =>
   {
-    const result = buildCheckResult([specAcceptedAnswer, trustingAnswer]);
+    const result = buildCheckResult([specAcceptedAnswer, specTrustingAnswer]);
 
     expect(drawSpecResult(checkCommand, result)).toEqual({
       person: `
@@ -220,11 +245,14 @@ crate1 1.0.0: accepted
 
   Not proved, but taken on trust
     crate1 1.0.0   on trust in the contracts of functions of another language: clock::now
+
+  b check runs no test, b test does
 \x07`,
       plain: `Every contract holds
   2 of 2 packages proved
 crate0 1.0.0: accepted
 crate1 1.0.0: accepted, on trust in the contracts of functions of another language: clock::now
+\`bell check\` runs no test, \`bell test\` does
 `,
     });
   });
@@ -256,6 +284,8 @@ crate1 1.0.0: accepted, on trust in the contracts of functions of another langua
   ✗ shapes 1.0.0     refused, since its dependency geometry 1.0.0 is refused
   ▲ app 1.0.0        undecided, since the timeout of 5 seconds stopped the proof
 
+  b check runs no test, b test does
+
   Next   b prove   work on the open goals
 `,
       plain: `3 of 4 packages are not proved
@@ -267,6 +297,7 @@ geometry 1.0.0: refused, with 1 unproved goal:
   src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
 shapes 1.0.0: refused, since its dependency geometry 1.0.0 is refused
 app 1.0.0: undecided, since the timeout of 5 seconds stopped the proof
+\`bell check\` runs no test, \`bell test\` does
 `,
     });
     expect(drawSpecResult(checkCommand, result, { isVerbose: true }).person).toContain('✓ base 1.0.0       accepted\n');
@@ -284,12 +315,15 @@ app 1.0.0: undecided, since the timeout of 5 seconds stopped the proof
     ■ uncheckable    1    50 %
 
   ▲ crate1 1.0.0   uncheckable, since it uses what the proof system does not check: choice
+
+  b check runs no test, b test does
 `,
       plain: `warning  1 of 2 packages is not proved
   proved       1  50 %
   uncheckable  1  50 %
 crate0 1.0.0: accepted
 crate1 1.0.0: uncheckable, since it uses what the proof system does not check: choice
+\`bell check\` runs no test, \`bell test\` does
 `,
     });
   });

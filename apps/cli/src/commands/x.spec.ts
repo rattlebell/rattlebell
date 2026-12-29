@@ -163,6 +163,15 @@ describe('bell x', () =>
       },
     },
     {
+      title: 'a mistyped program, whose arguments it keeps to itself',
+      xArguments: ['--yes', '--bin', 'serv', 'acme__http', '--password', 'spec-secret'],
+      error: {
+        code: 'program-not-found',
+        message: '@acme/http 1.2.0 has no program "serv". It has migrate, serve.',
+        fix: 'Run `bell x --bin serve --yes @acme/http`, the closest name, with the same arguments.',
+      },
+    },
+    {
       title: 'a call without a package',
       xArguments: ['--yes'],
       error: {

@@ -43,7 +43,7 @@ Both hold a function with a contract, which the first `bell check` proves. The f
 | `README.md`                     | What the package is and how to work on it. The page of a published package shows it                                                                   |
 | `AGENTS.md`                     | How an AI agent works with `bell` in the project                                                                                                      |
 | `.gitignore`                    | Leaves out `.rattlebell/`, where `bell` keeps its own files, and the tarballs of `bell pack`                                                          |
-| `.github/workflows/package.yml` | The [workflow of GitHub Actions](/docs/ci#a-workflow-of-github-actions) that builds and proves on every push and publishes for a tag                  |
+| `.github/workflows/package.yml` | The [workflow of GitHub Actions](/docs/ci#a-workflow-of-github-actions) that builds, tests, and proves on every push and publishes for a tag          |
 
 `bell new` makes no Git repository. A published package carries `README.md` and `AGENTS.md`, and neither `.gitignore` nor `.github/`; see [What a package carries](/docs/publishing#what-a-package-carries).
 

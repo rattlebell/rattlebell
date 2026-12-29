@@ -81,6 +81,15 @@ const getProofRecordPath = (command: string[]): string =>
   return join(findArgumentAfter(command, '--target-dir'), PROOF_RECORD_PATH);
 };
 
+// Stands in a recording for the work folder, which is another one in each run and which the tool prints where a doc test
+// failed.
+const WORK_FOLDER_PLACEHOLDER = '<work folder>';
+
+const getWorkFolderPath = (command: string[]): string =>
+{
+  return dirname(findArgumentAfter(command, '--target-dir'));
+};
+
 // The hash of each program a run proved, by the name of its crate.
 export type ProgramIntegrities = Record<string, Integrity>;
 
@@ -128,13 +137,15 @@ export const replayRecordedRun = async (recordingName: string, version = recorde
         throw new Error(`The run starts ${commandName}, and the recording holds ${recorded?.name ?? 'no more'}.`);
       }
 
+      const workFolderPath = getWorkFolderPath(params.command);
+
       recorded.stderr.forEach((line) =>
       {
-        params.onLine('stderr', line);
+        params.onLine('stderr', line.replaceAll(WORK_FOLDER_PLACEHOLDER, workFolderPath));
       });
       recorded.stdout.forEach((line) =>
       {
-        params.onLine('stdout', line);
+        params.onLine('stdout', line.replaceAll(WORK_FOLDER_PLACEHOLDER, workFolderPath));
       });
 
       if (recorded.proofRecord !== null)
@@ -178,11 +189,12 @@ export const createRunRecorder = (): RunRecorder =>
     {
       const stdout: string[] = [];
       const stderr: string[] = [];
+      const workFolderPath = getWorkFolderPath(params.command);
       const outcome = await runChildProcess({
         ...params,
         onLine: (stream, line) =>
         {
-          (stream === 'stdout' ? stdout : stderr).push(line);
+          (stream === 'stdout' ? stdout : stderr).push(line.replaceAll(workFolderPath, WORK_FOLDER_PLACEHOLDER));
           params.onLine(stream, line);
         },
       });

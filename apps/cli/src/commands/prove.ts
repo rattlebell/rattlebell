@@ -2,6 +2,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { CrateAnswer, DetailedAnswer, ProofRun } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, ReportCommandEvent } from '../command.ts';
+import type { PackageStore } from '../lib/store.ts';
 import type { Block, OutputReader } from '../output/blocks.ts';
 import type { AnswerDescription } from '../resolve/answer-text.ts';
 import type { OpenedProofRun } from '../toolchain/project-run.ts';
@@ -12,6 +13,7 @@ import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '@rattlebell/proof-
 
 import { loadEntryStats } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { rememberProof } from '../lib/known-proof.ts';
 import { createPackageFile, findLinkedSourcePath } from '../lib/package-files.ts';
 import { buildAside, buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
 import {
@@ -170,6 +172,7 @@ const listPackageBlocks = (packages: CrateAnswer<DetailedAnswer>[], reader: Outp
 
 const proveInWorkFolder = async (params: {
   opened: OpenedProofRun;
+  store: PackageStore;
   proofRun: ProofRun;
   isDefaultTacticWanted: boolean;
   report: ReportCommandEvent;
@@ -194,6 +197,14 @@ const proveInWorkFolder = async (params: {
   {
     return outcome;
   }
+
+  await rememberProof({
+    store: params.store,
+    projectFolderPath: params.opened.project.folderPath,
+    provedBy: 'bell prove',
+    outcome: outcome.value,
+    report: params.report,
+  });
 
   const packages = outcome.value.crates;
   const rootCrate = packages.at(-1);
@@ -223,6 +234,7 @@ export const proveCommand: Command<'prove', ProveResult> = {
       {
         return proveInWorkFolder({
           opened: opened,
+          store: context.store,
           proofRun: proofRun,
           isDefaultTacticWanted: input.options['default-tactic'],
           report: context.report,
@@ -235,7 +247,7 @@ export const proveCommand: Command<'prove', ProveResult> = {
     return [
       buildSummaryBlock(result.packages),
       ...listPackageBlocks(result.packages, reader),
-      buildNote(parseAsideProse('Only `bell check` gives the verdict')),
+      buildNote(parseAsideProse('Only `bell check` gives the verdict, and `bell test` runs the tests')),
       ...(isEveryPackageAccepted(result.packages) ? [buildNext({ command: 'check', text: 'get the verdict' })] : []),
     ];
   },

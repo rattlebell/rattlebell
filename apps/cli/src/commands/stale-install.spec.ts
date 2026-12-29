@@ -17,6 +17,7 @@ const compilingCommandLines = [
   // Nobody has the name, so the search in the dependencies meets the package first.
   'bell run migrate',
   'bell run --package geometry serve',
+  'bell test',
 ];
 
 describe('a command that compiles the installed packages', () =>

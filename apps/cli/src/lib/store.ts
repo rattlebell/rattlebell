@@ -9,6 +9,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
+import type { KnownProof } from '../resolve/known-proof.ts';
 import type { CompilerCommandText } from '../toolchain/host.ts';
 
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
@@ -16,6 +17,7 @@ import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integrityToHexDigest, sha256HexDigestExpression, versionSchema } from '@rattlebell/contract/versions';
 
+import { knownProofSchema } from '../resolve/known-proof.ts';
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
@@ -25,9 +27,11 @@ import {
   listFolderEntries,
   loadFreeDiskBytes,
   loadLinkTarget,
+  loadRealPath,
   saveLink,
 } from './file-system.ts';
 import { runInClaimedFolder } from './folder-claim.ts';
+import { loadJsonFile, saveJsonFileInPrivateFolder } from './json-file.ts';
 import { createUnpackedArchiveStore, moveStoreFolderAside } from './unpacked-archive-store.ts';
 
 declare const recordNameBrand: unique symbol;
@@ -92,7 +96,7 @@ type BuildTargetEnding = '' | '-aarch64-darwin';
 // the same holder for it.
 export type ProjectWorkFolder = {
   // Below the work folders of the project.
-  name: 'prove' | 'lint' | `build${BuildTargetEnding}` | `dependency-build${BuildTargetEnding}/${PackageName}`;
+  name: 'prove' | 'lint' | 'test' | `build${BuildTargetEnding}` | `dependency-build${BuildTargetEnding}/${PackageName}`;
   // The call project-busy names as the one that holds the folder, since nothing records which call that is.
   holderText: string;
 };
@@ -127,6 +131,10 @@ export type PackageStore = {
     commandText: CompilerCommandText;
     run: (workFolderPath: string) => Promise<BellResult<T>>;
   }) => Promise<BellResult<T>>;
+  // The answers bell keeps of an earlier proof of the project; null where it keeps none it can read.
+  loadKnownProof: (projectFolderPath: string) => Promise<KnownProof | null>;
+  // Replaces the one kept before. Records the project, so a prune deletes the file with its work folders.
+  saveKnownProof: (projectFolderPath: string, knownProof: KnownProof) => Promise<BellResult<null>>;
   loadStoredEntries: () => Promise<BellResult<StoredEntry[]>>;
   // The bytes of the regular files and links below the folder, by lstat, following no link.
   measureStoredEntry: (entry: StoredEntry) => Promise<BellResult<number>>;
@@ -142,6 +150,8 @@ const PRUNE_FOLDER_PREFIX = '.prune-';
 // Dot names, which no package name can take, so they never meet a name folder.
 const LINKED_PROJECTS_FOLDER_NAME = '.projects';
 const WORK_FOLDERS_FOLDER_NAME = '.work';
+
+const KNOWN_PROOF_FILE_NAME = 'known-proof.json';
 
 const pruneFolderNameExpression = /^\.prune-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
@@ -435,15 +445,56 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       return created;
     }
 
+    const realWorkFolderPath = await loadRealPath(workFolderPath);
+
+    if (!realWorkFolderPath.success)
+    {
+      return realWorkFolderPath;
+    }
+
     return runInClaimedFolder({
-      folderPath: workFolderPath,
+      folderPath: realWorkFolderPath.value,
       held: {
         code: 'project-busy',
         holderClause: `Another \`${params.workFolder.holderText}\` works on this project`,
         rerunText: `\`${params.commandText}\``,
       },
-      run: () => params.run(workFolderPath),
+      run: () => params.run(realWorkFolderPath.value),
     });
+  };
+
+  const getKnownProofFilePath = (recordName: RecordName): string =>
+  {
+    return join(getWorkFoldersPath(recordName), KNOWN_PROOF_FILE_NAME);
+  };
+
+  const loadKnownProof = async (projectFolderPath: string): Promise<KnownProof | null> =>
+  {
+    const realProjectFolderPath = await loadRealPath(projectFolderPath);
+
+    if (!realProjectFolderPath.success)
+    {
+      return null;
+    }
+
+    const file = await loadJsonFile({
+      filePath: getKnownProofFilePath(toRecordName(realProjectFolderPath.value)),
+      schema: knownProofSchema,
+    });
+
+    return file.kind === 'parsed' ? file.value : null;
+  };
+
+  const saveKnownProof = async (projectFolderPath: string, knownProof: KnownProof): Promise<BellResult<null>> =>
+  {
+    const recordName = await saveProjectRecord(projectFolderPath);
+
+    if (!recordName.success)
+    {
+      return recordName;
+    }
+
+    return saveJsonFileInPrivateFolder({ filePath: getKnownProofFilePath(recordName.value), value: knownProof });
   };
 
   const loadLinkedProjects = async (): Promise<BellResult<LinkedProject[]>> =>
@@ -720,6 +771,8 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     loadLinkedProjects: loadLinkedProjects,
     deleteLinkedProject: deleteLinkedProject,
     runInProjectWorkFolder: runInProjectWorkFolder,
+    loadKnownProof: loadKnownProof,
+    saveKnownProof: saveKnownProof,
     loadStoredEntries: loadStoredEntries,
     measureStoredEntry: measureStoredEntry,
     deleteStoredEntry: deleteStoredEntry,

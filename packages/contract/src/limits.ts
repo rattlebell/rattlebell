@@ -27,6 +27,7 @@ export const MANIFEST_DESCRIPTION_MAX_LENGTH = 300;
 
 export const PACKAGE_LOCAL_NAME_MAX_LENGTH = 64;
 export const SCRIPT_NAME_MAX_LENGTH = 64;
+export const TEST_FILE_NAME_MAX_LENGTH = 128;
 // The longest login GitHub issues.
 export const GITHUB_LOGIN_MAX_LENGTH = 39;
 // A scope is a login.

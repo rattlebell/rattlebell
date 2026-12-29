@@ -79,6 +79,23 @@ describe('runTool', () =>
     }]);
   });
 
+  it('hands on what stands behind its own options at the end of the command', async () =>
+  {
+    const commands: string[][] = [];
+
+    await runTool({
+      ...buildSpecParams((params) =>
+      {
+        commands.push(params.command);
+
+        return Promise.resolve({ kind: 'exited', exitCode: 0 });
+      }),
+      trailingArguments: ['--include-ignored'],
+    });
+
+    expect(commands[0]?.slice(-4)).toEqual(['--target-dir', '/work/target', '--', '--include-ignored']);
+  });
+
   it('runs without a bound where the run has none', async () =>
   {
     const timeouts: unknown[] = [];

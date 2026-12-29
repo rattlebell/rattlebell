@@ -6,6 +6,7 @@ import type { CheckAnswer, ProofSystemIdentity, UnprovedGoal } from '@rattlebell
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { Integrity } from '@rattlebell/contract/versions';
 import type {
   BuildOutcome,
   BuildRun,
@@ -19,10 +20,12 @@ import type {
   OpenGoal,
   ProofRun,
   ProofSystem,
+  TestOutcome,
+  TestRun,
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
-import type { CompilerStore } from '../lib/compiler-store.ts';
+import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 
 import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
@@ -36,6 +39,7 @@ import {
   specBuildBytes,
   specLockedMacBuild,
   specLockedRelease,
+  specLockedTestingRelease,
   specMacBuildBytes,
   specProofKitBytes,
 } from './compiler-release.ts';
@@ -58,6 +62,11 @@ export const buildSpecCrateAnswer = (name: string, answer: CheckAnswer): CrateAn
 export const specAcceptedAnswer: CheckAnswer = {
   state: 'accepted',
   cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
+};
+
+export const specTrustingAnswer: CheckAnswer = {
+  state: 'accepted',
+  cause: { kind: 'proved', assumed: { functionNames: ['clock::now'], isComplete: true } },
 };
 
 // Its message has the form of a real run: the name of the goal, then what it says.
@@ -105,14 +114,27 @@ export type SpecProofSystem = {
   // Of both kinds of proof.
   proofRuns: ProofRun[];
   buildRuns: BuildRun[];
+  testRuns: TestRun[];
   formatRuns: FormatRun[];
   lintRuns: ProofRun[];
 };
 
+type SpecProof = {
+  crates: CrateAnswer[];
+  // Left out, null, so bell remembers nothing of the proof.
+  proofInputDigest?: Integrity | null;
+};
+
+type SpecDetailedProof = {
+  crates: CrateAnswer<DetailedAnswer>[];
+  proofInputDigest?: Integrity | null;
+};
+
 type SpecProofSystemAnswers = {
-  proveProject?: (run: ProofRun) => Promise<BellResult<{ crates: CrateAnswer[]; }>>;
-  proveProjectInDetail?: ProofSystem['proveProjectInDetail'];
+  proveProject?: (run: ProofRun) => Promise<BellResult<SpecProof>>;
+  proveProjectInDetail?: (run: ProofRun) => Promise<BellResult<SpecDetailedProof>>;
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
+  testProject?: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
   lintProject?: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
 };
@@ -141,9 +163,11 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const starts: SpecProofSystemStart[] = [];
   const proofRuns: ProofRun[] = [];
   const buildRuns: BuildRun[] = [];
+  const testRuns: TestRun[] = [];
   const formatRuns: FormatRun[] = [];
   const lintRuns: ProofRun[] = [];
   const answerProofRun = answerRecorded(proofRuns, answers.proveProject);
+  const answerDetailedProofRun = answerRecorded(proofRuns, answers.proveProjectInDetail);
 
   const proofSystem: ProofSystem = {
     identity: specProofSystemIdentity,
@@ -152,10 +176,18 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
       const outcome = await answerProofRun(run);
 
       // No command reads the proved programs.
-      return outcome.success ? { success: true, value: { ...outcome.value, programs: [] } } : outcome;
+      return outcome.success
+        ? { success: true, value: { proofInputDigest: null, ...outcome.value, programs: [] } }
+        : outcome;
     },
-    proveProjectInDetail: answerRecorded(proofRuns, answers.proveProjectInDetail),
+    proveProjectInDetail: async (run) =>
+    {
+      const outcome = await answerDetailedProofRun(run);
+
+      return outcome.success ? { success: true, value: { proofInputDigest: null, ...outcome.value } } : outcome;
+    },
     buildProject: answerRecorded(buildRuns, answers.buildProject),
+    testProject: answerRecorded(testRuns, answers.testProject),
     loadContracts: refuseSpecRun,
     formatSources: answerRecorded(formatRuns, answers.formatSources),
     lintProject: answerRecorded(lintRuns, answers.lintProject),
@@ -171,6 +203,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     starts: starts,
     proofRuns: proofRuns,
     buildRuns: buildRuns,
+    testRuns: testRuns,
     formatRuns: formatRuns,
     lintRuns: lintRuns,
   };
@@ -212,21 +245,27 @@ export const buildSpecProgram = (run: BuildRun, content: string): Promise<BellRe
   return buildSpecPrograms(run, { app: content });
 };
 
-const addSpecToolchains = async (compilers: CompilerStore): Promise<void> =>
+const addSpecRelease = async (compilers: CompilerStore, release: LockedRelease): Promise<void> =>
 {
   const build = await compilers.addBuild({
-    key: toLockedBuild(specLockedRelease),
+    key: toLockedBuild(release),
     archive: Readable.from([specBuildBytes]),
     expectedSizeBytes: specBuildBytes.length,
   });
   getSpecValue(build);
 
   const proofKit = await compilers.addProofKit({
-    key: specLockedRelease,
+    key: release,
     archive: Readable.from([specProofKitBytes]),
     expectedSizeBytes: specProofKitBytes.length,
   });
   getSpecValue(proofKit);
+};
+
+const addSpecToolchains = async (compilers: CompilerStore): Promise<void> =>
+{
+  await addSpecRelease(compilers, specLockedRelease);
+  await addSpecRelease(compilers, specLockedTestingRelease);
 
   const macBuild = await compilers.addBuild({
     key: specLockedMacBuild,
@@ -265,8 +304,8 @@ export const setUpSpecCompilerProject = async (params: {
   env?: Record<string, string>;
   // Left out, a read of stdin fails.
   loadStdin?: CommandContext['loadStdin'];
-  // For a spec whose store lacks the toolchains; left out, the store holds specLockedRelease and specLockedMacBuild, and
-  // no request may go out.
+  // For a spec whose store lacks the toolchains; left out, the store holds specLockedRelease, specLockedMacBuild, and
+  // specLockedTestingRelease, and no request may go out.
   fetch?: typeof fetch;
 }): Promise<SpecCompilerProject> =>
 {

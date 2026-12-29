@@ -4,13 +4,14 @@ import type { Version } from '@rattlebell/contract/versions';
 import type { PackagePrograms } from '@rattlebell/proof-system/proof-system';
 
 import type { BuildVariant } from './build-command.ts';
+import type { NamedCall } from './name-choice.ts';
 
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
-import { findClosestName } from '../lib/closest-name.ts';
 import { buildNamedRunCommand } from './build-command.ts';
+import { formatClosestNameFix } from './name-choice.ts';
 
 // What a fix that suggests another form of the same call keeps of it. An argument may be a secret, such as a password,
 // so no error shows one, and each fix says instead that the arguments stay.
@@ -193,11 +194,6 @@ const formatDependencySentences = (dependencies: DependencyPrograms[]): string[]
     : [`The programs of its dependencies are ${programTexts.join(', ')}.`, ...faultSentences];
 };
 
-type NamedCall = {
-  name: string;
-  callText: string;
-};
-
 // In the order bell run looks for a name.
 const listNamedCalls = (params: {
   call: RunCallRest;
@@ -236,25 +232,16 @@ export const buildUnknownNameError = (params: {
   publishedCallText: string | null;
 }): BellError =>
 {
-  const namedCalls = listNamedCalls(params);
-  const closestName = findClosestName(params.wantedName, namedCalls.map((namedCall) => namedCall.name));
-  const closestCall = namedCalls.find((namedCall) => namedCall.name === closestName);
-  const [firstCall] = namedCalls;
-  const fixes: string[] = [];
-
-  if (closestCall !== undefined)
-  {
-    fixes.push(`Run \`${closestCall.callText}\`, the closest name${formatKeptArgumentsClause(params.call, 1)}.`);
-  }
-  else if (firstCall !== undefined)
-  {
-    // It says nothing of the arguments, which were meant for another program.
-    fixes.push(`Name one of them, such as \`${firstCall.callText}\`.`);
-  }
-  else
-  {
-    fixes.push(`Add a script to \`scripts\` in ${MANIFEST_FILE_NAME}, which \`bell run\` then starts by its name.`);
-  }
+  const [firstCall, ...otherCalls] = listNamedCalls(params);
+  const fixes = [
+    firstCall === undefined
+      ? `Add a script to \`scripts\` in ${MANIFEST_FILE_NAME}, which \`bell run\` then starts by its name.`
+      : formatClosestNameFix({
+        wantedName: params.wantedName,
+        calls: [firstCall, ...otherCalls],
+        closestCallClause: formatKeptArgumentsClause(params.call, 1),
+      }),
+  ];
 
   if (params.publishedCallText !== null)
   {

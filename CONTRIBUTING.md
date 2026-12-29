@@ -49,7 +49,7 @@ The repository is a pnpm workspace.
 | `apps/kit-publisher`     | the hourly job that publishes the proof kits as GitHub releases   |
 | `packages/contract`      | the formats that cross a boundary, and the client of the registry |
 | `packages/resolver`      | the search for dependency versions, for `bell` and the registry   |
-| `packages/proof-system`  | the interface to what proves, builds, formats, or reads a project |
+| `packages/proof-system`  | the way to prove, build, test, format, and read a project         |
 | `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
 | `packages/child-process` | the runner of a child process, for every app                      |
 | `packages/release`       | the release of an app: bundle, executable, notices, release tag   |
@@ -86,7 +86,7 @@ flowchart LR
 ```
 
 - **`packages/contract` is the ground.** Every app and every package but `child-process` imports it: the schema of `rattlebell.json` and `rattlebell.lock`, the routes of the registry with their client, the error codes, and the catalogue of the commands. What two programs have to agree on stands there once.
-- **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, format, and read a project. Only the adapter beside it, `src/cargo-rattle.ts` with its folder `src/cargo-rattle`, knows how `cargo-rattle` and the two formatters, `rattle_format` and `antt fmt`, are called and what they print.
+- **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, test, format, and read a project. Only the adapter beside it, `src/cargo-rattle.ts` with its folder `src/cargo-rattle`, knows how `cargo-rattle` and the two formatters, `rattle_format` and `antt fmt`, are called and what they print.
 - **A `package.json` names every edge.** A part imports only the parts its own `package.json` lists, by their package name. The lint refuses the rest, and its message says why; `eslint.config.ts` also holds the finer rules, such as which files are pure. The `devDependencies` of a package serve its specs and fixtures alone.
 
 Within `apps/cli/src`, a command in `commands` builds on `lib`, `resolve`, and `toolchain`, which import nothing of `commands`. It returns data, and describes the text of it in the blocks of `output/blocks.ts`. The folder `terminal` alone draws them on the screen.
@@ -123,7 +123,7 @@ RATTLE_RELEASE_PATH=<folder> pnpm --filter @rattlebell/proof-system exec vitest 
 
 It takes some minutes and needs Python 3.11 or later; `RATTLE_PYTHON_PATH` names one other than `/usr/bin/python3`. The spec tells the release by the SHA-256 of its compiler. The same command runs the two formatters of the release over a few short sources, a case that has no recording.
 
-A case is an entry in `src/cargo-rattle/sample-runs.fixtures.ts`: the packages it runs on, and the answer it expects, which is the same for each release. A new or changed case needs a new recording of each release, in its folder below `src/cargo-rattle/recorded-output`. With `RATTLE_RECORD_OUTPUT=1`, each case that passes against the real tool writes its own. `--testNamePattern` takes one case alone, and the `$` keeps out a longer title that starts the same:
+A case is an entry in `src/cargo-rattle/sample-runs.fixtures.ts`: the packages it runs on, and the answer it expects, which is the same for each release. A new or changed case needs a new recording of each release whose tool has its command, in its folder below `src/cargo-rattle/recorded-output`. The first release that can run tests is the one `cargoRattleFirstTestingVersion` names, so a case that runs tests has no recording of an earlier one, and the specs skip it there. With `RATTLE_RECORD_OUTPUT=1`, each case that passes against the real tool writes its own. A recording names its work folder as `<work folder>`, which a replay turns into the folder of its own run. `--testNamePattern` takes one case alone, and the `$` keeps out a longer title that starts the same:
 
 ```sh
 RATTLE_RELEASE_PATH=<folder> RATTLE_RECORD_OUTPUT=1 pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/conformance.spec.ts --testNamePattern '<title of the case>$'

@@ -158,6 +158,8 @@ export const choosePublishedProgram = (params: {
   wantedName: string | null;
   // The call of the command that names the program, at the version its caller named.
   formatCall: (programName: ProgramName) => string;
+  // As chooseProgram takes it.
+  keptArgumentsClause: string;
   // The value of --registry a suggested bell add needs, null for none.
   registry: string | null;
 }): BellResult<ProgramName> =>
@@ -175,6 +177,7 @@ export const choosePublishedProgram = (params: {
     wantedName: params.wantedName,
     packageText: formatResolvedPackage(params.resolved),
     formatCall: params.formatCall,
+    keptArgumentsClause: params.keptArgumentsClause,
     unknownNameCode: 'program-not-found',
   });
 };

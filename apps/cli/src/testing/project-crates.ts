@@ -3,6 +3,7 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import type { Project } from '../lib/project.ts';
 
+import { compilerPinSchema } from '@rattlebell/contract/compilers';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
@@ -13,7 +14,7 @@ import { vi } from 'vitest';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadInstalledManifest, loadPathManifest, loadProject } from '../lib/project.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
-import { specLockedMacBuild, specLockedRelease } from './compiler-release.ts';
+import { specLockedMacBuild, specLockedRelease, specLockedTestingRelease } from './compiler-release.ts';
 
 export const SPEC_INTEGRITY = integritySchema.parse(`sha256-${'A'.repeat(43)}=`);
 
@@ -79,6 +80,14 @@ export const specAppMacLockfile: LockfileFormat2 = {
   toolchain: specLockedRelease,
   macToolchain: specLockedMacBuild,
   packages: specAppLockfile.packages,
+};
+
+// The pin and the lockfile of the same project once it moved to the first release that runs tests.
+export const specTestingPin = compilerPinSchema.parse('rattle-foundation@0.1.0-preview.4');
+
+export const specTestingAppLockfile: LockfileFormat2 = {
+  ...specAppLockfile,
+  toolchain: specLockedTestingRelease,
 };
 
 // Answers as the spec project installed in projectFolderPath; the spec mocks ../lib/project.ts and

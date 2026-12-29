@@ -197,6 +197,8 @@ const runBounded = async (
 export type ToolRunParams = BoundedRunParams & {
   // The command of the tool with the options that are its own.
   toolArguments: string[];
+  // What the command hands on to the programs it starts; nothing when left out.
+  trailingArguments?: string[];
   // Takes each line of stderr, which the tool writes for a person.
   reportLine: (line: string) => void;
 };
@@ -207,6 +209,7 @@ export const runTool = async (
 ): Promise<BellResult<ToolRun>> =>
 {
   const errorLines: string[] = [];
+  const trailingArguments = params.trailingArguments ?? [];
   const end = await runBounded({
     ...params,
     buildStartError: (errorCode) => buildPythonError(params.host, `the system answered ${errorCode}`),
@@ -221,6 +224,8 @@ export const runTool = async (
       params.toolchain.folderPath,
       '--target-dir',
       params.folders.targetFolderPath,
+      // The tool reads no option of its own behind the two hyphens.
+      ...(trailingArguments.length === 0 ? [] : ['--', ...trailingArguments]),
     ],
     onLine: (stream, line) =>
     {

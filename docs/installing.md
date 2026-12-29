@@ -124,7 +124,7 @@ Fetched packages live in a global store under `RATTLEBELL_HOME`, by default `~/.
 
 The store also keeps what the registry last said about each package, in `<RATTLEBELL_HOME>/store/.registry/`. Only a run with [--offline](/docs/offline) reads it.
 
-`bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So does each command whose [work folder](/docs/building#where-it-keeps-its-files) stands in the store as well, such as `bell build`.
+`bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So does each command whose [work folder](/docs/building#where-it-keeps-its-files) stands in the store as well, such as `bell build`. So does `bell check`, which only keeps [its answers](/docs/testing#read-the-output) there.
 
 ```sh
 bell store prune [--dry-run]

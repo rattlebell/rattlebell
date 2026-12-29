@@ -354,7 +354,17 @@ echo "${run.mode} $1"`,
       programFiles: ['bins/serve/src/main.rt'],
       options: { release: true, bin: 'server', target: null },
       message: 'app has no program "server". It has app, serve.',
-      fix: 'Name one of them, such as `bell run --release --bin app`.',
+      fix: 'Run `bell run --release --bin serve`, the closest name.',
+    },
+    {
+      title: 'a name no program has, whose arguments it keeps to itself',
+      machine: {},
+      root: 'src/main.rt',
+      programFiles: ['bins/serve/src/main.rt'],
+      options: { release: true, bin: 'server', target: null },
+      programArguments: ['--password', 'spec-secret'],
+      message: 'app has no program "server". It has app, serve.',
+      fix: 'Run `bell run --release --bin serve`, the closest name, with the same arguments.',
     },
     {
       title: 'several programs of which none is named like the project',
@@ -399,9 +409,13 @@ echo "${run.mode} $1"`,
 
     await writeEmptyFolderFiles(project.projectFolderPath, testCase.programFiles);
 
-    const options = { ...INPUT.options, ...testCase.options };
+    const input = {
+      ...INPUT,
+      options: { ...INPUT.options, ...testCase.options },
+      programArguments: testCase.programArguments ?? [],
+    };
 
-    expect(getSpecError(await runCommand.run({ ...INPUT, options: options }, project.context)))
+    expect(getSpecError(await runCommand.run(input, project.context)))
       .toEqual({ code: 'invalid-request', message: testCase.message, fix: testCase.fix });
   });
 

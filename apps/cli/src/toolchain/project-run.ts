@@ -1,6 +1,7 @@
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
+import type { Version } from '@rattlebell/contract/versions';
 import type {
   InstalledProofToolchain,
   InstalledToolchain,
@@ -19,9 +20,16 @@ import type { DependencyPrograms } from '../resolve/run-choice.ts';
 import type { CompilerCommandText, CompilerRoute, ProgramRoute } from './host.ts';
 import type { ToolchainInstallParams } from './project-toolchain.ts';
 
-import { compilerTargetTexts, PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
+import {
+  compilerPinToRelease,
+  compilerTargetTexts,
+  DEFAULT_COMPILER_DISTRIBUTION,
+  formatCompilerPin,
+  PROVING_COMPILER_TARGET,
+} from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { compareVersions } from '@rattlebell/contract/versions';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
@@ -52,6 +60,7 @@ import {
   installProofToolchain,
   toLockedRelease,
 } from './project-toolchain.ts';
+import { firstTestingCompilerVersion } from './proof-system.ts';
 
 type RunParams = {
   context: CommandContext;
@@ -60,6 +69,11 @@ type RunParams = {
 
 type TargetedRunParams = RunParams & {
   target: CompilerTarget;
+};
+
+type PinnedRunParams = TargetedRunParams & {
+  // The first one that can do what the command asks of it; null where each one can.
+  firstCompilerVersion: Version | null;
 };
 
 // The proof system with a toolchain, before anything says what it works on.
@@ -97,12 +111,12 @@ export type OpenedFormatRun = ToolchainRun<InstalledToolchain> & {
 
 const findPinnedToolchain = (
   files: InstalledProjectFiles,
-  { commandText, target }: TargetedRunParams,
+  params: PinnedRunParams,
 ): BellResult<LockedCompilerToolchain> =>
 {
   const { project, lockfile } = files;
   const pin = project.manifest.rattle;
-  const installCommandText = `bell toolchain install${formatTargetOption(target)}`;
+  const installCommandText = `bell toolchain install${formatTargetOption(params.target)}`;
 
   if (pin === null)
   {
@@ -110,9 +124,10 @@ const findPinnedToolchain = (
       success: false,
       error: {
         code: 'toolchain-not-pinned',
-        message: `${MANIFEST_FILE_NAME} of ${project.manifest.name} pins no toolchain, and ${commandText} needs one.`,
+        message:
+          `${MANIFEST_FILE_NAME} of ${project.manifest.name} pins no toolchain, and ${params.commandText} needs one.`,
         fix:
-          `Run \`${installCommandText}\` in ${project.folderPath}, which pins the newest toolchain, then run \`${commandText}\` again.`,
+          `Run \`${installCommandText}\` in ${project.folderPath}, which pins the newest toolchain, then run \`${params.commandText}\` again.`,
       },
     };
   }
@@ -129,13 +144,38 @@ const findPinnedToolchain = (
         fix: formatInstallFix({
           installCommandLine: 'bell install',
           projectFolderPath: project.folderPath,
-          rerunCommandLine: commandText,
+          rerunCommandLine: params.commandText,
         }),
       },
     };
   }
 
-  if (target === PROVING_COMPILER_TARGET)
+  if (
+    params.firstCompilerVersion !== null
+    && compareVersions(compilerPinToRelease(pin).name, params.firstCompilerVersion) < 0
+  )
+  {
+    const firstPin = formatCompilerPin({
+      distribution: DEFAULT_COMPILER_DISTRIBUTION,
+      name: params.firstCompilerVersion,
+    });
+
+    return {
+      success: false,
+      error: {
+        code: 'toolchain-too-old',
+        message:
+          `${MANIFEST_FILE_NAME} pins ${pin}, and ${params.commandText} needs the version ${params.firstCompilerVersion} or a newer one.`,
+        fix: formatInstallFix({
+          installCommandLine: `bell toolchain install ${firstPin}`,
+          projectFolderPath: project.folderPath,
+          rerunCommandLine: params.commandText,
+        }),
+      },
+    };
+  }
+
+  if (params.target === PROVING_COMPILER_TARGET)
   {
     return { success: true, value: locked };
   }
@@ -148,11 +188,11 @@ const findPinnedToolchain = (
       success: false,
       error: {
         code: 'toolchain-not-installed',
-        message: `${LOCKFILE_FILE_NAME} locks no toolchain ${pin} for ${compilerTargetTexts[target]}.`,
+        message: `${LOCKFILE_FILE_NAME} locks no toolchain ${pin} for ${compilerTargetTexts[params.target]}.`,
         fix: formatInstallFix({
           installCommandLine: installCommandText,
           projectFolderPath: project.folderPath,
-          rerunCommandLine: commandText,
+          rerunCommandLine: params.commandText,
         }),
       },
     };
@@ -279,6 +319,7 @@ const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () 
     proveProject: (run) => awaitRun(proofSystem.proveProject(run)),
     proveProjectInDetail: (run) => awaitRun(proofSystem.proveProjectInDetail(run)),
     buildProject: (run) => awaitRun(proofSystem.buildProject(run)),
+    testProject: (run) => awaitRun(proofSystem.testProject(run)),
     loadContracts: (run) => awaitRun(proofSystem.loadContracts(run)),
     formatSources: (run) => awaitRun(proofSystem.formatSources(run)),
     lintProject: (run) => awaitRun(proofSystem.lintProject(run)),
@@ -421,7 +462,7 @@ const findStoredRoute = async (
   };
 };
 
-type RunSteps<TKey extends LockedArchives, TToolchain extends InstalledToolchain> = TargetedRunParams & {
+type RunSteps<TKey extends LockedArchives, TToolchain extends InstalledToolchain> = PinnedRunParams & {
   // Which archives the run needs of what the lockfile locks.
   toKey: (locked: LockedCompilerToolchain) => BellResult<TKey> | Promise<BellResult<TKey>>;
   // null where the run may download what is absent, which no run offline may.
@@ -538,6 +579,20 @@ export const openBuildRun = async (params: TargetedRunParams): Promise<BellResul
 {
   return openRun({
     ...params,
+    firstCompilerVersion: null,
+    toKey: toBuildKey,
+    refuseAbsent: null,
+    loadToolchain: installBuildToolchain,
+  });
+};
+
+// As openBuildRun, since tests need no proof kit, with a compiler that can run them.
+export const openTestRun = async (params: RunParams): Promise<BellResult<OpenedBuildRun>> =>
+{
+  return openRun({
+    ...params,
+    target: PROVING_COMPILER_TARGET,
+    firstCompilerVersion: firstTestingCompilerVersion,
     toKey: toBuildKey,
     refuseAbsent: null,
     loadToolchain: installBuildToolchain,
@@ -549,6 +604,7 @@ export const openStoredBuildRun = async (params: TargetedRunParams): Promise<Bel
 {
   return openRun({
     ...params,
+    firstCompilerVersion: null,
     toKey: toBuildKey,
     refuseAbsent: (absent, projectFolderPath) =>
     {
@@ -601,6 +657,7 @@ export const openProofRun = async (params: RunParams): Promise<BellResult<Opened
   return openRun({
     ...params,
     target: PROVING_COMPILER_TARGET,
+    firstCompilerVersion: null,
     toKey: toLockedRelease,
     refuseAbsent: null,
     loadToolchain: installProofToolchain,
@@ -620,6 +677,7 @@ export const openFormatRun = async (params: RunParams): Promise<BellResult<Opene
   const pinned = await openPinnedToolchain(files.value, {
     ...params,
     target: PROVING_COMPILER_TARGET,
+    firstCompilerVersion: null,
     toKey: async (locked) =>
     {
       return { success: true, value: await findFormatArchives(params.context.compilers, locked) };
