@@ -1,6 +1,7 @@
-import { advisorySeverityChoices } from './advisories.ts';
+import { advisorySeverities, advisorySeverityChoices } from './advisories.ts';
+import { compilerTargets } from './compiler-targets.ts';
 import { formatChoices } from './format-choices.ts';
-import { packageRankingChoices } from './package-search.ts';
+import { packageRankingChoices, packageRankings } from './package-search.ts';
 import { PRODUCTION_ORIGIN } from './site.ts';
 import { sourceExtensionChoices } from './source-language.ts';
 
@@ -31,6 +32,8 @@ export type CommandOptionValue = {
   type: 'string';
   default: null;
   valueName: string;
+  // Where a value is one of a fixed set of plain words, the shell can offer the same set the command reads.
+  choices?: readonly string[];
   // Set for an option whose one value holds a whole list. The command line refuses a second one, which would otherwise
   // take the place of the first without a word.
   holdsList?: true;
@@ -119,6 +122,7 @@ export const advisoryFieldOptions = {
     type: 'string',
     default: null,
     valueName: 'severity',
+    choices: advisorySeverities,
     description: `How bad the weakness is: ${advisorySeverityChoices}.`,
   },
   details: {
@@ -460,6 +464,7 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'severity',
+        choices: advisorySeverities,
         description:
           `The lowest severity of a security advisory that ends the command with 2: ${advisorySeverityChoices}. A lower one is still listed, and --fix takes it too. Without it, every advisory counts.`,
       },
@@ -529,6 +534,7 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'format',
+        choices: DOCS_FORMATS,
         description:
           `Write a file into the current folder and show nothing of it here: ${docsFormatChoices}. It is named like the crate and its version, and the HTML opens in a browser without a server and without the network.`,
       },
@@ -561,6 +567,7 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'target',
+        choices: compilerTargets,
         description:
           'Take the program for this target. x86_64-linux is the proved file, which macOS and Linux on another processor run in Docker, also without this option. aarch64-darwin builds the program from its source on a Mac with Apple silicon and starts it without Docker. Such a program is tested, not proved.',
       },
@@ -593,6 +600,7 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'target',
+        choices: compilerTargets,
         description:
           'Build for this target: x86_64-linux, which is the default, or aarch64-darwin, which builds the programs of the project natively on a Mac with Apple silicon. They are tested, not proved.',
       },
@@ -638,6 +646,7 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'target',
+        choices: compilerTargets,
         description:
           'Build and run for this target: x86_64-linux, which is the default and runs in Docker on a Mac, or aarch64-darwin, which a Mac with Apple silicon runs itself. A program for a Mac is tested, not proved.',
       },
@@ -848,6 +857,7 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'target',
+        choices: compilerTargets,
         description:
           'Install the toolchain for this target: x86_64-linux, which is the default, or aarch64-darwin, which bell build and bell run take on a Mac with the same option. rattlebell.lock then holds both.',
       },
@@ -890,6 +900,7 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'target',
+        choices: compilerTargets,
         description: 'Remove the files for x86_64-linux, the default, or aarch64-darwin.',
       },
       'proof-kit': {
@@ -1106,6 +1117,7 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'ranking',
+        choices: packageRankings,
         description: `Without a word, list the first page by ${packageRankingChoices}. May be combined with --keyword.`,
       },
       all: {
@@ -1320,6 +1332,7 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'kind',
+        choices: ['scripts', 'packages'],
         description: 'List the scripts or direct packages of the nearest project for the shell, one name per line.',
       },
     },

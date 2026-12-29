@@ -208,6 +208,8 @@ Open a new shell, type `bell` and a space, and press Tab.
 
 Try Tab after `bell toolchain ` for its subcommands, or after `bell add --path ` for folders. File options such as `bell add -g --from` complete file names.
 
+For options with a fixed set of choices, Tab offers those values. Try `bell build --target `, `bell docs --format `, `bell audit --severity `, or `bell search --sort s` for `score` and `stars`.
+
 In a project, `bell run` completes script names and `bell run --package` completes the direct dependencies. The same package names appear with `bell remove`, `bell update`, `bell outdated`, `bell info`, `bell why`, and `bell docs`. Global commands skip these project names.
 
 The shell asks `bell completion --list scripts` or `bell completion --list packages` for one name per line. These calls only read the nearest manifest. They run no script and make no registry request. A missing or invalid manifest gives an empty list.

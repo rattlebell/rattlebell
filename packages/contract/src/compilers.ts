@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { BellResult, Result } from './errors.ts';
 import type { Version } from './versions.ts';
 
+import { compilerTargets } from './compiler-targets.ts';
 import { compareVersions, versionPattern, versionSchema } from './versions.ts';
 
 type CompilerDistribution = {
@@ -59,7 +60,7 @@ export type CompilerCommit = z.infer<typeof compilerCommitSchema>;
 
 // The machine a compiler runs on and builds for. The one of x86-64 Linux needs AVX2. The one of a Mac builds whole
 // programs and proves nothing.
-export const compilerTargetSchema = z.enum(['x86_64-linux', 'aarch64-darwin']);
+export const compilerTargetSchema = z.enum(compilerTargets);
 
 export type CompilerTarget = z.infer<typeof compilerTargetSchema>;
 
