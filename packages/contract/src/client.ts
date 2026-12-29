@@ -111,6 +111,12 @@ const describeConnectionFault = (address: string, error: unknown): BellError | n
         message: `The connection to ${address} failed while looking up a host name.`,
         fix: 'Check the registry URL and the DNS settings of your network, then run the command again.',
       };
+    case 'ERR_PROXY_INVALID_CONFIG':
+      return {
+        code: 'registry-unreachable',
+        message: `The connection to ${address} could not start because the proxy settings are invalid.`,
+        fix: 'Check HTTP_PROXY and HTTPS_PROXY, including their lowercase forms. Use an HTTP or HTTPS proxy URL.',
+      };
     case 'ECONNREFUSED':
       return {
         code: 'registry-unreachable',

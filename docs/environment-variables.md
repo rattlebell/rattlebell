@@ -1,6 +1,6 @@
 # Environment variables
 
-This page lists the environment variables `bell` reads: the ones you set, in the table, one that `bell` sets itself, three that many tools read, and the ones GitHub Actions sets.
+This page lists the environment variables `bell` reads, including the ones you set in the table, the [proxy settings](#network-proxies) and the ones GitHub Actions sets.
 
 | Variable                   | What it sets                                                                              |
 | -------------------------- | ----------------------------------------------------------------------------------------- |
@@ -56,6 +56,18 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 ## RATTLEBELL_RUNNING_SCRIPTS
 
 `bell run` sets it for a [script](/docs/running#scripts) to the list of the scripts that run. A `bell run` inside the script reads it, to refuse a script that calls itself and to keep Ctrl+C from reaching its program twice. You never set it.
+
+## Network proxies
+
+When your network needs a proxy, set `HTTPS_PROXY` for HTTPS and `HTTP_PROXY` for HTTP. Put the hosts that a request should reach directly in `NO_PROXY`, separated by commas. The lowercase spellings `https_proxy`, `http_proxy` and `no_proxy` take precedence over their uppercase forms.
+
+```sh
+HTTPS_PROXY=http://proxy.example.com:8080 NO_PROXY=localhost,127.0.0.1 bell search json
+```
+
+`bell` uses the [proxy support of Node.js](https://nodejs.org/docs/latest-v24.x/api/http.html#built-in-proxy-support) for the registry, downloads and the [update notice](#rattlebell_update_notice). When Node.js has [setGlobalProxyFromEnv](https://nodejs.org/docs/latest-v24.x/api/http.html#httpsetglobalproxyfromenvproxyenv), as it does from 24.14.0 in the 24.x line, `bell` enables it on the first request. Set `NODE_USE_ENV_PROXY=0` to leave the choice to Node.js.
+
+On an older Node.js that supports `NODE_USE_ENV_PROXY`, start `bell` with `NODE_USE_ENV_PROXY=1` to let Node.js enable the proxy at startup. [Offline](/docs/offline), `bell` sends no request.
 
 ## Variables of the environment
 
