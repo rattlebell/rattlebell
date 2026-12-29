@@ -244,6 +244,7 @@ export const prepareToolchainVolume = async (params: ToolchainVolumeParams): Pro
     return folderIdentity.error;
   }
 
+  // Opens the scope isInterrupted asks in each step, so a Ctrl+C ends the copy and its clean-up still runs.
   return runNotingInterrupt(async () =>
   {
     const work: VolumeWork = {

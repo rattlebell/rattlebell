@@ -68,9 +68,9 @@ import { firstTestingCompilerVersion } from './proof-system.ts';
 
 export const CAPABILITIES_COMMAND_TEXT = 'bell capabilities';
 
-// Once isInterrupted answers true, no program of the run starts. A command that asks it between its runs hands it on. One
-// that an interrupt simply ends leaves it out, also under bell mcp, where the interrupt scope of the call keeps
-// runChildProcess from starting a child.
+// Once isInterrupted answers true, no program of the run starts. A command that asks it between its runs hands it on,
+// though the interrupt scope runNotingInterrupt opens keeps runChildProcess from starting a child too. One that an
+// interrupt simply ends leaves it out, also under bell mcp, where the scope of the call does the same.
 type RunParams = Pick<ProjectRun, 'isInterrupted'> & {
   context: CommandContext;
   commandText: CompilerCommandText;

@@ -68,7 +68,7 @@ Write `.mcp.json` at the root of the workspace:
 }
 ```
 
-`timeout` is in milliseconds. Without it, a call ends after 30 seconds without a sign of progress, and after 5 minutes in any case, which is less than a first proof can take. See [the docs of VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [the fields of a server in the docs of Copilot](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference).
+`tools` has to stand there and offers every tool, and `cwd` starts the server at the root of the workspace. `timeout` is in milliseconds. Without it, a call ends after 30 seconds without a sign of progress, and after 5 minutes in any case, which is less than a first proof can take. Claude Code reads the same file, so one entry serves both. See [the docs of VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [the fields of a server in the docs of Copilot](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference).
 
 ### Any other client
 
@@ -91,7 +91,7 @@ A client that starts an MCP server over stdio takes the command `bell` with the 
 | `audit`            | The advisories and the yanked versions that reach the project                                                     | [bell audit](/docs/installing#bell-audit)                    |
 | `add_package`      | What it added to the manifest, locked, and installed; the one tool that changes the project                       | [bell add](/docs/dependencies#declaring-a-dependency)        |
 
-What a tool answers comes from the [`--json` result](/docs/json-output) of its command, and a field has the name it has there. Each result holds at most one long list: `prove` and `check` answer one entry for each open goal and one for each package without one. An error is the error of `bell`, with its [code and its fix](/docs/errors).
+What a tool answers comes from the [`--json` result](/docs/json-output) of its command, and a field it takes over keeps its name. Each result holds at most one long list, so `prove` and `check` answer the packages of that result as `answers`: one entry for each open goal, and one for each package without one. An error is the error of `bell`, with its [code and its fix](/docs/errors).
 
 - **`folder`**, on each tool, picks a project inside the folder of the server.
 - **`start`**, on each tool with a list, is the number of entries to skip. Each call of `prove` and `check` proves again, so naming a `function` is faster than reading on.
