@@ -215,7 +215,7 @@ const formatGainedPackage = (gained: GainedPackage): string =>
   }
 
   return gained.previousVersion === gained.version
-    ? `${versionText}, with other versions below it`
+    ? `${versionText}, with other sources in or below it`
     : `${formatPackageVersionDisplayName(gained.name, gained.previousVersion)} → ${gained.version}`;
 };
 
