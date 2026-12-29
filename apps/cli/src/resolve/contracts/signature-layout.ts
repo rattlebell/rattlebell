@@ -11,8 +11,6 @@ type OpenList = {
 const tokenPattern = /[\p{L}\p{N}_]+|\S/gu;
 
 const closingBrackets = new Set<string>(Object.values(codeClosersByOpener));
-// A map, since a word of the signature can be the name of a property every object has.
-const closingTexts = new Map(Object.entries(closingBracketsByOpening));
 
 // Takes the innermost list off the open ones and gives it, or null where the bracket closes none.
 const closeList = (openLists: OpenList[], bracket: string): OpenList | null =>
@@ -45,7 +43,7 @@ export const formatSignatureTokens = (signature: string): string =>
     const isArrowHead = token === '>' && (tokenBefore === '-' || tokenBefore === '=');
     const isClosingBracket = closingBrackets.has(token) || (token === '>' && !isArrowHead);
     const closedList = isClosingBracket ? closeList(openLists, token) : null;
-    const closingText = closingTexts.get(token);
+    const closingText = closingBracketsByOpening.get(token);
     const isOutsideLists = openLists.length === 0;
 
     if (closedList !== null && tokenBefore === ',' && isLastCommaIdle(closedList))

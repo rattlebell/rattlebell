@@ -29,7 +29,7 @@ export const buildSpecContractsRoute = (name: string, version: string): string =
   return `GET /api/v1/packages/${name}/versions/${version}/contracts`;
 };
 
-// null for a version the registry holds no document of, and expects none for.
+// null serves the answer of a registry that holds no document of the version.
 export const serveSpecContracts = (
   identity: { name: string; version: string; },
   document: BuiltContractsDocument | ContractsDocument | null,

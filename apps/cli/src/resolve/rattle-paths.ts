@@ -6,10 +6,10 @@ import { codeClosersByOpener } from './logic-text.ts';
 
 export const PATH_SEPARATOR = '::';
 
-export const closingBracketsByOpening: Partial<Record<string, string>> = { ...codeClosersByOpener, '<': '>' };
+// A map, since a word of foreign text can be the name of a property every object has.
+export const closingBracketsByOpening = new Map<string, string>([...Object.entries(codeClosersByOpener), ['<', '>']]);
 
-const openingBrackets = Object.keys(closingBracketsByOpening);
-const closingBrackets = Object.values(closingBracketsByOpening);
+const closingBrackets = new Set(closingBracketsByOpening.values());
 
 // `<a::T as b::Tr>::f` has the two segments `<a::T as b::Tr>` and `f`: a separator between brackets splits nothing.
 export const splitPathSegments = (path: string): string[] =>
@@ -31,11 +31,11 @@ export const splitPathSegments = (path: string): string[] =>
       continue;
     }
 
-    if (openingBrackets.includes(character))
+    if (closingBracketsByOpening.has(character))
     {
       depth += 1;
     }
-    else if (closingBrackets.includes(character) && !path.startsWith('->', index - 1))
+    else if (closingBrackets.has(character) &&!path.startsWith('->', index - 1))
     {
       depth = Math.max(0, depth - 1);
     }
