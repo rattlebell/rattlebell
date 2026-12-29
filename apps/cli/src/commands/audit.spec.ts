@@ -777,7 +777,7 @@ warning  Could not check 1 package for a yank, an advisory, or the platform chec
 
     const audited = getSpecValue(await runAudit());
     const why = getSpecValue(
-      await whyCommand.run({ options: {}, positionals: ['json'] }, buildSpecCommandContext()),
+      await whyCommand.run({ options: { shortest: false }, positionals: ['json'] }, buildSpecCommandContext()),
     );
 
     expect(why.chains).toHaveLength(2);

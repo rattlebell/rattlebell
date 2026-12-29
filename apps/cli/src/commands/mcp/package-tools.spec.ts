@@ -48,6 +48,22 @@ describe('why_package', () =>
     });
   });
 
+  it('also offers the single shortest chain without a registry request', async () =>
+  {
+    const { machine } = await createSpecInstalledCheckout();
+    const before = fakeRegistry.requests.length;
+    const answer = await runSpecTool({
+      machine: machine,
+      tool: whyPackageTool,
+      input: { package: 'geometry', shortest: true },
+    });
+
+    expect(answer.document).toMatchObject({
+      result: { shortestOnly: true, chains: [{ links: [{ name: 'geometry' }] }] },
+    });
+    expect(fakeRegistry.requests).toHaveLength(before);
+  });
+
   it('answers not-in-graph for any other package', async () =>
   {
     const { machine } = await createSpecInstalledCheckout();

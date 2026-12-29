@@ -418,6 +418,8 @@ Where `isUnsafe` stands beside it, that is `true` for `unsafeDependencies` alone
 
 ## The graph of a project
 
+The result of [bell why](/docs/dependencies#why-a-package-is-in-the-graph) holds `chains`, ordered shortest first. Each link has the package `name` and its `locked` entry. With `--shortest`, the result also holds `shortestOnly` set to `true` and gives just the first chain. Either way, `chains` is empty for a locked package that no dependency leads to.
+
 The result of [bell tree](/docs/dependencies#the-whole-tree) holds the whole graph of dependencies, also with `--depth`:
 
 - `projectName`: the name of the project.

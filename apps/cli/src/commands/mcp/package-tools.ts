@@ -48,10 +48,11 @@ export const whyPackageTool = defineTool({
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   input: {
     package: z.string().describe('A package of the lockfile, such as @acme/http, without a version.'),
+    shortest: z.boolean().optional().describe('Return only the first shortest chain, as bell audit does.'),
   },
   takesTurn: false,
   plan: {
-    trustedKeys: ['projectName', 'name', 'locked', 'list', 'isUnsafe'],
+    trustedKeys: ['projectName', 'name', 'locked', 'list', 'isUnsafe', 'shortestOnly'],
     list: {
       key: 'chains',
       trustedKeys: ['links'],
@@ -62,7 +63,10 @@ export const whyPackageTool = defineTool({
   },
   run: async (input, context) =>
   {
-    const explained = await whyCommand.run({ options: {}, positionals: [input.package] }, context);
+    const explained = await whyCommand.run({
+      options: { shortest: input.shortest ?? false },
+      positionals: [input.package],
+    }, context);
 
     if (!explained.success)
     {
