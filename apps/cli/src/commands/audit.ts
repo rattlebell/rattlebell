@@ -24,7 +24,7 @@ import type {
   LockedVersionFindingAdvisory,
   LockedVersionFindingBesideAdvisory,
   LockedVersionFindings,
-  UncheckedPackage,
+  UnansweredPackage,
 } from '../resolve/locked-versions.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { AuditFix } from './audit-fix.ts';
@@ -75,7 +75,7 @@ export type AuditResult = {
   projectName: PackageName;
   // After the fix, where the command made one.
   findings: AuditFinding[];
-  unchecked: UncheckedPackage[];
+  unchecked: UnansweredPackage[];
   // The packages whose registry sends no advisories, so one that reaches them is no finding.
   unservedAdvisories: PackageName[];
   // The lowest severity of an advisory that ends the command with 2.

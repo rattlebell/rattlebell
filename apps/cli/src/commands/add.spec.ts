@@ -20,6 +20,7 @@ import type { AddResult } from './add.ts';
 import '../testing/dependency-command-mocks.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
+import { specUnreadError } from '../testing/capability-readings.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -31,6 +32,7 @@ import {
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
+  toSpecName,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildFinishedDetail, FILE_PATH_VERSION, runFailedProofAdd } from '../testing/failed-proof-adds.ts';
@@ -223,6 +225,34 @@ Links       2 already in place in .rattlebell/crates
     });
   });
 
+  it('reviews what the packages may do between their download and the files, and says it last', async () =>
+  {
+    specWorld.capabilityReview = { gained: [], unread: [{ name: toSpecName('json'), error: specUnreadError }] };
+
+    const added = getSpecValue(await runAdd(['acme__file_path']));
+
+    expect(specWorld.reviews).toMatchObject([{
+      commandText: 'bell add',
+      change: { previous: { lockfile: null }, plan: { manifest: specWorld.savedManifests[0] } },
+      writesBefore: ['record', 'package', 'package'],
+    }]);
+    expect(added.capabilities).toEqual(specWorld.capabilityReview);
+    expect(drawSpecResult(addCommand, added).plain).toContain(`Links       2 already in place in .rattlebell/crates
+warning  Could not read what 1 package may do
+  json: The compiler ended early.
+`);
+  });
+
+  it('fails and writes no file of the project where the review fails', async () =>
+  {
+    specWorld.capabilityReviewFailure = specUnreadError;
+
+    expect(await runAdd(['acme__file_path'])).toEqual({ success: false, error: specUnreadError });
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([]);
+    expect(specWorld.savedLinks).toEqual([]);
+  });
+
   it('replaces an existing entry of the same name, also a path dependency', async () =>
   {
     specWorld.manifest = buildSpecManifest({ json: { path: '../json' } });
@@ -390,6 +420,7 @@ To build with @acme/file_path 1.4.0 although its proof failed, type its name, \`
     expect(result.added).toEqual([
       { name: 'acme__file_path', range: '1.4.0', list: 'failedProofDependencies', isUnsafe: false },
     ]);
+    expect(specWorld.reviews).toMatchObject([{ commandText: 'bell add' }]);
     expect(drawSpecResult(addCommand, result).plain.split('\n')[0]).toBe(
       'Added @acme/file_path  1.4.0, locked at 1.4.0 (in failedProofDependencies)',
     );

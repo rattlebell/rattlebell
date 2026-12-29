@@ -12,7 +12,7 @@ import { scoredDimensionSchema } from './package-scores.ts';
 // package has it. A goal of a check names its function by toReportedName of it.
 export const compilerPathSchema = foreignLineSchema.brand<'CompilerPath'>();
 
-const declarationPlaceSchema = sourcePlaceSchema.extend({ path: foreignLineSchema });
+export const declarationPlaceSchema = sourcePlaceSchema.extend({ path: foreignLineSchema });
 
 export const typeUseSchema = z.object({
   // As the source writes it; null where nothing is written, as for `&self`.
@@ -61,7 +61,7 @@ const clauseSchema = z.object({
 export type OfferedClause = z.infer<typeof clauseSchema>;
 
 // Whether the clause is about the calls of the system, which Rattle says by its name.
-export const isIoClause = (clause: Pick<OfferedClause, 'name'>): boolean =>
+export const isIoClause = (clause: { name: string | null; }): boolean =>
 {
   return clause.name === 'io';
 };

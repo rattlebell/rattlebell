@@ -5,15 +5,18 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, readdir, realpath, rmdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
+import type { CapabilityReading } from '@rattlebell/contract/capabilities';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import type { KnownProof } from '../resolve/known-proof.ts';
 import type { CompilerCommandText } from '../toolchain/host.ts';
+import type { LockedRegistryVersion } from './locked-packages.ts';
 
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
 import { packageArchiveRules } from '@rattlebell/archive/rules';
+import { capabilityReadingSchema } from '@rattlebell/contract/capabilities';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integrityToHexDigest, sha256HexDigestExpression, versionSchema } from '@rattlebell/contract/versions';
 
@@ -44,12 +47,9 @@ declare const remainsFolderNameBrand: unique symbol;
 // The name of a .prune-<uuid> folder, the remains of an interrupted prune.
 export type RemainsFolderName = string & { [remainsFolderNameBrand]: true; };
 
-// The archive of a version as the store holds it: a lockfile that pins another integrity for the version names another
-// archive, which the store keeps in a folder of its own.
-type StoredPackageKey = {
-  name: PackageName;
-  version: Version;
-  integrity: Integrity;
+// What the compiler read of a package version, which holds for the sources the text names alone.
+export type CapabilityReadingKey = LockedRegistryVersion & {
+  sourcesText: string;
 };
 
 // What the name of a version folder says. The integrity is null for a folder of the layout before the integrity named
@@ -108,12 +108,12 @@ export type ProjectWorkFolder = {
   holderText: string;
 };
 
-// The global store of unpacked packages, one folder per version and archive integrity, shared by every project of the
-// user. The integrity is part of the place, so a folder is only ever read under the integrity its archive was checked
-// against: a version the store holds from another registry, with other bytes, is never taken for the one a lockfile pins.
+// The global store of unpacked packages, shared by every project of the user, one folder per version and integrity its
+// archive was checked against. So a version the store holds from another registry, with other bytes, is never taken for
+// the one a lockfile pins.
 export type PackageStore = {
   rootFolderPath: string;
-  has: (key: StoredPackageKey) => Promise<boolean>;
+  has: (key: LockedRegistryVersion) => Promise<boolean>;
   // Unpacks the archive into the store after its integrity holds; the folder of the version appears whole or not at all.
   // Consumes the archive stream whatever it answers: a stream it does not read, it destroys.
   add: (params: {
@@ -122,7 +122,7 @@ export type PackageStore = {
     archive: Readable;
     expectedIntegrity: Integrity;
   }) => Promise<BellResult<{ folderPath: string; }>>;
-  getPackageFolderPath: (key: StoredPackageKey) => string;
+  getPackageFolderPath: (key: LockedRegistryVersion) => string;
   // Records the project by a back link to its realpath, so a prune reads the links of the project.
   saveLinkedProject: (projectFolderPath: string) => Promise<BellResult<null>>;
   loadLinkedProjects: () => Promise<BellResult<LinkedProject[]>>;
@@ -142,11 +142,15 @@ export type PackageStore = {
   loadKnownProof: (projectFolderPath: string) => Promise<KnownProof | null>;
   // Replaces the one kept before. Records the project, so a prune deletes the file with its work folders.
   saveKnownProof: (projectFolderPath: string, knownProof: KnownProof) => Promise<BellResult<null>>;
+  // null where the store keeps none for these sources that it can read.
+  loadCapabilityReading: (key: CapabilityReadingKey) => Promise<CapabilityReading | null>;
+  // Kept until the version is deleted, also where the store does not hold the version.
+  saveCapabilityReading: (key: CapabilityReadingKey, reading: CapabilityReading) => Promise<BellResult<null>>;
   loadStoredEntries: () => Promise<BellResult<StoredEntry[]>>;
   // The bytes of the regular files and links below the folder, by lstat, following no link.
   measureStoredEntry: (entry: StoredEntry) => Promise<BellResult<number>>;
-  // A version moves to a .prune-<uuid> folder beside it first, so its place is empty or whole; then that folder goes,
-  // and the name folder once it is empty.
+  // The readings of a version go first. Then it moves to a .prune-<uuid> folder beside it, so its place is empty or
+  // whole; then that folder goes, and the name folder once it is empty.
   deleteStoredEntry: (entry: StoredEntry) => Promise<BellResult<null>>;
 };
 
@@ -157,6 +161,7 @@ const PRUNE_FOLDER_PREFIX = '.prune-';
 // Dot names, which no package name can take, so they never meet a name folder.
 const LINKED_PROJECTS_FOLDER_NAME = '.projects';
 const WORK_FOLDERS_FOLDER_NAME = '.work';
+const CAPABILITY_READINGS_FOLDER_NAME = '.capabilities';
 
 const KNOWN_PROOF_FILE_NAME = 'known-proof.json';
 
@@ -237,9 +242,14 @@ export const isRemainsFolderName = (text: string): text is RemainsFolderName =>
   return pruneFolderNameExpression.test(text);
 };
 
+const computeTextHexDigest = (text: string): string =>
+{
+  return createHash('sha256').update(text).digest('hex');
+};
+
 const toRecordName = (realProjectFolderPath: string): RecordName =>
 {
-  const digest = createHash('sha256').update(realProjectFolderPath).digest('hex');
+  const digest = computeTextHexDigest(realProjectFolderPath);
 
   if (!isRecordName(digest))
   {
@@ -337,6 +347,19 @@ const measureTreeBytes = async (entryPath: string): Promise<BellResult<number>> 
   return { success: true, value: totalBytes };
 };
 
+// A folder that still holds an entry stays.
+const deleteEmptyFolder = async (folderPath: string): Promise<BellResult<null>> =>
+{
+  const deleted = await attemptFileSystemCallTolerating({
+    action: 'delete the folder',
+    path: folderPath,
+    toleratedSystemCodes: ['ENOTEMPTY', 'ENOENT'],
+    call: () => rmdir(folderPath),
+  });
+
+  return deleted.success ? { success: true, value: null } : deleted;
+};
+
 const loadLinkedProject = async (
   recordPath: string,
   recordName: RecordName,
@@ -380,7 +403,7 @@ const loadLinkedProject = async (
 
 export const createPackageStore = (rootFolderPath: string): PackageStore =>
 {
-  const versions = createUnpackedArchiveStore<StoredPackageKey>({
+  const versions = createUnpackedArchiveStore<LockedRegistryVersion>({
     rootFolderPath: rootFolderPath,
     rules: packageArchiveRules,
     toRelativeFolderPath: (key) =>
@@ -502,6 +525,44 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     }
 
     return saveJsonFileInPrivateFolder({ filePath: getKnownProofFilePath(recordName.value), value: knownProof });
+  };
+
+  const getCapabilityReadingsFolderPath = (stored: StoredVersion & { name: PackageName; }): string =>
+  {
+    return join(
+      rootFolderPath,
+      CAPABILITY_READINGS_FOLDER_NAME,
+      stored.name,
+      toVersionFolderName(stored.version, stored.integrity),
+    );
+  };
+
+  const getCapabilityReadingFilePath = (key: CapabilityReadingKey): string =>
+  {
+    return join(getCapabilityReadingsFolderPath(key), `${computeTextHexDigest(key.sourcesText)}.json`);
+  };
+
+  const loadCapabilityReading = async (key: CapabilityReadingKey): Promise<CapabilityReading | null> =>
+  {
+    const file = await loadJsonFile({ filePath: getCapabilityReadingFilePath(key), schema: capabilityReadingSchema });
+
+    return file.kind === 'parsed' ? file.value : null;
+  };
+
+  const saveCapabilityReading = async (
+    key: CapabilityReadingKey,
+    reading: CapabilityReading,
+  ): Promise<BellResult<null>> =>
+  {
+    return saveJsonFileInPrivateFolder({ filePath: getCapabilityReadingFilePath(key), value: reading });
+  };
+
+  const deleteCapabilityReadings = async (stored: StoredEntryVersion): Promise<BellResult<null>> =>
+  {
+    const readingsFolderPath = getCapabilityReadingsFolderPath(stored);
+    const deleted = await deleteFolder(readingsFolderPath);
+
+    return deleted.success ? deleteEmptyFolder(dirname(readingsFolderPath)) : deleted;
   };
 
   const loadLinkedProjects = async (): Promise<BellResult<LinkedProject[]>> =>
@@ -707,6 +768,14 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     {
       case 'version':
       {
+        // First, since the remains of an interrupted delete no longer name the version whose readings these are.
+        const readingsDeleted = await deleteCapabilityReadings(params.entry);
+
+        if (!readingsDeleted.success)
+        {
+          return readingsDeleted;
+        }
+
         return moveVersionToRemains({ name: params.entry.name, folderPath: params.folderPath, mode: params.mode });
       }
       case 'remains':
@@ -744,21 +813,8 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       return deleted;
     }
 
-    const nameFolderPath = join(rootFolderPath, entry.name);
     // Another version or the folder of a running install keeps the name folder.
-    const nameFolderDeleted = await attemptFileSystemCallTolerating({
-      action: 'delete the folder',
-      path: nameFolderPath,
-      toleratedSystemCodes: ['ENOTEMPTY', 'ENOENT'],
-      call: () => rmdir(nameFolderPath),
-    });
-
-    if (!nameFolderDeleted.success)
-    {
-      return nameFolderDeleted;
-    }
-
-    return { success: true, value: null };
+    return deleteEmptyFolder(join(rootFolderPath, entry.name));
   };
 
   return {
@@ -780,6 +836,8 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     runInProjectWorkFolder: runInProjectWorkFolder,
     loadKnownProof: loadKnownProof,
     saveKnownProof: saveKnownProof,
+    loadCapabilityReading: loadCapabilityReading,
+    saveCapabilityReading: saveCapabilityReading,
     loadStoredEntries: loadStoredEntries,
     measureStoredEntry: measureStoredEntry,
     deleteStoredEntry: deleteStoredEntry,

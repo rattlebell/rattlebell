@@ -7,6 +7,7 @@ import type { BellError } from '@rattlebell/contract/errors';
 
 import type { SpecDocker } from '../../testing/docker.ts';
 import type { ImagePull } from '../host.ts';
+import type { OpeningBound } from './start.ts';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 
@@ -65,6 +66,7 @@ const prepareSpecVolume = async (params: {
   dockerFolderPath: string;
   toolchainFolderPath: string;
   imagePull: ImagePull;
+  openingBound?: OpeningBound;
 }): Promise<SpecPreparation> =>
 {
   let copyCount = 0;
@@ -77,6 +79,7 @@ const prepareSpecVolume = async (params: {
     toolchainFolderPath: params.toolchainFolderPath,
     image: IMAGE,
     imagePull: params.imagePull,
+    openingBound: params.openingBound ?? null,
     reportCopy: () =>
     {
       copyCount += 1;
@@ -344,6 +347,29 @@ printf '%s\\n' "$*" >> "$folder/calls"`,
     const listCall = await buildListCall(toolchain.folderPath);
 
     expect(await loadSpecDockerCalls(join(dockerFolderPath, 'calls'))).toEqual([listCall, listCall]);
+  });
+
+  it('gives the look at the volumes the time a bounded opening has left, and makes no copy after it', async () =>
+  {
+    const toolchain = await createSpecToolchain();
+    const copyRefusal: BellError = { code: 'toolchain-not-installed', message: 'No copy.', fix: 'Copy it.' };
+    const prepareWithin = async (leftSeconds: number, script: string): Promise<SpecPreparation> =>
+    {
+      return prepareSpecVolume({
+        dockerFolderPath: await createSpecProgram('docker', script),
+        toolchainFolderPath: toolchain.folderPath,
+        imagePull: 'missing',
+        openingBound: { getLeftSeconds: () => leftSeconds, copyRefusal: copyRefusal },
+      });
+    };
+
+    expect(await prepareWithin(20, 'exit 0')).toEqual({ error: copyRefusal, copyCount: 0 });
+
+    const startedAtMs = performance.now();
+    const { error } = await prepareWithin(0.2, 'exec /bin/sleep 8');
+
+    expect(performance.now() - startedAtMs).toBeLessThan(5000);
+    expect(error?.code).toBe('docker-run-failed');
   });
 
   it('answers docker-not-found where no docker is on the PATH', async () =>

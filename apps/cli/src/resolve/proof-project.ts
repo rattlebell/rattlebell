@@ -1,20 +1,21 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { ProofProject } from '@rattlebell/proof-system/proof-system';
+import type { ProofProjectResult } from '@rattlebell/proof-system/proof-project';
+import type { ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import type { InstalledCrates } from '../lib/crate-manifests.ts';
 import type { DependencyPrograms } from './run-choice.ts';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { listSortedPackageEntries } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, listSortedPackageEntries } from '@rattlebell/contract/names';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import { collectReachableNames } from '../lib/locked-packages.ts';
 import { buildCrateLinkFolderPath } from './crate-links.ts';
 import { buildNotInstalledError } from './installed-packages.ts';
 
-const buildCycleError = (cycleNames: PackageName[]): BellError =>
+export const buildCycleError = (cycleNames: PackageName[]): BellError =>
 {
   return {
     code: 'resolution-conflict',
@@ -22,6 +23,25 @@ const buildCycleError = (cycleNames: PackageName[]): BellError =>
     fix:
       `Remove one dependency of that cycle from the ${MANIFEST_FILE_NAME} that declares it, then run \`bell install\` and the same command again.`,
   };
+};
+
+// A sentence without its full stop. listText is what says which packages there are, such as "the registry".
+export const formatProjectFault = (
+  fault: Exclude<ProofProjectResult, { kind: 'built'; }>,
+  listText: string,
+): string =>
+{
+  switch (fault.kind)
+  {
+    case 'package-missing':
+      return `${formatPackageDisplayName(fault.dependentName)} depends on ${
+        formatPackageDisplayName(fault.name)
+      }, which ${listText} does not list`;
+    case 'cycle':
+      return `packages depend on each other in a cycle, ${fault.names.map(formatPackageDisplayName).join(' → ')}`;
+    case 'package-unreached':
+      return `no package depends on ${formatPackageDisplayName(fault.name)}, which ${listText} lists`;
+  }
 };
 
 // The project as the proof system takes it, each crate of the lockfile in the folder of its link; rerunCommandLine is the
@@ -79,6 +99,17 @@ export const buildInstalledProofProject = (
   }
 };
 
+// The crate of the name and every one below it, in the order of the project.
+export const listCratesFrom = (project: ProofProject, name: PackageName): ProofCrate[] =>
+{
+  const reachedNames = collectReachableNames({
+    startNames: [name],
+    getNextNames: (reachedName) => project.crates.find((crate) => crate.name === reachedName)?.dependencyNames ?? [],
+  });
+
+  return project.crates.filter((crate) => reachedNames.has(crate.name));
+};
+
 // The part of the project below a dependency, with that one as the root: it stays the last of its part, since nothing it
 // depends on depends on it.
 export const buildDependencyProofProject = (
@@ -86,13 +117,5 @@ export const buildDependencyProofProject = (
   dependency: Pick<DependencyPrograms, 'name' | 'programs'>,
 ): ProofProject =>
 {
-  const reachedNames = collectReachableNames({
-    startNames: [dependency.name],
-    getNextNames: (name) => project.crates.find((crate) => crate.name === name)?.dependencyNames ?? [],
-  });
-
-  return {
-    crates: project.crates.filter((crate) => reachedNames.has(crate.name)),
-    programs: dependency.programs,
-  };
+  return { crates: listCratesFrom(project, dependency.name), programs: dependency.programs };
 };

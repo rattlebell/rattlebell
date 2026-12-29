@@ -32,19 +32,23 @@ import {
 import { vi } from 'vitest';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
-import type { InstallReport } from '../commands/install.ts';
+import type { InstallReport, PlannedChange } from '../commands/install.ts';
+import type * as ReviewCapabilitiesModule from '../commands/review-capabilities.ts';
 import type { JsonFileOutcome } from '../lib/json-file.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
 import type * as LinksModule from '../lib/links.ts';
 import type * as LockfileModule from '../lib/lockfile.ts';
 import type * as ProjectModule from '../lib/project.ts';
 import type { PackageStore } from '../lib/store.ts';
+import type { CapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import type { LockedVersionReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
 import type { LocalPackage, PassedOverPackage, ReleaseAgeHold } from '../resolve/resolve.ts';
+import type { ReviewingCommandText } from '../toolchain/host.ts';
 
 import { buildNotStoredError, formatDocumentText } from '../lib/offline.ts';
 import { createPackageStore } from '../lib/store.ts';
+import { emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import { parseJsonValue } from '../resolve/json-text.ts';
 import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
@@ -61,6 +65,12 @@ type SpecStoreAdd = {
   version: Version;
   expectedIntegrity: Integrity;
   archiveText: string;
+};
+
+type SpecReview = {
+  commandText: ReviewingCommandText;
+  change: PlannedChange;
+  writesBefore: SpecWrite[];
 };
 
 // The disk, the registry, and the store of one spec, behind the fakes of the modules the commands call.
@@ -100,6 +110,13 @@ type SpecWorld = {
   linkedProjectFailure: BellError | null;
   // What the fake of saveCrateLinks answers, since the rule of the changes has its home in lib/links.ts.
   linkChanges: CrateLinkChanges;
+  // What the fake of reviewCapabilities answers, since its rule has its home in commands/review-capabilities.ts.
+  capabilityReview: CapabilityReview;
+  // The answer of that fake instead of its review.
+  capabilityReviewFailure: BellError | null;
+  // What a person does to the project while the next review runs; it runs once.
+  editDuringReview: (() => void) | null;
+  reviews: SpecReview[];
   writes: SpecWrite[];
   events: CommandEvent[];
 };
@@ -191,6 +208,10 @@ const buildEmptySpecWorld = (): SpecWorld =>
     linkedProjectFolderPaths: [],
     linkedProjectFailure: null,
     linkChanges: buildEmptyCrateLinkChanges(),
+    capabilityReview: emptyCapabilityReview,
+    capabilityReviewFailure: null,
+    editDuringReview: null,
+    reviews: [],
     writes: [],
     events: [],
   };
@@ -602,6 +623,24 @@ export const fakeLinkFunctions: Pick<typeof LinksModule, 'saveCrateLinks'> = {
     specWorld.writes.push('links');
 
     return Promise.resolve({ success: true, value: specWorld.linkChanges });
+  },
+};
+
+export const fakeReviewModule: typeof ReviewCapabilitiesModule = {
+  reviewCapabilities: ({ change, commandText }) =>
+  {
+    specWorld.reviews.push({ commandText: commandText, change: change, writesBefore: [...specWorld.writes] });
+
+    const edit = specWorld.editDuringReview;
+
+    specWorld.editDuringReview = null;
+    edit?.();
+
+    return Promise.resolve(
+      specWorld.capabilityReviewFailure === null
+        ? { success: true, value: specWorld.capabilityReview }
+        : { success: false, error: specWorld.capabilityReviewFailure },
+    );
   },
 };
 

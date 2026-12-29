@@ -1,5 +1,5 @@
 import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compilers';
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -496,10 +496,7 @@ export type ProjectInstall = {
   report: InstallReport;
 };
 
-// Writes nothing unless the plan succeeds and its locked versions pass their report; then the record of the project,
-// the packages, the files of the project, and the links, in this order. So a failed download leaves both files as they
-// were, and a project that links into the store is recorded there, also after a failure halfway.
-export const installProject = async (params: {
+type InstallParams = {
   context: CommandContext;
   projectFolderPath: string;
   // Left out, the files count as they stand, and one from before bell 0.9.0 ends the install.
@@ -513,8 +510,31 @@ export const installProject = async (params: {
     inputs: InstallInputs,
     resolveInstall: (released: Set<PackageName>, young: YoungVersionRule) => Promise<BellResult<InstallPlan>>,
   ) => Promise<BellResult<InstallPlan>>;
-}): Promise<BellResult<ProjectInstall>> =>
+};
+
+// An install whose packages stand in the store, before it writes a file of the project.
+export type PlannedChange = {
+  previous: InstallFiles;
+  plan: ProjectFilesPlan;
+  // The path dependencies of the plan.
+  locals: InstallInputs['locals'];
+  // Of the run, so a review reads no document a second time.
+  loadDocument: LoadDocument;
+};
+
+// Writes nothing unless the plan succeeds and its locked versions pass their report; then the record of the project,
+// the packages, the files of the project, and the links, in this order. So a failed download leaves both files as they
+// were, and a project that links into the store is recorded there, also after a failure halfway. The review stands
+// between the packages and the files, and runs again for an edit made meanwhile. One that fails ends the install before
+// it writes a file of the project, also after such an edit.
+export const installReviewedProject = async <TReview>(
+  params: InstallParams & {
+    reviewChange: (change: PlannedChange) => Promise<BellResult<TReview>>;
+  },
+): Promise<BellResult<ProjectInstall & { review: TReview; }>> =>
 {
+  // Kept over every preparation: a review fails for Ctrl-C, and trying again after an edit would run past it.
+  let reviewError: BellError | null = null;
   const loadDocument = params.loadDocument ?? buildRunDocumentLoader(params.context);
   const loadToolchains = params.loadToolchains ?? buildRunToolchainLoader(params.context);
   // Over every preparation, since a later one finds in the store what an earlier one brought there.
@@ -529,8 +549,13 @@ export const installProject = async (params: {
         buildDraft: params.buildDraft,
       });
     },
-    prepareUpdate: async (inputs): Promise<BellResult<CheckedInstallPlan>> =>
+    prepareUpdate: async (inputs): Promise<BellResult<CheckedInstallPlan & { review: TReview; }>> =>
     {
+      if (reviewError !== null)
+      {
+        return { success: false, error: reviewError };
+      }
+
       const plan = await params.planInstall(inputs, async (released, young) =>
       {
         const manifest = await loadMovedDraft(inputs, loadToolchains);
@@ -591,7 +616,21 @@ export const installProject = async (params: {
 
       downloadedVersions.push(...downloaded.value);
 
-      return { success: true, value: { ...plan.value, report: report.value } };
+      const review = await params.reviewChange({
+        previous: inputs,
+        plan: plan.value,
+        locals: inputs.locals,
+        loadDocument: loadDocument,
+      });
+
+      if (!review.success)
+      {
+        reviewError = review.error;
+
+        return review;
+      }
+
+      return { success: true, value: { ...plan.value, report: report.value, review: review.value } };
     },
   });
 
@@ -656,8 +695,17 @@ export const installProject = async (params: {
         ...report,
       },
       report: report,
+      review: plan.review,
     },
   };
+};
+
+export const installProject = (params: InstallParams): Promise<BellResult<ProjectInstall>> =>
+{
+  return installReviewedProject({
+    ...params,
+    reviewChange: () => Promise.resolve({ success: true, value: null }),
+  });
 };
 
 const buildInstallMove = (move: ProjectMove | undefined, pin: CompilerPin | null): InstallMove =>
