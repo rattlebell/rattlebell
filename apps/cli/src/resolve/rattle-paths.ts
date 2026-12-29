@@ -35,7 +35,7 @@ export const splitPathSegments = (path: string): string[] =>
     {
       depth += 1;
     }
-    else if (closingBrackets.has(character) &&!path.startsWith('->', index - 1))
+    else if (closingBrackets.has(character) && !path.startsWith('->', index - 1))
     {
       depth = Math.max(0, depth - 1);
     }
