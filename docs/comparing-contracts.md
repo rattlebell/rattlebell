@@ -62,7 +62,7 @@ A terminal shows the first three with their texts and counts the last two; `--ve
 | A struct became an enum or the other way round, or lost a public field; an enum lost a variant. | Breaks callers                     |
 | A `requires` is new, or an `ensures` is gone.                                                   | Promises less, or asks for more    |
 | A function no longer ends always, or can panic now.                                             | Promises less, or asks for more    |
-| A function without a system call can do some IO now, or one with `io` clauses can do any.       | Promises less, or asks for more    |
+| A function without a system call can do some IO now, or one whose clauses limit its IO, any.    | Promises less, or asks for more    |
 | The contract of a function rests on trust now, since its body is of another language.           | Promises less, or asks for more    |
 | A bound of a type parameter is new, or an invariant of a type is gone.                          | Promises less, or asks for more    |
 | The text of a clause or a signature changed.                                                    | Unknown                            |
@@ -72,6 +72,10 @@ A terminal shows the first three with their texts and counts the last two; `--ve
 | A function, a type, or an `ensures` is new, or a function now always ends or never panics.      | New, or promises more              |
 
 The order of the parts of a clause that `×` joins, their layout, and a comment in it change nothing. A clause of several such parts is compared part by part, so one new part shows alone. In a signature the layout changes nothing either, but a comment or another name of a lifetime does, and counts as unknown.
+
+A premise more, as in `P → A` after `A`, weakens an `ensures` and eases a `requires`. A premise that names a value the clause uses, such as `(n : ℕ) → P n`, makes it a claim about every such value. Where one comes or goes, the change counts as unknown.
+
+A `requires io` is a demand on the caller, and is compared like any other `requires`. A function that has no other `io` clause promises nothing about its IO, so it counts as one that can do any.
 
 For a function a trait declares, a change that suits a caller can burden whoever implements the trait. So it counts as unknown, and so does a new function of a trait.
 

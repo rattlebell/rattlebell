@@ -81,14 +81,6 @@ const listTextLines = (texts: { before: string | null; after: string | null; }):
   ];
 };
 
-const describeAddition = (change: ContractChange): string =>
-{
-  // A function that is new, and no gain for sure, is one of a trait the earlier version has too.
-  return change.subject === 'function' && change.tier === 'unknown'
-    ? 'new in its trait, so whoever implements the trait may have to write it'
-    : 'new';
-};
-
 const describeChange = (change: ContractChange): { text: string; details: string[]; } =>
 {
   const { detail } = change;
@@ -96,7 +88,12 @@ const describeChange = (change: ContractChange): { text: string; details: string
   switch (detail.kind)
   {
     case 'added':
-      return { text: describeAddition(change), details: [] };
+      return {
+        text: 'isInKnownTrait' in detail && detail.isInKnownTrait
+          ? 'new in its trait, so whoever implements the trait may have to write it'
+          : 'new',
+        details: [],
+      };
     case 'removed':
       return { text: change.subject === 'function' ? 'gone' : 'no signature names it any more', details: [] };
     case 'generics-renamed':

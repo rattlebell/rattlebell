@@ -2,7 +2,7 @@ import type { OfferedType } from '@rattlebell/contract/contracts-document';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildSpecEnum, buildSpecField, buildSpecStruct } from './contracts.fixtures.ts';
+import { buildSpecEnum, buildSpecField, buildSpecStruct, formatSpecPartChange } from './contracts.fixtures.ts';
 import { compareTypes } from './type-changes.ts';
 
 // Each as `tier: part name before ⇒ after`.
@@ -13,11 +13,9 @@ const listChanges = (before: OfferedType, after: OfferedType): string[] =>
     switch (detail.kind)
     {
       case 'part-added':
-        return `${tier}: ${detail.part.kind} ${detail.part.name} + ${detail.after}`;
       case 'part-removed':
-        return `${tier}: ${detail.part.kind} ${detail.part.name} - ${detail.before}`;
       case 'part-changed':
-        return `${tier}: ${detail.part.kind} ${detail.part.name} ${detail.before} ⇒ ${detail.after}`;
+        return `${tier}: ${detail.part.kind} ${detail.part.name} ${formatSpecPartChange(detail)}`;
       case 'generics-renamed':
         return `${tier}: ${detail.renames.map((rename) => `${rename.before} ⇒ ${rename.after}`).join()}`;
       case 'added':

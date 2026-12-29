@@ -2,6 +2,8 @@ import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
 
 import type { GenericRename, JudgedChange, SubjectChangeGenericsRenamed } from './contract-change.ts';
 
+import { readCodePiece } from '../code-text.ts';
+
 // The name of a parameter says nothing to a caller, so texts are compared with each parameter by its position.
 
 type Generic = OfferedFunction['generics'][number];
@@ -9,24 +11,16 @@ type Generic = OfferedFunction['generics'][number];
 // The spelling of each position by the name that stands for it.
 export type GenericPositions = Map<string, string>;
 
-// Of Rattle: a comment, a text, a character, a lifetime, a name behind a point or a path separator, or else a name. A
-// comment or a text that nothing ends runs to the end.
-const codeNamePattern = new RegExp(
-  [
-    /\/\/[^\n]*/u,
-    /\/\*.*?(?:\*\/|$)/u,
-    /"(?:\\.|[^"\\])*"?/u,
-    /'(?:\\.[^'\n]*|[^'\\])'/u,
-    /'[\p{L}_][\p{L}\p{N}_]*/u,
-    /(?:\.|::)\s*[\p{L}\p{N}_]+/u,
-    /[\p{L}\p{N}_]+/u,
-  ].map((part) => part.source).join('|'),
-  'gsu',
-);
+// Of Rattle: a word, a path separator, or one character of anything else.
+const codeTokenPattern = /[\p{L}\p{N}_]+|::|\S/gu;
+
+// A name behind one of them is another thing than the parameter of that name.
+const accessSigns = new Set(['.', '::']);
 
 // Of a word of AnTT, whose names take nearly every character, such as T' and T₁. One behind a point is a part of what
-// stands before it.
-const logicNamePattern = /\.?[^.;,@]+/gu;
+// stands before it. What a bound gives stands under the parameter and the trait, such as T-Ord.cmp, so a name is read up
+// to its first hyphen.
+const logicNamePattern = /(?<=^|[;,@])[^.;,@\-]+/gu;
 
 // foreign-text.ts lets no control character into a document, so no source holds the spelling.
 export const buildGenericPositions = (generics: Generic[]): GenericPositions =>
@@ -34,21 +28,50 @@ export const buildGenericPositions = (generics: Generic[]): GenericPositions =>
   return new Map(generics.map((generic, i) => [generic.name, `\u0000${i}`]));
 };
 
-const replaceNames = (text: string, pattern: RegExp, positions: GenericPositions): string =>
-{
-  return positions.size === 0 ? text : text.replaceAll(pattern, (name) => positions.get(name) ?? name);
-};
-
 // For a text of Rattle, such as a path, a signature, a bound, or a type.
 export const toPositionalText = (text: string, positions: GenericPositions): string =>
 {
-  return replaceNames(text, codeNamePattern, positions);
+  if (positions.size === 0)
+  {
+    return text;
+  }
+
+  const texts: string[] = [];
+  // The last one before a name, wherever a comment stands between the two.
+  let tokenBefore = '';
+
+  for (let piece = readCodePiece(text, 0); piece !== null; piece = readCodePiece(text, piece.end))
+  {
+    if (piece.kind !== 'plain')
+    {
+      texts.push(piece.text);
+      tokenBefore = piece.kind === 'comment' ? tokenBefore : piece.text;
+      continue;
+    }
+
+    texts.push(piece.text.replaceAll(codeTokenPattern, (token) =>
+    {
+      const isAccessed = accessSigns.has(tokenBefore);
+
+      tokenBefore = token;
+
+      return isAccessed ? token : positions.get(token) ?? token;
+    }));
+  }
+
+  return texts.join('');
 };
 
 // For a word of AnTT that stands between blanks, brackets, and literals.
 export const toPositionalWord = (word: string, positions: GenericPositions): string =>
 {
-  return replaceNames(word, logicNamePattern, positions);
+  return positions.size === 0 ? word : word.replaceAll(logicNamePattern, (name) => positions.get(name) ?? name);
+};
+
+// The names in a word of AnTT, also those behind a point.
+export const listWordNames = (word: string): string[] =>
+{
+  return word.split(/[.;,@]/u);
 };
 
 // What a caller passes for each; two lists of the same kinds differ at most in names.

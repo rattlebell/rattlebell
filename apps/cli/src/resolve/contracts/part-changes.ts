@@ -10,7 +10,7 @@ import { pairEntries } from './pair-entries.ts';
 
 type PartKind = FunctionPartKind | TypePartKind;
 
-type PartText = {
+export type PartText = {
   // For a person.
   text: string;
   // What two texts share that say the same.
@@ -20,30 +20,35 @@ type PartText = {
 export type ComparedPart<TPartKind extends PartKind> = {
   kind: TPartKind;
   name: string | null;
-  // Two parts under one key are one part of both versions.
-  pairKey: string;
   // As the source writes it; null for a part that is no more than its kind, or that the source does not show.
   written: PartText | null;
   // As the compiler reads it; null where it reads no more than the source says.
   resolved: PartText | null;
 };
 
+// Of a part that came, of one that is gone, and of one whose written text changed.
 export type PartTiers = Record<'added' | 'removed' | 'changed', ContractChangeTier>;
 
-type PartComparison<TPartKind extends PartKind> = {
-  before: ComparedPart<TPartKind>[];
-  after: ComparedPart<TPartKind>[];
-  tiers: Record<TPartKind, PartTiers>;
+type PartComparison<TPartKind extends PartKind, TPart extends ComparedPart<TPartKind>> = {
+  before: TPart[];
+  after: TPart[];
+  // Two parts under one key are one part of both versions; the first key pairs first.
+  pairKeys: ((part: TPart) => string)[];
+  tiers: Record<TPartKind, Pick<PartTiers, 'added' | 'removed'>>;
+  getChangedTier: (before: TPart, after: TPart) => ContractChangeTier;
   haveCompilersChanged: boolean;
 };
 
-const getShownText = (part: ComparedPart<PartKind>): string | null => (part.written ?? part.resolved)?.text ?? null;
+const getShownText = (part: ComparedPart<PartKind>): string | null =>
+{
+  return (part.written ?? part.resolved)?.text ?? null;
+};
 
 // One that came or went. Where the source does not show it and two compilers read the versions, either of them can have
 // made the difference.
-const judgeSinglePart = <TPartKind extends PartKind>(params: {
-  comparison: PartComparison<TPartKind>;
-  part: ComparedPart<TPartKind>;
+const judgeSinglePart = <TPartKind extends PartKind, TPart extends ComparedPart<TPartKind>>(params: {
+  comparison: PartComparison<TPartKind, TPart>;
+  part: TPart;
   change: 'added' | 'removed';
 }): JudgedChange<PartChange<TPartKind>> =>
 {
@@ -61,9 +66,9 @@ const judgeSinglePart = <TPartKind extends PartKind>(params: {
   };
 };
 
-const judgePairedPart = <TPartKind extends PartKind>(
-  comparison: PartComparison<TPartKind>,
-  pair: { before: ComparedPart<TPartKind>; after: ComparedPart<TPartKind>; },
+const judgePairedPart = <TPartKind extends PartKind, TPart extends ComparedPart<TPartKind>>(
+  comparison: PartComparison<TPartKind, TPart>,
+  pair: { before: TPart; after: TPart; },
 ): JudgedChange<PartChange<TPartKind>>[] =>
 {
   const { before, after } = pair;
@@ -72,7 +77,7 @@ const judgePairedPart = <TPartKind extends PartKind>(
   if (before.written !== null && after.written !== null && before.written.key !== after.written.key)
   {
     return [{
-      tier: comparison.tiers[after.kind].changed,
+      tier: comparison.getChangedTier(before, after),
       detail: {
         kind: 'part-changed',
         part: changedPart,
@@ -102,14 +107,14 @@ const judgePairedPart = <TPartKind extends PartKind>(
   return [];
 };
 
-export const compareParts = <TPartKind extends PartKind>(
-  comparison: PartComparison<TPartKind>,
+export const compareParts = <TPartKind extends PartKind, TPart extends ComparedPart<TPartKind>>(
+  comparison: PartComparison<TPartKind, TPart>,
 ): JudgedChange<PartChange<TPartKind>>[] =>
 {
   const { current, gone } = pairEntries({
     before: comparison.before,
     after: comparison.after,
-    pairKeys: [(part) => part.pairKey],
+    pairKeys: comparison.pairKeys,
   });
 
   return [

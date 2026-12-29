@@ -60,6 +60,12 @@ const clauseSchema = z.object({
 
 export type OfferedClause = z.infer<typeof clauseSchema>;
 
+// Whether the clause is about the calls of the system, which Rattle says by its name.
+export const isIoClause = (clause: Pick<OfferedClause, 'name'>): boolean =>
+{
+  return clause.name === 'io';
+};
+
 const declarationShape = {
   // To read, such as `<acme__shapes::Square as acme__shapes::Shape>::width`. A method stands under its type and its trait,
   // not under the module of its impl. Every other path names the module of the declaration, since the compiler does not

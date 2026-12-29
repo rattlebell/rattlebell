@@ -3,17 +3,19 @@ import type { OfferedClause, OfferedFunction } from '@rattlebell/contract/contra
 import type { ClauseChange } from './clause-changes.ts';
 import type { ContractChangeTier, FunctionChangeDetail, JudgedChange } from './contract-change.ts';
 import type { GenericPositions } from './generic-names.ts';
-import type { ComparedPart, PartTiers } from './part-changes.ts';
+import type { ComparedPart, PartText, PartTiers } from './part-changes.ts';
 
 import { compareClauses } from './clause-changes.ts';
 import { formatGenerics, listRenameChanges, matchGenerics, toPositionalText } from './generic-names.ts';
 import { compareParts } from './part-changes.ts';
-import { comparePromises, IO_CLAUSE_NAME } from './promise-changes.ts';
+import { comparePromises, hasIoPromise, isIoPromise } from './promise-changes.ts';
 import { formatSignatureTokens } from './signature-layout.ts';
 
 type FunctionChange = JudgedChange<FunctionChangeDetail>;
 
 type ComparedPartKind = 'signature' | 'bound';
+
+type FunctionPart = ComparedPart<ComparedPartKind> & { resolved: PartText; };
 
 const isVariadic = (offered: OfferedFunction): boolean =>
 {
@@ -40,7 +42,19 @@ const formatResolvedSignature = (offered: OfferedFunction): string =>
   return `${formatGenerics(offered.generics)}(${parameterTexts.join(', ')}) -> ${offered.resultType.resolved}`;
 };
 
-const listParts = (offered: OfferedFunction, positions: GenericPositions): ComparedPart<ComparedPartKind>[] =>
+// A function has one signature, and a bound is no more than its text.
+const buildPartPairKey = (part: FunctionPart): string =>
+{
+  switch (part.kind)
+  {
+    case 'signature':
+      return part.kind;
+    case 'bound':
+      return `${part.kind} ${part.resolved.key}`;
+  }
+};
+
+const listParts = (offered: OfferedFunction, positions: GenericPositions): FunctionPart[] =>
 {
   const resolvedSignature = formatResolvedSignature(offered);
   const boundsByKey = new Map(offered.bounds.map((bound) => [toPositionalText(bound, positions), bound]));
@@ -49,27 +63,18 @@ const listParts = (offered: OfferedFunction, positions: GenericPositions): Compa
     {
       kind: 'signature',
       name: null,
-      pairKey: 'signature',
       written: {
         text: offered.signature,
         key: formatSignatureTokens(toPositionalText(offered.signature, positions)),
       },
       resolved: { text: resolvedSignature, key: toPositionalText(resolvedSignature, positions) },
     },
-    ...[...boundsByKey].map(([key, bound]): ComparedPart<ComparedPartKind> =>
+    ...[...boundsByKey].map(([key, bound]): FunctionPart =>
     {
-      return {
-        kind: 'bound',
-        name: null,
-        pairKey: `bound ${key}`,
-        written: null,
-        resolved: { text: bound, key: key },
-      };
+      return { kind: 'bound', name: null, written: null, resolved: { text: bound, key: key } };
     }),
   ];
 };
-
-const isIoClause = (clause: OfferedClause): boolean => clause.name === IO_CLAUSE_NAME;
 
 // Whoever implements the trait has to hold what it now promises, and can have relied on what it asked before.
 const raiseTierOfTrait = (tier: ContractChangeTier): ContractChangeTier =>
@@ -92,10 +97,13 @@ export const compareFunctions = (params: {
     );
   };
 
+  const partTiers = buildPartTiers(params.before, params.after);
   const partChanges = compareParts({
     before: listParts(params.before, generics.before),
     after: listParts(params.after, generics.after),
-    tiers: buildPartTiers(params.before, params.after),
+    pairKeys: [buildPartPairKey],
+    tiers: partTiers,
+    getChangedTier: (_, after) => partTiers[after.kind].changed,
     haveCompilersChanged: params.haveCompilersChanged,
   });
   const hasWrittenSignatureChanged = partChanges.some(({ detail }) =>
@@ -108,10 +116,10 @@ export const compareFunctions = (params: {
     after: params.after,
     canStemFromCompilers: params.haveCompilersChanged && !hasWrittenSignatureChanged && allClauseChanges.length === 0,
   });
-  // A step of the promise tells already that the clauses on IO came or went.
+  // A step of the promise tells already that the clauses came or went that promise which IO the function does.
   const doesPromiseTellIo = promiseChanges.some((change) => change.detail.promise === 'io')
-    && params.before.clauses.some(isIoClause) !== params.after.clauses.some(isIoClause);
-  const clauseChanges = doesPromiseTellIo ? compareClausesOf((clause) => !isIoClause(clause)) : allClauseChanges;
+    && hasIoPromise(params.before) !== hasIoPromise(params.after);
+  const clauseChanges = doesPromiseTellIo ? compareClausesOf((clause) => !isIoPromise(clause)) : allClauseChanges;
   const contractUnread: FunctionChange = {
     tier: 'unknown',
     detail: { kind: 'contract-unread' },

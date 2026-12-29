@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { JudgedChange, PartChange } from './contract-change.ts';
 import type { ComparedPart } from './part-changes.ts';
 
 import { compareParts } from './part-changes.ts';
@@ -14,19 +15,21 @@ const buildPart = (name: string, written: string | null, resolved: string | null
     return text === null ? null : { text: text, key: text.replaceAll(' ', '') };
   };
 
-  return { kind: 'field', name: name, pairKey: name, written: buildText(written), resolved: buildText(resolved) };
+  return { kind: 'field', name: name, written: buildText(written), resolved: buildText(resolved) };
 };
 
 const compareFields = (
   before: FieldPart[],
   after: FieldPart[],
   haveCompilersChanged = false,
-): ReturnType<typeof compareParts<'field'>> =>
+): JudgedChange<PartChange<'field'>>[] =>
 {
   return compareParts({
     before: before,
     after: after,
-    tiers: { field: { added: 'added', removed: 'breaking', changed: 'weaker' } },
+    pairKeys: [(field) => String(field.name)],
+    tiers: { field: { added: 'added', removed: 'breaking' } },
+    getChangedTier: () => 'weaker',
     haveCompilersChanged: haveCompilersChanged,
   });
 };
@@ -41,7 +44,7 @@ describe('compareParts', () =>
     expect(compareFields([buildPart('side', null, null)], [buildPart('side', null, null)], true)).toEqual([]);
   });
 
-  it('judges a part that came, went, or changed by its table, what is gone last', () =>
+  it('judges a part that came, went, or changed by the tiers of its caller, what is gone last', () =>
   {
     const before = [buildPart('old', 'a', 'a'), buildPart('side', 'a', 'a')];
     const after = [buildPart('side', 'b', 'c'), buildPart('new', 'a', 'a')];

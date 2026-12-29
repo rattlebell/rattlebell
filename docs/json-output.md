@@ -704,7 +704,7 @@ The result of [bell diff](/docs/comparing-contracts) has a `kind`. `no-published
 
 The `kind` of a `detail` is one of these:
 
-- `added` and `removed`: the function or the type itself.
+- `added` and `removed`: the function or the type itself. An added function also holds `isInKnownTrait`, which is `true` where a trait of both versions declares it, so that whoever implements the trait may have to write it.
 - `generics-renamed`: its parameters have other names, in `renames` with `before` and `after`. `pathBefore` is its path in the earlier version.
 - `part-added`, `part-removed`, and `part-changed`: one part of it. `part` holds the `kind` of the part, such as `signature`, `bound`, `clause`, `field`, or `variant`, and its `name` or `null`. `before` and `after` are its texts, `null` where the kind says it all. The `reading` of a changed one is `written`, or `resolved` where the source says the same and a name in it stands for something else.
 - `promise-changed`: a `promise`, `termination`, `io`, or `body`, went from the step `before` to the step `after`.
