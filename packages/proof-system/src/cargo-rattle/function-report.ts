@@ -82,11 +82,17 @@ type ListedFunction = {
   place: SourcePlace;
 };
 
+// A run lists tens of thousands of functions, so a further one copies none of those before it.
+type ListedFunctionChain = {
+  last: ListedFunction;
+  previous: ListedFunctionChain | null;
+};
+
 type ContractsFindings = {
   // The crate the next functions belong to; null before the first one.
   crateLine: CrateLine | null;
-  // Of every crate, also those the sources do not hold.
-  functions: ListedFunction[];
+  // Of every crate, also those the sources do not hold; null before the first one.
+  functions: ListedFunctionChain | null;
   errors: ToolSourceError[];
 };
 
@@ -134,7 +140,7 @@ const takeFunctionLine = (params: {
 
   return {
     kind: 'found',
-    findings: { ...params.findings, functions: [...params.findings.functions, listed] },
+    findings: { ...params.findings, functions: { last: listed, previous: params.findings.functions } },
   };
 };
 
@@ -144,7 +150,7 @@ export const buildFunctionsReportReader = (
 {
   return buildReportReader({
     schema: contractsLineSchema,
-    noFindings: { crateLine: null, functions: [], errors: [] },
+    noFindings: { crateLine: null, functions: null, errors: [] },
     readLine: (findings: ContractsFindings, line): ContractsLineEffect =>
     {
       switch (line.reason)
@@ -202,9 +208,22 @@ const listPackageFunctions = (functions: ListedFunction[], packageName: PackageN
   );
 };
 
+// In the order of the lines.
+const listFoundFunctions = (findings: ContractsFindings): ListedFunction[] =>
+{
+  const functions: ListedFunction[] = [];
+
+  for (let chain = findings.functions; chain !== null; chain = chain.previous)
+  {
+    functions.push(chain.last);
+  }
+
+  return functions.toReversed();
+};
+
 const isWholeList = (findings: ContractsFindings, end: ContractsEnd): boolean =>
 {
-  return end.functions === findings.functions.length;
+  return end.functions === listFoundFunctions(findings).length;
 };
 
 // Fails with the fault of the machine or of the tool.
@@ -222,7 +241,7 @@ const readLoadedOutcome = <TLoaded>(
 
   return {
     success: true,
-    value: contracts.value.kind === 'whole' ? toLoaded(contracts.value.findings.functions) : contracts.value,
+    value: contracts.value.kind === 'whole' ? toLoaded(listFoundFunctions(contracts.value.findings)) : contracts.value,
   };
 };
 
