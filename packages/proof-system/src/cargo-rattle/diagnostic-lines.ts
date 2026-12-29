@@ -1,12 +1,13 @@
 import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { Result } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { InternalCrateName, PackageName } from '@rattlebell/contract/names';
 
 import type { ProjectRunTimedOut, SourceError } from '../proof-system.ts';
 import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { parseJsonText } from '@rattlebell/contract/json-text';
+import { internalCrateNameSchema } from '@rattlebell/contract/names';
 import { z } from 'zod';
 
 import { findAnsweringCrateName, findAnsweringCrateNameOfFile, findSourcePlace } from './tool-project.ts';
@@ -288,6 +289,17 @@ export const findMissingFilePath = (message: string): string | null =>
   return missingFilePattern.exec(message)?.[1] ?? null;
 };
 
+const unknownNamePattern = /^nothing named `([^`]+)` is in scope/u;
+
+// The internal crate an error says is not in reach; null for every other error, also for one that only quotes such a
+// name.
+export const findUnknownInternalCrateName = (message: string): InternalCrateName | null =>
+{
+  const crateName = internalCrateNameSchema.safeParse(unknownNamePattern.exec(message)?.[1]);
+
+  return crateName.success ? crateName.data : null;
+};
+
 // How the proof checker of the compiler words such a call on its own cache, a folder whose name ends in `.cache`. It gives
 // other reasons in the same sentences, so each pattern asks for the error of the system.
 const cacheFaultPatterns = [
@@ -330,7 +342,7 @@ const readErrorGround = (message: string): ToolErrorGround =>
   return compilerLimitPattern.test(message) ? 'compiler-limit' : 'sources';
 };
 
-// The crate of the project that answers for a crate the tool names; else the cause for which the output cannot be read.
+// The package of the project that answers for a crate the tool names; else the cause for which the output cannot be read.
 export const readCrateName = (toolProject: ToolProject, toolCrateName: string): Result<PackageName, string> =>
 {
   const crateName = findAnsweringCrateName(toolProject, toolCrateName);
@@ -359,13 +371,13 @@ const buildSourceError = (
   };
 };
 
-// An error for which the tool names no crate: of the crate that holds its file, else of the root.
+// An error for which the tool names no crate: of the package that holds its file, else of the root.
 export const locateSourceError = (toolProject: ToolProject, placedMessage: PlacedMessage): ToolSourceError =>
 {
   const { file } = placedMessage;
   const crateNameOfFile = file === null ? null : findAnsweringCrateNameOfFile(toolProject, file);
 
-  return buildSourceError(toolProject, crateNameOfFile ?? toolProject.rootCrate.name, placedMessage);
+  return buildSourceError(toolProject, crateNameOfFile ?? toolProject.rootPackage.name, placedMessage);
 };
 
 export const readSourceError = (

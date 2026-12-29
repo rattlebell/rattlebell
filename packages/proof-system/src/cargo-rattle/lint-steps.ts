@@ -29,9 +29,9 @@ export type CrateRootFile = {
 };
 
 export type LintedCrate = CrateRootFile & {
-  // Of every other package of the project. The step says nothing of what a crate marks with #[must_use] or #[deprecated]
-  // unless it reads the source of that crate, and code reaches such an item through a crate between them too.
-  otherCrates: CrateRootFile[];
+  // Every one below it. The step says nothing of what a crate marks with #[must_use] or #[deprecated] unless it reads
+  // the source of that crate, and code reaches such an item through a crate between them too.
+  cratesBelow: CrateRootFile[];
   // Where the step writes what it makes, which nothing reads.
   outputPath: string;
   logic: CheckedLogic;
@@ -65,7 +65,7 @@ const buildCodeLintArguments = (crate: LintedCrate): string[] =>
     '--output',
     crate.outputPath,
     crate.rootFilePath,
-    ...crate.otherCrates.map((otherCrate) => `${otherCrate.name}=${otherCrate.rootFilePath}`),
+    ...crate.cratesBelow.map((crateBelow) => `${crateBelow.name}=${crateBelow.rootFilePath}`),
   ];
 };
 
@@ -212,7 +212,7 @@ const readPlacedBlock = (params: {
     // The step lints no crate but one of the root, also where it reads the source of another.
     const place = findSourcePlace({
       toolProject: params.toolProject,
-      crateName: params.toolProject.rootCrate.name,
+      crateName: params.toolProject.rootPackage.name,
       toolPlace: params.toolPlace,
     });
     const lints = [...params.findings.lints, { ...lint, place: place }];

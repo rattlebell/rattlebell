@@ -19,6 +19,7 @@ import {
   specErrorLine,
   specProgramProject,
   specProject,
+  specProjectWithInternalCrates,
 } from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
@@ -252,6 +253,22 @@ describe('readContractsOutcome', () =>
     expect(types[0]?.ghostFields).toEqual([{ name: 'bounded', text: 'size ≤ 1\uFFFD0' }]);
   });
 
+  it('leaves out what an internal crate exports, and places a clause inherited from one within the package', () =>
+  {
+    const listing = readListing([
+      buildCrateLine('acme__top___codec'),
+      buildFunctionLine('encode', { at: buildPlace(1, 'acme__top___codec/src/lib.rt') }),
+      rootCrateLine,
+      buildFunctionLine('volume', {
+        clauses: [buildClause({ at: buildPlace(3, 'acme__top___codec/src/lib.rt') })],
+      }),
+    ], specProjectWithInternalCrates);
+
+    expect(listing.functions.map((listed) => listed.declaration)).toMatchObject([
+      { name: 'volume', clauses: [{ place: { path: 'crates/codec/src/lib.rt', line: 3, column: 1 } }] },
+    ]);
+  });
+
   it('lists a variadic parameter without a type', () =>
   {
     const { functions } = buildSpecContracts([
@@ -312,6 +329,7 @@ describe('readContractsOutcome', () =>
           crateName: 'acme__base',
           message: 'nothing named `missing` is in scope',
           place: { path: 'src/lib.rt', line: 2, column: 1 },
+          unknownInternalCrateName: null,
         }],
       },
     });

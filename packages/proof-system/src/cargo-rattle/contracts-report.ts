@@ -180,7 +180,7 @@ const findRootPlace = (toolProject: ToolProject, toolPlace: LinePlace): OfferedF
 {
   const place = findSourcePlace({
     toolProject: toolProject,
-    crateName: toolProject.rootCrate.name,
+    crateName: toolProject.rootPackage.name,
     toolPlace: toolPlace,
   });
 
@@ -201,7 +201,7 @@ const toOfferedClause = (toolProject: ToolProject, clause: ClauseLine): OfferedC
     name: clause.name,
     text: fillMacroValues(clause.text, clause.values),
     isAboutRawMemory: clause.starred,
-    // Also null for one inherited from another crate of the project, since a place names no crate.
+    // Also null for one inherited from another package of the project, since a place names no package.
     place: clause.at === null ? null : findRootPlace(toolProject, clause.at),
   };
 };
@@ -306,17 +306,17 @@ const toOfferedType = (place: OfferedType['place'], line: OfferedTypeLine): With
   }
 };
 
-// Only a library offers something to another package, and only what its own crate exports.
+// Only a library offers something to another package, and only what its main crate exports.
 const isOffered = (params: {
   toolProject: ToolProject;
   crateLine: CrateLine;
   line: DeclarationLine;
 }): boolean =>
 {
-  const rootCrate = params.toolProject.rootCrate;
+  const rootPackage = params.toolProject.rootPackage;
 
-  return rootCrate.kind === 'library'
-    && params.crateLine.crate === rootCrate.name
+  return rootPackage.kind === 'library'
+    && params.crateLine.crate === rootPackage.name
     && params.line.exported === true;
 };
 

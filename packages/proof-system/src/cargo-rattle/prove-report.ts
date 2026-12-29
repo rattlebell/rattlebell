@@ -289,24 +289,22 @@ const findForeignCallCrateName = (params: {
     }
   }
 
-  return params.toolProject.rootCrate.name;
+  return params.toolProject.rootPackage.name;
 };
 
 // How the compiler refuses two crates that each set an allocator. The conformance spec holds it against a real release.
 const allocatorClashPattern = /^`([^`]+)` and `([^`]+)` both define `global::extern-[^`]+`$/u;
 
-// The library whose allocator clashes with that of the generated program. Null for a clash between crates of the
-// project, which no program can link.
+// The package of the library whose allocator clashes with that of the generated program. Null for a clash between crates
+// of the project, which no program can link.
 const findAllocatorCrateName = (toolProject: ToolProject, message: string): PackageName | null =>
 {
   const clashingNames = allocatorClashPattern.exec(message)?.slice(1) ?? [];
+  const clashingCrates = toolProject.crates.filter((crate) => clashingNames.includes(crate.name));
 
-  if (!clashingNames.some((name) => name === toolProject.generatedProgramName))
-  {
-    return null;
-  }
-
-  return toolProject.crates.find((crate) => clashingNames.includes(crate.name))?.name ?? null;
+  return clashingCrates.some((crate) => crate.kind === 'generated-program')
+    ? clashingCrates.find((crate) => crate.kind === 'library')?.package.name ?? null
+    : null;
 };
 
 type ProveLineEffect = ToolLineEffect<ProveFindings, ProveEnd>;

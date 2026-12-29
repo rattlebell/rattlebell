@@ -1,6 +1,6 @@
 import type { CheckAnswer, UnprovedGoal } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { CrateName, PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import type {
@@ -29,6 +29,7 @@ import {
 } from '@rattlebell/contract/reported-text';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
+import { buildCrateClosures } from '../crate-graph.ts';
 import { readCheckErrors } from './check-report.ts';
 import { isProofRejection, readReportEnd } from './diagnostic-lines.ts';
 import { acceptedFindings, buildRefusedFindings, unknownFindings } from './proof-findings.ts';
@@ -197,54 +198,23 @@ const buildNoVerdictJudgement = (message: string): ProofJudgementUndecided =>
   return { kind: 'undecided', answer: buildNoVerdictAnswer(message) };
 };
 
-// The names of every crate below each crate, and its own as the last one.
-const buildCrateClosures = (crates: ProofCrate[]): Map<PackageName, Set<string>> =>
-{
-  const closures = new Map<PackageName, Set<string>>();
-
-  for (const crate of crates)
-  {
-    const namesBelow = crate.dependencyNames.flatMap((name) => [...closures.get(name) ?? []]);
-
-    closures.set(crate.name, new Set([...namesBelow, crate.name]));
-  }
-
-  return closures;
-};
-
-// The crates the verdict of each program covers, by the name of its crate.
-const buildProgramClosures = (toolProject: ToolProject): Map<PackageName, Set<string>> =>
-{
-  const closures = buildCrateClosures([...toolProject.crates, ...toolProject.programs.map((program) => program.crate)]);
-
-  return new Map(
-    listLinkedPrograms(toolProject).map(({ crateName }) =>
-    {
-      // The generated program is no crate of the project, and stands above the root.
-      const names = closures.get(crateName)
-        ?? new Set([...closures.get(toolProject.rootCrate.name) ?? [], crateName]);
-
-      return [crateName, names] as const;
-    }),
-  );
-};
-
 // The programs of the record must be those of the project, each with the crates below it, so a program or a crate the
 // tool skipped never reads as proved.
 const findRecordFault = (toolProject: ToolProject, record: ProofRecord): string | null =>
 {
-  const closures = buildProgramClosures(toolProject);
+  const programNames: string[] = listLinkedPrograms(toolProject).map(({ crateName }) => crateName);
   const recordedNames = Object.keys(record.programs);
 
-  if (new Set<string>(closures.keys()).symmetricDifference(new Set(recordedNames)).size > 0)
+  if (new Set(programNames).symmetricDifference(new Set(recordedNames)).size > 0)
   {
-    return `the record of the proof names ${recordedNames.join(', ') || 'no program'}, not ${
-      [...closures.keys()].join(', ')
-    }`;
+    return `the record of the proof names ${recordedNames.join(', ') || 'no program'}, not ${programNames.join(', ')}`;
   }
 
-  for (const [programName, expectedNames] of closures)
+  const closures = buildCrateClosures<string>(toolProject.crates);
+
+  for (const programName of programNames)
   {
+    const expectedNames = closures.get(programName) ?? new Set();
     const provedNames = new Set(record.programs[programName]?.crates);
     const missingNames = [...expectedNames.difference(provedNames)];
     const foreignNames = [...provedNames.difference(expectedNames)];
@@ -335,10 +305,10 @@ const judgeProof = (proof: FinishedProof): ProofJudgement =>
 
 const buildAcceptedAnswers = (toolProject: ToolProject, end: ProveEnd): CrateAnswer[] =>
 {
-  const crates = toolProject.crates;
-  const closures = buildCrateClosures(crates);
+  // Every crate of a package depends on all its package does, so the packages alone say what stands below each.
+  const closures = buildCrateClosures(toolProject.packages);
 
-  return crates.map((crate) =>
+  return toolProject.packages.map((crate) =>
   {
     const closure = closures.get(crate.name);
     const assumed = toReportedNames(end.assumed.filter((functionName) =>
@@ -493,7 +463,7 @@ type ProofAnswers = {
   findings: ProofFindings;
 };
 
-export type ProvedToolProgram = Omit<ProvedProgram, 'filePath'> & { crateName: PackageName; };
+export type ProvedToolProgram = Omit<ProvedProgram, 'filePath'> & { crateName: CrateName; };
 
 const listProvedPrograms = (toolProject: ToolProject, record: ProofRecord): ProvedToolProgram[] =>
 {
@@ -510,7 +480,7 @@ const listProvedPrograms = (toolProject: ToolProject, record: ProofRecord): Prov
 // The answer to each package of the project; fails with a fault of the toolchain, which says nothing about the project.
 export const readProofAnswers = (proof: FinishedProof, compilerIntegrity: Integrity): Result<ProofAnswers, string> =>
 {
-  const crates = proof.toolProject.crates;
+  const crates = proof.toolProject.packages;
   const compilerDigest = integrityToHexDigest(compilerIntegrity);
 
   if (proof.record.success && proof.record.value.compiler_sha256 !== compilerDigest)

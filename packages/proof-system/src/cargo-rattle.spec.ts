@@ -61,6 +61,24 @@ const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun 
   });
 };
 
+// With the internal crates codec, which the program serve uses, and spare, which nothing uses.
+const addInternalCrates = (samplePackage: SamplePackage): SamplePackage =>
+{
+  const packageName = samplePackage.manifest.name;
+  const withProgram = addPrograms(samplePackage, {
+    serve: `use ${packageName}___codec::size;\n\nfn main() -> u8 {\n    size()\n}\n`,
+  });
+
+  return {
+    ...withProgram,
+    files: {
+      ...withProgram.files,
+      'crates/codec/src/lib.rt': 'pub fn size() -> u8 {\n    1\n}\n',
+      'crates/spare/src/lib.rt': 'pub fn spare() -> u8 {\n    1\n}\n',
+    },
+  };
+};
+
 const getAnswers = (result: BellResult<ProofOutcome>): CheckAnswer[] =>
 {
   if (!result.success)
@@ -392,6 +410,7 @@ describe('buildProject', () =>
           crateName: 'acme__app',
           message: 'it depends on acme__shout, which is a program, and a crate can depend on a library alone',
           place: null,
+          unknownInternalCrateName: null,
         }],
       },
     });
@@ -532,6 +551,17 @@ describe('buildProject with a toolchain for a Mac', () =>
     expect(watched.commands).toEqual([['check']]);
     expect(result).toEqual({ success: true, value: { kind: 'built', programs: [], functionCounts: null } });
     expect(lines).toEqual(['warning: unused variable: `volume`']);
+  });
+
+  it('checks the project after its programs where none of them reaches an internal crate', async () =>
+  {
+    const run = await createMacRun([greetingPackage, addInternalCrates(shoutPackage)]);
+    const watched = watchCommands(succeed);
+
+    const result = await createSpecProofSystem(watched.startTool).buildProject(run);
+
+    expect(watched.commands).toEqual([['build', '--bin', 'serve'], ['check']]);
+    expect(result).toMatchObject({ success: true, value: { kind: 'built', programs: [{ name: 'serve' }] } });
   });
 
   it('hands the option of a release build to each command, and answers the programs of that mode', async () =>
@@ -692,6 +722,29 @@ describe('testProject', () =>
     expect(watched.commands).toEqual([['test', ...options, '--no-fail-fast', '--json', '--no-doc']]);
   });
 
+  it('names the libraries of a package with internal crates by one option', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, addInternalCrates(shoutPackage)]);
+    const watched = watchTests();
+
+    await createSpecProofSystem(watched.startTool).testProject({ ...run, target: { kind: 'library' } });
+
+    expect(watched.commands).toEqual([['test', '--lib', '--no-fail-fast', '--json', '--no-doc']]);
+  });
+
+  it('runs the examples of the internal crates of a package that is a program', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutPackage, addInternalCrates(appPackage)]);
+    const watched = watchTests();
+
+    await createSpecProofSystem(watched.startTool).testProject(run);
+
+    expect(watched.commands).toEqual([
+      ['test', '--no-fail-fast', '--json', '--no-doc'],
+      ['test', '--doc'],
+    ]);
+  });
+
   it('runs no example of a package that is a program', async () =>
   {
     const run = await createSpecRun([greetingPackage, shoutPackage, appPackage]);
@@ -718,8 +771,18 @@ describe('testProject', () =>
       value: {
         kind: 'sources-rejected',
         errors: [
-          { crateName: 'acme__greeting', message: 'bins/a holds no src/main.rt', place: null },
-          { crateName: 'acme__greeting', message: 'tests/a.rt is a link', place: null },
+          {
+            crateName: 'acme__greeting',
+            message: 'bins/a holds no src/main.rt',
+            place: null,
+            unknownInternalCrateName: null,
+          },
+          {
+            crateName: 'acme__greeting',
+            message: 'tests/a.rt is a link',
+            place: null,
+            unknownInternalCrateName: null,
+          },
         ],
       },
     });
@@ -983,6 +1046,38 @@ describe('lintProject', () =>
     const result = await createSpecProofSystem(startTool).lintProject(run);
 
     expect(result).toMatchObject({ success: false, error: { code: 'build-failed', message: message } });
+  });
+
+  it('lints every crate of the root, each with the sources of the crates below it alone', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, addInternalCrates(shoutPackage)]);
+    const linted: string[][] = [];
+
+    await createSpecProofSystem(startAfterCheck((params) =>
+    {
+      const isContractStep = params.command.includes('theorem');
+
+      if (isContractStep)
+      {
+        params.onLine('stderr', 'note: --lint-contracts found nothing to warn of');
+      }
+      else
+      {
+        linted.push(params.command.filter((argument) => /^\w+=|^\w+\/src\//u.test(argument)));
+      }
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: isContractStep ? 1 : 0 } });
+    })).lintProject(run);
+
+    const greeting = 'acme__greeting=acme__greeting/src/lib.rt';
+    const shout = 'acme__shout=acme__shout/src/lib.rt';
+
+    expect(linted).toEqual([
+      ['acme__shout/src/lib.rt', greeting],
+      ['acme__shout___codec/src/lib.rt', greeting, shout],
+      ['acme__shout___spare/src/lib.rt', greeting, shout],
+      ['serve/src/main.rt', greeting, shout, 'acme__shout___codec=acme__shout___codec/src/lib.rt'],
+    ]);
   });
 
   it('answers a timeout with the bound of the whole run where a step meets it', async () =>

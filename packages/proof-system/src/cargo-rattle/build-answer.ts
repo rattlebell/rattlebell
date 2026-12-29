@@ -1,6 +1,6 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { ProjectRunUnanswered, SourceError, SourcesRejected } from '../proof-system.ts';
+import type { ProjectRunUnanswered, RejectedSourceError, SourceError, SourcesRejected } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolPlace, ToolProject } from './tool-project.ts';
@@ -8,6 +8,7 @@ import type { ToolPlace, ToolProject } from './tool-project.ts';
 import { readCheckErrors } from './check-report.ts';
 import {
   findMissingFilePath,
+  findUnknownInternalCrateName,
   isCompileRejection,
   locateSourceError,
   NO_MORE_TEXT,
@@ -43,7 +44,10 @@ const buildRejectionPatterns = [
 
 export const toSourcesRejected = (errors: SourceError[]): SourcesRejected | null =>
 {
-  const [firstError, ...otherErrors] = errors;
+  const [firstError, ...otherErrors] = errors.map((error): RejectedSourceError =>
+  {
+    return { ...error, unknownInternalCrateName: findUnknownInternalCrateName(error.message) };
+  });
 
   return firstError === undefined ? null : { kind: 'sources-rejected', errors: [firstError, ...otherErrors] };
 };
@@ -134,10 +138,10 @@ const readRejectionMessage = (printedError: PrintedError): string | null =>
 
 const buildPlacelessError = (toolProject: ToolProject, message: string): SourceError =>
 {
-  return { crateName: toolProject.rootCrate.name, message: message, place: null };
+  return { crateName: toolProject.rootPackage.name, message: message, place: null };
 };
 
-// The errors of the root crate that build names on stderr alone.
+// The errors of the root that build names on stderr alone.
 const listBuildRejections = (toolProject: ToolProject, buildErrorLines: string[]): SourceError[] =>
 {
   return listPrintedErrors(buildErrorLines)

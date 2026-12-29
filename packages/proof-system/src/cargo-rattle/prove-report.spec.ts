@@ -12,6 +12,7 @@ import {
   readSpecLines,
   specErrorLine,
   specProject,
+  specProjectWithInternalCrates,
   specProjectWithPrograms,
 } from './spec-project.fixtures.ts';
 import { buildProofToolProject } from './tool-project.ts';
@@ -226,6 +227,48 @@ describe('buildProveReportReader', () =>
     expect(details.pastes?.map((paste) => paste.destination)).toEqual([
       { kind: 'folder', path: 'bins/serve/proofs' },
       { kind: 'file', path: 'bins/serve/proofs/Invariants.antt' },
+    ]);
+  });
+
+  it('holds a goal of an internal crate against its package, with its places and pastes as they stand there', () =>
+  {
+    const reader = buildProveReportReader(buildProofToolProject(specProjectWithInternalCrates));
+    const report = readSpecLines(reader, [{
+      ...goalLine,
+      crate: 'acme__top___codec',
+      file: 'acme__top___codec/src/lib.rt',
+      paste: [{ purpose: 'answer', file: 'proofs/', text: '' }],
+    }]);
+
+    expect([...report.findings.crates]).toMatchObject([
+      [topName, {
+        entries: [{
+          kind: 'goal',
+          place: { path: 'crates/codec/src/lib.rt', line: 4, column: 5 },
+          details: { pastes: [{ destination: { kind: 'folder', path: 'crates/codec/proofs' } }] },
+        }],
+        goalCount: 1,
+      }],
+    ]);
+  });
+
+  it.each([
+    { title: 'of the root', crateName: 'acme__top___spare', packageName: topName },
+    { title: 'of a dependency', crateName: 'acme__base___table', packageName: baseName },
+  ])('names the package of an internal crate $title whose allocator clashes with the program above it', (testCase) =>
+  {
+    const reader = buildProveReportReader(buildProofToolProject(specProjectWithInternalCrates));
+    const report = readSpecLines(reader, [{
+      ...errorLine,
+      crate: 'proof_root',
+      message: `\`${testCase.crateName}\` and \`proof_root\` both define \`global::extern-Held\``,
+      file: null,
+      line: null,
+      column: null,
+    }]);
+
+    expect([...report.findings.crates]).toMatchObject([
+      [testCase.packageName, { entries: [{ kind: 'unsupported-setting', settingName: 'global-allocator' }] }],
     ]);
   });
 

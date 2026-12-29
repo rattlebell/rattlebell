@@ -86,7 +86,7 @@ const contractsLineSchema = z.discriminatedUnion('reason', [
 type ContractsFindings = {
   // The crate the next functions belong to; null before the first one.
   crateLine: CrateLine | null;
-  // An entry for each crate of the project, in its order.
+  // An entry for each package of the project, in its order, with the functions of each of its crates.
   functionsByCrate: Map<PackageName, FunctionContract[]>;
   // Those the project does not hold among them.
   functionLineCount: number;
@@ -110,7 +110,7 @@ const toContractClause = (params: {
     name: clause.name,
     text: clause.text.replaceAll(/\$\w+/gu, (name) => clause.values[name] ?? name),
     isAboutRawMemory: clause.starred,
-    // Also null for one inherited from another crate of the project, since a place names no crate.
+    // Also null for one inherited from another package of the project, since a place names no package.
     place: clause.at === null ? null : findSourcePlace({ ...params, toolPlace: clause.at }),
   };
 };
@@ -214,7 +214,7 @@ export const buildFunctionsReportReader = (
   toolProject: ToolProject,
 ): ToolReportReader<ContractsFindings, ContractsEnd> =>
 {
-  const noFunctions = new Map(toolProject.crates.map((crate) => [crate.name, []]));
+  const noFunctions = new Map(toolProject.packages.map((entry) => [entry.name, []]));
 
   return buildReportReader({
     schema: contractsLineSchema,
