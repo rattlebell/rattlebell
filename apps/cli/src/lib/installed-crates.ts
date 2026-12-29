@@ -1,5 +1,4 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { PackageRules } from '@rattlebell/proof-system/package-rules';
 import type { ProofCrateSource } from '@rattlebell/proof-system/proof-crate';
@@ -9,37 +8,31 @@ import { collectEachResult } from '@rattlebell/contract/errors';
 import { listSortedPackageEntries } from '@rattlebell/contract/names';
 import { loadProgramFolders } from '@rattlebell/proof-system/package-programs';
 import { dependencyRules, projectRules } from '@rattlebell/proof-system/package-rules';
-import { loadProofCrate, loadProofPrograms } from '@rattlebell/proof-system/proof-crate';
+import { loadProofPrograms } from '@rattlebell/proof-system/proof-crate';
 
 import type { LinkedFolder } from './links.ts';
 import type { InstalledProjectFiles } from './project-files.ts';
 
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { buildNotInstalledError, findInstallFault } from '../resolve/installed-packages.ts';
+import { packageReadActions } from '../resolve/proof-project.ts';
 import { attemptFileSystemCall } from './file-system.ts';
 import { linkTargetToLinkedFolder, loadCrateLinkTargets } from './links.ts';
 import { loadInstalledProjectFiles } from './project-files.ts';
 import { loadInstalledManifest, loadPathManifest } from './project.ts';
 
-export type InstalledCrates = InstalledProjectFiles & {
-  // The crate of the project itself.
-  root: ProofCrate;
-  // By the name the lockfile gives each, which the manifest in its folder may contradict.
-  crates: Record<PackageName, ProofCrate>;
-  // Of the project itself; those of a crate below it are no part of the project.
-  programs: PackagePrograms;
+export type LockedPackageSource = {
+  // The one in the lockfile, which the manifest in the folder may contradict.
+  lockedName: PackageName;
+  source: ProofCrateSource;
 };
 
-export const loadPackageCrate = (params: ProofCrateSource): Promise<BellResult<ProofCrate>> =>
-{
-  return attemptFileSystemCall({
-    action: 'read the internal crates of',
-    path: params.folderPath,
-    call: () => loadProofCrate(params),
-  });
+export type InstalledPackages = InstalledProjectFiles & {
+  // The package of the project itself.
+  rootSource: ProofCrateSource;
+  // In the order of their names.
+  lockedPackages: LockedPackageSource[];
 };
-
-const PROGRAMS_ACTION = 'read the programs of';
 
 export const loadPackagePrograms = (
   crate: ProofCrate,
@@ -47,7 +40,7 @@ export const loadPackagePrograms = (
 ): Promise<BellResult<PackagePrograms>> =>
 {
   return attemptFileSystemCall({
-    action: PROGRAMS_ACTION,
+    action: packageReadActions.programs,
     path: crate.folderPath,
     call: () => loadProofPrograms(crate, rules),
   });
@@ -59,82 +52,62 @@ export const loadFolderPrograms = (
 ): Promise<BellResult<PackageEntries<CrateFolder<ProgramName>>>> =>
 {
   return attemptFileSystemCall({
-    action: PROGRAMS_ACTION,
+    action: packageReadActions.programs,
     path: folderPath,
     call: () => loadProgramFolders(folderPath, projectRules),
   });
 };
 
-// In the order of the names, up to the first failure.
-const loadEachPackage = async <TFrom, TLoaded>(
-  packages: Record<PackageName, TFrom>,
-  loadPackage: (name: PackageName, from: TFrom) => Promise<BellResult<TLoaded>>,
-): Promise<BellResult<Record<PackageName, TLoaded>>> =>
-{
-  const entries = await collectEachResult(
-    listSortedPackageEntries(packages),
-    async ([name, from]): Promise<BellResult<[PackageName, TLoaded]>> =>
-    {
-      const loaded = await loadPackage(name, from);
-
-      return loaded.success ? { success: true, value: [name, loaded.value] } : loaded;
-    },
-  );
-
-  return entries.success ? { success: true, value: Object.fromEntries(entries.value) } : entries;
-};
-
-// The manifest of each crate the lockfile locks, read through its link in the project.
-const loadCrateManifests = (
+// Each package the lockfile locks, with the manifest behind its link in the project.
+const loadLockedPackages = (
   files: InstalledProjectFiles,
   rerunCommandLine: string,
-): Promise<BellResult<Record<PackageName, ProjectManifest>>> =>
+): Promise<BellResult<LockedPackageSource[]>> =>
 {
-  return loadEachPackage(files.lockfile.packages, async (name, lockedPackage) =>
-  {
-    const linkFolderPath = buildCrateLinkFolderPath(files.project.folderPath, name);
-    const manifest = lockedPackage.source === 'registry'
-      ? await loadInstalledManifest(linkFolderPath)
-      : await loadPathManifest(linkFolderPath);
-
-    if (!manifest.success && manifest.error.code === 'manifest-not-found')
+  return collectEachResult(
+    listSortedPackageEntries(files.lockfile.packages),
+    async ([lockedName, lockedPackage]): Promise<BellResult<LockedPackageSource>> =>
     {
+      const linkFolderPath = buildCrateLinkFolderPath(files.project.folderPath, lockedName);
+      const manifest = lockedPackage.source === 'registry'
+        ? await loadInstalledManifest(linkFolderPath)
+        : await loadPathManifest(linkFolderPath);
+
+      if (manifest.success)
+      {
+        return {
+          success: true,
+          value: {
+            lockedName: lockedName,
+            source: { manifest: manifest.value, folderPath: linkFolderPath, rules: dependencyRules },
+          },
+        };
+      }
+
+      if (manifest.error.code !== 'manifest-not-found')
+      {
+        return manifest;
+      }
+
       return {
         success: false,
         error: buildNotInstalledError({
-          message: `The crate ${name} is not installed: its link ${linkFolderPath} holds no rattlebell.json.`,
+          message: `The crate ${lockedName} is not installed: its link ${linkFolderPath} holds no rattlebell.json.`,
           projectFolderPath: files.project.folderPath,
           rerunCommandLine: rerunCommandLine,
         }),
       };
-    }
-
-    return manifest;
-  });
+    },
+  );
 };
 
-const loadLockedCrates = (
-  projectFolderPath: string,
-  manifests: Record<PackageName, ProjectManifest>,
-): Promise<BellResult<Record<PackageName, ProofCrate>>> =>
-{
-  return loadEachPackage(manifests, (name, manifest) =>
-  {
-    return loadPackageCrate({
-      manifest: manifest,
-      folderPath: buildCrateLinkFolderPath(projectFolderPath, name),
-      rules: dependencyRules,
-    });
-  });
-};
-
-// The files, the crate, and the programs of the nearest project upward and each crate its lockfile locks, read through
-// its link in the project; rerunCommandLine is the command a fix runs after the install. It ends with not-installed
+// The files of the nearest project upward, and the manifest and the folder of its package and of each one its lockfile
+// locks; it reads no source. rerunCommandLine is the command a fix runs after the install. It ends with not-installed
 // where a link leads to another source than the lockfile names.
-export const loadInstalledCrates = async (
+export const loadInstalledPackages = async (
   startFolderPath: string,
   rerunCommandLine: string,
-): Promise<BellResult<InstalledCrates>> =>
+): Promise<BellResult<InstalledPackages>> =>
 {
   const files = await loadInstalledProjectFiles(startFolderPath, rerunCommandLine);
 
@@ -168,37 +141,11 @@ export const loadInstalledCrates = async (
     return { success: false, error: installFault };
   }
 
-  // Every one before any source, so a broken manifest is named first.
-  const manifests = await loadCrateManifests(files.value, rerunCommandLine);
+  const lockedPackages = await loadLockedPackages(files.value, rerunCommandLine);
 
-  if (!manifests.success)
+  if (!lockedPackages.success)
   {
-    return manifests;
-  }
-
-  const crates = await loadLockedCrates(project.folderPath, manifests.value);
-
-  if (!crates.success)
-  {
-    return crates;
-  }
-
-  const root = await loadPackageCrate({
-    manifest: project.manifest,
-    folderPath: project.folderPath,
-    rules: projectRules,
-  });
-
-  if (!root.success)
-  {
-    return root;
-  }
-
-  const programs = await loadPackagePrograms(root.value, projectRules);
-
-  if (!programs.success)
-  {
-    return programs;
+    return lockedPackages;
   }
 
   return {
@@ -206,9 +153,8 @@ export const loadInstalledCrates = async (
     value: {
       project: project,
       lockfile: lockfile,
-      root: root.value,
-      crates: crates.value,
-      programs: programs.value,
+      rootSource: { manifest: project.manifest, folderPath: project.folderPath, rules: projectRules },
+      lockedPackages: lockedPackages.value,
     },
   };
 };

@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { BuildOutcome, BuildRun } from '@rattlebell/proof-system/proof-system';
@@ -23,6 +23,7 @@ import {
   specCompiler,
 } from '@rattlebell/contract/package-document.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
+import { loadProofProject } from '@rattlebell/proof-system/proof-crate';
 import { buildSpecInternalCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
@@ -40,6 +41,8 @@ import { serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { findProgramMachine } from './host.ts';
 import { buildPublishedPrograms, findMissingBuildTexts } from './published-build.ts';
+
+vi.mock('@rattlebell/proof-system/proof-crate', { spy: true });
 
 const PROVED_FILE_FIX = '`bell x --bin http @acme/http` runs the proved file of http in Docker.';
 
@@ -389,6 +392,27 @@ describe('buildPublishedPrograms', () =>
         'The source of @acme/http 1.0.0 does not fit what the registry says of it: json depends on text, which the registry does not list.',
       fix: PROVED_FILE_FIX,
     });
+  });
+
+  it('answers an error of the file system with the folder of the package in the store', async () =>
+  {
+    const resolved = serveSpecHttp();
+    const mac = await createSpecMac(buildSpecHttpPrograms);
+
+    vi.mocked(loadProofProject).mockImplementationOnce((params) =>
+    {
+      return Promise.resolve({ kind: 'unread', source: params.root, part: 'programs', code: 'EIO' });
+    });
+
+    const error = getSpecError(await mac.build(resolved, ['http']));
+
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toBe(
+      `rattlebell could not read the programs of ${
+        mac.context.store.getPackageFolderPath({ name: resolved.name, ...resolved.version })
+      }: the file system answered EIO.`,
+    );
+    expect(mac.proofSystem.starts).toEqual([]);
   });
 
   it('refuses a tarball of another package under the name of the version', async () =>
