@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AdvisorySeverity } from '@rattlebell/contract/advisories';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { SpecProjectManifestFields } from '@rattlebell/contract/manifest.fixtures';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 
@@ -11,7 +12,7 @@ import type { AdvisoryFix } from './advisory-fix.ts';
 import type { LocalPackage } from './resolve.ts';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
-import { projectManifestSchema } from '@rattlebell/contract/manifest';
+import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures';
 import { listPackageNames, packageNameSchema } from '@rattlebell/contract/names';
 import { buildSpecAcceptedCheck, buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.fixtures';
 import {
@@ -28,16 +29,8 @@ import { buildAdvisoryReport } from './locked-versions.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 
-type ProjectFixture = {
-  dependencies?: Record<string, string | { path: string; }>;
-  unsafeDependencies?: Record<string, string>;
-  failedProofDependencies?: Record<string, string>;
-  minimumReleaseAgeExclude?: string[];
-  overrides?: Record<string, string>;
-};
-
 type FixFixture = {
-  project: ProjectFixture;
+  project: SpecProjectManifestFields;
   // The versions of each package of the registry, by name.
   packages: Record<string, SpecAgedVersion[]>;
   locked: Record<string, string>;
@@ -55,18 +48,6 @@ const documentError: BellError = {
   fix: 'Run the command again.',
 };
 
-const buildManifest = (project: ProjectFixture, name: string = 'app'): LocalPackage['manifest'] =>
-{
-  return projectManifestSchema.parse({
-    name: name,
-    version: '0.1.0',
-    description: 'A project.',
-    license: 'MIT',
-    dependencies: {},
-    ...project,
-  });
-};
-
 const buildAffected = (
   version: string,
   fields: { severity?: AdvisorySeverity; id?: string; } & Partial<SpecAgedVersion> = {},
@@ -78,6 +59,49 @@ const buildAffected = (
     version: version,
     advisories: [buildSpecVersionAdvisory({ id: id, severity: severity })],
     ...versionFields,
+  };
+};
+
+// Accepted with the json of its own version alone, which its range asks for.
+const buildHttpVersion = (version: string): SpecAgedVersion =>
+{
+  return {
+    version: version,
+    dependencies: { json: `^${version}` },
+    platform: [buildSpecAcceptedCheck([{ json: version }])],
+  };
+};
+
+// Too many packages that contradict each other for a search to prove that no graph holds them.
+const buildContradictingPackages = (): FixFixture['packages'] =>
+{
+  return Object.fromEntries(
+    Object.entries(buildContradictingDependencies(13)).map(([name, versions]) =>
+    {
+      return [
+        name,
+        Object.entries(versions).map(([version, dependencies]) => ({ version: version, dependencies: dependencies })),
+      ];
+    }),
+  );
+};
+
+// The locked http admits only an older json without an advisory, and the newer http a newer one.
+const buildBelowHttpFixture = (
+  fields: { newHttpDependencies?: Record<string, string>; packages?: FixFixture['packages']; } = {},
+): FixFixture =>
+{
+  return {
+    project: { dependencies: { http: '^1.0.0' } },
+    packages: {
+      http: [
+        { version: '1.0.0', dependencies: { json: '~1.2.0' } },
+        { version: '1.1.0', dependencies: { json: '^1.4.0', ...fields.newHttpDependencies } },
+      ],
+      json: [{ version: '1.2.0' }, buildAffected('1.2.1'), { version: '1.4.2' }],
+      ...fields.packages,
+    },
+    locked: { http: '1.0.0', json: '1.2.1' },
   };
 };
 
@@ -122,7 +146,7 @@ const buildLocals = (locals: FixFixture['locals'] = {}): Record<PackageName, Loc
     {
       return [
         packageNameSchema.parse(name),
-        { manifest: buildManifest({ dependencies: dependencies }, name), path: `../${name}` },
+        { manifest: buildSpecProjectManifest(name, { dependencies: dependencies }), path: `../${name}` },
       ];
     }),
   );
@@ -150,7 +174,7 @@ const loadPlan = async (fixture: FixFixture): Promise<BellResult<AdvisoryFix>> =
   );
 
   return await planAdvisoryFix({
-    root: buildManifest(fixture.project),
+    root: buildSpecProjectManifest('app', fixture.project),
     compiler: null,
     locals: buildLocals(fixture.locals),
     loadDocument: loadDocument,
@@ -319,6 +343,43 @@ describe('planAdvisoryFix', () =>
       tookVersion: '1.1.0',
       reason: { kind: 'out-of-range', version: '2.0.0', releaseAge: null },
       steps: [{ kind: 'command', command: 'bell add json@^2.0.0' }, auditCommand],
+    }]);
+  });
+
+  it('moves the package above to a newer version before it takes an older version of the affected one', async () =>
+  {
+    const fix = await plan(buildBelowHttpFixture());
+
+    expect(getVersions(fix)).toEqual({ http: '1.1.0', json: '1.4.2' });
+    expect(fix.held).toEqual([]);
+  });
+
+  it('takes an older version only of the package that has no newer one', async () =>
+  {
+    const belowHttp = buildBelowHttpFixture();
+    const fix = await plan({
+      project: { dependencies: { http: '^1.0.0', xml: '^1.0.0' } },
+      packages: { ...belowHttp.packages, xml: [{ version: '1.0.0' }, buildAffected('1.1.0')] },
+      locked: { ...belowHttp.locked, xml: '1.1.0' },
+    });
+
+    expect(getVersions(fix)).toEqual({ http: '1.1.0', json: '1.4.2', xml: '1.0.0' });
+    expect(fix.held).toMatchObject([{ name: 'xml', tookVersion: '1.0.0', reason: { kind: 'none-published' } }]);
+  });
+
+  it('takes an older version where the search for a newer one gives up, and says so', async () =>
+  {
+    const fix = await plan(buildBelowHttpFixture({
+      newHttpDependencies: buildContradictingRootRanges(13),
+      packages: buildContradictingPackages(),
+    }));
+
+    expect(getVersions(fix)).toEqual({ http: '1.0.0', json: '1.2.0' });
+    expect(fix.held).toMatchObject([{
+      name: 'json',
+      tookVersion: '1.2.0',
+      reason: { kind: 'no-graph', version: '1.4.2', hasGivenUp: true },
+      steps: [],
     }]);
   });
 
@@ -545,18 +606,7 @@ describe('planAdvisoryFix on a package it holds', () =>
     const fix = await plan({
       project: { dependencies: { http: '^1.0.0' } },
       packages: {
-        http: [
-          {
-            version: '1.0.0',
-            dependencies: { json: '^1.0.0' },
-            platform: [buildSpecAcceptedCheck([{ json: '1.0.0' }])],
-          },
-          {
-            version: '2.0.0',
-            dependencies: { json: '^2.0.0' },
-            platform: [buildSpecAcceptedCheck([{ json: '2.0.0' }])],
-          },
-        ],
+        http: [buildHttpVersion('1.0.0'), buildHttpVersion('2.0.0')],
         json: [buildAffected('1.0.0'), { version: '2.0.0' }],
       },
       locked: { http: '1.0.0', json: '1.0.0' },
@@ -574,18 +624,7 @@ describe('planAdvisoryFix on a package it holds', () =>
     const fix = await plan({
       project: { dependencies: { http: '^1.0.0' }, unsafeDependencies: { json: '^1.0.0' } },
       packages: {
-        http: [
-          {
-            version: '1.0.0',
-            dependencies: { json: '^1.0.0' },
-            platform: [buildSpecAcceptedCheck([{ json: '1.0.0' }])],
-          },
-          {
-            version: '2.0.0',
-            dependencies: { json: '^2.0.0' },
-            platform: [buildSpecAcceptedCheck([{ json: '2.0.0' }])],
-          },
-        ],
+        http: [buildHttpVersion('1.0.0'), buildHttpVersion('2.0.0')],
         json: [buildAffected('1.0.0'), { version: '2.0.0' }],
       },
       locked: { http: '1.0.0', json: '1.0.0' },
@@ -714,11 +753,7 @@ describe('planAdvisoryFix on a package it holds', () =>
     const fix = await plan({
       project: { dependencies: { http: '^1.0.0' } },
       packages: {
-        http: [{
-          version: '1.0.0',
-          dependencies: { json: '^1.0.0' },
-          platform: [buildSpecAcceptedCheck([{ json: '1.0.0' }])],
-        }],
+        http: [buildHttpVersion('1.0.0')],
         json: [buildAffected('1.0.0'), { version: '2.0.0' }],
       },
       locked: { http: '1.0.0', json: '1.0.0' },
@@ -746,11 +781,7 @@ describe('planAdvisoryFix on a package it holds', () =>
     const fix = await plan({
       project: { dependencies: { http: '^1.0.0' } },
       packages: {
-        http: [{
-          version: '1.0.0',
-          dependencies: { json: '^1.0.0' },
-          platform: [buildSpecAcceptedCheck([{ json: '1.0.0' }])],
-        }],
+        http: [buildHttpVersion('1.0.0')],
         json: [buildAffected('1.0.0'), { version: '1.1.0' }],
       },
       locked: { http: '1.0.0', json: '1.0.0' },
@@ -789,7 +820,7 @@ describe('planAdvisoryFix on a package it holds', () =>
     expect(fix.held).toMatchObject([{ reason: { kind: 'none-published' }, steps: [] }]);
   });
 
-  it.each<{ title: string; project: ProjectFixture; versions: SpecAgedVersion[]; command: string; }>([
+  it.each<{ title: string; project: SpecProjectManifestFields; versions: SpecAgedVersion[]; command: string; }>([
     {
       title: 'a caret range on the nearest version',
       project: { dependencies: { json: '^1.0.0' } },
@@ -872,15 +903,6 @@ describe('planAdvisoryFix on a package it holds', () =>
 
   it('gives up on a package that is too hard to search, and leaves the others their fix', async () =>
   {
-    const contradicting = Object.fromEntries(
-      Object.entries(buildContradictingDependencies(13)).map(([name, versions]) =>
-      {
-        return [
-          name,
-          Object.entries(versions).map(([version, dependencies]) => ({ version: version, dependencies: dependencies })),
-        ];
-      }),
-    );
     const fix = await plan({
       project: { dependencies: { http: '^1.0.0', json: '^1.0.0', yaml: '^1.0.0' } },
       packages: {
@@ -890,7 +912,7 @@ describe('planAdvisoryFix on a package it holds', () =>
           { version: '1.1.0', dependencies: buildContradictingRootRanges(13) },
         ],
         yaml: [buildAffected('1.0.0', { severity: 'low' }), { version: '1.1.0', hoursAgo: 1 }],
-        ...contradicting,
+        ...buildContradictingPackages(),
       },
       locked: { http: '1.0.0', json: '1.0.0', yaml: '1.0.0' },
     });

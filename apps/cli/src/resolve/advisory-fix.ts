@@ -2,7 +2,6 @@ import type { AdvisorySeverity } from '@rattlebell/contract/advisories';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
-import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
@@ -12,6 +11,7 @@ import type {
   CandidateContext,
   RefusedVersion,
   YoungVersion,
+  YoungVersionSearchRule,
 } from '@rattlebell/resolver/version-refusals';
 
 import { compareSeverities } from '@rattlebell/contract/advisories';
@@ -40,7 +40,7 @@ import {
 
 import type { HeldFix, HeldFixAge, HeldFixReason } from './held-fix.ts';
 import type { AffectedVersion } from './locked-versions.ts';
-import type { LoadDocument, LocalPackage, ProjectGraph } from './resolve.ts';
+import type { ProjectGraph, ResolutionInputs } from './resolve.ts';
 
 import { collectReachableNames } from '../lib/locked-packages.ts';
 import { listFixSteps } from './held-fix.ts';
@@ -56,19 +56,10 @@ export type AdvisoryFix = {
   held: HeldFix[];
 };
 
-type AdvisoryFixParams = {
-  root: ProjectManifest;
-  // The one the lockfile holds; null for a project without a pin.
-  compiler: CompilerIdentity | null;
-  // The path dependencies of the root and of each other, by crate name.
-  locals: Record<PackageName, LocalPackage>;
-  loadDocument: LoadDocument;
-  now: Date;
+type AdvisoryFixParams = Omit<ResolutionInputs, 'young' | 'locked' | 'released'> & {
   lockfile: LockfileFormat2;
   // Of the AdvisoryReport of the lockfile.
   affected: AffectedVersion[];
-  // The value of --registry the commands of the steps need, null for none.
-  registry: string | null;
 };
 
 // A package an advisory reaches at its locked version.
@@ -83,8 +74,8 @@ type FixTarget = {
 type SearchReach = {
   // Whether a locked package that is no target may leave its lock.
   mayOthersMove: boolean;
-  // Whether a target may go to an older version where no newer one stands.
-  mayTargetsGoBack: boolean;
+  // The targets that may go to an older version where no newer one stands.
+  namesAllowedBack: Set<PackageName>;
 };
 
 type FixSearch = {
@@ -92,7 +83,7 @@ type FixSearch = {
   lockfile: LockfileFormat2;
   targets: FixTarget[];
   reach: SearchReach;
-  young: 'wait' | 'take';
+  young: YoungVersionSearchRule;
   liftedNames: Set<PackageName>;
   budget: SearchBudget;
 };
@@ -106,46 +97,67 @@ type FixedProject = {
 type TargetFix = {
   // null where no target moves.
   graph: ProjectGraph | null;
-  // The targets whose search ran out of tries.
+  // The targets that stay locked or go back because a search ran out of tries.
   givenUpNames: Set<PackageName>;
 };
+
+type ReachSearch = {
+  graph: ProjectGraph | null;
+  // Whether it found no graph because it ran out of tries.
+  hasGivenUp: boolean;
+};
+
+type TargetsSearchFound = {
+  kind: 'found';
+  fix: TargetFix;
+};
+
+type TargetsSearchNone = {
+  kind: 'none';
+  // Whether the search ran out of tries, so a graph may still exist.
+  hasGivenUp: boolean;
+};
+
+type TargetsSearch = TargetsSearchFound | TargetsSearchNone;
 
 type FoundReason = {
   reason: HeldFixReason;
   needsYoungVersion: boolean;
 };
 
-const targetsAloneReach: SearchReach = { mayOthersMove: false, mayTargetsGoBack: false };
-const everyPackageReach: SearchReach = { mayOthersMove: true, mayTargetsGoBack: true };
-
-const joinReaches = [targetsAloneReach, everyPackageReach];
+const targetsAloneReach: SearchReach = { mayOthersMove: false, namesAllowedBack: new Set() };
 
 // What a held package is searched without, the least first. The first graph that stands names the reason.
 const reasonSearches: { young: FixSearch['young']; areRangesLifted: boolean; }[] = [
-  { young: 'take', areRangesLifted: false },
-  { young: 'wait', areRangesLifted: true },
-  { young: 'take', areRangesLifted: true },
+  { young: { kind: 'take' }, areRangesLifted: false },
+  { young: { kind: 'wait' }, areRangesLifted: true },
+  { young: { kind: 'take' }, areRangesLifted: true },
 ];
 
 // A search without any conflict takes one try for each package of the graph, so this leaves room for a few conflicts.
 const PACKAGE_TRY_MIN_COUNT = 4;
+
+// The reaches of searchTargetsGraph and one search to bring a target forward.
+const TARGETS_SEARCH_MIN_COUNT = 4;
 
 const buildFixBudget = (): SearchBudget =>
 {
   return { versionTriesLeft: VERSION_TRY_MAX_COUNT };
 };
 
-// Takes the share of the next package out of the budget: an even part of what is left for the packages to come, never
-// below what its searches need where no version is in dispute. returnShare gives back what the package did not spend.
+// Takes the share of the next part, a package or one search, out of the budget: an even part of what is left for the
+// parts to come, never below what its searches need where no version is in dispute. returnShare gives back what the part
+// did not spend.
 const takeShare = (params: {
   budget: SearchBudget;
-  packagesLeft: number;
+  // This one and those to come.
+  partsLeft: number;
   lockfile: LockfileFormat2;
-  // The searches the package may run.
+  // The searches the part may run.
   searchCount: number;
 }): SearchBudget =>
 {
-  const evenPart = Math.ceil(params.budget.versionTriesLeft / params.packagesLeft);
+  const evenPart = Math.ceil(params.budget.versionTriesLeft / params.partsLeft);
   const minimum = PACKAGE_TRY_MIN_COUNT * listPackageNames(params.lockfile.packages).length * params.searchCount;
   const versionTries = Math.min(params.budget.versionTriesLeft, Math.max(evenPart, minimum));
 
@@ -192,20 +204,25 @@ const findLockedVersion = (lockfile: LockfileFormat2, name: PackageName): Versio
   return findLockedRegistryPackage(lockfile, name)?.version ?? null;
 };
 
-// The newer ones first, then the older ones, each from the locked version on, which stands in neither.
-const sortNearestFirst = (versions: PackageVersion[], lockedVersion: Version): PackageVersion[] =>
+const hasGoneBack = (lockfile: LockfileFormat2, target: FixTarget): boolean =>
+{
+  const version = findLockedVersion(lockfile, target.name);
+
+  return version !== null && compareVersions(version, target.lockedVersion) < 0;
+};
+
+// Each part from the locked version on, which stands in neither.
+const splitNearestFirst = (
+  versions: PackageVersion[],
+  lockedVersion: Version,
+): { newer: PackageVersion[]; older: PackageVersion[]; } =>
 {
   const newestFirst = sortVersionsNewestFirst(versions);
 
-  return [
-    ...newestFirst.filter((version) => compareVersions(version.version, lockedVersion) > 0).toReversed(),
-    ...newestFirst.filter((version) => compareVersions(version.version, lockedVersion) < 0),
-  ];
-};
-
-const listNewerVersions = (versions: PackageVersion[], lockedVersion: Version): PackageVersion[] =>
-{
-  return versions.filter((version) => compareVersions(version.version, lockedVersion) > 0);
+  return {
+    newer: newestFirst.filter((version) => compareVersions(version.version, lockedVersion) > 0).toReversed(),
+    older: newestFirst.filter((version) => compareVersions(version.version, lockedVersion) < 0),
+  };
 };
 
 // Of versions no range admitted, since a project takes a prerelease only where its range names one.
@@ -222,22 +239,18 @@ const putPrereleasesLast = (versions: PackageVersion[]): PackageVersion[] =>
 const listMoves = (params: {
   versions: PackageVersion[];
   lockedVersion: Version;
+  // Whether an older version may follow the newer ones.
+  mayGoBack: boolean;
   compiler: CompilerIdentity | null;
   areRangesLifted: boolean;
 }): PackageVersion[] =>
 {
-  const moves = sortNearestFirst(params.versions, params.lockedVersion).toSorted((left, right) =>
+  const { newer, older } = splitNearestFirst(params.versions, params.lockedVersion);
+  const compareTiers = (left: PackageVersion, right: PackageVersion): number =>
   {
-    const isLeftNewer = compareVersions(left.version, params.lockedVersion) > 0;
-    const isRightNewer = compareVersions(right.version, params.lockedVersion) > 0;
-
-    if (isLeftNewer !== isRightNewer)
-    {
-      return isLeftNewer ? -1 : 1;
-    }
-
     return getPlatformTierRank(left, params.compiler) - getPlatformTierRank(right, params.compiler);
-  });
+  };
+  const moves = [...newer.toSorted(compareTiers), ...(params.mayGoBack ? older.toSorted(compareTiers) : [])];
 
   return params.areRangesLifted ? putPrereleasesLast(moves) : moves;
 };
@@ -252,21 +265,21 @@ const arrangeFixVersions = (params: {
   name: PackageName;
 }): PackageVersion[] =>
 {
-  const { lockfile, targets, reach, liftedNames } = params.search;
   const unaffected = params.versions.filter((version) => !isAffected(version));
-  const target = targets.find((candidate) => candidate.name === params.name);
+  const target = params.search.targets.find((candidate) => candidate.name === params.name);
 
   if (target !== undefined)
   {
     return listMoves({
-      versions: reach.mayTargetsGoBack ? unaffected : listNewerVersions(unaffected, target.lockedVersion),
+      versions: unaffected,
       lockedVersion: target.lockedVersion,
+      mayGoBack: params.search.reach.namesAllowedBack.has(params.name),
       compiler: params.compiler,
-      areRangesLifted: liftedNames.has(params.name),
+      areRangesLifted: params.search.liftedNames.has(params.name),
     });
   }
 
-  const lockedVersion = findLockedVersion(lockfile, params.name);
+  const lockedVersion = findLockedVersion(params.search.lockfile, params.name);
 
   if (lockedVersion === null)
   {
@@ -276,7 +289,7 @@ const arrangeFixVersions = (params: {
   const locked = params.versions.filter((version) => version.version === lockedVersion);
 
   // A lock that is no candidate, such as one that is too young, stands in no install either, so its package has to move.
-  if (locked.length > 0 && !reach.mayOthersMove)
+  if (locked.length > 0 && !params.search.reach.mayOthersMove)
   {
     return locked;
   }
@@ -286,8 +299,9 @@ const arrangeFixVersions = (params: {
     ...listMoves({
       versions: unaffected,
       lockedVersion: lockedVersion,
+      mayGoBack: true,
       compiler: params.compiler,
-      areRangesLifted: liftedNames.has(params.name),
+      areRangesLifted: params.search.liftedNames.has(params.name),
     }),
   ];
 };
@@ -298,11 +312,7 @@ const searchFixGraph = async (
 ): Promise<BellResult<ProjectGraph | null>> =>
 {
   return await searchProjectGraph({
-    root: params.root,
-    compiler: params.compiler,
-    locals: params.locals,
-    loadDocument: params.loadDocument,
-    now: params.now,
+    ...params,
     locked: search.lockfile,
     young: search.young,
     targets: new Set(search.targets.map((target) => target.name)),
@@ -315,30 +325,143 @@ const searchFixGraph = async (
   });
 };
 
+// One of the searches of a set of targets, with its share of their budget.
+const searchReachGraph = async (params: {
+  fix: AdvisoryFixParams;
+  targets: FixTarget[];
+  reach: SearchReach;
+  budget: SearchBudget;
+  // This one and those that may follow it on the same budget.
+  searchesLeft: number;
+}): Promise<BellResult<ReachSearch>> =>
+{
+  const share = takeShare({
+    budget: params.budget,
+    partsLeft: params.searchesLeft,
+    lockfile: params.fix.lockfile,
+    searchCount: 1,
+  });
+  const graph = await searchFixGraph(params.fix, {
+    lockfile: params.fix.lockfile,
+    targets: params.targets,
+    reach: params.reach,
+    young: { kind: 'wait' },
+    liftedNames: new Set(),
+    budget: share,
+  });
+
+  if (!graph.success)
+  {
+    return graph;
+  }
+
+  const hasGivenUp = graph.value === null && hasRunOut(share);
+
+  returnShare(params.budget, share);
+
+  return { success: true, value: { graph: graph.value, hasGivenUp: hasGivenUp } };
+};
+
+// Takes the leave to go back from each target that can do without it, the most severe first, so the fewest go back that
+// the graph needs. What stands with a set of them going back stands with a larger one too, so one pass is enough.
+const bringTargetsForward = async (params: {
+  fix: AdvisoryFixParams;
+  targets: FixTarget[];
+  graph: ProjectGraph;
+  budget: SearchBudget;
+}): Promise<BellResult<TargetFix>> =>
+{
+  const namesAllowedBack = new Set(params.targets.map((target) => target.name));
+  const givenUpNames = new Set<PackageName>();
+  let graph = params.graph;
+
+  for (const [i, target] of params.targets.entries())
+  {
+    namesAllowedBack.delete(target.name);
+
+    if (!hasGoneBack(graph.lockfile, target))
+    {
+      continue;
+    }
+
+    const found = await searchReachGraph({
+      fix: params.fix,
+      targets: params.targets,
+      reach: { mayOthersMove: true, namesAllowedBack: namesAllowedBack },
+      budget: params.budget,
+      searchesLeft: params.targets.length - i,
+    });
+
+    if (!found.success)
+    {
+      return found;
+    }
+
+    if (found.value.graph !== null)
+    {
+      graph = found.value.graph;
+
+      continue;
+    }
+
+    namesAllowedBack.add(target.name);
+
+    if (found.value.hasGivenUp)
+    {
+      givenUpNames.add(target.name);
+    }
+  }
+
+  return { success: true, value: { graph: graph, givenUpNames: givenUpNames } };
+};
+
+// A graph in which every one of the targets leaves its lock.
 const searchTargetsGraph = async (params: {
   fix: AdvisoryFixParams;
   targets: FixTarget[];
   budget: SearchBudget;
-}): Promise<BellResult<ProjectGraph | null>> =>
+}): Promise<BellResult<TargetsSearch>> =>
 {
-  for (const reach of joinReaches)
+  // The last one admits every graph the ones before it admit, so it alone says whether there is none.
+  const reaches: SearchReach[] = [
+    targetsAloneReach,
+    { mayOthersMove: true, namesAllowedBack: new Set() },
+    { mayOthersMove: true, namesAllowedBack: new Set(params.targets.map((target) => target.name)) },
+  ];
+  let hasGivenUp = false;
+
+  for (const [i, reach] of reaches.entries())
   {
-    const graph = await searchFixGraph(params.fix, {
-      lockfile: params.fix.lockfile,
+    const found = await searchReachGraph({
+      fix: params.fix,
       targets: params.targets,
       reach: reach,
-      young: 'wait',
-      liftedNames: new Set(),
       budget: params.budget,
+      // bringTargetsForward counts as one more.
+      searchesLeft: reaches.length + 1 - i,
     });
 
-    if (!graph.success || graph.value !== null)
+    if (!found.success)
     {
-      return graph;
+      return found;
     }
+
+    if (found.value.graph !== null)
+    {
+      const forward = await bringTargetsForward({
+        fix: params.fix,
+        targets: params.targets,
+        graph: found.value.graph,
+        budget: params.budget,
+      });
+
+      return forward.success ? { success: true, value: { kind: 'found', fix: forward.value } } : forward;
+    }
+
+    hasGivenUp = found.value.hasGivenUp;
   }
 
-  return { success: true, value: null };
+  return { success: true, value: { kind: 'none', hasGivenUp: hasGivenUp } };
 };
 
 // One by one, the most severe first. What stands in no graph with those that joined before it stands in none with those
@@ -351,9 +474,10 @@ const joinTargets = async (params: {
 }): Promise<BellResult<TargetFix>> =>
 {
   const budget = buildFixBudget();
+  // Of the targets that did not join.
   const givenUpNames = new Set<PackageName>();
   let joined: FixTarget[] = [];
-  let graph: ProjectGraph | null = null;
+  let joinedFix: TargetFix = { graph: null, givenUpNames: new Set() };
 
   for (const [i, target] of params.targets.entries())
   {
@@ -372,9 +496,9 @@ const joinTargets = async (params: {
 
     const share = takeShare({
       budget: budget,
-      packagesLeft: params.targets.length - i,
+      partsLeft: params.targets.length - i,
       lockfile: params.fix.lockfile,
-      searchCount: joinReaches.length,
+      searchCount: TARGETS_SEARCH_MIN_COUNT,
     });
     const found = await searchTargetsGraph({ fix: params.fix, targets: candidates, budget: share });
 
@@ -383,38 +507,46 @@ const joinTargets = async (params: {
       return found;
     }
 
-    if (found.value !== null)
+    switch (found.value.kind)
     {
-      joined = candidates;
-      graph = found.value;
-    }
-    else if (hasRunOut(share))
-    {
-      givenUpNames.add(target.name);
+      case 'found':
+        joined = candidates;
+        joinedFix = found.value.fix;
+        break;
+      case 'none':
+        if (found.value.hasGivenUp)
+        {
+          givenUpNames.add(target.name);
+        }
+
+        break;
     }
 
     returnShare(budget, share);
   }
 
-  return { success: true, value: { graph: graph, givenUpNames: givenUpNames } };
+  return {
+    success: true,
+    value: { graph: joinedFix.graph, givenUpNames: new Set([...joinedFix.givenUpNames, ...givenUpNames]) },
+  };
 };
 
 const searchTargetFix = async (fix: AdvisoryFixParams, targets: FixTarget[]): Promise<BellResult<TargetFix>> =>
 {
-  const budget = buildFixBudget();
-  const graph = await searchTargetsGraph({ fix: fix, targets: targets, budget: budget });
+  const found = await searchTargetsGraph({ fix: fix, targets: targets, budget: buildFixBudget() });
 
-  if (!graph.success)
+  if (!found.success)
   {
-    return graph;
+    return found;
   }
 
-  if (graph.value !== null)
+  switch (found.value.kind)
   {
-    return { success: true, value: { graph: graph.value, givenUpNames: new Set() } };
+    case 'found':
+      return { success: true, value: found.value.fix };
+    case 'none':
+      return await joinTargets({ fix: fix, targets: targets, hasGivenUpOnAll: found.value.hasGivenUp });
   }
-
-  return await joinTargets({ fix: fix, targets: targets, hasGivenUpOnAll: hasRunOut(budget) });
 };
 
 // The ranges of the locked graph as it stands, also where one of its locks is too young by now; none where the project
@@ -428,7 +560,7 @@ const loadLockedRequirements = async (
     lockfile: fix.lockfile,
     targets: [],
     reach: targetsAloneReach,
-    young: 'take',
+    young: { kind: 'take' },
     liftedNames: new Set(),
     budget: budget,
   });
@@ -497,7 +629,10 @@ const searchReason = async (params: {
     const graph = await searchFixGraph(params.fix, {
       lockfile: params.fixed.lockfile,
       targets: [params.target],
-      reach: { mayOthersMove: true, mayTargetsGoBack: params.tookVersion === null },
+      reach: {
+        mayOthersMove: true,
+        namesAllowedBack: new Set(params.tookVersion === null ? [params.target.name] : []),
+      },
       young: search.young,
       liftedNames: search.areRangesLifted
         ? collectNamesAbove(params.fixed.lockfile, params.target.name)
@@ -555,12 +690,11 @@ const buildNotAcceptedReason = (params: {
   requirements: RangeRequirement[];
 }): HeldFixReason =>
 {
-  const { name } = params.document;
   const waivable = findWaivableVersion(params.nearestFirst, params.refused);
 
   if (waivable === null)
   {
-    throw new Error(`The platform holds back no version of ${name}, so no waiver helps.`);
+    throw new Error(`The platform holds back no version of ${params.document.name}, so no waiver helps.`);
   }
 
   const { version, publishedAt } = waivable.version;
@@ -573,25 +707,28 @@ const buildNotAcceptedReason = (params: {
   const isYoung = findReleaseAgeWait({
     settings: params.fix.root,
     now: params.fix.now,
-    name: name,
+    name: params.document.name,
     publishedAt: publishedAt,
   }) !== null;
-  const hasOverride = findOwnEntry(params.fix.root.overrides, name) !== null;
+  const hasOverride = findOwnEntry(params.fix.root.overrides, params.document.name) !== null;
 
   return {
     kind: 'not-accepted',
     versions: params.refused,
     waiver: buildHeldBackWaiver(
       {
-        name: name,
+        name: params.document.name,
         unaccepted: [waivable.refused],
         commandRange: isAffectedAdmitted ? buildExactRange(version) : caretRange,
       },
       { young: { kind: isYoung ? 'take' : 'wait' }, registry: params.fix.registry },
     ),
     // The call writes the range of the project itself, which an override holds in place of.
-    requirements: listExcludingRequirements({ name: name, version: version, requirements: params.requirements })
-      .filter((requirement) => requirement.requester.kind !== 'root' || hasOverride),
+    requirements: listExcludingRequirements({
+      name: params.document.name,
+      version: version,
+      requirements: params.requirements,
+    }).filter((requirement) => requirement.requester.kind !== 'root' || hasOverride),
   };
 };
 
@@ -606,13 +743,10 @@ const buildDocumentReason = (params: {
   hasGivenUp: boolean;
 }): HeldFixReason =>
 {
-  const { name, lockedVersion } = params.target;
-  const requirements = params.requirements.filter((requirement) => requirement.name === name);
+  const requirements = params.requirements.filter((requirement) => requirement.name === params.target.name);
   const unaffected = listPublishedVersions(params.document).filter((version) => !isAffected(version));
-  const wanted = sortNearestFirst(
-    params.tookVersion === null ? unaffected : listNewerVersions(unaffected, lockedVersion),
-    lockedVersion,
-  );
+  const { newer, older } = splitNearestFirst(unaffected, params.target.lockedVersion);
+  const wanted = params.tookVersion === null ? [...newer, ...older] : newer;
   const admitted = listVersionsSatisfyingAll(wanted, requirements);
   const judged = admitted.length > 0 ? admitted : putPrereleasesLast(wanted);
   const [nearest] = judged;
@@ -631,7 +765,7 @@ const buildDocumentReason = (params: {
   });
   const heldBack = judgeHeldBackVersions(judged, (version) =>
   {
-    return findCandidateRefusal({ context: context, name: name, version: version });
+    return findCandidateRefusal({ context: context, name: params.target.name, version: version });
   });
 
   switch (heldBack?.kind)
@@ -651,12 +785,15 @@ const buildDocumentReason = (params: {
     {
       const candidate = judged.find((version) =>
       {
-        return findCandidateRefusal({ context: context, name: name, version: version }) === null;
+        return findCandidateRefusal({ context: context, name: params.target.name, version: version }) === null;
       }) ?? nearest;
       // An override holds in place of the range of a registry package.
-      const keepingOut = findOwnEntry(params.fix.root.overrides, name) === null
-        ? listExcludingRequirements({ name: name, version: candidate.version, requirements: requirements })
-          .filter((requirement) => requirement.requester.kind === 'registry')
+      const keepingOut = findOwnEntry(params.fix.root.overrides, params.target.name) === null
+        ? listExcludingRequirements({
+          name: params.target.name,
+          version: candidate.version,
+          requirements: requirements,
+        }).filter((requirement) => requirement.requester.kind === 'registry')
         : [];
 
       return keepingOut.length === 0 || params.hasGivenUp
@@ -769,7 +906,7 @@ const loadHeldFixes = async (params: {
   {
     const share = takeShare({
       budget: budget,
-      packagesLeft: params.heldTargets.length - i,
+      partsLeft: params.heldTargets.length - i,
       lockfile: params.lockfile,
       searchCount: reasonSearches.length,
     });
