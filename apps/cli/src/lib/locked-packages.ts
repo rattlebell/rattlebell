@@ -144,12 +144,37 @@ export const collectReachableNames = <TName extends string>(params: {
 export const collectNamesLeadingTo = (packages: LockfileFormat2['packages'], name: PackageName): Set<PackageName> =>
 {
   const entries = listPackageEntries(packages);
+
+  // Where no package depends on this one, there is no walk to prepare.
+  if (!entries.some(([, entry]) => entry.dependencies.includes(name)))
+  {
+    return new Set([name]);
+  }
+
+  // Walk the edges backwards without scanning the whole lockfile again at every step. Keep the order of its entries
+  // for the packages that name the same dependency.
+  const dependents = new Map<PackageName, PackageName[]>();
+
+  for (const [entryName, entry] of entries)
+  {
+    for (const dependency of entry.dependencies)
+    {
+      const parents = dependents.get(dependency);
+
+      if (parents === undefined)
+      {
+        dependents.set(dependency, [entryName]);
+      }
+      else
+      {
+        parents.push(entryName);
+      }
+    }
+  }
+
   const names = collectReachableNames({
     startNames: [name],
-    getNextNames: (reachedName) =>
-    {
-      return entries.flatMap(([entryName, entry]) => entry.dependencies.includes(reachedName) ? [entryName] : []);
-    },
+    getNextNames: (reachedName) => dependents.get(reachedName) ?? [],
   });
 
   return new Set(names.keys());
