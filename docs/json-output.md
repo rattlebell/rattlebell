@@ -299,12 +299,13 @@ The result of `bell advisory file`, `change`, `withdraw`, and `info` is the [adv
 
 The result of `bell advisory ls` holds the `name` of the package and its `advisories`, each in this form, the withdrawn ones included.
 
-In the result of `bell info`, each version of the `document` lists in `advisories` those that reach it, each with its `id`, its `severity`, its summary as the `message`, `fixed`, which is `null` while no version fixes it, and `publishedAt`. A withdrawn advisory reaches no version. The list is empty where the registry knows no advisory for the version, and the field is left out where the registry [sends none at all](/docs/advisories#a-registry-without-advisories).
+In the result of `bell info`, each version of the `document` lists in `advisories` those that reach it, each with its `id`, its `severity`, its summary as the `message`, `fixed`, which is `null` while no version fixes it, and `publishedAt`. A withdrawn advisory reaches no version. `servesAdvisories`, beside the `document`, is `false` where the registry [sends no advisories](/docs/advisories#a-registry-without-advisories), so an empty list says nothing there.
 
 The result of `bell install`, of `bell fetch`, and of `bell update` holds in `advisories` what the registry says of the locked versions. The result of `bell add` and of `bell remove` holds the same under `install`:
 
 - `affected`: an entry for each advisory that reaches a locked version, with the `name`, the `version`, and the `advisory` in the form a version of `bell info` lists it. A version two advisories reach stands there twice.
 - `unserved`: the names of the packages whose registry sends no advisories, so one that reaches them would not show.
+- `fixCommand`: the call of `bell audit --fix` that moves off them, `null` where `affected` is empty.
 
 ```json
 {
@@ -322,7 +323,8 @@ The result of `bell install`, of `bell fetch`, and of `bell update` holds in `ad
         }
       }
     ],
-    "unserved": []
+    "unserved": [],
+    "fixCommand": "bell audit --fix"
   }
 }
 ```
@@ -524,6 +526,14 @@ The kinds of `reason` are:
 - `not-accepted`: the platform holds back the `versions`, each with its `version` and its `reason`. `waiver` holds in `command` the call that takes one anyway, in `list` the list of `rattlebell.json` it writes to, and in `warningText` the sentence that leaves this to the user, so a script or an agent does not run it by itself. `requirements` lists the ranges and overrides that keep the version out as well, and is empty where the waiver is enough.
 - `none-published`: an advisory reaches every published version, or every newer one where the fix took an older version.
 - `no-graph`: no set of versions that fit together was found with the `version`. `hasGivenUp` is `true` where the search stopped at its limit, so one may still exist.
+
+An entry of `requirements` is one range that keeps the version out:
+
+- `name` and `range`: the package it is on, and the range that counts.
+- `overriddenRange`: the declared range where an override of the project stands in its place, else `null`.
+- `requester`: what declares it, an object with a `kind`: `root` for the project itself, `path` for a path dependency, with its `name`, or `registry` for a package of the registry, with its `name` and `version`.
+
+An entry of `rangeChanges` is one range the project has to change. `accepted` holds the `name` and the `version` it has to let in. Its `kind` is `override` for an entry of `overrides` in `rattlebell.json`, or `declared` for a range in a manifest. A `declared` one holds the `requirement`, with the `name`, the `declaredRange`, and the `requester` as above.
 
 ## What a fetch loaded
 

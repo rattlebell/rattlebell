@@ -174,7 +174,7 @@ What it does not do:
 - **It widens no range.** It never edits `rattlebell.json`, and stays inside its ranges and [overrides](/docs/dependencies#overrides).
 - **It lifts no minimum release age.** A fixed version that is too young stays out; [Security](/docs/security#advisories) says why.
 - **It takes an older version only as the last way**, where no newer one fits, and marks it in the plan as `an older version`.
-- **It moves no package for a yank or a refusal.** Such a version stays a finding with a command of its own.
+- **It starts for advisories alone.** Where none reaches a locked version, it moves nothing, and a yank or a refusal stays a finding with a command of its own. But a fix locks only versions an install may take, so beside its own moves it also moves a package locked at one that is refused, unpublished, or too young. The plan shows that move too.
 - **It brings in no new affected version.** No package moves to a version an advisory reaches.
 
 A package it cannot fix is listed under `Not fixed`, in the plan and in the result, with the reason and, where you can do something about it, the steps in their order. One it took to an older version is listed under `Moved to an older version`, with the reason why no newer one came. The reasons are:
