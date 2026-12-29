@@ -1,0 +1,107 @@
+{
+  "commands": [
+    {
+      "name": "prove",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "{\"reason\":\"prove-finished\",\"version\":1,\"verdict\":\"proved\",\"exit_status\":0,\"goals\":0,\"errors\":0,\"message\":null,\"tests_not_run\":1}"
+      ],
+      "stderr": [
+        "    Checking the proof kit of /tmp/rattle-release/release4",
+        "     Proving acme__greeting___tone v1.2.0 (acme__greeting___tone)",
+        "     Proving acme__greeting v1.2.0 (acme__greeting)",
+        "     Proving acme__shout___tens v1.2.0 (acme__shout___tens)",
+        "     Proving acme__shout___scale v1.2.0 (acme__shout___scale)",
+        "     Proving acme__shout v1.2.0 (acme__shout)",
+        "     Proving acme__shout___finale v1.2.0 (acme__shout___finale)",
+        "     Proving proof_root v1.2.0 (proof_root)",
+        "     Proving the program `proof_root` as a whole",
+        "      Proved `acme__greeting___tone`, `acme__greeting`, `acme__shout___tens`, `acme__shout___scale`, `acme__shout`, `acme__shout___finale`, `proof_root` (41 steps, 45.4s)",
+        "        Made the proved program <work folder>/target/prove/bin/proof_root",
+        "note: this proof is for no features (another feature set is another program).",
+        "note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them.",
+        "note: `prove` ran no tests, and this package has 1 `#[test]` function: a test that fails need not stop a proof. Run them with `cargo-rattle test`."
+      ],
+      "proofRecord": {
+        "compiler_sha256": "92172bca5632c6940f13a93da7af946df35c637191c1d41e501b0d5a80ff3570",
+        "format": 1,
+        "kit_sha256": "a908244b58acceca1c1e312c0c7c93977f1dba1d703f4dd2cccdb5d504247ce3",
+        "programs": {
+          "proof_root": {
+            "crates": [
+              "acme__greeting___tone",
+              "acme__greeting",
+              "acme__shout___tens",
+              "acme__shout___scale",
+              "acme__shout",
+              "acme__shout___finale",
+              "proof_root"
+            ],
+            "features": {
+              "acme__greeting": [],
+              "acme__greeting___tone": [],
+              "acme__shout": [],
+              "acme__shout___finale": [],
+              "acme__shout___scale": [],
+              "acme__shout___tens": [],
+              "proof_root": []
+            },
+            "files": {
+              "acme__greeting:proofs/Lib.antt": "b510b8cf4edabe0bf22d3006b57470800382f56961590e5572493810c38efc7d",
+              "acme__greeting:src/lib.rt": "c7d1e83f1bc8053f0e12b8b5e2b7f48ac2fc966b00ac90652c980c468f16f119",
+              "acme__greeting___tone:proofs/Lib.antt": "b510b8cf4edabe0bf22d3006b57470800382f56961590e5572493810c38efc7d",
+              "acme__greeting___tone:src/lib.rt": "35401d0c2a10f6680a5fc5faede1b112415d67df32a2aadb3d526fad366fef2d",
+              "acme__shout:proofs/Lib.antt": "ac0588784ba4349aa14d09891fe6c6e5eed4aae764c1fda1b46e9cea7df81fd2",
+              "acme__shout:src/lib.rt": "3798ce2e1dd5d4911b72778728f79786c0bd873cff2cb0d56dc02a020ef2accf",
+              "acme__shout___finale:proofs/Lib.antt": "b510b8cf4edabe0bf22d3006b57470800382f56961590e5572493810c38efc7d",
+              "acme__shout___finale:src/lib.rt": "29e1901e8553bba11d5c33332bc6c01bf88c009ec999a55bd82ecdfcab7f8c89",
+              "acme__shout___scale:proofs/Lib.antt": "b510b8cf4edabe0bf22d3006b57470800382f56961590e5572493810c38efc7d",
+              "acme__shout___scale:src/lib.rt": "96d42bcbb50d26687adbb14e9f3bff77085a57f848737781451de607e68488eb",
+              "acme__shout___tens:proofs/Lib.antt": "b510b8cf4edabe0bf22d3006b57470800382f56961590e5572493810c38efc7d",
+              "acme__shout___tens:src/lib.rt": "cf218d1bee7506266556094c47458785b83dc93f1ed55923f827a470674aeb9b",
+              "proof_root:src/main.rt": "536e506bb90914c243a12b397b9a998f85ae2cbd9ba02dfd03a9e155ca5ca0f4"
+            },
+            "manifests": {
+              "manifest:Rattle.json": "47bbd352999654827e0e44cdd4c62fa59e9a2018adcb55dee96fa9198ef585fc"
+            },
+            "named": {
+              "acme__greeting": [
+                "greeting_volume"
+              ],
+              "acme__greeting___tone": [
+                "base_volume"
+              ],
+              "acme__shout": [
+                "ENDING",
+                "RAW_ENDING",
+                "shout_volume"
+              ],
+              "acme__shout___finale": [
+                "finale_volume"
+              ],
+              "acme__shout___scale": [
+                "raise"
+              ],
+              "acme__shout___tens": [
+                "TEN"
+              ],
+              "proof_root": [
+                "__default_allocator-HEAP",
+                "global-extern-Held",
+                "global-extern-allocate",
+                "global-extern-allocate_zeroed",
+                "global-extern-deallocate",
+                "global-extern-reallocate",
+                "main"
+              ]
+            },
+            "verdict": "189b85b9930cff96a05611078637bc08bd5c389771f4966b516d1443a0c96aeb"
+          }
+        }
+      }
+    }
+  ]
+}

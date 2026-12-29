@@ -17,6 +17,7 @@ import { buildSpecManifest } from '../project-manifest.fixtures.ts';
 import { loadProofCrate, loadProofPrograms } from '../proof-crate.ts';
 import { buildProofProject } from '../proof-project.ts';
 import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '../proofs-root.ts';
+import { INTERNAL_CRATES_FOLDER_NAME, PROGRAMS_FOLDER_NAME } from '../source-folders.ts';
 
 export const greetingName = packageNameSchema.parse('acme__greeting');
 export const shoutName = packageNameSchema.parse('acme__shout');
@@ -148,18 +149,50 @@ export const buildShoutPackageWith = (addedText: string): SamplePackage =>
   return buildShoutPackage(`${SHOUT_TEXT}\n${addedText}`);
 };
 
-// The package with the programs, by their names, each with the text of its root file.
-export const addPrograms = (samplePackage: SamplePackage, rootTexts: Record<string, string>): SamplePackage =>
+const addCrates = (params: {
+  samplePackage: SamplePackage;
+  // Such as bins.
+  folderName: string;
+  rootFilePath: string;
+  rootTexts: Record<string, string>;
+}): SamplePackage =>
 {
-  const programFiles = Object.entries(rootTexts).flatMap(([name, rootText]): [string, string][] =>
+  const crateFiles = Object.entries(params.rootTexts).flatMap(([name, rootText]): [string, string][] =>
   {
+    const crateFolderPath = `${params.folderName}/${name}`;
+
     return [
-      [`bins/${name}/src/main.rt`, rootText],
-      [`bins/${name}/${PROOFS_ROOT_PATH}`, DEFAULT_TACTIC_PROOFS_TEXT],
+      [`${crateFolderPath}/${params.rootFilePath}`, rootText],
+      [`${crateFolderPath}/${PROOFS_ROOT_PATH}`, DEFAULT_TACTIC_PROOFS_TEXT],
     ];
   });
 
-  return { ...samplePackage, files: { ...samplePackage.files, ...Object.fromEntries(programFiles) } };
+  return {
+    ...params.samplePackage,
+    files: { ...params.samplePackage.files, ...Object.fromEntries(crateFiles) },
+  };
+};
+
+// The package with the programs, by their names, each with the text of its root file.
+export const addPrograms = (samplePackage: SamplePackage, rootTexts: Record<string, string>): SamplePackage =>
+{
+  return addCrates({
+    samplePackage: samplePackage,
+    folderName: PROGRAMS_FOLDER_NAME,
+    rootFilePath: 'src/main.rt',
+    rootTexts: rootTexts,
+  });
+};
+
+// The package with the internal crates, by the names of their folders, each with the text of its root file.
+export const addInternalCrates = (samplePackage: SamplePackage, rootTexts: Record<string, string>): SamplePackage =>
+{
+  return addCrates({
+    samplePackage: samplePackage,
+    folderName: INTERNAL_CRATES_FOLDER_NAME,
+    rootFilePath: 'src/lib.rt',
+    rootTexts: rootTexts,
+  });
 };
 
 // The second uses the dependency of its package too, and its name is no name of a crate.
@@ -178,6 +211,116 @@ fn main() -> u8 {
 }
 `,
 });
+
+// For a package above it, the test of the first does not run, and the second, which has an open goal, is left out.
+export const greetingWithInternalCratesPackage = addInternalCrates(
+  buildGreetingPackage(`use acme__greeting___tone as tone;
+
+pub fn greeting_volume() -> u8
+    ensures { result ≡ 1 }
+{
+    tone::base_volume()
+}
+`),
+  {
+    tone: `pub fn base_volume() -> u8
+    ensures { result ≡ 1 }
+{
+    1
+}
+
+#[test]
+fn fails_below() {
+    panic!("a dependency ran its tests");
+}
+`,
+    spare: `pub fn spare_volume() -> u8
+    ensures { result ≡ 2 }
+{
+    1
+}
+`,
+  },
+);
+
+const SCALE_TEXT = `use acme__shout___tens::TEN;
+
+pub fn raise(volume: u8) -> u8
+    requires { volume ≤ 25 }
+    ensures { result ≡ volume * 10 }
+{
+    volume * TEN
+}
+`;
+
+const shoutAboveScalePackage = buildShoutPackage(`use acme__greeting::greeting_volume;
+use acme__shout___scale as scale;
+
+// Used by acme__shout___finale.
+/* A comment /* in it */ acme__shout___finale */
+pub const ENDING: &str = "\\" acme__shout___finale";
+pub const RAW_ENDING: &str = r#"" acme__shout___finale"#;
+
+pub fn shout_volume() -> u8
+    ensures { result ≡ 10 {- one less than acme__shout___finale -} }
+{
+    scale::raise(greeting_volume())
+}
+`);
+
+// The library uses scale, which uses tens. It names finale only where no name counts, since finale uses the library, so
+// a name read there would close a circle.
+export const buildShoutPackageWithInternalCrates = (scaleText: string): SamplePackage =>
+{
+  return addInternalCrates(
+    {
+      ...shoutAboveScalePackage,
+      files: {
+        ...shoutAboveScalePackage.files,
+        [PROOFS_ROOT_PATH]: `-- from Rattle.acme__shout___finale.specs use total
+{- {- in it -} -- from Rattle.acme__shout___finale.specs use total -}
+${DEFAULT_TACTIC_PROOFS_TEXT}`,
+      },
+    },
+    {
+      scale: scaleText,
+      tens: 'pub const TEN: u8 = 10;\n',
+      finale: `use acme__shout::shout_volume;
+
+pub fn finale_volume() -> u8
+    ensures { result ≡ 11 }
+{
+    shout_volume() + 1
+}
+`,
+    },
+  );
+};
+
+export const shoutWithInternalCratesPackage = buildShoutPackageWithInternalCrates(SCALE_TEXT);
+
+// Both programs use an internal crate that uses the library.
+export const shoutWithSharedInternalCratePackage = addPrograms(shoutWithInternalCratesPackage, {
+  serve: `use acme__shout___finale::finale_volume;
+
+fn main() -> u8 {
+    finale_volume()
+}
+`,
+  watch: `fn main() -> u8 {
+    acme__shout___finale::finale_volume() + acme__greeting::greeting_volume()
+}
+`,
+});
+
+// Its proofs name an internal crate of the package below it, which its code does not.
+export const shoutWithForeignInternalCrateProofsPackage: SamplePackage = {
+  ...shoutPackage,
+  files: {
+    ...shoutPackage.files,
+    [PROOFS_ROOT_PATH]: `from Rattle.acme__greeting___tone.specs use total\n${DEFAULT_TACTIC_PROOFS_TEXT}`,
+  },
+};
 
 // The compiler advises against its code, which it denies itself, and against its contract.
 export const greetingLintedPackage = buildGreetingPackage(`#![deny(unused_variables)]
@@ -361,6 +504,65 @@ fn hears_the_shout() {
 `,
     'tests/volumes.rt': 'pub const QUIET: u8 = 1;\n',
     'tests/.draft.rt': 'a draft\n',
+  },
+};
+
+const shoutWithInternalCrateDocsPackage = addInternalCrates(
+  buildShoutPackage(`use acme__greeting::greeting_volume;
+
+/// \`\`\`
+/// assert_eq!(acme__shout::shout_volume(), 10);
+/// \`\`\`
+pub fn shout_volume() -> u8 {
+    acme__shout___scale::raise(greeting_volume())
+}
+
+#[test]
+fn is_ten() {
+    assert_eq!(shout_volume(), 10);
+}
+`),
+  {
+    scale: `/// \`\`\`
+/// assert_eq!(acme__shout___scale::raise(2), 20);
+/// \`\`\`
+/// \`\`\`
+/// assert_eq!(acme__shout___scale::raise(2), 2);
+/// \`\`\`
+pub fn raise(volume: u8) -> u8 {
+    volume * 10
+}
+
+#[test]
+fn is_louder() {
+    assert_eq!(raise(2), 20);
+}
+
+#[test]
+fn is_quiet() {
+    assert_eq!(raise(2), 2);
+}
+`,
+    finale: `#[test]
+fn ends_louder() {
+    assert!(acme__shout::shout_volume() > 9);
+}
+`,
+  },
+);
+
+// Tests and examples in the library and in its internal crates, one of which uses the library.
+export const shoutWithInternalCrateTestsPackage: SamplePackage = {
+  ...shoutWithInternalCrateDocsPackage,
+  files: {
+    ...shoutWithInternalCrateDocsPackage.files,
+    'tests/volumes.rt': `use acme__shout___scale as scale;
+
+#[test]
+fn raises_what_it_hears() {
+    assert_eq!(scale::raise(acme__shout::shout_volume()), 100);
+}
+`,
   },
 };
 
