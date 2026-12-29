@@ -40,6 +40,8 @@ const waivingAppManifest = buildSpecCrateManifest({
   rattle: SPEC_PIN,
 });
 
+const advisoryOptions = ['--summary', 'Loses a corner.', '--affected', '*', '--severity', 'high', '--yes'];
+
 const createRunnableSpecCheckout = async (
   manifest: ProjectManifest = specLockedAppManifest,
 ): Promise<RunnableSpecCheckout> =>
@@ -55,6 +57,8 @@ const createRunnableSpecCheckout = async (
         return {
           ...checkout.machine.buildContext({ isOffline: params.isOffline, fetch: runFetch }),
           reportsRoutineLines: params.reportsRoutineLines,
+          // A command that needs a login ends before it asks the registry without one.
+          token: 'bell_cli_secret',
         };
       }, argv);
     };
@@ -173,6 +177,7 @@ describe('a project without a network after bell fetch', () =>
     { title: 'bell add', argv: ['add', 'circle'] },
     { title: 'bell add --allow-young', argv: ['add', 'circle', '--allow-young'] },
     { title: 'bell add --allow-failed-proof', argv: ['add', 'circle@1.0.0', '--allow-failed-proof'] },
+    { title: 'bell advisory file', argv: ['advisory', 'file', 'circle', ...advisoryOptions] },
   ])('names the document $title lacks, and leaves both project files', async (testCase) =>
   {
     const checkout = await createRunnableSpecCheckout();
@@ -192,6 +197,31 @@ describe('a project without a network after bell fetch', () =>
     expect(added.stdout).toContain('"code":"not-stored"');
     expect(added.stdout).toContain('does not hold the document of circle.');
     expect(await loadTexts()).toEqual(texts);
+    expect(cutNetwork).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { commandName: 'file', argv: ['geometry', ...advisoryOptions] },
+    { commandName: 'change', argv: ['RATTLEBELL-2026-0001', '--severity', 'low'] },
+    { commandName: 'withdraw', argv: ['RATTLEBELL-2026-0001'] },
+    { commandName: 'ls', argv: ['geometry'] },
+    { commandName: 'info', argv: ['RATTLEBELL-2026-0001'] },
+  ])('ends bell advisory $commandName with network-required, also where the document is stored', async (testCase) =>
+  {
+    const checkout = await createRunnableSpecCheckout();
+
+    expectSuccess(await checkout.runOnline(['fetch']));
+
+    const run = await checkout.runWithoutNetwork([
+      'advisory',
+      testCase.commandName,
+      ...testCase.argv,
+      '--offline',
+      '--json',
+    ]);
+
+    expect(run.exitStatus).toBe(1);
+    expect(run.stdout).toContain('"code":"network-required"');
     expect(cutNetwork).not.toHaveBeenCalled();
   });
 
