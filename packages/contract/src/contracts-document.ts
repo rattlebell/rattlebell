@@ -186,3 +186,17 @@ export const contractsDocumentSchema = documentFieldsSchema.extend({
 });
 
 export type ContractsDocument = z.infer<typeof contractsDocumentSchema>;
+
+// What the registry answers for one version. Closed: a released client refuses the whole answer for a state it does not
+// know, so a new reason for a missing document adds a field, never a state.
+export const contractsDocumentReadingSchema = z.discriminatedUnion('state', [
+  // The fields of the document stand beside the state, so contractsDocumentSchema reads this answer too.
+  contractsDocumentSchema.extend({ state: z.literal('available') }),
+  // The registry has no document yet, and one is on its way.
+  z.object({ state: z.literal('pending') }),
+  // No document is on its way, such as for a version the platform refused. Only a later check of the version can bring
+  // one.
+  z.object({ state: z.literal('none') }),
+]);
+
+export type ContractsDocumentReading = z.infer<typeof contractsDocumentReadingSchema>;

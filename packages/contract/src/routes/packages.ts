@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { archivePathSchema } from '../archive-paths.ts';
 import { checkRunSchema, latestChecksSchema, versionCheckStateSchema } from '../checks.ts';
 import { compilerKeySchema } from '../compilers.ts';
+import { contractsDocumentReadingSchema } from '../contracts-document.ts';
 import { indexDocumentSchema } from '../index-document.ts';
 import { keywordQuerySchema, keywordSchema } from '../keywords.ts';
 import { ARCHIVE_FILE_MAX_COUNT } from '../limits.ts';
@@ -246,6 +247,17 @@ export const packagesRoutes = {
       path: archivePathSchema,
     }),
     response: versionFileSchema.extend({ content: versionFileContentSchema }),
+  },
+  // What the functions of a published version promise, and what Rattle proved or refuted of them, by the check that
+  // findCountingCheck of package-document.ts gives without a pin. The answer comes whole, within
+  // CONTRACTS_DOCUMENT_MAX_BYTES; not-found for each version listVersionFiles answers it for.
+  getContractsDocument: {
+    kind: 'json',
+    method: 'GET',
+    path: '/packages/:name/versions/:version/contracts',
+    accepts: [],
+    request: z.object({ name: packageNameSchema, version: versionSchema }),
+    response: contractsDocumentReadingSchema,
   },
   // The latest run of the check of a version with one compiler, which can differ from what the package document says of
   // it; not-found when the version has no check with that compiler.
