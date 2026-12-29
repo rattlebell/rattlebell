@@ -170,7 +170,8 @@ export const isCodeToken = (token: CodeToken | undefined, ...texts: string[]): b
   return token !== undefined && token.kind !== 'logic' && texts.includes(token.text);
 };
 
-const wordsBeforeOperand = /^(?:as|break|const|dyn|else|for|if|in|let|loop|match|move|mut|ref|return|unsafe|while)$/u;
+const wordsBeforeOperand =
+  /^(?:as|async|break|const|dyn|else|for|if|in|let|loop|match|move|mut|ref|return|unsafe|while)$/u;
 
 // Whether a value can end with the token, so that a sign behind it takes two operands.
 export const isOperandEnd = (token: CodeToken | undefined): boolean =>
@@ -182,75 +183,169 @@ export const isOperandEnd = (token: CodeToken | undefined): boolean =>
 
 const reservedClauseWords = ['requires', 'ensures', 'ghost'];
 
-// Ordinary names but where a clause can follow: behind the result type of a function, the parameters of a closure, or
-// another clause. In a head, as in `if !canceled {`, each is an ordinary name.
-const freeClauseWords = ['always', 'canceled', 'panics_only_if', 'spec', 'total_if'];
-
 // Such as `ensures io`, `requires*`, or `ghost limit:`.
-const CLAUSE_START_MAX_LENGTH = 4;
+const RESERVED_CLAUSE_START_MAX_LENGTH = 4;
 
-const canClauseFollow = (token: CodeToken | undefined): boolean =>
+const isReservedClauseStart = (tokens: CodeToken[]): boolean =>
 {
-  return isOperandEnd(token) || token?.kind === 'logic' || isCodeToken(token, '>', '>>', '|', '||', '!');
+  const lastTokens = tokens.slice(-RESERVED_CLAUSE_START_MAX_LENGTH);
+  const wordIndex = lastTokens.findLastIndex((token) => isCodeToken(token, ...reservedClauseWords));
+
+  return wordIndex !== -1 && lastTokens.slice(wordIndex + 1).every((token) =>
+  {
+    return token.kind === 'word' || isCodeToken(token, '*', ':', '=');
+  });
 };
 
-// Of an if, a for, a match, and a while. The one of a for is its in, since a for also starts a bound such as for<'a>.
-const headWords = ['if', 'in', 'match', 'while'];
+// Ordinary names but in a signature.
+const freeClauseWords = ['always', 'canceled', 'panics_only_if', 'spec', 'total_if'];
 
-// Keeps for the text, and for each bracket open in it, whether its last token stands in a head, whose brace opens a
-// block. A bracket within a head starts anew, so a closure in the parentheses of a call can have a clause.
-const updateOpenHeads = (openHeads: boolean[], token: CodeToken): void =>
+const clauseWords = [...reservedClauseWords, ...freeClauseWords];
+
+type CodePlaceOutside = {
+  kind: 'outside';
+};
+
+type CodePlaceClosureParameters = {
+  kind: 'closure-parameters';
+};
+
+// Behind the parameters of a closure, whose body follows at once unless it has a result type or a clause.
+type CodePlaceClosureClauses = {
+  kind: 'closure-clauses';
+};
+
+// Behind the name of a function or the -> of a closure, up to the brace of the body.
+type CodePlaceSignature = {
+  kind: 'signature';
+  // How many < are open. A brace within them holds the value of a parameter and is no body.
+  angleDepth: number;
+};
+
+// Where code stands in the innermost bracket around it.
+type CodePlace = CodePlaceOutside | CodePlaceClosureParameters | CodePlaceClosureClauses | CodePlaceSignature;
+
+const outsidePlace: CodePlaceOutside = { kind: 'outside' };
+
+const findOpenedPlace = (before: CodeToken | undefined, token: CodeToken): CodePlace =>
 {
-  if (isCodeToken(token, '(', '[', '{'))
+  if (isCodeToken(before, 'fn') && token.kind === 'word')
   {
-    openHeads.push(false);
-
-    return;
+    return { kind: 'signature', angleDepth: 0 };
   }
 
-  // Code that does not compile can close more brackets than it opens.
-  if (isCodeToken(token, ')', ']', '}') && openHeads.length > 1)
+  // No closure is compared, so the > in front of a bar ends a type, as in `size as Wrapping<u8> || canceled`.
+  if (isOperandEnd(before) || isCodeToken(before, '>', '>>'))
   {
-    openHeads.pop();
+    return outsidePlace;
   }
 
-  if (isCodeToken(token, ...headWords))
+  if (isCodeToken(token, '|'))
   {
-    openHeads[openHeads.length - 1] = true;
+    return { kind: 'closure-parameters' };
   }
-  else if (isCodeToken(token, ';', '}', '=>'))
+
+  return isCodeToken(token, '||') ? { kind: 'closure-clauses' } : outsidePlace;
+};
+
+const isPartOfClosureClauses = (before: CodeToken | undefined, token: CodeToken): boolean =>
+{
+  return token.kind === 'logic'
+    || isCodeToken(token, ...clauseWords)
+    || (isCodeToken(token, '*') && isCodeToken(before, ...reservedClauseWords))
+    || (token.kind === 'word' && isCodeToken(before, ...clauseWords, '*'));
+};
+
+const angleDepthChanges = new Map([['<', 1], ['<<', 2], ['>', -1], ['>>', -2]]);
+
+const findPlaceInSignature = (params: {
+  place: CodePlaceSignature;
+  tokensBefore: CodeToken[];
+  token: CodeToken;
+}): CodePlace =>
+{
+  // The braces of a macro that stands for a type, and not of a body behind the type !.
+  const isMacroBrace = params.tokensBefore.at(-2)?.kind === 'word' && isCodeToken(params.tokensBefore.at(-1), '!');
+  const isBody = isCodeToken(params.token, '{') && params.place.angleDepth === 0 && !isMacroBrace;
+
+  if (isBody || isCodeToken(params.token, ';'))
   {
-    openHeads[openHeads.length - 1] = false;
+    return outsidePlace;
   }
+
+  const angleDepth = params.place.angleDepth + (angleDepthChanges.get(params.token.text) ?? 0);
+
+  return { kind: 'signature', angleDepth: Math.max(0, angleDepth) };
+};
+
+const findNextPlace = (params: {
+  place: CodePlace;
+  tokensBefore: CodeToken[];
+  token: CodeToken;
+}): CodePlace =>
+{
+  const before = params.tokensBefore.at(-1);
+
+  switch (params.place.kind)
+  {
+    case 'outside':
+      return findOpenedPlace(before, params.token);
+    case 'closure-parameters':
+      if (isCodeToken(params.token, '|'))
+      {
+        return { kind: 'closure-clauses' };
+      }
+
+      // The bar in front of the first pattern of a match arm opened no closure.
+      return isCodeToken(params.token, '=>', ';') ? outsidePlace : params.place;
+    case 'closure-clauses':
+      if (isCodeToken(params.token, '->'))
+      {
+        return { kind: 'signature', angleDepth: 0 };
+      }
+
+      return isPartOfClosureClauses(before, params.token) ? params.place : findOpenedPlace(before, params.token);
+    case 'signature':
+      return findPlaceInSignature({ place: params.place, tokensBefore: params.tokensBefore, token: params.token });
+  }
+};
+
+// Whether the tokens end where a signature names a type or a bound, which can bear the name of a clause.
+const isTypeAwaited = (tokens: CodeToken[]): boolean =>
+{
+  const before = tokens.at(-1);
+
+  return isCodeToken(before, '->', ':', '::', '+', '?', '&', '&&', 'const', 'dyn', 'impl', 'mut')
+    || (before?.kind === 'lifetime' && isCodeToken(tokens.at(-2), '&', '&&'));
+};
+
+const FREE_CLAUSE_START_MAX_LENGTH = 2;
+
+// The word, and at most one name behind it, as in `always io`.
+const isFreeClauseStart = (tokens: CodeToken[]): boolean =>
+{
+  const lastTokens = tokens.slice(-FREE_CLAUSE_START_MAX_LENGTH);
+  const wordIndex = lastTokens.findLastIndex((token) => isCodeToken(token, ...freeClauseWords));
+  const clauseStart = lastTokens.slice(wordIndex);
+
+  return wordIndex !== -1
+    && clauseStart.every((token) => token.kind === 'word')
+    && !isTypeAwaited(tokens.slice(-clauseStart.length - 2, -clauseStart.length));
 };
 
 // Whether a brace behind the tokens, which hold no gap and no comment, opens logic.
-const opensLogic = (tokens: CodeToken[], isInHead: boolean): boolean =>
+const isLogicOpening = (tokens: CodeToken[], place: CodePlace): boolean =>
 {
   const [beforeLast, last] = [tokens.at(-2), tokens.at(-1)];
   const isProof = isCodeToken(beforeLast, 'prove') && isCodeToken(last, '!');
   // The second braces of `ghost limit: { … } = { … }`.
   const isValueOfLogic = beforeLast?.kind === 'logic' && isCodeToken(last, '=');
+  const canFreeClauseStand = place.kind === 'closure-clauses' || (place.kind === 'signature' && place.angleDepth === 0);
 
-  if (isProof || isValueOfLogic)
-  {
-    return true;
-  }
-
-  const lastTokens = tokens.slice(-CLAUSE_START_MAX_LENGTH);
-  const wordIndex = lastTokens.findLastIndex((token) =>
-  {
-    return isCodeToken(token, ...reservedClauseWords, ...freeClauseWords);
-  });
-  const isClauseStart = wordIndex !== -1 && lastTokens.slice(wordIndex + 1).every((token) =>
-  {
-    return token.kind === 'word' || isCodeToken(token, '*', ':', '=');
-  });
-
-  return isClauseStart && (
-    isCodeToken(lastTokens[wordIndex], ...reservedClauseWords)
-    || (!isInHead && canClauseFollow(tokens[tokens.length - lastTokens.length + wordIndex - 1]))
-  );
+  return isProof
+    || isValueOfLogic
+    || isReservedClauseStart(tokens)
+    || (canFreeClauseStand && isFreeClauseStart(tokens));
 };
 
 // null for a token whose end is missing.
@@ -290,14 +385,15 @@ export const listCodeTokens = (text: string): CodeToken[] =>
   // Without the gaps and the comments, which say nothing about the braces behind them.
   const readTokens: CodeToken[] = [];
   // Kept along the way, since a walk back from each brace takes the square of the time for a long run of clauses.
-  const openHeads = [false];
+  const outerPlaces: CodePlace[] = [];
+  let place: CodePlace = outsidePlace;
   let index = 0;
 
   while (index < text.length)
   {
     const match = matchAt(codePattern, text, index);
     const kind = codeTokenKinds.find((name) => match.groups?.[name] !== undefined) ?? 'sign';
-    const isLogic = match[0] === '{' && opensLogic(readTokens, openHeads.at(-1) === true);
+    const isLogic = match[0] === '{' && isLogicOpening(readTokens, place);
     const end = findCodeTokenEnd({ text: text, match: match, isLogic: isLogic });
     const token: CodeToken = {
       kind: isLogic ? 'logic' : kind,
@@ -311,8 +407,23 @@ export const listCodeTokens = (text: string): CodeToken[] =>
 
     if (kind !== 'gap' && kind !== 'comment')
     {
+      if (isCodeToken(token, ')', ']', '}'))
+      {
+        // Code that does not compile can close more brackets than it opens.
+        place = outerPlaces.pop() ?? outsidePlace;
+      }
+      else
+      {
+        place = findNextPlace({ place: place, tokensBefore: readTokens, token: token });
+      }
+
+      if (isCodeToken(token, '(', '[', '{'))
+      {
+        outerPlaces.push(place);
+        place = outsidePlace;
+      }
+
       readTokens.push(token);
-      updateOpenHeads(openHeads, token);
     }
 
     index = token.end;
@@ -374,4 +485,16 @@ export const blankCommentsAndTexts = (text: string, language: SourceLanguage): s
     case 'antt':
       return blankLogicTexts(text);
   }
+};
+
+// A name of AnTT holds any other sign as well, such as a hyphen or a prime.
+const wordPatterns: Record<SourceLanguage, RegExp> = {
+  rattle: /\p{ID_Continue}+/gu,
+  antt: /[^\s(){}⦃⦄«».,;@"]+/gu,
+};
+
+// Each whole word of a code without comments and literals, and of a path each part.
+export const listCodeWords = (code: string, language: SourceLanguage): string[] =>
+{
+  return code.match(wordPatterns[language]) ?? [];
 };

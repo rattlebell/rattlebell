@@ -11,10 +11,9 @@ import { TEST_FILE_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { testFileNameSchema } from '@rattlebell/contract/names';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { findRootFileNames } from '../crate/folders.ts';
-import { INTERNAL_CRATES_FOLDER_NAME } from '../source-folders.ts';
-import { buildEntryFault, loadOwnFolders, loadPackageEntries } from './entries.ts';
-import { findFolderLinkPaths } from './sources.ts';
+import { crateRootFileNames, getFileName, INTERNAL_CRATES_FOLDER_NAME } from '../source-folders.ts';
+import { buildEntryFault, loadFolderEntries, loadOwnFolders, loadPackageEntries } from './entries.ts';
+import { findFolderFilePaths, findFolderLinkPaths } from './sources.ts';
 
 // The tests of a package beside its code: each file of Rattle directly below tests/ is a program of tests of the name of
 // that file, and so is each folder there with a root file of a program, of the name of that folder. Every other folder
@@ -41,37 +40,47 @@ const readTestFile = (nameText: string, path: string): PackageEntry<TestFile> =>
     );
 };
 
-const readTestFolder = (folder: FolderEntryFolder): PackageEntry<TestFile> | null =>
+// Whether the tool runs a file of tests/ as a test program, by its path relative to the package.
+const isTestProgramPath = (filePath: string): boolean =>
 {
-  const [rootFileName, otherRootFileName] = findRootFileNames(folder.entries, 'program');
+  const folderPath = posix.dirname(filePath);
 
-  if (rootFileName === undefined)
+  if (folderPath === TESTS_FOLDER_NAME)
   {
-    return null;
+    return findSourceLanguage(filePath) === 'rattle';
   }
 
-  if (otherRootFileName !== undefined)
-  {
-    const folderText = formatAsciiJsonString(folder.path);
+  return posix.dirname(folderPath) === TESTS_FOLDER_NAME
+    && crateRootFileNames.program.includes(getFileName(filePath));
+};
 
-    return buildEntryFault(
-      `the folder ${folderText} holds main.rt and main.rs, and a test program has one root file`,
-    );
-  }
-
-  return readTestFile(folder.name, `${folder.path}/${rootFileName}`);
+// The regular files alone, each relative to the package.
+const listEntryFilePaths = (entry: FolderEntryFile | FolderEntryFolder): string[] =>
+{
+  return entry.kind === 'file'
+    ? [entry.path]
+    : entry.entries.filter((child) => child.isFile()).map((child) => `${entry.path}/${child.name}`);
 };
 
 const readTestEntry = (entry: FolderEntryFile | FolderEntryFolder): PackageEntry<TestFile> | null =>
 {
-  if (entry.kind === 'folder')
+  const [programPath, otherProgramPath] = listEntryFilePaths(entry).filter(isTestProgramPath);
+
+  if (programPath === undefined)
   {
-    return readTestFolder(entry);
+    return null;
   }
 
-  return findSourceLanguage(entry.name) === 'rattle'
-    ? readTestFile(posix.parse(entry.name).name, entry.path)
-    : null;
+  if (otherProgramPath !== undefined)
+  {
+    const rootFilesText = crateRootFileNames.program.join(' and ');
+
+    return buildEntryFault(
+      `the folder ${formatAsciiJsonString(entry.path)} holds ${rootFilesText}, and a test program has one root file`,
+    );
+  }
+
+  return readTestFile(entry.kind === 'folder' ? entry.name : posix.parse(entry.name).name, programPath);
 };
 
 const listNamesakeFaults = (testFiles: TestFile[]): string[] =>
@@ -137,4 +146,21 @@ export const loadPackageTestFiles = async (packageFolderPath: string): Promise<P
       ...await findInternalCrateFaults(packageFolderPath),
     ],
   };
+};
+
+// The files of tests/, since a test can read any of them. A folder whose name starts with a dot is left out at any depth,
+// and so is a file the tool would run though loadPackageTestFiles names it nowhere: one with such a name directly below
+// tests/, and a test program of a nested package.
+export const findTestFolderFilePaths = async (packageFolderPath: string): Promise<string[]> =>
+{
+  const filePaths = await findFolderFilePaths(packageFolderPath, [TESTS_FOLDER_NAME]);
+  const entries = await loadFolderEntries(packageFolderPath, TESTS_FOLDER_NAME);
+  const nestedPackages = entries.filter((entry) => entry.kind === 'nested-package');
+
+  return filePaths.filter((filePath) =>
+  {
+    const isOfNestedPackage = nestedPackages.some((nestedPackage) => filePath.startsWith(`${nestedPackage.path}/`));
+
+    return !filePath.startsWith(`${TESTS_FOLDER_NAME}/.`) && !(isOfNestedPackage && isTestProgramPath(filePath));
+  });
 };

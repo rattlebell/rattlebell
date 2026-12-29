@@ -71,6 +71,24 @@ export const readManifestCrate = (
   };
 };
 
+// The entries of a folder that holds more than a package may have: their faults with the one on the count, and none of
+// them found.
+export const refuseSurplusEntries = (params: {
+  entries: PackageEntries<unknown>;
+  // Such as `33 internal crates`.
+  countText: string;
+  maxCount: number;
+}): PackageEntries<never> =>
+{
+  return {
+    found: [],
+    faults: [
+      ...params.entries.faults,
+      `the package has ${params.countText}, and at most ${params.maxCount} are allowed`,
+    ],
+  };
+};
+
 // The programs of a package, with a fault for more than it may have, the one of its root file counted, and for one that
 // bears the name of that root program.
 const checkPrograms = <TProgram extends CrateFolder<ProgramName>>(params: {
@@ -84,13 +102,11 @@ const checkPrograms = <TProgram extends CrateFolder<ProgramName>>(params: {
 
   if (programCount > PACKAGE_PROGRAM_MAX_COUNT)
   {
-    return {
-      found: [],
-      faults: [
-        ...params.programs.faults,
-        `the package has ${programCount} programs, and at most ${PACKAGE_PROGRAM_MAX_COUNT} are allowed`,
-      ],
-    };
+    return refuseSurplusEntries({
+      entries: params.programs,
+      countText: `${programCount} programs`,
+      maxCount: PACKAGE_PROGRAM_MAX_COUNT,
+    });
   }
 
   const namesake = params.programs.found.find((program) => program.name === params.rootProgramName);

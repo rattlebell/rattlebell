@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { createSpecPackage } from '../spec-package.fixtures.ts';
-import { loadPackageTestFiles } from './tests.ts';
+import { findTestFolderFilePaths, loadPackageTestFiles } from './tests.ts';
 
 describe('loadPackageTestFiles', () =>
 {
@@ -124,5 +124,29 @@ describe('loadPackageTestFiles', () =>
     await symlink(outsideFolderPath, join(folderPath, 'tests', 'cases', '.drafts', 'link'));
 
     expect(await loadPackageTestFiles(folderPath)).toEqual({ found: [], faults: [] });
+  });
+});
+
+describe('findTestFolderFilePaths', () =>
+{
+  it.each([
+    {
+      title: 'a folder below tests/',
+      files: ['tests/volume.rt', 'tests/fixture/rattlebell.json', 'tests/fixture/main.rt', 'tests/fixture/src/main.rt'],
+      testNames: ['volume'],
+      filePaths: ['tests/fixture/rattlebell.json', 'tests/fixture/src/main.rt', 'tests/volume.rt'],
+    },
+    {
+      title: 'tests/ itself',
+      files: ['tests/rattlebell.json', 'tests/volume.rt', 'tests/pitch.rs', 'tests/large/main.rs', 'tests/large/a.rt'],
+      testNames: [],
+      filePaths: ['tests/large/a.rt', 'tests/rattlebell.json'],
+    },
+  ])('finds no test program of $title where it is a package of its own', async ({ files, testNames, filePaths }) =>
+  {
+    const folderPath = await createSpecPackage(files);
+
+    expect(await loadPackageTestFiles(folderPath)).toEqual({ found: testNames, faults: [] });
+    expect((await findTestFolderFilePaths(folderPath)).toSorted()).toEqual(filePaths);
   });
 });

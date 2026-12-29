@@ -162,6 +162,11 @@ export type PackageName = z.infer<typeof packageNameSchema>;
 
 const internalCrateNamePartsSchema = z.tuple([packageNameSchema, internalCrateFolderNameSchema]);
 
+type InternalCrateNameParts = {
+  packageName: PackageName;
+  folderName: InternalCrateFolderName;
+};
+
 // The name of an internal crate for the compiler: acme__http___codec for crates/codec of acme__http.
 export const internalCrateNameSchema = z.string()
   .max(CRATE_NAME_READ_MAX_LENGTH)
@@ -178,38 +183,16 @@ export const crateNameSchema = z.union([packageNameSchema, internalCrateNameSche
 export type CrateName = z.infer<typeof crateNameSchema>;
 
 // A text and no InternalCrateName yet, since it can be longer than any crate name.
-export const buildInternalCrateName = (params: {
-  packageName: PackageName;
-  folderName: InternalCrateFolderName;
-}): string =>
+export const buildInternalCrateName = (parts: InternalCrateNameParts): string =>
 {
-  return `${params.packageName}${INTERNAL_CRATE_SEPARATOR}${params.folderName}`;
+  return `${parts.packageName}${INTERNAL_CRATE_SEPARATOR}${parts.folderName}`;
 };
 
-export const splitInternalCrateName = (
-  name: InternalCrateName,
-): { packageName: PackageName; folderName: InternalCrateFolderName; } =>
+export const splitInternalCrateName = (name: InternalCrateName): InternalCrateNameParts =>
 {
   const [packageName, folderName] = internalCrateNamePartsSchema.parse(name.split(INTERNAL_CRATE_SEPARATOR));
 
   return { packageName: packageName, folderName: folderName };
-};
-
-const identifierExpression = /\p{ID_Continue}+/gu;
-
-// Each identifier of the text that names an internal crate, with its index in the text; never a part of a longer one.
-export const listInternalCrateNames = (text: string): { name: InternalCrateName; index: number; }[] =>
-{
-  return text.matchAll(identifierExpression)
-    // A source holds a hundred thousand identifiers, too many for the schema.
-    .filter((match) => match[0].includes(INTERNAL_CRATE_SEPARATOR))
-    .flatMap((match) =>
-    {
-      const name = internalCrateNameSchema.safeParse(match[0]);
-
-      return name.success ? [{ name: name.data, index: match.index }] : [];
-    })
-    .toArray();
 };
 
 // The program of a package whose root is one: http for acme__http.

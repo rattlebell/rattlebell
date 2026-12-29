@@ -1,4 +1,4 @@
-import type { PackageRules } from './package/rules.ts';
+import type { PackageRules } from './rules.ts';
 
 import { symlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
+import { createSpecPackage } from '../spec-package.fixtures.ts';
 import { loadInternalCrateFolders } from './internal-crates.ts';
-import { checkedRules, dependencyRules, projectRules } from './package/rules.ts';
-import { createSpecPackage } from './spec-package.fixtures.ts';
+import { checkedRules, dependencyRules, projectRules } from './rules.ts';
 
 const loadSpecFolders = (
   folderPath: string,
@@ -65,7 +65,8 @@ describe('loadInternalCrateFolders', () =>
     {
       title: 'a program',
       paths: ['crates/codec/src/lib.rt', 'crates/codec/src/main.rs'],
-      fault: 'the folder "crates/codec" holds src/main.rs, and an internal crate is a library, with src/lib.rt',
+      fault:
+        'the folder "crates/codec" holds src/main.rs, and an internal crate is a library, so a program belongs in a folder below bins/',
     },
     {
       title: 'a crate with programs of its own',
