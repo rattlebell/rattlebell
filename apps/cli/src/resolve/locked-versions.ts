@@ -48,7 +48,8 @@ export type AnsweredLockedVersion = LockedRegistryVersion & {
   document: BellResult<PackageDocument>;
 };
 
-// A locked package whose document did not load, so neither its yank nor its platform state is known.
+// A locked package a command has no answer for, and why, such as one whose document did not load, so neither its yank nor
+// its platform state is known.
 export type UncheckedPackage = {
   name: PackageName;
   error: BellError;
@@ -96,6 +97,11 @@ type RefusedLockedVersion = RefusedVersion<LockedVersionRefusal> & {
 
 export type UnprovedLockedVersions = {
   unproved: RefusedLockedVersion[];
+  unchecked: UncheckedPackage[];
+};
+
+export type ProvedLockedVersions = {
+  proved: PackageName[];
   unchecked: UncheckedPackage[];
 };
 
@@ -307,6 +313,26 @@ export const listUnprovedLockedVersions = (params: {
   const versions = judgeLockedVersions(params);
 
   return { unproved: listUnproved(versions.judged), unchecked: versions.unchecked };
+};
+
+// Every locked version the platform accepted for the compiler in this locked graph, whatever a root waives. An
+// unpublished one keeps its checks. Without a compiler none counts, since a check speaks for one compiler alone.
+export const listProvedLockedVersions = (params: {
+  locked: AnsweredLockedVersion[];
+  compiler: CompilerIdentity | null;
+}): ProvedLockedVersions =>
+{
+  const versions = judgeLockedVersions(params);
+  const lockedIntegrities = new Map(params.locked.map((locked) => [locked.name, locked.integrity]));
+  // The lock can pin the archive of another registry, which this one never checked.
+  const accepted = versions.judged.filter((judged) =>
+  {
+    return params.compiler !== null
+      && judged.graphRefusal === null
+      && judged.listed?.integrity === lockedIntegrities.get(judged.name);
+  });
+
+  return { proved: accepted.map((judged) => judged.name), unchecked: versions.unchecked };
 };
 
 // The unproved versions no entry of the root lifts. A version its document does not list has no state to judge, so an
