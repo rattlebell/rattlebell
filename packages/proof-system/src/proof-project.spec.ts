@@ -230,6 +230,21 @@ describe('listPackageCrates', () =>
     ]);
   });
 
+  it('says of each crate what it is to the package', () =>
+  {
+    const crate = buildSpecCrate('acme__http', {
+      usedCrateNames: ['acme__http___codec'],
+      internalCrates: internalCrates,
+    });
+
+    expect(listPackageCrates(crate).map((entry) => entry.role)).toEqual([
+      { kind: 'internal', folderName: 'wire', isUsedByMain: true },
+      { kind: 'internal', folderName: 'codec', isUsedByMain: true },
+      { kind: 'main' },
+      { kind: 'internal', folderName: 'trace', isUsedByMain: false },
+    ]);
+  });
+
   it('hands a main crate that is a program to none', () =>
   {
     const crate = buildSpecCrate('acme__http', {
