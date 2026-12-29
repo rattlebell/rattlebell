@@ -10,7 +10,7 @@ import type { PackageDocument } from '@rattlebell/contract/package-document';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type { BisectOutcome, BisectResult } from '../resolve/bisect/bisect-result.ts';
+import type { BisectOutcomeFound, BisectResult } from '../resolve/bisect/bisect-result.ts';
 import type { BisectInputs } from '../resolve/bisect/changes.ts';
 import type { SpecMachine } from '../testing/locked-project.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
@@ -258,7 +258,7 @@ const listProvedGraphs = (proofSystem: SpecProofSystem): string[] =>
   });
 };
 
-const getFoundOutcome = (result: BisectResult): Extract<BisectOutcome, { kind: 'found'; }> =>
+const getFoundOutcome = (result: BisectResult): BisectOutcomeFound =>
 {
   if (result.outcome.kind !== 'found')
   {
@@ -314,7 +314,7 @@ describe('bisectProject', () =>
     expect(result).toMatchObject({
       compiler: specLockedRelease.compiler,
       earlier: { kind: 'file', path: '/earlier/rattlebell.lock' },
-      laterStarts: [],
+      replacedStarts: [],
       outcome: {
         kind: 'found',
         culprits: [{
@@ -440,7 +440,7 @@ describe('bisectProject', () =>
 
     const result = getSpecValue(await project.run(geometryAmongThree));
 
-    expect(result.outcome).toEqual({ kind: 'project' });
+    expect(result.outcome).toEqual({ kind: 'project', hasMovedPackages: true });
     expect(project.proofSystem.proofRuns).toHaveLength(2);
   });
 
@@ -450,7 +450,7 @@ describe('bisectProject', () =>
 
     const result = getSpecValue(await project.run({ ...geometryAlone, earlier: geometryAlone.current }));
 
-    expect(result.outcome).toEqual({ kind: 'project' });
+    expect(result.outcome).toEqual({ kind: 'project', hasMovedPackages: false });
     expect(result.states).toMatchObject([{ kind: 'proved', versions: [], answer: 'refused' }]);
     expect(listBisectNotices(project.events)).toEqual([
       'One proof, since no package has an earlier version to go back to.',
@@ -760,7 +760,7 @@ describe('bisectProject', () =>
 
     const result = getSpecValue(await project.run(geometryAlone));
 
-    expect(result.outcome).toEqual({ kind: 'project' });
+    expect(result.outcome).toEqual({ kind: 'project', hasMovedPackages: true });
     expect(project.proofSystem.proofRuns.map((run) => run.project.programs.faults)).toEqual([
       [expect.stringContaining('bins/serve.rt')],
       [expect.stringContaining('bins/serve.rt')],

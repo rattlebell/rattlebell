@@ -13,7 +13,7 @@ import type {
   CulpritComparison,
   CulpritPackage,
 } from '../resolve/bisect/bisect-result.ts';
-import type { BisectedVersion, BisectInputs, BisectPlan, StateGraphSearch } from '../resolve/bisect/changes.ts';
+import type { BisectedVersion, BisectInputs, BisectPlan } from '../resolve/bisect/changes.ts';
 import type {
   BisectStateRecord,
   FoundPackage,
@@ -23,6 +23,7 @@ import type {
 import type { Restore } from '../resolve/bisect/restore.ts';
 import type { BisectEnd, BisectEndFound, BisectState } from '../resolve/bisect/search.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
+import type { ProjectGraphSearchUnsuccessful } from '../resolve/resolve.ts';
 import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 import type { ToolchainRun } from './project-run.ts';
 
@@ -306,7 +307,7 @@ const proveState = async (params: {
   return outcome.success ? { success: true, value: outcome.value.crates } : outcome;
 };
 
-const formatMissingGraph = (search: Exclude<StateGraphSearch, { kind: 'found'; }>): string =>
+const formatMissingGraph = (search: ProjectGraphSearchUnsuccessful): string =>
 {
   switch (search.kind)
   {
