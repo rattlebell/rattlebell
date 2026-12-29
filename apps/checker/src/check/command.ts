@@ -1,7 +1,8 @@
 import type { Version } from '@rattlebell/contract/versions';
 
 import type { AwsPlatformCheckStorageFailure } from '../aws-platform-check-storage.ts';
-import type { CheckerLogFacts } from '../checker/log.ts';
+import type { MemberAccess } from '../checker/environment.ts';
+import type { CheckerLog, CheckerLogFacts } from '../checker/log.ts';
 
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 
@@ -30,6 +31,12 @@ const storageFailureToLogFacts = (failure: AwsPlatformCheckStorageFailure): Chec
   }
 };
 
+// A run with a read token checks a private package, whose names and source stay out of the log.
+export const createCheckLog = (memberAccess: MemberAccess | null, log: CheckerLog): CheckerLog =>
+{
+  return memberAccess === null ? log : createPrivateCheckLog(log);
+};
+
 // Runs the check the environment names, and answers the exit code. programCommand starts this program again.
 export const runCheckCommand = async (programCommand: string[]): Promise<number> =>
 {
@@ -43,8 +50,7 @@ export const runCheckCommand = async (programCommand: string[]): Promise<number>
     return 1;
   }
 
-  const stdoutLog = createStdoutLog(environment.value.runId);
-  const log = environment.value.memberAccess === null ? stdoutLog : createPrivateCheckLog(stdoutLog);
+  const log = createCheckLog(environment.value.memberAccess, createStdoutLog(environment.value.runId));
 
   log('run-started', {
     name: environment.value.name,

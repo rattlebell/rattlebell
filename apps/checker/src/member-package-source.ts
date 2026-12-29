@@ -33,10 +33,10 @@ const isNotFound = (result: BellResult<unknown>): boolean =>
   return !result.success && result.error.code === 'not-found';
 };
 
-const fetchSignedFile = async (fetchSecretly: typeof fetch, signedUrl: string): Promise<SignedDownload> =>
+const fetchSignedFile = async (fetchWithoutRedirect: typeof fetch, signedUrl: string): Promise<SignedDownload> =>
 {
   const answer = await fetchServedFile({
-    fetch: fetchSecretly,
+    fetch: fetchWithoutRedirect,
     url: signedUrl,
     buildUnansweredError: (address) =>
     {
@@ -93,7 +93,7 @@ const relayBody = (body: Readable): Readable =>
 
 const loadMemberTarball = async (params: {
   memberClient: RegistryClient;
-  fetchSecretly: typeof fetch;
+  fetchWithoutRedirect: typeof fetch;
   name: PackageName;
   version: Version;
 }): Promise<RegistryObjectLoad> =>
@@ -113,7 +113,7 @@ const loadMemberTarball = async (params: {
       };
     }
 
-    return fetchSignedFile(params.fetchSecretly, tarball.value.url);
+    return fetchSignedFile(params.fetchWithoutRedirect, tarball.value.url);
   };
   const firstDownload = await loadSignedFile();
   // The storage refuses a URL that ran out, so a refused download gets one more.
@@ -142,13 +142,13 @@ export const createMemberPackageSource = (params: {
 }): PackageSource =>
 {
   // A redirect would hand the token or a signed URL to a host the registry did not name.
-  const fetchSecretly: typeof fetch = (input, init) =>
+  const fetchWithoutRedirect: typeof fetch = (input, init) =>
   {
     return params.fetch(input, { ...init, redirect: 'error' });
   };
   const memberClient = createRegistryClient({
     baseUrl: params.registryUrl,
-    fetch: fetchSecretly,
+    fetch: fetchWithoutRedirect,
     token: params.memberAccess.readToken,
   });
   const memberSource = createRoutePackageSource({
@@ -157,7 +157,7 @@ export const createMemberPackageSource = (params: {
     {
       return loadMemberTarball({
         memberClient: memberClient,
-        fetchSecretly: fetchSecretly,
+        fetchWithoutRedirect: fetchWithoutRedirect,
         name: name,
         version: version,
       });

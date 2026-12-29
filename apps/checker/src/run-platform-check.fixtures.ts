@@ -23,6 +23,7 @@ import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
 import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
 import { versionSchema } from '@rattlebell/contract/versions';
 
+import { createCheckLog } from './check/command.ts';
 import {
   acceptedAnswer,
   buildParserPackages,
@@ -33,7 +34,6 @@ import {
   textName,
 } from './checked-packages.fixtures.ts';
 import { parseCheckerEnvironment } from './checker/environment.ts';
-import { createPrivateCheckLog } from './checker/log.ts';
 import { buildCheckerHomePaths, CHECKER_USER_NAME, endCheckerUserProcesses } from './checker/user.ts';
 import { proverJobSchema } from './prover-job.ts';
 import { runPlatformCheck } from './run-platform-check.ts';
@@ -332,12 +332,14 @@ export const runSpecCheckAgainst = async (
     logEntries.push({ event: event, facts: facts });
   };
 
+  const environment = buildSpecEnvironment({
+    registryUrl: params.registryUrl,
+    readToken: params.readToken,
+    timeoutSeconds: params.timeoutSeconds ?? 3600,
+  });
+
   const end = await runPlatformCheck({
-    environment: buildSpecEnvironment({
-      registryUrl: params.registryUrl,
-      readToken: params.readToken,
-      timeoutSeconds: params.timeoutSeconds ?? 3600,
-    }),
+    environment: environment,
     startedAtMs: STARTED_AT_MS,
     storage: {
       loadRegistryObject: (key, signal) =>
@@ -392,7 +394,7 @@ export const runSpecCheckAgainst = async (
         : processes.end;
     },
     now: () => STARTED_AT_MS,
-    log: params.readToken === null ? recordLogEntry : createPrivateCheckLog(recordLogEntry),
+    log: createCheckLog(environment.memberAccess, recordLogEntry),
   });
 
   return {
