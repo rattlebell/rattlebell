@@ -10,6 +10,7 @@ import type { DocsResult } from '../docs.ts';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import { docsCommand } from '../docs.ts';
+import { ENTRIES_MAX_COUNT } from './answer.ts';
 import { loadNamedPackage } from './named-package.ts';
 import { loadProjectOverview } from './project-overview.ts';
 import { defineTool } from './tool.ts';
@@ -23,8 +24,6 @@ type ContractsAnswer = Pick<DocsResult, 'origin' | 'path'> & {
   // The functions, then the types.
   declarations: Declaration[];
 };
-
-const ENTRIES_MAX_COUNT = 50;
 
 export const getProjectTool = defineTool({
   name: 'get_project',

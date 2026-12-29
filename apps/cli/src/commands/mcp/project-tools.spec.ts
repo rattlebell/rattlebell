@@ -16,7 +16,7 @@ import { getContractsTool, getProjectTool } from './project-tools.ts';
 
 const runTool = (machine: SpecMachine, tool: Tool, input: Record<string, unknown> = {}): Promise<Answer> =>
 {
-  return runSpecTool({ tool: tool, input: input, context: machine.buildContext({ isOffline: false }) });
+  return runSpecTool({ machine: machine, tool: tool, input: input });
 };
 
 beforeEach(() =>

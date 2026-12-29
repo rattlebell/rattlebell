@@ -1,24 +1,24 @@
-import type { CommandContext } from '../command.ts';
 import type { Answer } from '../commands/mcp/answer.ts';
 import type { Tool } from '../commands/mcp/tool.ts';
-import type { SpecCheckout } from './locked-project.ts';
+import type { SpecCheckout, SpecMachine } from './locked-project.ts';
 import type { SpecProofSystem } from './proof-system.ts';
 
 import { buildAnswer } from '../commands/mcp/answer.ts';
 import { createSpecCheckout, createSpecMachine, installSpecCheckout, serveSpecLockedApp } from './locked-project.ts';
 
 // Calls a tool as the server does, without its notices: the schema reads the input, and the answer is a client's.
-export const runSpecTool = async (call: {
+export const runSpecTool = async (params: {
+  machine: SpecMachine;
   tool: Tool;
-  input: Record<string, unknown>;
-  context: CommandContext;
+  // Left out, the call names nothing.
+  input?: Record<string, unknown>;
 }): Promise<Answer> =>
 {
-  const input = call.tool.inputSchema.parse(call.input);
+  const input = params.tool.inputSchema.parse(params.input ?? {});
 
   return buildAnswer({
-    plan: call.tool.plan,
-    outcome: await call.tool.run(input, call.context),
+    plan: params.tool.plan,
+    outcome: await params.tool.run(input, params.machine.buildContext({ isOffline: false })),
     start: input.start ?? 0,
     notices: [],
     compilerLines: [],

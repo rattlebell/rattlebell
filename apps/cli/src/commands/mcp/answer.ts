@@ -15,6 +15,9 @@ const PAGE_MAX_BYTES = RESULT_MAX_BYTES - BESIDE_LIST_MAX_BYTES;
 // Less than a page, so the first entry of a page always fits it and each call gets further in the list.
 const ENTRY_MAX_BYTES = 20_000;
 
+// The most entries of one page, for every list but that of a proof, whose entries are long.
+export const ENTRIES_MAX_COUNT = 50;
+
 const NOTICES_MAX_COUNT = 20;
 
 const COMPILER_LINES_MAX_COUNT = 40;
