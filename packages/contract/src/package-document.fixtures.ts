@@ -7,10 +7,21 @@ import type {
   withheldProgramCauseSchema,
 } from './checks.ts';
 import type { CompilerIdentity, CompilerTarget } from './compilers.ts';
-import type { PackageDocument, PackageVersion, VersionDeprecation, VersionYank } from './package-document.ts';
+import type {
+  PackageDocument,
+  PackageVersion,
+  VersionAdvisory,
+  VersionDeprecation,
+  VersionYank,
+} from './package-document.ts';
 
 import { buildSpecFoundationCompiler } from './compilers.fixtures.ts';
-import { packageDocumentSchema, packageVersionSchema, versionDeprecationSchema } from './package-document.ts';
+import {
+  packageDocumentSchema,
+  packageVersionSchema,
+  versionAdvisorySchema,
+  versionDeprecationSchema,
+} from './package-document.ts';
 
 // The compiler of specLockedRelease in apps/cli/src/testing/compiler-release.ts.
 export const specCompiler: CompilerIdentity = buildSpecFoundationCompiler();
@@ -63,6 +74,8 @@ export type SpecPackageVersionParams = {
   keywords?: string[];
   yank?: VersionYank | null;
   deprecation?: VersionDeprecation | null;
+  // None known when left out; null for a registry that sends no advisories.
+  advisories?: VersionAdvisory[] | null;
   publisher?: PackageVersion['publisher'];
   // Accepted when left out.
   platform?: SpecPlatform;
@@ -173,6 +186,19 @@ export const specDeprecation: VersionDeprecation = versionDeprecationSchema.pars
   successor: 'acme__fetch',
   deprecatedAt: '2026-12-01T00:00:00.000Z',
 });
+
+// An advisory as a version it reaches lists it, fixed in 1.4.2 when no field says otherwise.
+export const buildSpecVersionAdvisory = (fields: object = {}): VersionAdvisory =>
+{
+  return versionAdvisorySchema.parse({
+    message: 'A crafted path escapes the folder it is joined to.',
+    id: 'RATTLEBELL-2026-0001',
+    severity: 'high',
+    fixed: '1.4.2',
+    publishedAt: '2026-12-01T10:00:00.000Z',
+    ...fields,
+  });
+};
 
 // The package document of a spec, owned by acme.
 export const buildSpecPackageDocumentFromVersions = (params: SpecPackageDocumentParams): PackageDocument =>
