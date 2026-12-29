@@ -14,6 +14,7 @@ import { buildSpecVersionAdvisory, specDeprecation } from '@rattlebell/contract/
 
 import '../testing/dependency-command-mocks.ts';
 
+import { getSpecValue } from '../testing/bell-result.ts';
 import { countTerminalWrites } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import {
@@ -42,7 +43,7 @@ import {
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { installingCommands, specTwoDependenciesManifest } from '../testing/installing-commands.ts';
 import { buildSpecIntegrity } from '../testing/package-documents.ts';
-import { installCommand } from './install.ts';
+import { buildRunDocumentLoader, installCommand, loadFrozenInstall } from './install.ts';
 
 vi.mock('../resolve/resolve.ts', async () =>
 {
@@ -1012,6 +1013,41 @@ warning  1 version is younger than the minimum release age
 });
 
 const lockedPathPackage: LockedPackage = { source: 'path', path: '../lib', dependencies: [] };
+
+describe('loadFrozenInstall', () =>
+{
+  it('hands on the path dependencies, and reads each document through the loader it was given', async () =>
+  {
+    const documentNames: string[] = [];
+    resetSpecWorld();
+    publishSpecPackage('json', ['1.2.0']);
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', local_lib: { path: '../lib' } });
+    specWorld.locals = { [toSpecName('local_lib')]: { manifest: buildSpecManifest({}), path: '../lib' } };
+    specWorld.lockfile = buildSpecLockfile({
+      json: buildLockedRegistryPackage('json', '1.2.0'),
+      local_lib: lockedPathPackage,
+    });
+    const context = buildSpecCommandContext({});
+    const loadDocument = buildRunDocumentLoader(context);
+
+    const frozen = getSpecValue(
+      await loadFrozenInstall({
+        context: context,
+        projectFolderPath: SPEC_PROJECT_FOLDER_PATH,
+        loadDocument: (name) =>
+        {
+          documentNames.push(name);
+
+          return loadDocument(name);
+        },
+      }),
+    );
+
+    expect(frozen.locals).toEqual(specWorld.locals);
+    expect(frozen.plan.lockfile).toEqual(specWorld.lockfile);
+    expect(documentNames).toEqual(['json']);
+  });
+});
 
 describe('the blocks of installCommand', () =>
 {
