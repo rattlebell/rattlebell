@@ -48,6 +48,7 @@ const buildNotAcceptedReason = (requirements: RangeRequirement[]): HeldFixReason
 
   return {
     kind: 'not-accepted',
+    version: fixedVersion,
     versions: [pending],
     waiver: buildHeldBackWaiver(
       { name: jsonName, unaccepted: [pending], commandRange: rangeSchema.parse('^2.0.0') },
@@ -63,6 +64,7 @@ const buildFailedProofReason = (): HeldFixReason =>
 
   return {
     kind: 'not-accepted',
+    version: fixedVersion,
     versions: [refused],
     waiver: buildHeldBackWaiver(
       { name: jsonName, unaccepted: [refused], commandRange: null },
@@ -98,7 +100,13 @@ const WAIVER_WARNING =
 
 describe('listHeldFixTexts', () =>
 {
-  it.each<{ title: string; reason: HeldFixReason; texts: string[]; }>([
+  it.each<{
+    title: string;
+    reason: HeldFixReason;
+    texts: string[];
+    // The one text that changes where the version is older than the locked one.
+    olderText?: string;
+  }>([
     {
       title: 'too-young',
       reason: { kind: 'too-young', version: versionSchema.parse('1.4.2'), releaseAge: releaseAge },
@@ -107,6 +115,8 @@ describe('listHeldFixTexts', () =>
         'Run `bell add --allow-young @acme/json@^1.0.0`.',
         'Run `bell audit --fix`.',
       ],
+      olderText:
+        'Stays locked, because the minimum release age keeps out 1.4.2, an older version no advisory reaches, until 2026-06-02T00:00:00.000Z, in 24 hours.',
     },
     {
       title: 'out-of-range',
@@ -116,6 +126,8 @@ describe('listHeldFixTexts', () =>
         'Run `bell add @acme/json@^2.0.0`.',
         'Run `bell audit --fix`.',
       ],
+      olderText:
+        'Stays locked, because the ranges of the dependencies keep out 2.0.0, an older version no advisory reaches.',
     },
     {
       title: 'out-of-range with the age',
@@ -125,6 +137,8 @@ describe('listHeldFixTexts', () =>
         'Run `bell add --allow-young @acme/json@^2.0.0`.',
         'Run `bell audit --fix`.',
       ],
+      olderText:
+        'Stays locked, because the ranges of the dependencies keep out 2.0.0, an older version no advisory reaches, and so does the minimum release age until 2026-06-02T00:00:00.000Z, in 24 hours.',
     },
     {
       title: 'kept-out',
@@ -134,6 +148,8 @@ describe('listHeldFixTexts', () =>
         'Depend on another version of http, whose range on @acme/json the accepted version 2.0.0 satisfies, or ask its maintainers to publish one.',
         'Run `bell audit --fix`.',
       ],
+      olderText:
+        'Stays locked, because the range ^1.0.0 from http 1.0.0 keeps out 2.0.0, an older version no advisory reaches.',
     },
     {
       title: 'yanked',
@@ -149,6 +165,8 @@ describe('listHeldFixTexts', () =>
         'Stays locked, because every version without an advisory that this project could take is held back: 2.0.0 (its check at the platform still runs).',
         `To build with @acme/json anyway, add it to unsafeDependencies: \`bell add @acme/json@^2.0.0 --unsafe\`. ${WAIVER_WARNING}`,
       ],
+      olderText:
+        `To build with @acme/json anyway, add it to unsafeDependencies: \`bell add @acme/json@^2.0.0 --unsafe\`. The command can take an older version. ${WAIVER_WARNING}`,
     },
     {
       title: 'not-accepted beside the range of another package',
@@ -157,6 +175,8 @@ describe('listHeldFixTexts', () =>
         'Stays locked, because every version without an advisory that this project could take is held back: 2.0.0 (its check at the platform still runs).',
         `To build with @acme/json anyway, add it to unsafeDependencies: \`bell add @acme/json@^2.0.0 --unsafe\`. That is not enough: the range ^1.0.0 from http 1.0.0 keeps out that version as well, and the command does not change this. ${WAIVER_WARNING}`,
       ],
+      olderText:
+        `To build with @acme/json anyway, add it to unsafeDependencies: \`bell add @acme/json@^2.0.0 --unsafe\`. That is not enough: the range ^1.0.0 from http 1.0.0 keeps out that version as well, and the command does not change this. The command can take an older version. ${WAIVER_WARNING}`,
     },
     {
       title: 'not-accepted for a failed proof',
@@ -165,6 +185,8 @@ describe('listHeldFixTexts', () =>
         'Stays locked, because every version without an advisory that this project could take is held back: 2.0.0 (the platform refused its proof).',
         'To build with @acme/json anyway, add it to failedProofDependencies: `bell add @acme/json@2.0.0 --allow-failed-proof`. --unsafe never takes a version the platform refused. Do not add @acme/json to failedProofDependencies yourself: only your user decides to build with a package whose proof failed.',
       ],
+      olderText:
+        'To build with @acme/json anyway, add it to failedProofDependencies: `bell add @acme/json@2.0.0 --allow-failed-proof`. --unsafe never takes a version the platform refused. The command can take an older version. Do not add @acme/json to failedProofDependencies yourself: only your user decides to build with a package whose proof failed.',
     },
     {
       title: 'none-published',
@@ -177,6 +199,8 @@ describe('listHeldFixTexts', () =>
       texts: [
         'Stays locked, because no versions were found that fit together with 2.0.0, which no advisory reaches.',
       ],
+      olderText:
+        'Stays locked, because no versions were found that fit together with 2.0.0, an older version no advisory reaches.',
     },
     {
       title: 'no-graph of a search that gave up',
@@ -184,10 +208,16 @@ describe('listHeldFixTexts', () =>
       texts: [
         'Stays locked, because the search for versions that fit together with 2.0.0, which no advisory reaches, gave up; it found none, and it did not prove that there are none.',
       ],
+      olderText:
+        'Stays locked, because the search for versions that fit together with 2.0.0, an older version no advisory reaches, gave up; it found none, and it did not prove that there are none.',
     },
-  ])('says why and what to do for $title', ({ reason, texts }) =>
+  ])('says why and what to do for $title, and of an older version that it is one', ({ reason, texts, olderText }) =>
   {
+    const textsBelowLock = listTexts(reason, { lockedVersion: versionSchema.parse('3.0.0') });
+
     expect(listTexts(reason)).toEqual(texts);
+    expect(textsBelowLock).toHaveLength(texts.length);
+    expect(textsBelowLock.filter((text) => !texts.includes(text))).toEqual(olderText === undefined ? [] : [olderText]);
   });
 
   it('says that the fix took an older version, and which newer one it could not take', () =>

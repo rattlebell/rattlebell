@@ -236,6 +236,19 @@ describe('auditCommand of an advisory', () =>
     );
   });
 
+  it('says of a fixed version that is too young and older than the locked one that it is an older one', async () =>
+  {
+    setUpAgedProject({
+      project: { dependencies: { json: '^1.0.0' } },
+      packages: { json: [{ version: '1.1.5', hoursAgo: 30 }, affectedJson] },
+      locked: lockedJson,
+    });
+
+    expect(drawSpecResult(auditCommand, getSpecValue(await runAudit())).plain).toContain(
+      '\n  1.1.5 installs from 2026-01-02T18:00:00.000Z, in 42 hours. It is an older version. To take it now: Add "json" to minimumReleaseAgeExclude in rattlebell.json. Run `bell audit --fix --registry https://r.test`.\n',
+    );
+  });
+
   it.each<AgedProject & { title: string; }>([
     {
       title: 'the range of the project on a package the fixed version needs keeps it out',
