@@ -110,6 +110,8 @@ jobs:
         run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/src/end-to-end.spec.ts"
       # What a person types passes a launcher npm writes, one for each shell.
       - name: Start the installed CLI from PowerShell and from cmd
+        env:
+          BELL_PATH: ${{ steps.cli.outputs.bell-path }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $projectFolder = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\launched project"
@@ -118,20 +120,13 @@ jobs:
             name = 'app'; version = '1.0.0'; description = 'A project.'; license = 'MIT'
             scripts = @{ show = "printf '<%s>\n'" }
           })
-          Set-Content -LiteralPath call.cmd -Value '@bell run show -- "a^b" "a b"'
-
-          function Assert-Printed([string[]] $Printed, [string] $Expected) {
-            $text = $Printed -join ' '
-            $text
-            if ($text -cne $Expected) { throw "Expected $Expected" }
-          }
 
           $version = (Get-Content -Raw -LiteralPath "$env:GITHUB_WORKSPACE\apps\cli\package.json" | ConvertFrom-Json).version
-          Assert-Printed (bell --version) $version
-          Assert-Printed (b --version) $version
-          # PowerShell takes a bare -- for its own, so it stands in quotes.
-          Assert-Printed (bell run show '--' 'a^b' 'a b') '<--> <a^b> <a b>'
-          Assert-Printed (.\call.cmd) '<--> <a^b> <a b>'
+          foreach ($launcher in 'bell', 'b') {
+            $printed = & $launcher --version
+            if ($printed -cne $version) { throw "$launcher --version printed: $printed" }
+          }
+          & "$env:GITHUB_WORKSPACE\.github\windows-docker\check-arguments.ps1" show
 
   # Claude Code itself reads the marketplace and the plugin, with no login and no key. A job of its own, because the
   # package runs an install script, and no devDependency, because its executable takes over 200 MB of every install.
