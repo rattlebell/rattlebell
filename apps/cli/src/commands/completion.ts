@@ -1,20 +1,27 @@
 import type { CompletionShell } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import {
   commandCatalogue,
   COMPLETION_SHELLS,
   completionShellChoices,
   globalCommandOptions,
 } from '@rattlebell/contract/commands';
+import { getDirectDependencies } from '@rattlebell/contract/manifest';
+import { formatPackageDisplayName, listPackageNames } from '@rattlebell/contract/names';
 
 import type { Command, CommandEntry } from '../command.ts';
 
 import { formatCompletionScript } from '../lib/completion-scripts.ts';
+import { loadProject } from '../lib/project.ts';
 
 export type CompletionResult = {
   shell: CompletionShell;
   script: string;
+} | {
+  list: 'scripts' | 'packages';
+  names: string[];
 };
 
 const isCompletionShell = (value: string): value is CompletionShell =>
@@ -50,15 +57,45 @@ export const buildCompletionCommand = (
 ): Command<'completion', CompletionResult> =>
 {
   return {
-    run: (input, context) =>
+    run: async (input, context) =>
     {
-      void context;
+      const { list } = input.options;
+
+      if (list !== null)
+      {
+        if ((list !== 'scripts' && list !== 'packages') || input.positionals.length > 0)
+        {
+          return {
+            success: false,
+            error: {
+              code: 'invalid-request',
+              message: 'A completion list takes one kind of name and no shell.',
+              fix: 'Run `bell completion --list scripts` or `bell completion --list packages`.',
+            },
+          };
+        }
+
+        // A missing or half-written manifest is ordinary while completing. Only validated names reach the shell.
+        const project = await loadProject(context.cwd);
+
+        if (!project.success)
+        {
+          return { success: true, value: { list: list, names: [] } };
+        }
+
+        const manifest = project.value.manifest;
+        const names = list === 'scripts'
+          ? Object.keys(manifest.scripts)
+          : listPackageNames(getDirectDependencies(manifest)).map(formatPackageDisplayName);
+
+        return { success: true, value: { list: list, names: names.toSorted(compareCodeUnits) } };
+      }
 
       const shell = parseCompletionShell(input.positionals);
 
       if (!shell.success)
       {
-        return Promise.resolve(shell);
+        return shell;
       }
 
       const script = formatCompletionScript({
@@ -67,10 +104,15 @@ export const buildCompletionCommand = (
         globalOptions: globalCommandOptions,
       });
 
-      return Promise.resolve({ success: true, value: { shell: shell.value, script: script } });
+      return { success: true, value: { shell: shell.value, script: script } };
     },
     blocks: (result) =>
     {
+      if ('names' in result)
+      {
+        return result.names.length === 0 ? [] : [{ kind: 'verbatim', text: `${result.names.join('\n')}\n` }];
+      }
+
       return [{ kind: 'verbatim', text: `${result.script}\n` }];
     },
   };

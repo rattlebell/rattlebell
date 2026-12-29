@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { CommandOptions } from '@rattlebell/contract/commands';
 
-import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
+import { createSpecProgram, skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { commandCatalogue, COMPLETION_SHELLS, globalCommandOptions } from '@rattlebell/contract/commands';
 
 import type { CommandEntry } from '../command.ts';
@@ -112,6 +112,7 @@ const runShellDriver = (params: {
     env: {
       PATH: process.env['PATH'] ?? '',
       TERM: 'xterm',
+      BEL_COMPLETION_PATH: process.env['PATH'] ?? '',
       BEL_COMPLETION_SCRIPT: formatCompletionScript({
         shell: params.shell,
         commands: commands,
@@ -153,7 +154,7 @@ const completeInZsh = (line: string): string[] =>
     shellArguments: ['-f'],
     driver: `zmodload zsh/zpty
 zpty bell zsh -f -i
-zpty -w bell 'autoload -Uz compinit; compinit -u -D; eval "$BEL_COMPLETION_SCRIPT"; LISTMAX=1000; bindkey "^I" list-choices; PROMPT=REA""DY'
+zpty -w bell 'export PATH="$BEL_COMPLETION_PATH"; autoload -Uz compinit; compinit -u -D; eval "$BEL_COMPLETION_SCRIPT"; LISTMAX=1000; bindkey "^I" list-choices; PROMPT=REA""DY'
 zpty -r -m bell output '*READY*'
 zpty -w bell "$BEL_COMPLETION_LINE"$'\\t\\x15print LIS""TED'
 zpty -r -m bell output '*LISTED*'
@@ -249,6 +250,17 @@ describe('formatCompletionScript', () =>
     expect(completeInBash(script, ['bell', '--registry', ''])).toEqual([]);
   });
 
+  it('takes nested words from the catalogue and checks them before putting them in a script', () =>
+  {
+    const subcommand = (name: string): CommandEntry =>
+      buildSpecCommandEntry({ name: name, summary: 'A new command.', options: {} });
+    const script = formatBashScriptOf([...commands, subcommand('project open'), subcommand('project close')]);
+
+    expect(completeInBash(script, ['bell', 'project', ''])).toEqual(['open', 'close']);
+    expect(completeInBash(script, ['bell', 'project', 'op'])).toEqual(['open']);
+    expect(() => formatBashScriptOf([subcommand('project Capital')])).toThrow('Capital');
+  });
+
   it('completes the negative form of a boolean option only where no default stands in for it', () =>
   {
     const script = formatBashScriptOf(commands);
@@ -272,7 +284,8 @@ describe('formatCompletionScript', () =>
       '--no-frozen-lockfile',
     ]);
     expect(completeInBash(script, ['bell', '--json', 'i', '--fro'])).toEqual(['--frozen-lockfile', '--from']);
-    expect(completeInBash(script, ['bell', 'i', '-g', '--from', ''])).toEqual([]);
+    expect(completeInBash(script, ['bell', 'i', '-g', '--from', 'package.j'])).toContain('package.json');
+    expect(completeInBash(script, ['bell', 'build', '--compiler', 'package.j'])).toEqual([]);
     expect(completeInBash(script, ['bell', 'i'])).toEqual(['init', 'install', 'info']);
   });
 
@@ -364,6 +377,55 @@ end`);
   describe.each(COMPLETION_SHELLS)('in a real %s', (shell) =>
   {
     it.skipIf(!isShellInstalled(shell)).each([
+      { line: 'bell run ', offered: ['test:all', 'verify'], left: ['json'] },
+      { line: 'bell run --release ', offered: ['test:all', 'verify'], left: ['json'] },
+      { line: 'bell run --package ', offered: ['@acme/file_path', 'json'], left: ['verify'] },
+      { line: 'bell run --bin serve ', offered: [], left: ['verify'] },
+      { line: 'bell run --package json ', offered: [], left: ['verify'] },
+      { line: 'bell run -- ', offered: [], left: ['verify'] },
+      { line: 'bell run verify ', offered: [], left: ['verify', '--release'] },
+      { line: 'bell remove ', offered: ['@acme/file_path', 'json'], left: ['verify'] },
+      { line: 'bell update json ', offered: ['@acme/file_path'], left: ['verify'] },
+      { line: 'bell update -g ', offered: [], left: ['json', '@acme/file_path'] },
+      { line: 'bell -g remove ', offered: [], left: ['json', '@acme/file_path'] },
+      { line: 'bell info json ', offered: [], left: ['json', '@acme/file_path'] },
+    ])('reads the project candidates for $line', async ({ line, offered, left }) =>
+    {
+      const bin = await createSpecProgram(
+        'bell',
+        `case "$*" in
+  'completion --list scripts') printf '%s\\n' test:all verify ;;
+  'completion --list packages') printf '%s\\n' @acme/file_path json ;;
+  *) exit 1 ;;
+esac`,
+      );
+
+      vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
+
+      try
+      {
+        const words = completersByShell[shell](line);
+
+        expect(words).toEqual(expect.arrayContaining(offered));
+        expect(words.filter((word) => left.includes(word))).toEqual([]);
+      }
+      finally
+      {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it.skipIf(!isShellInstalled(shell)).each([
+      { line: 'bell toolchain ', offered: ['install', 'ls'], left: ['prune'] },
+      {
+        line: 'b --registry https://r.test advisory ',
+        offered: ['file', 'change', 'withdraw', 'ls', 'info'],
+        left: ['install'],
+      },
+      { line: 'rattlebell completion ', offered: ['bash', 'zsh', 'fish'], left: ['ls'] },
+      { line: 'bell toolchain ls ', offered: [], left: ['install', 'ls'] },
+      { line: 'bell toolchain -- ', offered: [], left: ['install', 'ls'] },
+      { line: 'bell completion --list ', offered: ['scripts', 'packages'], left: ['bash'] },
       { line: 'bell add -', offered: ['-g', '--global', '--allow-young', '--unsafe', '--bin', '--yes'], left: [] },
       { line: 'bell add -g --', offered: ['--allow-young', '--unsafe', '--bin', '--yes', '--from'], left: [] },
       { line: 'bell -g add --', offered: ['--allow-young', '--unsafe', '--bin', '--yes'], left: [] },

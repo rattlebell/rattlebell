@@ -2,7 +2,7 @@ import type { CommandOptions, CompletionShell } from '@rattlebell/contract/comma
 
 import type { CommandEntry } from '../command.ts';
 
-import { machineFormOptions } from '@rattlebell/contract/commands';
+import { COMPLETION_SHELLS, machineFormOptions } from '@rattlebell/contract/commands';
 
 import { isShortAlias, listCommandAliases, listCommandNames } from '../command.ts';
 import { bellProgramNames } from './program-name.ts';
@@ -18,7 +18,12 @@ type CompletionFlag = {
   // One letter, such as g; null for a flag without a short form.
   short: string | null;
   takesValue: boolean;
+  valueName?: string;
 };
+
+type CompletionArgument =
+  | { kind: 'words'; words: string[]; }
+  | { kind: 'scripts' | 'packages'; repeat: boolean; };
 
 type CompletionCommand = {
   name: string;
@@ -26,6 +31,7 @@ type CompletionCommand = {
   words: string[];
   summary: string;
   flags: CompletionFlag[];
+  argument: CompletionArgument | null;
   // Whether the arguments of a program start right behind the first argument, where no flag of bell follows. Behind `--`
   // none follows for any command.
   endsFlagsAtFirstArgument: boolean;
@@ -52,7 +58,7 @@ const buildCompletionFlags = (options: CommandOptions): CompletionFlag[] =>
 
     if (option.type === 'string')
     {
-      return [{ name: name, short: null, takesValue: true }];
+      return [{ name: name, short: null, takesValue: true, valueName: option.valueName }];
     }
 
     // command-line.ts parses with allowNegative, and --no-<name> differs from leaving the flag out only where no default
@@ -75,6 +81,45 @@ const listOfferedWords = (entry: CommandEntry): string[] =>
   const names = listCommandNames(entry).filter((name) => name === entry.name || !isShortAlias(name));
 
   return [...new Set(names.map((name) => name.split(' ')[0] ?? name))];
+};
+
+const findArgument = (firstWord: string, entries: CommandEntry[]): CompletionArgument | null =>
+{
+  const secondWords = new Set<string>();
+
+  for (const name of entries.flatMap(listCommandNames))
+  {
+    const [first, second] = name.split(' ');
+
+    if (first === firstWord && second !== undefined && second !== '-g')
+    {
+      validatePlainWord(second);
+      secondWords.add(second);
+    }
+  }
+
+  if (secondWords.size > 0)
+  {
+    return { kind: 'words', words: [...secondWords] };
+  }
+
+  switch (firstWord)
+  {
+    case 'completion':
+      return { kind: 'words', words: [...COMPLETION_SHELLS] };
+    case 'run':
+      return { kind: 'scripts', repeat: false };
+    case 'docs':
+    case 'info':
+    case 'why':
+      return { kind: 'packages', repeat: false };
+    case 'outdated':
+    case 'remove':
+    case 'update':
+      return { kind: 'packages', repeat: true };
+    default:
+      return null;
+  }
 };
 
 const buildCompletionModel = (params: {
@@ -107,6 +152,7 @@ const buildCompletionModel = (params: {
       words: words,
       summary: entries[0]?.description.summary ?? '',
       flags: uniqueFlags,
+      argument: findArgument(firstWord, entries),
       // The scripts take the word behind the first one for the first argument, which in a command of two words is none.
       endsFlagsAtFirstArgument: entries.some((entry) =>
       {
@@ -140,6 +186,11 @@ const quoteFishText = (text: string): string =>
   return `'${text.replaceAll('\\', '\\\\').replaceAll(`'`, `\\'`)}'`;
 };
 
+const needsCommandCase = (command: CompletionCommand): boolean =>
+{
+  return command.flags.length > 0 || command.endsFlagsAtFirstArgument || command.argument !== null;
+};
+
 const formatBashCommandCase = (command: CompletionCommand): string =>
 {
   const lines = [
@@ -158,6 +209,15 @@ const formatBashCommandCase = (command: CompletionCommand): string =>
     lines.push('          ends_flags_at_first_argument=1');
   }
 
+  if (command.argument?.kind === 'words')
+  {
+    lines.push(`          choices="${command.argument.words.join(' ')}"`);
+  }
+  else if (command.argument !== null)
+  {
+    lines.push(`          list=${command.argument.kind}`, `          repeat=${command.argument.repeat ? '1' : '0'}`);
+  }
+
   lines.push('          ;;');
 
   return lines.join('\n');
@@ -166,10 +226,17 @@ const formatBashCommandCase = (command: CompletionCommand): string =>
 const formatBashScript = (model: CompletionModel): string =>
 {
   const commandCases = model.commands
-    .filter((command) => command.flags.length > 0 || command.endsFlagsAtFirstArgument)
+    .filter(needsCommandCase)
     .map(formatBashCommandCase)
     .join('\n');
   const commandNames = model.commands.map((command) => command.name).join(' ');
+  const paths = model.commands.flatMap((command) => command.flags).filter((flag) =>
+    flag.valueName === 'folder' || flag.valueName === 'file'
+  );
+  const pathCases = [...new Map(paths.map((flag) => [flag.name, flag])).values()].map((flag) =>
+  {
+    return `      --${flag.name}) path_type=${flag.valueName === 'folder' ? '-d' : '-f'} ;;`;
+  }).join('\n');
 
   return `# The completion of bell for bash. Load it with: eval "$(bell completion bash)"
 _bell_completion()
@@ -186,9 +253,15 @@ _bell_completion()
   local flags="${formatFlagWords(model.globalFlags)}"
   local value_flags="${formatValueFlagWords(model.globalFlags)}"
   local ends_flags_at_first_argument=0
+  local choices="" list="" repeat=0 positionals=0 machine=0 program_selected=0
+  local candidate prefix path_type=""
   local index
   COMPREPLY=()
   for ((index = 1; index < \${#words[@]}; index++)); do
+    case "\${words[index]}" in
+      -g|--global) machine=1 ;;
+      --bin|--package|--bin=*|--package=*) program_selected=1 ;;
+    esac
     if [[ " $value_flags " == *" \${words[index]} "* ]]; then
       index=$((index + 1))
     elif [[ -n "$command" && "\${words[index]}" == -- ]]; then
@@ -200,16 +273,45 @@ _bell_completion()
       case "$command" in
 ${commandCases}
       esac
+    elif [[ "\${words[index]}" != -* ]]; then
+      positionals=$((positionals + 1))
     fi
   done
 
   if [[ " $value_flags " == *" $previous "* ]]; then
-    return 0
+    case "$previous" in
+${pathCases}
+      --package) list=packages; program_selected=0 ;;
+      --list) COMPREPLY=($(compgen -W "scripts packages" -- "$current")); return 0 ;;
+      *) return 0 ;;
+    esac
+    if [[ -n "$path_type" ]]; then
+      compopt -o filenames 2>/dev/null || :
+      while IFS= read -r candidate; do
+        COMPREPLY+=("$candidate")
+      done < <(compgen "$path_type" -- "$current")
+      return 0
+    fi
   fi
 
   if [[ -z "$command" && "$current" != -* ]]; then
     COMPREPLY=($(compgen -W "${commandNames}" -- "$current"))
     return 0
+  fi
+
+  if [[ "$current_part" != -* && ( $positionals == 0 || $repeat == 1 ) ]]; then
+    if [[ -n "$choices" ]]; then
+      COMPREPLY=($(compgen -W "$choices" -- "$current"))
+      return 0
+    elif [[ -n "$list" && $machine == 0 && $program_selected == 0 ]]; then
+      # Return only the part after a word break that bash has left in the line, as in test:all.
+      prefix="\${current_part%"$current"}"
+      if [[ "$current" == : || "$current" == @ ]]; then prefix="$current_part"; fi
+      while IFS= read -r candidate; do
+        if [[ "$candidate" == "$current_part"* ]]; then COMPREPLY+=("\${candidate#"$prefix"}"); fi
+      done < <(command "\${COMP_WORDS[0]}" completion --list "$list" 2>/dev/null)
+      return 0
+    fi
   fi
 
   COMPREPLY=($(compgen -W "$flags" -- "$current"))
@@ -222,7 +324,17 @@ const listZshFlagSpecs = (flag: CompletionFlag): string[] =>
 {
   if (flag.takesValue)
   {
-    return [`'--${flag.name}=:${flag.name}: '`];
+    const action = flag.valueName === 'folder'
+      ? '_files -/'
+      : flag.valueName === 'file'
+      ? '_files'
+      : flag.valueName === 'package'
+      ? '_bell_project_names packages'
+      : flag.name === 'list'
+      ? '(scripts packages)'
+      : ' ';
+
+    return [`'--${flag.name}=:${flag.name}:${action}'`];
   }
 
   const spellings = listFlagSpellings(flag);
@@ -240,11 +352,19 @@ const formatZshFlagLines = (flags: CompletionFlag[], indent: string): string =>
 const formatZshCommandCase = (command: CompletionCommand): string =>
 {
   const flagsEnd = command.endsFlagsAtFirstArgument ? `\n          flags_end=(-A '-*')` : '';
+  const argument = command.argument;
+  const argumentsLine = argument === null
+    ? ''
+    : argument.kind === 'words'
+    ? `\n          arguments=('1: :(${argument.words.join(' ')})' '*: :')`
+    : argument.repeat
+    ? `\n          arguments=('*: :_bell_project_names ${argument.kind}')`
+    : `\n          arguments=('1: :_bell_project_names ${argument.kind}' '*: :')`;
 
   return `        ${command.words.join('|')})
           command_flags=(
 ${formatZshFlagLines(command.flags, '            ')}
-          )${flagsEnd}
+          )${flagsEnd}${argumentsLine}
           ;;`;
 };
 
@@ -254,7 +374,7 @@ const formatZshScript = (model: CompletionModel): string =>
     .map((command) => `    ${quotePosixShellText(`${command.name}:${command.summary}`)}`)
     .join('\n');
   const commandCases = model.commands
-    .filter((command) => command.flags.length > 0 || command.endsFlagsAtFirstArgument)
+    .filter(needsCommandCase)
     .map(formatZshCommandCase)
     .join('\n');
   const hiddenFlagSpecs = buildCompletionFlags(machineFormOptions)
@@ -265,11 +385,26 @@ const formatZshScript = (model: CompletionModel): string =>
   return `#compdef ${bellProgramNames.join(' ')}
 
 # The completion of bell for zsh. Load it with: eval "$(bell completion zsh)"
+_bell_project_names()
+{
+  # _arguments puts compadd options before the kind of name.
+  local kind="$argv[-1]"
+  argv[-1]=()
+  if (( \${before[(Ie)-g]} || \${before[(Ie)--global]} )); then return 1; fi
+  if [[ "$kind" == scripts && ( -n "$opt_args[--package]" || -n "$opt_args[--bin]" ) ]]; then return 1; fi
+  local -a names
+  names=("\${(@f)$(command "$program" completion --list "$kind" 2>/dev/null)}")
+  compadd "$@" -a names
+}
+
 _bell()
 {
   local curcontext="$curcontext" state state_descr line
   typeset -A opt_args
   local -a global_flags commands command_flags flags_end
+  local program="$words[1]"
+  local -a before=("\${(@)words[1,CURRENT-1]}") arguments=('*: :')
+  if (( \${before[(Ie)--]} )); then return 1; fi
 
   global_flags=(
 ${formatZshFlagLines(model.globalFlags, '    ')}
@@ -289,7 +424,7 @@ ${commandLines}
       case $words[1] in
 ${commandCases}
       esac
-      _arguments -S $flags_end $global_flags $command_flags '*: :'
+      _arguments -S $flags_end $global_flags $command_flags $arguments
       ;;
   esac
 }
@@ -304,7 +439,17 @@ fi`;
 const formatFishFlagLine = (flag: CompletionFlag, condition: string): string =>
 {
   const shortOption = flag.short === null ? '' : ` --short-option ${flag.short}`;
-  const valueOption = flag.takesValue ? ' --exclusive' : '';
+  const valueOption = !flag.takesValue
+    ? ''
+    : flag.valueName === 'file'
+    ? ' --require-parameter --force-files'
+    : flag.valueName === 'folder'
+    ? " --exclusive --arguments '(__fish_complete_directories)'"
+    : flag.valueName === 'package'
+    ? " --exclusive --arguments '(__bell_project_names packages)'"
+    : flag.name === 'list'
+    ? " --exclusive --arguments 'scripts packages'"
+    : ' --exclusive';
 
   return `    complete --command $program${condition}${shortOption} --long-option ${flag.name}${valueOption}`;
 };
@@ -338,7 +483,26 @@ const formatFishScript = (model: CompletionModel): string =>
       return formatFishFlagLine(flag, condition);
     });
   });
-  const lines = [...globalFlagLines, ...commandLines, ...commandFlagLines].join('\n');
+  const argumentLines = model.commands.flatMap((command) =>
+  {
+    const argument = command.argument;
+
+    if (argument === null)
+    {
+      return [];
+    }
+
+    const values = formatValueFlagWords([...model.globalFlags, ...command.flags]);
+    const repeat = argument.kind !== 'words' && argument.repeat;
+    const first = repeat ? '' : `; and __bell_first_argument "${values}"`;
+    const condition = `__bell_command_is ${command.words.join(' ')}${first}`;
+    const choices = argument.kind === 'words'
+      ? argument.words.join(' ')
+      : `(__bell_project_names ${argument.kind})`;
+
+    return [`    complete --command $program --condition '${condition}' --arguments '${choices}'`];
+  });
+  const lines = [...globalFlagLines, ...commandLines, ...commandFlagLines, ...argumentLines].join('\n');
   const flagsEndCases = model.commands
     .filter((command) => command.endsFlagsAtFirstArgument)
     .map((command) => formatFishFlagsEndCase(command, model.globalFlags))
@@ -387,6 +551,26 @@ function __bell_command_is
     __bell_takes_flags; or return 1
     set -l words (__bell_command_words); or return 1
     contains -- $words[1] $argv
+end
+
+function __bell_first_argument
+    set -l words (__bell_command_words); or return 1
+    set -e words[1]
+    if contains -- -- $words
+        return 1
+    end
+    not __bell_skip_flags "$argv[1]" $words >/dev/null
+end
+
+function __bell_project_names
+    set -l words (commandline -opc)
+    if string match -q -- '-*' (commandline -ct); or contains -- -- $words; or contains -- -g $words; or contains -- --global $words
+        return 1
+    end
+    if test "$argv[1]" = scripts; and string match -qr -- '^--(bin|package)(=|$)' $words
+        return 1
+    end
+    command "$words[1]" completion --list "$argv[1]" 2>/dev/null
 end
 
 for program in ${bellProgramNames.join(' ')}
