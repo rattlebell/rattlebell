@@ -686,6 +686,79 @@ The result of [bell mutate](/docs/mutating) holds:
 }
 ```
 
+## What a comparison of contracts finds
+
+The result of [bell diff](/docs/comparing-contracts) has a `kind`. `no-published-version` stands for a project with nothing to compare with, and holds its `name` and its `version` alone. `compared` holds:
+
+- `name`: the package.
+- `before` and `after`: the two versions, each with its `version`, the `compiler` that read it, and its `origin`: `version-build` for a published version and `project-build` for the project, both read on this machine, or `registry` for contracts the registry gave.
+- `changes`: every change, the ones that ask for the most care first. Each holds:
+  - `subject`: `function` or `type`.
+  - `path`: its path in the later version, or in the earlier one for what is gone.
+  - `tier`: `breaking`, `weaker`, `unknown`, `note`, or `added`, which are [the five groups](/docs/comparing-contracts#read-the-output) in their order.
+  - `detail`: what changed, by its `kind`; see below.
+  - `canStemFromCompilers`: `true` where two compilers read the versions and no text of the source shows the change.
+- `unchangedFunctionCount` and `unchangedTypeCount`: how many functions and types of both versions did not change.
+- `versionRaise`: `null` for two published versions. For a project, `least` is what the changes ask for where each unknown one harms no caller, and `most` where each breaks one. Both hold the `level`, `major`, `minor`, or `patch`; the `version` it leads to from the published one, or `null` past the largest number a version holds; and `isReached`, whether the version of the project is there already.
+- `failsOnWeaker`: whether the call held `--fail-on-weaker`.
+
+The `kind` of a `detail` is one of these:
+
+- `added` and `removed`: the function or the type itself.
+- `generics-renamed`: its parameters have other names, in `renames` with `before` and `after`. `pathBefore` is its path in the earlier version.
+- `part-added`, `part-removed`, and `part-changed`: one part of it. `part` holds the `kind` of the part, such as `signature`, `bound`, `clause`, `field`, or `variant`, and its `name` or `null`. `before` and `after` are its texts, `null` where the kind says it all. The `reading` of a changed one is `written`, or `resolved` where the source says the same and a name in it stands for something else.
+- `promise-changed`: a `promise`, `termination`, `io`, or `body`, went from the step `before` to the step `after`.
+- `contract-unread`: the contract of the function could not be read whole in one of the versions, so its clauses are not compared.
+
+```json
+{
+  "kind": "compared",
+  "name": "acme__slots",
+  "before": {
+    "version": "1.0.0",
+    "compiler": {
+      "distribution": "rattle-foundation",
+      "version": "0.1.0-preview.4",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "target": "x86_64-linux"
+    },
+    "origin": "version-build"
+  },
+  "after": {
+    "version": "1.0.1",
+    "compiler": {
+      "distribution": "rattle-foundation",
+      "version": "0.1.0-preview.4",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "target": "x86_64-linux"
+    },
+    "origin": "project-build"
+  },
+  "changes": [
+    {
+      "subject": "function",
+      "path": "acme__slots::put",
+      "tier": "weaker",
+      "detail": {
+        "kind": "part-added",
+        "part": { "kind": "clause", "name": "requires" },
+        "after": "slot < 8"
+      },
+      "canStemFromCompilers": false
+    }
+  ],
+  "unchangedFunctionCount": 11,
+  "unchangedTypeCount": 1,
+  "versionRaise": {
+    "least": { "level": "major", "version": "2.0.0", "isReached": false },
+    "most": { "level": "major", "version": "2.0.0", "isReached": false }
+  },
+  "failsOnWeaker": false
+}
+```
+
+A newer `bell` can tell more kinds apart, so let a script pass over a `kind` it does not know.
+
 ## Exit status
 
 | Status | Outcome     |
@@ -695,7 +768,7 @@ The result of [bell mutate](/docs/mutating) holds:
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell test` that ends with 2 because a test failed prints `ok: true` and its result. A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell lint` that ends with 2 or 3, and a `bell audit` that ends so or with 1 for a package it could not check, print `ok: true` and their findings. A `bell mutate` that ends with 2, 3, or 130 prints `ok: true` and [what it settled](#what-a-mutation-run-finds). So read `ok` to tell a finding in the project from an error of the command.
+Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell diff](/docs/comparing-contracts#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell test` that ends with 2 because a test failed prints `ok: true` and its result. A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell lint` that ends with 2 or 3, and a `bell audit` that ends so or with 1 for a package it could not check, print `ok: true` and their findings. A `bell mutate` that ends with 2, 3, or 130 prints `ok: true` and [what it settled](#what-a-mutation-run-finds). A `bell diff` that ends with 2 or 3 prints `ok: true` and [the changes](#what-a-comparison-of-contracts-finds). So read `ok` to tell a finding in the project from an error of the command.
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 

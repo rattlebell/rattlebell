@@ -26,6 +26,7 @@ export const docNavigation: DocNavigationGroup[] = [
       'dependencies',
       'lockfile',
       'installing',
+      'comparing-contracts',
       'building',
       'running',
       'testing',
