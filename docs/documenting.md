@@ -29,7 +29,7 @@ A version that is [yanked](/docs/unpublishing#yanking) or younger than the [mini
 
 A path names a function, a type, or a module, by its whole path or by any part of it: `codec`, `codec::decode`, `DecodeError`, or `DecodeError::fmt`. `bell docs` then shows all that the path names, with everything below it. A path from its output works too.
 
-A path that matches nothing ends the command with [function-not-found](/docs/errors#documenting-errors), and the fix names the closest one.
+A path that matches nothing ends the command with [function-not-found](/docs/errors#documenting-errors).
 
 ## Three forms
 

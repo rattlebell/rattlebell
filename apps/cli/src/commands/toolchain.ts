@@ -74,7 +74,7 @@ export type ToolchainInstallResult = StoreInstallResult & UnprovedLockedVersions
 };
 
 // none while the registry lists none.
-type ListedPartState = 'none' | 'not-installed' | 'installed';
+export type ListedPartState = 'none' | 'not-installed' | 'installed';
 
 type ToolchainLsEntry = {
   // What bell toolchain install takes and rattlebell.json holds.
@@ -710,7 +710,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
   },
 };
 
-const loadProofKitState = async (
+export const loadProofKitState = async (
   context: CommandContext,
   toolchain: LockedCompilerToolchain,
 ): Promise<ListedPartState> =>
