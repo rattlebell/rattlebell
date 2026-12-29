@@ -13,6 +13,7 @@ import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { SpecRelease } from './tarballs.ts';
 
 import { specBuildBytes, specMacBuildBytes, specProofKitBytes } from './compiler-release.ts';
+import { serveSpecContracts } from './contracts.ts';
 import { serveSpecReleaseTarball } from './tarballs.ts';
 
 export const SPEC_TOOLCHAIN_LIST_ROUTE = 'GET /api/v1/toolchain-list';
@@ -23,7 +24,7 @@ export const buildSpecDocumentRoute = (name: string): string =>
 };
 
 // Puts the document of a package with these versions on the fakeRegistry, in the place of what it served for the
-// package. Each is old enough for an install where it states no other time.
+// package. Each is old enough for an install where it states no other time, and the registry holds the contracts of none.
 export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<SpecPackageVersionParams>)[]): void =>
 {
   const [firstVersion] = versions;
@@ -31,6 +32,11 @@ export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<Spe
   if (firstVersion === undefined)
   {
     throw new Error('The spec serves a package without a version.');
+  }
+
+  for (const version of versions)
+  {
+    serveSpecContracts(version, null);
   }
 
   const document = buildSpecPackageDocumentFromVersions({

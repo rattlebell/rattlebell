@@ -71,6 +71,12 @@ const NAMED_PACKAGE_MAX_COUNT = 3;
 
 const INTERRUPTED_REASON = 'The run was interrupted before this was known.';
 
+const interruptedError: BellError = {
+  code: 'build-failed',
+  message: INTERRUPTED_REASON,
+  fix: `Run \`${BISECT_COMMAND_TEXT}\` again.`,
+};
+
 type BisectParams = {
   context: CommandContext;
   projectFolderPath: string;
@@ -452,9 +458,10 @@ const compareFoundVersions = async (run: BisectRun, found: FoundPackage): Promis
     progress: null,
   });
 
-  const loadSide = (version: FoundPackage['lastGoodVersion']): Promise<BellResult<LoadedContracts>> =>
+  const loadSide = async (version: FoundPackage['lastGoodVersion']): Promise<BellResult<LoadedContracts>> =>
   {
-    return loadVersionContracts({
+    // The registry can hold the contracts of the first side, and then no build ends with the interrupt.
+    return run.isInterrupted() ? { success: false, error: interruptedError } : loadVersionContracts({
       context: run.params.context,
       commandText: BISECT_COMMAND_TEXT,
       name: found.name,
@@ -556,16 +563,7 @@ const buildInterruptibleInputs = (inputs: BisectInputs, isInterrupted: () => boo
     ...inputs,
     loadDocument: async (name) =>
     {
-      return isInterrupted()
-        ? {
-          success: false,
-          error: {
-            code: 'build-failed',
-            message: INTERRUPTED_REASON,
-            fix: `Run \`${BISECT_COMMAND_TEXT}\` again.`,
-          },
-        }
-        : inputs.loadDocument(name);
+      return isInterrupted() ? { success: false, error: interruptedError } : inputs.loadDocument(name);
     },
   };
 };
