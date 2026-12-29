@@ -22,11 +22,7 @@ const buildSpecReader = (form: OutputReader['form'], options: SpecReaderOptions)
 };
 
 // What stands on a terminal without colors for a person who called bell as b.
-export const drawSpecPerson = (
-  buildBlocks: BuildBlocks,
-  // The terminal has SPEC_COLUMNS when columns is left out.
-  options: SpecReaderOptions & { columns?: number; } = {},
-): string =>
+export const drawSpecPerson = (buildBlocks: BuildBlocks, options: SpecReaderOptions = {}): string =>
 {
   const blocks = buildBlocks(buildSpecReader('person', options));
   const view = { columns: options.columns ?? SPEC_COLUMNS, programName: 'b' };
