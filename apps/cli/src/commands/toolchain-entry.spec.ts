@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 
-import type { LoadToolchains } from './toolchain-entry.ts';
+import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 

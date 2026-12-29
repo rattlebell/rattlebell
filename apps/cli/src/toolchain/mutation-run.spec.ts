@@ -107,7 +107,7 @@ describe('mutateProject', () =>
     expect(await isPathPresent(join(sourcesFolderPath, 'README.md'))).toBe(false);
     expect(await isPathPresent(staleFilePath)).toBe(false);
 
-    const runs = [...prover.contractsRuns, ...prover.buildRuns, ...prover.proofRuns];
+    const runs = [...prover.functionsRuns, ...prover.buildRuns, ...prover.proofRuns];
     const listWorkFolderPaths = (entries: { workFolderPath: string; }[]): string[] =>
     {
       return [...new Set(entries.map((run) => run.workFolderPath))];

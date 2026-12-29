@@ -5,22 +5,20 @@ import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contr
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import type { CommandContext } from '../command.ts';
+import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 
 import {
   buildMacToolchainNotListedError,
+  buildNoToolchainListedError,
   findListedMacToolchain,
   findLockedMacToolchain,
   findLockedToolchain,
   findNewestMacToolchainPin,
   findNewestProvingToolchainPin,
   findNewestToolchainPin,
-  formatToolchainChoiceFix,
   lockListedToolchain,
-  NO_TOOLCHAIN_LISTED_TEXT,
   toLockedToolchain,
 } from '../resolve/toolchain-lock.ts';
-
-export type LoadToolchains = () => Promise<BellResult<ListedToolchain[]>>;
 
 // One loader per run of a command, which reads the list of the registry at the first call alone.
 export const buildRunToolchainLoader = (context: CommandContext): LoadToolchains =>
@@ -161,19 +159,9 @@ export const loadNewestPin = async (loadToolchains: LoadToolchains): Promise<Bel
 
   const pin = findNewestToolchainPin(toolchains.value);
 
-  if (pin === null)
-  {
-    return {
-      success: false,
-      error: {
-        code: 'toolchain-not-found',
-        message: NO_TOOLCHAIN_LISTED_TEXT,
-        fix: formatToolchainChoiceFix(toolchains.value),
-      },
-    };
-  }
-
-  return { success: true, value: pin };
+  return pin === null
+    ? { success: false, error: buildNoToolchainListedError(toolchains.value) }
+    : { success: true, value: pin };
 };
 
 type NewProjectPin = {
