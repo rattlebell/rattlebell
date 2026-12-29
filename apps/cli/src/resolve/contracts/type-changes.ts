@@ -28,7 +28,8 @@ const closedTypeTiers: Record<TypePartKind, PartTiers> = {
   'invariant': { added: 'added', removed: 'weaker', changed: 'unknown' },
 };
 
-// Whoever builds a value has to give the new field and to hold the new invariant.
+// Whoever builds a value has to give the new field and to hold the new invariant, and nothing in the documents tells
+// whether a caller builds one.
 const buildableTypeTiers: Record<TypePartKind, PartTiers> = {
   ...closedTypeTiers,
   field: { ...closedTypeTiers.field, added: 'unknown' },

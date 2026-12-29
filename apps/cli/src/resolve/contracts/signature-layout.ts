@@ -74,5 +74,6 @@ export const formatSignatureTokens = (signature: string): string =>
     tokens.push(token);
   }
 
+  // The where clause at the end of a signature is a list no bracket closes.
   return tokens.join(' ').replace(/ ,$/u, '');
 };
