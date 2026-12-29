@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';

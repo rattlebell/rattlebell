@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { Readable } from 'node:stream';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
 
@@ -7,6 +5,7 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import type { Integrity } from '@rattlebell/contract/versions';
 import { Header, Pax } from 'tar';
 
+import { writeFolderFiles } from './folder-files.ts';
 import { computeIntegrity } from './integrity.ts';
 
 export const PACKAGE_MANIFEST = {
@@ -109,15 +108,6 @@ export const refusedReadmes: RefusedReadme[] = [
     fixText: 'the path of a Markdown file from the root of the package folder',
   },
 ];
-
-export const writeFolderFiles = async (folderPath: string, files: Record<string, string | Uint8Array>): Promise<void> =>
-{
-  for (const [filePath, content] of Object.entries(files))
-  {
-    await fs.mkdir(path.dirname(path.join(folderPath, filePath)), { recursive: true });
-    await fs.writeFile(path.join(folderPath, filePath), content);
-  }
-};
 
 // For what reads the names of the files alone.
 export const writeEmptyFolderFiles = (folderPath: string, relativePaths: string[]): Promise<void> =>

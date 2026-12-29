@@ -25,10 +25,10 @@ import {
   PACKAGE_FILES,
   sumFixtureFileBodyBytes,
   toSystemFileMode,
-  writeFolderFiles,
 } from './archive.fixtures.ts';
 import type { ArchiveFixtureEntry } from './archive.fixtures.ts';
 import { compilerArchiveRules } from './compiler-archive-rules.ts';
+import { writeFolderFiles } from './folder-files.ts';
 import { computeIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';
 import type { ArchiveRules } from './rules.ts';

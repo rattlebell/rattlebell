@@ -24,10 +24,10 @@ import {
   packPackageFiles,
   refusedReadmes,
   sumFixtureFileBodyBytes,
-  writeFolderFiles,
 } from './archive.fixtures.ts';
 import type { ArchiveFixtureEntry } from './archive.fixtures.ts';
 import { compilerArchiveRules } from './compiler-archive-rules.ts';
+import { writeFolderFiles } from './folder-files.ts';
 import { drainArchiveStream, inspectArchive, readArchiveEntries } from './inspect.ts';
 import { computeIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';

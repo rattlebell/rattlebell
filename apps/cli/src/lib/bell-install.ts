@@ -1,5 +1,13 @@
 import { buildInstallScriptCommand, RELEASES_URL } from '@rattlebell/contract/site';
 
+import {
+  MISE_TOOL_NAME,
+  MISE_UPDATE_COMMAND,
+  SCOOP_APP_NAME,
+  SCOOP_UPDATE_COMMAND,
+  WINGET_PACKAGE_ID,
+} from './package-manager-ids.ts';
+
 // How the running copy of bell was installed.
 export type BellInstall = {
   // Stands behind the version; null where the place shows no install bell knows.
@@ -17,10 +25,19 @@ type KnownInstall = {
 
 const NPM_UPDATE_COMMAND = 'npm install --global rattlebell';
 
-// The formula of Homebrew installs through npm too, so its folder decides before the ones of the package managers.
+// Below the folder Scoop installs into, for one user or for the whole machine.
+const scoopExecutablePattern = `/apps/${SCOOP_APP_NAME}/[^/]+/bell\\.exe$`;
+
+// Nix and the formula of Homebrew hold the npm package too, so their folders decide before the ones of the package
+// managers of Node.js.
 const buildKnownInstalls = (platform: string): KnownInstall[] =>
 {
   return [
+    {
+      fileUrlExpression: /\/nix\/store\/[^/]+-rattlebell-[^/]+\//u,
+      installer: 'Nix',
+      updateCommand: 'nix profile upgrade rattlebell',
+    },
     {
       fileUrlExpression: /\/Cellar\/rattlebell\//u,
       installer: 'Homebrew',
@@ -48,6 +65,30 @@ const buildKnownInstalls = (platform: string): KnownInstall[] =>
       fileUrlExpression: /\/(?:lib|npm)\/node_modules\/rattlebell\/dist\/bell\.mjs$/u,
       installer: 'npm',
       updateCommand: NPM_UPDATE_COMMAND,
+    },
+    // mise names the folder of a tool after it, with a hyphen for each sign between its words.
+    {
+      fileUrlExpression: new RegExp(`/installs/${MISE_TOOL_NAME.replaceAll(/[:/]/gu, '-')}/`, 'u'),
+      installer: 'mise',
+      updateCommand: MISE_UPDATE_COMMAND,
+    },
+    // Scoop refuses the update of a global install without --global, so the default folder of one decides before the row of
+    // every other folder.
+    {
+      fileUrlExpression: new RegExp(`/ProgramData/scoop${scoopExecutablePattern}`, 'u'),
+      installer: 'Scoop',
+      updateCommand: `scoop update --global ${SCOOP_APP_NAME}`,
+    },
+    {
+      fileUrlExpression: new RegExp(scoopExecutablePattern, 'u'),
+      installer: 'Scoop',
+      updateCommand: SCOOP_UPDATE_COMMAND,
+    },
+    // The name of the source winget took the package from ends the name of the folder.
+    {
+      fileUrlExpression: new RegExp(`/WinGet/Packages/${WINGET_PACKAGE_ID.replace('.', '\\.')}_[^/]+/`, 'u'),
+      installer: 'winget',
+      updateCommand: `winget upgrade ${WINGET_PACKAGE_ID}`,
     },
   ];
 };

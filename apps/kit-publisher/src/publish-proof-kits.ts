@@ -14,14 +14,12 @@ import { compilerArchiveRules } from '@rattlebell/archive/compiler-archive-rules
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
 import { buildCompilerProofKitReleaseAssetName } from '@rattlebell/contract/registry-layout';
-import { PUBLIC_REPOSITORY } from '@rattlebell/contract/site';
+import { PUBLIC_REPOSITORY_FULL_NAME } from '@rattlebell/contract/site';
 
 import { loadRepositoryReleases } from './gh.ts';
 import { hasEveryArchive, listTooLargeArchives, planProofKitReleases } from './release-plan.ts';
 import { buildReleaseBody, buildReleaseTitle } from './release-text.ts';
 import { formatRunReport } from './run-report.ts';
-
-const repository = `${PUBLIC_REPOSITORY.owner}/${PUBLIC_REPOSITORY.name}`;
 
 export type KitPublisherEffects = {
   registry: Pick<RegistryClient, 'toolchains' | 'fetchCompilerArchive'>;
@@ -42,7 +40,7 @@ const planFailureReports: Record<ProofKitReleasePlanFailure, RunReport> = {
   'untrusted-list': {
     level: 'error',
     message:
-      `The registry lists no imported toolchain, but ${repository} holds a release of a proof kit, so the list is at fault and this run changes no release.`,
+      `The registry lists no imported toolchain, but ${PUBLIC_REPOSITORY_FULL_NAME} holds a release of a proof kit, so the list is at fault and this run changes no release.`,
   },
 };
 
@@ -74,11 +72,11 @@ const loadReleasePlan = async (effects: KitPublisherEffects): Promise<Result<Pro
     return { success: false, error: { level: 'error', message: toolchains.error } };
   }
 
-  const releases = await loadRepositoryReleases(effects.runGh, repository);
+  const releases = await loadRepositoryReleases(effects.runGh, PUBLIC_REPOSITORY_FULL_NAME);
 
   if (!releases.success)
   {
-    const message = `The releases of ${repository} did not load: ${releases.error}`;
+    const message = `The releases of ${PUBLIC_REPOSITORY_FULL_NAME} did not load: ${releases.error}`;
 
     return { success: false, error: { level: 'error', message: message } };
   }
@@ -110,7 +108,7 @@ const discardDraft = (runGh: RunGh, tag: string): Promise<RunReport> =>
   return runGhStep({
     runGh: runGh,
     // No --cleanup-tag, since the tag of a draft does not exist yet.
-    args: ['release', 'delete', tag, '--repo', repository, '--yes'],
+    args: ['release', 'delete', tag, '--repo', PUBLIC_REPOSITORY_FULL_NAME, '--yes'],
     successMessage: `Discarded the draft ${tag}, which an earlier run left.`,
   });
 };
@@ -119,7 +117,7 @@ const withdrawRelease = (runGh: RunGh, tag: string): Promise<RunReport> =>
 {
   return runGhStep({
     runGh: runGh,
-    args: ['release', 'delete', tag, '--repo', repository, '--yes', '--cleanup-tag'],
+    args: ['release', 'delete', tag, '--repo', PUBLIC_REPOSITORY_FULL_NAME, '--yes', '--cleanup-tag'],
     successMessage: `Withdrew the release ${tag}, whose kit the registry no longer lists.`,
   });
 };
@@ -127,7 +125,7 @@ const withdrawRelease = (runGh: RunGh, tag: string): Promise<RunReport> =>
 // Every call of gh names a release by its tag alone, so the draft must also be the only release of the tag.
 const hasVerifiedDraft = async (runGh: RunGh, release: ProofKitRelease): Promise<Result<boolean, string>> =>
 {
-  const releases = await loadRepositoryReleases(runGh, repository);
+  const releases = await loadRepositoryReleases(runGh, PUBLIC_REPOSITORY_FULL_NAME);
 
   if (!releases.success)
   {
@@ -158,7 +156,7 @@ const publishVerifiedArchives = async (params: {
     params.release.tag,
     ...params.archiveFilePaths,
     '--repo',
-    repository,
+    PUBLIC_REPOSITORY_FULL_NAME,
     '--draft',
     '--latest=false',
     '--title',
@@ -190,7 +188,15 @@ const publishVerifiedArchives = async (params: {
 
   return runGhStep({
     runGh: params.runGh,
-    args: ['release', 'edit', params.release.tag, '--repo', repository, '--draft=false', '--latest=false'],
+    args: [
+      'release',
+      'edit',
+      params.release.tag,
+      '--repo',
+      PUBLIC_REPOSITORY_FULL_NAME,
+      '--draft=false',
+      '--latest=false',
+    ],
     successMessage: `Published ${params.release.tag}.`,
   });
 };

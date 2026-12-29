@@ -3,7 +3,8 @@ import type * as FileSystem from 'node:fs/promises';
 import { chmod, chown, link, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { toSystemFileMode, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { toSystemFileMode } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { findSourceFolderFilePaths } from '@rattlebell/proof-system/package-sources';
 import { describe, expect, it, vi } from 'vitest';
 

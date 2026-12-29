@@ -12,7 +12,8 @@ import type * as UnpackModule from '@rattlebell/archive/unpack';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import { buildFixtureEntryBlocks, buildRawGzipTarball, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { buildFixtureEntryBlocks, buildRawGzipTarball } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { unpackArchive } from '@rattlebell/archive/unpack';
 import { packageNameSchema } from '@rattlebell/contract/names';

@@ -62,6 +62,43 @@ describe('findBellInstall', () =>
       description: 'installed with npm',
       updateText: 'Update with: npm install --global rattlebell',
     },
+    {
+      fileUrl: 'file:///nix/store/dgqdkdlil2krbz98nw5sqrznl66j8q3m-rattlebell-0.12.0/lib/rattlebell/dist/bell.mjs',
+      platform: 'linux',
+      description: 'installed with Nix',
+      updateText: 'Update with: nix profile upgrade rattlebell',
+    },
+    {
+      fileUrl: 'file:///home/ada/.local/share/mise/installs/github-rattlebell-rattlebell/0.13.0/bell',
+      platform: 'linux',
+      description: 'installed with mise',
+      updateText: 'Update with: mise upgrade github:rattlebell/rattlebell',
+    },
+    {
+      fileUrl: 'file:///C:/Users/ada/AppData/Local/mise/installs/github-rattlebell-rattlebell/0.13.0/bell.exe',
+      platform: 'win32',
+      description: 'installed with mise',
+      updateText: 'Update with: mise upgrade github:rattlebell/rattlebell',
+    },
+    {
+      fileUrl: 'file:///C:/Users/ada/scoop/apps/rattlebell/current/bell.exe',
+      platform: 'win32',
+      description: 'installed with Scoop',
+      updateText: 'Update with: scoop update rattlebell',
+    },
+    {
+      fileUrl: 'file:///C:/ProgramData/scoop/apps/rattlebell/current/bell.exe',
+      platform: 'win32',
+      description: 'installed with Scoop',
+      updateText: 'Update with: scoop update --global rattlebell',
+    },
+    {
+      fileUrl:
+        'file:///C:/Users/ada/AppData/Local/Microsoft/WinGet/Packages/rattlebell.rattlebell_Microsoft.Winget.Source_8wekyb3d8bbwe/bell.exe',
+      platform: 'win32',
+      description: 'installed with winget',
+      updateText: 'Update with: winget upgrade rattlebell.rattlebell',
+    },
   ])('answers "$description" for $fileUrl', ({ fileUrl, platform, ...install }) =>
   {
     expect(findBellInstall({ fileUrl: fileUrl, platform: platform, otherwise: unknownPackageInstall }))

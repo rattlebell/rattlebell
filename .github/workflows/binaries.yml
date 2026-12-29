@@ -1,7 +1,8 @@
 name: Binaries
 
-# Builds bell as one file for each system, on that system, and holds it to the npm package. Publish CLI calls this for a
-# tag and attaches the files to the release; a start by hand for a tag gives the same files, attested too.
+# Builds bell as one file for each system, on that system, holds it to the npm package, and installs it through the
+# package managers of the system. Publish CLI calls this for a tag and attaches the files to the release; a start by hand
+# for a tag gives the same files, attested too.
 on:
   pull_request:
     paths:
@@ -47,6 +48,9 @@ jobs:
       - run: pnpm --filter rattlebell run build
       - run: pnpm --filter rattlebell run build:binary
       - run: pnpm --filter rattlebell run check:binary
+      # Not for a tag, so no package manager holds a publish back.
+      - if: ${{ !startsWith(github.ref, 'refs/tags/cli-v') }}
+        uses: ./.github/actions/check-package-managers
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bell-${{ matrix.os }}

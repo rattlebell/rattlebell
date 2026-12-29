@@ -17,6 +17,8 @@ export const buildInstallScriptCommand = (platform: string): string =>
 // On GitHub: the open source part of rattlebell, its issues, and the releases of the CLI and the proof kits.
 export const PUBLIC_REPOSITORY = { owner: 'rattlebell', name: 'rattlebell' };
 
+export const PUBLIC_REPOSITORY_FULL_NAME = `${PUBLIC_REPOSITORY.owner}/${PUBLIC_REPOSITORY.name}`;
+
 export const buildGithubRepositoryUrl = (repository: { owner: string; name: string; }): string =>
 {
   return `https://github.com/${repository.owner}/${repository.name}`;

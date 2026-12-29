@@ -6,7 +6,8 @@ import type { CreatedProject } from './create-project.ts';
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { listFolderFilePaths, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { listFolderFilePaths } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
 import { buildSpecFoundationCompiler, SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';

@@ -1,6 +1,6 @@
 import { delimiter, join, win32 } from 'node:path';
 
-import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { describe, expect, it } from 'vitest';
 
 import type { ScriptShell } from './script-shell.ts';

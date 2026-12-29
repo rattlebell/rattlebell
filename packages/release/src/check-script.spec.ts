@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { readScriptArgument, reportScriptFailures } from './check-script.ts';
+import { readScriptArguments, reportScriptFailures } from './check-script.ts';
 
 const SPEC_SCRIPT_PATH = 'apps/spec/release/check-commit.ts';
 
-describe('readScriptArgument', () =>
+describe('readScriptArguments', () =>
 {
   const previousArgv = process.argv;
 
@@ -13,22 +13,23 @@ describe('readScriptArgument', () =>
     process.argv = previousArgv;
   });
 
-  it('reads the one argument the script is run with', () =>
+  it('reads the arguments the script is run with, one for each name', () =>
   {
-    process.argv = ['node', SPEC_SCRIPT_PATH, 'origin/main'];
+    process.argv = ['node', SPEC_SCRIPT_PATH, 'origin/main', 'HEAD'];
 
-    expect(readScriptArgument(SPEC_SCRIPT_PATH, 'commit')).toBe('origin/main');
+    expect(readScriptArguments(SPEC_SCRIPT_PATH, ['base', 'head commit'])).toEqual(['origin/main', 'HEAD']);
   });
 
   it.each<{ name: string; args: string[]; }>([
     { name: 'no argument', args: [] },
-    { name: 'more than one argument', args: ['origin/main', 'HEAD'] },
+    { name: 'fewer arguments than names', args: ['origin/main'] },
+    { name: 'more arguments than names', args: ['origin/main', 'HEAD', 'HEAD~1'] },
   ])('refuses $name and names the usage of the script', (testCase) =>
   {
     process.argv = ['node', SPEC_SCRIPT_PATH, ...testCase.args];
 
-    expect(() => readScriptArgument(SPEC_SCRIPT_PATH, 'commit'))
-      .toThrow('Run it as node apps/spec/release/check-commit.ts <commit>.');
+    expect(() => readScriptArguments(SPEC_SCRIPT_PATH, ['base', 'head commit']))
+      .toThrow('Run it as node apps/spec/release/check-commit.ts <base> <head commit>.');
   });
 });
 

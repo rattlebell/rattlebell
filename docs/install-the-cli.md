@@ -1,8 +1,8 @@
 # Install the CLI
 
-This page shows how to install the command `bell` with curl, PowerShell, Homebrew, npm, pnpm, or bun, or as one file, and how to load its shell completion.
+This page shows how to install the command `bell` with curl, PowerShell, npm, pnpm, bun, Homebrew, mise, Scoop, or Nix, or as one file, and how to load its shell completion.
 
-Every way installs the same release, the one npm holds, with the command `bell`, its short form `b`, and its long form `rattlebell`. All three run the same program.
+Every way installs the same releases, the ones npm holds, with the command `bell`, its short form `b`, and its long form `rattlebell`. All three run the same program.
 
 ## curl
 
@@ -92,6 +92,42 @@ The CLI comes from the Homebrew tap [`homebrew-rattlebell`](https://github.com/r
 ```sh
 brew install rattlebell/rattlebell/rattlebell
 ```
+
+## mise
+
+From the first release after 0.12.0 on, [mise](https://mise.jdx.dev) installs the [standalone binary](#standalone-binary) of your system, on Linux, macOS, and Windows:
+
+```sh
+mise use --global "github:rattlebell/rattlebell[version_prefix=cli-v]"
+```
+
+`version_prefix` picks the releases of `bell`, since the repository also releases other files. mise takes a release once it is 24 hours old, unless you change its setting `minimum_release_age`, so `bell` may name a newer version a day before mise installs it.
+
+A release can come without the files for macOS. On a Mac, mise then says that it finds none; install that release with curl or Homebrew.
+
+## Scoop
+
+From the first release after 0.12.0 on, [Scoop](https://scoop.sh) installs the [standalone binary](#standalone-binary) on Windows:
+
+```powershell
+scoop install https://raw.githubusercontent.com/rattlebell/rattlebell/main/packaging/scoop/rattlebell.json
+```
+
+## Nix
+
+On Linux, and on macOS on Apple silicon, [Nix](https://nixos.org) starts `bell` without an install:
+
+```sh
+nix run github:rattlebell/rattlebell -- --version
+```
+
+Or install it into your profile:
+
+```sh
+nix profile add github:rattlebell/rattlebell
+```
+
+Both take the latest release from npm, with a Node.js of nixpkgs, and need the experimental features `nix-command` and `flakes` of Nix switched on. On an Intel Mac, which nixpkgs no longer supports, install `bell` another way.
 
 ## Standalone binary
 
@@ -188,6 +224,9 @@ Update `bell` the way you installed it:
 - npm: `npm install --global rattlebell`
 - pnpm: `pnpm add --global rattlebell`
 - bun: `bun add --global rattlebell`
+- mise: `mise upgrade github:rattlebell/rattlebell`
+- Scoop: `scoop update rattlebell`, or `scoop update --global rattlebell` for an install with `--global`
+- Nix: `nix profile upgrade rattlebell`
 - standalone binary: download the archive of the [latest release](https://github.com/rattlebell/rattlebell/releases/latest) and unpack it over the old one
 
 When npm holds a newer version, `bell` names it now and then on a line of its own, with the command that updates your install, or the page to download the binary from; [RATTLEBELL_UPDATE_NOTICE](/docs/environment-variables#rattlebell_update_notice) says how often, and switches that off.

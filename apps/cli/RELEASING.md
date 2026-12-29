@@ -1,6 +1,6 @@
 # Releasing the CLI
 
-A tag is the whole release: it starts the workflow `Publish CLI`, `.github/workflows/publish-cli.yml`, which publishes `rattlebell` to npm, makes the release on GitHub with `bell` as one file for each system, and updates the Homebrew tap. The install script follows npm by itself. The publish by hand stays as the fallback.
+A tag is the whole release: it starts the workflow `Publish CLI`, `.github/workflows/publish-cli.yml`, which publishes `rattlebell` to npm, makes the release on GitHub with `bell` as one file for each system, points Nix and Scoop at it, and updates the Homebrew tap. The install script follows npm by itself, and mise the releases on GitHub. winget follows through a pull request [by hand](#winget). The publish by hand stays as the fallback.
 
 ## Once: the trusted publisher
 
@@ -82,9 +82,11 @@ The tag starts a run of `Publish CLI` under Actions of the repository. Its jobs:
 - `binaries` calls the workflow `Binaries`, `.github/workflows/binaries.yml`, which builds and checks [the binaries](#5-the-binaries), writes `SHA256SUMS`, and attests the archives.
 - `npm` publishes the package of `pack`.
 - `github-release` makes the release `bell <version>` on GitHub, with the section of the version in `CHANGELOG.md` as its text, and attaches the archives and `SHA256SUMS`.
+- `package-manifests` writes what [the package managers](#6-the-package-managers) read of the release.
+- `package-managers` waits until npm serves the package, and commits those files to `packaging` on main.
 - `homebrew-tap` waits until npm serves the version, and starts the update of [the tap](#3-the-tap).
 
-The binary of one system that fails holds the whole publish back: nothing reaches npm before all five pass.
+The binary of one system that fails holds the whole publish back: nothing reaches npm before all five pass. The last three jobs hold nothing back.
 
 When a job after `pack` fails, run it again through "Re-run failed jobs". Where a binary fails because of the code, that does not help: delete the tag, fix the code through a pull request, and tag its merged commit. Once npm holds the version, "Re-run all jobs" ends at the check of the tag.
 
@@ -131,7 +133,14 @@ node apps/cli/release/print-changelog-section.ts <version> > /tmp/release-notes.
 gh workflow run update-formula.yml --repo rattlebell/homebrew-rattlebell --field version=<version>
 ```
 
-A prerelease takes `--tag next` at its publish and `--prerelease` in place of `--latest`, and never the update of the tap. Make no release without the binaries: `releases/latest/download/<file>` is the address the docs give for each, and it reads the latest release alone.
+Last, write the files of [the package managers](#6-the-package-managers), and merge them into main through a pull request:
+
+```sh
+(cd /tmp/bell-<version> && npm pack rattlebell@<version> && sha256sum rattlebell-<version>.tgz >> SHA256SUMS)
+node apps/cli/release/write-package-manifests.ts <version> /tmp/bell-<version>/SHA256SUMS packaging
+```
+
+A prerelease takes `--tag next` at its publish and `--prerelease` in place of `--latest`, and never the update of the tap or of the package managers. Make no release without the binaries: `releases/latest/download/<file>` is the address the docs give for each, and it reads the latest release alone.
 
 ### With pnpm
 
@@ -163,6 +172,44 @@ Both scripts pin the Node.js they install. When `.tool-versions` moves to anothe
 `bun build --compile` was the other way. Both binaries ran `install`, `add`, and `check` like the npm package, but the one of Bun 1.4.5 runs `bell` on another runtime: `bell pack` gave a tarball of another integrity, and four specs failed. The one of Node.js runs on what the npm package runs on, starts about as fast, and its archive is smaller.
 
 When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel`, by a start by hand where the pull request leaves it out. Node.js skips its own tests of the feature on Intel Macs. The program goes into a segment of its own, whose load command needs 152 bytes of free room in the header of the executable. A Node.js without that room gives a `bell` that crashes at its start, as the Intel build of 24.24.0 would, and the job fails: stay with a Node.js whose job passes.
+
+## 6. The package managers
+
+`write-package-manifests.ts` writes every file a package manager reads of a release into `packaging`, from the version and the checksums of the release, so nobody copies a hash. The release commits them to main itself. When the job `package-managers` fails, main keeps the files of the release before, which still install; run it again through "Re-run failed jobs". It fails on purpose when a newer release came out since.
+
+`check:package-managers` installs and updates the archive of `build:binary` through the real mise, Scoop, and winget, from a stand-in of the release on the same machine. It cannot try `winget upgrade`, which finds only what came from a source of winget. The workflow `Binaries` runs it on each system for a pull request, and never for a tag, so no package manager holds a publish back.
+
+### Nix
+
+`flake.nix` builds the npm package that `packaging/nix/release.json` names. It takes neither the binary, which would need a patch on NixOS, nor the sources, whose build would start code no release holds.
+
+A release needs no step. `flake.lock` pins nixpkgs, and with it the Node.js that runs `bell`; renew it now and then through a pull request, which the workflow `Nix`, `.github/workflows/nix.yml`, checks:
+
+```sh
+nix flake update
+```
+
+### Scoop
+
+People install `packaging/scoop/rattlebell.json` by its address on main, and `scoop update` reads it there again, so a release needs no step.
+
+A bucket is better a repository of its own than a folder here: `scoop update` clones a bucket whole and prints each of its new commits, which here are all of the development. Such a bucket copies the file from main on a schedule. The file carries `checkver` and `autoupdate` for a bucket that renews its manifests itself, such as the ones of ScoopInstaller.
+
+### mise
+
+mise reads the releases on GitHub itself, so nothing here is written for it. It knows a release of `bell` by the prefix `cli-v` of its tag, and the archives by the system in their names: keep both.
+
+### winget
+
+winget takes a version through a pull request to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs). Copy the three files of `packaging/winget` into `manifests/r/rattlebell/rattlebell/<version>/` of a fork, and check them on Windows before you open it:
+
+```powershell
+winget settings --enable LocalManifestFiles
+winget validate --manifest manifests/r/rattlebell/rattlebell/<version>
+winget install --manifest manifests/r/rattlebell/rattlebell/<version>
+```
+
+`winget settings` needs an administrator, once per machine. One pull request holds one version.
 
 ## The changelog
 

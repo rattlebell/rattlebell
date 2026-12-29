@@ -42,7 +42,7 @@ The archive lands in `apps/cli/dist-binary`. The executable holds the Node.js th
 
 The repository is a pnpm workspace.
 
-| Folder                   | What it holds                                                     |
+| Path                     | What it holds                                                     |
 | ------------------------ | ----------------------------------------------------------------- |
 | `apps/cli`               | the command `bell`, published to npm as `rattlebell`              |
 | `apps/checker`           | the platform checker: proves one published version                |
@@ -55,6 +55,8 @@ The repository is a pnpm workspace.
 | `packages/release`       | the release of an app: bundle, executable, notices, release tag   |
 | `examples`               | three small packages of Rattle source                             |
 | `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
+| `packaging`              | the manifests a release writes, and `package.nix`, kept by hand   |
+| `flake.nix`              | `bell` as a package of Nix                                        |
 | `plugins/rattlebell`     | the plugin for Claude Code: a skill and the MCP server            |
 | `.claude-plugin`         | the marketplace that offers this plugin                           |
 | `scripts`                | the check of the spelling of the name, a part of `lint`           |
