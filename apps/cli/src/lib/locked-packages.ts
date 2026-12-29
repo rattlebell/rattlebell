@@ -140,6 +140,23 @@ export const collectReachableNames = <TName extends string>(params: {
   return reachedFrom;
 };
 
+// The package itself and every package of the registry that reaches it, also through a path dependency.
+export const collectNamesAbove = (packages: LockfileFormat2['packages'], name: PackageName): Set<PackageName> =>
+{
+  const entries = listPackageEntries(packages);
+  const names = collectReachableNames({
+    startNames: [name],
+    getNextNames: (reachedName) =>
+    {
+      return entries.flatMap(([entryName, entry]) => entry.dependencies.includes(reachedName) ? [entryName] : []);
+    },
+  });
+
+  return new Set(
+    [...names.keys()].filter((reachedName) => findRegistryVersion(findOwnEntry(packages, reachedName)) !== null),
+  );
+};
+
 // The answer of collectReachableNames from the direct dependencies of the manifest, which also holds one the lockfile
 // lacks. In code-unit order, so the name that reached a package first stands on the first of its shortest chains by name.
 export const collectNamesReachableFromManifest = (

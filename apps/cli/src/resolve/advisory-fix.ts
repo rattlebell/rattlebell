@@ -16,7 +16,7 @@ import type {
 
 import { compareSeverities } from '@rattlebell/contract/advisories';
 import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
-import { findOwnEntry, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
+import { findOwnEntry, listPackageNames } from '@rattlebell/contract/names';
 import {
   anyVersionRange,
   buildCaretRange,
@@ -42,7 +42,7 @@ import type { HeldFix, HeldFixAge, HeldFixReason } from './held-fix.ts';
 import type { AffectedVersion } from './locked-versions.ts';
 import type { ProjectGraph, ResolutionInputs } from './resolve.ts';
 
-import { collectReachableNames } from '../lib/locked-packages.ts';
+import { collectNamesAbove } from '../lib/locked-packages.ts';
 import { listFixSteps } from './held-fix.ts';
 import { buildHeldBackWaiver, listExcludingRequirements } from './resolution-errors.ts';
 import { searchProjectGraph } from './resolve.ts';
@@ -568,21 +568,6 @@ const loadLockedRequirements = async (
   return graph.success ? { success: true, value: graph.value?.requirements ?? [] } : graph;
 };
 
-// The package itself and every package of the registry that reaches it.
-const collectNamesAbove = (lockfile: LockfileFormat2, name: PackageName): Set<PackageName> =>
-{
-  const entries = listPackageEntries(lockfile.packages);
-  const names = collectReachableNames({
-    startNames: [name],
-    getNextNames: (reachedName) =>
-    {
-      return entries.flatMap(([entryName, entry]) => entry.dependencies.includes(reachedName) ? [entryName] : []);
-    },
-  });
-
-  return new Set([...names.keys()].filter((reachedName) => findLockedVersion(lockfile, reachedName) !== null));
-};
-
 const buildHeldFixAge = (youngVersions: YoungVersion[]): HeldFixAge | null =>
 {
   const [first, ...further] = youngVersions;
@@ -635,7 +620,7 @@ const searchReason = async (params: {
       },
       young: search.young,
       liftedNames: search.areRangesLifted
-        ? collectNamesAbove(params.fixed.lockfile, params.target.name)
+        ? collectNamesAbove(params.fixed.lockfile.packages, params.target.name)
         : new Set(),
       budget: params.budget,
     });

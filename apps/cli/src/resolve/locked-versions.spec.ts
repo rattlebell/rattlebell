@@ -353,6 +353,7 @@ describe('listLockedVersionFindings', () =>
 
     type SpecAdvisoryLock = {
       dependencies?: Parameters<typeof buildSpecManifest>[0];
+      waivingLists?: SpecWaivingLists;
       overrides?: Record<string, string>;
       details?: SpecPackageDocumentDetails;
       // What the document says of 1.4.2.
@@ -386,7 +387,7 @@ describe('listLockedVersionFindings', () =>
           buildAnsweredVersion('json', '1.2.0', { ...document, versions: [...document.versions, fixed] }),
         ],
         root: {
-          ...buildSpecManifest(params.dependencies ?? {}),
+          ...buildSpecManifest(params.dependencies ?? {}, params.waivingLists),
           overrides: overridesSchema.parse(params.overrides ?? {}),
         },
         compiler: null,
@@ -418,20 +419,37 @@ describe('listLockedVersionFindings', () =>
       ]);
     });
 
-    // http 1.0.0 locked with a dependency on json, whose range its document names.
-    const buildDependentHttp = (jsonRange: string): SpecAdvisoryLock =>
+    // http 1.0.0 locked with a dependency on json.
+    const buildHttpLock = (answer: BellError | PackageDocument): SpecAdvisoryLock =>
     {
       return {
         dependents: { http: buildLockedRegistryPackage('http', '1.0.0', ['json']) },
+        answeredDependents: [buildAnsweredVersion('http', '1.0.0', answer)],
+      };
+    };
+
+    const buildDependentHttp = (jsonRange: string): SpecAdvisoryLock =>
+    {
+      return buildHttpLock(
+        buildSpecPackageDocument('http', ['1.0.0'], { dependencies: { '1.0.0': { json: jsonRange } } }),
+      );
+    };
+
+    // client 1.0.0 locked above an http that admits the fixed json.
+    const buildClientLock = (answer: BellError | PackageDocument): SpecAdvisoryLock =>
+    {
+      const httpLock = buildDependentHttp('^1.0.0');
+
+      return {
+        dependents: { client: buildLockedRegistryPackage('client', '1.0.0', ['http']), ...httpLock.dependents },
         answeredDependents: [
-          buildAnsweredVersion(
-            'http',
-            '1.0.0',
-            buildSpecPackageDocument('http', ['1.0.0'], { dependencies: { '1.0.0': { json: jsonRange } } }),
-          ),
+          buildAnsweredVersion('client', '1.0.0', answer),
+          ...(httpLock.answeredDependents ?? []),
         ],
       };
     };
+
+    const httpOfLockedJson = buildSpecHttpDocument([{ json: '1.2.0' }]);
 
     it.each<{ title: string; lock: SpecAdvisoryLock; }>([
       { title: 'old enough', lock: { fixed: { publishedAt: '2025-01-01T00:00:00.000Z' } } },
@@ -455,10 +473,26 @@ describe('listLockedVersionFindings', () =>
       },
       {
         title: 'asked for by a package whose document did not load',
-        lock: {
-          ...buildDependentHttp('^1.0.0'),
-          answeredDependents: [buildAnsweredVersion('http', '1.0.0', registryFailed)],
-        },
+        lock: buildHttpLock(registryFailed),
+      },
+      {
+        title: 'in no combination the platform accepted a locked package with',
+        lock: buildHttpLock(httpOfLockedJson),
+      },
+      {
+        title: 'in no combination the platform accepted a package further up with',
+        lock: buildClientLock(buildSpecPackageDocument('client', ['1.0.0'], {
+          dependencies: { '1.0.0': { http: '^1.0.0' } },
+          platforms: { '1.0.0': [buildSpecAcceptedCheck([{ http: '1.0.0', json: '1.2.0' }])] },
+        })),
+      },
+      {
+        title: 'admitted by an override of the project, but in no combination of a locked package',
+        lock: { ...buildHttpLock(httpOfLockedJson), overrides: { json: '^1.0.0' } },
+      },
+      {
+        title: 'below a package further up whose document did not load',
+        lock: buildClientLock(registryFailed),
       },
     ])('names no wait for a fixed version that is $title', ({ lock }) =>
     {
@@ -471,9 +505,20 @@ describe('listLockedVersionFindings', () =>
         title: 'an override of the project in place of every range',
         lock: { ...buildDependentHttp('~1.2.0'), overrides: { json: '^1.0.0' } },
       },
+      {
+        title: 'one of the combinations the platform accepted a locked package with',
+        lock: buildHttpLock(buildSpecHttpDocument([{ json: '1.2.0' }, { json: '1.4.2' }])),
+      },
+      {
+        title: 'an entry of unsafeDependencies that waives the combinations of the package above',
+        lock: { ...buildHttpLock(httpOfLockedJson), waivingLists: { unsafeDependencies: { http: '^1.0.0' } } },
+      },
     ])('says when a fixed version is old enough that is admitted by $title', ({ lock }) =>
     {
-      expect(listAdvisoryFindings(lock).findings).toEqual([
+      const { findings } = listAdvisoryFindings(lock);
+
+      // A waived package above gives a finding of its own.
+      expect(findings.filter((fact) => fact.kind === 'advisory')).toEqual([
         { ...finding, fixedReleaseAge: { wait: wait, takingCommands: [] } },
       ]);
     });
