@@ -113,6 +113,8 @@ $ bell check
 
 The output is shortened to its results. The compiler runs on x86-64 Linux with AVX2 and Python 3.11 or later, and in Docker elsewhere; [Where the compiler runs](https://rattlebell.com/docs/building#where-the-compiler-runs) names the limits. `bell` downloads it by itself, and it takes about 3.5 GB. [Getting started](https://rattlebell.com/docs/getting-started) goes on to the first publish, and an AI agent reads [llms.txt](https://rattlebell.com/llms.txt).
 
+For Claude Code, `/plugin marketplace add rattlebell/rattlebell` and then `/plugin install rattlebell@rattlebell` bring the skill that drives `bell` and the MCP server of the registry; see [For AI agents](https://rattlebell.com/docs/getting-started#for-ai-agents).
+
 ## How a version earns its proof
 
 ```mermaid

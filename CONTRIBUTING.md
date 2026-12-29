@@ -55,6 +55,8 @@ The repository is a pnpm workspace.
 | `packages/release`       | the release of an app: bundle, executable, notices, release tag   |
 | `examples`               | three small packages of Rattle source                             |
 | `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
+| `plugins/rattlebell`     | the plugin for Claude Code: a skill and the MCP server            |
+| `.claude-plugin`         | the marketplace that offers this plugin                           |
 | `scripts`                | the check of the spelling of the name, a part of `lint`           |
 | `.github`                | the workflows, the forms of issues, and the labels                |
 
@@ -98,6 +100,8 @@ Within `apps/cli/src`, a command in `commands` builds on `lib`, `resolve`, and `
 5. **Keep the JSON stable.** `--json` prints the result of `run`, and scripts rely on it: a result may gain a field and never loses or renames one. `docs/json-output.md` describes the fields that need words.
 6. **Write the docs**, as a section of the page the entry names. A new page also needs its slug in `docs/src/navigation.ts`, whose spec fails without it.
 7. **Write the spec** beside the command, `apps/cli/src/commands/<name>.spec.ts`: each result, each error, and both forms of the text. The helpers stand in `apps/cli/src/testing`.
+
+When you rename a command or an option, the old name keeps working beside the new one, because scripts and [the plugin for Claude Code](#changing-the-plugin-for-claude-code) rely on it. The old name of a command stays as the `alias` of its entry in `commandCatalogue`, or, where that entry has an alias already, as a second entry with the same implementation. The old name of an option stays as a second key in the `options` of its command.
 
 A new key of `rattlebell.json` is more than a command: every `bell` that is out already refuses a key it does not know. Open an issue before you build on one.
 
@@ -170,6 +174,26 @@ A case that promises something else than before takes a new name. The cases of t
 ```sh
 docker build --platform linux/amd64 --file apps/checker/Dockerfile --tag rattlebell-checker:ci .
 docker run --rm --network none --volume "$PWD:/workspace:ro" --entrypoint /usr/bin/tini rattlebell-checker:ci -- node /workspace/apps/checker/isolation/run-image-cases.ts
+```
+
+## Changing the plugin for Claude Code
+
+`plugins/rattlebell` is what a user of [the plugin](docs/getting-started.md#the-plugin-for-claude-code) installs, the whole folder and nothing else. `.claude-plugin/marketplace.json` offers it.
+
+**A merge to `main` is the release.** The manifest holds no `version`, so Claude Code takes the commit for it, and each user gets the change with the next update of the marketplace. There is no number to raise.
+
+`bell` and the website reach their users later than that, with a release of their own. So the skill keeps to what is out:
+
+- It names only commands and options that the newest release of `bell` has. `apps/cli/src/claude-plugin.spec.ts` holds it to the commands on `main`, which can be ahead. When that spec fails after a rename, give the old name back to `bell`, as [Add a command](#add-a-command) says; the skill takes the new name once the release is out.
+- It links only to pages that [rattlebell.com](https://rattlebell.com) serves already. `docs/src/navigation.spec.ts` holds the links to the pages on `main`, which can be ahead too.
+
+The skill copies nothing of the docs and links to them. The one that rattlebell.com serves at `/skills/rattlebell/SKILL.md` is another text, which comes from the website and not from this repository. The job `claude-plugin` of the CI validates both files with Claude Code itself and refuses anything that would run on its own, such as a hook.
+
+To try a change, add your checkout as a marketplace in Claude Code and install the plugin from it. The checkout is named `rattlebell` too, so it replaces the marketplace from GitHub until you run `/plugin marketplace add rattlebell/rattlebell` again:
+
+```text
+/plugin marketplace add ./
+/plugin install rattlebell@rattlebell
 ```
 
 ## Pull requests
