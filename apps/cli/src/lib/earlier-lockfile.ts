@@ -5,6 +5,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { formatShortCommit } from '@rattlebell/contract/compilers';
 import { quoteForeignText } from '@rattlebell/contract/foreign-text';
 import { LOCKFILE_FILE_NAME, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 
@@ -37,14 +38,7 @@ type EarlierLockfile = {
   lockfile: LockfileFormat2;
 };
 
-const SHORT_COMMIT_LENGTH = 7;
-
 const FILE_TAKEN_TEXT = `\`--good\` takes the path of an earlier ${LOCKFILE_FILE_NAME} too`;
-
-const formatShortCommit = (commit: string): string =>
-{
-  return commit.slice(0, SHORT_COMMIT_LENGTH);
-};
 
 const buildEarlierLockfileWording = (lockfileText: string): LockfileWording =>
 {
