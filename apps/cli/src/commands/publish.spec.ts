@@ -84,6 +84,7 @@ const packedArchive: PackedArchive = {
   integrity: integrity,
   manifest: publishedManifestSchema.parse({ ...manifestFields, dependencies: { text_case: '^1.0.0' } }),
   entryPaths: entryPaths,
+  nestedPackagePaths: [],
 };
 
 type RecordedRequest = {
@@ -460,6 +461,31 @@ describe('publishCommand', () =>
           kind: 'notice',
           text:
             'rattlebell.json lists @acme/glob, left_pad in unsafeDependencies; the package carries them as dependencies, so a project that installs it needs a version the platform accepted or its own entry in unsafeDependencies.',
+        },
+      },
+    ]);
+  });
+
+  it('tells after the pack which folders it left out as packages of their own', async () =>
+  {
+    const run = buildSpecRun({ token: null });
+
+    vi.mocked(packPackageFolder).mockResolvedValue({
+      success: true,
+      value: { ...packedArchive, nestedPackagePaths: ['samples/demo', 'src/a\u009B2J'] },
+    });
+
+    expect(await runPublish(run, true)).toMatchObject({
+      success: true,
+      value: { isDryRun: true, integrity: integrity },
+    });
+    expect(run.log).toEqual([
+      {
+        kind: 'event',
+        event: {
+          kind: 'notice',
+          text: String
+            .raw`The package is packed without "samples/demo", "src/a\u009b2J", since a folder with a rattlebell.json of its own is another package, which is published from there.`,
         },
       },
     ]);

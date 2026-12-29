@@ -15,6 +15,7 @@ import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from './compi
 import { packageNameSchema } from './names.ts';
 import { buildSpecVersionEntry } from './package-document.fixtures.ts';
 import { packageDocumentSchema } from './package-document.ts';
+import { versionSchema } from './versions.ts';
 
 const archive = cargoArchiveSchema.parse({
   integrity: 'sha256-QjmWZPf5/iM6T/dqIXiEgIzJ3a9LYGdq67Nswew/3Ho=',
@@ -151,6 +152,28 @@ describe('buildCargoIndexText', () =>
     expect(buildSpecText({ entries: [buildSpecEntry('1.2.0')], name: name })).toContain(`"crates":["${name}"]`);
   });
 
+  const buildSpecTextWithCrates = (internalCrateNames: string[]): string | null =>
+  {
+    const archiveWithCrates = cargoArchiveSchema.parse({ ...archive, internalCrateNames: internalCrateNames });
+
+    return buildSpecText({
+      entries: [buildSpecEntry('1.2.0')],
+      archives: new Map([[versionSchema.parse('1.2.0'), archiveWithCrates]]),
+    });
+  };
+
+  it('names the internal crates of a version after its main crate, in the order cargo-rattle takes', () =>
+  {
+    expect(buildSpecTextWithCrates(['acme__http___wire', 'acme__http___codec', 'acme__http___2d'])).toContain(
+      '"crates":["acme__http","acme__http___2d","acme__http___codec","acme__http___wire"]',
+    );
+  });
+
+  it('leaves out a version whose archive names an internal crate of another package', () =>
+  {
+    expect(buildSpecTextWithCrates(['acme__http___codec', 'acme__json___codec'])).toBeNull();
+  });
+
   it.each([
     { case: 'keeps letters of any script, signs, and emoji', message: 'größe ≠ 0, 壊れた 🧨', isKept: true },
     { case: 'keeps 280 characters', message: '🧨'.repeat(280), isKept: true },
@@ -179,9 +202,27 @@ describe('cargoArchiveSchema', () =>
     { case: 'over 32 MiB', fields: { sizeBytes: 32 * 1024 * 1024 + 1 } },
     { case: 'that requires a prerelease', fields: { requires: { json: '1.0.0-rc.1' } } },
     { case: 'that requires a package the format cannot name', fields: { requires: { con: '1.0.0' } } },
+    {
+      case: 'with an internal crate of 65 characters',
+      fields: { internalCrateNames: [`acme__http___${'a'.repeat(52)}`] },
+    },
+    { case: 'with a package as an internal crate', fields: { internalCrateNames: ['acme__http'] } },
+    {
+      case: 'with one internal crate twice',
+      fields: { internalCrateNames: ['acme__http___codec', 'acme__http___codec'] },
+    },
   ])('refuses an archive $case', (testCase) =>
   {
     expect(cargoArchiveSchema.safeParse({ ...archive, ...testCase.fields }).success).toBe(false);
+  });
+
+  it('takes an internal crate of 64 characters', () =>
+  {
+    const internalCrateNames = [`acme__http___${'a'.repeat(51)}`];
+
+    expect(cargoArchiveSchema.parse({ ...archive, internalCrateNames: internalCrateNames })).toMatchObject({
+      internalCrateNames: internalCrateNames,
+    });
   });
 });
 

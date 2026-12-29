@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { packageNameTexts, scriptNameTexts } from './manifest.fixtures.ts';
 import {
+  buildInternalCrateName,
+  crateNameSchema,
   findFreeCrateName,
   findOwnEntry,
   formatPackageDisplayName,
@@ -11,6 +13,8 @@ import {
   getRootProgramName,
   getUnpublishedPackageScope,
   githubLoginToScope,
+  internalCrateFolderNameSchema,
+  internalCrateNameSchema,
   libraryCrateNameSchema,
   listPackageEntries,
   listPackageNames,
@@ -22,6 +26,7 @@ import {
   programNameSchema,
   removePackageScope,
   scriptNameSchema,
+  splitInternalCrateName,
   testFileNameSchema,
   toPackageNamePrefix,
 } from './names.ts';
@@ -246,18 +251,21 @@ describe('githubLoginToScope', () =>
   });
 });
 
-describe('programNameSchema', () =>
+describe.each([
+  { title: 'programNameSchema', schema: programNameSchema },
+  { title: 'internalCrateFolderNameSchema', schema: internalCrateFolderNameSchema },
+])('$title', ({ schema }) =>
 {
   it.each(['serve', '2048', 'std', 'file_path', 'a'.repeat(64)])('accepts %s', (text) =>
   {
-    expect(programNameSchema.safeParse(text).success).toBe(true);
+    expect(schema.safeParse(text).success).toBe(true);
   });
 
   it.each(['', 'Serve', 'acme__serve', '_serve', 'serve_', 'my-tool', '.', '../serve', 'bins/serve', 'a'.repeat(65)])(
     'refuses %j',
     (text) =>
     {
-      expect(programNameSchema.safeParse(text).success).toBe(false);
+      expect(schema.safeParse(text).success).toBe(false);
     },
   );
 });
@@ -300,6 +308,57 @@ describe('getRootProgramName', () =>
   ])('is the name of $name within its scope', (testCase) =>
   {
     expect(getRootProgramName(packageNameSchema.parse(testCase.name))).toBe(testCase.programName);
+  });
+});
+
+describe('the name of an internal crate', () =>
+{
+  it.each([
+    { name: 'acme__http___codec', packageName: 'acme__http', folderName: 'codec' },
+    { name: 'ratgrep___file_walk', packageName: 'ratgrep', folderName: 'file_walk' },
+    { name: 'acme__2fa___2048', packageName: 'acme__2fa', folderName: '2048' },
+    { name: 'my_org__x___std', packageName: 'my_org__x', folderName: 'std' },
+  ])('reads $name as the folder $folderName of $packageName, and is built from both', (testCase) =>
+  {
+    const parts = splitInternalCrateName(internalCrateNameSchema.parse(testCase.name));
+
+    expect(parts).toEqual({ packageName: testCase.packageName, folderName: testCase.folderName });
+    expect(buildInternalCrateName(parts)).toBe(testCase.name);
+  });
+
+  it.each([
+    'acme__http',
+    'acme___',
+    '___codec',
+    'acme__http____codec',
+    'acme__http__codec',
+    'acme__http___codec___wire',
+    'acme__http___codec__wire',
+    'acme__http___Codec',
+    'acme__http___codec_',
+    'std___codec',
+    '2fa___codec',
+    `${'a'.repeat(65)}___codec`,
+  ])('refuses %s', (text) =>
+  {
+    expect(internalCrateNameSchema.safeParse(text).success).toBe(false);
+  });
+
+  it('takes 128 characters and none more', () =>
+  {
+    const packageName = `${'a'.repeat(39)}__${'b'.repeat(64)}`;
+
+    expect(internalCrateNameSchema.safeParse(`${packageName}___${'c'.repeat(20)}`).success).toBe(true);
+    expect(internalCrateNameSchema.safeParse(`${packageName}___${'c'.repeat(21)}`).success).toBe(false);
+  });
+
+  it('is never the name of a package, though both are names of crates', () =>
+  {
+    expect(packageNameSchema.safeParse('acme__http___codec').success).toBe(false);
+    expect(['acme__http', 'acme__http___codec', 'acme__http____codec'].map((text) =>
+    {
+      return crateNameSchema.safeParse(text).success;
+    })).toEqual([true, true, false]);
   });
 });
 

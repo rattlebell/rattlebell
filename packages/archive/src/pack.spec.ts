@@ -143,7 +143,39 @@ describe('packPackageFolder', () =>
     }
 
     expect(packed.value.entryPaths).toEqual(['LICENSE', 'README.md', 'rattlebell.json', 'src/a-b.rt', 'src/lib.rt']);
+    expect(packed.value.nestedPackagePaths).toEqual([]);
     expect(packed.value.manifest.name).toBe(PACKAGE_MANIFEST.name);
+  });
+
+  it('leaves out each folder with a rattlebell.json of its own, at any depth, and names it', async () =>
+  {
+    const otherManifestText = JSON.stringify({ ...PACKAGE_MANIFEST, name: 'acme__other' });
+
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST),
+      'src/lib.rt': 'lib',
+      'src/net/rattlebell.json': otherManifestText,
+      'src/net/src/lib.rt': 'other',
+      'samples/demo/rattlebell.json': 'no manifest at all',
+      'samples/demo/deep/rattlebell.json': otherManifestText,
+      'samples/README.md': 'samples',
+      '.rattlebell/packages/other/rattlebell.json': otherManifestText,
+      'crates/codec/src/lib.rt': 'codec',
+      'crates/rattlebell.json.md': 'notes',
+    });
+    // Below a package of its own nothing is read, so a link there refuses nothing either.
+    await symlink(path.join(folderPath, 'src/lib.rt'), path.join(folderPath, 'samples/demo/link.rt'));
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success && packed.value.entryPaths).toEqual([
+      'crates/codec/src/lib.rt',
+      'crates/rattlebell.json.md',
+      'rattlebell.json',
+      'samples/README.md',
+      'src/lib.rt',
+    ]);
+    expect(packed.success && packed.value.nestedPackagePaths).toEqual(['samples/demo', 'src/net']);
   });
 
   it('packs a folder from which another command deletes an entry no pack holds', async () =>
