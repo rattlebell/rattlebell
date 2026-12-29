@@ -17,6 +17,7 @@ import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
 import type { DependencyPrograms } from '../resolve/run-choice.ts';
+import type { OpeningBound } from './docker/start.ts';
 import type { CompilerCommandText, CompilerRoute, ProgramRoute, ReviewingCommandText } from './host.ts';
 import type { ToolchainInstallParams } from './project-toolchain.ts';
 
@@ -68,8 +69,8 @@ export const CAPABILITIES_COMMAND_TEXT = 'bell capabilities';
 type RunParams = {
   context: CommandContext;
   commandText: CompilerCommandText;
-  // What the probes of Docker may take of a bound; a run without a bound on its opening leaves it out.
-  getLeftSeconds?: () => number;
+  // A run without a bound on its opening leaves it out.
+  openingBound?: OpeningBound;
 };
 
 type TargetedRunParams = RunParams & {
@@ -356,6 +357,7 @@ const prepareToolchainPlace = async (
     toolchainFolderPath: params.toolchainFolderPath,
     image: compilerImage.reference,
     imagePull: params.route.imagePull,
+    openingBound: params.openingBound ?? null,
     reportCopy: () =>
     {
       params.context.report({
@@ -392,9 +394,7 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
 
   const output = createCompilerOutput(params.context);
   const placeFault = await prepareToolchainPlace({
-    context: params.context,
-    commandText: params.commandText,
-    route: params.route,
+    ...params,
     toolchainFolderPath: loaded.value.toolchain.folderPath,
     reportLine: output.reportLine,
   });
@@ -600,13 +600,7 @@ export const openLockedToolchain = async <TKey extends LockedArchives, TToolchai
     return route;
   }
 
-  const toolchainRun = await openToolchainRun({
-    context: params.context,
-    commandText: params.commandText,
-    route: route.value,
-    key: key.value,
-    loadToolchain: params.loadToolchain,
-  });
+  const toolchainRun = await openToolchainRun({ ...params, route: route.value, key: key.value });
 
   return toolchainRun.success
     ? { success: true, value: { ...toolchainRun.value, route: route.value } }
@@ -751,7 +745,14 @@ export const openStoredToolchain = async (params: {
   const pinned = await openPinnedToolchain(params.files, {
     context: quietContext,
     commandText: CAPABILITIES_COMMAND_TEXT,
-    getLeftSeconds: params.getLeftSeconds,
+    openingBound: {
+      getLeftSeconds: params.getLeftSeconds,
+      copyRefusal: {
+        code: 'toolchain-not-installed',
+        message: `Docker holds no copy of the toolchain yet, and \`${params.commandText}\` makes none for this.`,
+        fix: `Run \`${CAPABILITIES_COMMAND_TEXT}\` in ${params.files.project.folderPath}, which makes it.`,
+      },
+    },
     target: PROVING_COMPILER_TARGET,
     firstCompilerVersion: null,
     toKey: toBuildKey,

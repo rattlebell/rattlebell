@@ -632,6 +632,24 @@ describe('openStoredToolchain', () =>
     });
   });
 
+  it('copies no toolchain into a volume on Windows, and takes the copy another command made', async () =>
+  {
+    const docker = await createSpecDocker('exit 0');
+    const project = await setUp({ host: SPEC_WINDOWS_HOST, env: { PATH: `${docker.folderPath}:/usr/bin:/bin` } });
+
+    expect(getSpecError(await openSpecToolchain(project))).toEqual({
+      code: 'toolchain-not-installed',
+      message: 'Docker holds no copy of the toolchain yet, and `bell update` makes none for this.',
+      fix: `Run \`bell capabilities\` in ${project.projectFolderPath}, which makes it.`,
+    });
+    expect(await listSpecDockerVolumes(docker)).toEqual([]);
+    expect(project.reportedEvents).toEqual([]);
+
+    getSpecValue(await openSpecBuildRun(project.context));
+
+    expect((await openSpecToolchain(project)).success).toBe(true);
+  });
+
   it('asks nobody to open Docker', async () =>
   {
     const person = buildSpecPerson('');
