@@ -10,8 +10,7 @@ import type { ProgressMessage } from './call-progress.ts';
 
 import { isInterrupted } from '@rattlebell/child-process/interrupt';
 
-import { buildSpecCommandContextFromFetch } from '../../testing/command-context.ts';
-import { buildSpecTool } from '../../testing/mcp-tools.ts';
+import { buildSpecCallContext, buildSpecTool } from '../../testing/mcp-tools.ts';
 import { createCallQueue } from './call-queue.ts';
 import { answerToolCall } from './tool-call.ts';
 
@@ -44,20 +43,7 @@ const answerSpecCall = async (params: {
     serverFolderPath: tmpdir(),
     openCallContext: (call) =>
     {
-      const context = buildSpecCommandContextFromFetch({
-        cwd: call.folderPath,
-        env: {},
-        fetch: fetch,
-        report: (event) =>
-        {
-          if (event.kind !== 'block-notice')
-          {
-            call.report(event);
-          }
-        },
-      });
-
-      return { ...context, offline: params.offline ?? null };
+      return { ...buildSpecCallContext(call, fetch), offline: params.offline ?? null };
     },
     queue: createCallQueue(),
     reportNotice: (text) => notices.push(text),
