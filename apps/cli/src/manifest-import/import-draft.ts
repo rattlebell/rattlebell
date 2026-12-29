@@ -437,7 +437,8 @@ const listOtherNameTexts = (crateName: string, name: PackageName): string[] =>
     : [`The crate ${quoteShortLine(crateName)} is the package ${name}, so the sources must name it ${name}`];
 };
 
-// A folder with a project file of its own needs no name of one.
+// The call names the file only for another crate of the file that was read. Any other folder is taken to hold a project
+// file of its own, which --from finds there.
 const formatFolderImportCall = (folder: ForeignFolder, otherCrates: ForeignPackage['otherCrates']): string =>
 {
   const isFolderOfOtherCrate = otherCrates.some((crate) =>

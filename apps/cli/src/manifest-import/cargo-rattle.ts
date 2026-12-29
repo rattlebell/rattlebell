@@ -187,25 +187,42 @@ type ResolvedCrate = {
   requires: Record<string, unknown>;
 };
 
+// The entry that gives the place of a package; the other entries of the package are overruled by it.
+type PackagePlaceKey = 'path' | 'from' | 'url';
+
 const toPackageCrateSource = (params: {
   file: ForeignFile;
   crateName: string;
   namedPackage: NamedPackage;
-}): ForeignDependencySource =>
+}): { source: ForeignDependencySource; placeKey: PackagePlaceKey | null; } =>
 {
   const listed = params.namedPackage.listed;
 
   if (listed?.entry.path !== undefined)
   {
     // The folder of the package NAME holds the crate NAME, and the file names no folder of a crate NAME_….
-    return toCrateName(listed.name) === params.crateName
+    const source: ForeignDependencySource = toCrateName(listed.name) === params.crateName
       ? toPathSource(params.file.path, listed.entry.path)
       : { kind: 'package-folder', origin: listed.entry.path };
+
+    return { source: source, placeKey: 'path' };
   }
 
-  const origin = params.namedPackage.required?.entry.from ?? listed?.entry.url;
+  const from = params.namedPackage.required?.entry.from;
 
-  return origin === undefined ? { kind: 'unnamed' } : toOriginSource(origin);
+  if (from !== undefined)
+  {
+    return { source: toOriginSource(from), placeKey: 'from' };
+  }
+
+  const url = listed?.entry.url;
+
+  if (url !== undefined)
+  {
+    return { source: toOriginSource(url), placeKey: 'url' };
+  }
+
+  return { source: { kind: 'unnamed' }, placeKey: null };
 };
 
 const resolvePackageCrate = (params: {
@@ -215,10 +232,9 @@ const resolvePackageCrate = (params: {
 }): ResolvedCrate =>
 {
   const requirement = params.namedPackage.required?.entry.version ?? params.namedPackage.listed?.entry.version ?? null;
-  const path = params.namedPackage.listed?.entry.path;
-  const from = params.namedPackage.required?.entry.from;
-  const listedKeys = path === undefined && from === undefined ? ['version', 'url'] : ['version', 'path'];
-  const requiredKeys = path === undefined ? ['version', 'from'] : ['version'];
+  const { source, placeKey } = toPackageCrateSource(params);
+  // An entry keeps the keys of its place only, so each place it overrules stays a foreign key.
+  const placeKeys = placeKey === null ? ['version'] : ['version', placeKey];
   const pickKeys = (entry: Record<string, unknown>, keys: string[]): Record<string, unknown> =>
   {
     return Object.fromEntries(Object.entries(entry).filter(([key]) => keys.includes(key)));
@@ -229,14 +245,14 @@ const resolvePackageCrate = (params: {
       crateName: params.crateName,
       requirement: requirement,
       range: requirement === null ? null : cargoRattleVersionToRange(requirement),
-      source: toPackageCrateSource(params),
+      source: source,
     },
     packages: params.namedPackage.listed === null
       ? {}
-      : { [params.namedPackage.listed.name]: pickKeys(params.namedPackage.listed.entry, listedKeys) },
+      : { [params.namedPackage.listed.name]: pickKeys(params.namedPackage.listed.entry, placeKeys) },
     requires: params.namedPackage.required === null
       ? {}
-      : { [params.namedPackage.required.name]: pickKeys(params.namedPackage.required.entry, requiredKeys) },
+      : { [params.namedPackage.required.name]: pickKeys(params.namedPackage.required.entry, placeKeys) },
   };
 };
 

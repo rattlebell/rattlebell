@@ -121,7 +121,7 @@ const searchCandidates = async (
   return { value: candidates.slice(0, CANDIDATE_MAX_COUNT), error: null };
 };
 
-const buildMatchedDependency = (params: {
+const buildSettledDependency = (params: {
   dependency: RegistryDependency;
   answers: BellResult<PackageDocument>[];
   now: Date;
@@ -153,7 +153,7 @@ const planLookup = (params: {
   {
     return {
       kind: 'settled',
-      dependency: buildMatchedDependency({ dependency: dependency, answers: [], now: params.now }),
+      dependency: buildSettledDependency({ dependency: dependency, answers: [], now: params.now }),
     };
   }
 
@@ -162,9 +162,9 @@ const planLookup = (params: {
     send: async () =>
     {
       const answered = await lookUpDependency(params.context, names);
-      const matched = buildMatchedDependency({ dependency: dependency, answers: answered.value, now: params.now });
+      const settled = buildSettledDependency({ dependency: dependency, answers: answered.value, now: params.now });
 
-      return { value: matched, error: answered.error };
+      return { value: settled, error: answered.error };
     },
   };
 };

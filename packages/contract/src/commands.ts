@@ -283,6 +283,7 @@ export const commandCatalogue = {
     summary: 'Make the current folder a project, with the files of a new library where it holds no sources.',
     usage: 'bell init [--from [<file>]]',
     options: {
+      // An option takes a value always or never, and the file behind --from may be left out, so it is a positional.
       from: {
         type: 'boolean',
         default: false,
