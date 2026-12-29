@@ -33,6 +33,7 @@ const TOOLCHAIN_LIST_ROUTE = 'GET /api/v1/toolchain-list';
 
 const SCAFFOLD_PATHS = [
   '.gitignore',
+  '.gitattributes',
   'README.md',
   'AGENTS.md',
   '.github/workflows/package.yml',
