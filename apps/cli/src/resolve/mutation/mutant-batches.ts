@@ -184,7 +184,9 @@ const getSingleOutcome = (mutant: Mutant, input: ProofJudgementInput): MutantOut
   }
 
   const rootAnswer = input.outcome.crates.find((crate) => crate.name === input.rootName)?.answer;
-  const answerText = rootAnswer === undefined ? 'the proof gave no answer' : describeProofAnswer(rootAnswer).clause;
+  const answerText = rootAnswer === undefined
+    ? 'the proof gave no answer'
+    : describeProofAnswer(rootAnswer, false).clause;
 
   return { state: 'undecided', message: findings[0]?.message ?? answerText };
 };

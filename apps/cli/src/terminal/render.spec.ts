@@ -16,6 +16,7 @@ const success: CommandOutcome = {
     exitStatus: 0,
     annotations: [],
   },
+  offlineAge: null,
 };
 
 const annotatedSuccess: CommandOutcome = {

@@ -96,7 +96,13 @@ type BuildTargetEnding = '' | '-aarch64-darwin';
 // the same holder for it.
 export type ProjectWorkFolder = {
   // Below the work folders of the project.
-  name: 'prove' | 'lint' | 'test' | 'mutate' | `build${BuildTargetEnding}` | `dependency-build${BuildTargetEnding}/${PackageName}`;
+  name:
+    | 'prove'
+    | 'lint'
+    | 'test'
+    | 'mutate'
+    | `build${BuildTargetEnding}`
+    | `dependency-build${BuildTargetEnding}/${PackageName}`;
   // The call project-busy names as the one that holds the folder, since nothing records which call that is.
   holderText: string;
 };

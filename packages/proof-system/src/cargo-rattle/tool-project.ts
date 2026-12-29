@@ -471,20 +471,14 @@ export type ToolPlace = {
   column: number | null;
 };
 
-// The path of a file of the tool within the package that answers for it; null for a file of no source of the package.
-// The tool resolves `.` and `..` in the path of each source, also in one that `#[path]` names, so a path that still
-// holds one is no source.
+// The path of a file of the tool, or of a folder with a slash at its end, within the package that answers for it; null
+// for one of no crate of the package.
 export const findPackagePath = (
   toolProject: ToolProject,
   crateName: PackageName,
   toolFilePath: string,
 ): string | null =>
 {
-  if (toolFilePath.split('/').some((segment) => ['', '.', '..'].includes(segment)))
-  {
-    return null;
-  }
-
   const crateFile = findCrateFile(toolProject, toolFilePath);
 
   if (crateFile === null || crateFile.crateName === crateName)
@@ -499,6 +493,13 @@ export const findPackagePath = (
   return program === undefined ? null : `${program.folderPath}/${crateFile.path}`;
 };
 
+// The tool resolves `.` and `..` in the path of each source, also in one that `#[path]` names, so a path that still
+// holds one is no source.
+const isResolvedFilePath = (toolFilePath: string): boolean =>
+{
+  return !toolFilePath.split('/').some((segment) => ['', '.', '..'].includes(segment));
+};
+
 // The place within the package that answers for it; null where the tool names none, or one outside its sources.
 export const findSourcePlace = (params: {
   toolProject: ToolProject;
@@ -507,7 +508,9 @@ export const findSourcePlace = (params: {
 }): SourcePlace | null =>
 {
   const toolPlace = params.toolPlace;
-  const path = toolPlace.file === null ? null : findPackagePath(params.toolProject, params.crateName, toolPlace.file);
+  const path = toolPlace.file === null || !isResolvedFilePath(toolPlace.file)
+    ? null
+    : findPackagePath(params.toolProject, params.crateName, toolPlace.file);
 
   return path === null || toolPlace.line === null
     ? null

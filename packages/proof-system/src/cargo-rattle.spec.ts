@@ -20,8 +20,8 @@ import { recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-run
 import {
   addPrograms,
   appPackage,
-  greetingMainPackage,
   greetingLintedPackage,
+  greetingMainPackage,
   greetingPackage,
   greetingWithTestsPackage,
   shoutLintedPackage,

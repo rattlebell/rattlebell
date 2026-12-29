@@ -20,6 +20,7 @@ import { join, relative, resolve } from 'node:path';
 
 import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
 import { collectEachResult } from '@rattlebell/contract/errors';
+import { quoteForeignText } from '@rattlebell/contract/foreign-text';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { copyPackageFiles, findPackageFilePaths } from '@rattlebell/proof-system/package-sources';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
@@ -30,7 +31,6 @@ import { formatCount } from '../lib/format-count.ts';
 import { toProjectRelativePath } from '../lib/project.ts';
 import { loadSourceFiles } from '../lib/source-files.ts';
 import { describeProofAnswer } from '../resolve/answer-text.ts';
-import { quoteForeignText } from '@rattlebell/contract/foreign-text';
 import { listOwnFunctions, parseFunctionSelector, selectFunctions } from '../resolve/mutation/function-selection.ts';
 import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from '../resolve/mutation/mutant-batches.ts';
 import { listMutants, orderMutants, plantMutants } from '../resolve/mutation/mutants.ts';
@@ -274,7 +274,9 @@ const findUnprovedFault = (run: MutationRun, packages: CrateAnswer[]): BellError
   const crate = unproved.find((candidate) => !isUnreachedPackage(candidate)) ?? unproved[0];
   const causeText = crate === undefined
     ? ''
-    : `: ${formatPackageVersionDisplayName(crate.name, crate.version)}: ${describeProofAnswer(crate.answer).clause}`;
+    : `: ${formatPackageVersionDisplayName(crate.name, crate.version)}: ${
+      describeProofAnswer(crate.answer, false).clause
+    }`;
 
   return {
     code: 'project-not-proved',

@@ -208,8 +208,7 @@ describe.each(shellWays)('runScript in $title', (shellWay) =>
 
   it('hands on no RATTLEBELL_OFFLINE of the shell in a run with the network', async () =>
   {
-    const { lines } = await runSpecScript({ shellWay: shellWay,
-      command: 'env', env: { RATTLEBELL_OFFLINE: '1' } });
+    const { lines } = await runSpecScript({ shellWay: shellWay, command: 'env', env: { RATTLEBELL_OFFLINE: '1' } });
 
     expect(lines.filter((line) => line.startsWith('RATTLEBELL_OFFLINE'))).toEqual([]);
   });

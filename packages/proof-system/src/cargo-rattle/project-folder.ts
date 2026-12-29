@@ -13,7 +13,7 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
-import { findSourceFolderFilePaths, findFolderFilePaths } from '../package-sources.ts';
+import { copyPackageFiles, findFolderFilePaths, findSourceFolderFilePaths } from '../package-sources.ts';
 import { TESTS_FOLDER_NAME } from '../package-tests.ts';
 import { getRecipePath } from './proof-kit.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
@@ -40,24 +40,6 @@ export const getToolFolders = (workFolderPath: string): ToolFolders =>
   };
 };
 
-const copyFiles = async (params: {
-  sourceFolderPath: string;
-  targetFolderPath: string;
-  // Relative to both folders.
-  filePaths: string[];
-}): Promise<void> =>
-{
-  await mkdir(params.targetFolderPath, { recursive: true });
-
-  for (const filePath of params.filePaths)
-  {
-    const targetPath = join(params.targetFolderPath, filePath);
-
-    await mkdir(dirname(targetPath), { recursive: true });
-    await copyFile(join(params.sourceFolderPath, filePath), targetPath);
-  }
-};
-
 // Answers the paths of the copied files within the package. An error of the file system is thrown as it is.
 export const copyCrateSources = async (params: {
   crate: ProofCrate;
@@ -68,9 +50,11 @@ export const copyCrateSources = async (params: {
   const filePaths = await findSourceFolderFilePaths(params.crate.folderPath);
   const sourcePaths = filePaths.filter((filePath) => params.isSourcePath(params.crate, filePath));
 
-  await copyFiles({
-    sourceFolderPath: params.crate.folderPath,
-    targetFolderPath: params.crateFolderPath,
+  // Also for a crate without a file.
+  await mkdir(params.crateFolderPath, { recursive: true });
+  await copyPackageFiles({
+    fromFolderPath: params.crate.folderPath,
+    toFolderPath: params.crateFolderPath,
     filePaths: sourcePaths,
   });
 
@@ -275,9 +259,9 @@ export const writeToolProject = async (params: {
       {
         const packageFolderPath = params.toolProject.rootCrate.folderPath;
 
-        await copyFiles({
-          sourceFolderPath: packageFolderPath,
-          targetFolderPath: params.folders.projectFolderPath,
+        await copyPackageFiles({
+          fromFolderPath: packageFolderPath,
+          toFolderPath: params.folders.projectFolderPath,
           filePaths: await findTestFolderFilePaths(packageFolderPath),
         });
       }

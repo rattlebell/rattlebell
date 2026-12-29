@@ -1,11 +1,10 @@
-import type { OpenGoal } from '../proof-system.ts';
-import type { ProveReport } from './prove-report.ts';
+import type { CrateFindingGoal, ProveReport } from './prove-report.ts';
 import type { SpecLine } from './spec-project.fixtures.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
-import { buildProveReportReader, KEPT_GOAL_MAX_COUNT, lacksIncludedFile } from './prove-report.ts';
+import { buildProveReportReader, KEPT_GOAL_MAX_COUNT, lacksIncludedFile, listFindingsOfKind } from './prove-report.ts';
 import {
   compilerBugMessages,
   machineFaultMessages,
@@ -58,17 +57,25 @@ const detailedGoalLine = {
   paste: [{ purpose: 'answer', file: 'proofs/', text: 'an answer\n' }],
 };
 
-const specGoal: OpenGoal = {
-  place: { path: 'src/lib.rt', line: 4, column: 5 },
-  functionName: 'volume',
+const specGoal: CrateFindingGoal = {
+  kind: 'goal',
   message: 'returns : ⟦result ≡ 2⟧ where result = 1',
+  place: { path: 'src/lib.rt', line: 4, column: 5 },
+  declaration: 'volume',
+  isTimedOut: false,
+  details: {},
+};
+
+const listSpecGoals = (report: ProveReport): CrateFindingGoal[] =>
+{
+  return [...report.findings.crates.values()].flatMap((findings) => listFindingsOfKind(findings, 'goal'));
 };
 
 // The one goal of the line, in a project whose root has programs beside it.
-const readSpecGoal = (line: SpecLine): OpenGoal =>
+const readSpecGoal = (line: SpecLine): CrateFindingGoal =>
 {
   const report = readSpecLines(buildProveReportReader(buildProofToolProject(specProjectWithPrograms)), [line]);
-  const goal = [...report.findings.crates.values()][0]?.goals[0];
+  const [goal] = listSpecGoals(report);
 
   if (goal === undefined)
   {
@@ -131,13 +138,7 @@ describe('buildProveReportReader', () =>
     const report = readSpecReport([{ ...goalLine, ...testCase.fields }]);
 
     expect(report.findings.crates.get(baseName)).toEqual({
-      entries: [{
-        kind: 'goal',
-        message: 'returns : ⟦result ≡ 2⟧ where result = 1',
-        place: { path: 'src/lib.rt', line: 4, column: 5 },
-        declaration: 'volume',
-        isTimedOut: testCase.isTimedOut,
-      }],
+      entries: [{ ...specGoal, isTimedOut: testCase.isTimedOut }],
       goalCount: 1,
     });
   });
@@ -146,11 +147,13 @@ describe('buildProveReportReader', () =>
   {
     expect(readSpecGoal(detailedGoalLine)).toEqual({
       ...specGoal,
-      brokenBy: { values: [{ name: 'balance.old', value: '7' }], caveat: 'it left out a fact' },
-      facts: [{ name: 'args', text: '{ limit : ℕ; }' }],
-      givens: [{ name: 'loop-step', type: 'volume-loop-step → Type κ' }],
-      notes: ['does not hold'],
-      pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
+      details: {
+        brokenBy: { values: [{ name: 'balance.old', value: '7' }], caveat: 'it left out a fact' },
+        facts: [{ name: 'args', text: '{ limit : ℕ; }' }],
+        givens: [{ name: 'loop-step', type: 'volume-loop-step → Type κ' }],
+        notes: ['does not hold'],
+        pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
+      },
     });
   });
 
@@ -160,11 +163,7 @@ describe('buildProveReportReader', () =>
 
     expect(readSpecGoal({ ...goalLine, ...emptyDetails })).toStrictEqual({
       ...specGoal,
-      brokenBy: null,
-      facts: [],
-      givens: [],
-      notes: [],
-      pastes: [],
+      details: { brokenBy: null, facts: [], givens: [], notes: [], pastes: [] },
     });
     expect(readSpecGoal(goalLine)).toStrictEqual(specGoal);
   });
@@ -195,12 +194,13 @@ describe('buildProveReportReader', () =>
     },
   ])('leaves out $title alone, and keeps the goal with the rest', (testCase) =>
   {
-    const wholeGoal = readSpecGoal(detailedGoalLine);
-    const expectedEntries = Object.entries(wholeGoal).filter(([name]) => !testCase.absent.includes(name));
+    const wholeDetails = readSpecGoal(detailedGoalLine).details;
+    const expectedEntries = Object.entries(wholeDetails).filter(([name]) => !testCase.absent.includes(name));
 
-    expect(readSpecGoal({ ...detailedGoalLine, ...testCase.change })).toStrictEqual(
-      Object.fromEntries(expectedEntries),
-    );
+    expect(readSpecGoal({ ...detailedGoalLine, ...testCase.change })).toStrictEqual({
+      ...specGoal,
+      details: Object.fromEntries(expectedEntries),
+    });
   });
 
   it.each([
@@ -213,7 +213,7 @@ describe('buildProveReportReader', () =>
   {
     const paste = { purpose: testCase.toolPurpose, file: 'proofs/Lib.antt', text: '' };
 
-    expect(readSpecGoal({ ...goalLine, paste: [paste] }).pastes).toEqual([
+    expect(readSpecGoal({ ...goalLine, paste: [paste] }).details.pastes).toEqual([
       { purpose: testCase.purpose, destination: { kind: 'file', path: 'proofs/Lib.antt' }, text: '' },
     ]);
   });
@@ -230,7 +230,7 @@ describe('buildProveReportReader', () =>
       ],
     });
 
-    expect(goal.pastes?.map((paste) => paste.destination)).toEqual([
+    expect(goal.details.pastes?.map((paste) => paste.destination)).toEqual([
       { kind: 'folder', path: 'bins/serve/proofs' },
       { kind: 'file', path: 'bins/serve/proofs/Invariants.antt' },
     ]);
@@ -240,7 +240,8 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...detailedGoalLine, crate: 'proof_root', file: 'acme__top/src/lib.rt' }]);
 
-    expect(report.findings.crates.get(topName)?.goals[0]?.pastes).toEqual([]);
+    expect([...report.findings.crates.keys()]).toEqual([topName]);
+    expect(listSpecGoals(report).map((goal) => goal.details.pastes)).toEqual([[]]);
   });
 
   it('counts a warning and holds it against no crate', () =>

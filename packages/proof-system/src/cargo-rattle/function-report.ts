@@ -2,7 +2,7 @@ import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { ContractClause, FunctionsOutcome, FunctionContract, SourceRange } from '../proof-system.ts';
+import type { ContractClause, FunctionContract, FunctionsOutcome, SourceRange } from '../proof-system.ts';
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 

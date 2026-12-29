@@ -234,14 +234,6 @@ export type DetailedProofOutcome = {
   proofInputDigest: Integrity | null;
 };
 
-// An error of the compiler in the sources of a project.
-export type SourceError = {
-  crateName: PackageName;
-  message: string;
-  // null for an error of the whole crate.
-  place: SourcePlace | null;
-};
-
 // The compiler rejects the sources of the project, and will on each run.
 export type SourcesRejected = {
   kind: 'sources-rejected';

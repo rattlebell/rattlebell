@@ -11,6 +11,7 @@ import type {
   DetailedAnswer,
   DetailedProofOutcome,
   FunctionCounts,
+  FunctionsOutcome,
   InstalledProofToolchain,
   LintOutcome,
   ProofFinding,
@@ -78,7 +79,14 @@ import {
 import { EXAMPLE_CRATE_NAME_TAKEN_REASON } from './test-report.ts';
 import { buildProofToolProject, buildTestToolProject } from './tool-project.ts';
 
-export type SampleOutcome = ProofOutcome | BuildOutcome | TestOutcome | DetailedProofOutcome | ContractsOutcome | LintOutcome;
+export type SampleOutcome =
+  | ProofOutcome
+  | BuildOutcome
+  | TestOutcome
+  | DetailedProofOutcome
+  | ContractsOutcome
+  | FunctionsOutcome
+  | LintOutcome;
 
 type TestChoice = Pick<TestRun, 'target' | 'nameFilter' | 'includesIgnored'>;
 

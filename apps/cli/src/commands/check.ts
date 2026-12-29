@@ -18,7 +18,6 @@ import { getFindingsExitStatus } from '../output/finding-blocks.ts';
 import {
   buildProvedBlock,
   buildUnprovedBlock,
-  countAnswers,
   listPackageLines,
   listPackageRowStates,
   listPersonPackageBlocks,
