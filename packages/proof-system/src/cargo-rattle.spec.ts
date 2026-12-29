@@ -327,6 +327,53 @@ describe('proveProjectInDetail', () =>
 
 describe('buildProject', () =>
 {
+  it.each([
+    { name: '2048', crate: 'program' },
+    { name: 'serve', crate: 'serve' },
+  ])('links only the program $name by its crate name and leaves out its siblings', async ({ name, crate }) =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutWithProgramsPackage]);
+    const commands: string[][] = [];
+    const proofSystem = createSpecProofSystem((params) =>
+    {
+      commands.push(params.command.slice(3, params.command.indexOf('--offline')));
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    });
+    const result = await proofSystem.buildProject({
+      ...run,
+      programNames: [programNameSchema.parse(name)],
+      mode: 'release',
+    });
+
+    expect(commands).toEqual([['build', '--release', '--bin', crate]]);
+    expect(result).toMatchObject({
+      success: true,
+      value: {
+        kind: 'built',
+        programs: [{ name: name, filePath: join(run.workFolderPath, 'target', 'release', crate) }],
+      },
+    });
+  });
+
+  it('uses the scoped crate name of the root program', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutPackage, appPackage]);
+    const commands: string[][] = [];
+    const result = await createSpecProofSystem((params) =>
+    {
+      commands.push(params.command.slice(3, params.command.indexOf('--offline')));
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    }).buildProject({ ...run, programNames: [programNameSchema.parse('app')], mode: 'development' });
+
+    expect(commands).toEqual([['build', '--bin', 'acme__app']]);
+    expect(result).toMatchObject({
+      success: true,
+      value: { programs: [{ name: 'app', filePath: join(run.workFolderPath, 'target', 'debug', 'acme__app') }] },
+    });
+  });
+
   it.each<{ mode: BuildMode; toolArguments: string[]; }>([
     { mode: 'development', toolArguments: ['build'] },
     { mode: 'release', toolArguments: ['build', '--release'] },
@@ -487,6 +534,28 @@ describe('buildProject with a toolchain for a Mac', () =>
         functionCounts: { total: 3 },
       },
     });
+  });
+
+  it('starts the tool only for the programs a Mac needs to build, in the order requested', async () =>
+  {
+    const run = await createMacRun([greetingPackage, shoutWithProgramsPackage]);
+    const watched = watchCommands(succeed);
+    const proofSystem = createSpecProofSystem(watched.startTool);
+    const serve = programNameSchema.parse('serve');
+    const game = programNameSchema.parse('2048');
+
+    const result = await proofSystem.buildProject({ ...run, programNames: [serve] });
+
+    expect(watched.commands).toEqual([['build', '--bin', 'serve']]);
+    expect(result).toMatchObject({
+      success: true,
+      value: { programs: [{ name: 'serve', filePath: join(run.workFolderPath, 'target', 'debug', 'serve') }] },
+    });
+
+    const second = await proofSystem.buildProject({ ...run, programNames: [serve, game] });
+
+    expect(watched.commands.slice(1)).toEqual([['build', '--bin', 'serve'], ['build', '--bin', 'program']]);
+    expect(second).toMatchObject({ success: true, value: { programs: [{ name: 'serve' }, { name: '2048' }] } });
   });
 
   it('builds several programs one after the other, by the names of their crates, and answers no counts', async () =>

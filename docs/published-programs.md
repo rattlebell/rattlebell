@@ -258,6 +258,8 @@ Without Docker, the command ends with `docker-not-found`, and where Docker does 
 
 ### Build it for a Mac
 
+When a command needs a local build, it compiles only the programs it needs and the crates they use. For example, `bell x` builds the program it will run, and `bell add -g --bin serve @acme/http` builds only `serve`.
+
 On a Mac with Apple silicon, `bell x --target aarch64-darwin` builds the program from its source with a [toolchain for a Mac](/docs/toolchains#toolchains-for-a-mac) and runs it without Docker. **Such a program is tested, not proved**, and `bell` says so in the question and on each run. It needs what [a native build](/docs/building#build-natively-on-a-mac) needs. Where no release has a toolchain for a Mac, it ends with `toolchain-not-found` before the question. It builds anew on each run.
 
 ### Kept commands need no Docker

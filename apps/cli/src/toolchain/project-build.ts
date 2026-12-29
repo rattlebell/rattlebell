@@ -5,6 +5,7 @@ import type { Version } from '@rattlebell/contract/versions';
 import type {
   BuildMode,
   BuildOutcome,
+  BuildRun,
   FunctionCounts,
   ProjectRunUnanswered,
   ProofCrate,
@@ -234,7 +235,7 @@ export const buildUnansweredRunError = (outcome: ProjectRunUnanswered, texts: So
 
 // Builds the programs of the crates of the run, wherever they come from, and leaves them in the work folder.
 export const buildPrograms = async (
-  params: CompilerRun<UnpackedToolchain> & SourcesTexts & {
+  params: CompilerRun<UnpackedToolchain> & SourcesTexts & Pick<BuildRun, 'programNames'> & {
     mode: BuildMode;
     workFolderPath: string;
     // What else helps where the build fails for another reason, as a sentence; null where nothing does.
@@ -245,6 +246,7 @@ export const buildPrograms = async (
   const outcome = await params.proofSystem.buildProject({
     ...params.run,
     mode: params.mode,
+    programNames: params.programNames,
     workFolderPath: params.workFolderPath,
     timeoutSeconds: null,
   });
@@ -295,18 +297,21 @@ const saveProgram = async (builtFilePath: string, programPath: string): Promise<
   return replaceFileWhole({ filePath: programPath, content: program.value, fileMode: PROGRAM_FILE_MODE });
 };
 
-const buildInWorkFolder = async (params: {
-  opened: OpenedProgramRun;
-  command: BuildCommand;
-  sourcesTexts: SourcesTexts;
-  workFolderPath: string;
-  outputFolderPath: string;
-}): Promise<BellResult<ProjectBuild>> =>
+const buildInWorkFolder = async (
+  params: Pick<BuildRun, 'programNames'> & {
+    opened: OpenedProgramRun;
+    command: BuildCommand;
+    sourcesTexts: SourcesTexts;
+    workFolderPath: string;
+    outputFolderPath: string;
+  },
+): Promise<BellResult<ProjectBuild>> =>
 {
   const built = await buildPrograms({
     proofSystem: params.opened.proofSystem,
     run: params.opened.run,
     mode: params.command.mode,
+    programNames: params.programNames,
     workFolderPath: params.workFolderPath,
     sourcesText: params.sourcesTexts.sourcesText,
     rejectedFix: params.sourcesTexts.rejectedFix,
@@ -337,11 +342,13 @@ const buildInWorkFolder = async (params: {
 
 // Builds the root of the run, the project or a dependency of it, in the work folder the store keeps for it, and puts its
 // programs into the project.
-export const buildOpenedProject = async (params: {
-  opened: OpenedProgramRun;
-  context: CommandContext;
-  command: BuildCommand;
-}): Promise<BellResult<ProjectBuild>> =>
+export const buildOpenedProject = async (
+  params: Pick<BuildRun, 'programNames'> & {
+    opened: OpenedProgramRun;
+    context: CommandContext;
+    command: BuildCommand;
+  },
+): Promise<BellResult<ProjectBuild>> =>
 {
   const { project, run } = params.opened;
   const subject = deriveBuildSubject(params.opened, params.command);
@@ -371,6 +378,7 @@ export const buildOpenedProject = async (params: {
       return buildInWorkFolder({
         opened: params.opened,
         command: params.command,
+        programNames: params.programNames,
         sourcesTexts: subject,
         workFolderPath: workFolderPath,
         outputFolderPath: outputFolderPath,

@@ -13,7 +13,7 @@ import type { CrateRootFile } from './cargo-rattle/lint-steps.ts';
 import type { CheckedLogic } from './cargo-rattle/proof-kit.ts';
 import type { ToolTestTarget } from './cargo-rattle/test-report.ts';
 import type { ToolFolders, ToolPath } from './cargo-rattle/tool-places.ts';
-import type { ToolProject } from './cargo-rattle/tool-project.ts';
+import type { LinkedProgram, ToolProject } from './cargo-rattle/tool-project.ts';
 import type { RunBound, ToolHost, ToolRun } from './cargo-rattle/tool-run.ts';
 import type {
   BuildMode,
@@ -481,30 +481,52 @@ type ToolCommand = {
   options: string[];
 };
 
-// The commands of the tool that build the project, one after the other. The compiler of a Mac makes a whole program at
-// once: its tool refuses to build a library, takes one program per call, and compiles a library alone with check.
-const listBuildCommands = (toolProject: ToolProject, run: BuildRun): ToolCommand[] =>
+// Select after assigning crate names to the whole project. A program called 2048, for instance, needs a different
+// name for the tool and must keep it when built on its own.
+const listBuildPrograms = (project: ToolProject, run: BuildRun): LinkedProgram[] =>
+{
+  const programs = listLinkedPrograms(project);
+
+  if (run.programNames === undefined)
+  {
+    return programs;
+  }
+
+  return run.programNames.map((name) =>
+  {
+    const program = programs.find((candidate) => candidate.name === name);
+
+    if (program === undefined)
+    {
+      throw new Error(`The project has no program ${name} to build.`);
+    }
+
+    return program;
+  });
+};
+
+// Each selected program takes one invocation. A whole build for a Mac also takes one per program, or check for
+// a library alone, since the compiler there cannot build a library on its own.
+const listBuildCommands = (programs: LinkedProgram[], run: BuildRun): ToolCommand[] =>
 {
   const { options } = toolModes[run.mode];
 
-  if (run.toolchain.compiler.target !== 'aarch64-darwin')
+  if (run.programNames === undefined && run.toolchain.compiler.target !== 'aarch64-darwin')
   {
     return [{ name: 'build', options: options }];
   }
 
-  const programs = listLinkedPrograms(toolProject);
-
-  return programs.length === 0
+  return run.programNames === undefined && programs.length === 0
     ? [{ name: 'check', options: options }]
     : programs.map(({ crateName }) => ({ name: 'build', options: [...options, '--bin', crateName] }));
 };
 
-const listBuiltPrograms = (toolProject: ToolProject, folders: ToolFolders, mode: BuildMode): BuiltProgram[] =>
+const listBuiltPrograms = (programs: LinkedProgram[], folders: ToolFolders, mode: BuildMode): BuiltProgram[] =>
 {
   const programFolderPath = join(folders.targetFolderPath, toolModes[mode].programFolderName);
 
   // A build puts no program above a library, so each has a name.
-  return listLinkedPrograms(toolProject).flatMap(({ crateName, name }) =>
+  return programs.flatMap(({ crateName, name }) =>
   {
     return name === null ? [] : [{ name: name, filePath: join(programFolderPath, crateName) }];
   });
@@ -563,7 +585,8 @@ const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<B
   }
 
   const { toolProject, folders } = opened.prepared;
-  const commands = listBuildCommands(toolProject, run);
+  const programs = listBuildPrograms(toolProject, run);
+  const commands = listBuildCommands(programs, run);
   const errorLines: string[] = [];
 
   for (const command of commands)
@@ -603,7 +626,7 @@ const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<B
     success: true,
     value: {
       kind: 'built',
-      programs: listBuiltPrograms(toolProject, folders, run.mode),
+      programs: listBuiltPrograms(programs, folders, run.mode),
       // Each command counts the functions of the crates it shares with the others anew, so several give no whole.
       functionCounts: commands.length === 1 ? findFunctionCounts(errorLines) : null,
     },

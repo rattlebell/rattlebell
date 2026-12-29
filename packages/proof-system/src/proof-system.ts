@@ -115,7 +115,12 @@ export type ProofRun = ProjectRun & { toolchain: InstalledProofToolchain; };
 export type BuildMode = 'development' | 'release';
 
 // Runs of both modes may share a work folder: each finds there what an earlier run of its own mode left.
-export type BuildRun = Omit<ProjectRun, 'toolchain'> & { toolchain: UnpackedToolchain; mode: BuildMode; };
+export type BuildRun = Omit<ProjectRun, 'toolchain'> & {
+  toolchain: UnpackedToolchain;
+  mode: BuildMode;
+  // The root programs to build, by their public names. Leave out for a build of the whole project.
+  programNames?: readonly ProgramName[] | undefined;
+};
 
 export type CrateAnswer<TAnswer extends CheckAnswer = CheckAnswer> = {
   name: PackageName;
@@ -286,7 +291,7 @@ export type BuiltProgram = {
 
 type BuildOutcomeBuilt = {
   kind: 'built';
-  // Every program of the root; none for a library without one.
+  // The programs built by this run, in the order requested. A library alone has none.
   programs: BuiltProgram[];
   // Of the build as a whole; null where the proof system did not say it in a form its adapter knows.
   functionCounts: FunctionCounts | null;

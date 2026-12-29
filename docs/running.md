@@ -10,7 +10,7 @@ bell run [--release] [--bin <program>] [--package <package>] [--target <target>]
 
 With a name, `bell run` starts the [script](#scripts) of that name, or else the [program of the project](#a-program-by-its-name), or else the [program of a dependency](#a-program-of-a-dependency). Without one, it starts [a program of the project](#several-programs).
 
-To run a program, call it in a project after `bell install`. `bell run` first builds the project as [bell build](/docs/building) does, then starts the program in the folder of the project. A build that fails starts nothing. A library without a program has nothing to run: `bell run` without a name then ends with `invalid-request`.
+To run a program, call it in a project after `bell install`. `bell run` builds the chosen program and the crates it needs, then starts it in the folder of the project. A build that fails starts nothing. A library without a program has nothing to run. In that case, `bell run` without a name ends with `invalid-request`.
 
 When the project holds other packages than `rattlebell.lock` locks, `bell run` stops with `not-installed` before it builds; see [A current install](/docs/building#a-current-install).
 
@@ -113,7 +113,9 @@ bell run --bin serve -- --port 8000
 
 `--bin` takes no name beside it: `bell run --bin serve foo` ends with `invalid-request`.
 
-Without `--bin` and without a name, `bell run` starts the only program, or among several the one named like the package without its scope, such as `http` of `@acme/http`. Where neither exists, it ends with `invalid-request` and lists the names. It builds every program each time, whichever one it starts.
+Without `--bin` and without a name, `bell run` starts the only program, or among several the one named like the package without its scope, such as `http` of `@acme/http`. Where neither exists, it ends with `invalid-request` and lists the names.
+
+Running one program leaves the other programs in the output folder as they were. To build every program of the project, run [bell build](/docs/building).
 
 ## Arguments of the program
 
