@@ -45,10 +45,16 @@ const holdsRun = (segments: string[], run: string[]): boolean =>
   return segments.some((_, start) => run.every((segment, offset) => segments[start + offset] === segment));
 };
 
-// A person may name the crate as the package is shown, such as @acme/shapes.
+// A person may name the crate as the package is shown, such as @acme/shapes, or lead with the separator, as in `::half`,
+// which tells a path in the project from a package.
 const parseTypedPath = (crateName: PackageName, path: string): string[] =>
 {
   const [first = '', ...rest] = splitPathSegments(path);
+
+  if (first === '' && rest.length > 0)
+  {
+    return rest;
+  }
 
   return [first === formatPackageDisplayName(crateName) ? crateName : first, ...rest];
 };

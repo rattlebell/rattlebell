@@ -38,6 +38,7 @@ describe('narrowDocument', () =>
     { path: 'half', paths: ['acme__shapes::half'] },
     { path: 'acme__shapes::half', paths: ['acme__shapes::half'] },
     { path: '@acme/shapes::half', paths: ['acme__shapes::half'] },
+    { path: '::half', paths: ['acme__shapes::half'] },
     { path: 'Ten', paths: ['acme__shapes::Ten'] },
     { path: 'Square', paths: ['<acme__shapes::Square as acme__shapes::Shape>::width', 'acme__shapes::Square'] },
     { path: 'Square::width', paths: ['<acme__shapes::Square as acme__shapes::Shape>::width'] },
@@ -104,6 +105,7 @@ describe('narrowDocument', () =>
     { path: '@rattlebell/hex::codec::decod', closestPath: 'rattlebell__hex::codec::decode' },
     { path: 'codec::', closestPath: null },
     { path: '', closestPath: null },
+    { path: '::', closestPath: null },
     { path: 'frobnicate', closestPath: null },
   ])('answers $closestPath for $path, which names nothing', (testCase) =>
   {

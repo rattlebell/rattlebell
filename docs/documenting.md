@@ -13,7 +13,7 @@ bell docs @acme/http
 bell docs @acme/http@1.2.0 Request
 ```
 
-Without an argument, `bell docs` shows the project itself. To show a package, name it, and to show only a part of it, name a path behind it. In a project, one argument that holds `::` is a path in the project.
+Without an argument, `bell docs` shows the project itself. To show a package, name it, and to show only a part of it, name a path behind it. In a project, one argument that holds `::` is a path in the project, such as `codec::decode`, or `::decode` for a name alone.
 
 It proves nothing, and it runs no code of a package.
 
