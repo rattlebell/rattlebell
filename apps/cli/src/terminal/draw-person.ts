@@ -36,9 +36,9 @@ type Line = LineSpan[];
 
 const INDENT = '  ';
 const COLUMN_GAP = '   ';
-const BAR_CELL = '━';
+// Match the legend by position, since two parts can share a role, such as foreign and uncontracted functions.
+const BAR_SIGNS = ['━', '╱', '■', '═', '╳'];
 const BAR_WIDTH = 40;
-const LEGEND_SIGN = '■';
 const LEGEND_GAP = '    ';
 const NEXT_LABEL = 'Next';
 
@@ -52,7 +52,8 @@ const TERMINAL_BELL = '\x07';
 
 const roleColors = {
   content: null,
-  aside: 'gray',
+  // The bright black of some themes is as dark as the background. Keep the chosen foreground for quiet text.
+  aside: null,
   input: 'magenta',
   done: 'green',
   attention: 'yellow',
@@ -299,6 +300,11 @@ const measureBarCells = (parts: BarPart[], barWidth: number): number[] =>
   return cellCounts.map((cells, index) => index === longest ? cells - surplus : cells);
 };
 
+const getBarSign = (index: number): string =>
+{
+  return BAR_SIGNS[index] ?? index.toString(36);
+};
+
 const drawBar = (
   bar: Extract<Block, { kind: 'bar'; }>,
   width: number,
@@ -310,7 +316,7 @@ const drawBar = (
   {
     const cells = cellCounts[index] ?? 0;
 
-    return cells === 0 ? [] : [{ role: part.role, text: BAR_CELL.repeat(cells) }];
+    return cells === 0 ? [] : [{ role: part.role, text: getBarSign(index).repeat(cells) }];
   });
 
   if (bar.caption !== null)
@@ -321,7 +327,7 @@ const drawBar = (
   const legendLines = formatBarLegend(bar.parts).map((cells, index): Line =>
   {
     return [
-      { role: bar.parts[index]?.role ?? 'aside', text: LEGEND_SIGN },
+      { role: bar.parts[index]?.role ?? 'aside', text: getBarSign(index) },
       { role: 'content', text: ` ${stripTerminalControls(cells.join(LEGEND_GAP))}` },
     ];
   });

@@ -6,6 +6,7 @@ import type { Block } from '../output/blocks.ts';
 
 import { buildAside, buildNext, buildNote, buildStatus, buildStatusRow, parseProse } from '../output/blocks.ts';
 import { drawPersonBlocks } from './draw-person.ts';
+import { measureTextColumns } from './text-columns.ts';
 
 const drawBlocks = (blocks: Block[], columns = 80): string =>
 {
@@ -39,10 +40,10 @@ describe('drawPersonBlocks', () =>
 
   No proof behind this build
 
-  ${'━'.repeat(40)}
+  ${'╱'.repeat(17)}${'■'.repeat(23)}
 
-  ■ proved                    0     0 %
-  ■ contract, no proof    1,606    43 %
+  ━ proved                    0     0 %
+  ╱ contract, no proof    1,606    43 %
   ■ no contract           2,145    57 %
 
   Next   b check   prove the contracts
@@ -50,14 +51,30 @@ describe('drawPersonBlocks', () =>
 `);
   });
 
-  it('adds nothing but colors on a terminal that has them, one for each part of the bar', () =>
+  it('keeps quiet text in the foreground of the terminal and colors the other parts of the bar', () =>
   {
     const colored = drawPersonBlocks(buildReport, { columns: 80, hasColors: true, programName: 'b' });
 
     expect(stripVTControlCharacters(colored)).toBe(drawBlocks(buildReport));
     expect(colored).toContain('\x1b[32m✓\x1b[39m Built hello');
-    expect(colored).toContain(`\x1b[33m${'━'.repeat(17)}\x1b[39m\x1b[90m${'━'.repeat(23)}\x1b[39m`);
+    expect(colored).toContain(`\x1b[33m${'╱'.repeat(17)}\x1b[39m${'■'.repeat(23)}`);
+    expect(colored).not.toContain('\x1b[90m');
     expect(colored).toContain('\x1b[35mb check\x1b[39m');
+  });
+
+  it('matches each part to its legend at a narrow width, even where several parts have one color', () =>
+  {
+    const bar: Block = {
+      kind: 'bar',
+      parts: ['a', 'b', 'c', 'd', 'e'].map((label) => ({ role: 'aside', label: label, count: 1 })),
+      caption: null,
+    };
+    const [line = '', , ...legend] = drawBlocks([bar], 23).trim().split('\n');
+    const marks = legend.map((row) => row.trimStart().charAt(0));
+
+    expect(new Set(marks).size).toBe(5);
+    expect(measureTextColumns(line)).toBe(20);
+    expect(line).toBe(marks.map((mark) => mark.repeat(4)).join(''));
   });
 
   it('gives a part of the bar that counts little one cell, and a bar that counts nothing none', () =>
@@ -74,7 +91,7 @@ describe('drawPersonBlocks', () =>
       return colored.split('\n')[1];
     };
 
-    expect(drawBar(1, 9999)).toBe(`  \x1b[32m━\x1b[39m\x1b[31m${'━'.repeat(39)}\x1b[39m`);
+    expect(drawBar(1, 9999)).toBe(`  \x1b[32m━\x1b[39m\x1b[31m${'╱'.repeat(39)}\x1b[39m`);
     expect(drawBar(0, 0)).toBe('');
   });
 
