@@ -533,6 +533,7 @@ export const installReviewedProject = async <TReview>(
   },
 ): Promise<BellResult<ProjectInstall & { review: TReview; }>> =>
 {
+  // Kept over every preparation: a review fails for Ctrl-C, and trying again after an edit would run past it.
   let reviewError: BellError | null = null;
   const loadDocument = params.loadDocument ?? buildRunDocumentLoader(params.context);
   const loadToolchains = params.loadToolchains ?? buildRunToolchainLoader(params.context);
