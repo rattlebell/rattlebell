@@ -100,7 +100,9 @@ The run fails before it packs anything when:
 - `CHANGELOG.md` holds no section of the version: delete the tag, write the section through a pull request, and tag its merged commit;
 - npm already holds the version: raise the version through a pull request and tag anew, since nothing publishes over a version npm holds.
 
-Push one tag at a time. One publish runs at a time, and GitHub keeps one more run waiting: a later tag cancels the waiting run, which then runs again through "Re-run all jobs".
+For a stable release, `pack` also checks that the version is newer than `latest` on npm. The job `npm` checks that `latest` still has the same value just before publishing, including on a rerun of that job alone. If npm cannot give the version, try again when it answers. If `latest` changed, rerun all jobs only for a newer version.
+
+Push one tag at a time. One publish runs at a time, and GitHub keeps one more run waiting. A later tag cancels the waiting run. Leave a cancelled stable release alone if npm already has a newer one.
 
 Until the trusted publisher stands, the publish fails: the workflow holds no token to fall back on.
 

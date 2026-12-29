@@ -24,6 +24,7 @@ jobs:
     outputs:
       version: ${{ steps.release.outputs.version }}
       dist-tag: ${{ steps.release.outputs.dist-tag }}
+      previous-latest: ${{ steps.release.outputs.previous-latest }}
     steps:
       # The whole history, so origin/main stands in the clone for the check below, without a fetch that needs a token.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,6 +76,18 @@ jobs:
         with:
           name: npm-package
           path: ${{ runner.temp }}/npm-package
+      # A rerun of this job alone reuses the check in pack. Stop if another release took latest since then.
+      - name: Check that npm latest still matches the version seen by pack
+        if: needs.pack.outputs.dist-tag == 'latest'
+        env:
+          PREVIOUS_LATEST: ${{ needs.pack.outputs.previous-latest }}
+        shell: bash
+        run: |
+          latest="$(curl --fail --silent --show-error --max-time 10 https://registry.npmjs.org/-/package/rattlebell/dist-tags | jq --exit-status --raw-output .latest)"
+          if [[ -z "$PREVIOUS_LATEST" || "$latest" != "$PREVIOUS_LATEST" ]]; then
+            echo "npm latest changed since pack. Check the version before re-running the release." >&2
+            exit 1
+          fi
       # pnpm exchanges the OIDC token of the job for a publish token itself; no token is stored, so without a trusted
       # publisher the publish fails. The git checks want the branch main, and a tag is checked out on none.
       - env:

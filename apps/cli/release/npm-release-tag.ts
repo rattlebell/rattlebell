@@ -1,6 +1,7 @@
 import type { Version } from '@rattlebell/contract/versions';
 import type { ReleaseTagFailure } from '@rattlebell/release/release-tag';
 
+import { compareVersions } from '@rattlebell/contract/versions';
 import { formatReleaseTagFailure, validateReleaseTag } from '@rattlebell/release/release-tag';
 
 import { findChangelogSection } from './changelog.ts';
@@ -41,6 +42,8 @@ export type NpmReleaseTagFailureChangelogSectionMissing = {
 export type NpmReleaseTagFailure =
   | ReleaseTagFailure
   | NpmReleaseTagFailureAlreadyPublished
+  | { reason: 'latest-unknown'; }
+  | { reason: 'latest-not-older'; version: string; latest: string; }
   | NpmReleaseTagFailureRegistryStatus
   | NpmReleaseTagFailureRegistryNoAnswer
   | NpmReleaseTagFailureChangelogSectionMissing;
@@ -117,6 +120,7 @@ export const validateNpmReleaseTag = (params: {
   manifestVersion: string;
   isOnMain: boolean;
   registryStatus: number | null;
+  latest: Version | null;
   changelog: string;
 }): NpmReleaseTagValidation =>
 {
@@ -138,12 +142,26 @@ export const validateNpmReleaseTag = (params: {
     return { isReleasable: false, failures: [...validation.failures, ...npmReleaseFailures] };
   }
 
+  const distTag = getDistTag(validation.version);
+
+  if (distTag === 'latest' && params.registryStatus === HTTP_STATUS_NOT_FOUND)
+  {
+    if (params.latest === null)
+    {
+      npmReleaseFailures.push({ reason: 'latest-unknown' });
+    }
+    else if (compareVersions(validation.version, params.latest) <= 0)
+    {
+      npmReleaseFailures.push({ reason: 'latest-not-older', version: validation.version, latest: params.latest });
+    }
+  }
+
   if (npmReleaseFailures.length > 0)
   {
     return { isReleasable: false, failures: npmReleaseFailures };
   }
 
-  return { isReleasable: true, version: validation.version, distTag: getDistTag(validation.version) };
+  return { isReleasable: true, version: validation.version, distTag: distTag };
 };
 
 export const formatNpmReleaseTagFailure = (failure: NpmReleaseTagFailure): string =>
@@ -156,6 +174,10 @@ export const formatNpmReleaseTagFailure = (failure: NpmReleaseTagFailure): strin
       return formatReleaseTagFailure(failure);
     case 'already-published':
       return `npm already holds rattlebell@${failure.version}.`;
+    case 'latest-unknown':
+      return 'Could not read the latest version of rattlebell from npm. Try again when the registry answers.';
+    case 'latest-not-older':
+      return `Cannot publish ${failure.version} as latest. npm already points to ${failure.latest}.`;
     case 'registry-status':
       return `The read of rattlebell@${failure.version} from the registry gave the status ${failure.status}.`;
     case 'registry-no-answer':
