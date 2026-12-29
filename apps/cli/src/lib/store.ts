@@ -101,6 +101,7 @@ export type ProjectWorkFolder = {
     | 'lint'
     | 'test'
     | 'mutate'
+    | 'contracts'
     | `build${BuildTargetEnding}`
     | `dependency-build${BuildTargetEnding}/${PackageName}`;
   // The call project-busy names as the one that holds the folder, since nothing records which call that is.

@@ -1,3 +1,4 @@
+import type { CommandName } from '@rattlebell/contract/commands';
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
@@ -66,20 +67,9 @@ export type ProgramRoute = ProgramRouteNative | ProgramRouteContainer;
 
 export type ProgramRouteKind = ProgramRoute['kind'];
 
-// They run the Rattle compiler on a Mac alone.
-type PublishedProgramCommandText = 'bell x' | 'bell add -g' | 'bell update -g';
-
-// The commands that run the Rattle compiler on this machine, and bell fetch, which brings what they run it with.
-export type CompilerCommandText =
-  | BuildCommand['text']
-  | 'bell fetch'
-  | 'bell check'
-  | 'bell prove'
-  | 'bell mutate'
-  | 'bell test'
-  | 'bell fmt'
-  | 'bell lint'
-  | PublishedProgramCommandText;
+// How an error names the command that runs the Rattle compiler on this machine: a build with its options, every other
+// one, such as `bell x` or `bell add -g`, by its name in the catalogue.
+export type CompilerCommandText = BuildCommand['text'] | `bell ${CommandName}`;
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 

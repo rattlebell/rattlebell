@@ -11,6 +11,7 @@ import type {
   BuildOutcome,
   BuildRun,
   BuiltProgram,
+  ContractsOutcome,
   CrateAnswer,
   DetailedAnswer,
   FormatAnswer,
@@ -118,6 +119,7 @@ export type SpecProofSystem = {
   proofRuns: ProofRun[];
   buildRuns: BuildRun[];
   contractsRuns: ProjectRun[];
+  functionsRuns: ProjectRun[];
   testRuns: TestRun[];
   formatRuns: FormatRun[];
   lintRuns: ProofRun[];
@@ -139,6 +141,7 @@ type SpecProofSystemAnswers = {
   proveProject?: (run: ProofRun) => Promise<BellResult<SpecProof & { findings?: ProofFindings; }>>;
   proveProjectInDetail?: (run: ProofRun) => Promise<BellResult<SpecDetailedProof>>;
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
+  loadContracts?: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
   loadFunctions?: (run: ProjectRun) => Promise<BellResult<FunctionsOutcome>>;
   testProject?: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
@@ -170,6 +173,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const proofRuns: ProofRun[] = [];
   const buildRuns: BuildRun[] = [];
   const contractsRuns: ProjectRun[] = [];
+  const functionsRuns: ProjectRun[] = [];
   const testRuns: TestRun[] = [];
   const formatRuns: FormatRun[] = [];
   const lintRuns: ProofRun[] = [];
@@ -203,8 +207,8 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     },
     buildProject: answerRecorded(buildRuns, answers.buildProject),
     testProject: answerRecorded(testRuns, answers.testProject),
-    loadContracts: refuseSpecRun,
-    loadFunctions: answerRecorded(contractsRuns, answers.loadFunctions),
+    loadContracts: answerRecorded(contractsRuns, answers.loadContracts),
+    loadFunctions: answerRecorded(functionsRuns, answers.loadFunctions),
     formatSources: answerRecorded(formatRuns, answers.formatSources),
     lintProject: answerRecorded(lintRuns, answers.lintProject),
   };
@@ -220,6 +224,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     proofRuns: proofRuns,
     buildRuns: buildRuns,
     contractsRuns: contractsRuns,
+    functionsRuns: functionsRuns,
     testRuns: testRuns,
     formatRuns: formatRuns,
     lintRuns: lintRuns,
