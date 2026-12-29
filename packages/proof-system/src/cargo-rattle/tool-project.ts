@@ -336,34 +336,36 @@ export type ToolPlace = {
   column: number | null;
 };
 
+// Where a crate the tool names stands in the package that answers for it, such as bins/serve/, and empty for the package
+// itself. null for the generated program, which stands in no package, and for a crate the project lacks.
+export const findCrateFolderPrefix = (toolProject: ToolProject, toolCrateName: string): string | null =>
+{
+  const program = toolProject.programs.find((entry) => entry.crate.name === toolCrateName);
+
+  if (program !== undefined)
+  {
+    return `${program.folderPath}/`;
+  }
+
+  return toolProject.crates.some((crate) => crate.name === toolCrateName) ? '' : null;
+};
+
 // The path of a file of the tool within the package that answers for it; null for a file of no source of the package.
 // The tool resolves `.` and `..` in the path of each source, also in one that `#[path]` names, so a path that still
 // holds one is no source.
-export const findPackagePath = (
-  toolProject: ToolProject,
-  crateName: PackageName,
-  toolFilePath: string,
-): string | null =>
+const findPackagePath = (toolProject: ToolProject, crateName: PackageName, toolFilePath: string): string | null =>
 {
-  if (toolFilePath.split('/').some((segment) => ['', '.', '..'].includes(segment)))
+  const [toolCrateName = '', ...segments] = toolFilePath.split('/');
+  const namesFile = segments.length > 0 && !segments.some((segment) => ['', '.', '..'].includes(segment));
+
+  if (!namesFile || findAnsweringCrateName(toolProject, toolCrateName) !== crateName)
   {
     return null;
   }
 
-  const packageFolderPrefix = `${crateName}/`;
+  const crateFolderPrefix = findCrateFolderPrefix(toolProject, toolCrateName);
 
-  if (toolFilePath.startsWith(packageFolderPrefix))
-  {
-    return toolFilePath.slice(packageFolderPrefix.length);
-  }
-
-  const program = crateName === toolProject.rootCrate.name
-    ? toolProject.programs.find((entry) => toolFilePath.startsWith(`${entry.crate.name}/`))
-    : undefined;
-
-  return program === undefined
-    ? null
-    : `${program.folderPath}/${toolFilePath.slice(program.crate.name.length + 1)}`;
+  return crateFolderPrefix === null ? null : `${crateFolderPrefix}${segments.join('/')}`;
 };
 
 // The place within the package that answers for it; null where the tool names none, or one outside its sources.

@@ -26,7 +26,7 @@ import {
   toolErrorLineSchema,
   toolPlaceShape,
 } from './diagnostic-lines.ts';
-import { findAnsweringCrateName, findPackagePath, findSourcePlace } from './tool-project.ts';
+import { findAnsweringCrateName, findCrateFolderPrefix, findSourcePlace } from './tool-project.ts';
 
 const toPastePurpose = (toolPurpose: string): ProofPaste['purpose'] =>
 {
@@ -254,43 +254,38 @@ const toPasteDestination = (pastePath: string): ProofPaste['destination'] =>
   return { kind: 'file', path: pastePath };
 };
 
-const readGoalDetails = (params: {
-  toolProject: ToolProject;
-  crateName: PackageName;
-  line: GoalLine;
-}): GoalDetails =>
+const readGoalDetails = (toolProject: ToolProject, line: GoalLine): GoalDetails =>
 {
   const details: GoalDetails = {};
 
-  if (params.line.broken_by !== undefined)
+  if (line.broken_by !== undefined)
   {
-    details.brokenBy = params.line.broken_by;
+    details.brokenBy = line.broken_by;
   }
 
-  if (params.line.facts !== undefined)
+  if (line.facts !== undefined)
   {
-    details.facts = params.line.facts
+    details.facts = line.facts
       .filter((fact) => !fact.given)
       .map((fact) => ({ name: fact.name, text: fact.text }));
-    details.givens = params.line.facts
+    details.givens = line.facts
       .filter((fact) => fact.given)
       .map((fact) => ({ name: fact.name, type: fact.text }));
   }
 
-  if (params.line.notes !== undefined)
+  if (line.notes !== undefined)
   {
-    details.notes = params.line.notes;
+    details.notes = line.notes;
   }
 
-  // Where the crate stands in its package, such as bins/serve/, and empty for the package itself. null for the generated
-  // program alone, which stands in no package, so no text is for the author to paste.
-  const crateFolderPrefix = findPackagePath(params.toolProject, params.crateName, `${params.line.crate}/`);
+  const crateFolderPrefix = findCrateFolderPrefix(toolProject, line.crate);
 
-  if (params.line.paste !== undefined)
+  if (line.paste !== undefined)
   {
+    // A crate that stands in no package has no text for the author to paste.
     details.pastes = crateFolderPrefix === null
       ? []
-      : params.line.paste.map((toolPaste) => ({
+      : line.paste.map((toolPaste) => ({
         purpose: toolPaste.purpose,
         destination: toPasteDestination(`${crateFolderPrefix}${toolPaste.file}`),
         text: toolPaste.text,
@@ -331,7 +326,7 @@ const takeGoalLine = (params: {
     place: place,
     functionName: toReportedName(params.line.declaration),
     message: cutGoalMessage(`${params.line.name} : ${params.line.message}`),
-    ...readGoalDetails({ toolProject: params.toolProject, crateName: crateName.value, line: params.line }),
+    ...readGoalDetails(params.toolProject, params.line),
   };
   const crates = buildChangedCrates({
     crates: params.findings.crates,

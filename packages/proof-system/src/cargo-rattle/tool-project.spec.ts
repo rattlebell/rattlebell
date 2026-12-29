@@ -12,6 +12,7 @@ import {
   buildToolProject,
   correctProvingLine,
   findAnsweringCrateName,
+  findCrateFolderPrefix,
   findSourcePlace,
   isCrateSourcePath,
   isProofSourcePath,
@@ -313,6 +314,25 @@ describe('findAnsweringCrateName', () =>
   it('answers the root for the crate of a program beside it', () =>
   {
     expect(findAnsweringCrateName(buildProofToolProject(specProjectWithPrograms), 'program')).toBe('acme__top');
+  });
+});
+
+describe('findCrateFolderPrefix', () =>
+{
+  it.each([
+    { title: 'nothing for a package', project: specProject, toolCrateName: 'acme__base', prefix: '' },
+    {
+      title: 'the folder of a program beside a library',
+      project: specProjectWithPrograms,
+      toolCrateName: 'program',
+      prefix: 'bins/2048/',
+    },
+    { title: 'none for the generated program', project: specProject, toolCrateName: 'proof_root', prefix: null },
+    { title: 'none for a crate the project lacks', project: specProject, toolCrateName: 'std', prefix: null },
+  ])('answers $title', (testCase) =>
+  {
+    expect(findCrateFolderPrefix(buildProofToolProject(testCase.project), testCase.toolCrateName))
+      .toBe(testCase.prefix);
   });
 });
 
