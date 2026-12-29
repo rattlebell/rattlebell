@@ -16,6 +16,7 @@ import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-syst
 import type { LockedGraph, LockedGraphReadings, ProjectCapabilityReadings } from './capability-readings.ts';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { buildCapabilityReading } from '@rattlebell/contract/capabilities';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -26,6 +27,7 @@ import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import { loadInstalledManifest } from '../lib/project.ts';
 import { listLockedSources } from '../resolve/capabilities/locked-sources.ts';
 import { getSpecError, getSpecValue, specWriteError } from '../testing/bell-result.ts';
+import { SPEC_CONTAINER_HOST } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import {
   buildSpecAppLockfile,
@@ -44,6 +46,11 @@ import { openBuildRun } from './project-run.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
+
+// A bound of one second and the grace of a probe, with room for a slow machine, and still below one sleep of docker.
+const DOCKER_ENDED_WITHIN_MS = 5000;
+
+const DOCKER_SPEC_TIMEOUT_MS = 30_000;
 
 const machineError: BellError = { code: 'docker-run-failed', message: 'Docker refused.', fix: 'Start Docker.' };
 
@@ -307,6 +314,7 @@ describe('loadLockedReadings', () =>
     nextLockfile: LockfileFormat2;
     locals: Record<string, LocalPackage>;
     manifest: ProjectManifest;
+    timeoutSeconds: number;
   };
 
   const buildGraph = (lockfile: LockfileFormat2, locals: LockedGraph['locals']): LockedGraph =>
@@ -321,7 +329,7 @@ describe('loadLockedReadings', () =>
   // The store holds every version of both lockfiles, and any request ends the spec.
   const setUpReview = async (
     loadCrateFunctions: LoadCrateFunctions = loadSpecFunctions,
-    params: Pick<Parameters<typeof setUpSpecCompilerProject>[0], 'fetch'> = {},
+    params: Pick<Parameters<typeof setUpSpecCompilerProject>[0], 'env' | 'fetch' | 'host'> = {},
   ): Promise<SpecReview> =>
   {
     const proofSystem = createSpecProofSystem({ loadCrateFunctions: loadCrateFunctions });
@@ -350,7 +358,7 @@ describe('loadLockedReadings', () =>
         names: (changes.names ?? ['json', 'http']).map((name) => packageNameSchema.parse(name)),
         previous: buildGraph(changes.previousLockfile ?? chainLockfile, locals),
         next: buildGraph(nextLockfile, locals),
-        timeoutSeconds: 20,
+        timeoutSeconds: changes.timeoutSeconds ?? 20,
       });
     };
 
@@ -677,6 +685,38 @@ describe('loadLockedReadings', () =>
 
     expect(review.proofSystem.crateFunctionsRuns.map((run) => run.timeoutSeconds)).toEqual([20, 12]);
   });
+
+  it.each([
+    { title: 'its engine does not answer', script: 'exec sleep 8' },
+    { title: 'it does not say whether it holds the image', script: '[ "$1" = version ] || exec sleep 8' },
+  ])('holds the opening of the toolchain in Docker to the time, where $title', async ({ script }) =>
+  {
+    const review = await setUpReview(loadSpecFunctions, {
+      host: SPEC_CONTAINER_HOST,
+      env: { PATH: `${await createSpecProgram('docker', script)}:/usr/bin:/bin` },
+    });
+    const startedAtMs = performance.now();
+
+    const readings = await review.read({
+      context: { ...review.context, now: () => new Date() },
+      names: ['json'],
+      timeoutSeconds: 1,
+    });
+
+    // First, so the time alone fails the case where nothing bounds the opening.
+    expect(performance.now() - startedAtMs).toBeLessThan(DOCKER_ENDED_WITHIN_MS);
+
+    for (const graphReadings of [readings.previous, readings.next])
+    {
+      expect(findError(graphReadings, 'json')).toEqual({
+        code: 'build-failed',
+        message: 'The time of 1 second for reading the changed packages is over.',
+        fix: 'Run `bell capabilities`, which reads without a bound.',
+      });
+    }
+
+    expect(review.proofSystem.starts).toEqual([]);
+  }, DOCKER_SPEC_TIMEOUT_MS);
 
   it('ends both graphs at a fault of the machine, and leads to bell capabilities', async () =>
   {

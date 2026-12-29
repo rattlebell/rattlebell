@@ -29,7 +29,7 @@ import {
   listPackageNames,
 } from '@rattlebell/contract/names';
 import { findPublishedDeprecation, listCountingCombinations } from '@rattlebell/contract/package-document';
-import { findContradictedCombinations, listContradictedVersions } from '@rattlebell/resolver/search';
+import { findContradictedCombinations, listAgreeingCombinations } from '@rattlebell/resolver/search';
 import {
   findAcceptanceRefusal,
   findListedVersion,
@@ -215,15 +215,6 @@ const buildLockedGraph = (locked: AnsweredLockedVersion[]): VersionGraph =>
   return new Map(locked.map((answered) => [answered.name, { version: { version: answered.version } }]));
 };
 
-// The first combination the graph agrees with, which names every package below the version.
-const findAgreeingCombination = (
-  combinations: DependencyCombination[],
-  graph: VersionGraph,
-): DependencyCombination | null =>
-{
-  return combinations.find((combination) => listContradictedVersions(combination, graph).length === 0) ?? null;
-};
-
 const judgeLockedGraph = (params: {
   name: PackageName;
   version: PackageVersion;
@@ -265,7 +256,7 @@ const judgeLockedGraph = (params: {
     };
   }
 
-  return { graphRefusal: null, acceptedCombination: findAgreeingCombination(combinations, graph) };
+  return { graphRefusal: null, acceptedCombination: listAgreeingCombinations(combinations, graph)[0] ?? null };
 };
 
 const judgeLockedVersions = (params: {
