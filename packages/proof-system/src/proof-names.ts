@@ -1,12 +1,16 @@
 import type { SourceFile } from './package-sources.ts';
 import type { ProofFinding } from './proof-system.ts';
 
-import { PROGRAMS_FOLDER_NAME, PROOFS_FOLDER_NAME } from './source-folders.ts';
+import { INTERNAL_CRATES_FOLDER_NAME, PROGRAMS_FOLDER_NAME, PROOFS_FOLDER_NAME } from './source-folders.ts';
 
 // What a name in a proof says of a function, by the proofName of FunctionContract.
 
-// Such as proofs/Lib.antt, or bins/serve/proofs/Lib.antt for a program.
-const proofPathPattern = new RegExp(`^(?:${PROGRAMS_FOLDER_NAME}/[^/]+/)?${PROOFS_FOLDER_NAME}/`, 'u');
+// Such as proofs/Lib.antt, bins/serve/proofs/Lib.antt for a program, or crates/codec/proofs/Lib.antt for an internal
+// crate.
+const proofPathPattern = new RegExp(
+  `^(?:(?:${PROGRAMS_FOLDER_NAME}|${INTERNAL_CRATES_FOLDER_NAME})/[^/]+/)?${PROOFS_FOLDER_NAME}/`,
+  'u',
+);
 
 // A declaration starts in the first column, and each of its later lines is indented, a comment, or a closing bracket.
 const declarationStartPattern = /^[^\s\-}\])|]/u;

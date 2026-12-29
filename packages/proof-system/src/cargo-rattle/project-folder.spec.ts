@@ -35,6 +35,20 @@ type SpecProject = {
   folders: ToolFolders;
 };
 
+const addFiles = (samplePackage: SamplePackage, files: Record<string, string>): SamplePackage =>
+{
+  return { ...samplePackage, files: { ...samplePackage.files, ...files } };
+};
+
+// With the internal crate codec, which nothing uses.
+const addCrateFiles = (samplePackage: SamplePackage): SamplePackage =>
+{
+  return addFiles(samplePackage, {
+    'crates/codec/src/lib.rt': 'pub fn size() -> u8 {\n    1\n}\n',
+    'crates/codec/proofs/Lib.antt': '',
+  });
+};
+
 const createSpecProject = async (): Promise<SpecProject> =>
 {
   const folderPath = await createTemporaryFolder();
@@ -227,6 +241,43 @@ describe('writeToolProject', () =>
     ]);
   });
 
+  it('copies each internal crate from its folder in its package, and leaves out one of a dependency no crate reaches', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const project = await writeSampleProject(join(folderPath, 'packages'), [
+      addCrateFiles(greetingPackage),
+      addCrateFiles(shoutPackage),
+    ]);
+    const folders = getToolFolders(join(folderPath, 'work'));
+
+    expect(await writeSpecProject(buildToolProject(project), folders)).toMatchObject({
+      success: true,
+      value: { rootlessCrateNames: [] },
+    });
+    expect(await listFolderFilePaths(folders.projectFolderPath)).toEqual([
+      'Rattle.json',
+      'acme__greeting/proofs/Lib.antt',
+      'acme__greeting/src/lib.rt',
+      'acme__shout/proofs/Lib.antt',
+      'acme__shout/src/lib.rt',
+      'acme__shout___codec/proofs/Lib.antt',
+      'acme__shout___codec/src/lib.rt',
+    ]);
+
+    await writeSpecProject(buildTestToolProject(project, { found: [], faults: [] }), folders);
+
+    expect(await listFolderFilePaths(folders.projectFolderPath)).toEqual([
+      'Rattle.json',
+      'crates/codec/proofs/Lib.antt',
+      'crates/codec/src/lib.rt',
+      'dependencies/acme__greeting/Rattle.json',
+      'dependencies/acme__greeting/proofs/Lib.antt',
+      'dependencies/acme__greeting/src/lib.rt',
+      'proofs/Lib.antt',
+      'src/lib.rt',
+    ]);
+  });
+
   it('follows no link below tests/, which the test files name as a fault', async () =>
   {
     const { project, packagesFolderPath, folders } = await createSpecProject();
@@ -292,11 +343,6 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
     return written.value.proofInputDigest;
   };
 
-  const addFiles = (samplePackage: SamplePackage, files: Record<string, string>): SamplePackage =>
-  {
-    return { ...samplePackage, files: { ...samplePackage.files, ...files } };
-  };
-
   const buildFaultyProject = (project: ProofProject): ProofProject =>
   {
     return { ...project, programs: { ...project.programs, faults: ['bins/a is no program'] } };
@@ -317,6 +363,7 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
     { title: 'a library with programs', packages: [greetingPackage, shoutWithProgramsPackage] },
     { title: 'a program', packages: [greetingPackage, shoutPackage, appPackage] },
     { title: 'a package with tests', packages: [greetingWithTestsPackage, shoutWithTestsPackage] },
+    { title: 'a library with an internal crate', packages: [greetingPackage, addCrateFiles(shoutPackage)] },
   ])('answers the same one for a proof, a build, and a run of tests of $title', async ({ packages }) =>
   {
     const digest = await computeSpecDigest({ packages: packages });
@@ -359,6 +406,17 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
       }),
       computeSpecDigest({ packages: [greetingPackage, addPrograms(shoutPackage, programs)] }),
       computeSpecDigest({ packages: specPackages, changeProject: buildFaultyProject }),
+      computeSpecDigest({ packages: [greetingPackage, addCrateFiles(shoutPackage)] }),
+      computeSpecDigest({
+        packages: specPackages,
+        changeProject: changeRoot({ internalCrates: { found: [], faults: ['crates/a is no crate'] } }),
+      }),
+      computeSpecDigest({
+        packages: [
+          greetingPackage,
+          addFiles(addCrateFiles(shoutPackage), { 'crates/codec/src/a.txt': table }),
+        ],
+      }),
       computeSpecDigest({
         packages: specPackages,
         basis: { compilerIntegrity: buildSpecIntegrity('o') },
