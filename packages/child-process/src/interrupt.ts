@@ -100,8 +100,9 @@ const buildAbortScope = (abortSignal: AbortSignal): InterruptScope =>
   };
 };
 
-// Runs work the signal interrupts, as Ctrl+C interrupts a command: a child that runs gets SIGINT, then SIGKILL once the
-// grace passed, and no further child starts. The work itself goes on to its end, so the caller awaits its clean-up.
+// Runs work the signal interrupts, as Ctrl+C interrupts a command: a child of runChildProcess gets SIGINT, then SIGKILL
+// once the grace passed, and no further one starts. One of runForegroundProcess belongs to the terminal and knows no
+// scope. The work itself goes on to its end, so the caller awaits its clean-up.
 export const runInterruptibly = <TResult>(
   abortSignal: AbortSignal,
   runWork: () => Promise<TResult>,

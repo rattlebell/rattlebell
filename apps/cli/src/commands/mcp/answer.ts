@@ -61,7 +61,8 @@ type LeftOutEntries = {
 
 type LeftOutFields = {
   kind: 'fields';
-  // Of the result; an entry names its own as leftOutFields.
+  // Of the result. The key of its list stands here where an entry of the page lost a field, which that entry names as
+  // leftOutFields.
   names: string[];
   hint: string;
 };
