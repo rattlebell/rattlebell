@@ -441,7 +441,8 @@ describe('createRegistryClient', () =>
     },
     {
       download: PROGRAM_TEXT,
-      url: `https://r.test${servedProgram.path}`,
+      // Without the query of its path, which can hold a signature.
+      url: 'https://r.test/registry/programs/serve',
       fetchFile: (client) => client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT }),
     },
   ])('names the registry and any host behind it where the $download got no answer', async (testCase) =>

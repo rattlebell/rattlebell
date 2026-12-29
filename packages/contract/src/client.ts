@@ -54,7 +54,7 @@ type RegistryClientParams = {
   // The origin of the registry, such as https://rattlebell.com; empty in a browser on that origin.
   baseUrl: string;
   fetch: typeof fetch;
-  // The secret of a cli or ci token; null in a browser, whose cookie carries the session.
+  // The secret of a cli, ci, or read token; null in a browser, whose cookie carries the session.
   token: string | null;
 };
 
@@ -327,8 +327,14 @@ type RedirectedFile = {
   unavailableCode: 'proof-kit-unavailable' | 'toolchain-unavailable' | 'program-unavailable';
 };
 
-// An answer that holds no BellError is named by the address that gave it, without its query, which carries a signature
-// where the registry sent the download on.
+// The address of a file as an error names it: without its query, which carries a signature where the registry sent the
+// download on and where a document names the file of a private package.
+const removeUrlQuery = (url: string): string =>
+{
+  return url.replace(/[?#].*$/su, '');
+};
+
+// An answer that holds no BellError is named by the address that gave it.
 const buildFileUnavailableError = (params: {
   file: RedirectedFile;
   url: string;
@@ -336,7 +342,7 @@ const buildFileUnavailableError = (params: {
 }): BellError =>
 {
   // The URL of an answer is empty where no network gave it.
-  const address = (params.answer.url === '' ? params.url : params.answer.url).replace(/[?#].*$/su, '');
+  const address = removeUrlQuery(params.answer.url === '' ? params.url : params.answer.url);
 
   return {
     code: params.file.unavailableCode,
@@ -349,10 +355,12 @@ const buildFileUnavailableError = (params: {
 // A failed fetch does not say whether the registry or the host behind its redirect gave no answer.
 const buildFileUnreachableError = (file: RedirectedFile, url: string): BellError =>
 {
+  const address = removeUrlQuery(url);
+
   return {
     code: 'registry-unreachable',
     message:
-      `The download of the ${file.text} at ${url} got no answer, from the registry or from the host it may send the download on to.`,
+      `The download of the ${file.text} at ${address} got no answer, from the registry or from the host it may send the download on to.`,
     fix:
       'Check the registry URL and that the network connection reaches both the registry and the host it may send the download on to, such as GitHub for an archive of a compiler, then run the command again.',
   };
