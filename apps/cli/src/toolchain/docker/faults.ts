@@ -133,6 +133,27 @@ export const imageProbeOutcomeToState = (params: {
 // What an error calls the image.
 export const COMPILER_IMAGE_TEXT = 'the Docker image the Rattle compiler runs in';
 
+// The help that follows the missing C compiler diagnostic in preview.3 and preview.4 assumes a native build.
+export const isHostCompilerHelp = (line: string): boolean =>
+{
+  return line.startsWith('help: install one (Debian and Ubuntu: `apt install gcc`');
+};
+
+export const explainContainerFailure = (error: BellError): BellError =>
+{
+  if (error.code !== 'build-failed' || !error.message.includes('so linking it needs a C compiler'))
+  {
+    return error;
+  }
+
+  return {
+    ...error,
+    message: error.message.split('\n').filter((line) => !isHostCompilerHelp(line)).join('\n'),
+    fix:
+      'The Docker image that runs the Rattle compiler has no C compiler. Build directly on x86-64 Linux with AVX2, Python 3.11 or later and `cc`, `gcc` or `clang` on PATH.',
+  };
+};
+
 // What bell has Docker do beside its runs.
 type DockerTask = 'image-pull' | 'toolchain-copy';
 

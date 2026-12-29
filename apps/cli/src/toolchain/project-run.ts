@@ -45,7 +45,7 @@ import { formatInstallFix } from '../resolve/installed-packages.ts';
 import { buildDependencyProofProject, buildInstalledProofProject } from '../resolve/proof-project.ts';
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { compilerImage } from './compiler-image.ts';
-import { COMPILER_IMAGE_TEXT } from './docker/faults.ts';
+import { COMPILER_IMAGE_TEXT, explainContainerFailure, isHostCompilerHelp } from './docker/faults.ts';
 import { loadDockerImageState, prepareDocker, toDockerCall } from './docker/start.ts';
 import { prepareToolchainVolume } from './docker/toolchain-volume.ts';
 import {
@@ -287,7 +287,7 @@ type CompilerOutput = {
   dropHeldLines: () => void;
 };
 
-const createCompilerOutput = (context: CommandContext): CompilerOutput =>
+const createCompilerOutput = (context: CommandContext, route: CompilerRoute): CompilerOutput =>
 {
   const heldLines: string[] = [];
   const reportOutputLine = (line: string): void =>
@@ -298,6 +298,12 @@ const createCompilerOutput = (context: CommandContext): CompilerOutput =>
   return {
     reportLine: (line, isRoutine) =>
     {
+      // The final error names the route that can link the program. Keep the tool's own advice in verbose and JSON logs.
+      if (route.kind === 'container' && !context.reportsRoutineLines && isHostCompilerHelp(line))
+      {
+        return;
+      }
+
       if (isRoutine && !context.reportsRoutineLines)
       {
         heldLines.push(line);
@@ -323,6 +329,7 @@ const createCompilerOutput = (context: CommandContext): CompilerOutput =>
 const settleHeldLinesAfterRun = (
   proofSystem: ProofSystem,
   output: Pick<CompilerOutput, 'reportHeldLines' | 'dropHeldLines'>,
+  route: CompilerRoute,
 ): ProofSystem =>
 {
   const awaitRun = async <T>(run: Promise<BellResult<T>>): Promise<BellResult<T>> =>
@@ -332,13 +339,13 @@ const settleHeldLinesAfterRun = (
     if (outcome.success)
     {
       output.dropHeldLines();
-    }
-    else
-    {
-      output.reportHeldLines();
+
+      return outcome;
     }
 
-    return outcome;
+    output.reportHeldLines();
+
+    return route.kind === 'container' ? { success: false, error: explainContainerFailure(outcome.error) } : outcome;
   };
 
   return {
@@ -422,7 +429,7 @@ const prepareRun = async <TToolchain extends UnpackedToolchain>(
   params: RunParams & { route: CompilerRoute; toolchain: TToolchain; },
 ): Promise<BellResult<ToolchainRun<TToolchain>>> =>
 {
-  const output = createCompilerOutput(params.context);
+  const output = createCompilerOutput(params.context, params.route);
   const placeFault = await prepareToolchainPlace({
     ...params,
     toolchainFolderPath: params.toolchain.folderPath,
@@ -439,7 +446,7 @@ const prepareRun = async <TToolchain extends UnpackedToolchain>(
   return {
     success: true,
     value: {
-      proofSystem: settleHeldLinesAfterRun(proofSystem, output),
+      proofSystem: settleHeldLinesAfterRun(proofSystem, output, params.route),
       run: {
         toolchain: params.toolchain,
         reportLine: output.reportLine,
