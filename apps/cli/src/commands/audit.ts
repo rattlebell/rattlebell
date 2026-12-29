@@ -173,6 +173,17 @@ const listReleaseAgeLines = (finding: AuditFinding): RichText[] =>
   ];
 };
 
+const listFixLines = (finding: AuditFinding, fix: AuditFix | null): RichText[] =>
+{
+  // The fix left the package where it is, and its list of what it did not fix holds the reason and the steps.
+  if (finding.kind === 'advisory' && fix !== null)
+  {
+    return [];
+  }
+
+  return [...listReleaseAgeLines(finding), parseAsideProse(`Fix: ${formatCommandSteps(finding.fixCommands)}`)];
+};
+
 const groupAuditFindings = (
   result: Pick<AuditResult, 'findings' | 'failingSeverity'>,
 ): GroupedFindings<AuditFinding>[] =>
@@ -433,8 +444,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
         return [
           formatFindingLine(finding),
           buildPathLine(finding, result.projectName),
-          ...listReleaseAgeLines(finding),
-          parseAsideProse(`Fix: ${formatCommandSteps(finding.fixCommands)}`),
+          ...listFixLines(finding, result.fix),
         ];
       },
     });
