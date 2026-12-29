@@ -14,7 +14,9 @@ import type { HeldFix } from '../resolve/held-fix.ts';
 import type { AffectedVersion } from '../resolve/locked-versions.ts';
 import type { AuditResult } from './audit.ts';
 
+import { emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { specUnreadError } from '../testing/capability-readings.ts';
 import { buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import {
@@ -255,7 +257,7 @@ Install it? [y/N]`]);
 
     expect(planAdvisoryFix).not.toHaveBeenCalled();
     expect(specWorld.writes).toEqual([]);
-    expect(audited.fix).toEqual({ changes: [], resolved: [], held: [] });
+    expect(audited.fix).toEqual({ changes: [], resolved: [], held: [], capabilities: emptyCapabilityReview });
     expect(drawSpecResult(auditCommand, audited).plain).toBe('Nothing in the locked graph is known to be bad\n');
   });
 
@@ -270,7 +272,7 @@ Install it? [y/N]`]);
 
     expect(person.questions).toEqual([]);
     expect(specWorld.writes).toEqual([]);
-    expect(audited.fix).toEqual({ changes: [], resolved: [], held: [heldHttp] });
+    expect(audited.fix).toEqual({ changes: [], resolved: [], held: [heldHttp], capabilities: emptyCapabilityReview });
     expect(auditCommand.exitStatus?.(audited)).toBe(2);
     expect(plain).toContain(`Packages  none moved
 Lockfile  unchanged
@@ -278,6 +280,36 @@ warning  Not fixed: 1 package
   http 1.0.0: `);
     expect(plain).toContain('`bell add http@^2.0.0`');
     expect(plain).toContain('\nReached by a security advisory: 1 package\n  json 1.2.0: ');
+  });
+
+  it('reviews the capabilities of the plan before it writes the lockfile, and draws the answer', async () =>
+  {
+    const previousLockfile = specWorld.lockfile;
+    specWorld.capabilityReview = { gained: [], unread: [{ name: toSpecName('json'), error: specUnreadError }] };
+
+    const audited = getSpecValue(await runFix());
+
+    expect(specWorld.reviews).toMatchObject([{
+      commandText: 'bell audit --fix',
+      change: { previous: { lockfile: previousLockfile }, plan: { lockfile: specWorld.savedLockfiles[0] } },
+      writesBefore: ['record', 'package', 'package'],
+    }]);
+    expect(audited.fix?.capabilities).toEqual(specWorld.capabilityReview);
+    expect(auditCommand.exitStatus?.(audited)).toBe(0);
+    expect(drawSpecResult(auditCommand, audited).plain).toContain(`
+warning  Could not read what 1 package may do
+  json: The compiler ended early.
+  Fix: Run \`bell capabilities\` again.
+Nothing in the locked graph is known to be bad
+`);
+  });
+
+  it('fails and writes no file of the project where the review fails', async () =>
+  {
+    specWorld.capabilityReviewFailure = specUnreadError;
+
+    expect(getSpecError(await runFix())).toEqual(specUnreadError);
+    expect(specWorld.savedLockfiles).toEqual([]);
   });
 
   it('names what stays held in the plan, and answers the findings the new lockfile leaves', async () =>

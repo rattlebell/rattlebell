@@ -79,7 +79,7 @@ export type ProgramRouteKind = ProgramRoute['kind'];
 export type CompilerCommandText = BuildCommand['text'] | `bell ${CommandName}`;
 
 // They read what changed with a compiler that is on this machine already, download none for it, and go on without one.
-export type ReviewingCommandText = 'bell add' | 'bell update';
+export type ReviewingCommandText = 'bell add' | 'bell update' | 'bell audit --fix';
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 

@@ -13,6 +13,7 @@ import '../testing/dependency-command-mocks.ts';
 import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type { AuditResult } from './audit.ts';
 
+import { emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import {
@@ -520,7 +521,12 @@ describe('auditCommand with --fix from the plan to the lockfile', () =>
     });
     expect(specWorld.savedLockfiles).toEqual([buildSpecLockedHttpWithJson('1.2.0')]);
     expect(specWorld.savedManifests).toEqual([]);
-    expect(getSpecValue(await runAuditFix()).fix).toEqual({ changes: [], resolved: [], held: [] });
+    expect(getSpecValue(await runAuditFix()).fix).toEqual({
+      changes: [],
+      resolved: [],
+      held: [],
+      capabilities: emptyCapabilityReview,
+    });
     expect(specWorld.savedLockfiles).toHaveLength(1);
   });
 

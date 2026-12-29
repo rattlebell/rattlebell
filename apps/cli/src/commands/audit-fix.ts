@@ -14,6 +14,7 @@ import type { InstalledProjectFiles, ProjectFiles } from '../lib/project-files.t
 import type { Block } from '../output/blocks.ts';
 import type { FindingGroup } from '../output/finding-blocks.ts';
 import type { AdvisoryFix } from '../resolve/advisory-fix.ts';
+import type { CapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import type { HeldFix } from '../resolve/held-fix.ts';
 import type { AffectedVersion } from '../resolve/locked-versions.ts';
 import type { LoadDocument, LocalPackage } from '../resolve/resolve.ts';
@@ -26,24 +27,36 @@ import { nameEachMissingDocument } from '../lib/offline.ts';
 import { loadLocalPackages } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNote, buildStatus, parseProse } from '../output/blocks.ts';
+import { listCapabilityReviewBlocks } from '../output/capability-blocks.ts';
 import { groupFindings, listGroupedFindingBlocks } from '../output/finding-blocks.ts';
 import { formatAffectedLine, formatNamedPackageCount, formatPackageCount } from '../output/install-report.ts';
 import { buildChangeTable, listChangeBlocks } from '../output/package-changes.ts';
 import { planAdvisoryFix } from '../resolve/advisory-fix.ts';
+import { emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import { listHeldFixTexts } from '../resolve/held-fix.ts';
-import { installProject, planResolvedInstall } from './install.ts';
+import { installReviewedProject, planResolvedInstall } from './install.ts';
+import { reviewCapabilities } from './review-capabilities.ts';
 import { loadProjectToolchainEntry } from './toolchain-entry.ts';
 import { buildChangedProjectError, reviewStep } from './unconfirmed-step.ts';
 
-export type AuditFix = {
-  // Empty where the fix moved nothing and wrote nothing.
+type PlannedAuditFix = {
+  // Empty where the fix moves nothing and writes nothing.
   changes: PackageChange[];
   resolved: AffectedVersion[];
   held: HeldFix[];
 };
 
+export type AuditFix = PlannedAuditFix & {
+  capabilities: CapabilityReview;
+};
+
 // Of a project no advisory reaches.
-export const emptyAuditFix: AuditFix = { changes: [], resolved: [], held: [] };
+export const emptyAuditFix: AuditFix = {
+  changes: [],
+  resolved: [],
+  held: [],
+  capabilities: emptyCapabilityReview,
+};
 
 export type InstalledAdvisoryFix = {
   fix: AuditFix;
@@ -88,7 +101,7 @@ const listHeldBlocks = (held: HeldFix[]): Block[] =>
   });
 };
 
-const buildFixQuestion = (fix: AuditFix): PersonQuestion =>
+const buildFixQuestion = (fix: PlannedAuditFix): PersonQuestion =>
 {
   return {
     blocks: [
@@ -206,7 +219,7 @@ export const installAdvisoryFix = async (params: {
 }): Promise<BellResult<InstalledAdvisoryFix>> =>
 {
   const { plan, planned } = params.loaded;
-  const fix: AuditFix = {
+  const fix: PlannedAuditFix = {
     changes: listPackageChanges(planned.files.lockfile, plan.lockfile.packages),
     resolved: plan.resolved,
     held: plan.held,
@@ -214,7 +227,10 @@ export const installAdvisoryFix = async (params: {
 
   if (fix.changes.length === 0)
   {
-    return { success: true, value: { fix: fix, lockfile: planned.files.lockfile } };
+    return {
+      success: true,
+      value: { fix: { ...fix, capabilities: emptyCapabilityReview }, lockfile: planned.files.lockfile },
+    };
   }
 
   const fixCommand = formatAdvisoryFixCommand(findRegistryOption(params.context));
@@ -230,9 +246,13 @@ export const installAdvisoryFix = async (params: {
     return reviewed;
   }
 
-  const installed = await installProject({
+  const installed = await installReviewedProject({
     context: params.context,
     projectFolderPath: planned.files.project.folderPath,
+    reviewChange: (change) =>
+    {
+      return reviewCapabilities({ context: params.context, commandText: 'bell audit --fix', change: change });
+    },
     loadDocument: params.loadDocument,
     loadToolchains: params.loadToolchains,
     buildDraft: (manifest) => manifest,
@@ -259,9 +279,14 @@ export const installAdvisoryFix = async (params: {
     },
   });
 
-  return installed.success
-    ? { success: true, value: { fix: fix, lockfile: installed.value.lockfile } }
-    : installed;
+  if (!installed.success)
+  {
+    return installed;
+  }
+
+  const { lockfile, review } = installed.value;
+
+  return { success: true, value: { fix: { ...fix, capabilities: review }, lockfile: lockfile } };
 };
 
 // None for a project no advisory reached, whose audit says it all.
@@ -282,5 +307,6 @@ export const listAuditFixBlocks = (fix: AuditFix): Block[] =>
       }),
     ]),
     ...listHeldBlocks(fix.held),
+    ...listCapabilityReviewBlocks(fix.capabilities),
   ];
 };

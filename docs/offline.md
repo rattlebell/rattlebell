@@ -97,7 +97,7 @@ A command that has no use without the registry ends with `network-required` and 
 | `bell logout`                                                | Deletes the token on this machine, but does not revoke it at the registry.                            |
 | `bell ls`, `bell tree`, `bell why`, `bell pack`              | Work as always, since they ask no registry.                                                           |
 
-`bell add` and `bell update` also [read what the changed packages may do](/docs/capabilities#the-warning-of-bell-add-and-bell-update), with the toolchain and the image of the machine. They download neither for it, with a network or without one, and go on where one is missing.
+`bell add`, `bell update`, and `bell audit --fix` also [read what the changed packages may do](/docs/capabilities#the-warning-of-a-gained-capability), with the toolchain and the image of the machine. They download neither for it, with a network or without one, and go on where one is missing.
 
 After a `bell logout` offline, the token stays valid at the registry until it expires. To end it sooner, revoke it on the page `/account`.
 

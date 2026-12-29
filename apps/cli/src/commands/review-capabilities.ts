@@ -10,7 +10,7 @@ import type { PlannedChange } from './install.ts';
 
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { formatCapabilityNotice } from '../output/capability-blocks.ts';
-import { buildCapabilityReview } from '../resolve/capabilities/capability-review.ts';
+import { buildCapabilityReview, emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import { listLockedSources, listVersionsToRead } from '../resolve/capabilities/locked-sources.ts';
 import { listProvedLockedVersions } from '../resolve/locked-versions.ts';
 import { loadLockedReadings } from '../toolchain/capability-readings.ts';
@@ -51,7 +51,7 @@ export const reviewCapabilities = async (params: {
 
   if (versions.length === 0)
   {
-    return { success: true, value: { gained: [], unread: [] } };
+    return { success: true, value: emptyCapabilityReview };
   }
 
   const readings = await loadLockedReadings({

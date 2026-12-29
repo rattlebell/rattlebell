@@ -16,7 +16,7 @@ bell remove file_path
 
 Both read the project again right before they write it, so an edit you make to `rattlebell.json` while they resolve stays, and they resolve again for it. When the edit leaves `rattlebell.json` invalid, they end with its error and write neither `rattlebell.json` nor `rattlebell.lock`.
 
-Where the toolchain is on your machine, `bell add` also warns when a package it brings in or moves may do more to your machine than before, such as IO. It adds the package all the same. See [Capabilities](/docs/capabilities#the-warning-of-bell-add-and-bell-update).
+Where the toolchain is on your machine, `bell add` also warns when a package it brings in or moves may do more to your machine than before, such as IO. It adds the package all the same. See [Capabilities](/docs/capabilities#the-warning-of-a-gained-capability).
 
 ## Resolving ranges
 
