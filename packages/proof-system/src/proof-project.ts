@@ -1,5 +1,11 @@
 import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
-import type { CrateName, InternalCrateName, PackageName, ProgramName } from '@rattlebell/contract/names';
+import type {
+  CrateName,
+  InternalCrateFolderName,
+  InternalCrateName,
+  PackageName,
+  ProgramName,
+} from '@rattlebell/contract/names';
 
 import type { CrateCycle } from './crate/graph.ts';
 import type {
@@ -15,7 +21,7 @@ import type {
 import { getFileName } from '@rattlebell/contract/file-name';
 import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
-import { getRootProgramName, listSortedPackageNames } from '@rattlebell/contract/names';
+import { getRootProgramName, listSortedPackageNames, splitInternalCrateName } from '@rattlebell/contract/names';
 
 import { buildCrateClosures, orderByUses } from './crate/graph.ts';
 import { crateRootFileNames } from './source-folders.ts';
@@ -245,47 +251,65 @@ export const listDependencyNamesAboveMain = (packageCrate: ProofCrate, user: Cra
 // How a path names the folder it starts from.
 export const SAME_FOLDER_PATH = '.';
 
-// A crate of a package as a build of it needs it.
-export type PackageCrate = {
-  name: CrateName;
-  kind: ProofCrate['kind'];
-  // Relative to the package; SAME_FOLDER_PATH for the main crate.
-  folderPath: string;
-  // Relative to folderPath.
-  rootFilePath: string;
-  // The packages, the internal crates of its own package, and its main crate. Without the library of the compiler.
-  dependencyNames: CrateName[];
+type PackageCrateRoleMain = {
+  kind: 'main';
 };
 
-const buildInternalPackageCrate = (crate: ProofInternalCrate, dependencyNames: CrateName[]): PackageCrate =>
-{
-  return {
-    name: crate.name,
-    kind: 'library',
-    folderPath: crate.folderPath,
-    rootFilePath: crate.rootFilePath,
-    dependencyNames: dependencyNames,
-  };
+type PackageCrateRoleInternal = {
+  kind: 'internal';
+  folderName: InternalCrateFolderName;
+  // Directly or through another one, so a package that depends on this one needs it too.
+  isUsedByMain: boolean;
+};
+
+export type PackageCrateRole = PackageCrateRoleMain | PackageCrateRoleInternal;
+
+// A crate of a package as a build of it needs it. The folder of the main crate is SAME_FOLDER_PATH.
+export type PackageCrate = CrateFolder<CrateName> & {
+  kind: ProofCrate['kind'];
+  role: PackageCrateRole;
+  // The packages, the internal crates of its own package, and its main crate. Without the library of the compiler.
+  dependencyNames: CrateName[];
 };
 
 // The main crate of a package and every internal one, each after those it depends on.
 export const listPackageCrates = (crate: ProofCrate): PackageCrate[] =>
 {
   const reachedNames = listReachedCrateNames(crate);
-  const { above = [], below = [] } = Object.groupBy(crate.internalCrates.found, (internalCrate) =>
+  const buildInternalPackageCrate = (entry: ProofInternalCrate): PackageCrate =>
   {
-    return reachedNames.has(internalCrate.name) ? 'below' : 'above';
+    const isUsedByMain = reachedNames.has(entry.name);
+
+    return {
+      name: entry.name,
+      kind: 'library',
+      role: {
+        kind: 'internal',
+        folderName: splitInternalCrateName(entry.name).folderName,
+        isUsedByMain: isUsedByMain,
+      },
+      folderPath: entry.folderPath,
+      rootFilePath: entry.rootFilePath,
+      dependencyNames: isUsedByMain
+        ? listDependencyNamesUpToMain(crate, entry)
+        : listDependencyNamesAboveMain(crate, entry),
+    };
+  };
+  const { above = [], below = [] } = Object.groupBy(crate.internalCrates.found, (entry) =>
+  {
+    return reachedNames.has(entry.name) ? 'below' : 'above';
   });
 
   return [
-    ...below.map((entry) => buildInternalPackageCrate(entry, listDependencyNamesUpToMain(crate, entry))),
+    ...below.map(buildInternalPackageCrate),
     {
       name: crate.name,
       kind: crate.kind,
+      role: { kind: 'main' },
       folderPath: SAME_FOLDER_PATH,
       rootFilePath: crate.rootFilePath,
       dependencyNames: listDependencyNamesUpToMain(crate, crate),
     },
-    ...above.map((entry) => buildInternalPackageCrate(entry, listDependencyNamesAboveMain(crate, entry))),
+    ...above.map(buildInternalPackageCrate),
   ];
 };
