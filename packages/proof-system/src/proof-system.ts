@@ -439,7 +439,7 @@ export type LintOutcome = LintOutcomeLinted | ProjectRunUnanswered;
 
 type FunctionsOutcomeLoaded = {
   kind: 'loaded';
-  // Of the root package, its programs included, in the order of its sources.
+  // Of every crate of the root package, in the order of its sources.
   functions: SourceFunction[];
 };
 
@@ -497,13 +497,13 @@ export type ProofSystem = {
   // for a compiler that runs no tests, before anything starts.
   testProject: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   loadContracts: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
-  // Every function of the root package and its programs, with where its body stands, and none of a dependency.
+  // Every function of every crate of the root package, with where its body stands, and none of a dependency.
   loadFunctions: (run: ProjectRun) => Promise<BellResult<FunctionsOutcome>>;
   // Answers one per source, in their order, and changes no file but those of the work folder. A toolchain with its proof
   // kit lays out more sources than one without.
   formatSources: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
-  // Every lint of the root and its programs, and none of a dependency. A run that could not read them all is an error,
-  // never an answer with a part of them.
+  // Every lint of every crate of the root package, and none of a dependency. A run that could not read them all is an
+  // error, never an answer with a part of them.
   lintProject: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
 };
 
