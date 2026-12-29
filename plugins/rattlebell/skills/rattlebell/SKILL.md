@@ -43,6 +43,7 @@ See [Getting started](https://rattlebell.com/docs/getting-started) and [Manifest
 - `bell install` after a clone, a pull, or an edit of `rattlebell.json`. In CI the lockfile is frozen.
 - `bell outdated` shows what is behind, and `bell update` moves it within the ranges.
 - `bell why <name>` shows what brings a package in.
+- `bell capabilities` lists what each package may do to the machine, such as IO. When `bell add` or `bell update` says that a package gained a capability, tell the user which package and by which function: the command went on, so nobody else does. See [Capabilities](https://rattlebell.com/docs/capabilities).
 
 Change dependencies through these commands, and never edit `rattlebell.lock` by hand. An install can take an older version than the newest on purpose: it passes over one that is younger than the [minimum release age](https://rattlebell.com/docs/dependencies#minimum-release-age) of the project, and one the registry did not accept. See [Dependencies](https://rattlebell.com/docs/dependencies) and [Platform checks](https://rattlebell.com/docs/platform-checks).
 

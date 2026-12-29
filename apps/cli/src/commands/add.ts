@@ -18,6 +18,7 @@ import type { AddedPackage } from '../lib/dependency-lists.ts';
 import type { PackageRangeArgument, PackageVersionArgument } from '../lib/package-arguments.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { StatusRow } from '../output/blocks.ts';
+import type { CapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import type { InstallResult, ProjectInstall } from './install.ts';
 
 import { formatAddCommand, formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
@@ -27,6 +28,7 @@ import { loadNearestProjectFiles } from '../lib/project-files.ts';
 import { loadProject } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildStatus, buildStatusRow } from '../output/blocks.ts';
+import { listCapabilityReviewBlocks } from '../output/capability-blocks.ts';
 import { formatLockfileState, listInstallBlocks } from '../output/install-report.ts';
 import {
   findRefusedCheck,
@@ -34,7 +36,8 @@ import {
   formatAllowFailedProofCommand,
   formatFailedProof,
 } from '../resolve/failed-proof.ts';
-import { installProject } from './install.ts';
+import { installReviewedProject } from './install.ts';
+import { reviewCapabilities } from './review-capabilities.ts';
 import { buildRunToolchainLoader, loadProjectToolchainEntry } from './toolchain-entry.ts';
 import { buildChangedProjectError, confirmStep } from './unconfirmed-step.ts';
 
@@ -54,6 +57,7 @@ export type AddResult = {
   // The entries of minimumReleaseAgeExclude that --allow-young wrote, empty where nothing it took was too young.
   addedReleaseAgeExclusions: string[];
   install: InstallResult;
+  capabilities: CapabilityReview;
 };
 
 type RangeEntry = [name: PackageName, range: Range];
@@ -100,7 +104,10 @@ const listRangeEntries = (addition: ManifestAddition): RangeEntry[] =>
   }
 };
 
-const buildAddResult = (addition: ManifestAddition, installed: ProjectInstall): AddResult =>
+const buildAddResult = (
+  addition: ManifestAddition,
+  installed: ProjectInstall & { review: CapabilityReview; },
+): AddResult =>
 {
   const previousExclusions = installed.previous.project.manifest.minimumReleaseAgeExclude;
 
@@ -114,6 +121,7 @@ const buildAddResult = (addition: ManifestAddition, installed: ProjectInstall): 
       return !previousExclusions.includes(exclusion);
     }),
     install: installed.result,
+    capabilities: installed.review,
   };
 };
 
@@ -336,9 +344,13 @@ const addFailedProofDependency = async (params: {
     list: addition.list,
   });
 
-  const installed = await installProject({
+  const installed = await installReviewedProject({
     context: params.context,
     projectFolderPath: project.folderPath,
+    reviewChange: (change) =>
+    {
+      return reviewCapabilities({ context: params.context, commandText: 'bell add', change: change });
+    },
     buildDraft: (manifest) => setManifestDependencies(manifest, addition),
     planInstall: async (inputs, resolveInstall) =>
     {
@@ -425,9 +437,10 @@ export const addCommand: Command<'add', AddResult> = {
       list: list,
     });
 
-    const installed = await installProject({
+    const installed = await installReviewedProject({
       context: context,
       projectFolderPath: project.value.folderPath,
+      reviewChange: (change) => reviewCapabilities({ context: context, commandText: 'bell add', change: change }),
       buildDraft: (manifest) =>
       {
         return setManifestDependencies(manifest, {
@@ -474,6 +487,7 @@ export const addCommand: Command<'add', AddResult> = {
         firstRows: [],
         lockfileState: formatLockfileState(result.install.lockfileChanged),
       }),
+      ...listCapabilityReviewBlocks(result.capabilities),
     ];
   },
 };
