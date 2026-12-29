@@ -84,6 +84,7 @@ import {
   correctProvingLine,
   listPackagePrograms,
   listProjectErrors,
+  listRootSourceCrates,
   listUnlinkedLibraryNames,
 } from './cargo-rattle/tool-project.ts';
 import {
@@ -291,8 +292,8 @@ const runProof = async (params: {
 }): Promise<BellResult<ProofRunOutcome>> =>
 {
   const bound = startRunBound(params.run.timeoutSeconds);
-  const crates = params.run.project.crates;
-  const unsupportedAnswers = findUnsupportedCrateAnswers(crates);
+  const packages = params.run.project.crates;
+  const unsupportedAnswers = findUnsupportedCrateAnswers(packages);
 
   if (unsupportedAnswers !== null)
   {
@@ -323,7 +324,7 @@ const runProof = async (params: {
     return {
       success: true,
       value: {
-        crates: buildRejectedCrateAnswers(crates, errors),
+        crates: buildRejectedCrateAnswers(packages, errors),
         programs: [],
         findings: buildRejectedFindings(errors),
         proofInputDigest: proofInputDigest,
@@ -475,12 +476,6 @@ const listBuiltPrograms = (toolProject: ToolProject, folders: ToolFolders, mode:
   {
     return { name: crate.programName, filePath: join(programFolderPath, crate.name) };
   });
-};
-
-// null where the command ended by itself, whatever its status says.
-const findInterruptionError = (commandText: string, end: ToolRunEndFinished): BellError | null =>
-{
-  return isToolInterrupted(end) ? buildToolError(commandText, `it ${formatChildProcessOutcome(end)}`) : null;
 };
 
 // Why a command of a build did not end well: the errors of the sources, the timeout, or an error of the machine.
@@ -707,11 +702,11 @@ const runTestCommand = async (params: {
     throw new Error('A run of tests ended at a timeout, and it has none.');
   }
 
-  const interruptionError = findInterruptionError('cargo-rattle test', end);
+  const stop = findRunStop('cargo-rattle test', end);
 
-  if (interruptionError !== null)
+  if (stop !== null && !stop.success)
   {
-    return { success: false, error: interruptionError };
+    return stop;
   }
 
   const answers = params.command.readAnswers(end, outputLines);
@@ -866,9 +861,7 @@ const lintCheckedSources = async (params: {
 }): Promise<BellResult<LintOutcome>> =>
 {
   const { toolProject, folders } = params.prepared;
-  const crates = toolProject.crates
-    .filter((crate) => crate.kind !== 'generated-program')
-    .filter((crate) => crate.package.name === toolProject.rootPackage.name);
+  const crates = listRootSourceCrates(toolProject);
   const closures = buildCrateClosures(toolProject.crates);
   const lints: SourceLint[] = [];
 

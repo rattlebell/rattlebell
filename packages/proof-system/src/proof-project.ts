@@ -250,7 +250,7 @@ export const listDependencyNamesAboveMain = (packageCrate: ProofCrate, user: Cra
 // How a path names the folder it starts from.
 export const SAME_FOLDER_PATH = '.';
 
-type PackageCrateRoleMain = {
+export type PackageCrateRoleMain = {
   kind: 'main';
 };
 

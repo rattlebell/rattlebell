@@ -178,7 +178,7 @@ const findRootPlace = (toolProject: ToolProject, toolPlace: LinePlace): OfferedF
 {
   const place = findSourcePlace({
     toolProject: toolProject,
-    crateName: toolProject.rootPackage.name,
+    packageName: toolProject.rootPackage.name,
     toolPlace: toolPlace,
   });
 

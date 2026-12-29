@@ -130,7 +130,7 @@ export type Result<TValue, TError> = ResultSuccess<TValue> | ResultFailure<TErro
 export type BellResult<TValue> = Result<TValue, BellError>;
 
 // The values of the results in their order, or the first failure in that order.
-export const collectResults = <TValue>(results: BellResult<TValue>[]): BellResult<TValue[]> =>
+export const collectResults = <TValue, TError>(results: Result<TValue, TError>[]): Result<TValue[], TError> =>
 {
   const values: TValue[] = [];
 

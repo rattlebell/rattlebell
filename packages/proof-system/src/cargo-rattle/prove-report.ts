@@ -158,15 +158,16 @@ export type CrateFinding =
   | CrateFindingForeignCall
   | CrateFindingUndecided;
 
-export type CrateFindings = {
+// What the tool holds against the crates of one package.
+export type PackageFindings = {
   // In the order the tool names them. Of the goals, the first ones.
   entries: CrateFinding[];
   goalCount: number;
 };
 
 export type ProveFindings = {
-  // Without the crates the tool holds nothing against.
-  crates: Map<PackageName, CrateFindings>;
+  // Without the packages the tool holds nothing against.
+  findingsByPackage: Map<PackageName, PackageFindings>;
   // With the warnings, as the tool counts.
   errorLineCount: number;
 };
@@ -175,11 +176,11 @@ export type ProveReport = ToolReport<ProveFindings, ProveEnd>;
 
 export type ProveReportRun = ToolReportRun<ProveFindings, ProveEnd>;
 
-// Of one crate, so an output of any length takes a bounded memory. The errors need no bound, since the tool lists at most
-// a hundred of a step.
+// Of one package, so an output of any length takes a bounded memory. The errors need no bound, since the tool lists at
+// most a hundred of a step.
 export const KEPT_GOAL_MAX_COUNT = 10_000;
 
-const addCrateFinding = (findings: CrateFindings, finding: CrateFinding): CrateFindings =>
+const addPackageFinding = (findings: PackageFindings, finding: CrateFinding): PackageFindings =>
 {
   if (finding.kind !== 'goal')
   {
@@ -192,22 +193,25 @@ const addCrateFinding = (findings: CrateFindings, finding: CrateFinding): CrateF
   };
 };
 
-const emptyCrateFindings: CrateFindings = { entries: [], goalCount: 0 };
+const emptyPackageFindings: PackageFindings = { entries: [], goalCount: 0 };
 
 type LocatedFinding = {
-  crateName: PackageName;
+  packageName: PackageName;
   finding: CrateFinding;
 };
 
-const addToItsCrate = (crates: ProveFindings['crates'], located: LocatedFinding): ProveFindings['crates'] =>
+const addToItsPackage = (
+  findingsByPackage: ProveFindings['findingsByPackage'],
+  located: LocatedFinding,
+): ProveFindings['findingsByPackage'] =>
 {
-  const findings = crates.get(located.crateName) ?? emptyCrateFindings;
+  const findings = findingsByPackage.get(located.packageName) ?? emptyPackageFindings;
 
-  return new Map(crates).set(located.crateName, addCrateFinding(findings, located.finding));
+  return new Map(findingsByPackage).set(located.packageName, addPackageFinding(findings, located.finding));
 };
 
 export const listFindingsOfKind = <TKind extends CrateFinding['kind']>(
-  findings: CrateFindings,
+  findings: PackageFindings,
   kind: TKind,
 ): Extract<CrateFinding, { kind: TKind; }>[] =>
 {
@@ -315,7 +319,7 @@ type ProveLineEffect = ToolLineEffect<ProveFindings, ProveEnd>;
 // null for a text of the generated program, which stands in no package, so it is not for the author to paste.
 const findPasteDestination = (params: {
   toolProject: ToolProject;
-  crateName: PackageName;
+  packageName: PackageName;
   toolCrateName: string;
   // Relative to the folder of the crate, with a slash at the end of a folder.
   pastePath: string;
@@ -323,14 +327,14 @@ const findPasteDestination = (params: {
 {
   const isFolder = params.pastePath.endsWith('/');
   const cratePath = isFolder ? params.pastePath.slice(0, -1) : params.pastePath;
-  const path = findPackagePath(params.toolProject, params.crateName, `${params.toolCrateName}/${cratePath}`);
+  const path = findPackagePath(params.toolProject, params.packageName, `${params.toolCrateName}/${cratePath}`);
 
   return path === null ? null : { kind: isFolder ? 'folder' : 'file', path: path };
 };
 
 const readGoalDetails = (params: {
   toolProject: ToolProject;
-  crateName: PackageName;
+  packageName: PackageName;
   line: GoalLine;
 }): GoalDetails =>
 {
@@ -362,7 +366,7 @@ const readGoalDetails = (params: {
     {
       const destination = findPasteDestination({
         toolProject: params.toolProject,
-        crateName: params.crateName,
+        packageName: params.packageName,
         toolCrateName: params.line.crate,
         pastePath: toolPaste.file,
       });
@@ -391,7 +395,7 @@ const takeGoalLine = (params: {
 
   const place = findSourcePlace({
     toolProject: params.toolProject,
-    crateName: packageName.value,
+    packageName: packageName.value,
     toolPlace: params.line,
   });
 
@@ -409,14 +413,17 @@ const takeGoalLine = (params: {
     place: place,
     declaration: params.line.declaration,
     isTimedOut: params.line.status === TIMED_OUT_GOAL_STATUS,
-    details: readGoalDetails({ toolProject: params.toolProject, crateName: packageName.value, line: params.line }),
+    details: readGoalDetails({ toolProject: params.toolProject, packageName: packageName.value, line: params.line }),
   };
 
   return {
     kind: 'found',
     findings: {
       ...params.findings,
-      crates: addToItsCrate(params.findings.crates, { crateName: packageName.value, finding: goal }),
+      findingsByPackage: addToItsPackage(params.findings.findingsByPackage, {
+        packageName: packageName.value,
+        finding: goal,
+      }),
     },
   };
 };
@@ -444,10 +451,10 @@ const classifySourceError = (sourceError: ToolSourceError): CrateFinding =>
   return { kind: 'rejection', ...error };
 };
 
-// An error whose crate its text says rather than its fields.
-const readErrorOfCrate = (params: {
+// An error whose package its text says rather than its fields.
+const readErrorOfPackage = (params: {
   toolProject: ToolProject;
-  crateName: PackageName;
+  packageName: PackageName;
   line: ToolErrorLine;
 }): CrateFindingError =>
 {
@@ -455,7 +462,7 @@ const readErrorOfCrate = (params: {
     message: cutMessage(params.line.message),
     place: findSourcePlace({
       toolProject: params.toolProject,
-      crateName: params.crateName,
+      packageName: params.packageName,
       toolPlace: params.line,
     }),
   };
@@ -472,12 +479,12 @@ const readErrorFinding = (toolProject: ToolProject, line: ToolErrorLine): Result
       line: line,
       functionName: foreignFunctionName,
     });
-    const error = readErrorOfCrate({ toolProject: toolProject, crateName: packageName, line: line });
+    const error = readErrorOfPackage({ toolProject: toolProject, packageName: packageName, line: line });
 
     return {
       success: true,
       value: {
-        crateName: packageName,
+        packageName: packageName,
         finding: { kind: 'foreign-call', ...error, foreignFunctionName: foreignFunctionName },
       },
     };
@@ -487,12 +494,12 @@ const readErrorFinding = (toolProject: ToolProject, line: ToolErrorLine): Result
 
   if (allocatorPackageName !== null)
   {
-    const error = readErrorOfCrate({ toolProject: toolProject, crateName: allocatorPackageName, line: line });
+    const error = readErrorOfPackage({ toolProject: toolProject, packageName: allocatorPackageName, line: line });
 
     return {
       success: true,
       value: {
-        crateName: allocatorPackageName,
+        packageName: allocatorPackageName,
         finding: { kind: 'unsupported-setting', ...error, settingName: 'global-allocator' },
       },
     };
@@ -507,7 +514,7 @@ const readErrorFinding = (toolProject: ToolProject, line: ToolErrorLine): Result
 
   return {
     success: true,
-    value: { crateName: sourceError.value.error.crateName, finding: classifySourceError(sourceError.value) },
+    value: { packageName: sourceError.value.error.crateName, finding: classifySourceError(sourceError.value) },
   };
 };
 
@@ -531,19 +538,24 @@ const takeErrorLine = (params: {
     return { kind: 'unreadable', cause: located.error };
   }
 
-  return { kind: 'found', findings: { ...counted, crates: addToItsCrate(counted.crates, located.value) } };
+  const findingsByPackage = addToItsPackage(counted.findingsByPackage, located.value);
+
+  return { kind: 'found', findings: { ...counted, findingsByPackage: findingsByPackage } };
 };
 
 export const lacksIncludedFile = (report: ProveReport): boolean =>
 {
-  return report.findings.crates.values().some((findings) => listFindingsOfKind(findings, 'unread-include').length > 0);
+  return report.findings.findingsByPackage.values().some((findings) =>
+  {
+    return listFindingsOfKind(findings, 'unread-include').length > 0;
+  });
 };
 
 export const buildProveReportReader = (toolProject: ToolProject): ToolReportReader<ProveFindings, ProveEnd> =>
 {
   return buildReportReader({
     schema: proveLineSchema,
-    noFindings: { crates: new Map(), errorLineCount: 0 },
+    noFindings: { findingsByPackage: new Map(), errorLineCount: 0 },
     readLine: (findings, line): ProveLineEffect =>
     {
       switch (line.reason)

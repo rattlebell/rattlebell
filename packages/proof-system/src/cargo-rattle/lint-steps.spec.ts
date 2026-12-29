@@ -1,11 +1,12 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { LintOutcomeLinted, SourceError, SourceLint, SourcesRejected } from '../proof-system.ts';
+import type { LintOutcomeLinted, SourceLint, SourcesRejected } from '../proof-system.ts';
+import type { SpecRejectedError } from '../rejected-sources.fixtures.ts';
 import type { LintedCrate, LintRun } from './lint-steps.ts';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildSpecRejectedError, buildSpecSourcesRejected } from '../rejected-sources.fixtures.ts';
+import { buildSpecSourcesRejected } from '../rejected-sources.fixtures.ts';
 import { buildLintReportReader, lintSteps, readStepLints } from './lint-steps.ts';
 import { compilerBugMessages, readSpecLines, specProjectWithPrograms } from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
@@ -190,7 +191,7 @@ describe('readStepLints', () =>
     expect(readLints(testCase)).toEqual({ success: true, value: { kind: 'linted', lints: [testCase.lint] } });
   });
 
-  it.each<{ title: string; subject: SourceLint['subject']; lines: string[]; error: SourceError; }>([
+  it.each<{ title: string; subject: SourceLint['subject']; lines: string[]; error: SpecRejectedError; }>([
     {
       title: 'the step over the contracts names an error of the sources',
       subject: 'contract',
@@ -203,11 +204,11 @@ describe('readStepLints', () =>
         '',
         'found 1 error',
       ],
-      error: buildSpecRejectedError({
+      error: {
         crateName: 'acme__top',
         message: 'computing this constant faulted: LossyCast',
         place: { path: 'src/lib.rt', line: 1, column: 1 },
-      }),
+      },
     },
     {
       title: 'an error lies in a dependency, which answers for it',
@@ -218,11 +219,11 @@ describe('readStepLints', () =>
         ...buildExcerptLines('acme__middle/src/lib.rt:2:5'),
         'found 1 error',
       ],
-      error: buildSpecRejectedError({
+      error: {
         crateName: 'acme__middle',
         message: 'nothing named `missing` is in scope',
         place: { path: 'src/lib.rt', line: 2, column: 5 },
-      }),
+      },
     },
     {
       title: 'an error carries a code, which its message leaves out',
@@ -232,11 +233,11 @@ describe('readStepLints', () =>
         ...buildExcerptLines('acme__top/src/lib.rt:3:7'),
         'found 1 error',
       ],
-      error: buildSpecRejectedError({
+      error: {
         crateName: 'acme__top',
         message: "a borrowed value doesn't live long enough",
         place: { path: 'src/lib.rt', line: 3, column: 7 },
-      }),
+      },
     },
   ])('rejects the sources where $title', ({ subject, lines, error }) =>
   {

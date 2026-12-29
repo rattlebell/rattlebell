@@ -38,7 +38,7 @@ import {
   runSample,
   sampleRuns,
 } from './cargo-rattle/sample-runs.fixtures.ts';
-import { buildSpecRejectedError, buildSpecSourcesRejected } from './rejected-sources.fixtures.ts';
+import { buildSpecSourcesRejected } from './rejected-sources.fixtures.ts';
 
 const PYTHON_PATH = '/usr/bin/python3';
 
@@ -398,10 +398,10 @@ describe('buildProject', () =>
 
     const result = await createSpecProofSystem(refuseToStart).buildProject(run);
 
-    expect(result).toEqual(buildSpecSourcesRejected(buildSpecRejectedError({
+    expect(result).toEqual(buildSpecSourcesRejected({
       crateName: 'acme__app',
       message: 'it depends on acme__shout, which is a program, and a crate can depend on a library alone',
-    })));
+    }));
   });
 
   it.each<{ title: string; end: ChildProcessEnd; }>([
@@ -755,8 +755,8 @@ describe('testProject', () =>
     });
 
     expect(result).toEqual(buildSpecSourcesRejected(
-      buildSpecRejectedError({ crateName: 'acme__greeting', message: 'bins/a holds no src/main.rt' }),
-      buildSpecRejectedError({ crateName: 'acme__greeting', message: 'tests/a.rt is a link' }),
+      { crateName: 'acme__greeting', message: 'bins/a holds no src/main.rt' },
+      { crateName: 'acme__greeting', message: 'tests/a.rt is a link' },
     ));
   });
 

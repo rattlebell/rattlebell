@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { BellResult } from './errors.ts';
+import type { BellResult, Result } from './errors.ts';
 
 import { bellErrorStatus, collectEachResult, collectResults } from './errors.ts';
 
@@ -32,7 +32,7 @@ describe('collectResults', () =>
 
   it('collects no values into an empty list', () =>
   {
-    expect(collectResults<number>([])).toEqual({ success: true, value: [] });
+    expect(collectResults([])).toEqual({ success: true, value: [] });
   });
 
   it('answers the first failure in the order of the results, and no value', () =>
@@ -47,6 +47,13 @@ describe('collectResults', () =>
     const firstFailure = fail('first');
 
     expect(collectResults([firstFailure, succeed(2), fail('second')])).toEqual(firstFailure);
+  });
+
+  it('answers a failure whose error is a text', () =>
+  {
+    const results: Result<number, string>[] = [{ success: true, value: 1 }, { success: false, error: 'first' }];
+
+    expect(collectResults(results)).toEqual({ success: false, error: 'first' });
   });
 });
 

@@ -141,7 +141,7 @@ const takeFunctionLine = (params: {
 
   const place = findSourcePlace({
     toolProject: params.toolProject,
-    crateName: packageName.value,
+    packageName: packageName.value,
     toolPlace: params.line.at,
   });
 

@@ -13,7 +13,7 @@ import { projectRules } from '@rattlebell/proof-system/package-rules';
 import { loadProofCrate } from '@rattlebell/proof-system/proof-crate';
 import { buildSpecInternalCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
-import { buildSpecRejectedError, buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -181,7 +181,7 @@ describe('mutateProject', () =>
         const text = await loadSpecMutatedText(run);
 
         return text.includes('x / y')
-          ? buildSpecSourcesRejected(buildSpecRejectedError({ crateName: 'app', message: 'no `/` for Point' }))
+          ? buildSpecSourcesRejected({ crateName: 'app', message: 'no `/` for Point' })
           : specLibraryBuilt;
       },
     });
@@ -250,11 +250,10 @@ describe('mutateProject', () =>
 
   it('ends with the errors of the compiler where the sources do not compile', async () =>
   {
-    const error = buildSpecRejectedError({ crateName: 'app', message: 'expected `;`' });
     const project = await setUpSpecMutatedProject(createSpecMutationProver({
       loadFunctions: () =>
       {
-        return Promise.resolve(buildSpecSourcesRejected(error));
+        return Promise.resolve(buildSpecSourcesRejected({ crateName: 'app', message: 'expected `;`' }));
       },
     }));
 
