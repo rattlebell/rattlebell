@@ -29,6 +29,20 @@ On a machine that cannot run the compiler, such as one with Windows on ARM or on
 
 On Apple silicon, `bell fetch` brings the native Mac toolchain first if the lockfile names one. It [checks x86-64 emulation](/docs/building#faults-of-the-emulation) in the Docker image before downloading a missing Linux toolchain or proof kit. If that check fails, you can still use the native Mac toolchain.
 
+## Check what is missing
+
+Before you go offline, run `bell doctor --project` in the project or a folder inside it. The [machine report](/docs/install-the-cli#look-for-problems-with-bell-doctor) then also lists what is missing from the items above. The check works without a network and leaves the project and store alone.
+
+```sh
+bell doctor --project
+bell fetch --no-offline
+bell doctor --project
+```
+
+Run the middle command online if the first one lists missing files. If you use another registry, use the fetch command that the report prints. Each registry has its own saved answers. If the lockfile is missing or out of date, run `bell install` first.
+
+Missing files give exit status 1. A project without a pin or without a locked proof kit gets a warning about which commands it can use offline. The check looks for the files and reads the saved answers. To compare the contents of each stored package with its archive, run [`bell store verify`](/docs/installing#check-and-repair-stored-packages) online.
+
 ## --offline
 
 `--offline` is a global option, so it goes with every command. `bell` then sends no request, takes everything from your machine, and says how old it is:
@@ -94,6 +108,8 @@ A command that has no use without the registry ends with `network-required` and 
 | `bell toolchain install`                                     | Pins a toolchain the store holds.                                                                     |
 | `bell x`, `bell add -g`, `bell update -g`                    | Take a program this machine downloaded before. `bell fetch` brings none, since no lockfile names one. |
 | `bell fetch`, `bell search`, `bell login`, `bell whoami`     | End with `network-required`.                                                                          |
+| `bell store verify`                                          | Ends with `network-required` because it compares packages with fresh copies.                          |
+| `bell doctor --project`                                      | Lists missing offline files using the local store and the saved answers.                              |
 | `bell publish`, `bell unpublish`, `bell yank`, `bell unyank` | End with `network-required`. `bell publish --dry-run` works, since it asks no registry.               |
 | `bell deprecate`, `bell undeprecate`                         | End with `network-required`.                                                                          |
 | `bell advisory change`, `withdraw`, `ls`, `info`             | End with `network-required`.                                                                          |

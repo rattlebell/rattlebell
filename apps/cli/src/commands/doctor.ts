@@ -12,6 +12,7 @@ import type { Command, CommandContext } from '../command.ts';
 import type { KeptCommand, KeptPackageRecord } from '../lib/kept-programs.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 import type { CompilerRoute } from '../toolchain/host.ts';
+import type { ProjectStorage } from './doctor-project.ts';
 import type { ListedKeptPackage } from './ls-global.ts';
 
 import { findCommandPath, isCommandFolderOnPath, loadCommandPlaceState } from '../lib/command-links.ts';
@@ -21,6 +22,7 @@ import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { buildNote, buildStatus, parseAsideProse, parseProse } from '../output/blocks.ts';
 import { findMacHostFault, findNativeProgramMachine, formatPythonNotice, pythonToMacRoute } from '../toolchain/host.ts';
 import { loadCompilerRoute } from '../toolchain/project-run.ts';
+import { buildStorageBlocks, loadProjectStorage } from './doctor-project.ts';
 import { buildFolderNotOnPathBlock } from './kept-command-blocks.ts';
 import { buildKeptPackageBlock, isKeptPackageWhole, listKeptPackages } from './ls-global.ts';
 
@@ -91,6 +93,7 @@ export type DoctorResult = {
   compiler: CompilerReport;
   nativePrograms: NativeProgramsReport;
   keptPrograms: KeptProgramsReport;
+  project?: ProjectStorage | DoctorProblem;
 };
 
 // The major version of the kernel of macOS 15.
@@ -460,11 +463,33 @@ const buildKeptProgramsBlocks = (keptPrograms: KeptProgramsReport): Block[] =>
   ];
 };
 
+const loadProjectReport = async (
+  context: CommandContext,
+  compiler: CompilerReport,
+): Promise<ProjectStorage | DoctorProblem> =>
+{
+  const storage = await loadProjectStorage(context, compiler.state === 'ok' && compiler.route === 'container');
+
+  return storage.success ? storage.value : { state: 'problem', error: storage.error };
+};
+
+const buildProjectBlocks = (project: DoctorResult['project']): Block[] =>
+{
+  if (project === undefined)
+  {
+    return [];
+  }
+
+  return 'error' in project
+    ? [buildProblemBlock('The project could not be checked', project.error)]
+    : buildStorageBlocks(project);
+};
+
 // Takes the release of the system as node:os names it, such as 24.6.0 for the Darwin of macOS 15.6.
 export const buildDoctorCommand = (systemRelease: string): Command<'doctor', DoctorResult> =>
 {
   return {
-    run: async (_, context) =>
+    run: async (input, context) =>
     {
       context.report({ kind: 'activity', label: 'Checking this machine', progress: null });
 
@@ -473,16 +498,18 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
         loadNativeProgramsReport(context, systemRelease),
         loadKeptProgramsReport(context),
       ]);
+      const project = input.options.project ? await loadProjectReport(context, compiler) : null;
 
       return {
         success: true,
         value: {
-          isHealthy: [compiler, nativePrograms, keptPrograms].every((report) => report.state !== 'problem'),
+          isHealthy: [compiler, nativePrograms, keptPrograms, project].every((report) => report?.state !== 'problem'),
           bellVersion: context.bellVersion,
           machine: { platform: context.host.platform, arch: context.host.arch },
           compiler: compiler,
           nativePrograms: nativePrograms,
           keptPrograms: keptPrograms,
+          ...(project === null ? {} : { project: project }),
         },
       };
     },
@@ -493,6 +520,7 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
         buildCompilerBlock(result.compiler),
         buildNativeProgramsBlock(result.nativePrograms),
         ...buildKeptProgramsBlocks(result.keptPrograms),
+        ...buildProjectBlocks(result.project),
       ];
     },
     exitStatus: (result) => result.isHealthy ? 0 : 1,

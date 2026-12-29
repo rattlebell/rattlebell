@@ -15,7 +15,7 @@ type DownloadContext = Pick<CommandContext, 'registry' | 'store' | 'report' | 'o
 const TARBALL_FETCH_CONCURRENCY = 8;
 
 // A version the store holds under another integrity counts as missing: its archive is not the one the caller asks for.
-const findMissingTarballs = async (
+export const findMissingTarballs = async (
   store: PackageStore,
   versions: LockedRegistryVersion[],
 ): Promise<LockedRegistryVersion[]> =>
@@ -28,7 +28,7 @@ const findMissingTarballs = async (
   });
 };
 
-const formatTarballText = (version: LockedRegistryVersion): string =>
+export const formatTarballText = (version: Pick<LockedRegistryVersion, 'name' | 'version'>): string =>
 {
   return `the tarball of ${formatPackageArgument(version.name, version.version)}`;
 };

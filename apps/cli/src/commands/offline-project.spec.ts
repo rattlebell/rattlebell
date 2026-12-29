@@ -93,6 +93,7 @@ describe('a project without a network after bell fetch', () =>
     const lockfileText = await readFile(join(checkout.folderPath, 'rattlebell.lock'), 'utf8');
 
     expectSuccess(await checkout.runOnline(['fetch']));
+    expectSuccess(await checkout.runWithoutNetwork(['doctor', '--project', '--no-offline']));
     expect(await readdir(checkout.folderPath)).not.toContain('.rattlebell');
 
     expectSuccess(await checkout.runWithoutNetwork(['install', '--offline']));
@@ -115,6 +116,12 @@ describe('a project without a network after bell fetch', () =>
     serveSpecPackage('geometry', { platform: 'refused' });
     // It ends with the refusal before it downloads a tarball, and the store holds the document that says so.
     expect((await checkout.runOnline(['fetch', '--json'])).stdout).toContain('"code":"version-not-accepted"');
+
+    const examined = await checkout.runWithoutNetwork(['doctor', '--project', '--json']);
+
+    expect(examined.exitStatus).toBe(1);
+    expect(examined.stdout).toContain('"ok":true');
+    expect(examined.stdout).toContain('"code":"version-not-accepted"');
 
     const installed = await checkout.runWithoutNetwork(['install', '--frozen-lockfile', '--offline', '--json']);
 

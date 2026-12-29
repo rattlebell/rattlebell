@@ -3,6 +3,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
 import type { CommandContext } from '../command.ts';
+import type { LockedArchives } from '../lib/compiler-store.ts';
 import type { FetchedImage } from './project-image.ts';
 import type { StoreInstallResult } from './project-toolchain.ts';
 
@@ -31,20 +32,38 @@ type FetchParams = {
   projectFolderPath: string;
 };
 
-const fetchMacToolchain = async (
-  params: FetchParams & { lockfile: LockfileFormat2; toolchain: LockedCompilerToolchain; },
-): Promise<BellResult<StoreInstallResult | null>> =>
+// The same archives for a fetch and for a check of what the machine already holds.
+export const getFetchToolchains = (params: {
+  context: CommandContext;
+  pin: CompilerPin;
+  lockfile: LockfileFormat2;
+}): { key: LockedArchives; mac: LockedCompilerToolchain | null; } =>
 {
-  const macToolchain = findMacHostFault(params.context.host, COMMAND_TEXT) === null
-    ? findLockedMacToolchain(params.lockfile, params.toolchain.compiler)
+  const locked = findLockedToolchain(params.lockfile.toolchain ?? null, params.pin);
+
+  if (locked === null)
+  {
+    throw new Error(`A frozen install passed a ${LOCKFILE_FILE_NAME} that does not lock the pin ${params.pin}.`);
+  }
+
+  const mac = findMacHostFault(params.context.host, COMMAND_TEXT) === null
+    ? findLockedMacToolchain(params.lockfile, locked.compiler)
     : null;
 
+  return { key: findLockedRelease(locked) ?? toLockedBuild(locked), mac: mac };
+};
+
+const fetchMacToolchain = async (
+  context: CommandContext,
+  macToolchain: LockedCompilerToolchain | null,
+): Promise<BellResult<StoreInstallResult | null>> =>
+{
   if (macToolchain === null)
   {
     return { success: true, value: null };
   }
 
-  const installed = await installIntoStore(params.context, toLockedBuild(macToolchain));
+  const installed = await installIntoStore(context, toLockedBuild(macToolchain));
 
   return installed.success
     ? { success: true, value: { toolchain: macToolchain, ...installed.value } }
@@ -62,14 +81,8 @@ export const fetchProjectToolchain = async (
   },
 ): Promise<BellResult<ProjectToolchainFetch>> =>
 {
-  const locked = findLockedToolchain(params.lockfile.toolchain ?? null, params.pin);
-
-  if (locked === null)
-  {
-    throw new Error(`A frozen install passed a ${LOCKFILE_FILE_NAME} that does not lock the pin ${params.pin}.`);
-  }
-
-  const macToolchain = await fetchMacToolchain({ ...params, toolchain: locked });
+  const { key, mac } = getFetchToolchains(params);
+  const macToolchain = await fetchMacToolchain(params.context, mac);
 
   if (!macToolchain.success)
   {
@@ -86,7 +99,6 @@ export const fetchProjectToolchain = async (
     return route;
   }
 
-  const key = findLockedRelease(locked) ?? toLockedBuild(locked);
   const image = await prepareCompilerImage({
     context: params.context,
     commandText: COMMAND_TEXT,
@@ -107,7 +119,7 @@ export const fetchProjectToolchain = async (
     ? {
       success: true,
       value: {
-        toolchain: { toolchain: locked, ...installed.value },
+        toolchain: { toolchain: key, ...installed.value },
         macToolchain: macToolchain.value,
         image: image.value,
       },

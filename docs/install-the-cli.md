@@ -239,7 +239,9 @@ The command works offline. It leaves files alone and skips requests to the regis
 
 A problem gives exit status 1. Warnings alone give 0. For example, an Intel Mac can use Docker even though it cannot run a published program natively. Scripts can read the [JSON result](/docs/json-output#the-result-of-bell-doctor).
 
-For release availability on a Mac, run `bell toolchain ls` online. On a machine with another processor, the first build tests whether Docker runs x86-64 programs. The doctor skips the project. Errors that stop all commands, such as a broken credentials file, stop this one too.
+To check the nearest project too, run [`bell doctor --project`](/docs/offline#check-what-is-missing). It reads the manifest and lockfile, checks the store and lists the files missing for offline work. On a machine that uses Docker for the pinned compiler, it runs `docker image inspect` to check for the image. It never pulls the image or starts a container.
+
+For release availability on a Mac, run `bell toolchain ls` online. On a machine with another processor, the first build tests whether Docker runs x86-64 programs. Errors that stop all commands, such as a broken credentials file, stop this one too.
 
 Next, create your first project as [Getting started](/docs/getting-started) shows.
 

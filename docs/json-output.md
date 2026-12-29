@@ -848,6 +848,15 @@ The result of [bell doctor](/docs/install-the-cli#look-for-problems-with-bell-do
   - `pathFaults`: each kept command your `PATH` does not lead to, with its `name`, its `path`, and a `kind`: `folder-not-on-path`, `not-executable`, or `shadowed`, which also holds the `foundPath` of the command that runs in its place.
   - `unrecordedLinks`: the paths of the links `bell` made in the command folder that no readable record names.
 
+With [`--project`](/docs/offline#check-what-is-missing), a fourth part, `project`, checks for the files that `bell fetch` brings. If the check fails, the part holds `state` set to `problem` and an `error`. Otherwise it holds the following fields.
+
+- `state` is `ok` for an empty `missing` list and `problem` otherwise.
+- `projectName` names the project and `registryPackages` counts the registry packages in its lockfile.
+- `lockedToolchain` is `none`, `build` or `proof-kit`. The last includes the build.
+- `asOf` is the time of the oldest saved answer read, or `null` if there was none.
+- Each entry of `missing` has a `kind`. A `document` has a package `name`, a `tarball` also has a `version`, and the `toolchain-list` has no other fields. A `build` or `proof-kit` names the `compiler`, including its target. An `image` gives the Docker image `reference`.
+- `fetchCommand` gives the command to run online for the missing files, or `null` when the list is empty.
+
 ## The answer for a package
 
 Each entry of `packages` in the result of `bell check` and of `bell prove`, and in the `proof` of that of `bell test`, holds the `name`, the `version`, and the `answer`: a `state` of `accepted`, `refused`, `undecided`, or `uncheckable`, and a `cause` with a `kind`. The kinds and their fields stand in [The JSON result](/docs/checking#the-json-result) of a check.
