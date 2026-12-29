@@ -352,6 +352,30 @@ describe('loadVersionContracts of a build on this machine', () =>
     expect(getSpecError(await loadSpecVersion(machine.context)).code).toBe('registry-unreachable');
   });
 
+  it('reports the question to the registry and the build as two steps', async () =>
+  {
+    serveSpecPublished({});
+    serveSpecToolchain(specListedRelease);
+    const { context } = await createSpecContractsMachine();
+    const labels: string[] = [];
+
+    getSpecValue(
+      await loadSpecVersion({
+        ...context,
+        report: (event) =>
+        {
+          if (event.kind === 'activity')
+          {
+            labels.push(event.label);
+          }
+        },
+      }),
+    );
+
+    expect(labels.at(0)).toBe('Asking the registry for the contracts of @acme/http 1.0.0');
+    expect(labels.at(-1)).toBe('Reading the contracts of @acme/http 1.0.0');
+  });
+
   it('hands over no program of the package', async () =>
   {
     serveSpecPublished({ programNames: ['serve'] });
