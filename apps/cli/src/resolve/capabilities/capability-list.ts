@@ -4,7 +4,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 import type { ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
 
-import type { UncheckedPackage } from '../locked-versions.ts';
+import type { UnansweredPackage } from '../locked-versions.ts';
 import type { PackageReadings } from './package-reads.ts';
 
 import { computeInheritedCapabilities } from '@rattlebell/contract/capabilities';
@@ -30,9 +30,9 @@ export type CapabilitiesResult = {
   // The project first, then the others by name.
   packages: ListedPackage[];
   // Those the compiler did not read, whose capabilities are unknown.
-  unread: UncheckedPackage[];
+  unread: UnansweredPackage[];
   // Those whose document did not load, so nobody knows whether the registry accepted them.
-  unchecked: UncheckedPackage[];
+  unchecked: UnansweredPackage[];
 };
 
 const findPackageSource = (lockfile: LockfileFormat2, name: PackageName): ListedPackage['source'] =>
@@ -51,7 +51,7 @@ export const buildCapabilitiesResult = (params: {
   lockfile: LockfileFormat2;
   readings: PackageReadings;
   provedNames: Set<PackageName>;
-  unchecked: UncheckedPackage[];
+  unchecked: UnansweredPackage[];
 }): CapabilitiesResult =>
 {
   const rootCrate = getRootCrate(params.project);

@@ -1,7 +1,7 @@
 import type { CapabilityFinding } from '@rattlebell/contract/capabilities';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { UncheckedPackage } from '../locked-versions.ts';
+import type { UnansweredPackage } from '../locked-versions.ts';
 import type { PackageReadings } from './package-reads.ts';
 
 import { computePackageCapabilities } from '@rattlebell/contract/capabilities';
@@ -36,9 +36,9 @@ export const getPackageFindings = (findings: PackageFindings, name: PackageName)
 };
 
 // In the order of the names.
-export const listUnreadPackages = (readings: PackageReadings, names: PackageName[]): UncheckedPackage[] =>
+export const listUnreadPackages = (readings: PackageReadings, names: PackageName[]): UnansweredPackage[] =>
 {
-  return names.flatMap((name): UncheckedPackage[] =>
+  return names.flatMap((name): UnansweredPackage[] =>
   {
     const reading = readings.get(name);
 

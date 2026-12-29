@@ -10,7 +10,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import type { CapabilitiesResult, ListedPackage } from '../resolve/capabilities/capability-list.ts';
 import type { CapabilityReview, GainedPackage } from '../resolve/capabilities/capability-review.ts';
-import type { UncheckedPackage } from '../resolve/locked-versions.ts';
+import type { UnansweredPackage } from '../resolve/locked-versions.ts';
 import type { Block, OutputReader, RichText, TreeNode } from './blocks.ts';
 
 import { toOneLine } from '@rattlebell/contract/foreign-text';
@@ -161,7 +161,7 @@ const buildListedPackageText = (listed: ListedPackage): RichText =>
 };
 
 // One line for each reason, with every package it holds for and its fix.
-const listUnreadBlocks = (unread: UncheckedPackage[]): Block[] =>
+const listUnreadBlocks = (unread: UnansweredPackage[]): Block[] =>
 {
   const groups = Map.groupBy(unread, (entry) => `${entry.error.message}\n${entry.error.fix}`);
 
