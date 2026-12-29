@@ -481,15 +481,15 @@ An entry of `held` holds:
 - `name` and `lockedVersion`: the package and the version that was locked.
 - `tookVersion`: the older version the fix moved it to meanwhile, `null` where it stays locked.
 - `reason`: why no better version took its place, an object with a `kind`.
-- `steps`: what to do about it, in the order to do it. A step of the kind `command` holds a `command`, and one of the kind `edit` a `text` that says what to change. It is empty where only the owner of a package or the `waiver` of the reason helps.
+- `steps`: what to do about it, in the order to do it. A step of the kind `command` holds a `command`, and one of the kind `edit` a `text` that says what to change. It is empty where no change of the project helps, or the `waiver` of the reason alone does.
 
 The kinds of `reason` are:
 
 - `too-young`: the minimum release age alone holds the `version` back. `releaseAge` holds the `wait`, with `comesOfAgeAt` and `remainingMs`, and the `entries` that `minimumReleaseAgeExclude` needs to take it now.
 - `out-of-range`: ranges or overrides of the project keep the `version` out, and `rangeChanges` lists them. `releaseAge` is as above, and `null` where the age does not hold it back.
-- `kept-out`: the ranges of other packages of the registry, listed in `requirements`, keep the `version` out, and no change of the project helps.
+- `kept-out`: the ranges of other packages of the registry, listed in `requirements`, keep the `version` out, so only another version of those packages helps.
 - `yanked`: every version without an advisory that comes into question is yanked. `versions` lists them.
-- `not-accepted`: the platform holds back the `versions`, each with its `version` and its `reason`. `waiver` holds in `commandText` the command that takes one anyway and in `warningText` the sentence that leaves this to the user, so a script or an agent does not run it by itself. `requirements` lists the ranges and overrides that keep the version out as well, and is empty where the waiver is enough.
+- `not-accepted`: the platform holds back the `versions`, each with its `version` and its `reason`. `waiver` holds in `command` the call that takes one anyway, in `list` the list of `rattlebell.json` it writes to, and in `warningText` the sentence that leaves this to the user, so a script or an agent does not run it by itself. `requirements` lists the ranges and overrides that keep the version out as well, and is empty where the waiver is enough.
 - `none-published`: an advisory reaches every published version, or every newer one where the fix took an older version.
 - `no-graph`: no set of versions that fit together was found with the `version`. `hasGivenUp` is `true` where the search stopped at its limit, so one may still exist.
 
