@@ -697,7 +697,11 @@ const listTestCommands = (params: {
   const targetOptions = params.run.target === null ? [] : listTargetOptions(targets);
   const functionCommand: TestCommand = {
     options: [...filterArguments, ...targetOptions, '--no-fail-fast', '--json', '--no-doc'],
-    trailingArguments: params.run.includesIgnored ? ['--include-ignored'] : [],
+    trailingArguments: [
+      ...(params.run.ignored === 'include' ? ['--include-ignored'] : []),
+      ...(params.run.ignored === 'only' ? ['--ignored'] : []),
+      ...(params.run.exact ? ['--exact'] : []),
+    ],
     readAnswers: (end, outputLines) =>
     {
       return readTestReport({
@@ -709,7 +713,10 @@ const listTestCommands = (params: {
     },
   };
 
-  return params.run.target === null && params.toolProject.rootCrate.kind === 'library'
+  // The tool cannot apply --exact or --ignored to examples. Running them would go beyond the selection.
+  const includesExamples = !params.run.exact && params.run.ignored !== 'only';
+
+  return includesExamples && params.run.target === null && params.toolProject.rootCrate.kind === 'library'
     ? [functionCommand, documentationCommand]
     : [functionCommand];
 };

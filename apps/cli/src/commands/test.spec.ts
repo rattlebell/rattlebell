@@ -46,6 +46,8 @@ const buildInput = (options: Partial<TestInput['options']> = {}, positionals: st
       'bin': null,
       'test': null,
       'include-ignored': false,
+      'ignored': false,
+      'exact': false,
       'fail-on-empty': false,
       ...options,
     },
@@ -186,7 +188,8 @@ describe('testCommand', () =>
       testFiles: { found: ['volume'], faults: [] },
       target: null,
       nameFilter: null,
-      includesIgnored: false,
+      ignored: 'exclude',
+      exact: false,
       project: { crates: [{ name: 'geometry' }, { name: 'app' }] },
       toolchain: { compiler: { version: '0.1.0-preview.4' }, integrities: { proofKitIntegrity: null } },
     }]);
@@ -220,9 +223,32 @@ describe('testCommand', () =>
     );
 
     expect(project.proofSystem.testRuns).toMatchObject([
-      { target: target, nameFilter: 'rounds', includesIgnored: true },
+      { target: target, nameFilter: 'rounds', ignored: 'include', exact: false },
     ]);
     expect(result).toMatchObject({ target: target, nameFilter: 'rounds', tests: [] });
+  });
+
+  it('reports the exact ignored selection, even when it runs nothing', async () =>
+  {
+    const project = await setUp(buildTestedOutcome([]));
+    const run = await runSpecBellInContext(project.context, [
+      'test',
+      '--lib',
+      '--ignored',
+      '--exact',
+      'tests::rounds',
+      '--fail-on-empty',
+      '--json',
+    ]);
+
+    expect(project.proofSystem.testRuns).toMatchObject([
+      { target: { kind: 'library' }, nameFilter: 'tests::rounds', ignored: 'only', exact: true },
+    ]);
+    expect(run.exitStatus).toBe(2);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      ok: true,
+      result: { exact: true, ignoredOnly: true, nameFilter: 'tests::rounds', tests: [], emptyRunFailed: true },
+    });
   });
 
   it('answers a failed test with the exit status 2, and all it printed under --json', async () =>
@@ -561,6 +587,17 @@ Nothing here is proved, as far as bell knows: \`bell prove\` tries it
 `,
     });
     expect(testCommand.exitStatus?.(buildResult([]))).toBe(0);
+  });
+
+  it('describes an empty selection of test functions without claiming the project has no tests', () =>
+  {
+    const ignored = buildResult([], { ignoredOnly: true });
+    const exact = buildResult([], { target: { kind: 'library' }, nameFilter: 'x', exact: true });
+    const both = buildResult([], { ignoredOnly: true, nameFilter: 'tests::x', exact: true });
+
+    expect(drawSpecResult(testCommand, ignored).plain).toContain('The project has no ignored test');
+    expect(drawSpecResult(testCommand, exact).plain).toContain('No test of the library is named "x"');
+    expect(drawSpecResult(testCommand, both).plain).toContain('No ignored test is named "tests::x"');
   });
 
   it('warns where no test has the name, which is most likely mistyped', () =>

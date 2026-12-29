@@ -683,7 +683,8 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
-    usage: 'bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored] [--fail-on-empty] [<name>]',
+    usage:
+      'bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--fail-on-empty] [--exact] [<name>]',
     options: {
       'lib': {
         type: 'boolean',
@@ -711,6 +712,17 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description: 'Run the tests marked with #[ignore] too, which are left out otherwise.',
+      },
+      'ignored': {
+        type: 'boolean',
+        default: false,
+        description: 'Run only test functions marked with #[ignore]. Leave out the examples in the docs.',
+      },
+      'exact': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Match the full name of a test function, such as tests::rounds. Leave out the examples in the docs.',
       },
       'fail-on-empty': {
         type: 'boolean',

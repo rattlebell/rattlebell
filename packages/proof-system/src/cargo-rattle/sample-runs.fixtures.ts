@@ -83,9 +83,9 @@ type SampleMethod = Exclude<keyof ProofSystem, 'identity' | 'formatSources'>;
 
 export type SampleOutcome = Extract<Awaited<ReturnType<ProofSystem[SampleMethod]>>, { success: true; }>['value'];
 
-type TestChoice = Pick<TestRun, 'target' | 'nameFilter' | 'includesIgnored'>;
+type TestChoice = Pick<TestRun, 'target' | 'nameFilter' | 'exact' | 'ignored'>;
 
-const everyTestChoice: TestChoice = { target: null, nameFilter: null, includesIgnored: false };
+const everyTestChoice: TestChoice = { target: null, nameFilter: null, exact: false, ignored: 'exclude' };
 
 // What the answer of a run names and the sample cannot know.
 type SampleRunFacts = {
@@ -1223,7 +1223,7 @@ const testRuns: SampleRun[] = [
     title: 'leaves out an example of such a library that should not compile, where the run holds no other',
     recordingName: 'library-named-app-example-tested',
     packages: [libraryNamedAppPackage],
-    testChoice: { target: null, nameFilter: '(line 4)', includesIgnored: false },
+    testChoice: { ...everyTestChoice, nameFilter: '(line 4)' },
     tests: [
       {
         target: documentationTarget,
@@ -1237,7 +1237,7 @@ const testRuns: SampleRun[] = [
     title: 'runs the tests of a program whose name holds a text, the ignored ones with them',
     recordingName: 'program-target-tested',
     packages: [greetingPackage, shoutPackage, appWithTestsPackage],
-    testChoice: { target: appTarget, nameFilter: 'start', includesIgnored: true },
+    testChoice: { ...everyTestChoice, target: appTarget, nameFilter: 'start', ignored: 'include' },
     tests: [
       { target: appTarget, name: 'starts', outcome: 'passed' },
       buildTestFailed(appTarget, 'starts_late', {

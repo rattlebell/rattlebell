@@ -16,7 +16,17 @@ type TargetOption = Parameters<typeof chooseTestTarget>[0]['targetOption'];
 const buildInput = (options: Partial<TestCallInput['options']>, positionals: string[] = []): TestCallInput =>
 {
   return {
-    options: { 'lib': false, 'doc': false, 'bin': null, 'test': null, 'include-ignored': false, ...options },
+    options: {
+      'lib': false,
+      'doc': false,
+      'bin': null,
+      'test': null,
+      'include-ignored': false,
+      'ignored': false,
+      'exact': false,
+      'fail-on-empty': false,
+      ...options,
+    },
     positionals: positionals,
   };
 };
@@ -47,7 +57,22 @@ describe('parseTestCall', () =>
     },
   ])('reads $title', ({ input, expected }) =>
   {
-    expect(parseTestCall(input)).toEqual({ success: true, value: expected });
+    expect(parseTestCall(input)).toEqual({
+      success: true,
+      value: {
+        targetOption: expected.targetOption,
+        filter: { nameFilter: expected.nameFilter, exact: false, ignored: 'exclude' },
+      },
+    });
+  });
+
+  it('combines a full function name with only the ignored tests', () =>
+  {
+    const result = parseTestCall(buildInput({ exact: true, ignored: true }, ['tests::slow']));
+    expect(result).toEqual({
+      success: true,
+      value: { targetOption: null, filter: { nameFilter: 'tests::slow', exact: true, ignored: 'only' } },
+    });
   });
 
   it.each([
@@ -79,6 +104,26 @@ describe('parseTestCall', () =>
       message: 'bell test --doc takes no --include-ignored. An example marked ignore always stays out.',
     },
     {
+      title: 'an exact match without a name',
+      input: buildInput({ exact: true }),
+      message: 'bell test --exact needs the full name of a test function.',
+    },
+    {
+      title: 'two choices for ignored tests',
+      input: buildInput({ 'ignored': true, 'include-ignored': true }),
+      message: 'Choose either --ignored or --include-ignored for bell test.',
+    },
+    {
+      title: 'an exact example name',
+      input: buildInput({ doc: true, exact: true }, ['volume']),
+      message: 'bell test --doc takes no --exact. Only test functions can match a full name.',
+    },
+    {
+      title: 'only ignored examples',
+      input: buildInput({ doc: true, ignored: true }),
+      message: 'bell test --doc takes no --ignored. An example marked ignore always stays out.',
+    },
+    {
       title: 'several names',
       input: buildInput({}, ['one', 'two']),
       message: 'bell test takes one name, but got: one two.',
@@ -90,7 +135,7 @@ describe('parseTestCall', () =>
       code: 'invalid-request',
       message: message,
       fix:
-        'Call the command as its usage shows: bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored] [--fail-on-empty] [<name>]. Run bell test --help for what it does.',
+        'Call the command as its usage shows: bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--fail-on-empty] [--exact] [<name>]. Run bell test --help for what it does.',
     });
   });
 });

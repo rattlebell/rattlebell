@@ -3,6 +3,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type {
   PackageTestFiles,
   TestAnswer,
+  TestFilter,
   TestOutcomeTested,
   TestTarget,
 } from '@rattlebell/proof-system/proof-system';
@@ -27,6 +28,8 @@ export type TestResult = {
   // What the call asked for: null for every target, and for every name.
   target: TestTarget | null;
   nameFilter: string | null;
+  exact?: true;
+  ignoredOnly?: true;
   durationMs: number;
   // Only when --fail-on-empty gives the run its status. No individual test failed in this case.
   emptyRunFailed?: true;
@@ -56,8 +59,7 @@ const runTests = async (params: {
   opened: OpenedBuildRun;
   testFiles: PackageTestFiles;
   target: TestTarget | null;
-  nameFilter: string | null;
-  includesIgnored: boolean;
+  filter: TestFilter;
 }): Promise<BellResult<TestOutcomeTested>> =>
 {
   const { project, proofSystem, run } = params.opened;
@@ -79,8 +81,7 @@ const runTests = async (params: {
         workFolderPath: workFolderPath,
         testFiles: params.testFiles,
         target: params.target,
-        nameFilter: params.nameFilter,
-        includesIgnored: params.includesIgnored,
+        ...params.filter,
       });
     },
   });
@@ -166,8 +167,7 @@ export const testCommand: Command<'test', TestResult> = {
       opened: opened.value,
       testFiles: testFiles.value,
       target: target.value,
-      nameFilter: call.value.nameFilter,
-      includesIgnored: input.options['include-ignored'],
+      filter: call.value.filter,
     });
 
     if (!tested.success)
@@ -194,7 +194,9 @@ export const testCommand: Command<'test', TestResult> = {
       value: {
         name: project.manifest.name,
         target: target.value,
-        nameFilter: call.value.nameFilter,
+        nameFilter: call.value.filter.nameFilter,
+        ...(call.value.filter.exact ? { exact: true } : {}),
+        ...(call.value.filter.ignored === 'only' ? { ignoredOnly: true } : {}),
         durationMs: durationMs,
         ...(emptyRunFailed ? { emptyRunFailed: true } : {}),
         counts: counts,

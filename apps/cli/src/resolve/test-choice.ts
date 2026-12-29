@@ -1,6 +1,8 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { TestFileName } from '@rattlebell/contract/names';
-import type { PackageTestFiles, ProofProject, TestTarget } from '@rattlebell/proof-system/proof-system';
+import type { PackageTestFiles, ProofProject, TestFilter, TestTarget } from '@rattlebell/proof-system/proof-system';
+
+import type { Command } from '../command.ts';
 
 import { formatPackageDisplayName, getRootProgramName } from '@rattlebell/contract/names';
 import { getRootCrate, listProgramNames } from '@rattlebell/proof-system/proof-project';
@@ -23,14 +25,10 @@ type TargetOption = TargetOptionLibrary | TargetOptionNamed;
 type TestCall = {
   // null for every target.
   targetOption: TargetOption | null;
-  // null for every name.
-  nameFilter: string | null;
+  filter: TestFilter;
 };
 
-type TestCallInput = {
-  options: { 'lib': boolean; 'doc': boolean; 'bin': string | null; 'test': string | null; 'include-ignored': boolean; };
-  positionals: string[];
-};
+type TestCallInput = Parameters<Command<'test', unknown>['run']>[0];
 
 const listTargetOptions = (options: TestCallInput['options']): TargetOption[] =>
 {
@@ -77,11 +75,22 @@ export const parseTestCall = (input: TestCallInput): BellResult<TestCall> =>
     return refuseArguments('test', `bell test takes one of --lib, --doc, --bin, and --test, but got: ${namesText}.`);
   }
 
-  if (input.options.doc && input.options['include-ignored'])
+  if (input.options.ignored && input.options['include-ignored'])
   {
+    return refuseArguments('test', 'Choose either --ignored or --include-ignored for bell test.');
+  }
+
+  if (input.options.doc && input.options.exact)
+  {
+    return refuseArguments('test', 'bell test --doc takes no --exact. Only test functions can match a full name.');
+  }
+
+  if (input.options.doc && (input.options['include-ignored'] || input.options.ignored))
+  {
+    const option = input.options.ignored ? '--ignored' : '--include-ignored';
     return refuseArguments(
       'test',
-      'bell test --doc takes no --include-ignored. An example marked ignore always stays out.',
+      `bell test --doc takes no ${option}. An example marked ignore always stays out.`,
     );
   }
 
@@ -97,7 +106,20 @@ export const parseTestCall = (input: TestCallInput): BellResult<TestCall> =>
     return refuseArguments('test', 'The name of the tests to run is empty.');
   }
 
-  return { success: true, value: { targetOption: targetOption, nameFilter: nameFilter } };
+  if (input.options.exact && nameFilter === null)
+  {
+    return refuseArguments('test', 'bell test --exact needs the full name of a test function.');
+  }
+
+  const ignored = input.options['include-ignored'] ? 'include' : 'exclude';
+
+  return {
+    success: true,
+    value: {
+      targetOption: targetOption,
+      filter: { nameFilter: nameFilter, exact: input.options.exact, ignored: input.options.ignored ? 'only' : ignored },
+    },
+  };
 };
 
 const buildUnknownTargetError = (message: string, fix: string): BellResult<never> =>
