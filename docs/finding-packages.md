@@ -46,6 +46,8 @@ With `--json`, the result holds the words as the registry read them in `query`, 
 bell info @acme/file_path
 ```
 
+If the registry has no package by that name, `bell info` asks the same registry for similar names and shows them in the error. It skips this search [offline](/docs/offline).
+
 `bell info <name>` shows one package:
 
 - the scope that owns it;
