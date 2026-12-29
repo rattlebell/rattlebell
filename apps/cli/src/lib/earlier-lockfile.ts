@@ -10,7 +10,8 @@ import { quoteForeignText } from '@rattlebell/contract/foreign-text';
 import { LOCKFILE_FILE_NAME, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 
 import type { CommittedFileUnsuccessful, GitObjectId } from './committed-file.ts';
-import type { FoundLockfileOutcome, LockfileWording } from './lockfile.ts';
+import type { FoundJsonFileOutcome } from './json-file.ts';
+import type { LockfileWording } from './lockfile.ts';
 
 import { loadCommittedFile } from './committed-file.ts';
 import { ABSENT_SYSTEM_CODES, attemptFileSystemCallTolerating } from './file-system.ts';
@@ -121,7 +122,7 @@ const isRegularFile = async (path: string): Promise<BellResult<boolean>> =>
 const outcomeToEarlierLockfile = (params: {
   origin: EarlierLockfileOrigin;
   lockfileText: string;
-  outcome: FoundLockfileOutcome;
+  outcome: FoundJsonFileOutcome<LockfileFormat2>;
 }): BellResult<EarlierLockfile> =>
 {
   const lockfile = foundLockfileOutcomeToResult(buildEarlierLockfileWording(params.lockfileText), params.outcome);

@@ -17,7 +17,7 @@ import { listPackageEntries, listSortedPackageNames } from '@rattlebell/contract
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { LocalPackage } from '../resolve/resolve.ts';
-import type { JsonFileOutcome } from './json-file.ts';
+import type { FoundJsonFileOutcome, JsonFileOutcome } from './json-file.ts';
 
 import { findLockedMacToolchain, findLockedToolchain, formatToolchainText } from '../resolve/toolchain-lock.ts';
 import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
@@ -69,13 +69,10 @@ export const loadLockfileOutcome = (projectFolderPath: string): Promise<JsonFile
   return loadJsonFile({ filePath: join(projectFolderPath, LOCKFILE_FILE_NAME), schema: lockfileFormat2Schema });
 };
 
-// Of a lockfile that stands, whatever it holds.
-export type FoundLockfileOutcome = Exclude<JsonFileOutcome<LockfileFormat2>, { kind: 'absent'; }>;
-
-// One of another format is an error that says what to do.
+// A lockfile of another format is an error that says what to do.
 export const foundLockfileOutcomeToResult = (
   wording: LockfileWording,
-  outcome: FoundLockfileOutcome,
+  outcome: FoundJsonFileOutcome<LockfileFormat2>,
 ): BellResult<LockfileFormat2> =>
 {
   switch (outcome.kind)

@@ -24,11 +24,13 @@ type JsonFileOutcomeUnreadable = {
   systemCode: string;
 };
 
-export type JsonFileOutcome<TValue> =
-  | JsonFileOutcomeAbsent
+// Of a file that stands, whatever it holds.
+export type FoundJsonFileOutcome<TValue> =
   | JsonFileOutcomeUnreadable
   | JsonTextOutcomeNotJson
   | JsonValueOutcome<TValue>;
+
+export type JsonFileOutcome<TValue> = JsonFileOutcomeAbsent | FoundJsonFileOutcome<TValue>;
 
 export const buildUnreadableFileError = (params: {
   filePath: string;

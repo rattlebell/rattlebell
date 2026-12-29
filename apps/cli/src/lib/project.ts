@@ -16,7 +16,7 @@ import { buildCaretRange, isVersionSatisfying } from '@rattlebell/contract/versi
 
 import type { JsonFileSchema } from '../resolve/json-text.ts';
 import type { LocalPackage } from '../resolve/resolve.ts';
-import type { JsonFileOutcome } from './json-file.ts';
+import type { FoundJsonFileOutcome, JsonFileOutcome } from './json-file.ts';
 
 import { unpinnedManifestSchema } from '../resolve/project-move.ts';
 import { findInNearestFolder } from './file-system.ts';
@@ -147,7 +147,7 @@ export const loadInstalledManifest = async (folderPath: string): Promise<BellRes
 
 type FoundManifest = {
   folderPath: string;
-  outcome: Exclude<JsonFileOutcome<ProjectManifest>, { kind: 'absent'; }>;
+  outcome: FoundJsonFileOutcome<ProjectManifest>;
 };
 
 // The nearest rattlebell.json upward from startFolderPath, whatever it holds.
