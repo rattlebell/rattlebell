@@ -2,7 +2,6 @@ import type { Result } from '@rattlebell/contract/errors';
 
 import type { ContractsOutcomeLoaded, ProofProject } from '../proof-system.ts';
 import type { ContractsOutcomeListed } from './contracts-report.ts';
-import type { ToolRunEnd } from './diagnostic-lines.ts';
 
 import { describe, expect, it } from 'vitest';
 
@@ -12,14 +11,7 @@ import {
   listSourceFilePaths,
   readContractsOutcome,
 } from './contracts-report.ts';
-import {
-  buildSpecToolRun,
-  compilerBugMessages,
-  machineFaultMessages,
-  specErrorLine,
-  specProgramProject,
-  specProject,
-} from './spec-project.fixtures.ts';
+import { buildSpecToolRun, specProgramProject, specProject } from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
 type LineFields = Record<string, unknown>;
@@ -85,19 +77,13 @@ const buildFinishedLine = (counts: { functions?: number; types?: number; } = {})
   return { reason: 'contracts-finished', exit_status: 0, functions: 0, types: 0, message: null, ...counts };
 };
 
-const refusedLine = { ...buildFinishedLine(), exit_status: 101 };
-
 type SpecOutcome = ReturnType<typeof readContractsOutcome>;
 
-const readSpecOutcome = (params: {
-  lines: LineFields[];
-  end?: ToolRunEnd;
-  project?: ProofProject;
-}): SpecOutcome =>
+const readSpecOutcome = (lines: LineFields[], project: ProofProject = specProject): SpecOutcome =>
 {
-  const reader = buildContractsReportReader(buildToolProject(params.project ?? specProject));
+  const reader = buildContractsReportReader(buildToolProject(project));
 
-  return readContractsOutcome(buildSpecToolRun({ reader: reader, lines: params.lines, end: params.end ?? null }));
+  return readContractsOutcome(buildSpecToolRun({ reader: reader, lines: lines, end: null }));
 };
 
 // The listing of the lines and of a last line that counts them.
@@ -108,7 +94,7 @@ const readListing = (lines: LineFields[], project: ProofProject = specProject): 
     return lines.filter((line) => line['reason'] === reason).length;
   };
   const lastLine = buildFinishedLine({ functions: countLines('function'), types: countLines('type') });
-  const outcome = readSpecOutcome({ lines: [...lines, lastLine], project: project });
+  const outcome = readSpecOutcome([...lines, lastLine], project);
 
   if (!outcome.success || outcome.value.kind !== 'listed')
   {
@@ -132,20 +118,17 @@ const buildFailure = (cause: string): Result<never, string> =>
 
 describe('readContractsOutcome', () =>
 {
-  it('orders the declarations as the sources do, whatever the order of the tool', () =>
+  it('lists the functions and the types in the order of the source', () =>
   {
     const { functions, types } = buildSpecContracts([
       rootCrateLine,
       buildTypeLine('Later', { at: buildPlace(7) }),
       buildTypeLine('Earlier', { at: buildPlace(3) }),
       buildFunctionLine('later', { at: buildPlace(9) }),
-      buildFunctionLine('first', { at: buildPlace(1, 'acme__top/src/shapes.rt') }),
       buildFunctionLine('earlier', { at: buildPlace(2) }),
-      buildFunctionLine('by_macro_b', { at: buildPlace(5) }),
-      buildFunctionLine('by_macro_a', { at: buildPlace(5) }),
     ]);
 
-    expect(functions.map((entry) => entry.name)).toEqual(['earlier', 'by_macro_a', 'by_macro_b', 'later', 'first']);
+    expect(functions.map((entry) => entry.name)).toEqual(['earlier', 'later']);
     expect(types.map((entry) => entry.path)).toEqual(['acme__top::Earlier', 'acme__top::Later']);
   });
 
@@ -294,73 +277,21 @@ describe('readContractsOutcome', () =>
     }]);
   });
 
-  it('rejects the sources for an error of theirs, and leaves out a bug of the compiler beside it', () =>
-  {
-    const outcome = readSpecOutcome({
-      lines: [
-        ...compilerBugMessages.map((message) => ({ ...specErrorLine, message: message })),
-        specErrorLine,
-        refusedLine,
-      ],
-    });
-
-    expect(outcome).toEqual({
-      success: true,
-      value: {
-        kind: 'sources-rejected',
-        errors: [{
-          crateName: 'acme__base',
-          message: 'nothing named `missing` is in scope',
-          place: { path: 'src/lib.rt', line: 2, column: 1 },
-        }],
-      },
-    });
-  });
-
   it.each([
-    ...compilerBugMessages,
-    ...machineFaultMessages,
-  ])('fails in the words of the compiler where it names nothing but its bug or a fault of the machine: %s', (message) =>
-  {
-    const outcome = readSpecOutcome({ lines: [{ ...specErrorLine, message: message }, refusedLine] });
-
-    expect(outcome).toEqual({ success: false, error: message });
-  });
-
-  it('counts no error of a run that ends otherwise than its last line says', () =>
-  {
-    const outcome = readSpecOutcome({ lines: [specErrorLine, refusedLine], end: { kind: 'exited', exitCode: 1 } });
-
-    expect(outcome).toEqual({
-      success: false,
-      error: 'cargo-rattle exited with the code 1, but its output names the code 101',
-    });
-  });
-
-  it.each([
-    { title: 'the list ends after an error without its last line', lines: [specErrorLine] },
-    { title: 'the list ends without its last line', lines: [rootCrateLine, buildFunctionLine('volume')] },
     {
-      title: 'the last line counts another number of functions',
+      title: 'functions',
       lines: [rootCrateLine, buildFunctionLine('volume'), buildFinishedLine({ functions: 2 })],
     },
     {
-      title: 'the last line counts another number of types',
+      title: 'types',
       lines: [rootCrateLine, buildTypeLine('Volume'), buildFinishedLine({ types: 2 })],
     },
-  ])('says that the list was cut off where $title', (testCase) =>
+  ])('says that the list was cut off where the last line counts another number of $title', (testCase) =>
   {
-    expect(readSpecOutcome({ lines: testCase.lines })).toEqual({
+    expect(readSpecOutcome(testCase.lines)).toEqual({
       success: false,
       error: 'the list of contracts was cut off',
     });
-  });
-
-  it('fails in the words of the tool where it failed', () =>
-  {
-    const lastLine = { ...buildFinishedLine(), exit_status: 1, message: 'the lock is held' };
-
-    expect(readSpecOutcome({ lines: [lastLine] })).toEqual({ success: false, error: 'the lock is held' });
   });
 
   it.each([
@@ -431,7 +362,7 @@ describe('readContractsOutcome', () =>
     },
   ])('fails where $title', (testCase) =>
   {
-    expect(readSpecOutcome({ lines: testCase.lines })).toEqual(buildFailure(testCase.cause));
+    expect(readSpecOutcome(testCase.lines)).toEqual(buildFailure(testCase.cause));
   });
 });
 

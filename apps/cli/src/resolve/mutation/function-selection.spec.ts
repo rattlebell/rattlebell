@@ -1,20 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
-
-import { listOwnFunctions, parseFunctionSelector, selectFunctions } from './function-selection.ts';
-import { buildSpecFunction, specRootName } from './mutant.fixtures.ts';
+import { parseFunctionSelector, selectFunctions } from './function-selection.ts';
+import { buildSpecFunction } from './mutant.fixtures.ts';
 
 const encode = buildSpecFunction('geometry::codec::encode', { place: { path: 'src/codec.rt', line: 9, column: 1 } });
 const encodeAll = buildSpecFunction('geometry::codec::encode_all');
 const functions = [encode, encodeAll];
-
-it('keeps the functions of the root crate', () =>
-{
-  const other = buildSpecFunction('colors::mix', { crateName: packageNameSchema.parse('colors') });
-
-  expect(listOwnFunctions([other, ...functions], specRootName)).toEqual(functions);
-});
 
 it.each([['src/a.rt', 'file'], ['b.rs', 'file'], ['codec::encode', 'function']])('reads %s as a %s', (path, kind) =>
 {

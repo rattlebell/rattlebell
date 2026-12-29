@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { FunctionContract } from '@rattlebell/proof-system/proof-system';
+import type { SourceFunction } from '@rattlebell/proof-system/proof-system';
 
 import { buildSpecFunction, buildSpecMutant } from './mutant.fixtures.ts';
 import { listMutants, orderMutants, plantMutants } from './mutants.ts';
@@ -14,15 +14,15 @@ fn last() { a }
 `;
 const content = new TextEncoder().encode(text);
 
-const findBody = (body: string): FunctionContract['body'] =>
+const findBody = (body: string): SourceFunction['body'] =>
 {
   const startByte = Buffer.byteLength(text.slice(0, text.indexOf(body)));
 
   return { startByte: startByte, endByte: startByte + Buffer.byteLength(body) };
 };
 
-const resultType = { written: 'Shape', resolved: 'geometry::Shape' };
-const outer = buildSpecFunction('geometry::outer', { body: findBody(outerBody), resultType: resultType });
+const SHAPE_TYPE = 'geometry::Shape';
+const outer = buildSpecFunction('geometry::outer', { body: findBody(outerBody), resultType: SHAPE_TYPE });
 const inner = buildSpecFunction('geometry::outer::inner', { body: findBody('{ 1 }') });
 const sources = [
   { path: 'src/lib.rt', language: 'rattle' as const, content: content },
@@ -33,7 +33,7 @@ const sources = [
   },
 ];
 
-const listSpecMutants = (functions: FunctionContract[]): ReturnType<typeof listMutants> =>
+const listSpecMutants = (functions: SourceFunction[]): ReturnType<typeof listMutants> =>
 {
   return listMutants({ functions: functions, ownFunctions: [outer, inner], sources: sources });
 };
@@ -69,22 +69,12 @@ describe('listMutants', () =>
     expect(new Set(sizedPaths)).toEqual(new Set(['geometry::outer::inner']));
   });
 
-  it('takes the body of a main without a written type for one that answers nothing', () =>
-  {
-    const main = buildSpecFunction('geometry::main', {
-      body: findBody('{ a }'),
-      resultType: { written: null, resolved: 'u8' },
-    });
-
-    expect(listSpecMutants([main]).mutants).toMatchObject([{ original: '{ a }', replacement: '{}' }]);
-  });
-
-  it.each<{ reason: string; fields: Partial<FunctionContract>; }>([
-    { reason: 'no-contract', fields: { clauses: [], body: inner.body } },
-    { reason: 'no-body', fields: { clauses: [], isComplete: false } },
+  it.each<{ reason: string; fields: Partial<SourceFunction>; }>([
+    { reason: 'no-contract', fields: { hasContract: false, body: inner.body } },
+    { reason: 'no-body', fields: {} },
     { reason: 'unreadable-body', fields: { body: { startByte: 0, endByte: 9 } } },
     { reason: 'unreadable-body', fields: { body: inner.body, place: { path: 'src/other.txt', line: 1, column: 1 } } },
-    { reason: 'no-mutant', fields: { body: findBody('{ a }'), resultType: resultType } },
+    { reason: 'no-mutant', fields: { body: findBody('{ a }'), resultType: SHAPE_TYPE } },
   ])('gives $reason as the cause for none', ({ reason, fields }) =>
   {
     const listed = listSpecMutants([buildSpecFunction('geometry::f', fields)]);

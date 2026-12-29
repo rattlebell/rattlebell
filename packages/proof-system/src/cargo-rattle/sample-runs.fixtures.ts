@@ -39,6 +39,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import { canCompilerRunTests, cargoRattleIdentity, createCargoRattle } from '../cargo-rattle.ts';
 import { loadPackageTestFiles } from '../package-tests.ts';
 import { getRootCrate } from '../proof-project.ts';
+import { buildSpecSourceFunction } from '../source-function.fixtures.ts';
 import { getToolFolders, writeToolProject } from './project-folder.ts';
 import { recordedCompilerIntegrities, recordedVersions } from './recorded-runs.fixtures.ts';
 import {
@@ -62,6 +63,7 @@ import {
   greetingWithoutTextPackage,
   greetingWithTestsPackage,
   libraryNamedAppPackage,
+  shapesPackage,
   shoutAcrossCratesPackage,
   shoutLintedPackage,
   shoutName,
@@ -989,10 +991,58 @@ help: install one (Debian and Ubuntu: \`apt install gcc\`; Fedora: \`dnf install
   }),
 ];
 
-// The runs that list contracts stand in contracts-samples.fixtures.ts, each with a recorded document.
-const contractsRuns: SampleRun[] = [
+type ShapesFunctionRow = [
+  path: string,
+  filePath: string,
+  position: [line: number, column: number],
+  body: [startByte: number, endByte: number] | null,
+  resultType: string,
+  hasContract: boolean,
+];
+
+const shapesFunctionRows: ShapesFunctionRow[] = [
+  ['acme__shapes::Shape::width', 'src/lib.rt', [6, 5], null, 'u32', true],
+  ['acme__shapes::impl-Shape-for-Square::width', 'src/lib.rt', [32, 5], [643, 672], 'u32', true],
+  ['acme__shapes::impl-Grid-T-WIDTH::row_width', 'src/lib.rt', [46, 5], [977, 998], 'usize', true],
+  ['acme__shapes::half', 'src/lib.rt', [53, 1], [1133, 1151], 'u32', true],
+  ['acme__shapes::paint', 'src/lib.rt', [61, 1], [1205, 1218], 'acme__shapes::Square', false],
+  ['acme__shapes::at_most_ten', 'src/lib.rt', [81, 1], null, 'u32', true],
+  ['acme__shapes::print_length', 'src/lib.rt', [84, 1], [1728, 1759], '()', false],
+  ['acme__shapes::clear', 'src/lib.rt', [89, 1], [1790, 1792], '()', false],
+  ['acme__shapes::getpid', 'src/lib.rt', [92, 5], null, 'i32', false],
+  ['acme__shapes::printf', 'src/lib.rt', [93, 5], null, 'i32', false],
+  ['draw::draw', 'bins/draw/src/main.rt', [2, 1], [48, 50], '()', false],
+  // The tool resolves its type to u8, that of the exit code.
+  ['draw::main', 'bins/draw/src/main.rt', [4, 1], [62, 76], '()', false],
+];
+
+const shapesFunctions = shapesFunctionRows.map(([path, filePath, [line, column], body, resultType, hasContract]) =>
+{
+  return buildSpecSourceFunction({
+    path: path,
+    place: { path: filePath, line: line, column: column },
+    body: body === null ? null : { startByte: body[0], endByte: body[1] },
+    resultType: resultType,
+    hasContract: hasContract,
+  });
+});
+
+const functionsRuns: SampleRun[] = [
   buildProjectSample({
-    title: 'names the errors of sources whose contracts the compiler cannot read',
+    title:
+      'answers each function of the sources in their order, those of a program too, and none the compiler writes into one',
+    recordingName: 'contracts-loaded',
+    packages: [shapesPackage],
+    method: 'loadFunctions',
+    expected: { success: true, value: { kind: 'loaded', functions: shapesFunctions } },
+  }),
+];
+
+// The runs that list contracts stand in contracts-samples.fixtures.ts, each with a recorded document.
+const contractsRejectedRuns = (['loadContracts', 'loadFunctions'] as const).map((method) =>
+{
+  return buildProjectSample({
+    title: `names the errors of sources whose contracts the compiler cannot read, as the answer of ${method}`,
     recordingName: 'contracts-rejected',
     packages: [
       buildGreetingPackage(`pub fn greeting_volume() -> Missing {
@@ -1001,14 +1051,14 @@ const contractsRuns: SampleRun[] = [
 `),
       shoutPackage,
     ],
-    method: 'loadContracts',
+    method: method,
     expected: buildSourcesRejected({
       crateName: greetingName,
       message: 'nothing named `Missing` is in scope',
       place: { path: 'src/lib.rt', line: 1, column: 29 },
     }),
-  }),
-];
+  });
+});
 
 const buildTestSample = (params: {
   title: string;
@@ -1368,7 +1418,14 @@ pub fn greeting_volume() -> u8 {
   }),
 ];
 
-export const sampleRuns: SampleRun[] = [...proofRuns, ...buildRuns, ...testRuns, ...contractsRuns, ...lintRuns];
+export const sampleRuns: SampleRun[] = [
+  ...proofRuns,
+  ...buildRuns,
+  ...testRuns,
+  ...contractsRejectedRuns,
+  ...functionsRuns,
+  ...lintRuns,
+];
 
 // As much of the recipe of a proof kit as the adapter reads.
 const SAMPLE_RECIPE_TEXT = JSON.stringify([

@@ -3,7 +3,7 @@ import type { ProofFinding } from './proof-system.ts';
 
 import { PROGRAMS_FOLDER_NAME, PROOFS_FOLDER_NAME } from './source-folders.ts';
 
-// What a name in a proof says of a function, by the proofName of FunctionContract.
+// What a name in a proof says of a function, by the proofName of SourceFunction.
 
 // Such as proofs/Lib.antt, or bins/serve/proofs/Lib.antt for a program.
 const proofPathPattern = new RegExp(`^(?:${PROGRAMS_FOLDER_NAME}/[^/]+/)?${PROOFS_FOLDER_NAME}/`, 'u');

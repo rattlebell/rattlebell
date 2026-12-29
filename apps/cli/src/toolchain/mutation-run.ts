@@ -3,10 +3,10 @@ import type { SourceFile } from '@rattlebell/proof-system/package-sources';
 import type {
   BuildOutcome,
   CrateAnswer,
-  FunctionContract,
   ProofOutcome,
   ProofProject,
   ProofRun,
+  SourceFunction,
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
@@ -31,7 +31,7 @@ import { formatCount } from '../lib/format-count.ts';
 import { toProjectRelativePath } from '../lib/project.ts';
 import { loadSourceFiles } from '../lib/source-files.ts';
 import { formatProofAnswerClause } from '../resolve/answer-text.ts';
-import { listOwnFunctions, parseFunctionSelector, selectFunctions } from '../resolve/mutation/function-selection.ts';
+import { parseFunctionSelector, selectFunctions } from '../resolve/mutation/function-selection.ts';
 import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from '../resolve/mutation/mutant-batches.ts';
 import { listMutants, orderMutants, plantMutants } from '../resolve/mutation/mutants.ts';
 import { buildMutateResult } from '../resolve/mutation/mutate-result.ts';
@@ -168,7 +168,7 @@ const buildCopyRun = (run: MutationRun): Omit<ProofRun, 'workFolderPath' | 'time
   return { ...run.params.opened.run, project: run.copy.project, isInterrupted: run.isInterrupted };
 };
 
-const loadFunctions = async (run: MutationRun): Promise<BellResult<FunctionContract[]>> =>
+const loadFunctions = async (run: MutationRun): Promise<BellResult<SourceFunction[]>> =>
 {
   run.params.context.report({ kind: 'activity', label: 'Reading the contracts of the project', progress: null });
 
@@ -580,8 +580,7 @@ const runMutations = async (run: MutationRun): Promise<BellResult<MutateResult>>
     return functions;
   }
 
-  const ownFunctions = listOwnFunctions(functions.value, rootCrate.name);
-  const selected = selectFunctions(ownFunctions, parseSelection(params));
+  const selected = selectFunctions(functions.value, parseSelection(params));
 
   if (!selected.success)
   {
@@ -590,7 +589,7 @@ const runMutations = async (run: MutationRun): Promise<BellResult<MutateResult>>
 
   const { mutants, unmutatedFunctions } = listMutants({
     functions: selected.value,
-    ownFunctions: ownFunctions,
+    ownFunctions: functions.value,
     sources: copy.sources,
   });
   const chosenMutants = orderMutants(mutants).slice(0, params.mutantMaxCount ?? mutants.length);
