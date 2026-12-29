@@ -150,7 +150,7 @@ describe('dockerTaskOutcomeToError', () =>
 {
   const specPull = {
     task: 'image-pull',
-    dockerCommandText: 'docker pull',
+    dockerCommandName: 'pull',
     commandText: 'bell fetch',
     platform: 'linux',
   } as const;

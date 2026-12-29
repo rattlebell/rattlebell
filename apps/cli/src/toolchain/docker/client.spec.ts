@@ -14,7 +14,7 @@ import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import {
   DOCKER_PROBE_TIMEOUT_MS,
   findDockerFault,
-  loadBindMounts,
+  loadMounts,
   openDockerDesktop,
   probeDockerImage,
   pullDockerImage,
@@ -204,9 +204,9 @@ describe('openDockerDesktop', () =>
   });
 });
 
-describe('loadBindMounts', () =>
+describe('loadMounts', () =>
 {
-  it('takes the real path of a link as the source and keeps the path in the container', async () =>
+  it('takes the real path of a link as the source, and keeps a volume, the paths in the container, and the order', async () =>
   {
     const folderPath = await realpath(await createTemporaryFolder());
     const targetPath = join(folderPath, 'target');
@@ -215,15 +215,17 @@ describe('loadBindMounts', () =>
     await mkdir(targetPath);
     await symlink(targetPath, linkPath);
 
-    const mounts = await loadBindMounts([
-      { path: linkPath, containerPath: linkPath, isReadOnly: true },
-      { path: folderPath, containerPath: '/rattlebell/work', isReadOnly: false },
+    const mounts = await loadMounts([
+      { kind: 'path', path: linkPath, containerPath: linkPath, isReadOnly: true },
+      { kind: 'volume', volumeName: 'spec-toolchain', containerPath: '/rattlebell/toolchain', isReadOnly: true },
+      { kind: 'path', path: folderPath, containerPath: '/rattlebell/work', isReadOnly: false },
     ]);
 
     expect(mounts).toEqual({
       success: true,
       value: [
         { kind: 'bind', sourcePath: targetPath, containerPath: linkPath, isReadOnly: true },
+        { kind: 'volume', volumeName: 'spec-toolchain', containerPath: '/rattlebell/toolchain', isReadOnly: true },
         { kind: 'bind', sourcePath: folderPath, containerPath: '/rattlebell/work', isReadOnly: false },
       ],
     });
@@ -233,7 +235,9 @@ describe('loadBindMounts', () =>
   {
     const missingPath = join(await createTemporaryFolder(), 'missing');
 
-    const mounts = await loadBindMounts([{ path: missingPath, containerPath: '/rattlebell/work', isReadOnly: true }]);
+    const mounts = await loadMounts([
+      { kind: 'path', path: missingPath, containerPath: '/rattlebell/work', isReadOnly: true },
+    ]);
 
     expect(mounts).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
     expect(mounts.success ? '' : mounts.error.message).toContain(missingPath);

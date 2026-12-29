@@ -10,18 +10,6 @@ type ContainerSubject = 'the proof system' | 'the program';
 
 const AMD64_EMULATION_COMMAND = 'docker run --privileged --rm tonistiigi/binfmt --install amd64';
 
-// The commands of docker an error names.
-export type DockerCommandText =
-  | 'docker version'
-  | 'docker image inspect'
-  | 'docker pull'
-  | 'docker run'
-  | 'docker volume ls'
-  | 'docker volume rm'
-  | 'docker volume create'
-  | 'docker create'
-  | 'docker cp';
-
 const formatDockerProduct = (platform: string): string =>
 {
   switch (platform)
@@ -46,7 +34,8 @@ const formatDockerStartFix = (platform: string, commandText: CompilerCommandText
 
 export const buildDockerUnavailableError = (params: {
   outcome: ChildProcessOutcome;
-  dockerCommandText: DockerCommandText;
+  // As DockerCommand names it.
+  dockerCommandName: string;
   commandText: CompilerCommandText;
   platform: string;
 }): BellError =>
@@ -64,7 +53,7 @@ export const buildDockerUnavailableError = (params: {
 
   return {
     code: 'docker-not-running',
-    message: `\`${params.dockerCommandText}\` ${formatChildProcessOutcome(params.outcome)}`,
+    message: `\`docker ${params.dockerCommandName}\` ${formatChildProcessOutcome(params.outcome)}`,
     fix: formatDockerStartFix(params.platform, params.commandText),
   };
 };
@@ -82,7 +71,7 @@ export const dockerProbeOutcomeToError = (params: {
 {
   if (!hasSucceeded(params.outcome))
   {
-    return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker version' });
+    return buildDockerUnavailableError({ ...params, dockerCommandName: 'version' });
   }
 
   if (!params.outputLines.some((line) => line.trim() === WINDOWS_ENGINE_SYSTEM))
@@ -131,7 +120,7 @@ export const imageProbeOutcomeToState = (params: {
     ? { kind: 'missing' }
     : {
       kind: 'unavailable',
-      error: buildDockerUnavailableError({ ...params, dockerCommandText: 'docker image inspect' }),
+      error: buildDockerUnavailableError({ ...params, dockerCommandName: 'image inspect' }),
     };
 };
 
@@ -165,7 +154,8 @@ const dockerTaskTexts: Record<DockerTask, { failure: string; causeExamples: stri
 // Null once the command of docker did its part of the task.
 export const dockerTaskOutcomeToError = (params: {
   task: DockerTask;
-  dockerCommandText: DockerCommandText;
+  // As DockerCommand names it.
+  dockerCommandName: string;
   outcome: ChildProcessOutcome;
   // What the docker client wrote on stderr.
   errorLines: string[];
@@ -185,7 +175,8 @@ export const dockerTaskOutcomeToError = (params: {
 
   const taskTexts = dockerTaskTexts[params.task];
   const causeText = params.errorLines.map((line) => line.trim()).filter((line) => line !== '').join(' ');
-  const endText = `${taskTexts.failure}: \`${params.dockerCommandText}\` ${formatChildProcessOutcome(params.outcome)}.`;
+  const outcomeText = formatChildProcessOutcome(params.outcome);
+  const endText = `${taskTexts.failure}: \`docker ${params.dockerCommandName}\` ${outcomeText}.`;
 
   return {
     code: 'docker-run-failed',
@@ -303,7 +294,7 @@ export const dockerRunOutcomeToEnd = (params: {
       success: false,
       error: buildDockerUnavailableError({
         outcome: params.outcome,
-        dockerCommandText: 'docker run',
+        dockerCommandName: 'run',
         commandText: params.commandText,
         platform: params.platform,
       }),

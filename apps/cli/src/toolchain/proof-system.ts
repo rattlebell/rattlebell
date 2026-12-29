@@ -9,7 +9,7 @@ import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 import { createCargoRattle, isIllegalInstructionLine, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
 
 import { compilerImage } from './compiler-image.ts';
-import { buildFolderDigest, loadBindMounts, runDockerContainer } from './docker/client.ts';
+import { buildFolderDigest, loadMounts, runDockerContainer } from './docker/client.ts';
 import { findIllegalInstructionError } from './docker/faults.ts';
 import { compilerContainerFolders, isolatedDockerReach } from './docker/run.ts';
 import { buildToolchainVolumeNames } from './docker/toolchain-volume.ts';
@@ -28,43 +28,31 @@ const loadToolMounts = async (
   tool: Pick<Parameters<StartTool>[0], 'toolchainFolderPath' | 'workFolderPath'>,
 ): Promise<BellResult<DockerMount[]>> =>
 {
-  const toolchainFolder = {
-    path: tool.toolchainFolderPath,
-    containerPath: compilerContainerFolders.toolchainFolderPath,
-    isReadOnly: true,
-  };
-  const workFolder = {
-    path: tool.workFolderPath,
-    containerPath: compilerContainerFolders.workFolderPath,
-    isReadOnly: false,
-  };
+  const toolchainTarget = { containerPath: compilerContainerFolders.toolchainFolderPath, isReadOnly: true };
+  const toolchainEntry = route.toolchainPlace === 'volume'
+    ? {
+      ...toolchainTarget,
+      kind: 'volume' as const,
+      volumeName: buildToolchainVolumeNames(tool.toolchainFolderPath).toolchain,
+    }
+    : { ...toolchainTarget, kind: 'path' as const, path: tool.toolchainFolderPath };
 
-  if (route.toolchainPlace === 'folder')
-  {
-    return loadBindMounts([toolchainFolder, workFolder]);
-  }
-
-  const workMounts = await loadBindMounts([workFolder]);
-
-  if (!workMounts.success)
-  {
-    return workMounts;
-  }
-
-  const toolchainMount: DockerMount = {
-    kind: 'volume',
-    volumeName: buildToolchainVolumeNames(tool.toolchainFolderPath).toolchain,
-    containerPath: toolchainFolder.containerPath,
-    isReadOnly: toolchainFolder.isReadOnly,
-  };
-
-  return { success: true, value: [toolchainMount, ...workMounts.value] };
+  return loadMounts([
+    toolchainEntry,
+    {
+      kind: 'path',
+      path: tool.workFolderPath,
+      containerPath: compilerContainerFolders.workFolderPath,
+      isReadOnly: false,
+    },
+  ]);
 };
 
 const buildContainerToolStart = (params: {
   route: CompilerRouteContainer;
   commandText: CompilerCommandText;
   platform: string;
+  folderPath: string;
   env: Record<string, string>;
 }): StartTool =>
 {
@@ -97,7 +85,7 @@ const buildContainerToolStart = (params: {
       },
       commandText: params.commandText,
       platform: params.platform,
-      folderPath: tool.workFolderPath,
+      folderPath: params.folderPath,
       env: buildChildProcessEnv(params.env),
       timeout: tool.timeout,
       onLine: (stream, line) =>
@@ -133,6 +121,8 @@ type RouteProofSystemParams = {
   // The command an error of the route runs again.
   commandText: CompilerCommandText;
   platform: string;
+  // Of the docker client, as DockerClientPlace names it; the native tool runs in a folder of its own.
+  folderPath: string;
   env: Record<string, string>;
 };
 

@@ -152,6 +152,7 @@ ${toolScript}`,
         route: { kind: 'native', pythonPath: join(python, 'python3') },
         commandText: 'bell build',
         platform: 'linux',
+        folderPath: python,
         env: { PATH: '/usr/bin:/bin' },
       }),
       countStarts: async () =>
@@ -173,6 +174,7 @@ env > "\${0%/*}/env"`,
       route: { kind: 'native', pythonPath: join(python, 'python3') },
       commandText: 'bell build',
       platform: 'linux',
+      folderPath: python,
       env: { PATH: '/usr/bin:/bin', ...specSecretEnv },
     });
 
@@ -365,6 +367,7 @@ describe('createRouteProofSystem on the container route', () =>
         route: params.route ?? containerRoute,
         commandText: params.commandText ?? 'bell build',
         platform: params.platform ?? 'darwin',
+        folderPath: docker.folderPath,
         env: { PATH: `${docker.folderPath}:/usr/bin:/bin`, ...specSecretEnv },
       }),
       loadRunCalls: async () =>
@@ -424,6 +427,30 @@ describe('createRouteProofSystem on the container route', () =>
       `${await toToolchainSource(run.toolchain.folderPath)},target=/rattlebell/toolchain,readonly`,
       `type=bind,source=${await realpath(run.workFolderPath)},target=/rattlebell/work`,
     ]);
+  });
+
+  it('starts each docker client in the folder of the command, and none in the work folder', async () =>
+  {
+    const dockerFolderPath = await createSpecProgram(
+      'docker',
+      `printf '%s %s\\n' "$1" "$(pwd -P)" >> "\${0%/*}/places"`,
+    );
+    const commandFolderPath = await createTemporaryFolder();
+    const { run } = await setUpRun();
+    const proofSystem = createRouteProofSystem({
+      route: containerRoute,
+      commandText: 'bell check',
+      platform: 'win32',
+      folderPath: commandFolderPath,
+      env: { PATH: `${dockerFolderPath}:/usr/bin:/bin` },
+    });
+
+    getSpecValue(await proofSystem.buildProject(run));
+
+    const places = (await readFile(join(dockerFolderPath, 'places'), 'utf8')).trimEnd().split('\n');
+    const realCommandFolderPath = await realpath(commandFolderPath);
+
+    expect(places).toEqual([`rm ${realCommandFolderPath}`, `run ${realCommandFolderPath}`]);
   });
 
   it('hands the tool in the container the option of a release build', async () =>

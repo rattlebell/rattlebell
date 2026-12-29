@@ -12,7 +12,7 @@ import { win32 } from 'node:path';
 
 import { hasSucceeded } from '@rattlebell/child-process/child-process';
 
-import { loadBindMounts, removeDockerContainer, runDockerCommand } from './client.ts';
+import { loadMounts, removeDockerContainer, runDockerCommand } from './client.ts';
 import { buildDockerUnavailableError, findUnansweredRunError } from './faults.ts';
 import { startPortRelay } from './port-relay.ts';
 import { LAUNCHER_PORT, launcherScript } from './program-launcher.ts';
@@ -26,7 +26,7 @@ const HOST_ENTRY = 'host.docker.internal:host-gateway';
 
 const PORT_LOOKUP_TIMEOUT = { afterMs: 5000, graceMs: 1000 };
 
-const machineVariableNames = [
+const posixVariableNames = [
   'PATH',
   'HOME',
   'TMPDIR',
@@ -39,48 +39,79 @@ const machineVariableNames = [
   '_',
 ];
 
-const machineVariablePrefixes = ['SSH_', 'DOCKER_', 'XPC_', '__CF'];
+const posixVariablePrefixes = ['SSH_', 'DOCKER_', 'XPC_', '__CF'];
 
-// Beside those of the other systems, which a shell such as the one of Git for Windows sets there too.
-const windowsVariableNames = [
-  ...machineVariableNames,
-  'PATHEXT',
-  'TEMP',
-  'TMP',
-  'USERPROFILE',
-  'USERNAME',
-  'HOMEDRIVE',
-  'HOMEPATH',
-  'COMPUTERNAME',
-  'LOGONSERVER',
-  'SESSIONNAME',
-  'SYSTEMROOT',
-  'SYSTEMDRIVE',
-  'WINDIR',
-  'COMSPEC',
-  'APPDATA',
-  'LOCALAPPDATA',
-  'ALLUSERSPROFILE',
-  'PROGRAMDATA',
-  'PROGRAMW6432',
-  'COMMONPROGRAMW6432',
-  'PUBLIC',
-  'PSMODULEPATH',
-  'OS',
-  'NUMBER_OF_PROCESSORS',
-  'DRIVERDATA',
-];
+// The variables that describe the machine, by their name or by how it begins.
+type MachineVariables = {
+  names: string[];
+  prefixes: string[];
+  toComparedName: (name: string) => string;
+};
 
-const windowsVariablePrefixes = [
-  ...machineVariablePrefixes,
-  'USERDOMAIN',
-  'PROGRAMFILES',
-  'COMMONPROGRAMFILES',
-  'PROCESSOR_',
-  'ONEDRIVE',
-  // Such as =C:, the folder cmd stands in on a drive.
-  '=',
-];
+const machineVariables: Record<ContainerHostSystem, MachineVariables> = {
+  posix: {
+    names: posixVariableNames,
+    prefixes: posixVariablePrefixes,
+    toComparedName: (name) => name,
+  },
+  // Beside those of the other systems, which a shell such as the one of Git for Windows sets there too.
+  windows: {
+    names: [
+      ...posixVariableNames,
+      'PATHEXT',
+      'TEMP',
+      'TMP',
+      'USERPROFILE',
+      'USERNAME',
+      'HOMEDRIVE',
+      'HOMEPATH',
+      'COMPUTERNAME',
+      'LOGONSERVER',
+      'USERDNSDOMAIN',
+      'SESSIONNAME',
+      'CLIENTNAME',
+      'SYSTEMROOT',
+      'SYSTEMDRIVE',
+      'WINDIR',
+      'COMSPEC',
+      'APPDATA',
+      'LOCALAPPDATA',
+      'ALLUSERSPROFILE',
+      'PROGRAMDATA',
+      'PROGRAMW6432',
+      'COMMONPROGRAMW6432',
+      'PUBLIC',
+      'PSMODULEPATH',
+      'OS',
+      'NUMBER_OF_PROCESSORS',
+      'DRIVERDATA',
+    ],
+    prefixes: [
+      ...posixVariablePrefixes,
+      'USERDOMAIN',
+      'PROGRAMFILES',
+      'COMMONPROGRAMFILES',
+      'PROCESSOR_',
+      'ONEDRIVE',
+      // Such as =C:, the folder cmd stands in on a drive.
+      '=',
+    ],
+    // Windows tells no two names apart by their case.
+    toComparedName: (name) => name.toUpperCase(),
+  },
+};
+
+const listProgramVariableNames = (hostSystem: ContainerHostSystem, env: Record<string, string>): string[] =>
+{
+  const { names, prefixes, toComparedName } = machineVariables[hostSystem];
+
+  return Object.keys(env).filter((name) =>
+  {
+    const comparedName = toComparedName(name);
+
+    return !names.includes(comparedName) && !prefixes.some((prefix) => comparedName.startsWith(prefix));
+  });
+};
 
 type ProgramOnHost = {
   hostSystem: ContainerHostSystem;
@@ -93,7 +124,7 @@ type ProgramOnHost = {
 };
 
 // What of the host a program meets in its container.
-export type ProgramView = {
+type ProgramView = {
   folderPath: string;
   programPath: string;
   // Of the variables that mean the same in the container, and none that describes the host.
@@ -103,7 +134,7 @@ export type ProgramView = {
 // A program may name a path of its folder, so it finds both at their own paths wherever a container can hold them.
 export const buildProgramView = (program: ProgramOnHost): ProgramView =>
 {
-  const names = Object.keys(program.env);
+  const variableNames = listProgramVariableNames(program.hostSystem, program.env);
 
   switch (program.hostSystem)
   {
@@ -111,24 +142,13 @@ export const buildProgramView = (program: ProgramOnHost): ProgramView =>
       return {
         folderPath: program.folderPath,
         programPath: program.programPath,
-        variableNames: names.filter((name) =>
-        {
-          return !machineVariableNames.includes(name)
-            && !machineVariablePrefixes.some((prefix) => name.startsWith(prefix));
-        }),
+        variableNames: variableNames,
       };
     case 'windows':
       return {
         folderPath: '/rattlebell/project',
         programPath: `/rattlebell/program/${win32.basename(program.programPath)}`,
-        // Windows tells no two names apart by their case.
-        variableNames: names.filter((name) =>
-        {
-          const upperCaseName = name.toUpperCase();
-
-          return !windowsVariableNames.includes(upperCaseName)
-            && !windowsVariablePrefixes.some((prefix) => upperCaseName.startsWith(prefix));
-        }),
+        variableNames: variableNames,
       };
   }
 };
@@ -184,7 +204,7 @@ const findPublishedPort = async (containerName: string, client: DockerClientPlac
 {
   const lookup = await runDockerCommand(
     { folderPath: client.folderPath, env: client.env, timeout: PORT_LOOKUP_TIMEOUT },
-    ['port', containerName, `${LAUNCHER_PORT}/tcp`],
+    { name: 'port', arguments: [containerName, `${LAUNCHER_PORT}/tcp`] },
   );
 
   if (!hasSucceeded(lookup.outcome))
@@ -212,9 +232,9 @@ export const runDockerProgram = async (
 ): Promise<BellResult<UnboundedProcessEnd>> =>
 {
   const view = buildProgramView(params);
-  const mounts = await loadBindMounts([
-    { path: params.folderPath, containerPath: view.folderPath, isReadOnly: false },
-    { path: params.programPath, containerPath: view.programPath, isReadOnly: true },
+  const mounts = await loadMounts([
+    { kind: 'path', path: params.folderPath, containerPath: view.folderPath, isReadOnly: false },
+    { kind: 'path', path: params.programPath, containerPath: view.programPath, isReadOnly: true },
   ]);
 
   if (!mounts.success)
@@ -243,7 +263,7 @@ export const runDockerProgram = async (
       success: false,
       error: buildDockerUnavailableError({
         outcome: outcome,
-        dockerCommandText: 'docker run',
+        dockerCommandName: 'run',
         commandText: params.commandText,
         platform: params.platform,
       }),

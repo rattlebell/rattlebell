@@ -1,4 +1,4 @@
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -21,18 +21,39 @@ import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import { buildToolchainVolumeNames, prepareToolchainVolume } from './toolchain-volume.ts';
 
 const IMAGE = 'example.com/image@sha256:abc';
-const LIST_CALL = 'volume ls --quiet --filter label=com.rattlebell.toolchain';
+
+type SpecToolchain = {
+  storeFolderPath: string;
+  folderPath: string;
+};
+
+const fillSpecToolchain = async (folderPath: string): Promise<void> =>
+{
+  await mkdir(folderPath);
+  await writeFile(join(folderPath, 'rattle'), 'a program');
+};
 
 // A toolchain in a store, alone in its parent folder.
-const createSpecToolchain = async (): Promise<{ storeFolderPath: string; folderPath: string; }> =>
+const createSpecToolchain = async (): Promise<SpecToolchain> =>
 {
   const storeFolderPath = await createTemporaryFolder();
   const folderPath = join(storeFolderPath, 'digest');
 
-  await mkdir(folderPath);
-  await writeFile(join(folderPath, 'rattle'), 'a program');
+  await fillSpecToolchain(folderPath);
 
   return { storeFolderPath: storeFolderPath, folderPath: folderPath };
+};
+
+const loadIdentityLabel = async (toolchainFolderPath: string): Promise<string> =>
+{
+  const stats = await stat(toolchainFolderPath, { bigint: true });
+
+  return `com.rattlebell.toolchain-identity=${stats.ino}-${stats.birthtimeNs}`;
+};
+
+const buildListCall = async (toolchainFolderPath: string): Promise<string> =>
+{
+  return `volume ls --quiet --filter label=${await loadIdentityLabel(toolchainFolderPath)}`;
 };
 
 type SpecPreparation = {
@@ -43,7 +64,7 @@ type SpecPreparation = {
 const prepareSpecVolume = async (params: {
   dockerFolderPath: string;
   toolchainFolderPath: string;
-  imagePull?: ImagePull;
+  imagePull: ImagePull;
 }): Promise<SpecPreparation> =>
 {
   let copyCount = 0;
@@ -55,7 +76,7 @@ const prepareSpecVolume = async (params: {
     env: { PATH: params.dockerFolderPath },
     toolchainFolderPath: params.toolchainFolderPath,
     image: IMAGE,
-    imagePull: params.imagePull ?? 'missing',
+    imagePull: params.imagePull,
     reportCopy: () =>
     {
       copyCount += 1;
@@ -66,11 +87,42 @@ const prepareSpecVolume = async (params: {
   return { error: error, copyCount: copyCount };
 };
 
-const listCopyCalls = (toolchainFolderPath: string): string[] =>
+type SpecVolume = {
+  toolchain: SpecToolchain;
+  names: ReturnType<typeof buildToolchainVolumeNames>;
+  docker: SpecDocker;
+  prepare: (imagePull?: ImagePull) => Promise<SpecPreparation>;
+};
+
+// A toolchain, and a docker that runs the script for the container and the copy and keeps no volume yet.
+const setUpVolume = async (
+  toRunScript: (toolchain: SpecToolchain) => string = () => 'exit 0',
+): Promise<SpecVolume> =>
+{
+  const toolchain = await createSpecToolchain();
+  const docker = await createSpecDocker(toRunScript(toolchain));
+
+  return {
+    toolchain: toolchain,
+    names: buildToolchainVolumeNames(toolchain.folderPath),
+    docker: docker,
+    prepare: (imagePull = 'missing') =>
+    {
+      return prepareSpecVolume({
+        dockerFolderPath: docker.folderPath,
+        toolchainFolderPath: toolchain.folderPath,
+        imagePull: imagePull,
+      });
+    },
+  };
+};
+
+const listCopyCalls = async (toolchainFolderPath: string): Promise<string[]> =>
 {
   const names = buildToolchainVolumeNames(toolchainFolderPath);
   const containerName = `${names.toolchain}-copy`;
-  const createCall = `volume create --label com.rattlebell.toolchain=${toolchainFolderPath}`;
+  const identityLabel = await loadIdentityLabel(toolchainFolderPath);
+  const createCall = `volume create --label com.rattlebell.toolchain=${toolchainFolderPath} --label ${identityLabel}`;
 
   return [
     `rm --force ${containerName}`,
@@ -104,22 +156,21 @@ describe('prepareToolchainVolume', () =>
 {
   it('copies the toolchain into a new volume, then marks it as whole, and leaves the store as it was', async () =>
   {
-    const toolchain = await createSpecToolchain();
-    const names = buildToolchainVolumeNames(toolchain.folderPath);
     // The claim stands beside the toolchain by now, so the volume and the toolchain hold none.
-    const docker = await createSpecDocker(`[ "$1" = cp ] && echo "${toolchain.storeFolderPath}"/* >> "$folder/seen"
-exit 0`);
-
-    const preparation = await prepareSpecVolume({
-      dockerFolderPath: docker.folderPath,
-      toolchainFolderPath: toolchain.folderPath,
+    const { toolchain, names, docker, prepare } = await setUpVolume(({ storeFolderPath }) =>
+    {
+      return `[ "$1" = cp ] && echo "${storeFolderPath}"/* >> "$folder/seen"
+exit 0`;
     });
 
-    expect(preparation).toEqual({ error: null, copyCount: 1 });
+    expect(await prepare()).toEqual({ error: null, copyCount: 1 });
+
+    const listCall = await buildListCall(toolchain.folderPath);
+
     expect(await loadSpecDockerCalls(docker.callsPath)).toEqual([
-      LIST_CALL,
-      LIST_CALL,
-      ...listCopyCalls(toolchain.folderPath),
+      listCall,
+      listCall,
+      ...await listCopyCalls(toolchain.folderPath),
     ]);
     expect(await listSpecDockerVolumes(docker)).toEqual([names.toolchain, names.whole]);
     expect(await readdir(toolchain.storeFolderPath)).toEqual(['digest']);
@@ -131,16 +182,42 @@ exit 0`);
 
   it('only looks where both volumes stand', async () =>
   {
-    const toolchain = await createSpecToolchain();
-    const names = buildToolchainVolumeNames(toolchain.folderPath);
-    const docker = await createSpecDocker('exit 1');
+    const { toolchain, names, docker, prepare } = await setUpVolume(() => 'exit 1');
 
-    await addSpecDockerVolumes(docker, [names.toolchain, names.whole]);
+    await addSpecDockerVolumes(
+      docker,
+      [names.toolchain, names.whole],
+      await loadIdentityLabel(toolchain.folderPath),
+    );
 
-    expect(
-      await prepareSpecVolume({ dockerFolderPath: docker.folderPath, toolchainFolderPath: toolchain.folderPath }),
-    ).toEqual({ error: null, copyCount: 0 });
-    expect(await loadSpecDockerCalls(docker.callsPath)).toEqual([LIST_CALL]);
+    expect(await prepare()).toEqual({ error: null, copyCount: 0 });
+    expect(await loadSpecDockerCalls(docker.callsPath)).toEqual([await buildListCall(toolchain.folderPath)]);
+  });
+
+  it('copies anew where the toolchain was installed again at the same path, and then only looks', async () =>
+  {
+    const { toolchain, docker, prepare } = await setUpVolume();
+
+    await prepare();
+    await rm(toolchain.folderPath, { recursive: true });
+    await fillSpecToolchain(toolchain.folderPath);
+
+    expect(await prepare()).toEqual({ error: null, copyCount: 1 });
+    expect(await listLastCalls(docker, 7)).toEqual(await listCopyCalls(toolchain.folderPath));
+    expect(await prepare()).toEqual({ error: null, copyCount: 0 });
+  });
+
+  it('answers an error of the file system for a toolchain folder that is gone, and asks no Docker', async () =>
+  {
+    const { toolchain, docker, prepare } = await setUpVolume();
+
+    await rm(toolchain.folderPath, { recursive: true });
+
+    const { error } = await prepare();
+
+    expect(error?.code).toBe('file-system-failed');
+    expect(error?.message).toContain(toolchain.folderPath);
+    await expect(loadSpecDockerCalls(docker.callsPath)).rejects.toThrow('ENOENT');
   });
 
   it.each([
@@ -149,27 +226,23 @@ exit 0`);
     { title: 'a longer name that begins as the mark', toVolumeNames: (name: string) => [name, `${name}-whole-2`] },
   ])('copies anew where Docker holds $title', async (testCase) =>
   {
-    const toolchain = await createSpecToolchain();
-    const names = buildToolchainVolumeNames(toolchain.folderPath);
-    const docker = await createSpecDocker('exit 0');
+    const { toolchain, names, docker, prepare } = await setUpVolume();
 
-    await addSpecDockerVolumes(docker, testCase.toVolumeNames(names.toolchain));
+    await addSpecDockerVolumes(
+      docker,
+      testCase.toVolumeNames(names.toolchain),
+      await loadIdentityLabel(toolchain.folderPath),
+    );
 
-    expect(
-      await prepareSpecVolume({ dockerFolderPath: docker.folderPath, toolchainFolderPath: toolchain.folderPath }),
-    ).toEqual({ error: null, copyCount: 1 });
-    expect(await listLastCalls(docker, 7)).toEqual(listCopyCalls(toolchain.folderPath));
+    expect(await prepare()).toEqual({ error: null, copyCount: 1 });
+    expect(await listLastCalls(docker, 7)).toEqual(await listCopyCalls(toolchain.folderPath));
   });
 
   it('keeps Docker from downloading the image where the run may not', async () =>
   {
-    const docker = await createSpecDocker('exit 0');
+    const { docker, prepare } = await setUpVolume();
 
-    await prepareSpecVolume({
-      dockerFolderPath: docker.folderPath,
-      toolchainFolderPath: (await createSpecToolchain()).folderPath,
-      imagePull: 'never',
-    });
+    await prepare('never');
 
     expect(await loadSpecDockerCalls(docker.callsPath)).toContainEqual(
       expect.stringMatching(/^create .* --pull never .*$/u),
@@ -181,16 +254,12 @@ exit 0`);
     { title: 'the container', command: 'create', dockerCommandText: 'docker create' },
   ])('answers what Docker says where $title fails, and leaves no volume', async (testCase) =>
   {
-    const toolchain = await createSpecToolchain();
-    const names = buildToolchainVolumeNames(toolchain.folderPath);
-    const docker = await createSpecDocker(
-      `[ "$1" = ${testCase.command} ] && { echo 'no space left on device' >&2; exit 1; }; exit 0`,
-    );
-
-    const { error } = await prepareSpecVolume({
-      dockerFolderPath: docker.folderPath,
-      toolchainFolderPath: toolchain.folderPath,
+    const { toolchain, names, docker, prepare } = await setUpVolume(() =>
+    {
+      return `[ "$1" = ${testCase.command} ] && { echo 'no space left on device' >&2; exit 1; }; exit 0`;
     });
+
+    const { error } = await prepare();
 
     expect(error).toEqual({
       code: 'docker-run-failed',
@@ -210,14 +279,13 @@ exit 0`);
   it('ends at a SIGINT during the copy, also where the docker client exits well, and leaves no volume', async () =>
   {
     const listenerCount = process.listenerCount('SIGINT');
-    const toolchain = await createSpecToolchain();
-    const docker = await createSpecDocker(`[ "$1" = cp ] && { trap 'exit 0' INT; kill -INT $PPID; /bin/sleep 1; }
-exit 0`);
-
-    const { error } = await prepareSpecVolume({
-      dockerFolderPath: docker.folderPath,
-      toolchainFolderPath: toolchain.folderPath,
+    const { toolchain, docker, prepare } = await setUpVolume(() =>
+    {
+      return `[ "$1" = cp ] && { trap 'exit 0' INT; kill -INT $PPID; /bin/sleep 1; }
+exit 0`;
     });
+
+    const { error } = await prepare();
 
     expect(error).toEqual({
       code: 'docker-run-failed',
@@ -231,8 +299,7 @@ exit 0`);
 
   it('names the process that copies the same toolchain, and touches nothing of it', async () =>
   {
-    const toolchain = await createSpecToolchain();
-    const docker = await createSpecDocker('exit 0');
+    const { toolchain, docker, prepare } = await setUpVolume();
     let error: BellError | null = null;
 
     await runInClaimedFolder({
@@ -240,10 +307,7 @@ exit 0`);
       held: { code: 'toolchain-busy', holderClause: 'The spec', rerunText: 'it' },
       run: async () =>
       {
-        ({ error } = await prepareSpecVolume({
-          dockerFolderPath: docker.folderPath,
-          toolchainFolderPath: toolchain.folderPath,
-        }));
+        ({ error } = await prepare());
 
         return { success: true, value: null };
       },
@@ -254,7 +318,7 @@ exit 0`);
       message: `Another bell copies the toolchain into its Docker volume, the process ${process.pid}.`,
       fix: expect.stringMatching(/^Wait until it has ended, then run `bell build` again\. /u) as unknown,
     });
-    expect(await loadSpecDockerCalls(docker.callsPath)).toEqual([LIST_CALL]);
+    expect(await loadSpecDockerCalls(docker.callsPath)).toEqual([await buildListCall(toolchain.folderPath)]);
   });
 
   it('copies nothing where another bell ended its copy since the first look', async () =>
@@ -269,9 +333,17 @@ exit 0`);
 printf '%s\\n' "$*" >> "$folder/calls"`,
     );
 
-    expect(await prepareSpecVolume({ dockerFolderPath: dockerFolderPath, toolchainFolderPath: toolchain.folderPath }))
-      .toEqual({ error: null, copyCount: 0 });
-    expect(await loadSpecDockerCalls(join(dockerFolderPath, 'calls'))).toEqual([LIST_CALL, LIST_CALL]);
+    const preparation = await prepareSpecVolume({
+      dockerFolderPath: dockerFolderPath,
+      toolchainFolderPath: toolchain.folderPath,
+      imagePull: 'missing',
+    });
+
+    expect(preparation).toEqual({ error: null, copyCount: 0 });
+
+    const listCall = await buildListCall(toolchain.folderPath);
+
+    expect(await loadSpecDockerCalls(join(dockerFolderPath, 'calls'))).toEqual([listCall, listCall]);
   });
 
   it('answers docker-not-found where no docker is on the PATH', async () =>
@@ -281,6 +353,7 @@ printf '%s\\n' "$*" >> "$folder/calls"`,
     const { error } = await prepareSpecVolume({
       dockerFolderPath: await createTemporaryFolder(),
       toolchainFolderPath: toolchain.folderPath,
+      imagePull: 'missing',
     });
 
     expect(error?.code).toBe('docker-not-found');
