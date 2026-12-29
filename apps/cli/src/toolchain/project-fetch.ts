@@ -1,8 +1,9 @@
 import type { CompilerPin } from '@rattlebell/contract/compilers';
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
 import type { CommandContext } from '../command.ts';
+import type { FetchedImage } from './project-image.ts';
 import type { StoreInstallResult } from './project-toolchain.ts';
 
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
@@ -10,22 +11,12 @@ import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
-import { compilerImage } from './compiler-image.ts';
-import { pullDockerImage } from './docker/client.ts';
-import { COMPILER_IMAGE_TEXT } from './docker/faults.ts';
-import { loadDockerImageState, toDockerCall } from './docker/start.ts';
 import { findMacHostFault } from './host.ts';
+import { prepareCompilerImage } from './project-image.ts';
 import { loadCompilerRoute } from './project-run.ts';
 import { findLockedRelease, installIntoStore } from './project-toolchain.ts';
 
 const COMMAND_TEXT = 'bell fetch';
-
-type FetchedImage = {
-  // With its digest, as Docker takes it.
-  reference: string;
-  // false when the machine held it already.
-  isPulled: boolean;
-};
 
 export type ProjectToolchainFetch = {
   toolchain: StoreInstallResult;
@@ -58,42 +49,6 @@ const fetchMacToolchain = async (
   return installed.success
     ? { success: true, value: { toolchain: macToolchain, ...installed.value } }
     : installed;
-};
-
-const pullCompilerImage = (params: FetchParams): Promise<BellError | null> =>
-{
-  params.context.report({ kind: 'activity', label: `Pulling ${COMPILER_IMAGE_TEXT}`, progress: null });
-
-  return pullDockerImage({
-    ...toDockerCall({
-      context: params.context,
-      commandText: COMMAND_TEXT,
-      folderPath: params.projectFolderPath,
-    }),
-    image: compilerImage.reference,
-  });
-};
-
-const fetchCompilerImage = async (params: FetchParams): Promise<BellResult<FetchedImage>> =>
-{
-  const imageState = await loadDockerImageState({
-    context: params.context,
-    commandText: COMMAND_TEXT,
-    folderPath: params.projectFolderPath,
-    image: compilerImage.reference,
-  });
-
-  if (imageState.kind === 'unavailable')
-  {
-    return { success: false, error: imageState.error };
-  }
-
-  const isMissing = imageState.kind === 'missing';
-  const pullError = isMissing ? await pullCompilerImage(params) : null;
-
-  return pullError === null
-    ? { success: true, value: { reference: compilerImage.reference, isPulled: isMissing } }
-    : { success: false, error: pullError };
 };
 
 // Brings what a later run of the compiler on this machine needs; what the machine holds already costs no request. The
@@ -131,16 +86,22 @@ export const fetchProjectToolchain = async (
     return route;
   }
 
-  const image: BellResult<FetchedImage | null> = route.value.kind === 'native'
-    ? { success: true, value: null }
-    : await fetchCompilerImage(params);
+  const key = findLockedRelease(locked) ?? toLockedBuild(locked);
+  const image = await prepareCompilerImage({
+    context: params.context,
+    commandText: COMMAND_TEXT,
+    folderPath: params.projectFolderPath,
+    route: route.value,
+    key: key,
+    purpose: 'fetch',
+  });
 
   if (!image.success)
   {
     return image;
   }
 
-  const installed = await installIntoStore(params.context, findLockedRelease(locked) ?? toLockedBuild(locked));
+  const installed = await installIntoStore(params.context, key);
 
   return installed.success
     ? {

@@ -59,6 +59,7 @@ import {
   pythonToMacRoute,
 } from './host.ts';
 import { formatLocalCompilerNotice, loadLocalCompiler } from './local-compiler.ts';
+import { prepareCompilerImage } from './project-image.ts';
 import {
   findFormatArchives,
   findMissingArchiveTexts,
@@ -80,6 +81,9 @@ type RunParams = Pick<ProjectRun, 'isInterrupted'> & {
   // A run without a bound on its opening leaves it out.
   openingBound?: OpeningBound;
 };
+
+// The folder in which Docker can start, including for a published package outside a project.
+type LocatedRunParams = RunParams & { folderPath: string; };
 
 type TargetedRunParams = RunParams & {
   target: CompilerTarget;
@@ -364,7 +368,7 @@ const settleHeldLinesAfterRun = (
 
 // Null once the toolchain stands where the route has a container find it.
 const prepareToolchainPlace = async (
-  params: RunParams & {
+  params: LocatedRunParams & {
     route: CompilerRoute;
     toolchainFolderPath: string;
     reportLine: ProjectRun['reportLine'];
@@ -376,14 +380,8 @@ const prepareToolchainPlace = async (
     return null;
   }
 
-  const dockerCall = toDockerCall({
-    context: params.context,
-    commandText: params.commandText,
-    folderPath: params.context.cwd,
-  });
-
   return prepareToolchainVolume({
-    ...dockerCall,
+    ...toDockerCall(params),
     toolchainFolderPath: params.toolchainFolderPath,
     image: compilerImage.reference,
     imagePull: params.route.imagePull,
@@ -403,7 +401,7 @@ const prepareToolchainPlace = async (
 // Loads the toolchain and readies the proof system on a route that was settled before. It asks for no project of the
 // user: what the run works on may come from anywhere.
 export const openToolchainRun = async <TKey extends LockedArchives, TToolchain extends InstalledToolchain>(
-  params: RunParams & {
+  params: LocatedRunParams & {
     route: CompilerRoute;
     key: TKey;
     loadToolchain: LoadToolchain<TKey, TToolchain>;
@@ -415,6 +413,13 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
   if (!held.success)
   {
     return held;
+  }
+
+  const image = await prepareCompilerImage({ ...params, purpose: 'run' });
+
+  if (!image.success)
+  {
+    return image;
   }
 
   const loaded = await params.loadToolchain({
@@ -433,7 +438,7 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
 };
 
 const prepareRun = async <TToolchain extends UnpackedToolchain>(
-  params: RunParams & { route: CompilerRoute; toolchain: TToolchain; },
+  params: LocatedRunParams & { route: CompilerRoute; toolchain: TToolchain; },
 ): Promise<BellResult<ToolchainRun<TToolchain>>> =>
 {
   const output = createCompilerOutput(params.context, params.route);
@@ -801,7 +806,12 @@ const openLocalBuild = (params: TargetedRunParams, folderPath: string): Promise<
     }
 
     params.context.report({ kind: 'notice', text: formatLocalCompilerNotice(local.value) });
-    const run = await prepareRun({ ...params, route: route.value, toolchain: local.value });
+    const run = await prepareRun({
+      ...params,
+      folderPath: files.project.folderPath,
+      route: route.value,
+      toolchain: local.value,
+    });
 
     return run.success ? { success: true, value: { ...run.value, route: route.value } } : run;
   });

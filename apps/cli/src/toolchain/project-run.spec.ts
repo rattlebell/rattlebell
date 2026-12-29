@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
@@ -20,14 +21,20 @@ import {
   buildSpecPerson,
   listSpecNoticeTexts,
   SPEC_CONTAINER_HOST,
+  SPEC_INTEL_MAC_HOST,
   SPEC_MAC_HOST,
   SPEC_SUPPORTED_HOST,
   SPEC_UNSUPPORTED_HOST,
   SPEC_WINDOWS_HOST,
 } from '../testing/command-context.ts';
 import { SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
-import { SPEC_COMPILER_TEXT, specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
-import { createSpecDocker, listSpecDockerVolumes } from '../testing/docker.ts';
+import {
+  SPEC_COMPILER_TEXT,
+  specBuildBytes,
+  specLockedMacBuild,
+  specLockedRelease,
+} from '../testing/compiler-release.ts';
+import { createSpecDocker, listSpecDockerVolumes, loadSpecDockerCalls } from '../testing/docker.ts';
 import { createSpecLocalCompiler, SPEC_LOCAL_COMMIT } from '../testing/local-compiler.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
 import {
@@ -367,6 +374,111 @@ describe('openBuildRun', () =>
 
     expect(error.code).toBe('registry-unreachable');
     expect(project.proofSystem.starts).toEqual([]);
+  });
+
+  it.each([
+    {
+      title: 'without emulation',
+      script: 'echo "exec /lib64/ld-linux-x86-64.so.2: exec format error" >&2; exit 126',
+      reason: 'exec format error',
+    },
+    { title: 'where an instruction stops the loader', script: 'exit 132', reason: 'instruction' },
+    {
+      title: 'where the processor advertises AVX2 but the loader cannot use it',
+      script:
+        'echo "x86.cpu_features.features[0x1].cpuid[0x1]=0x239ca7eb"; echo "x86.cpu_features.features[0x1].active[0x1]=0x218c0309"',
+      reason: 'AVX2',
+    },
+  ])('asks for no toolchain on Apple silicon $title', async ({ script, reason }) =>
+  {
+    fakeRegistry.reset();
+    const docker = await createSpecDocker(`[ "$1" = image ] && exit 0
+${script}`);
+    const project = await setUp({
+      host: SPEC_MAC_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+      fetch: fakeRegistry.fetch,
+    });
+
+    const error = getSpecError(await openSpecBuildRun(project.context));
+
+    expect(error.code).toBe('host-unsupported');
+    expect(error.message).toContain(reason);
+    expect(error.fix).toContain('Rosetta');
+    expect(error.fix).toContain('bell build');
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(project.proofSystem.starts).toEqual([]);
+    const calls = await loadSpecDockerCalls(docker.callsPath);
+    const run = calls.find((call) => call.startsWith('run '));
+    expect(run).toContain('--pull never --platform linux/amd64 --network none');
+    expect(run).toContain('--entrypoint /lib64/ld-linux-x86-64.so.2');
+    expect(run).toContain('--list-diagnostics');
+    expect(run).not.toContain('--mount');
+  });
+
+  it('ends a failed check before a download and removes its own container alone', async () =>
+  {
+    fakeRegistry.reset();
+    const docker = await createSpecDocker(`[ "$1" = image ] && exit 0
+echo "x86.cpu_features.features[0x1].active[0x1]=0x0"
+kill -KILL $$`);
+    const project = await setUp({
+      host: SPEC_MAC_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+      fetch: fakeRegistry.fetch,
+    });
+
+    const error = getSpecError(await openSpecBuildRun(project.context));
+
+    expect(error.code).toBe('docker-run-failed');
+    expect(error.message).not.toContain('x86.cpu_features');
+    expect(fakeRegistry.requests).toEqual([]);
+    const calls = await loadSpecDockerCalls(docker.callsPath);
+    const name = /--name (\S+)/u.exec(calls[2] ?? '')?.[1];
+    expect(name).toMatch(/^rattlebell-/u);
+    expect(calls.slice(3)).toEqual([`rm --force ${name}`]);
+  });
+
+  it('checks the emulation on Arm Linux before downloading a missing proof kit alone', async () =>
+  {
+    fakeRegistry.reset();
+    const docker = await createSpecDocker('echo "x86.cpu_features.features[0x1].active[0x1]=0x0"');
+    const project = await setUp({
+      host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' },
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+      fetch: fakeRegistry.fetch,
+    });
+    getSpecValue(
+      await project.compilers.addBuild({
+        key: toLockedBuild(specLockedRelease),
+        archive: Readable.from([specBuildBytes]),
+        expectedSizeBytes: specBuildBytes.length,
+      }),
+    );
+
+    getSpecValue(await openSpecBuildRun(project.context));
+    const error = getSpecError(await openProofRun({ context: project.context, commandText: 'bell check' }));
+
+    expect(error.code).toBe('host-unsupported');
+    expect(error.fix).toContain('amd64');
+    expect(error.fix).toContain('bell check');
+    expect(fakeRegistry.requests).toEqual([]);
+    expect((await loadSpecDockerCalls(docker.callsPath)).filter((call) => call.startsWith('run '))).toHaveLength(1);
+  });
+
+  it('asks Docker for no emulation on an Intel Mac, even before a download', async () =>
+  {
+    fakeRegistry.reset();
+    fakeRegistry.answerRoute(SPEC_TOOLCHAIN_LIST_ROUTE, [UNREACHABLE_ANSWER]);
+    const docker = await createSpecDocker('exit 1');
+    const project = await setUp({
+      host: SPEC_INTEL_MAC_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+      fetch: fakeRegistry.fetch,
+    });
+
+    expect(getSpecError(await openSpecBuildRun(project.context)).code).toBe('registry-unreachable');
+    expect(await loadSpecDockerCalls(docker.callsPath)).toEqual(['version --format {{.Server.Os}}']);
   });
 
   it('runs in a container on another platform, without a notice, and sends the program there too', async () =>

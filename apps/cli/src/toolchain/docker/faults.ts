@@ -155,12 +155,16 @@ export const explainContainerFailure = (error: BellError): BellError =>
 };
 
 // What bell has Docker do beside its runs.
-type DockerTask = 'image-pull' | 'toolchain-copy';
+type DockerTask = 'image-pull' | 'emulation-check' | 'toolchain-copy';
 
 const dockerTaskTexts: Record<DockerTask, { failure: string; causeExamples: string; }> = {
   'image-pull': {
     failure: 'Docker could not download the image the Rattle compiler runs in',
     causeExamples: 'the network, a proxy Docker does not know, or a full disk',
+  },
+  'emulation-check': {
+    failure: 'Docker could not check the x86-64 emulation in the image the Rattle compiler runs in',
+    causeExamples: 'the settings of the x86-64 emulation',
   },
   'toolchain-copy': {
     failure: 'Docker could not copy the toolchain into a volume',
@@ -350,6 +354,25 @@ export const dockerRunOutcomeToEnd = (params: {
   return { success: true, value: params.outcome };
 };
 
+const formatEmulationFix = (params: { platform: string; commandText: CompilerCommandText; }): string =>
+{
+  const emulationFix = params.platform === 'darwin'
+    ? `Turn on Rosetta for x86-64/amd64 emulation in Docker Desktop on macOS 15 or later, then run \`${params.commandText}\` again`
+    : `Renew the amd64 emulation with \`${AMD64_EMULATION_COMMAND}\`, then run \`${params.commandText}\` again, since QEMU emulates AVX2 from version 7.2 on`;
+
+  return `${emulationFix}; otherwise run \`${params.commandText}\` on an x86-64 Linux machine with AVX2.`;
+};
+
+export const buildEmulationAvx2Error = (params: { platform: string; commandText: CompilerCommandText; }): BellError =>
+{
+  return {
+    code: 'host-unsupported',
+    message:
+      'In the Docker image of the compiler, the emulated x86-64 CPU lacks AVX2, which the Rattle compiler needs.',
+    fix: formatEmulationFix(params),
+  };
+};
+
 // 128 plus SIGILL, the status of a program the CPU refused an instruction.
 const ILLEGAL_INSTRUCTION_EXIT_CODE = 132;
 
@@ -382,14 +405,10 @@ export const findIllegalInstructionError = (params: {
     };
   }
 
-  const emulationFix = params.platform === 'darwin'
-    ? `Turn on Rosetta for x86-64/amd64 emulation in Docker Desktop on macOS 15 or later, then run \`${params.commandText}\` again`
-    : `Renew the amd64 emulation with \`${AMD64_EMULATION_COMMAND}\`, then run \`${params.commandText}\` again, since QEMU emulates AVX2 from version 7.2 on`;
-
   return {
     code: 'host-unsupported',
     message:
       `In the container, ${params.subject} stopped on an instruction the emulated x86-64 CPU lacks, most likely AVX2.`,
-    fix: `${emulationFix}; otherwise run \`${params.commandText}\` on an x86-64 Linux machine with AVX2.`,
+    fix: formatEmulationFix(params),
   };
 };

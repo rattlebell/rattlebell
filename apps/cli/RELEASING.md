@@ -42,6 +42,14 @@ curl -s -H 'Accept: application/vnd.oci.image.index.v1+json' https://gcr.io/v2/d
 
 Take the `digest` of the entry whose `platform` is `linux` with the architecture `amd64`, never the digest of the index itself. When it differs from the pinned one, replace it, and run the three commands in an example on a Mac before the release. The image must keep Python 3.11 or later at `pythonPath`.
 
+Check that the new image still reports the active CPU features that `src/toolchain/project-image.ts` reads before a download. With the new image reference in `$image`, the following command should print a line beginning with `x86.cpu_features.features[0x1].active[0x1]=0x`.
+
+```sh
+docker run --rm --platform linux/amd64 --network none --read-only \
+  --entrypoint /lib64/ld-linux-x86-64.so.2 "$image" --list-diagnostics \
+  | grep -F 'x86.cpu_features.features[0x1].active[0x1]='
+```
+
 Never delete a published version of `ghcr.io/rattlebell/checker`: a `bell` before 0.9.0 runs its `bell check` in Docker in the one it pins, and would fail.
 
 Draw the terminal picture of the README anew, from the root of the repository, look at both files it writes into `.github/assets`, and commit them. It records a session of the real `bell`, so it needs the network and a machine that runs `bell check`:

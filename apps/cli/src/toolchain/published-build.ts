@@ -162,6 +162,7 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
   const toolchainRun = await openToolchainRun({
     context: params.context,
     commandText: params.commandText,
+    folderPath: params.context.store.rootFolderPath,
     route: params.prepared.route,
     key: toLockedBuild(params.prepared.toolchain),
     loadToolchain: installBuildToolchain,

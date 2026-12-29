@@ -25,7 +25,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import { buildNotStoredError } from '../lib/offline.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { SPEC_CONTAINER_HOST, SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
+import { SPEC_CONTAINER_HOST, SPEC_UNSUPPORTED_HOST, SPEC_WINDOWS_HOST } from '../testing/command-context.ts';
 import {
   SPEC_COMPILER_TEXT,
   specListedMacBuild,
@@ -424,20 +424,23 @@ describe('loadVersionContracts of a build on this machine', () =>
     expect(listDownloadPaths()).toEqual([]);
   });
 
-  it('finds Docker also on a machine that installed nothing yet', async () =>
-  {
-    serveSpecPublished({});
-    serveSpecToolchain(specListedRelease);
-    const docker = await createSpecDocker('exit 0');
-    const machine = await createSpecContractsMachine({
-      host: SPEC_CONTAINER_HOST,
-      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
-    });
+  it.each([SPEC_CONTAINER_HOST, SPEC_WINDOWS_HOST])(
+    'finds Docker outside a project on $platform before the first install',
+    async (host) =>
+    {
+      serveSpecPublished({});
+      serveSpecToolchain(specListedRelease);
+      const docker = await createSpecDocker('exit 0');
+      const machine = await createSpecContractsMachine({
+        host: host,
+        env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+      });
 
-    getSpecValue(await loadSpecVersion(machine.context));
+      getSpecValue(await loadSpecVersion(machine.context));
 
-    expect(machine.proofSystem.starts).toMatchObject([{ route: { kind: 'container' } }]);
-  });
+      expect(machine.proofSystem.starts).toMatchObject([{ route: { kind: 'container' } }]);
+    },
+  );
 
   it('names the image, each tarball, and the toolchain in one error offline', async () =>
   {

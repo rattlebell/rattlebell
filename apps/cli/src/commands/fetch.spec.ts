@@ -89,7 +89,7 @@ const listArchiveRequests = (): string[] =>
   return fakeRegistry.requests.map((request) => request.path).filter((path) => archivePaths.includes(path));
 };
 
-const pullsImageScript = '[ "$1" = pull ]';
+const pullsImageScript = '[ "$1" = pull ] || [ "$1" = run ]';
 
 describe('fetchCommand', () =>
 {
@@ -278,9 +278,26 @@ Docker image of the compiler                                  pulled
     );
   });
 
-  it('pulls no image the machine holds', async () =>
+  it('brings no release for an emulation without AVX2, even where Docker holds its image', async () =>
   {
-    const docker = await createSpecDocker('[ "$1" = image ]');
+    const docker = await createSpecDocker('echo "x86.cpu_features.features[0x1].active[0x1]=0x9"');
+    const { machine } = await createSpecCheckout({
+      host: SPEC_CONTAINER_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+    });
+
+    const error = getSpecError(await runFetchOn(machine));
+
+    expect(error.code).toBe('host-unsupported');
+    expect(error.fix).toContain('bell fetch');
+    expect(listArchiveRequests()).toEqual([]);
+  });
+
+  it('pulls no image the machine holds and only checks emulation before a download', async () =>
+  {
+    const docker = await createSpecDocker(`[ "$1" = image ] && exit 0
+[ "$1" = run ] || exit 1
+echo "x86.cpu_features.features[0x1].active[0x1]=0x218c0329"`);
     const { machine } = await createSpecCheckout({
       host: SPEC_CONTAINER_HOST,
       env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
@@ -289,7 +306,11 @@ Docker image of the compiler                                  pulled
     const fetched = getSpecValue(await runFetchOn(machine));
 
     expect(fetched).toMatchObject({ macToolchain: null, image: { isPulled: false } });
+    getSpecValue(await runFetchOn(machine));
     expect((await loadSpecDockerCalls(docker.callsPath)).map((call) => call.split(' ')[0])).toEqual([
+      'version',
+      'image',
+      'run',
       'version',
       'image',
     ]);
