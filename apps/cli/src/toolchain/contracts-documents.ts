@@ -1,4 +1,4 @@
-import type { BuiltContractsDocument } from '@rattlebell/contract/contracts-document';
+import type { BuiltContractsDocument, ContractsDocument } from '@rattlebell/contract/contracts-document';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -31,11 +31,18 @@ import { openBuildRun, openLockedToolchain, runProjectCommand, toBuildKey } from
 import { installBuildToolchain } from './project-toolchain.ts';
 import { findMissingBuildTexts, loadPublishedProject, resolveReportedPackage } from './published-project.ts';
 
-export type LoadedContracts = {
+type LoadedContractsServed = {
+  origin: 'registry';
+  document: ContractsDocument;
+};
+
+type LoadedContractsBuilt = {
   // On this machine, from the source of a published version or of the project at hand.
   origin: 'version-build' | 'project-build';
   document: BuiltContractsDocument;
 };
+
+export type LoadedContracts = LoadedContractsServed | LoadedContractsBuilt;
 
 type ContractsParams = {
   context: CommandContext;
@@ -153,7 +160,8 @@ const chooseToolchain = async (
     : { success: true, value: toolchain };
 };
 
-// The user cannot mend the source of others. Its archive is unpacked once anything of it can be at fault.
+// The user cannot mend the source of others. Each error that takes this fix comes after the archive was unpacked, so the
+// folder it names exists.
 const formatVersionSourceFix = (params: VersionContractsParams, resolved: ResolvedPackage): string =>
 {
   const folderPath = params.context.store.getPackageFolderPath({
@@ -216,9 +224,30 @@ const openVersionRun = async (
     : project;
 };
 
-// The contracts of one published version, whatever its age and whether it is yanked. It reads and writes no folder of
-// the user.
-export const loadVersionContracts = async (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
+// null where the registry has none of the version. It answers not-found for a version it does not know and, while it
+// lacks the route, for every version; the build tells the two apart.
+const findServedDocument = async (params: VersionContractsParams): Promise<BellResult<ContractsDocument | null>> =>
+{
+  params.context.report({
+    kind: 'activity',
+    label: `Asking the registry for the contracts of ${formatPackageVersionDisplayName(params.name, params.version)}`,
+    progress: null,
+  });
+
+  const reading = await params.context.registry.packages.getContractsDocument({
+    name: params.name,
+    version: params.version,
+  });
+
+  if (!reading.success)
+  {
+    return reading.error.code === 'not-found' ? { success: true, value: null } : reading;
+  }
+
+  return { success: true, value: reading.value.state === 'available' ? reading.value : null };
+};
+
+const buildVersionContracts = async (params: VersionContractsParams): Promise<BellResult<LoadedContractsBuilt>> =>
 {
   const resolved = await resolveReportedPackage({
     report: params.context.report,
@@ -269,6 +298,27 @@ export const loadVersionContracts = async (params: VersionContractsParams): Prom
   return document.success
     ? { success: true, value: { origin: 'version-build', document: document.value } }
     : document;
+};
+
+// The contracts of one published version, whatever its age and whether it is yanked: as the registry serves them, else
+// built on this machine, which alone works offline. It reads and writes no folder of the user.
+export const loadVersionContracts = async (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
+{
+  if (params.context.offline !== null)
+  {
+    return buildVersionContracts(params);
+  }
+
+  const served = await findServedDocument(params);
+
+  if (!served.success)
+  {
+    return served;
+  }
+
+  return served.value === null
+    ? buildVersionContracts(params)
+    : { success: true, value: { origin: 'registry', document: served.value } };
 };
 
 // The contracts of the installed project as its files stand, with the toolchain it pins.

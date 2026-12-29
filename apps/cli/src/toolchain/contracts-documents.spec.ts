@@ -11,13 +11,14 @@ import type { CommandContext } from '../command.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { LoadedContracts, VersionFixes } from './contracts-documents.ts';
 
-import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { foreignLineSchema, foreignTextSchema } from '@rattlebell/contract/foreign-text';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { buildSpecAcceptedCheck } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { buildNotStoredError } from '../lib/offline.ts';
+import { buildSpecContracts, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_CONTAINER_HOST, SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
 import {
@@ -40,6 +41,7 @@ import {
 import { SPEC_YANK, SPEC_YOUNG_FIELDS } from '../testing/published-programs.ts';
 import { listLeftWorkFolders, serveSpecVersion } from '../testing/resolved-packages.ts';
 import {
+  buildSpecContractsRoute,
   buildSpecDocumentRoute,
   serveSpecArchives,
   serveSpecToolchainList,
@@ -71,6 +73,8 @@ const rejectedOutcome: ContractsOutcome = {
     place: { path: 'src/\u202elib.rt', line: 3, column: 7 },
   }],
 };
+
+const httpContractsRoute = buildSpecContractsRoute('acme__http', '1.0.0');
 
 type SpecPublishedFields = {
   httpFields?: Partial<SpecPackageVersionParams>;
@@ -192,7 +196,41 @@ describe('loadVersionContracts', () =>
     expect(await listLeftWorkFolders(machine.context.store)).toEqual([]);
   });
 
-  it('downloads nothing again for a second call, also offline', async () =>
+  it('takes the contracts the registry serves, also on a machine that cannot run the compiler', async () =>
+  {
+    const document = buildSpecContracts({
+      name: 'acme__http',
+      compiler: specLockedRelease.compiler,
+      functions: [buildSpecFunction('acme__http::read')],
+    });
+    fakeRegistry.answerRoute(httpContractsRoute, [buildJsonAnswer(200, { state: 'available', ...document })]);
+    const machine = await createSpecContractsMachine({ host: SPEC_UNSUPPORTED_HOST });
+
+    const loaded = getSpecValue(await loadSpecVersion(machine.context));
+
+    expect(loaded.origin).toBe('registry');
+    expect(loaded.document).toMatchObject(document);
+    expect(fakeRegistry.requests).toHaveLength(1);
+    expect(machine.proofSystem.starts).toEqual([]);
+  });
+
+  it.each([
+    { title: 'has none yet', answer: buildJsonAnswer(200, { state: 'pending' }) },
+    {
+      title: 'does not serve the route',
+      answer: buildJsonAnswer(404, { code: 'not-found', message: 'No such route.', fix: 'Check the path.' }),
+    },
+  ])('builds the document where the registry $title', async (testCase) =>
+  {
+    serveSpecPublished({});
+    serveSpecToolchain(specListedRelease);
+    fakeRegistry.answerRoute(httpContractsRoute, [testCase.answer]);
+    const machine = await createSpecContractsMachine();
+
+    expect(getSpecValue(await loadSpecVersion(machine.context)).origin).toBe('version-build');
+  });
+
+  it('downloads nothing again for a second call, and asks the registry for no contracts offline', async () =>
   {
     serveSpecPublished({});
     serveSpecToolchain(specListedRelease);
@@ -203,6 +241,9 @@ describe('loadVersionContracts', () =>
     // Both tarballs and the build of the toolchain, without its proof kit.
     expect(downloadPaths).toHaveLength(3);
     expect(getSpecValue(await loadSpecVersion(machine.context))).toEqual(first);
+
+    fakeRegistry.answerRoute(httpContractsRoute, [UNREACHABLE_ANSWER]);
+
     expect(getSpecValue(await loadSpecVersion(toOfflineContext(machine.context)))).toEqual(first);
     expect(listDownloadPaths()).toEqual(downloadPaths);
   });
@@ -238,6 +279,9 @@ describe('loadVersionContracts', () =>
   it('refuses a version the registry does not list and one the platform did not accept, before a download', async () =>
   {
     serveSpecPublished({ httpFields: { platform: 'pending' } });
+    fakeRegistry.answerRoute(buildSpecContractsRoute('acme__http', '1.2.0'), [
+      buildJsonAnswer(404, { code: 'not-found', message: 'No version 1.2.0.', fix: 'Check the version.' }),
+    ]);
     const machine = await createSpecContractsMachine();
 
     expect(getSpecError(await loadSpecVersion(machine.context, { version: '1.2.0' })))
@@ -255,9 +299,13 @@ describe('loadVersionContracts', () =>
     expect(getSpecError(await loadSpecVersion(machine.context)).code).toBe('resolution-conflict');
   });
 
-  it('passes on an error of the registry', async () =>
+  it.each([
+    { title: 'its contracts', route: httpContractsRoute },
+    { title: 'its document', route: buildSpecDocumentRoute('acme__http') },
+  ])('passes on an error of the registry for $title', async (testCase) =>
   {
-    fakeRegistry.answerRoute(buildSpecDocumentRoute('acme__http'), [UNREACHABLE_ANSWER]);
+    serveSpecPublished({});
+    fakeRegistry.answerRoute(testCase.route, [UNREACHABLE_ANSWER]);
     const machine = await createSpecContractsMachine();
 
     expect(getSpecError(await loadSpecVersion(machine.context)).code).toBe('registry-unreachable');

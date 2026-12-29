@@ -22,8 +22,13 @@ export const buildSpecDocumentRoute = (name: string): string =>
   return `GET /api/v1/packages/${name}/document`;
 };
 
+export const buildSpecContractsRoute = (name: string, version: string): string =>
+{
+  return `GET /api/v1/packages/${name}/versions/${version}/contracts`;
+};
+
 // Puts the document of a package with these versions on the fakeRegistry, in the place of what it served for the
-// package. Each is old enough for an install where it states no other time.
+// package. Each is old enough for an install where it states no other time, and none has a contracts document.
 export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<SpecPackageVersionParams>)[]): void =>
 {
   const [firstVersion] = versions;
@@ -42,6 +47,12 @@ export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<Spe
   });
 
   fakeRegistry.answerRoute(buildSpecDocumentRoute(firstVersion.name), [buildJsonAnswer(200, document)]);
+  versions.forEach((version) =>
+  {
+    fakeRegistry.answerRoute(buildSpecContractsRoute(version.name, version.version), [
+      buildJsonAnswer(200, { state: 'none' }),
+    ]);
+  });
 };
 
 // Puts one version of a library on the fakeRegistry, in the place of what it served for the package.

@@ -16,7 +16,7 @@ import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import { buildSpecClause, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
+import { buildSpecClause, buildSpecContracts, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
@@ -27,6 +27,7 @@ import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { createSpecProofSystem } from '../testing/proof-system.ts';
 import { SPEC_YANK } from '../testing/published-programs.ts';
 import {
+  buildSpecContractsRoute,
   buildSpecDocumentRoute,
   serveSpecArchives,
   serveSpecToolchainList,
@@ -156,6 +157,24 @@ describe('bell diff of two published versions', () =>
     });
     expect(failingRun.exitStatus).toBe(testCase.exitStatus);
     expect(parseResult(failingRun)).toMatchObject({ failsOnWeaker: true });
+  });
+
+  it('compares contracts the registry serves with ones it builds on this machine', async () =>
+  {
+    serveSpecShapes({ '1.0.0': {}, '1.1.0': {} });
+    fakeRegistry.answerRoute(buildSpecContractsRoute('acme__shapes', '1.0.0'), [
+      buildJsonAnswer(200, { state: 'available', ...buildSpecContracts({ functions: [scale] }) }),
+    ]);
+    const machine = await createSpecDiffMachine({ '1.1.0': [guardedScale] }, '/nowhere');
+
+    const run = await machine.runDiff(['@acme/shapes@1.0.0', '--json']);
+
+    expect(parseResult(run)).toMatchObject({
+      before: { version: '1.0.0', origin: 'registry' },
+      after: { version: '1.1.0', origin: 'version-build' },
+      changes: [{ tier: 'weaker' }],
+    });
+    expect(machine.proofSystem.contractsRuns).toHaveLength(1);
   });
 
   it('takes the newest version that is not yanked for the later one', async () =>

@@ -691,7 +691,7 @@ The result of [bell mutate](/docs/mutating) holds:
 The result of [bell diff](/docs/comparing-contracts) has a `kind`. `no-published-version` stands for a project with nothing to compare with, and holds its `name` and its `version` alone. `compared` holds:
 
 - `name`: the package.
-- `before` and `after`: the two versions, each with its `version`, the `compiler` that read it, and its `origin`: `version-build` for a published version and `project-build` for the project, both read on this machine.
+- `before` and `after`: the two versions, each with its `version`, the `compiler` that read it, and its `origin`, which says [where its contracts come from](/docs/comparing-contracts#where-the-contracts-come-from): `registry` for a published version whose contracts the registry served, `version-build` for one whose source was read on this machine, and `project-build` for the project, read here too.
 - `changes`: every change, the ones that ask for the most care first. Each holds:
   - `subject`: `function` or `type`.
   - `path`: its path in the later version, or in the earlier one for what is gone.

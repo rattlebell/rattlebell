@@ -71,9 +71,9 @@ So for a package you do not trust:
 
 ### Comparing two versions
 
-[bell diff](/docs/comparing-contracts) hands the source of a published version, and of the packages below it, to the compiler as well, though never to the prover. The archives are checked against the integrities the registry lists, and the compiler reaches what the section above says.
+[bell diff](/docs/comparing-contracts) takes the contracts of a published version from the registry. [Where the registry has none](/docs/comparing-contracts#where-the-contracts-come-from), it hands the source of the version, and of the packages below it, to the compiler as well, though never to the prover. The archives are checked against the integrities the registry lists, and the compiler reaches what the section above says.
 
-It takes a yanked version, and one younger than the minimum release age, and asks no question. It installs nothing, writes nothing into a project, and starts no program of the package, and it is there for the look at a version before you take it: which contracts the fresh one weakens, or what a yanked one promised that you still use. It takes no version the platform has not accepted.
+It takes a yanked version, and one younger than the minimum release age, and asks no question. It installs nothing, writes nothing into a project, and starts no program of the package, and it is there for the look at a version before you take it: which contracts the fresh one weakens, or what a yanked one promised that you still use. It hands the compiler no version the platform has not accepted.
 
 ## Running a published program
 

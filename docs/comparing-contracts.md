@@ -105,11 +105,13 @@ An unknown change can break a caller or not. Where that decides the version, the
 
 ## Where the contracts come from
 
-`bell diff` builds the list of contracts on this machine, from the source of each version. For that it needs a machine that [runs the compiler](/docs/building#where-the-compiler-runs), directly or in Docker, and downloads what the store lacks: the version, the packages below it, and the [toolchain](/docs/toolchains), without its proof kit. It proves nothing, and it starts no program of a package. With all of that in the store, comparing two versions of a small package takes about two seconds.
+For a published version, `bell diff` asks the registry for its [contracts document](/docs/contracts-document) first. Two versions that both have one take neither a compiler nor a download of their source.
 
-The compiler that proved a version also reads it, and the pinned one reads the project. Where the registry no longer lists that compiler, the newest one takes its place. So two compilers can read the two versions. They can print the same source in different ways, so the output then names both, and marks each change that no text of the source shows as one that can stem from the compiler alone.
+Where the registry has no document, and always for a project and with [`--offline`](/docs/offline), `bell diff` builds the list of contracts on this machine, from the source. For that it needs a machine that [runs the compiler](/docs/building#where-the-compiler-runs), directly or in Docker, and downloads what the store lacks: the version, the packages below it, and the [toolchain](/docs/toolchains), without its proof kit. It proves nothing, and it starts no program of a package. With all of that in the store, comparing two versions of a small package takes about two seconds.
 
-A version the [platform](/docs/platform-checks) has not accepted cannot be read: the command ends with `version-not-accepted`. That holds for a version whose check still runs too. In a project, run `bell diff` again once the platform accepted the newest version; until then, name two published versions to compare those.
+The compiler that proved a version also reads it, and the pinned one reads the project. On this machine, the newest one takes the place of a compiler the registry no longer lists. So two compilers can read the two versions. They can print the same source in different ways, so the output then names both, and marks each change that no text of the source shows as one that can stem from the compiler alone.
+
+`bell diff` builds no list for a version the [platform](/docs/platform-checks) has not accepted. So where the registry has no document of such a version, the command ends with `version-not-accepted`, also while the check of the version still runs. In a project, run `bell diff` again once the platform accepted the newest version; until then, name two published versions to compare those.
 
 ## Exit status
 
