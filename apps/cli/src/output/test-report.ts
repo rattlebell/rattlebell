@@ -216,22 +216,33 @@ const buildHeadline = (counts: TestResult['counts']): Headline =>
 const buildSummaryBlock = (report: TestResult): Block =>
 {
   const { counts } = report;
+  const proofLine = buildProofLine(report);
+  const lines = report.emptyRunFailed === true
+    ? [parseProse('`--fail-on-empty` requires at least one test to run'), proofLine]
+    : [proofLine];
 
   if (report.tests.length === 0)
   {
     const title = formatNoTestTitle(report);
-    const proofLine = buildProofLine(report);
+
+    if (report.emptyRunFailed === true)
+    {
+      return buildStatus({ state: 'broken', title: title, lines: lines });
+    }
 
     // A name no test has is most likely mistyped, while nothing is wrong with a project that has no test yet.
     return report.nameFilter === null
       ? buildNote(title, proofLine)
-      : buildStatus({ state: 'attention', title: title, lines: [proofLine] });
+      : buildStatus({ state: 'attention', title: title, lines: lines });
   }
 
+  const headline = buildHeadline(counts);
+
   return buildStatus({
-    ...buildHeadline(counts),
+    state: report.emptyRunFailed === true ? 'broken' : headline.state,
+    title: headline.title,
     detail: buildAside(formatDuration(report.durationMs)),
-    lines: [buildProofLine(report)],
+    lines: lines,
     body: [{
       kind: 'bar',
       parts: [

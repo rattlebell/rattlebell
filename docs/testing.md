@@ -39,7 +39,7 @@ So take both. A test runs in moments, needs no proof kit, and tells you early th
 ## bell test
 
 ```sh
-bell test [--lib | --bin <program> | --test <file>] [--include-ignored] [<name>]
+bell test [--lib | --bin <program> | --test <file>] [--include-ignored] [--fail-on-empty] [<name>]
 ```
 
 Run it in a project after `bell install`. It needs the pinned toolchain, which it downloads when the store lacks it, and never its [proof kit](/docs/toolchains#proof-kits). It runs where [the compiler runs](/docs/building#where-the-compiler-runs), directly or in Docker.
@@ -107,7 +107,9 @@ The status counts the tests. When none failed, its title says what that shows: `
 
 `bell test` starts no proof for that line. `bell check` and `bell prove` remember their answers on this machine, together with a hash of all they read: the sources of every package, the settings, and the toolchain. The line counts a proof only where the tested sources have the same hash, so after an edit in `src/` it is gone until the next proof. Of several proofs of the same sources, the one that accepted the most packages stays, unless a later one refuses a package it accepted. A change in `tests/` alone keeps it, since no proof reads that folder.
 
-A project without a test is no failure: `bell test` says so and ends with 0. The same holds for a name that no test has.
+By default, `bell test` ends with 0 when a project has no tests, a name matches nothing or every selected test was left out.
+
+Use `--fail-on-empty` in a CI job that needs to run at least one test. For example, `bell test --lib --fail-on-empty rounds` ends with 2 if the library no longer has a matching test or every match is marked `#[ignore]`. Add `--include-ignored` to run those matches too.
 
 In a package named `app`, and in one that depends on such a package, directly or through another, the examples in the docs are left out, and a line says so. The toolchain builds each example under that very name, so none of them compiles there. The other tests run.
 
@@ -125,9 +127,9 @@ A test may run as long as it likes: `bell test` sets no limit, and Ctrl-C stops 
 
 | Status | Outcome                                                           |
 | ------ | ----------------------------------------------------------------- |
-| `0`    | No test failed, also when there is none.                          |
+| `0`    | No test failed and any requirement to run a test was met.         |
 | `1`    | The command ends with an error, such as a mistake in the sources. |
-| `2`    | A test failed.                                                    |
+| `2`    | A test failed, or no test ran with `--fail-on-empty`.             |
 
 ## The JSON result
 
@@ -140,4 +142,4 @@ With `--json`, the result holds:
 - `tests`: an entry for each test, with its `target`, its `name`, and its `outcome`, `passed`, `left-out`, or `failed`. An example in the docs has the target kind `documentation`. One left out also holds a `reason`, `null` where its source marks it `#[ignore]`. A failed one holds its `failure`: the `crateName`, the `message`, the `place` or `null`, and in `printedText` what else it printed;
 - `proof`: `null` where `bell` knows no proof of these sources, or none that accepted a package, else the command it was `provedBy` and its `packages`, each in the form of [bell check](/docs/checking#the-json-result).
 
-`ok` is `true` also when a test failed, with the exit status `2`. See [JSON output](/docs/json-output).
+`ok` is `true` also with exit status `2`. Only when `--fail-on-empty` causes that status does the result include `emptyRunFailed` with the value `true`. The count of failed tests stays zero in that case. See [JSON output](/docs/json-output).
