@@ -5,6 +5,7 @@ import type { FormatterLine } from './format-answer.ts';
 import { describe, expect, it } from 'vitest';
 
 import { buildAnttProject, prepareText, readFormatterLine, readFormatterRun, restoreText } from './format-answer.ts';
+import { toolPathSchema } from './tool-places.ts';
 
 const encodeText = (text: string): Uint8Array =>
 {
@@ -102,10 +103,10 @@ describe('buildAnttProject', () =>
   it('mounts the library and the modules of the kit for the copies', () =>
   {
     const text = buildAnttProject({
-      toolchainFolderPath: '/toolchain',
+      toolchainFolderPath: toolPathSchema.parse('/toolchain'),
       name: 'sources',
       sourceFolderPath: '.',
-      moduleProjectPaths: { RattleSep: '/work/kit-modules/RattleSep' },
+      moduleProjectPaths: { RattleSep: toolPathSchema.parse('/work/kit-modules/RattleSep') },
     });
 
     expect(JSON.parse(text)).toEqual({
@@ -118,9 +119,9 @@ describe('buildAnttProject', () =>
   it('mounts the library alone for a module of the kit', () =>
   {
     const text = buildAnttProject({
-      toolchainFolderPath: '/toolchain',
+      toolchainFolderPath: toolPathSchema.parse('/toolchain'),
       name: 'RattleSep',
-      sourceFolderPath: '/toolchain/prove/source/logic/sep/src',
+      sourceFolderPath: toolPathSchema.parse('/toolchain/prove/source/logic/sep/src'),
       moduleProjectPaths: {},
     });
 

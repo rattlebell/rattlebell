@@ -40,7 +40,7 @@ import { canCompilerRunTests, cargoRattleIdentity, createCargoRattle } from '../
 import { loadPackageTestFiles } from '../package-tests.ts';
 import { getRootCrate } from '../proof-project.ts';
 import { buildSpecSourceFunction } from '../source-function.fixtures.ts';
-import { getToolFolders, writeToolProject } from './project-folder.ts';
+import { writeToolProject } from './project-folder.ts';
 import { recordedCompilerIntegrities, recordedVersions } from './recorded-runs.fixtures.ts';
 import {
   addPrograms,
@@ -74,6 +74,7 @@ import {
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
 import { EXAMPLE_CRATE_NAME_TAKEN_REASON } from './test-report.ts';
+import { getToolFolders } from './tool-places.ts';
 import { buildProofToolProject, buildTestToolProject } from './tool-project.ts';
 
 // Those that run on a project, as a formatter does not.
@@ -1493,7 +1494,7 @@ const computeDigestInOtherLayout = async (run: TestRun, method: SampleRun['metho
     toolProject: method === 'testProject'
       ? buildProofToolProject(run.project)
       : buildTestToolProject(run.project, run.testFiles),
-    folders: getToolFolders(await createTemporaryFolder()),
+    folders: getToolFolders(await createTemporaryFolder(), join),
     basis: { compilerIntegrity: run.toolchain.integrities.compilerIntegrity, proofSystem: cargoRattleIdentity },
   });
 
@@ -1515,6 +1516,7 @@ export const createSampleProofSystem = (params: {
     pythonPath: params.pythonPath,
     // No program stands there, so no run rests on one of the machine, such as a C compiler.
     pathVariable: join(params.workFolderPath, 'no-programs'),
+    folders: null,
     startTool: params.startTool,
   });
 };

@@ -85,17 +85,6 @@ const getProofRecordPath = (command: string[]): string =>
 // failed.
 const WORK_FOLDER_PLACEHOLDER = '<work folder>';
 
-// The tool starts in the folder of the project, whose path the adapter looks for with the separator of this system.
-const fillInWorkFolder = (
-  line: string,
-  start: Pick<Parameters<StartTool>[0], 'folderPath' | 'workFolderPath'>,
-): string =>
-{
-  return line
-    .replaceAll(`${WORK_FOLDER_PLACEHOLDER}/project`, start.folderPath)
-    .replaceAll(WORK_FOLDER_PLACEHOLDER, start.workFolderPath);
-};
-
 // The hash of each program a run proved, by the name of its crate.
 export type ProgramIntegrities = Record<string, Integrity>;
 
@@ -145,11 +134,11 @@ export const replayRecordedRun = async (recordingName: string, version = recorde
 
       recorded.stderr.forEach((line) =>
       {
-        params.onLine('stderr', fillInWorkFolder(line, params));
+        params.onLine('stderr', line.replaceAll(WORK_FOLDER_PLACEHOLDER, params.workFolderPath));
       });
       recorded.stdout.forEach((line) =>
       {
-        params.onLine('stdout', fillInWorkFolder(line, params));
+        params.onLine('stdout', line.replaceAll(WORK_FOLDER_PLACEHOLDER, params.workFolderPath));
       });
 
       if (recorded.proofRecord !== null)

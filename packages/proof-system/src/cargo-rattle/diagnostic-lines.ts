@@ -3,6 +3,7 @@ import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import type { ProjectRunTimedOut, SourceError } from '../proof-system.ts';
+import type { ToolPath } from './tool-places.ts';
 import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
@@ -258,7 +259,7 @@ export const removeQuotedText = (message: string): string =>
 };
 
 // The tool names some files of the project by their absolute path, whose folder says nothing to a person.
-export const removeProjectFolderPath = (text: string, projectFolderPath: string): string =>
+export const removeProjectFolderPath = (text: string, projectFolderPath: ToolPath): string =>
 {
   return text.replaceAll(`${projectFolderPath}/`, '');
 };
