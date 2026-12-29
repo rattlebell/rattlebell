@@ -3,6 +3,7 @@ import type { RouteGroup } from './entry.ts';
 import { advisoriesRoutes } from './advisories.ts';
 import { authRoutes } from './auth.ts';
 import { downloadsRoutes } from './downloads.ts';
+import { membersRoutes } from './members.ts';
 import { organizationsRoutes } from './organizations.ts';
 import { packagesRoutes } from './packages.ts';
 import { publishRoutes } from './publish.ts';
@@ -28,6 +29,7 @@ export const routeGroups = {
   toolchains: toolchainsRoutes,
   trustedPublishing: trustedPublishingRoutes,
   organizations: organizationsRoutes,
+  members: membersRoutes,
 } as const satisfies Record<string, RouteGroup>;
 
 export type RouteGroups = typeof routeGroups;

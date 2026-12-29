@@ -14,3 +14,10 @@ export const accountViewSchema = z.object({
 });
 
 export type AccountView = z.infer<typeof accountViewSchema>;
+
+// What an owner of a scope sees of another account of it.
+export const githubAccountSchema = z.object({
+  // Stands through a rename.
+  githubId: z.number().int().positive(),
+  githubLogin: z.string(),
+});

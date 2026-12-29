@@ -6,7 +6,7 @@ import type { RouteGroup } from './entry.ts';
 
 import { accountTokenKinds } from './entry.ts';
 
-const tokenViewSchema = z.object({
+export const tokenViewSchema = z.object({
   id: z.string(),
   kind: z.enum(accountTokenKinds),
   // The name the account gave a ci token; null for the other kinds.
