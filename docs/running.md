@@ -134,7 +134,7 @@ All of this holds for a script as for a program.
 
 The program reads your stdin and writes your stdout and stderr itself. `bell` writes its own lines to stderr alone, so you can pipe the output of the program.
 
-Ctrl+C reaches the program, and `bell` waits until it ended, so a server can shut down in order. A SIGTERM sent to `bell` alone reaches the program too, but of a script only its shell, and not what the shell started. Windows has no such signal: there Ctrl+C reaches a script and all it started.
+Ctrl+C reaches the program, and `bell` waits until it ended, so a server can shut down in order. A SIGTERM sent to `bell` alone reaches the program too, but of a script only its shell, and not what the shell started. Windows has no such signal: there Ctrl+C reaches a script and all it started, and a program [in Docker](#where-the-program-runs), whose container goes with it.
 
 `bell run` exits with the status of the program, or with 128 plus the number of the signal that ended it, such as 130 after Ctrl+C. Where the program did not start, it exits with 1 and names the error. A program can exit with 1 as well, so a caller that has to tell the two apart takes `--json`.
 
@@ -148,16 +148,17 @@ This keeps the token from a program that prints or sends its environment, and is
 
 ## Where the program runs
 
-The program is one for x86-64 Linux. On such a machine it runs directly, with the rights of your user, also where [the compiler runs in Docker](/docs/building#where-the-compiler-runs) for want of a Python. On macOS and on Linux on any other processor, it runs in Docker, in the image that also runs the compiler.
+The program is one for x86-64 Linux. On such a machine it runs directly, with the rights of your user, also where [the compiler runs in Docker](/docs/building#where-the-compiler-runs) for want of a Python. On macOS, on Linux on any other processor, and on Windows on x86-64, it runs in Docker, in the image that also runs the compiler.
 
 On a Mac with Apple silicon, `bell run --target aarch64-darwin` builds the program for the Mac, with `--release` the optimized one, and starts it there without Docker, with the rights of your user. Such a program is tested, not proved; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac) for what the Mac needs.
 
 In Docker, the program differs from one on your machine in this:
 
-- It sees the folder of the project, at the path it has on your machine, and can write to it. Beside that it can write to `/tmp` alone, which is empty at the start and gone at the end, unless the folder of the run is `/tmp` itself. `HOME` is `/tmp`.
-- Its own file is read-only, although it stands in that folder.
-- It runs as your user and group, without any further right, and the image holds no shell and few programs.
-- It gets the variables of your shell but those that describe your machine: `PATH`, `HOME`, `TMPDIR`, `SHELL`, `PWD`, `OLDPWD`, `SHLVL`, `USER`, `LOGNAME`, `_`, and all that start with `SSH_`, `DOCKER_`, `XPC_`, or `__CF`.
+- It sees the folder of the project, on a Mac and on Linux at the path it has on your machine, and can write to it. Beside that it can write to `/tmp` alone, which is empty at the start and gone at the end, unless the folder of the run is `/tmp` itself. `HOME` is `/tmp`.
+- On Windows, whose paths name nothing in a container, it sees the project at `/rattlebell/project` and its own file at `/rattlebell/program/<name>`. So hand it a path relative to the project, with `/` between the folders, such as `data/notes.txt`.
+- Its own file is read-only, although it stands in the folder of the project.
+- It runs as your user and group, on Windows as the user [`nonroot`](/docs/building#on-windows), without any further right, and the image holds no shell and few programs.
+- It gets the variables of your shell but those that describe your machine: `PATH`, `HOME`, `TMPDIR`, `SHELL`, `PWD`, `OLDPWD`, `SHLVL`, `USER`, `LOGNAME`, `_`, and all that start with `SSH_`, `DOCKER_`, `XPC_`, or `__CF`. On Windows, those that describe it stay out too, such as `USERPROFILE`, `APPDATA`, `TEMP`, and `SystemRoot`.
 
 ### Ports of the program
 
