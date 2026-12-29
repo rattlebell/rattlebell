@@ -9,11 +9,11 @@ import { join } from 'node:path';
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { MANIFEST_FILE_NAME, projectManifestSchema } from '@rattlebell/contract/manifest';
+import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { loadPackagePrograms } from '../package-programs.ts';
 import { loadPackageSources } from '../package-sources.ts';
-import { buildSpecManifest } from '../project-manifest.fixtures.ts';
 import { buildProofProject } from '../proof-project.ts';
 import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '../proofs-root.ts';
 
@@ -35,7 +35,7 @@ const buildSamplePackage = (params: {
 }): SamplePackage =>
 {
   return {
-    manifest: buildSpecManifest(params.name, {
+    manifest: buildSpecProjectManifest(params.name, {
       version: '1.2.0',
       root: params.rootFilePath,
       dependencies: Object.fromEntries(params.dependencyNames.map((name) => [name, '^1.0.0'])),

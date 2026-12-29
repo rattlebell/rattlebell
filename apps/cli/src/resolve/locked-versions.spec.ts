@@ -8,6 +8,7 @@ import type { AnsweredLockedVersion, LockedVersionFindings, LockedVersionReport 
 
 import {
   buildSpecAcceptedCheck,
+  buildSpecVersionAdvisory,
   specAcceptedElsewhere,
   specCompiler,
   specDeprecation,
@@ -26,6 +27,7 @@ import {
 } from '../testing/dependency-commands.ts';
 import { buildSpecIntegrity } from '../testing/package-documents.ts';
 import {
+  buildAdvisoryReport,
   buildLockedVersionReport,
   listDeprecatedVersions,
   listLockedVersionFindings,
@@ -119,6 +121,7 @@ describe('listLockedVersionFindings', () =>
 {
   const json = { name: toSpecName('json'), version: toSpecVersion('1.2.0') };
   const refused = { kind: 'not-accepted', state: 'refused' } as const;
+  const advisory = buildSpecVersionAdvisory();
   const acceptedWaiver = { state: 'accepted', platformRefusal: null, combinationRefusal: null } as const;
 
   // json 1.2.0 with what its document says of it.
@@ -314,6 +317,25 @@ describe('listLockedVersionFindings', () =>
       },
     },
     {
+      title: 'finds an advisory that reaches an unpublished version, before the other facts',
+      locked: [
+        buildLockedJson({
+          advisories: { '1.2.0': [advisory] },
+          states: { '1.2.0': 'unpublished' },
+          yanks: { '1.2.0': yank },
+        }),
+      ],
+      waivingLists: {},
+      expected: {
+        findings: [
+          { kind: 'advisory', ...json, advisory: advisory, fixCommands: ['bell audit --fix'] },
+          { kind: 'yanked', ...json, yank: yank, fixCommands: ['bell update json'] },
+          { kind: 'unpublished', ...json, fixCommands: ['bell update json'] },
+        ],
+        unchecked: [],
+      },
+    },
+    {
       title: 'names a package whose document did not load as unchecked, and goes on with the others',
       locked: [buildAnsweredVersion('csv', '3.0.0', notFound), buildLockedJson({ yanks: { '1.2.0': yank } })],
       waivingLists: {},
@@ -377,6 +399,55 @@ describe('listDeprecatedVersions', () =>
     });
 
     expect(listDeprecatedVersions([buildAnsweredVersion('json', '1.0.0', document)])).toEqual([]);
+  });
+});
+
+describe('buildAdvisoryReport', () =>
+{
+  it('lists one entry per advisory in the order of the lockfile, then of the document, also of an unpublished version', () =>
+  {
+    const first = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0007' });
+    const second = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0002' });
+
+    expect(buildAdvisoryReport([
+      buildAnsweredVersion(
+        'yaml',
+        '1.0.0',
+        buildSpecPackageDocument('yaml', ['1.0.0'], {
+          states: { '1.0.0': 'unpublished' },
+          advisories: { '1.0.0': [second] },
+        }),
+      ),
+      buildAnsweredVersion(
+        'json',
+        '1.2.0',
+        buildSpecPackageDocument('json', ['1.0.0', '1.2.0'], {
+          advisories: { '1.0.0': [second], '1.2.0': [first, second] },
+        }),
+      ),
+    ], 'https://registry.example.com')).toEqual({
+      affected: [
+        { name: 'yaml', version: '1.0.0', advisory: second },
+        { name: 'json', version: '1.2.0', advisory: first },
+        { name: 'json', version: '1.2.0', advisory: second },
+      ],
+      unserved: [],
+      fixCommand: 'bell audit --fix --registry https://registry.example.com',
+    });
+  });
+
+  it('tells a registry that sends no advisories from one that knows none and from a document that says nothing', () =>
+  {
+    expect(buildAdvisoryReport([
+      buildAnsweredVersion(
+        'json',
+        '1.0.0',
+        buildSpecPackageDocument('json', ['1.0.0'], { advisories: { '1.0.0': null } }),
+      ),
+      buildAnsweredVersion('yaml', '1.0.0', buildSpecPackageDocument('yaml', ['1.0.0'])),
+      buildAnsweredVersion('toml', '1.2.0', buildSpecPackageDocument('toml', ['1.0.0'])),
+      buildAnsweredVersion('csv', '1.2.0', notFound),
+    ], null)).toEqual({ affected: [], unserved: ['json'], fixCommand: null });
   });
 });
 
@@ -746,6 +817,7 @@ describe('buildLockedVersionReport', () =>
       locked: example.locked,
       root: buildSpecManifest({}, { unsafeDependencies: example.unsafeDependencies }),
       compiler: null,
+      registry: null,
     });
 
     expect(report).toEqual(example.expected);
@@ -765,6 +837,7 @@ describe('buildLockedVersionReport', () =>
         ],
         root: buildSpecManifest({}, { failedProofDependencies: { json: entryVersion } }),
         compiler: null,
+        registry: null,
       });
     };
 
@@ -799,6 +872,7 @@ describe('buildLockedVersionReport', () =>
       ],
       root: buildSpecManifest({}, { failedProofDependencies: { json: '1.2.0' } }),
       compiler: null,
+      registry: null,
     });
 
     expect(report).toEqual({
@@ -825,6 +899,7 @@ describe('buildLockedVersionReport', () =>
       ],
       root: buildSpecManifest({}, { unsafeDependencies: { json: '^1.0.0' } }),
       compiler: specCompiler,
+      registry: null,
     });
 
     expect(report).toEqual({
@@ -865,6 +940,7 @@ describe('buildLockedVersionReport', () =>
         ],
         root: buildSpecManifest({}),
         compiler: specCompiler,
+        registry: null,
       });
     };
 

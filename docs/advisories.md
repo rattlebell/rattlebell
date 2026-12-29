@@ -6,7 +6,7 @@ This page explains what to do about a weakness in a published package: how to re
 
 An advisory says that some versions of one package have a known weakness, how bad it is, and which version fixes it. The registry gives it an id, such as `RATTLEBELL-2026-0001`. It is public at once, and it can be changed and withdrawn, but never deleted.
 
-An advisory only informs: a version it reaches still installs.
+An advisory refuses no install: a version it reaches still installs, and the installs warn of it. [bell audit](/docs/installing#bell-audit) finds each locked version an advisory reaches and fails on it, and [bell audit --fix](/docs/installing#bell-audit---fix) moves the project off it.
 
 ## A weakness nobody knows yet
 
@@ -18,7 +18,7 @@ In a package you own:
 2. [File the advisory](#bell-advisory-file), with the fixed version as the end of its range.
 3. [Yank](/docs/unpublishing#bell-yank) the affected versions, so new installs stay off them.
 
-An install takes the fixed version only once it is older than the [minimum release age](/docs/security#the-minimum-release-age), 72 hours by default. So say in `--details` how to avoid the weakness until then, or that [bell add --allow-young](/docs/dependencies#take-a-young-version-now) takes the fixed version into a project at once.
+An install takes the fixed version only once it is older than the [minimum release age](/docs/security#the-minimum-release-age), 72 hours by default, and `bell audit --fix` keeps to that age too. Until then, `bell audit` tells the users of the package from when the fixed version installs, where nothing else in their project keeps it out, and how to take it at once, such as with [bell add --allow-young](/docs/dependencies#take-a-young-version-now). So say in `--details` how to avoid the weakness for as long as they wait.
 
 In a package of someone else, report it to the owner in private, not in a public issue, so that the owner can publish a fix before the weakness is public. [bell info](/docs/finding-packages#bell-info) names the owner and the repository of a package.
 
@@ -30,7 +30,7 @@ File the advisory at once, also without a fix, because waiting only keeps the us
 
 ## Advisory, yank, or deprecation
 
-- An **advisory** says what is wrong with a version that has a weakness, and which version fixes it.
+- An **advisory** says what is wrong with a version that has a weakness, and which version fixes it. It warns the projects that lock the version, and fails their `bell audit`.
 - A [yank](/docs/unpublishing#yanking) keeps new installs off a version that is broken or vulnerable.
 - A [deprecation](/docs/deprecating) advises against a version that new installs may still take, such as one of a package that is no longer maintained.
 
@@ -108,7 +108,7 @@ bell advisory info RATTLEBELL-2026-0001
 
 `bell advisory ls <name>` lists every advisory of a package, the withdrawn ones included. `bell advisory info <id>` shows one advisory with its details. Both need no login. An id the registry does not hold fails with `advisory-not-found`.
 
-The document of the package at the registry holds on each version the `advisories` that reach it, and `bell info --json` shows them. `bell audit` and the installs do not read advisories yet.
+The document of the package at the registry holds on each version the `advisories` that reach it, and `bell info --json` shows them. For the versions a project locks, [bell audit](/docs/installing#bell-audit) lists them, and [each install](/docs/installing#what-an-install-reports) warns of them.
 
 [JSON output](/docs/json-output#security-advisories) names the fields of each result with `--json`.
 
@@ -145,4 +145,8 @@ OSV has a fixed list of ecosystems, and none of them is Rattle. So three things 
 
 ## A registry without advisories
 
-The registry at [rattlebell.com](https://rattlebell.com) does not take advisories yet. Until it does, the commands of `bell advisory` end with `not-implemented`, and those that write change nothing.
+Another registry, or an older one, may take no advisories. There, the commands of `bell advisory` end with `not-implemented`, and those that write change nothing.
+
+The documents of its packages say nothing of advisories either, and neither does a document the store saved before its registry sent them, which a run with [--offline](/docs/offline) reads. `bell audit` then names the packages it has no word on. That is not the same as a registry that knows no advisory for them: one that reaches such a package would not show. It leaves the exit status as it is.
+
+A document that `bell` 0.14.0 saved is the exception: that version saved an empty list also where the registry sent none, so with `--offline` it reads as one without an advisory. The next run with a network loads the document again.

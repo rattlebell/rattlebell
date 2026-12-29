@@ -4,19 +4,17 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { formatPackageDisplayName, formatPackageDisplayNames } from '@rattlebell/contract/names';
+import { formatPackageDisplayNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
-import type { Block } from '../output/blocks.ts';
 import type { InstallReport } from './install.ts';
 
-import { formatNumber } from '../lib/format-number.ts';
 import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
 import { findAbsentPackagesError, parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { buildStatusRow } from '../output/blocks.ts';
-import { buildLockfileRow, formatLockfileState, listInstallAttentionBlocks } from '../output/install-report.ts';
+import { listInstallAttentionBlocks } from '../output/install-report.ts';
+import { listChangeBlocks } from '../output/package-changes.ts';
 import { installProject } from './install.ts';
 
 export type UpdateResult = InstallReport & {
@@ -81,26 +79,6 @@ export const findReleasedNames = (params: {
     : { success: false, error: absentError };
 };
 
-const formatPackageChange = (change: PackageChange): string =>
-{
-  switch (change.kind)
-  {
-    case 'moved':
-      return `${change.leftVersion} → ${change.tookVersion}`;
-    case 'added':
-      return `added ${change.tookVersion}, a new dependency`;
-    case 'removed':
-      return `removed ${change.leftVersion}, which no package needs any more`;
-  }
-};
-
-const buildChangeTable = (changes: PackageChange[]): Block =>
-{
-  const rows = changes.map((change) => [formatPackageDisplayName(change.name), formatPackageChange(change)]);
-
-  return { kind: 'table', header: null, rows: rows };
-};
-
 export const updateCommand: Command<'update', UpdateResult> = {
   run: async (input, context) =>
   {
@@ -157,18 +135,8 @@ export const updateCommand: Command<'update', UpdateResult> = {
   },
   blocks: (result) =>
   {
-    const changesText = result.changes.length === 0 ? 'none moved' : `${formatNumber(result.changes.length)} changed`;
-
     return [
-      {
-        kind: 'status',
-        rows: [
-          buildStatusRow({ state: 'done', title: 'Packages', detail: changesText }),
-          buildLockfileRow(formatLockfileState(result.lockfileChanged)),
-        ],
-        body: [],
-      },
-      buildChangeTable(result.changes),
+      ...listChangeBlocks(result.changes, result.lockfileChanged),
       ...listInstallAttentionBlocks(result),
     ];
   },

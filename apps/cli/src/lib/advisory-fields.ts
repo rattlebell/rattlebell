@@ -1,7 +1,8 @@
+import type { AdvisorySeverity } from '@rattlebell/contract/advisories';
 import type { advisoryFieldOptions } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { advisorySeverityChoices } from '@rattlebell/contract/advisories';
+import { advisorySeverityChoices, advisorySeveritySchema } from '@rattlebell/contract/advisories';
 import {
   ADVISORY_AFFECTED_RANGE_MAX_COUNT,
   ADVISORY_ALIAS_MAX_COUNT,
@@ -14,7 +15,7 @@ import {
 import type { CommandOptionValues } from '../command.ts';
 
 import { parseAffectedRanges } from './affected-ranges.ts';
-import { formatNoticeTextFix } from './option-request.ts';
+import { buildOptionError, formatNoticeTextFix } from './option-request.ts';
 import { quoteShellArgument } from './shell-arguments.ts';
 
 // Each null when the call leaves the option out.
@@ -123,6 +124,26 @@ export const parseAdvisoryFields = (texts: AdvisoryFieldTexts): BellResult<Parse
   }
 
   return { success: true, value: fields };
+};
+
+// For a command that takes a severity without filing an advisory, so no schema of a route judges it.
+export const parseSeverityOption = (text: string): BellResult<AdvisorySeverity> =>
+{
+  const severity = advisorySeveritySchema.safeParse(text);
+
+  if (severity.success)
+  {
+    return { success: true, value: severity.data };
+  }
+
+  return {
+    success: false,
+    error: buildOptionError({
+      option: 'severity',
+      issueMessage: severity.error.issues.map((issue) => issue.message).join(', '),
+      fix: fieldOptions.severity.fix,
+    }),
+  };
 };
 
 // The options as an error names them to run the call again.

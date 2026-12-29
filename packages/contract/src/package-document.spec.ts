@@ -123,16 +123,23 @@ describe('packageDocumentSchema', () =>
     expect(version.deprecation?.message).toBe(message);
   });
 
-  it('keeps the advisories of a version, and reads one of a registry that sends none as one without any', () =>
+  it('keeps the advisories of a version, and tells none known from a registry that sends no advisories', () =>
   {
     const advisories = listVersionAdvisories(versionSchema.parse('1.0.0'), [buildSpecAdvisory()]);
     const version = packageVersionSchema.parse(buildSpecVersionEntry('1.0.0', { advisories: advisories }));
+    const versionWithoutAdvisory = packageVersionSchema.parse(buildSpecVersionEntry('1.0.0', { advisories: [] }));
     const versionOfOlderRegistry = packageVersionSchema.parse(
       buildSpecVersionEntry('1.0.0', { advisories: undefined }),
     );
 
     expect(version.advisories).toEqual(advisories);
-    expect(versionOfOlderRegistry.advisories).toEqual([]);
+    expect(versionWithoutAdvisory.advisories).toEqual([]);
+    expect(versionOfOlderRegistry.advisories).toBeUndefined();
+  });
+
+  it('refuses null for the advisories, as bell 0.14.0 does', () =>
+  {
+    expect(packageVersionSchema.safeParse(buildSpecVersionEntry('1.0.0', { advisories: null })).success).toBe(false);
   });
 
   it('drops a check whose distribution, target, or state it does not know', () =>

@@ -35,7 +35,7 @@ A sentence for the reader, such as what `bell login` says when the environment a
 }
 ```
 
-A `bell run` that starts a [program of a dependency](/docs/running#a-program-of-a-dependency) writes one before the program starts, which says that the program is not the file the registry proved.
+A `bell run` that starts a [program of a dependency](/docs/running#a-program-of-a-dependency) writes one before the program starts, which says that the program is not the file the registry proved. The `text` can have several lines, such as the plan of [bell audit --fix](/docs/installing#bell-audit---fix) before it goes on.
 
 ### device-code
 
@@ -299,7 +299,35 @@ The result of `bell advisory file`, `change`, `withdraw`, and `info` is the [adv
 
 The result of `bell advisory ls` holds the `name` of the package and its `advisories`, each in this form, the withdrawn ones included.
 
-In the result of `bell info`, each version of the `document` lists in `advisories` those that reach it, each with its `id`, its `severity`, its summary as the `message`, `fixed`, which is `null` while no version fixes it, and `publishedAt`. A withdrawn advisory reaches no version.
+In the result of `bell info`, each version of the `document` lists in `advisories` those that reach it, each with its `id`, its `severity`, its summary as the `message`, `fixed`, which is `null` while no version fixes it, and `publishedAt`. A withdrawn advisory reaches no version. `servesAdvisories`, beside the `document`, is `false` where the registry [sends no advisories](/docs/advisories#a-registry-without-advisories), so an empty list says nothing there.
+
+The result of `bell install`, of `bell fetch`, and of `bell update` holds in `advisories` what the registry says of the locked versions. The result of `bell add` and of `bell remove` holds the same under `install`:
+
+- `affected`: an entry for each advisory that reaches a locked version, with the `name`, the `version`, and the `advisory` in the form a version of `bell info` lists it. A version two advisories reach stands there twice.
+- `unserved`: the names of the packages whose registry sends no advisories, so one that reaches them would not show.
+- `fixCommand`: the call of `bell audit --fix` that moves off them, `null` where `affected` is empty.
+
+```json
+{
+  "advisories": {
+    "affected": [
+      {
+        "name": "json",
+        "version": "1.2.0",
+        "advisory": {
+          "id": "RATTLEBELL-2026-0001",
+          "severity": "high",
+          "message": "A crafted path escapes the folder it is joined to.",
+          "fixed": "1.4.2",
+          "publishedAt": "2026-12-01T10:00:00.000Z"
+        }
+      }
+    ],
+    "unserved": [],
+    "fixCommand": "bell audit --fix"
+  }
+}
+```
 
 ## A project moved over
 
@@ -418,10 +446,18 @@ Each entry of `toolchains` in the result of `bell toolchain ls` holds the `pin`,
 
 ## What an audit finds
 
-The result of [bell audit](/docs/installing#bell-audit) holds the `projectName`, the `findings`, and in `unchecked` each locked package whose document did not load, with its `name` and the `error` of that load.
+The result of [bell audit](/docs/installing#bell-audit) holds:
 
-A finding is one fact about one locked version, so a version that is yanked and waived gives two. Its `kind` says which fact, and some kinds have fields of their own:
+- `projectName`: the name of the project.
+- `findings`: what is known to be bad, after the fix where `--fix` made one.
+- `unchecked`: each locked package whose document did not load, with its `name` and the `error` of that load.
+- `unservedAdvisories`: the names of the packages whose registry [sends no advisories](/docs/advisories#a-registry-without-advisories), so one that reaches them is no finding.
+- `failingSeverity`: the lowest severity of an advisory that ends the command with 2, the value of `--severity`, or `low` without it. `findings` holds the advisories below it too.
+- `fix`: what [`--fix`](#what-a-fix-of-the-advisories-did) did, `null` without the option.
 
+A finding is one fact about one locked version, so a version that is yanked and waived gives two, and so does one that two advisories reach. Its `kind` says which fact, and some kinds have fields of their own:
+
+- `advisory`: a security advisory reaches the version. `advisory` holds its `id`, its `severity`, its summary as the `message`, `fixed`, and `publishedAt`. `fixedReleaseAge` is `null` unless the minimum release age alone keeps `bell audit --fix` from a version no advisory reaches. Else it holds that `version`, its `wait` with `comesOfAgeAt` and `remainingMs`, and in `steps` how to take it now, as an entry of [held](#what-a-fix-of-the-advisories-did) does. It is `null` too where the audit could not work out the fix, such as without the manifest of a path dependency; a notice then says why.
 - `yanked`: the owner yanked the version. `yank` holds the `message` and the time as `yankedAt`.
 - `unpublished`: the owner unpublished the version.
 - `not-listed`: the registry does not list the version for its package.
@@ -432,7 +468,7 @@ More kinds can join, so let a script pass over a `kind` it does not know. Every 
 
 - `name` and `version`: the package and its locked version.
 - `chain`: the shortest chain of dependencies from the project to the package, the first one `bell why` lists. Each link holds the `name` and, in `locked`, its entry of `rattlebell.lock`. It is empty when no dependency leads to the package any more.
-- `fixCommands`: the commands that fix the finding, one or two, in the order to run them. An update can keep a yanked version; [bell audit](/docs/installing#bell-audit) says what to change then. The first package of the path it speaks of is `chain[0].name`.
+- `fixCommands`: the commands that fix the finding, one or two, in the order to run them. An update can keep a yanked version; [bell audit](/docs/installing#bell-audit) says what to change then. The first package of the path it speaks of is `chain[0].name`. After `--fix`, the `steps` of the package in [`fix.held`](#what-a-fix-of-the-advisories-did) count for an `advisory` that is left, not its `fixCommands`, which name the fix that just ran.
 
 ```json
 {
@@ -457,11 +493,47 @@ More kinds can join, so let a script pass over a `kind` it does not know. Every 
       ]
     }
   ],
-  "unchecked": []
+  "unchecked": [],
+  "unservedAdvisories": [],
+  "failingSeverity": "low",
+  "fix": null
 }
 ```
 
 The command has [exit statuses of its own](/docs/installing#bell-audit).
+
+### What a fix of the advisories did
+
+With [--fix](/docs/installing#bell-audit---fix), `fix` holds three lists, all empty where no advisory reached a locked version:
+
+- `changes`: each package that moved, with its `name` and a `kind`: `moved` with the `leftVersion` and the `tookVersion`, `added` with the `tookVersion`, or `removed` with the `leftVersion`. It is empty where the fix moved nothing and wrote nothing.
+- `resolved`: each advisory the new lockfile is rid of, with the `name`, the `version` that was locked, and the `advisory`.
+- `held`: each package the fix could not move to a fixed version, or moved to an older one meanwhile.
+
+An entry of `held` holds:
+
+- `name` and `lockedVersion`: the package and the version that was locked.
+- `tookVersion`: the older version the fix moved it to meanwhile, `null` where it stays locked.
+- `reason`: why no better version took its place, an object with a `kind`.
+- `steps`: what to do about it, in the order to do it. A step of the kind `command` holds a `command`, and one of the kind `edit` a `text` that says what to change. It is empty where no change of the project helps, or the `waiver` of the reason alone does.
+
+The kinds of `reason` are:
+
+- `too-young`: the minimum release age alone holds the `version` back. `releaseAge` holds the `wait`, with `comesOfAgeAt` and `remainingMs`, and the `entries` that `minimumReleaseAgeExclude` needs to take it now.
+- `out-of-range`: ranges or overrides of the project keep the `version` out, and `rangeChanges` lists them. `releaseAge` is as above, and `null` where the age does not hold it back.
+- `kept-out`: the ranges of other packages of the registry, listed in `requirements`, keep the `version` out, so only another version of those packages helps.
+- `yanked`: every version without an advisory that comes into question is yanked. `versions` lists them.
+- `not-accepted`: the platform holds back the `versions`, each with its `version` and its `reason`. `waiver` holds in `command` the call that takes one anyway, in `list` the list of `rattlebell.json` it writes to, and in `warningText` the sentence that leaves this to the user, so a script or an agent does not run it by itself. `version` is the one that `command` is about. `requirements` lists the ranges and overrides that keep this `version` out as well, and is empty where the waiver is enough.
+- `none-published`: an advisory reaches every published version, or every newer one where the fix took an older version.
+- `no-graph`: no set of versions that fit together was found with the `version`. `hasGivenUp` is `true` where the search stopped at its limit, so one may still exist.
+
+An entry of `requirements` is one range that keeps the version out:
+
+- `name` and `range`: the package it is on, and the range that counts.
+- `overriddenRange`: the declared range where an override of the project stands in its place, else `null`.
+- `requester`: what declares it, an object with a `kind`: `root` for the project itself, `path` for a path dependency, with its `name`, or `registry` for a package of the registry, with its `name` and `version`.
+
+An entry of `rangeChanges` is one range the project has to change. `accepted` holds the `name` and the `version` it has to let in. Its `kind` is `override` for an entry of `overrides` in `rattlebell.json`, or `declared` for a range in a manifest. A `declared` one holds the `requirement`, with the `name`, the `declaredRange`, and the `requester` as above.
 
 ## What a fetch loaded
 
@@ -469,7 +541,7 @@ The result of [bell fetch](/docs/offline#bell-fetch) holds:
 
 - `packages`: each package as the lockfile locks it, by its name.
 - `downloaded`: the names of the packages this run downloaded; the store held the others.
-- `yanks`, `deprecated`, and `platform`: what the result of `bell install` holds under the same names.
+- `yanks`, `deprecated`, `advisories`, and `platform`: what the result of `bell install` holds under the same names.
 - `toolchain`: the toolchain of the pin, with the fields `toolchain`, `installed`, and `proofKit` of `bell toolchain install`; `null` for a project without a pin. `proofKit` is `null` where the lockfile locks none.
 - `macToolchain`: the same for the toolchain [for a Mac](/docs/lockfile#mactoolchain); `null` where the lockfile locks none, and on every other machine.
 - `image`: the Docker image of the compiler, with its `reference` and whether this run pulled it as `isPulled`; `null` on a machine that runs the compiler without Docker, and for a project without a pin.

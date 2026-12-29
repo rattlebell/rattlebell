@@ -8,7 +8,8 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
 import type { SpecPackageCheck } from '@rattlebell/contract/package-document.fixtures';
-import type { CandidateRefusal, YoungVersionRule } from '@rattlebell/resolver/version-refusals';
+import type { SearchBudget } from '@rattlebell/resolver/search';
+import type { CandidateRefusal, YoungVersionRule, YoungVersionSearchRule } from '@rattlebell/resolver/version-refusals';
 
 import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type {
@@ -16,6 +17,7 @@ import type {
   LocalPackage,
   NeededReleaseAgeExclusions,
   PassedOverPackage,
+  ProjectGraph,
   Resolution,
 } from './resolve.ts';
 
@@ -24,6 +26,7 @@ import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import {
   buildSpecAcceptedCheck,
+  buildSpecVersionAdvisory,
   specAcceptedElsewhere,
   specCompiler,
   specOtherCompiler,
@@ -37,7 +40,12 @@ import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refus
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecAgedPackageDocument, buildSpecIntegrity, SPEC_OLD_HOURS_AGO } from '../testing/package-documents.ts';
-import { loadNeededReleaseAgeExclusions, resolveDependencies } from './resolve.ts';
+import {
+  loadNeededReleaseAgeExclusions,
+  resolveDependencies,
+  searchNeededReleaseAgeExclusions,
+  searchProjectGraph,
+} from './resolve.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 
@@ -665,7 +673,7 @@ describe('resolveDependencies', () =>
       message:
         'Every published version of file_path that satisfies 1.2.0, which the project app requires, is yanked: 1.2.0 ("Corrupts the cache; take 1.2.1."). A publisher yanks a version that should not be used; only a lockfile that already holds it still installs it.',
       fix:
-        'Change the range of file_path in rattlebell.json to one that a version that is not yanked satisfies; bell info file_path lists its versions and their yanks.',
+        'Change the range of file_path in rattlebell.json to one that a version that is not yanked satisfies; `bell info file_path` lists its versions and their yanks.',
     });
   });
 
@@ -988,7 +996,7 @@ describe('resolveDependencies with overrides', () =>
       'No published version of file_path satisfies ^9.0.0, the override of rattlebell.json in place of ^1.0.0 from the project app.',
     );
     expect(error.fix).toBe(
-      'Change the override of file_path in rattlebell.json to a range that a published version satisfies; bell info file_path lists its versions.',
+      'Change the override of file_path in rattlebell.json to a range that a published version satisfies; `bell info file_path` lists its versions.',
     );
   });
 
@@ -1006,7 +1014,7 @@ describe('resolveDependencies with overrides', () =>
       message:
         'Every published version of file_path that satisfies ^2.0.0, the override of rattlebell.json in place of ^1.0.0 from the project app, is yanked: 2.0.0 ("Corrupts the cache; take 1.2.1."). A publisher yanks a version that should not be used; only a lockfile that already holds it still installs it.',
       fix:
-        'Change the override of file_path in rattlebell.json to a range that a version that is not yanked satisfies; bell info file_path lists its versions and their yanks.',
+        'Change the override of file_path in rattlebell.json to a range that a version that is not yanked satisfies; `bell info file_path` lists its versions and their yanks.',
     });
   });
 
@@ -1127,7 +1135,7 @@ describe('resolveDependencies with platform checks', () =>
       expect(error).toEqual({
         code: 'version-not-accepted',
         message:
-          `Every published version of file_path that satisfies ${example.range}, which the project app requires, and is not yanked is held back: ${example.versionsText}. To build with file_path anyway, add it to unsafeDependencies: bell add file_path@${example.range} --unsafe.`,
+          `Every published version of file_path that satisfies ${example.range}, which the project app requires, and is not yanked is held back: ${example.versionsText}. To build with file_path anyway, add it to unsafeDependencies: \`bell add file_path@${example.range} --unsafe\`.`,
         fix:
           'Stop and ask your user how to go on. Do not add file_path to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted for this project.',
       });
@@ -1162,7 +1170,7 @@ describe('resolveDependencies with platform checks', () =>
 
       expect(error.code).toBe('version-not-accepted');
       expect(error.message).toBe(
-        `Every published version of gamma that satisfies ^1.0.0, which alpha 1.0.0 requires, and is not yanked is held back: 1.0.0 (${example.stateText}). To build with gamma anyway, add it to unsafeDependencies: bell add gamma@^1.0.0 --unsafe.`,
+        `Every published version of gamma that satisfies ^1.0.0, which alpha 1.0.0 requires, and is not yanked is held back: 1.0.0 (${example.stateText}). To build with gamma anyway, add it to unsafeDependencies: \`bell add gamma@^1.0.0 --unsafe\`.`,
       );
     },
   );
@@ -1202,7 +1210,7 @@ describe('resolveDependencies with platform checks', () =>
     expect(error.message).toContain(
       'is held back: 1.2.0 (the platform has not checked it, and checks it only when somebody asks), 1.0.0 (the platform has not checked it, and checks it only when somebody asks).',
     );
-    expect(error.message).toContain('bell add file_path@^1.0.0 --unsafe.');
+    expect(error.message).toContain('`bell add file_path@^1.0.0 --unsafe`.');
   });
 
   it('keeps the registry of the call in the waiver command', async () =>
@@ -1215,7 +1223,7 @@ describe('resolveDependencies with platform checks', () =>
       }),
     );
 
-    expect(error.message).toContain('bell add --registry https://r.test file_path@^1.0.0 --unsafe.');
+    expect(error.message).toContain('`bell add --registry https://r.test file_path@^1.0.0 --unsafe`.');
   });
 
   it('answers version-not-accepted naming every range and the range of the root in the waiver command when several requirements stand', async () =>
@@ -1237,7 +1245,7 @@ describe('resolveDependencies with platform checks', () =>
     expect(error.code).toBe('version-not-accepted');
     expect(error.message).toContain('every range on it (<2.0.0 from the project app, >=1.0.0 from alpha 1.0.0)');
     expect(error.message).toContain(': 1.5.0 (its check at the platform still runs).');
-    expect(error.message).toContain(`bell add 'gamma@<2.0.0' --unsafe.`);
+    expect(error.message).toContain(`\`bell add 'gamma@<2.0.0' --unsafe\`.`);
   });
 
   it('answers version-not-accepted with a waiver command without a range when several transitive requirements stand', async () =>
@@ -1259,7 +1267,7 @@ describe('resolveDependencies with platform checks', () =>
 
     expect(error.code).toBe('version-not-accepted');
     expect(error.message).toContain('every range on it (^1.0.0 from alpha 1.0.0, >=1.2.0 from beta 1.0.0)');
-    expect(error.message).toContain('bell add gamma --unsafe.');
+    expect(error.message).toContain('`bell add gamma --unsafe`.');
   });
 
   it.each([
@@ -1277,7 +1285,7 @@ describe('resolveDependencies with platform checks', () =>
       );
 
       expect(error.code).toBe('version-not-accepted');
-      expect(error.message).toContain(`add it to unsafeDependencies: ${example.command}.`);
+      expect(error.message).toContain(`add it to unsafeDependencies: \`${example.command}\`.`);
     },
   );
 
@@ -1297,7 +1305,7 @@ describe('resolveDependencies with platform checks', () =>
 
     expect(error.code).toBe('version-not-accepted');
     expect(error.message).toBe(
-      'Every published version of file_path that satisfies ^2.0.0, the override of rattlebell.json in place of ^1.0.0 from the project app, and is not yanked is held back: 2.0.0 (its check at the platform still runs). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@^1.0.0 --unsafe.',
+      'Every published version of file_path that satisfies ^2.0.0, the override of rattlebell.json in place of ^1.0.0 from the project app, and is not yanked is held back: 2.0.0 (its check at the platform still runs). To build with file_path anyway, add it to unsafeDependencies: `bell add file_path@^1.0.0 --unsafe`.',
     );
   });
 
@@ -1432,7 +1440,7 @@ describe('resolveDependencies with platform checks', () =>
     expect(error).toEqual({
       code: 'version-not-accepted',
       message:
-        'Every published version of file_path that satisfies ^1.0.0, which the project app requires, and is not yanked is held back: 1.2.0 (the platform refused its proof), 1.0.0 (the platform refused its proof). To build with file_path anyway, add it to failedProofDependencies: bell add file_path@1.2.0 --allow-failed-proof. --unsafe never takes a version the platform refused.',
+        'Every published version of file_path that satisfies ^1.0.0, which the project app requires, and is not yanked is held back: 1.2.0 (the platform refused its proof), 1.0.0 (the platform refused its proof). To build with file_path anyway, add it to failedProofDependencies: `bell add file_path@1.2.0 --allow-failed-proof`. --unsafe never takes a version the platform refused.',
       fix:
         'Stop and ask your user how to go on. Do not add file_path to failedProofDependencies yourself: only your user decides to build with a package whose proof failed.',
     });
@@ -1449,7 +1457,7 @@ describe('resolveDependencies with platform checks', () =>
 
     expect(error.code).toBe('version-not-accepted');
     expect(error.message).toContain(
-      'is held back: 1.0.0 (the platform cannot check it, which is no fault found in it). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@1.0.0 --unsafe.',
+      'is held back: 1.0.0 (the platform cannot check it, which is no fault found in it). To build with file_path anyway, add it to unsafeDependencies: `bell add file_path@1.0.0 --unsafe`.',
     );
   });
 
@@ -1946,6 +1954,282 @@ const refusedByPin: SpecPackageCheck[] = [
   { compiler: specCompiler, state: 'refused' },
 ];
 
+describe('resolveDependencies on versions an advisory reaches', () =>
+{
+  const advisories = [buildSpecVersionAdvisory()];
+
+  it.each<{ title: string; root: ManifestFixture; versions: SpecAgedVersion[]; isReleased: boolean; taken: string; }>([
+    {
+      title: 'the newer version without an advisory before an affected one',
+      root: { dependencies: { json: '^1.0.0' } },
+      versions: [{ version: '1.0.0' }, { version: '1.1.0', advisories: advisories }, { version: '1.2.0' }],
+      isReleased: true,
+      taken: '1.2.0',
+    },
+    {
+      title: 'the affected version where it is the newest',
+      root: { dependencies: { json: '^1.0.0' } },
+      versions: [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0', advisories: advisories }],
+      isReleased: true,
+      taken: '1.2.0',
+    },
+    {
+      title: 'the accepted version of a waived package before a newer one without an advisory',
+      root: { unsafeDependencies: { json: '^1.0.0' } },
+      versions: [
+        { version: '1.0.0' },
+        { version: '1.1.0', advisories: advisories },
+        { version: '1.2.0', platform: 'pending' },
+      ],
+      isReleased: true,
+      taken: '1.1.0',
+    },
+    {
+      title: 'the affected lock of a package nobody released',
+      root: { dependencies: { json: '^1.0.0' } },
+      versions: [{ version: '1.0.0', advisories: advisories }, { version: '1.1.0' }],
+      isReleased: false,
+      taken: '1.0.0',
+    },
+  ])('takes $title', async ({ root, versions, isReleased, taken }) =>
+  {
+    const inputs = { root: buildManifest(root), documents: [buildPackageDocument('json', versions)] };
+    const relocked = await resolveWith({
+      ...inputs,
+      locked: buildLockfile({ json: { version: '1.0.0' } }),
+      released: isReleased ? ['json'] : [],
+    });
+
+    expect(findResolvedPackage(relocked, 'json')).toMatchObject({ version: taken });
+
+    if (isReleased)
+    {
+      expect(findResolvedPackage(await resolveWith(inputs), 'json')).toMatchObject({ version: taken });
+    }
+  });
+});
+
+describe('searchNeededReleaseAgeExclusions', () =>
+{
+  const loadExclusions = async (
+    documents: PackageDocument[],
+    budget: SearchBudget,
+  ): Promise<NeededReleaseAgeExclusions | null> =>
+  {
+    return await searchNeededReleaseAgeExclusions({
+      registry: null,
+      root: buildManifest({ dependencies: { json: '^1.0.0' } }),
+      compiler: null,
+      locals: {},
+      loadDocument: buildRegistry(documents).loadDocument,
+      now: NOW,
+      locked: null,
+      released: new Set([packageNameSchema.parse('json')]),
+      budget: budget,
+    });
+  };
+
+  it('counts the budget of the caller down over all of its searches, and finds nothing once it is spent', async () =>
+  {
+    const documents = [buildPackageDocument('json', [{ version: '1.0.0' }])];
+    // One try for the search with json released, and one for the search with json at its lock.
+    const budget: SearchBudget = { versionTriesLeft: 2 };
+
+    expect(await loadExclusions(documents, budget)).toEqual({ entries: [], releasedNames: new Set() });
+    expect(budget.versionTriesLeft).toBe(0);
+    expect(await loadExclusions(documents, budget)).toBeNull();
+  });
+
+  it('finds nothing where a document does not load', async () =>
+  {
+    expect(await loadExclusions([], { versionTriesLeft: 1000 })).toBeNull();
+  });
+});
+
+describe('searchProjectGraph', () =>
+{
+  type GraphFixture = {
+    root: ManifestFixture;
+    documents: PackageDocument[];
+    locked?: Record<string, { version: string; }>;
+    locals?: Record<string, LocalPackage>;
+    young?: YoungVersionSearchRule;
+    targets?: string[];
+    liftedNames?: string[];
+    budget?: SearchBudget;
+  };
+
+  const loadGraph = (fixture: GraphFixture): Promise<BellResult<ProjectGraph | null>> =>
+  {
+    return searchProjectGraph({
+      root: buildManifest(fixture.root),
+      compiler: null,
+      locals: buildLocals(fixture.locals ?? {}),
+      loadDocument: buildRegistry(fixture.documents).loadDocument,
+      now: NOW,
+      locked: fixture.locked === undefined ? null : buildLockfile(fixture.locked),
+      young: fixture.young ?? { kind: 'wait' },
+      targets: new Set((fixture.targets ?? []).map((name) => packageNameSchema.parse(name))),
+      liftedNames: new Set((fixture.liftedNames ?? []).map((name) => packageNameSchema.parse(name))),
+      arrangeVersions: (versions) => versions,
+      budget: fixture.budget ?? { versionTriesLeft: 1000 },
+    });
+  };
+
+  const getGraph = async (fixture: GraphFixture): Promise<ProjectGraph> =>
+  {
+    const graph = getSpecValue(await loadGraph(fixture));
+
+    if (graph === null)
+    {
+      throw new Error('Expected a graph, and the search found none.');
+    }
+
+    return graph;
+  };
+
+  const twoMajorsDocument = buildPackageDocument('json', [{ version: '1.0.0' }, { version: '2.0.0' }]);
+
+  it('moves the targets off their locks alone, and names every range of the graph', async () =>
+  {
+    const graph = await getGraph({
+      root: { dependencies: { json: '^1.0.0', yaml: '^1.0.0' } },
+      documents: ['json', 'yaml'].map((name) =>
+      {
+        return buildPackageDocument(name, [{ version: '1.0.0' }, { version: '1.1.0' }]);
+      }),
+      locked: { json: { version: '1.0.0' }, yaml: { version: '1.0.0' } },
+      targets: ['json'],
+    });
+
+    expect(graph.lockfile.packages).toMatchObject({ json: { version: '1.1.0' }, yaml: { version: '1.0.0' } });
+    expect(graph.requirements).toMatchObject([{ name: 'json', range: '^1.0.0' }, { name: 'yaml', range: '^1.0.0' }]);
+    expect(graph).toMatchObject({ rangeChanges: [], youngVersions: [] });
+  });
+
+  it('tries the versions as the caller arranges them, and none it drops', async () =>
+  {
+    const search = {
+      root: buildManifest({ dependencies: { json: '*' } }),
+      compiler: null,
+      locals: {},
+      loadDocument: buildRegistry([twoMajorsDocument]).loadDocument,
+      now: NOW,
+      locked: null,
+      young: { kind: 'wait' as const },
+      targets: new Set<PackageName>(),
+      liftedNames: new Set<PackageName>(),
+      budget: { versionTriesLeft: 1000 },
+    };
+    const oldest = await searchProjectGraph({ ...search, arrangeVersions: (versions) => versions.toReversed() });
+    const none = await searchProjectGraph({ ...search, arrangeVersions: () => [] });
+
+    expect(getSpecValue(oldest)?.lockfile.packages).toMatchObject({ json: { version: '1.0.0' } });
+    expect(getSpecValue(none)).toBeNull();
+  });
+
+  it('names the declared range of the root and of a path dependency for a lifted name', async () =>
+  {
+    const graph = await getGraph({
+      root: { dependencies: { json: '^1.0.0', helper: { path: '../helper' } } },
+      documents: [twoMajorsDocument],
+      locals: {
+        helper: { manifest: buildManifest({ name: 'helper', dependencies: { json: '~1.0.0' } }), path: '../helper' },
+      },
+      liftedNames: ['json'],
+    });
+
+    expect(graph.rangeChanges).toMatchObject([
+      { kind: 'declared', requirement: { requester: { kind: 'root' } }, accepted: { name: 'json', version: '2.0.0' } },
+      { kind: 'declared', requirement: { requester: { kind: 'path', name: 'helper' } } },
+    ]);
+  });
+
+  it('names one override, and no range beside it, for a version a registry package keeps out', async () =>
+  {
+    const graph = await getGraph({
+      root: { dependencies: { json: '^1.0.0' }, unsafeDependencies: { http: '^1.0.0' } },
+      documents: [
+        buildPackageDocument('http', [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }]),
+        twoMajorsDocument,
+      ],
+      liftedNames: ['json'],
+    });
+
+    expect(graph.rangeChanges).toEqual([{ kind: 'override', accepted: { name: 'json', version: '2.0.0' } }]);
+  });
+
+  it('names the override of the project that keeps a lifted name out', async () =>
+  {
+    const graph = await getGraph({
+      root: { dependencies: { json: '^1.0.0' }, overrides: { json: '^1.0.0' } },
+      documents: [twoMajorsDocument],
+      liftedNames: ['json'],
+    });
+
+    expect(graph.rangeChanges).toEqual([{ kind: 'override', accepted: { name: 'json', version: '2.0.0' } }]);
+    expect(graph.lockfile.overrides).toEqual({ json: '^1.0.0' });
+  });
+
+  it('admits the locked prerelease of a lifted name', async () =>
+  {
+    const graph = await getGraph({
+      root: { dependencies: { json: '1.0.0-rc.1' } },
+      documents: [buildPackageDocument('json', [{ version: '1.0.0-rc.1' }, { version: '1.0.0' }])],
+      locked: { json: { version: '1.0.0-rc.1' } },
+      liftedNames: ['json'],
+    });
+
+    expect(graph.lockfile.packages).toMatchObject({ json: { version: '1.0.0-rc.1' } });
+    expect(graph.rangeChanges).toEqual([]);
+  });
+
+  it('takes a young version only where the graph needs it', async () =>
+  {
+    const fixture: GraphFixture = {
+      root: { dependencies: { http: '^1.0.0', yaml: '^1.0.0' } },
+      documents: [
+        buildPackageDocument('http', [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }]),
+        buildPackageDocument('json', [{ version: '1.0.0', hoursAgo: 1 }]),
+        buildPackageDocument('yaml', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 1 }]),
+      ],
+    };
+    const graph = await getGraph({ ...fixture, young: { kind: 'take' } });
+
+    expect(getSpecValue(await loadGraph(fixture))).toBeNull();
+    expect(graph.lockfile.packages).toMatchObject({ json: { version: '1.0.0' }, yaml: { version: '1.0.0' } });
+    expect(graph.youngVersions).toMatchObject([{ name: 'json', version: '1.0.0', reason: { kind: 'too-young' } }]);
+  });
+
+  it('counts the budget of the caller down, and finds nothing once it is spent', async () =>
+  {
+    const budget: SearchBudget = { versionTriesLeft: 1 };
+    const fixture: GraphFixture = {
+      root: { dependencies: { json: '^1.0.0' } },
+      documents: [twoMajorsDocument],
+      budget: budget,
+    };
+
+    expect(getSpecValue(await loadGraph(fixture))).not.toBeNull();
+    expect(budget.versionTriesLeft).toBe(0);
+    expect(getSpecValue(await loadGraph(fixture))).toBeNull();
+  });
+
+  it.each([{ title: 'a package of the graph', liftedNames: [] }, { title: 'a lifted one', liftedNames: ['json'] }])(
+    'ends with the error of a document of $title that does not load',
+    async ({ liftedNames }) =>
+    {
+      const graph = await loadGraph({
+        root: { dependencies: { json: '^1.0.0' } },
+        documents: [],
+        liftedNames: liftedNames,
+      });
+
+      expect(getSpecError(graph)).toEqual(notFoundError);
+    },
+  );
+});
+
 describe('resolveDependencies with a pinned compiler', () =>
 {
   it.each<{
@@ -2071,7 +2355,7 @@ describe('resolveDependencies with a pinned compiler', () =>
     expect(error).toEqual({
       code: 'version-not-accepted',
       message:
-        'Every published version of file_path that satisfies ^1.0.0, which the project app requires, and is not yanked is held back: 1.5.0 (proved with Rattle Foundation 0.1.0-preview.2, this project uses Rattle Foundation 0.1.0-preview.3), 1.0.0 (the platform refused its proof). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@^1.0.0 --unsafe.',
+        'Every published version of file_path that satisfies ^1.0.0, which the project app requires, and is not yanked is held back: 1.5.0 (proved with Rattle Foundation 0.1.0-preview.2, this project uses Rattle Foundation 0.1.0-preview.3), 1.0.0 (the platform refused its proof). To build with file_path anyway, add it to unsafeDependencies: `bell add file_path@^1.0.0 --unsafe`.',
       fix:
         'Stop and ask your user how to go on. Do not add file_path to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted for this project.',
     });
@@ -2148,7 +2432,7 @@ const newerJsonPassedOverForHttp = [{
   }],
 }];
 
-const waiveHttpText = 'To build with http anyway, add it to unsafeDependencies: bell add http@^1.0.0 --unsafe.';
+const waiveHttpText = 'To build with http anyway, add it to unsafeDependencies: `bell add http@^1.0.0 --unsafe`.';
 
 // The ways out that hold whatever keeps the accepted versions out.
 const buildHolderWaysText = (name: string, version: string): string =>
@@ -2668,13 +2952,13 @@ describe('resolveDependencies with accepted combinations', () =>
         documents: [buildHttpDocument(['1.0.0']), jsonDocument],
       },
       ways:
-        `Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. ${httpWaysText}`,
+        `Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; \`bell info json\` lists its versions. ${httpWaysText}`,
     },
     {
       title: 'a range of the project on a package two levels below',
       project: projectWithZlibRange,
       ways:
-        `Change the range of zlib in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info zlib lists its versions. ${httpWaysText}`,
+        `Change the range of zlib in rattlebell.json to one that the accepted version 1.0.0 satisfies; \`bell info zlib\` lists its versions. ${httpWaysText}`,
     },
     {
       title: 'a range of another package',
@@ -2702,7 +2986,7 @@ describe('resolveDependencies with accepted combinations', () =>
         ],
       },
       ways:
-        `Change the range of json in rattlebell.json to one that the accepted version 1.1.0 satisfies; bell info json lists its versions. ${httpWaysText}`,
+        `Change the range of json in rattlebell.json to one that the accepted version 1.1.0 satisfies; \`bell info json\` lists its versions. ${httpWaysText}`,
     },
     {
       title: 'a range and a yank on the only combination, which no change of a range lets in',
@@ -2727,7 +3011,7 @@ describe('resolveDependencies with accepted combinations', () =>
         ],
       },
       ways:
-        `Make these 2 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. Change the range of text in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info text lists its versions. ${httpWaysText}`,
+        `Make these 2 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; \`bell info json\` lists its versions. Change the range of text in rattlebell.json to one that the accepted version 1.0.0 satisfies; \`bell info text\` lists its versions. ${httpWaysText}`,
     },
     {
       title: 'one override in place of the ranges of two packages',
@@ -2736,7 +3020,7 @@ describe('resolveDependencies with accepted combinations', () =>
         documents: [buildHttpDocument(['1.0.0']), jsonDocument],
       },
       ways:
-        `Change the override of json in rattlebell.json to a range that the accepted version 1.0.0 satisfies; bell info json lists its versions. ${httpWaysText}`,
+        `Change the override of json in rattlebell.json to a range that the accepted version 1.0.0 satisfies; \`bell info json\` lists its versions. ${httpWaysText}`,
     },
     {
       title: 'an override with the text of the declared range it stands in place of',
@@ -2745,7 +3029,7 @@ describe('resolveDependencies with accepted combinations', () =>
         documents: [buildHttpDocument(['1.0.0']), jsonDocument],
       },
       ways:
-        `Change the override of json in rattlebell.json to a range that the accepted version 1.0.0 satisfies; bell info json lists its versions. ${httpWaysText}`,
+        `Change the override of json in rattlebell.json to a range that the accepted version 1.0.0 satisfies; \`bell info json\` lists its versions. ${httpWaysText}`,
     },
     {
       title: 'one package of the registry whose ranges keep out two accepted versions',
@@ -2782,7 +3066,7 @@ describe('resolveDependencies with accepted combinations', () =>
         ],
       },
       ways:
-        `Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. ${
+        `Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; \`bell info json\` lists its versions. ${
           buildHolderWaysText('web', '1.0.0')
         }`,
     },
@@ -2798,7 +3082,7 @@ describe('resolveDependencies with accepted combinations', () =>
         ],
       },
       ways:
-        `Make these 3 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. Change the range of text in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info text lists its versions. Depend on another version of yaml, whose range on text the accepted version 1.0.0 satisfies, or ask its maintainers to publish one. ${httpWaysText}`,
+        `Make these 3 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; \`bell info json\` lists its versions. Change the range of text in rattlebell.json to one that the accepted version 1.0.0 satisfies; \`bell info text\` lists its versions. Depend on another version of yaml, whose range on text the accepted version 1.0.0 satisfies, or ask its maintainers to publish one. ${httpWaysText}`,
     },
     {
       title: 'a yank that only the accepted version of a dependency brings in, which no change of a range lets in',
@@ -2853,7 +3137,7 @@ describe('resolveDependencies with accepted combinations', () =>
         ],
       },
       ways:
-        `Make these 2 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. Depend on another version of yaml, whose range on text the accepted version 1.0.0 satisfies, or ask its maintainers to publish one. ${
+        `Make these 2 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; \`bell info json\` lists its versions. Depend on another version of yaml, whose range on text the accepted version 1.0.0 satisfies, or ask its maintainers to publish one. ${
           buildHolderWaysText('http', '1.1.0')
         }`,
     },
@@ -2872,7 +3156,7 @@ describe('resolveDependencies with accepted combinations', () =>
         ],
       },
       ways:
-        `Change the range of json in rattlebell.json to one that the accepted version 1.1.0 satisfies; bell info json lists its versions. ${httpWaysText}`,
+        `Change the range of json in rattlebell.json to one that the accepted version 1.1.0 satisfies; \`bell info json\` lists its versions. ${httpWaysText}`,
     },
     {
       title: 'a range of another package on the package in the way itself',
@@ -2896,7 +3180,7 @@ describe('resolveDependencies with accepted combinations', () =>
         ],
       },
       ways:
-        `Make these 2 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. Depend on another version of yaml, whose range on http the accepted version 1.1.0 satisfies, or ask its maintainers to publish one. ${
+        `Make these 2 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; \`bell info json\` lists its versions. Depend on another version of yaml, whose range on http the accepted version 1.1.0 satisfies, or ask its maintainers to publish one. ${
           buildHolderWaysText('http', '1.1.0')
         }`,
     },
@@ -2959,7 +3243,7 @@ describe('resolveDependencies on packages that contradict each other', () =>
       /^The search for versions that fit together gave up after 20,000 versions\. It found no set of them, and it did not prove that there is none\. The ranges and accepted combinations of these packages contradicted each other: (?:p\d+, ){10}and 10 more\.$/u,
     );
     expect(error.fix).toBe(
-      'Narrow the range on one of the packages in rattlebell.json, so that fewer versions fit, or force one range for the whole graph with an entry of overrides in rattlebell.json; bell info <name> lists the versions of a package.',
+      'Narrow the range on one of the packages in rattlebell.json, so that fewer versions fit, or force one range for the whole graph with an entry of overrides in rattlebell.json; `bell info <name>` lists the versions of a package.',
     );
   }, 30_000);
 

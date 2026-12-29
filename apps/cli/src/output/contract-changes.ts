@@ -21,7 +21,7 @@ import { formatSourceMessage } from '../resolve/answer-text.ts';
 import { buildAside, buildNote, buildStatus, shouldShowDetail } from './blocks.ts';
 import { getFindingsExitStatus, groupFindings, listGroupedFindingBlocks } from './finding-blocks.ts';
 
-const tierGroups: Record<ContractChangeTier, FindingGroup> = {
+const tierGroups = {
   breaking: {
     state: 'broken',
     title: 'Breaks callers',
@@ -35,7 +35,7 @@ const tierGroups: Record<ContractChangeTier, FindingGroup> = {
   },
   note: { state: 'done', title: 'Promises as much, or asks for less', note: null },
   added: { state: 'done', title: 'New, or promises more', note: null },
-};
+} as const satisfies Record<ContractChangeTier, FindingGroup>;
 
 const partTexts: Record<FunctionPartKind | TypePartKind, string> = {
   'signature': 'signature',
@@ -226,7 +226,7 @@ export const listContractChangeBlocks = (params: {
       {
         return { group: isHidden(group) ? { ...group, note: '`--verbose` lists them' } : group, items: items };
       }),
-      formatItemCount: (count) => formatCount(count, 'change', 'changes'),
+      formatItemCount: (changes) => formatCount(changes.length, 'change', 'changes'),
       buildLines: (change) => isHidden(tierGroups[change.tier]) ? [] : [buildChangeLine(change)],
     }),
     buildSummaryBlock(params.comparison, params.sides),

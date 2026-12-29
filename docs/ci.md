@@ -96,21 +96,32 @@ See [Lockfile](/docs/lockfile#frozen-lockfile).
 
 ## Auditing the locked packages
 
-A frozen install still installs a version its owner [yanked](/docs/unpublishing#yanking). To fail the job on one, add a step with [bell audit](/docs/installing#bell-audit). It needs only `rattlebell.json` and `rattlebell.lock`, so it can stand before `bell install`:
+A frozen install still installs a version a [security advisory](/docs/advisories) reaches, and one its owner [yanked](/docs/unpublishing#yanking). To fail the job on either, add a step with [bell audit](/docs/installing#bell-audit). It needs only `rattlebell.json` and `rattlebell.lock`, so it can stand before `bell install`:
 
 ```yaml
 - name: Audit the locked packages
   run: bell audit
 ```
 
-It exits with 2 when a locked version is yanked, unpublished, not listed by its registry, or not accepted by the platform, and with 3 when it found only packages the project waives itself in `unsafeDependencies` or `failedProofDependencies`. To let these pass, accept the status 3:
+It exits with 2 when an advisory reaches a locked version, or one is yanked, unpublished, not listed by its registry, or not accepted by the platform, and with 3 when it found only packages the project waives itself in `unsafeDependencies` or `failedProofDependencies`. To let these pass, accept the status 3:
 
 ```yaml
 - name: Audit the locked packages
   run: bell audit || test $? -eq 3
 ```
 
-An owner can yank a version at any time, so run the step on a schedule too, not only on a push.
+Every advisory fails the job by default, whatever its severity. To fail only from a severity on, name it:
+
+```yaml
+- name: Audit the locked packages
+  run: bell audit --severity high
+```
+
+An advisory below `high` is then still listed and does not change the status. To let waived packages pass too, add `|| test $? -eq 3` here as well.
+
+An owner can yank a version or file an advisory at any time, so run the step on a schedule too, not only on a push.
+
+[bell audit --fix](/docs/installing#bell-audit---fix) in a job goes on without a question and changes `rattlebell.lock` there, also where the lockfile is frozen. That is of use in a job that commits the changed lockfile, such as a scheduled one that opens a pull request with it. In a job that does not, the fix is lost with the runner, and the repository keeps the affected version. The command still exits with 2 where a finding is left, so commit the lockfile before the status ends the job.
 
 ## Caching the store
 

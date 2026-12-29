@@ -3,7 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 
-import type { AskPerson, PersonQuestion } from '../command.ts';
+import type { AskPerson, CommandContext, PersonQuestion } from '../command.ts';
 
 export const isYesAnswer = (answer: string): boolean =>
 {
@@ -59,6 +59,31 @@ export const confirmStep = async (params: ConfirmStepParams): Promise<BellResult
       fix: `${params.confirmation} An AI agent stops here and leaves the answer to its user.`,
     },
   };
+};
+
+// For a step the call itself asks for: a person at a terminal can still stop it, and a run without one shows what the
+// person reads before they answer, and goes on.
+export const reviewStep = async (
+  params: Pick<ConfirmStepParams, 'question' | 'step' | 'confirmation'> & {
+    context: Pick<CommandContext, 'askPerson' | 'report'>;
+  },
+): Promise<BellResult<null>> =>
+{
+  if (params.context.askPerson === null)
+  {
+    params.context.report({ kind: 'block-notice', blocks: params.question.blocks });
+
+    return { success: true, value: null };
+  }
+
+  return await confirmStep({
+    askPerson: params.context.askPerson,
+    question: params.question,
+    isConfirming: isYesAnswer,
+    expectedAnswer: 'yes',
+    step: params.step,
+    confirmation: params.confirmation,
+  });
 };
 
 // The end of a command whose project files changed after it showed what its step does, so a yes no longer covers it.

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildLockedRegistryPackage, buildSpecLockfile, buildSpecManifest } from '../testing/dependency-commands.ts';
 import {
+  buildLockedRegistryPackage,
+  buildSpecLockfile,
+  buildSpecManifest,
+  toSpecName,
+} from '../testing/dependency-commands.ts';
+import {
+  collectNamesLeadingTo,
   collectNamesReachableFromManifest,
   collectReachableNames,
   findRegistryVersion,
@@ -62,6 +68,30 @@ describe('collectReachableNames', () =>
       ['c', 'a'],
       ['e', 'b'],
       ['d', 'b'],
+    ]);
+  });
+});
+
+describe('collectNamesLeadingTo', () =>
+{
+  it('answers the package and every one that reaches it, those from a path among them, and none beside or below', () =>
+  {
+    const { packages } = buildSpecLockfile({
+      client: buildLockedRegistryPackage('client', '1.0.0', ['http']),
+      http: buildLockedRegistryPackage('http', '1.0.0', ['json', 'yaml']),
+      json: buildLockedRegistryPackage('json', '1.4.0', ['text']),
+      server: buildLockedRegistryPackage('server', '1.0.0', ['tools']),
+      text: buildLockedRegistryPackage('text', '1.0.0'),
+      tools: { source: 'path', path: '../tools', dependencies: [toSpecName('json')] },
+      yaml: buildLockedRegistryPackage('yaml', '1.0.0'),
+    });
+
+    expect([...collectNamesLeadingTo(packages, toSpecName('json'))].toSorted()).toEqual([
+      'client',
+      'http',
+      'json',
+      'server',
+      'tools',
     ]);
   });
 });

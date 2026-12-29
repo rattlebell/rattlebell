@@ -7,12 +7,7 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
-import {
-  findOwnEntry,
-  formatPackageDisplayName,
-  listPackageEntries,
-  listPackageNames,
-} from '@rattlebell/contract/names';
+import { findOwnEntry, formatPackageDisplayName, listPackageNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { DependencyChainLink } from '../lib/dependency-chains.ts';
@@ -20,7 +15,7 @@ import type { TreeNode } from '../output/blocks.ts';
 
 import { isUnsafeList } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
-import { collectReachableNames } from '../lib/locked-packages.ts';
+import { collectNamesLeadingTo } from '../lib/locked-packages.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { buildNote, parseAsideProse } from '../output/blocks.ts';
@@ -54,21 +49,6 @@ const buildNotInGraphError = (params: {
   };
 };
 
-const collectDependentNamesByName = (packages: LockfileFormat2['packages']): Map<PackageName, PackageName[]> =>
-{
-  const dependentNamesByName = new Map<PackageName, PackageName[]>();
-
-  for (const [name, lockedPackage] of listPackageEntries(packages))
-  {
-    for (const dependencyName of lockedPackage.dependencies)
-    {
-      dependentNamesByName.set(dependencyName, [...(dependentNamesByName.get(dependencyName) ?? []), name]);
-    }
-  }
-
-  return dependentNamesByName;
-};
-
 const formatChainKey = (chain: DependencyChainLink[]): string =>
 {
   // A space sorts below every character of a package name, so the keys order like the lists of names.
@@ -93,15 +73,8 @@ const findDependencyChains = (params: {
   targetName: PackageName;
 }): DependencyChainLink[][] =>
 {
-  const dependentNamesByName = collectDependentNamesByName(params.packages);
   // Only a package that leads to the target can carry a chain, so the walk enters no other.
-  const leadingNames = collectReachableNames({
-    startNames: [params.targetName],
-    getNextNames: (name) =>
-    {
-      return dependentNamesByName.get(name) ?? [];
-    },
-  });
+  const leadingNames = collectNamesLeadingTo(params.packages, params.targetName);
 
   const findChainsFrom = (name: PackageName, chainBefore: DependencyChainLink[]): DependencyChainLink[][] =>
   {

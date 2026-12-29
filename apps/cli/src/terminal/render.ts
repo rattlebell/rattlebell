@@ -72,6 +72,8 @@ const formatUnstrippedEventText = (event: CommandEvent): string =>
   {
     case 'notice':
       return event.text;
+    case 'block-notice':
+      return drawPlainBlocks(event.blocks).trimEnd();
     case 'device-code':
       return `Open ${event.verificationUrl} and enter the code ${event.userCode}.`;
     case 'activity':
@@ -119,6 +121,8 @@ const createPersonEventFormat = (screen: TerminalScreen, programName: string): F
     {
       case 'notice':
         return drawPersonBlocks([buildNoticeBlock(event.text)], buildPersonView(screen, programName));
+      case 'block-notice':
+        return drawPersonBlocks(event.blocks, buildPersonView(screen, programName));
       case 'device-code':
         return drawPersonBlocks([
           buildStatus({
@@ -243,6 +247,12 @@ export const createTextRenderer = (params: {
   };
 };
 
+// An event of the kinds docs/json-output.md names, which hold no blocks.
+const toDocumentedEvent = (event: CommandEvent): Exclude<CommandEvent, { kind: 'block-notice'; }> =>
+{
+  return event.kind === 'block-notice' ? { kind: 'notice', text: formatEventText(event) } : event;
+};
+
 // Each event is one JSON line on stderr, and the outcome one JSON object on stdout, error or not; JSON escapes every
 // control character.
 export const createJsonRenderer = (output: TerminalOutput): TerminalRenderer =>
@@ -250,7 +260,7 @@ export const createJsonRenderer = (output: TerminalOutput): TerminalRenderer =>
   return {
     renderEvent: (event) =>
     {
-      output.writeStderr(`${JSON.stringify(event)}\n`);
+      output.writeStderr(`${JSON.stringify(toDocumentedEvent(event))}\n`);
     },
     close: () => undefined,
     renderOutcome: (outcome) =>

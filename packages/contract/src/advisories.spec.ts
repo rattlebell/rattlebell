@@ -6,6 +6,7 @@ import {
   advisoryIdSchema,
   advisorySchema,
   affectedRangeSchema,
+  compareSeverities,
   findAffectedRange,
   listAffectedVersions,
 } from './advisories.ts';
@@ -48,6 +49,19 @@ describe('advisorySchema', () =>
 
     expect(parsed.error?.issues).toMatchObject([
       { path: ['severity'], message: 'is not low, medium, high, or critical' },
+    ]);
+  });
+});
+
+describe('compareSeverities', () =>
+{
+  it('sorts the least severe first', () =>
+  {
+    expect((['high', 'low', 'critical', 'medium'] as const).toSorted(compareSeverities)).toEqual([
+      'low',
+      'medium',
+      'high',
+      'critical',
     ]);
   });
 });

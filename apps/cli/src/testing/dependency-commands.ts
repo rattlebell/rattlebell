@@ -6,6 +6,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type {
   PackageDocument,
   PackageVersion,
+  VersionAdvisory,
   VersionDeprecation,
   VersionYank,
 } from '@rattlebell/contract/package-document';
@@ -73,6 +74,8 @@ type SpecWorld = {
   // Whether the lockfile on the disk has the format before 0.9.0, until a command writes it.
   hasOldLockfile: boolean;
   locals: Record<PackageName, LocalPackage>;
+  // The answer of loadLocalPackages instead of the locals.
+  localsFailure: BellError | null;
   resolutionError: BellError | null;
   // What the fake resolver answers as passed over, since the rule has its home in resolve/resolve.ts.
   resolutionPassedOver: PassedOverPackage[];
@@ -116,6 +119,7 @@ export const emptyCrateLinkChanges = buildEmptyCrateLinkChanges();
 export const emptyLockedVersionReport: LockedVersionReport = {
   yanks: { yanked: [], unchecked: [] },
   deprecated: [],
+  advisories: { affected: [], unserved: [], fixCommand: null },
   platform: { unsafe: [] },
 };
 
@@ -167,6 +171,7 @@ const buildEmptySpecWorld = (): SpecWorld =>
     lockfile: null,
     hasOldLockfile: false,
     locals: {},
+    localsFailure: null,
     resolutionError: null,
     resolutionPassedOver: [],
     resolutionReleaseAgeHold: null,
@@ -250,6 +255,8 @@ export type SpecPackageDocumentDetails = {
   dependencies?: Record<string, Record<string, string>>;
   yanks?: Record<string, VersionYank>;
   deprecations?: Record<string, VersionDeprecation>;
+  // A version left out has none; null stands for a registry that sends no advisories.
+  advisories?: Record<string, VersionAdvisory[] | null>;
   // A version left out reads as accepted.
   platforms?: Record<string, SpecPlatform>;
   // A version left out reads as published.
@@ -257,7 +264,7 @@ export type SpecPackageDocumentDetails = {
 };
 
 // The document of one package with its versions, each with the ranges of its dependencies, its yank, its deprecation, its
-// platform state or checks, and whether it is published.
+// advisories, its platform state or checks, and whether it is published.
 export const buildSpecPackageDocument = (
   name: string,
   versions: string[],
@@ -276,7 +283,13 @@ export const buildSpecPackageDocument = (
       yank: details.yanks?.[version] ?? null,
       deprecation: details.deprecations?.[version] ?? null,
     };
+    const advisories = details.advisories?.[version];
     const platform = details.platforms?.[version];
+
+    if (advisories !== undefined)
+    {
+      versionParams.advisories = advisories;
+    }
 
     if (platform !== undefined)
     {
@@ -499,7 +512,11 @@ export const fakeProjectModule: typeof ProjectModule = {
   },
   loadLocalPackages: () =>
   {
-    return Promise.resolve({ success: true, value: specWorld.locals });
+    return Promise.resolve(
+      specWorld.localsFailure === null
+        ? { success: true, value: specWorld.locals }
+        : { success: false, error: specWorld.localsFailure },
+    );
   },
   saveManifest: (params) =>
   {

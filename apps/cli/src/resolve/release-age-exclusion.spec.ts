@@ -11,7 +11,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { buildSpecManifest } from '../testing/dependency-commands.ts';
-import { buildReleaseAgeExclusion, formatReleaseAgeExclusion } from './release-age-exclusion.ts';
+import { buildReleaseAgeExclusion, formatReleaseAgeExclusion, listTakingCommands } from './release-age-exclusion.ts';
 
 const provedTooYoung: VersionRefusalTooYoung = {
   kind: 'too-young',
@@ -66,8 +66,87 @@ const formatExclusion = (manifest: ProjectManifest, hold: HoldFixture): string =
   );
 };
 
+describe('listTakingCommands', () =>
+{
+  const listCommands = (manifest: ProjectManifest, versions: Record<string, string>): string[] | null =>
+  {
+    return listTakingCommands({
+      manifest: manifest,
+      versions: Object.entries(versions).map(([name, version]) =>
+      {
+        return { name: packageNameSchema.parse(name), version: versionSchema.parse(version) };
+      }),
+      options: {},
+      registry: null,
+    });
+  };
+
+  it.each<{ title: string; manifest: ProjectManifest; versions: Record<string, string>; commands: string[] | null; }>([
+    {
+      title: 'the declared range that admits the version',
+      manifest: buildSpecManifest({ json: '~1.1.0' }),
+      versions: { json: '1.1.2' },
+      commands: ['bell add json@~1.1.0'],
+    },
+    {
+      title: 'a caret range on a version outside the declared one, also on an older version',
+      manifest: buildSpecManifest({ http: '^1.0.0', json: '^2.0.0' }),
+      versions: { http: '2.0.0', json: '1.1.0' },
+      commands: ['bell add http@^2.0.0 json@^1.1.0'],
+    },
+    {
+      title: 'the list dependencies for a package of failedProofDependencies, one call for both',
+      manifest: buildSpecManifest({ http: '^1.0.0' }, { failedProofDependencies: { json: '1.0.0' } }),
+      versions: { http: '1.1.0', json: '1.1.0' },
+      commands: ['bell add http@^1.0.0 json@^1.1.0'],
+    },
+    {
+      title: 'nothing where the project does not list one of the packages',
+      manifest: buildSpecManifest({ http: '^1.0.0' }),
+      versions: { http: '1.1.0', json: '1.1.0' },
+      commands: null,
+    },
+    {
+      title: 'nothing for a path dependency',
+      manifest: buildSpecManifest({ json: { path: '../json' } }),
+      versions: { json: '1.1.0' },
+      commands: null,
+    },
+    {
+      title: 'no call for no version',
+      manifest: buildSpecManifest({ http: '^1.0.0' }),
+      versions: {},
+      commands: [],
+    },
+  ])('names $title', ({ manifest, versions, commands }) =>
+  {
+    expect(listCommands(manifest, versions)).toEqual(commands);
+  });
+
+  it('keeps the options and the registry of the call', () =>
+  {
+    expect(listTakingCommands({
+      manifest: buildSpecManifest({ json: '^1.0.0' }),
+      versions: [{ name: packageNameSchema.parse('json'), version: versionSchema.parse('1.1.0') }],
+      options: { 'allow-young': true },
+      registry: 'https://r.test',
+    })).toEqual(['bell add --allow-young --registry https://r.test json@^1.0.0']);
+  });
+});
+
 describe('buildReleaseAgeExclusion and formatReleaseAgeExclusion', () =>
 {
+  it('takes a package of failedProofDependencies to dependencies once the entries stand', () =>
+  {
+    const exclusion = buildReleaseAgeExclusion({
+      manifest: buildSpecManifest({}, { failedProofDependencies: { json: '1.0.0' } }),
+      hold: buildHold({ versions: { json: '1.1.0' } }),
+      registry: null,
+    });
+
+    expect(exclusion.commandsAfterEntries).toEqual(['bell add json@^1.1.0']);
+  });
+
   it.each<{ title: string; manifest: ProjectManifest; hold: HoldFixture; calls: string; }>([
     {
       title: 'the declared range of a version it admits',

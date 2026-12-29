@@ -5,6 +5,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type {
   PackageDocument,
   PackageVersion,
+  VersionAdvisory,
   VersionCheckJudgment,
   VersionDeprecation,
   YankedVersion,
@@ -41,7 +42,7 @@ import {
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 
-import { formatAddCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
+import { formatAddCommand, formatAdvisoryFixCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
 
 export type AnsweredLockedVersion = LockedRegistryVersion & {
   document: BellResult<PackageDocument>;
@@ -104,12 +105,29 @@ export type DeprecatedVersion = {
   deprecation: VersionDeprecation;
 };
 
+// A locked version beside one advisory that reaches it.
+export type AffectedVersion = {
+  name: PackageName;
+  version: Version;
+  advisory: VersionAdvisory;
+};
+
+export type AdvisoryReport = {
+  // One entry per advisory, in the order of the lockfile, then of the document.
+  affected: AffectedVersion[];
+  // The packages whose document says nothing of advisories, so one that reaches them would not show.
+  unserved: PackageName[];
+  // The command that moves the affected packages, null where there are none.
+  fixCommand: string | null;
+};
+
 export type LockedVersionReport = {
   yanks: {
     yanked: YankedVersion[];
     unchecked: UncheckedPackage[];
   };
   deprecated: DeprecatedVersion[];
+  advisories: AdvisoryReport;
   platform: {
     // The entries of every waiving list; the field keeps its name, because scripts read it from the --json result.
     unsafe: WaivedLockedVersion[];
@@ -134,17 +152,30 @@ type LockedVersionFactWaived = WaivedLockedVersion & {
   kind: 'waived';
 };
 
-type LockedVersionFact =
+type LockedVersionFactAdvisory = AffectedVersion & {
+  kind: 'advisory';
+};
+
+type LockedVersionFactBesideAdvisory =
   | LockedVersionFactYanked
   | LockedVersionFactUnavailable
   | LockedVersionFactNotAccepted
   | LockedVersionFactWaived;
 
-// One fact about one locked version, so a version that is yanked and waived gives two.
-export type LockedVersionFinding = LockedVersionFact & {
+type LockedVersionFact = LockedVersionFactAdvisory | LockedVersionFactBesideAdvisory;
+
+type FindingFix = {
   // In the order to run them.
   fixCommands: string[];
 };
+
+export type LockedVersionFindingAdvisory = LockedVersionFactAdvisory & FindingFix;
+
+// Of every other kind.
+export type LockedVersionFindingBesideAdvisory = LockedVersionFactBesideAdvisory & FindingFix;
+
+// One fact about one locked version, so a version that is yanked and waived gives two.
+export type LockedVersionFinding = LockedVersionFindingAdvisory | LockedVersionFindingBesideAdvisory;
 
 export type LockedVersionFindings = {
   findings: LockedVersionFinding[];
@@ -362,18 +393,52 @@ const findWaivedLockedVersion = (params: {
   };
 };
 
-// A package whose document did not load is left out, since nothing says whether its version is deprecated.
+// null for a package whose document did not load, or does not list the version: nothing says then what holds for it.
+const findAnsweredVersion = (locked: AnsweredLockedVersion): PackageVersion | null =>
+{
+  return locked.document.success ? findListedVersion(locked.document.value, locked.version) : null;
+};
+
 export const listDeprecatedVersions = (locked: AnsweredLockedVersion[]): DeprecatedVersion[] =>
 {
   return locked.flatMap((answered): DeprecatedVersion[] =>
   {
-    const listed = answered.document.success ? findListedVersion(answered.document.value, answered.version) : null;
+    const listed = findAnsweredVersion(answered);
     const deprecation = listed === null ? null : findPublishedDeprecation(listed);
 
     return deprecation === null
       ? []
       : [{ name: answered.name, version: answered.version, deprecation: deprecation }];
   });
+};
+
+// An unpublished version counts, since the project still builds with it.
+const listReachingAdvisories = (
+  locked: Pick<JudgedLockedVersion, 'name' | 'version' | 'listed'>,
+): AffectedVersion[] =>
+{
+  return (locked.listed?.advisories ?? []).map((advisory): AffectedVersion =>
+  {
+    return { name: locked.name, version: locked.version, advisory: advisory };
+  });
+};
+
+// The registry is the value of --registry the command of the fix needs, null for none.
+export const buildAdvisoryReport = (locked: AnsweredLockedVersion[], registry: string | null): AdvisoryReport =>
+{
+  const versions = locked.map((answered) =>
+  {
+    return { name: answered.name, version: answered.version, listed: findAnsweredVersion(answered) };
+  });
+
+  const affected = versions.flatMap(listReachingAdvisories);
+
+  return {
+    affected: affected,
+    unserved: versions.filter(({ listed }) => listed !== null && listed.advisories === undefined)
+      .map(({ name }) => name),
+    fixCommand: affected.length === 0 ? null : formatAdvisoryFixCommand(registry),
+  };
 };
 
 // The packages whose missing document ends an install: the root waives the platform rule for none of them.
@@ -398,6 +463,8 @@ export const buildLockedVersionReport = (params: {
   root: ManifestDependencyLists;
   // The one the lockfile holds, whose answer counts first; null for a project without a pin.
   compiler: CompilerIdentity | null;
+  // The value of --registry a fix command needs, null for none.
+  registry: string | null;
 }): BellResult<LockedVersionReport> =>
 {
   const [unanswered] = listUnansweredPackages({ root: params.root, locked: params.locked });
@@ -427,6 +494,7 @@ export const buildLockedVersionReport = (params: {
     value: {
       yanks: { yanked: listYankedVersions(versions.judged), unchecked: versions.unchecked },
       deprecated: listDeprecatedVersions(params.locked),
+      advisories: buildAdvisoryReport(params.locked, params.registry),
       platform: { unsafe: unsafe },
     },
   };
@@ -438,6 +506,11 @@ const buildFixCommands = (params: {
   registry: string | null;
 }): string[] =>
 {
+  if (params.fact.kind === 'advisory')
+  {
+    return [formatAdvisoryFixCommand(params.registry)];
+  }
+
   const updateCommand = formatUpdateCommand([params.fact.name], params.registry);
 
   // An entry of failedProofDependencies holds one exact version, which no update moves, so the add first takes the
@@ -482,10 +555,15 @@ const listLockedVersionFacts = (params: {
 }): LockedVersionFact[] =>
 {
   const { name, version, unavailableRefusal, graphRefusal } = params.judged;
-  const facts: LockedVersionFact[] = listYankedVersions([params.judged]).map((yanked): LockedVersionFactYanked =>
+  const advisoryFacts = listReachingAdvisories(params.judged).map((affected): LockedVersionFactAdvisory =>
+  {
+    return { kind: 'advisory', ...affected };
+  });
+  const yankedFacts = listYankedVersions([params.judged]).map((yanked): LockedVersionFactYanked =>
   {
     return { kind: 'yanked', ...yanked };
   });
+  const facts: LockedVersionFact[] = [...advisoryFacts, ...yankedFacts];
 
   if (unavailableRefusal !== null)
   {

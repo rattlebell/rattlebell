@@ -158,6 +158,9 @@ type YoungVersionRuleTake = {
 // takes it.
 export type YoungVersionRule = YoungVersionRuleWait | YoungVersionRuleOffer | YoungVersionRuleTake;
 
+// Of a search whose outcome no command words as an error, so it has no call to offer.
+export type YoungVersionSearchRule = Exclude<YoungVersionRule, YoungVersionRuleOffer>;
+
 // For a command with --allow-young.
 export const buildYoungVersionRule = (params: {
   isYoungTaken: boolean;

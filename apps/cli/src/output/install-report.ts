@@ -12,7 +12,13 @@ import { DEPRECATED_VERSION_INSTALLS_TEXT, formatDeprecationLine } from '@rattle
 import { formatRefusedVersions, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { BroughtPackages, InstallReport, InstallResult } from '../commands/install.ts';
-import type { DeprecatedVersion, UncheckedPackage, WaivedLockedVersion } from '../resolve/locked-versions.ts';
+import type {
+  AdvisoryReport,
+  AffectedVersion,
+  DeprecatedVersion,
+  UncheckedPackage,
+  WaivedLockedVersion,
+} from '../resolve/locked-versions.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import type { PassedOverPackage } from '../resolve/resolve.ts';
 import type { Block, OutputReader, RichText, StatusRow } from './blocks.ts';
@@ -22,7 +28,7 @@ import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { formatReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
-import { buildAside, buildStatus, buildStatusRow, parseProse, shouldShowDetail } from './blocks.ts';
+import { buildAside, buildStatus, buildStatusRow, parseAsideProse, parseProse, shouldShowDetail } from './blocks.ts';
 import { listFindingBlocks } from './finding-blocks.ts';
 
 type CountedText = {
@@ -51,6 +57,35 @@ export const formatPackageCount = (count: number): string =>
 export const formatYankedLine = (yanked: YankedVersion): string =>
 {
   return `${formatPackageVersionDisplayName(yanked.name, yanked.version)}: ${toVersionNoticeLine(yanked.yank.message)}`;
+};
+
+// The summary stands last, so what a publisher wrote passes for no word of bell.
+export const formatAffectedLine = (affected: AffectedVersion): string =>
+{
+  const { fixed, id, message, severity } = affected.advisory;
+  const versionText = formatPackageVersionDisplayName(affected.name, affected.version);
+  const fixedText = fixed === null ? 'no version fixes it yet' : `fixed in ${fixed}`;
+
+  return `${versionText}: ${id} (${severity}), ${fixedText}: ${toVersionNoticeLine(message)}`;
+};
+
+// Two findings of one package count once.
+export const formatNamedPackageCount = (items: { name: PackageName; }[]): string =>
+{
+  return formatPackageCount(new Set(items.map((item) => item.name)).size);
+};
+
+const listAffectedBlocks = ({ affected, fixCommand }: AdvisoryReport): Block[] =>
+{
+  return listFindingBlocks({
+    state: 'attention',
+    items: affected,
+    formatTitle: () => `Reached by a security advisory: ${formatNamedPackageCount(affected)}`,
+    buildLines: (item) => [formatAffectedLine(item)],
+    note: fixCommand === null
+      ? null
+      : parseAsideProse(`\`${fixCommand}\` moves to a version no advisory reaches, where the ranges allow one`),
+  });
 };
 
 const formatDeprecatedLine = (deprecated: DeprecatedVersion): string =>
@@ -82,7 +117,10 @@ export const listUncheckedBlocks = (unchecked: UncheckedPackage[]): Block[] =>
   return listFindingBlocks({
     state: 'attention',
     items: unchecked,
-    formatTitle: (count) => `Could not check ${formatPackageCount(count)} for a yank or the platform checks`,
+    formatTitle: (count) =>
+    {
+      return `Could not check ${formatPackageCount(count)} for a yank, an advisory, or the platform checks`;
+    },
     buildLines: (item) => [formatUncheckedLine(item)],
     note: null,
   });
@@ -141,6 +179,7 @@ export const listInstallAttentionBlocks = (report: InstallReport): Block[] =>
       buildLines: (yanked) => [formatYankedLine(yanked)],
       note: buildAside('A locked version stays installed, but a new resolution does not take it'),
     }),
+    ...listAffectedBlocks(report.advisories),
     ...listDeprecatedBlocks(report.deprecated),
     ...listUncheckedBlocks(report.yanks.unchecked),
     ...listFindingBlocks({

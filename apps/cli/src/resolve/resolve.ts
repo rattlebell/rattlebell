@@ -27,6 +27,7 @@ import type {
   YoungVersion,
   YoungVersionRule,
   YoungVersions,
+  YoungVersionSearchRule,
 } from '@rattlebell/resolver/version-refusals';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -40,9 +41,11 @@ import {
 } from '@rattlebell/contract/names';
 import { listCountingCombinations } from '@rattlebell/contract/package-document';
 import {
+  anyVersionRange,
   buildExactRange,
   compareVersions,
   isVersionSatisfying,
+  rangeSchema,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
 import { getPlatformTierRank, orderCandidates } from '@rattlebell/resolver/range-judgment';
@@ -109,7 +112,7 @@ export type LocalPackage = {
   path: string;
 };
 
-type ResolutionInputs = {
+export type ResolutionInputs = {
   root: ProjectManifest;
   // The one the project locks for its pin; null for a project without a pin.
   compiler: CompilerIdentity | null;
@@ -200,6 +203,20 @@ type SearchContext = Omit<ConflictContext, 'registry'> & {
 
 // Of a search for a project, whose conflicts become errors here.
 type ProjectSearchContext = SearchContext & Pick<ConflictContext, 'registry'>;
+
+type ExclusionSearchFound = {
+  kind: 'found';
+  needed: NeededReleaseAgeExclusions;
+};
+
+type ExclusionSearchUnresolved = {
+  kind: 'unresolved';
+  // The one of the search that ended so.
+  context: ProjectSearchContext;
+  outcome: Exclude<SearchOutcome<Decision, BellError>, { kind: 'resolved'; }>;
+};
+
+type ExclusionSearch = ExclusionSearchFound | ExclusionSearchUnresolved;
 
 // A search of its own, so what it reads and spends changes no text about another one.
 const buildSearchContext = <TContext extends Omit<SearchContext, 'searchedDocuments' | 'budget'>>(
@@ -1032,6 +1049,49 @@ const buildProjectContext = (params: ResolutionInputs, fixed: FixedGraph): Proje
   });
 };
 
+const searchExclusions = async (
+  // Which keeps to the minimum release age.
+  context: ProjectSearchContext,
+  // Counted down by each of its searches.
+  budget: SearchBudget,
+): Promise<ExclusionSearch> =>
+{
+  const agelessContext: ProjectSearchContext = { ...buildAgelessContext(context), budget: budget };
+  const outcome = await searchGraph(agelessContext, buildOldEnoughFirstArrangement(context, context.released));
+
+  switch (outcome.kind)
+  {
+    case 'resolved':
+    {
+      const releasedNames = findNamesNeedingYoungVersion({
+        context: context,
+        decisions: outcome.decisions,
+        names: [...context.released],
+      });
+
+      // A name that stays at its lock can spare a package beside it the young version, so the graph is searched anew.
+      if (releasedNames.size < context.released.size)
+      {
+        return await searchExclusions({ ...context, released: releasedNames }, budget);
+      }
+
+      return {
+        kind: 'found',
+        needed: {
+          entries: buildReleaseAgeExclusions(
+            listYoungDecisions(context, outcome.decisions).map((young) => young.name),
+          ),
+          releasedNames: releasedNames,
+        },
+      };
+    }
+    case 'aborted':
+    case 'conflict':
+    case 'gave-up':
+      return { kind: 'unresolved', context: agelessContext, outcome: outcome };
+  }
+};
+
 // Its error speaks of no wait, since no graph stands without the minimum release age either, and the calls it suggests
 // keep --allow-young.
 export const loadNeededReleaseAgeExclusions = async (
@@ -1045,40 +1105,174 @@ export const loadNeededReleaseAgeExclusions = async (
     return fixed;
   }
 
-  const context = buildProjectContext({ ...params, young: { kind: 'wait' } }, fixed.value);
-  const agelessContext = buildAgelessContext(context);
-  const outcome = await searchGraph(agelessContext, buildOldEnoughFirstArrangement(context, params.released));
+  const search = await searchExclusions(
+    buildProjectContext({ ...params, young: { kind: 'wait' } }, fixed.value),
+    // So each search has the bound of its own alone.
+    { versionTriesLeft: Number.POSITIVE_INFINITY },
+  );
+
+  switch (search.kind)
+  {
+    case 'found':
+      return { success: true, value: search.needed };
+    case 'unresolved':
+      return { success: false, error: await loadUnresolvedError(search.context, search.outcome) };
+  }
+};
+
+// The answer of loadNeededReleaseAgeExclusions within a budget of the caller; null where that one fails or the budget
+// runs out, since the searches that explain a failure would run beside the budget.
+export const searchNeededReleaseAgeExclusions = async (
+  params: Omit<ResolutionInputs, 'young'> & { budget: SearchBudget; },
+): Promise<NeededReleaseAgeExclusions | null> =>
+{
+  const fixed = buildFixedGraph({ root: params.root, locals: params.locals });
+
+  if (!fixed.success)
+  {
+    return null;
+  }
+
+  const search = await searchExclusions(
+    buildProjectContext({ ...params, young: { kind: 'wait' } }, fixed.value),
+    params.budget,
+  );
+
+  return search.kind === 'found' ? search.needed : null;
+};
+
+// A graph a search with other rules than an install found for a project.
+export type ProjectGraph = {
+  // Without the toolchain, which the caller settled before.
+  lockfile: LockfileFormat2;
+  // Every range on a package of the graph.
+  requirements: RangeRequirement[];
+  // What the project has to change for the graph to stand; empty for a search that lifted no range. An override can be a
+  // new one, for a version the range of a registry package keeps out.
+  rangeChanges: ProjectRangeChange[];
+  // What the graph holds that is too young for the project; empty for a search that kept to its minimum release age.
+  youngVersions: YoungVersion[];
+};
+
+// The changes of the project that let its ranges, and those of the registry packages of the graph, admit the graph. An
+// override holds in place of every range on its name, so none stands beside one.
+const listGraphChanges = (
+  context: SearchContext,
+  decisions: Map<PackageName, Decision>,
+): ProjectRangeChange[] =>
+{
+  const accepted: DependencyCombination = Object.fromEntries(
+    [...decisions].map(([name, decision]) => [name, decision.version.version]),
+  );
+  const registryChanges = listRegistryChanges({ root: context.root, accepted: accepted, decisions: decisions });
+  const keptOut = new Map(registryChanges.flatMap((change) => change.accepted).map((kept) => [kept.name, kept]));
+  const projectChanges = listProjectChanges(context, accepted).filter((change) => !keptOut.has(change.accepted.name));
+
+  return [
+    ...projectChanges,
+    ...[...keptOut.values()].map((kept): ProjectRangeChange => ({ kind: 'override', accepted: kept })),
+  ];
+};
+
+// Overrides that lift every range on the names. Each lists the published versions, because * leaves out a prerelease and
+// with it a locked one that has to stand.
+const loadLiftingOverrides = async (
+  loadDocument: LoadDocument,
+  names: Set<PackageName>,
+): Promise<BellResult<Overrides>> =>
+{
+  const loadedDocuments = await Promise.all([...names].map((name) => loadDocument(name)));
+  const overrides: Overrides = {};
+
+  for (const loaded of loadedDocuments)
+  {
+    if (!loaded.success)
+    {
+      return loaded;
+    }
+
+    const versions = listPublishedVersions(loaded.value).map((version) => version.version);
+
+    overrides[loaded.value.name] = versions.length === 0 ? anyVersionRange : rangeSchema.parse(versions.join(' || '));
+  }
+
+  return { success: true, value: overrides };
+};
+
+// null when no graph stands or the budget ran out, which the caller tells apart by what is left of the budget.
+export const searchProjectGraph = async (
+  params: Omit<ResolutionInputs, 'young' | 'released' | 'registry'> & {
+    // Whether a version that is too young is taken where the graph needs it.
+    young: YoungVersionSearchRule;
+    // The names that leave their locks, decided before every other one.
+    targets: Set<PackageName>;
+    // The names every range on is lifted from.
+    liftedNames: Set<PackageName>;
+    // Drops and orders the candidates of a name, which come in the order an install tries them.
+    arrangeVersions: (versions: PackageVersion[], name: PackageName) => PackageVersion[];
+    // Counted down by this search, beside the bound it has of its own.
+    budget: SearchBudget;
+  },
+): Promise<BellResult<ProjectGraph | null>> =>
+{
+  const fixed = buildFixedGraph({ root: params.root, locals: params.locals });
+
+  if (!fixed.success)
+  {
+    return fixed;
+  }
+
+  // The project by its own ranges and its minimum release age, against which the changes and the young versions of the
+  // graph are told. The search below runs on a copy that may lift both.
+  const context: SearchContext = {
+    ...buildProjectContext(
+      { ...params, young: { kind: 'wait' }, released: params.targets, registry: null },
+      fixed.value,
+    ),
+    budget: params.budget,
+  };
+  const liftingOverrides = await loadLiftingOverrides(params.loadDocument, params.liftedNames);
+
+  if (!liftingOverrides.success)
+  {
+    return liftingOverrides;
+  }
+
+  const outcome = await searchGraph(
+    {
+      ...context,
+      root: { ...context.root, overrides: { ...context.root.overrides, ...liftingOverrides.value } },
+      young: params.young,
+    },
+    (candidates, name) =>
+    {
+      const candidatesByVersion = new Map(candidates.map((candidate) => [candidate.version, candidate]));
+      const arranged = params.arrangeVersions([...candidatesByVersion.keys()], name)
+        .flatMap((version) => candidatesByVersion.get(version) ?? []);
+
+      return params.young.kind === 'take'
+        ? buildOldEnoughFirstArrangement(context, params.targets)(arranged, name)
+        : arranged;
+    },
+  );
 
   switch (outcome.kind)
   {
+    case 'aborted':
+      return { success: false, error: outcome.error };
+    case 'conflict':
+    case 'gave-up':
+      return { success: true, value: null };
     case 'resolved':
-    {
-      const releasedNames = findNamesNeedingYoungVersion({
-        context: context,
-        decisions: outcome.decisions,
-        names: [...params.released],
-      });
-
-      // A name that stays at its lock can spare a package beside it the young version, so the graph is searched anew.
-      if (releasedNames.size < params.released.size)
-      {
-        return await loadNeededReleaseAgeExclusions({ ...params, released: releasedNames });
-      }
-
       return {
         success: true,
         value: {
-          entries: buildReleaseAgeExclusions(
-            listYoungDecisions(context, outcome.decisions).map((young) => young.name),
-          ),
-          releasedNames: releasedNames,
+          lockfile: buildResolvedLockfile({ root: params.root, fixed: fixed.value, decisions: outcome.decisions }),
+          requirements: outcome.requirements,
+          rangeChanges: listGraphChanges(context, outcome.decisions),
+          youngVersions: listYoungDecisions(context, outcome.decisions),
         },
       };
-    }
-    case 'aborted':
-    case 'conflict':
-    case 'gave-up':
-      return { success: false, error: await loadUnresolvedError(agelessContext, outcome) };
   }
 };
 

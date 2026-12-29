@@ -94,8 +94,10 @@ export const publishedVersionSchema = z.object({
   // null for a version that is not deprecated, and where the registry sends none yet. A deprecated version resolves and
   // installs like any other.
   deprecation: versionDeprecationSchema.nullable().default(null),
-  // What listVersionAdvisories gives for the version. Empty where the registry sends none yet.
-  advisories: z.array(versionAdvisorySchema).default([]),
+  // What listVersionAdvisories gives for the version, so empty where the registry knows none. Left out where it sends no
+  // advisories, which says nothing about the version. Never null: bell 0.14.0 refuses it, also in the store it shares
+  // with a newer bell.
+  advisories: z.array(versionAdvisorySchema).optional(),
   // null for a version a trusted publisher published, or published before the registry recorded publishers.
   publisher: z.object({ githubLogin: z.string(), tokenKind: z.enum(publisherTokenKinds) }).nullable(),
   // The workflow of GitHub Actions that published the version through trusted publishing: repository is owner/name

@@ -20,6 +20,14 @@ export const advisorySeverityChoices = formatChoices(advisorySeverities);
 
 export const advisorySeveritySchema = z.enum(advisorySeverities, `is not ${advisorySeverityChoices}`);
 
+export type AdvisorySeverity = z.infer<typeof advisorySeveritySchema>;
+
+// For a sort that puts the least severe first.
+export const compareSeverities = (left: AdvisorySeverity, right: AdvisorySeverity): number =>
+{
+  return advisorySeverities.indexOf(left) - advisorySeverities.indexOf(right);
+};
+
 // The versions from introduced on that precede fixed. A prerelease between the two is one of them, unlike in a range of
 // rangeSchema, since it holds the weakness as well.
 export const affectedRangeSchema = z.object({
