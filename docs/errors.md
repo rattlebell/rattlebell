@@ -39,6 +39,56 @@ The status is the HTTP status the registry answers the code with. A code without
 
 <!-- bell:error-codes -->
 
+## Names and project files
+
+- `invalid-package-name` points to a [naming rule](/docs/package-names). Check the spelling and the scope. For example, the command line accepts `@acme/file_watch` for the crate `acme__file_watch`.
+- `manifest-not-found` means `bell` could not find `rattlebell.json`. Check the folder in the message, including the path of a local dependency. In a new project, [bell init](/docs/starting-a-project) creates the manifest.
+- `file-system-failed` names the operation and the path the system refused. Check the parent folder, the space left on its disk and whether your account can read or write there as the operation needs.
+- `crate-links-blocked` means a folder stands where `bell` needs a link in `.rattlebell/crates/`. Move the folder out of the way, keeping its contents, then repeat the command.
+
+## Logging in and permissions
+
+- `device-code-pending` is the normal reply while [bell login](/docs/logging-in#bell-login) waits for approval. Leave the command running, open its link and check the account and code before approving. The command keeps asking on its own.
+- `device-code-expired` appears when the time for approval runs out. Start `bell login` again and use the new code.
+- `not-logged-in` means `bell` found no login for this registry. Run `bell login` with the same registry as the command that needs it.
+- `unauthenticated` can follow a change of registry or an expired login. Check which registry you selected. [RATTLEBELL_TOKEN](/docs/ci#rattlebell_token) takes precedence over a stored login. If the stored login expired, run `bell login` again.
+- `invalid-credentials` means `bell` cannot read the credentials file in the form it needs. Check the path and permissions in the message. If the file is damaged, move it somewhere private and log in again to each registry you use.
+- `token-kind-refused` calls for a different kind of login. For example, [a CI token](/docs/ci#the-ci-token) can publish, but `bell unpublish` and `bell whoami` need a person's login.
+- `origin-refused` points to the website that sent the request. Open the registry's own website and repeat the action there.
+- `github-account-mismatch` means GitHub answered for a different account. Check the account in the browser and [sign in with the intended one](/docs/logging-in#signing-in-with-another-github-account) before starting again.
+- `organization-check-due` asks you to confirm [organization ownership](/docs/package-names#the-scope-of-an-organization) with GitHub. Start the check on `/account/organizations` and repeat the action when it finishes.
+- `scope-not-owned` means the account lacks the right to manage the [scope](/docs/package-names#who-owns-a-name). Check the package name and the account, or ask an owner to make the change.
+
+## A release from GitHub Actions
+
+For [publishing without a stored token](/docs/ci#publishing-without-a-stored-token), the point at which the job stopped tells you what to check.
+
+- `oidc-token-unavailable` means `bell` could not get a token for the job from GitHub Actions. Check that the publishing job has `id-token: write` and that the event allows it, then run that job again.
+- `oidc-token-refused` comes from the registry when it cannot accept the job's token. Check that the audience is the origin of the intended registry and start a fresh job.
+- `no-trusted-publisher` means the job matches no trusted publisher for the package. Compare the repository, workflow file and environment with [what a job must match](/docs/trusted-publishing#what-a-job-must-match).
+
+## Packing and publishing
+
+- `tarball-exists` means [bell pack](/docs/publishing#pack-the-package-into-a-file) found a file of that name. Move it first, or use `bell pack --overwrite` if you mean to replace it.
+- `archive-too-large` identifies a [size limit](/docs/publishing#limits) the archive exceeds. Check which limit the message names and leave large generated files out of the package before packing again.
+- `archive-entry-refused` identifies a file or directory that breaks an [archive rule](/docs/publishing#what-a-package-carries). Check the path and reason in the message. Correct the source tree and try `bell publish --dry-run` before publishing.
+- `private-package-refused` comes from the manifest setting `"private": true`. Keep that setting for an application you want to keep out of the registry. Remove it only if the project is meant for publication.
+- `path-dependency-refused` names a dependency with a local path and no registry version range. Publish the dependency first, then [give it a range beside the path](/docs/publishing#checks). Packing keeps the range in the archive and the path in your project.
+- `dependency-unsatisfied` means the registry cannot satisfy a dependency of the release. Look up its published versions with `bell info <name>`. Publish the missing dependency first or correct the range.
+- `name-taken` means the name already belongs to another owner. Check the account you are publishing from, or choose a [name in your scope](/docs/package-names#scoped-names).
+- `version-exists` means the registry already has that version. Check `bell info <name>` in case another job published it. For a new release, [raise the version](/docs/publishing#raise-the-version).
+- `publish-in-progress` can appear when two jobs publish the same version. Let it finish and check the version with `bell info <name>` before trying again.
+- `upload-failed` gives the status the upload service returned when it refused the archive. Run `bell publish` again to start a new upload. If the same status returns, report that status and the service named in the message to the registry maintainers.
+- `version-unpublished` identifies a version its owner withdrew. Choose another published version. The old number stays taken.
+- `unpublish-window-closed` means the [time to unpublish](/docs/unpublishing#bell-unpublish) ran out. To keep new installs from taking the release, consider [yanking it](/docs/unpublishing#yanking).
+- `unpublish-has-dependents` protects a version that another published version of the same owner depends on. Keep it available for those users. A yank can still steer new installs away from it.
+
+## Registry replies
+
+- `not-found` means the registry has no matching resource to show you. Check the registry, the name or version and, for a private package, which account you are using.
+- `github-unreachable` indicates that the registry could not reach GitHub. Wait for the service to recover and retry the request.
+- `internal` means an operation failed unexpectedly. For a publish, check `bell info <name>` before repeating it. If the problem persists, report the command, the version of `bell` and the error message, leaving out credentials.
+
 ## New project errors
 
 These codes come from `bell new` and `bell init`, which [start a project](/docs/starting-a-project):
@@ -133,7 +183,10 @@ These codes come from a command with [--offline](/docs/offline) or `RATTLEBELL_O
 - `not-stored`: this machine does not hold all the command needs, and the message names each piece the command knows of; a command that resolves can [name further ones](/docs/offline#when-something-is-missing) in its next run. The command changed nothing in the project. The fix is `bell fetch --no-offline` in the project once there is a network, or, for what no lockfile names, the command itself once with `--no-offline`.
 - `network-required`: the command does its work at the registry, such as `bell publish`, `bell search`, or `bell fetch`. The fix is to run it with `--no-offline` once there is a network.
 
-A command without `--offline` that does not reach the registry ends with `registry-unreachable`, also where the store holds all it needs; [Offline](/docs/offline#bell-never-goes-offline-by-itself) says why. The code also stands for a clock of your machine that is wrong by so much that no certificate is valid by it. The message then names the clock, and the fix is to set it right.
+## Connection errors
+
+- `registry-unreachable` means a command without `--offline` could not reach the registry, even if the store holds all it needs. Check the registry address and your connection, or [choose offline mode](/docs/offline#bell-never-goes-offline-by-itself) if you already fetched the project. If the message names the clock on your machine, correct it so the system can check the dates of certificates.
+- `rate-limited` asks the client to slow down. If the registry gives a time to retry, wait until then.
 
 Where the system gives a cause, the message also tells a failed host lookup from a refused connection or a certificate the system cannot verify. For a network with its own certificate authority, ask the operator for its trusted PEM file and set `NODE_EXTRA_CA_CERTS` to that file before starting `bell`.
 
@@ -142,6 +195,12 @@ For a temporary connection failure or a status of 408, 429, 500, 502, 503 or 504
 If a download still gets a 429 (`rate-limited`) or the registry is temporarily unavailable (`registry-unreachable`), wait and try again with the same lockfile. A 404 or 410 for a tarball can mean the version is gone. Where the registry gives a more specific reason, `bell` shows it.
 
 ## Install errors
+
+- `invalid-lockfile` means `bell` could not read the lockfile. Check its [format](/docs/lockfile#the-format) and look for [merge conflicts](/docs/lockfile#merge-conflicts). Restore a known good copy from version control if needed.
+- `lockfile-frozen` stops an install that would have to write a lockfile. Run `bell install` locally with the intended manifest, review the changes and commit the lockfile before repeating the [frozen install](/docs/lockfile#frozen-lockfile).
+- `resolution-gave-up` means the resolver reached its search limit. Use `bell info <name>` to check the versions available for a package in the message, then narrow one range or set an [override](/docs/dependencies#overrides).
+- `version-yanked` identifies a [yanked version](/docs/unpublishing#yanking) that a new resolution cannot take. Choose a range that admits an available release. An existing lockfile can still install the version it locked.
+- `not-in-graph` means [bell why](/docs/dependencies#why-a-package-is-in-the-graph) found no path to the package in the lockfile. Check the name with `bell ls`. If you just added the dependency to the manifest, run `bell install` first.
 
 This code comes from each command that [runs the compiler](/docs/building#where-the-compiler-runs), which works with the installed packages:
 
@@ -165,6 +224,7 @@ fix    Run `bell install` in /work/app, then run `bell build` again.
 
 These codes come from [Toolchains](/docs/toolchains) and from how the [commands that run the toolchain](/docs/building#where-the-compiler-runs) find that of the project and the place to run it:
 
+- `proof-kit-unavailable` gives the status returned by the host of the proof kit. Retry with the same lockfile once the download is available. If it keeps failing, report the release and target to the registry maintainers.
 - `toolchain-not-pinned`: `rattlebell.json` names no `rattle`. The fix is `bell toolchain install`, which pins the newest toolchain.
 - `toolchain-not-installed`: `rattlebell.lock` does not lock the toolchain `rattlebell.json` pins. The fix is `bell install`. With `--target aarch64-darwin` it also means that `rattlebell.lock` locks no [toolchain for a Mac](/docs/toolchains#toolchains-for-a-mac), and the fix is `bell toolchain install --target aarch64-darwin`. The code also stands for an installed toolchain that cannot answer, such as one whose files were changed. An install takes a folder that stands in the store as it is, so both folders of that toolchain have to go, the one of the build and the one with the proof kit; [The store](/docs/toolchains#the-store) says where they are and how to delete them. The next command that needs the toolchain downloads it again. For `bell run` with [the name of a program](/docs/running#a-program-by-its-name), which downloads nothing, the code also means that the store lacks the toolchain, and the fix is `bell toolchain install`. Beside a package `bell add`, `bell update`, or `bell audit --fix` [did not read](/docs/capabilities#not-read), it means that the store lacks the toolchain, or on Windows that Docker holds no copy of it yet, and the fix is `bell capabilities`.
 - `toolchain-too-old`: `rattlebell.json` pins a toolchain that lacks what the command needs. [bell test](/docs/testing) needs 0.1.0-preview.4 or a newer one. Nothing was downloaded, and nothing ran. The fix is `bell toolchain install` with a version that has it.
