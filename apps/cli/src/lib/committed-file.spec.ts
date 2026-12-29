@@ -53,6 +53,27 @@ describe('loadCommittedFile', () =>
     });
   });
 
+  it('takes the repository of the folder, whatever repository the environment names, as that of a hook does', async () =>
+  {
+    const repositoryPath = await createSpecRepository();
+    const otherRepositoryPath = await createSpecRepository();
+
+    await createSpecCommit(repositoryPath, { 'file.txt': 'root', 'app/file.txt': 'app' });
+
+    const repositoryVariables: Record<string, string>[] = [
+      { GIT_DIR: join(repositoryPath, '.git') },
+      { GIT_DIR: join(otherRepositoryPath, '.git'), GIT_WORK_TREE: otherRepositoryPath },
+      { GIT_COMMON_DIR: join(otherRepositoryPath, '.git') },
+    ];
+
+    for (const variables of repositoryVariables)
+    {
+      const file = await loadSpecFile(join(repositoryPath, 'app'), 'main', { ...specGitEnvironment, ...variables });
+
+      expect(file).toMatchObject({ kind: 'found', text: 'app' });
+    }
+  });
+
   it.each(['missing', '--help', '--all', '-h', '^main', 'main:file.txt', 'main..main', 'main other', '^{commit}'])(
     'answers commit-unknown for the name "%s"',
     async (commitName) =>
