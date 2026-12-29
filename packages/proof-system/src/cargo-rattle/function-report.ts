@@ -150,7 +150,7 @@ const takeFunctionLine = (params: {
     return { kind: 'unreadable', cause: `it places the function ${params.line.path} at ${params.line.at.file}` };
   }
 
-  // The crates beside the root have a proof of their own to answer for.
+  // A dependency has a proof of its own to answer for, while a program answers under the name of the root.
   if (crateName.value !== params.toolProject.rootCrate.name)
   {
     return { kind: 'found', findings: counted };
