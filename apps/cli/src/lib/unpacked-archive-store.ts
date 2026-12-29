@@ -290,8 +290,6 @@ const addThroughWorkFolder = async <TKey>(
       parentFolderPath: dirname(params.folderPath),
       prefix: WORK_FOLDER_PREFIX,
       run: (workFolderPath) => unpackAndPlace(params, workFolderPath),
-      // It never stands at the place of a key, so it harms nothing, and a later sweep takes it.
-      reportLeftover: () => null,
     });
   }
   finally

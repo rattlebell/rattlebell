@@ -248,8 +248,6 @@ export const createProgramStore = (rootFolderPath: string): ProgramStore =>
               filePath: filePath,
             });
           },
-          // It holds no file under a SHA-256, so it harms nothing, and a later sweep takes it.
-          reportLeftover: () => null,
         });
       }
       finally

@@ -42,7 +42,7 @@ A script you call runs with the rights of your user, and everything it starts ca
 
 It protects against a clone that leads `bell` out of its own folder, or that brings along what a build or a proof takes as its own work.
 
-A project you cloned is someone else's folder. `bell` creates `.rattlebell/` and each folder below it step by step, and ends with `project-folder-linked` when a link stands in the place of one, so no command writes or deletes outside the project through it. The folders that commands such as `bell build` keep between their runs stand under `RATTLEBELL_HOME`, for your user alone, and `bell check` works in a new folder on each run. See [Building](/docs/building#where-it-keeps-its-files).
+A project you cloned is someone else's folder. `bell` creates `.rattlebell/` and each folder below it step by step, and ends with `project-folder-linked` when a link stands in the place of one, so no command writes or deletes outside the project through it. The folders that commands such as `bell build` keep between their runs stand under `RATTLEBELL_HOME`, for your user alone, and `bell check` works in a new folder there on each run. See [Building](/docs/building#where-it-keeps-its-files).
 
 The packages are taken as they are linked in `.rattlebell/crates/`, and `bell` does not check their files again before a build. So run `bell install` first in a project you cloned: it points each link at the package `rattlebell.lock` names, also a link that came with the clone.
 

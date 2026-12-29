@@ -110,7 +110,7 @@ These codes come from `bell add -g`, `bell update -g`, and `bell remove -g`:
 
 ## Project folder errors
 
-`bell` keeps folders of its own in a project, all below `.rattlebell/`: the links to the packages in `crates/`, the programs in `build/`, those of a release build in `release/`, and one folder for each check that runs.
+`bell` keeps folders of its own in a project, all below `.rattlebell/`: the links to the packages in `crates/`, the programs in `build/`, and those of a release build in `release/`.
 
 - `project-folder-linked`: a link or a file stands where one of these folders or `.rattlebell/` itself belongs. `bell` writes and deletes through no link of a project, since a project may be a clone that someone else wrote, and a link there would lead out of the project. The fix is to delete the link itself, not what it leads to, then run the command again. `bell init` ends with it too, before it writes anything, where `src` or the root file is a link, since `bell` reads and writes the sources of a project through no link. The fix there is to put the folder or the file itself in the place of the link, or to delete the link, then run `bell init` again.
 
@@ -133,7 +133,7 @@ These codes come from a command with [--offline](/docs/offline) or `RATTLEBELL_O
 - `not-stored`: this machine does not hold all the command needs, and the message names each piece the command knows of; a command that resolves can [name further ones](/docs/offline#when-something-is-missing) in its next run. The command changed nothing in the project. The fix is `bell fetch --no-offline` in the project once there is a network, or, for what no lockfile names, the command itself once with `--no-offline`.
 - `network-required`: the command does its work at the registry, such as `bell publish`, `bell search`, or `bell fetch`. The fix is to run it with `--no-offline` once there is a network.
 
-A command without `--offline` that does not reach the registry ends with `registry-unreachable`, also where the store holds all it needs; [Offline](/docs/offline#bell-never-goes-offline-by-itself) says why.
+A command without `--offline` that does not reach the registry ends with `registry-unreachable`, also where the store holds all it needs; [Offline](/docs/offline#bell-never-goes-offline-by-itself) says why. The code also stands for a clock of your machine that is wrong by so much that no certificate is valid by it. The message then names the clock, and the fix is to set it right.
 
 ## Install errors
 
