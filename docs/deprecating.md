@@ -8,7 +8,7 @@ A deprecation tells everyone who uses a version that its owner advises against i
 
 It only informs:
 
-- A deprecated version still installs, and a new resolution still takes it. To keep new installs off a broken version, [yank](/docs/unpublishing#yanking) it. To tell of a security weakness and the version that fixes it, file an [advisory](/docs/advisories).
+- A deprecated version still installs, and a new resolution still takes it. To keep new installs off a broken version, [yank](/docs/unpublishing#yanking) it. To tell of a security weakness and the version that fixes it, file an [advisory](/docs/advisories), which fails the `bell audit` of the projects that lock an affected version.
 - No command fails because of a deprecation, and none ends with another exit status.
 - It has no window, and the owner can take it back at any time.
 - A version can be deprecated and yanked at once, each with a message of its own.

@@ -47,9 +47,9 @@ Each time a command loads the document of a package or the list of the toolchain
 
 The store keeps the answers of each registry apart. Offline, a call with another `--registry` finds only what was loaded from that one.
 
-A saved answer counts as it does online. A version that was yanked or refused when its document was loaded stays so offline: a new resolution does not take it, a yank or a [deprecation](/docs/deprecating) of a locked version is reported, and a frozen install ends on a refused one.
+A saved answer counts as it does online. A version that was yanked or refused when its document was loaded stays so offline: a new resolution does not take it, a yank, a [deprecation](/docs/deprecating), or an [advisory](/docs/advisories) of a locked version is reported, and a frozen install ends on a refused one.
 
-What came after that time, `bell` cannot see offline: a new version, a later yank, or a later refusal. The [minimum release age](/docs/dependencies#minimum-release-age) goes by the clock of your machine, so a version that was too young when its document was loaded can be old enough now, without a look at what became of it since. Read the age, and run `bell fetch` again once you have a network.
+What came after that time, `bell` cannot see offline: a new version, a later yank, a later advisory, or a later refusal. The [minimum release age](/docs/dependencies#minimum-release-age) goes by the clock of your machine, so a version that was too young when its document was loaded can be old enough now, without a look at what became of it since. Read the age, and run `bell fetch` again once you have a network.
 
 ## bell never goes offline by itself
 
@@ -80,7 +80,8 @@ A command that has no use without the registry ends with `network-required` and 
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | `bell install`, `bell add`, `bell remove`, `bell update`     | Resolve from the saved documents and link the packages of the store.                                  |
 | `bell outdated`, `bell info`, `bell toolchain ls`            | Answer from the saved documents and the saved list. `bell info` leaves out the weekly downloads.      |
-| `bell audit`                                                 | Finds what the saved documents say, and lists a package without one as not checked.                   |
+| `bell audit`                                                 | Answers from the saved documents, says their age, and lists a package without one as not checked.     |
+| `bell audit --fix`                                           | Plans from the saved documents and links the packages of the store.                                   |
 | `bell build`, `bell run`, `bell check`, `bell prove`         | Take the toolchain, the proof kit, and the image of the machine, and pull no image.                   |
 | `bell fmt`                                                   | Takes the toolchain and the image of the machine, with the proof kit where the store holds it.        |
 | `bell diff`                                                  | Takes the saved documents, the packages, the toolchains, and the image of the machine.                |
