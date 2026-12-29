@@ -74,10 +74,7 @@ const manifestFields = {
   license: 'MIT',
 };
 
-const project: Project = {
-  folderPath: '/project',
-  manifest: projectManifestSchema.parse({ ...manifestFields, dependencies: { text_case: '^1.0.0' } }),
-};
+const projectManifest = projectManifestSchema.parse({ ...manifestFields, dependencies: { text_case: '^1.0.0' } });
 
 const packedArchive: PackedArchive = {
   bytes: packedBytes,
@@ -260,9 +257,13 @@ const buildSpecError = (code: BellErrorCode): BellError =>
 describe('publishCommand', () =>
 {
   let terminalSpies: Record<string, MockInstance> = {};
+  let project: Project;
 
-  beforeEach(() =>
+  beforeEach(async () =>
   {
+    // On disk, since the command reads crates/ and bins/ itself.
+    project = { folderPath: await createTemporaryFolder(), manifest: projectManifest };
+
     vi.mocked(loadProject).mockReset().mockResolvedValue({ success: true, value: project });
     vi.mocked(loadLocalPackages).mockReset().mockResolvedValue({ success: true, value: {} });
     vi.mocked(packPackageFolder).mockReset().mockResolvedValue({ success: true, value: packedArchive });
@@ -309,7 +310,7 @@ describe('publishCommand', () =>
       },
     });
     expect(loadProject).toHaveBeenCalledWith('/project/src');
-    expect(packPackageFolder).toHaveBeenCalledWith('/project');
+    expect(packPackageFolder).toHaveBeenCalledWith(project.folderPath);
     expect(run.log).toEqual([]);
   });
 
@@ -416,11 +417,54 @@ describe('publishCommand', () =>
     expect(run.requests()).toEqual([]);
   });
 
+  it.each([false, true])(
+    'refuses an internal crate without a root file before it packs or sends anything with --dry-run %s',
+    async (isDryRun) =>
+    {
+      const run = buildSpecRun({ token: TOKEN });
+
+      await writeFolderFiles(project.folderPath, { 'crates/codec/src/parse.rt': 'lib' });
+
+      const error = getSpecError(await runPublish(run, isDryRun));
+
+      expect(error.code).toBe('invalid-package-folder');
+      expect(error.message).toContain('the folder "crates/codec" holds no regular file at src/lib.rt or src/lib.rs');
+      expect(packPackageFolder).not.toHaveBeenCalled();
+      expect(run.log).toEqual([]);
+    },
+  );
+
+  it('refuses an archive without the root file of the package and sends nothing', async () =>
+  {
+    const run = buildSpecRun({ token: TOKEN });
+
+    vi.mocked(packPackageFolder).mockResolvedValue({
+      success: true,
+      value: { ...packedArchive, entryPaths: ['rattlebell.json'], nestedPackagePaths: ['src'] },
+    });
+
+    const error = getSpecError(await runPublish(run, false));
+
+    expect(error.code).toBe('invalid-package-folder');
+    expect(error.message).toContain('would lack "src/lib.rt", the root file of the package');
+    expect(run.log).toEqual([]);
+  });
+
+  it('passes on version-unsatisfied of the path dependencies ahead of a fault below crates/', async () =>
+  {
+    const failure = { success: false as const, error: buildSpecError('version-unsatisfied') };
+
+    await writeFolderFiles(project.folderPath, { 'crates/codec/src/parse.rt': 'lib' });
+    vi.mocked(loadLocalPackages).mockResolvedValue(failure);
+
+    expect(await runPublish(buildSpecRun({ token: TOKEN }), false)).toEqual(failure);
+  });
+
   it('tells after the pack that the package is packed without the overrides of rattlebell.json', async () =>
   {
     const run = buildSpecRun({ token: null });
 
-    arrangeSpecProject('/project', {
+    arrangeSpecProject(project.folderPath, {
       dependencies: { text_case: '^1.0.0' },
       overrides: { acme__glob: '^2.0.0', text_case: '1.4.0' },
     });
@@ -445,7 +489,7 @@ describe('publishCommand', () =>
   {
     const run = buildSpecRun({ token: null });
 
-    arrangeSpecProject('/project', {
+    arrangeSpecProject(project.folderPath, {
       dependencies: { text_case: '^1.0.0' },
       unsafeDependencies: { acme__glob: '^2.0.0', left_pad: '1.4.0' },
     });

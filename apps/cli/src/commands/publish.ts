@@ -15,6 +15,8 @@ import {
   listPackageEntries,
   listPackageNames,
 } from '@rattlebell/contract/names';
+import { packedRules } from '@rattlebell/proof-system/package-rules';
+import { loadProofPackage } from '@rattlebell/proof-system/proof-crate';
 
 import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
 
@@ -25,6 +27,8 @@ import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { buildRegistryClient } from '../lib/registry.ts';
 import { buildNext, buildNote, buildStatus } from '../output/blocks.ts';
 import { listArchiveLines } from '../output/packed-archive.ts';
+import { findCrateFaultsRefusal, findMissingRootFilesRefusal } from '../resolve/package-folder.ts';
+import { buildUnreadProjectError } from '../resolve/proof-project.ts';
 
 type PublishResultDryRun = {
   isDryRun: true;
@@ -265,11 +269,36 @@ export const packPublishableProject = async (params: {
     return localPackages;
   }
 
+  const loaded = await loadProofPackage({
+    manifest: project.value.manifest,
+    folderPath: project.value.folderPath,
+    rules: packedRules,
+  });
+
+  if (!loaded.success)
+  {
+    return { success: false, error: buildUnreadProjectError(loaded.error) };
+  }
+
+  const crateFaultsRefusal = findCrateFaultsRefusal(loaded.value);
+
+  if (crateFaultsRefusal !== null)
+  {
+    return { success: false, error: crateFaultsRefusal };
+  }
+
   const packed = await packPackageFolder(project.value.folderPath);
 
   if (!packed.success)
   {
     return packed;
+  }
+
+  const missingRootFilesRefusal = findMissingRootFilesRefusal({ ...loaded.value, archive: packed.value });
+
+  if (missingRootFilesRefusal !== null)
+  {
+    return { success: false, error: missingRootFilesRefusal };
   }
 
   const reportListNotice = <TItem>(items: TItem[], formatNotice: (items: TItem[]) => string): void =>

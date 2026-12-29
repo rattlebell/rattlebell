@@ -53,6 +53,12 @@ These codes come from `bell init --from`, which reads the project file of [anoth
 - `foreign-manifest-not-found`: no file stands at the path the call names, or, without one, the current folder holds none of the files `bell` reads. The fix lists their names.
 - `invalid-foreign-manifest`: `bell` cannot take a package from the file. The message names the cause: a file name of no tool it knows, a file that is too large or does not parse, a value of the wrong type, no crate for the current folder, where the fix names the folders to run the command in, several libraries in one `BUILD.bazel`, a package of Maraca that holds proofs and no Rattle code, or more dependencies than a `rattlebell.json` takes.
 
+## Package folder errors
+
+This code comes from `bell pack` and `bell publish`, with `--dry-run` too, which [check the folder of the package](/docs/publishing#the-folder-of-the-package) before anything is written or sent:
+
+- `invalid-package-folder`: the platform would refuse the package for what stands in its folder, so no version number is spent on it. Something in `crates/` is no internal crate or something in `bins/` is no program, such as a folder without a root file, the internal crates use each other in a circle, there are too many of either, or the package would lack the root file of one of its crates, such as where a folder with a `rattlebell.json` of its own holds that file. The message names every fault it found. The fix is to mend each one, then to run the command again.
+
 ## Confirmation errors
 
 This code comes from a command that shows what a step does, and may ask a person, before it goes on:

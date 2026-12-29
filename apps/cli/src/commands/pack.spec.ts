@@ -200,6 +200,108 @@ describe('bell pack', () =>
     expect((await readdir(folderPath)).toSorted()).toEqual(['rattlebell.json', 'src']);
   });
 
+  it.each([
+    {
+      title: 'an internal crate without a root file',
+      files: { 'crates/codec/src/parse.rt': 'lib' },
+      message:
+        'the folder "crates/codec" holds no regular file at src/lib.rt or src/lib.rs, so it is no internal crate',
+    },
+    {
+      title: 'a program without a root file',
+      files: { 'bins/serve/src/lib.rt': 'lib' },
+      message: 'the folder "bins/serve" holds no regular file at src/main.rt or src/main.rs, so it is no program',
+    },
+    {
+      title: 'internal crates that use each other in a circle',
+      files: {
+        'crates/codec/src/lib.rt': 'use acme__file_path___text::trim;\n',
+        'crates/text/src/lib.rt': 'use acme__file_path___codec::parse;\n',
+      },
+      message: 'the internal crates use each other in a circle: ',
+    },
+    {
+      title: 'an internal crate whose name has over 64 characters',
+      files: { [`crates/${'a'.repeat(50)}/src/lib.rt`]: 'lib' },
+      message: `names the crate acme__file_path___${
+        'a'.repeat(50)
+      }, which has 68 characters, and at most 64 are allowed`,
+    },
+    {
+      title: '33 internal crates',
+      files: Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`crates/part${i}/src/lib.rt`, 'lib'])),
+      message: 'the package has 33 internal crates, and at most 32 are allowed',
+    },
+    {
+      title: 'a root file inside a nested package',
+      files: { 'src/rattlebell.json': '{}' },
+      message:
+        'the package would lack "src/lib.rt", the root file of the package, since the folder "src" holds a rattlebell.json of its own',
+    },
+    {
+      title: 'the root file of an internal crate inside a nested package',
+      files: { 'crates/codec/src/lib.rt': 'lib', 'crates/codec/src/rattlebell.json': '{}' },
+      message:
+        'the package would lack "crates/codec/src/lib.rt", the root file of the internal crate acme__file_path___codec',
+    },
+  ])('refuses $title with invalid-package-folder and writes no file', async ({ files, message }) =>
+  {
+    const folderPath = await createProjectFolder(manifestFields);
+
+    await writeFolderFiles(folderPath, files);
+
+    const namesBefore = await readdir(folderPath);
+    const run = await runPack({ cwd: folderPath, overwrite: false });
+    const error = getSpecError(run.outcome);
+
+    expect(error.code).toBe('invalid-package-folder');
+    expect(error.message).toContain(message);
+    expect(await readdir(folderPath)).toEqual(namesBefore);
+    expect(run.reportedEvents).toEqual([]);
+  });
+
+  it('packs the files of an internal crate, also one with a tests/ folder', async () =>
+  {
+    const folderPath = await createProjectFolder(manifestFields);
+    const crateFiles = {
+      'crates/codec/specs/codec.antt': 'theorem',
+      'crates/codec/src/lib.rt': 'lib',
+      'crates/codec/tests/round.rt': 'test',
+    };
+
+    await writeFolderFiles(folderPath, crateFiles);
+
+    const run = await runPack({ cwd: folderPath, overwrite: false });
+
+    expect(getSpecValue(run.outcome).entryPaths).toEqual([
+      ...Object.keys(crateFiles),
+      'rattlebell.json',
+      'src/lib.rt',
+    ]);
+    expect(run.reportedEvents).toEqual([]);
+  });
+
+  it('leaves a nested package in crates/ and in bins/ out with a notice and refuses nothing', async () =>
+  {
+    const folderPath = await createProjectFolder(manifestFields);
+
+    await writeFolderFiles(folderPath, {
+      'bins/serve/rattlebell.json': '{}',
+      'crates/codec/rattlebell.json': '{}',
+    });
+
+    const run = await runPack({ cwd: folderPath, overwrite: false });
+
+    expect(getSpecValue(run.outcome).entryPaths).toEqual(['rattlebell.json', 'src/lib.rt']);
+    expect(run.reportedEvents).toEqual([
+      {
+        kind: 'notice',
+        text:
+          'The package is packed without "bins/serve", "crates/codec", since a folder with a rattlebell.json of its own is another package, which is published from there.',
+      },
+    ]);
+  });
+
   it('tells that the package carries the unsafeDependencies of rattlebell.json as dependencies', async () =>
   {
     const folderPath = await createProjectFolder({
