@@ -6,6 +6,7 @@ const scoredReading = {
   state: 'scored',
   version: '1.2.3',
   score: 87,
+  scoreTenths: 874,
   measuredAt: '2026-01-01T00:00:00.000Z',
   dimensions: [
     { dimension: 'never-panics', level: 'perfect' },

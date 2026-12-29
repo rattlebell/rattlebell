@@ -43,6 +43,7 @@ describe('listMemberPackages', () =>
       latestVersion: '1.2.3',
       latestVersionCheckState: 'accepted',
       score: 87,
+      scoreTenths: 874,
       keywords: ['invoice'],
       updatedAt: '2026-01-01T00:00:00.000Z',
     };
