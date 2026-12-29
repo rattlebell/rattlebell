@@ -115,26 +115,43 @@ const toLines = (text: RichText, view: PersonView): Line[] =>
 };
 
 // What stands between two blanks, of one span or of several without a blank between them.
-type Word = LineSpan[];
+type Word = {
+  // The blanks before it, which a list of names has two of.
+  gap: string;
+  spans: LineSpan[];
+};
 
 // Something to type stays one word, so no command breaks at the end of a line.
 const splitIntoWords = (line: Line): Word[] =>
 {
-  const words: Word[] = [[]];
+  const words: Word[] = [];
+  let word: Word = { gap: '', spans: [] };
 
   for (const span of line)
   {
-    const [first = '', ...others] = span.role === 'input' ? [span.text] : span.text.split(/ +/u);
+    // The blanks stand at the odd places.
+    const parts = span.role === 'input' ? [span.text] : span.text.split(/( +)/u);
 
-    if (first !== '')
+    for (const [index, part] of parts.entries())
     {
-      words.at(-1)?.push({ role: span.role, text: first });
-    }
+      if (index % 2 === 1)
+      {
+        if (word.spans.length > 0)
+        {
+          words.push(word);
+          word = { gap: '', spans: [] };
+        }
 
-    words.push(...others.map((text): Word => text === '' ? [] : [{ role: span.role, text: text }]));
+        word.gap += part;
+      }
+      else if (part !== '')
+      {
+        word.spans.push({ role: span.role, text: part });
+      }
+    }
   }
 
-  return words.filter((word) => word.length > 0);
+  return word.spans.length > 0 ? [...words, word] : words;
 };
 
 const startsWithBlank = (line: Line): boolean =>
@@ -157,17 +174,17 @@ const wrapLine = (line: Line, width: number): Line[] =>
   {
     if (current.length === 0)
     {
-      current = [...word];
+      current = [...word.spans];
     }
-    else if (measureLine(current) + 1 + measureLine(word) > width)
+    else if (measureLine(current) + word.gap.length + measureLine(word.spans) > width)
     {
       lines.push(current);
-      current = [...word];
+      current = [...word.spans];
     }
     else
     {
-      // The blank takes the role of the word before it, so a run of one color stays one.
-      current = [...current, { role: current.at(-1)?.role ?? 'content', text: ' ' }, ...word];
+      // The blanks take the role of the word before them, so a run of one color stays one.
+      current = [...current, { role: current.at(-1)?.role ?? 'content', text: word.gap }, ...word.spans];
     }
   }
 

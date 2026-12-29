@@ -139,6 +139,21 @@ describe('drawPersonBlocks', () =>
 `);
   });
 
+  it('keeps the wide gaps between the names of a list it wraps', () =>
+  {
+    expect(drawBlocks([buildNote('add -g  ls -g  update -g  remove -g')], 28)).toBe(`
+  add -g  ls -g  update -g
+  remove -g
+`);
+  });
+
+  it('counts the whole gap even when it crosses a change of color', () =>
+  {
+    const list = [{ role: 'content', text: 'one  two ' }, { role: 'aside', text: ' three  four  five' }] as const;
+
+    expect(drawBlocks([buildNote([...list])], 22)).toBe('\n  one  two  three\n  four  five\n');
+  });
+
   it('leaves a line that starts with an indent of its own as it is, and every line where no width is known', () =>
   {
     const long = 'word '.repeat(40).trimEnd();
