@@ -1,0 +1,551 @@
+{
+  "formatVersion": 1,
+  "name": "acme__shapes",
+  "version": "1.2.0",
+  "compiler": {
+    "distribution": "rattle-foundation",
+    "version": "0.1.0-preview.3",
+    "commit": "5e4eded2ac5599c3f13a62d70219694c4853e85e",
+    "target": "x86_64-linux"
+  },
+  "functions": [
+    {
+      "path": "acme__shapes::Shape::width",
+      "compilerPath": "acme__shapes::Shape::width",
+      "name": "width",
+      "owner": {
+        "kind": "trait",
+        "trait": "acme__shapes::Shape"
+      },
+      "place": {
+        "path": "src/lib.rt",
+        "line": 6,
+        "column": 5
+      },
+      "signature": "fn width(&self) -> Side",
+      "generics": [
+        {
+          "kind": "type",
+          "name": "Self"
+        }
+      ],
+      "bounds": [
+        "Self: acme__shapes::Shape"
+      ],
+      "parameters": [
+        {
+          "name": "self",
+          "passing": "shared",
+          "type": {
+            "written": null,
+            "resolved": "&Self"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "Side",
+        "resolved": "u32"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": "positive",
+          "text": "result ≥ 1",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/lib.rt",
+            "line": 7,
+            "column": 9
+          }
+        }
+      ],
+      "isComplete": true,
+      "isTotal": false,
+      "isPanicFree": false,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": "The width of the shape, at least one."
+    },
+    {
+      "path": "<acme__shapes::Square as acme__shapes::Shape>::width",
+      "compilerPath": "acme__shapes::impl-Shape-for-Square::width",
+      "name": "width",
+      "owner": {
+        "kind": "impl",
+        "type": "acme__shapes::Square",
+        "trait": "acme__shapes::Shape"
+      },
+      "place": {
+        "path": "src/lib.rt",
+        "line": 32,
+        "column": 5
+      },
+      "signature": "fn width(&self) -> Side",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "self",
+          "passing": "shared",
+          "type": {
+            "written": null,
+            "resolved": "&acme__shapes::Square"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "Side",
+        "resolved": "u32"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": "positive",
+          "text": "result ≥ 1",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/lib.rt",
+            "line": 7,
+            "column": 9
+          }
+        }
+      ],
+      "isComplete": true,
+      "isTotal": false,
+      "isPanicFree": false,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": null
+    },
+    {
+      "path": "acme__shapes::Grid<T, WIDTH>::row_width",
+      "compilerPath": "acme__shapes::impl-Grid-T-WIDTH::row_width",
+      "name": "row_width",
+      "owner": {
+        "kind": "impl",
+        "type": "acme__shapes::Grid<T, WIDTH>",
+        "trait": null
+      },
+      "place": {
+        "path": "src/lib.rt",
+        "line": 46,
+        "column": 5
+      },
+      "signature": "pub fn row_width(&self) -> usize",
+      "generics": [
+        {
+          "kind": "type",
+          "name": "T"
+        },
+        {
+          "kind": "const",
+          "name": "WIDTH",
+          "type": "usize"
+        }
+      ],
+      "bounds": [
+        "T: core::cmp::PartialEq"
+      ],
+      "parameters": [
+        {
+          "name": "self",
+          "passing": "shared",
+          "type": {
+            "written": null,
+            "resolved": "&acme__shapes::Grid<T, WIDTH>"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "usize",
+        "resolved": "usize"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": null,
+          "text": "result ≡ WIDTH",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/lib.rt",
+            "line": 47,
+            "column": 9
+          }
+        }
+      ],
+      "isComplete": true,
+      "isTotal": false,
+      "isPanicFree": false,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": "How many cells a row has.\n\n    indented, as code"
+    },
+    {
+      "path": "acme__shapes::half",
+      "compilerPath": "acme__shapes::half",
+      "name": "half",
+      "owner": null,
+      "place": {
+        "path": "src/lib.rt",
+        "line": 53,
+        "column": 1
+      },
+      "signature": "pub fn half(length: Side, (_, _): (bool, bool)) -> Side",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "length",
+          "passing": "value",
+          "type": {
+            "written": "Side",
+            "resolved": "u32"
+          }
+        },
+        {
+          "name": null,
+          "passing": "value",
+          "type": {
+            "written": "(bool, bool)",
+            "resolved": "(bool, bool)"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "Side",
+        "resolved": "u32"
+      },
+      "clauses": [
+        {
+          "keyword": "requires",
+          "name": null,
+          "text": "length ≤ 100",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/lib.rt",
+            "line": 55,
+            "column": 5
+          }
+        },
+        {
+          "keyword": "ensures",
+          "name": null,
+          "text": "result ≤ length",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/lib.rt",
+            "line": 56,
+            "column": 5
+          }
+        }
+      ],
+      "isComplete": true,
+      "isTotal": true,
+      "isPanicFree": true,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": null
+    },
+    {
+      "path": "acme__shapes::paint",
+      "compilerPath": "acme__shapes::paint",
+      "name": "paint",
+      "owner": null,
+      "place": {
+        "path": "src/lib.rt",
+        "line": 61,
+        "column": 1
+      },
+      "signature": "pub fn paint(shape: Square, paint: Paint) -> Square",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "shape",
+          "passing": "value",
+          "type": {
+            "written": "Square",
+            "resolved": "acme__shapes::Square"
+          }
+        },
+        {
+          "name": "paint",
+          "passing": "value",
+          "type": {
+            "written": "Paint",
+            "resolved": "acme__shapes::Paint"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "Square",
+        "resolved": "acme__shapes::Square"
+      },
+      "clauses": [],
+      "isComplete": true,
+      "isTotal": false,
+      "isPanicFree": false,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": null
+    },
+    {
+      "path": "acme__shapes::at_most_ten",
+      "compilerPath": "acme__shapes::at_most_ten",
+      "name": "at_most_ten",
+      "owner": null,
+      "place": {
+        "path": "src/lib.rt",
+        "line": 81,
+        "column": 1
+      },
+      "signature": "pub fn at_most_ten(limit: Ten) -> Side",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "limit",
+          "passing": "value",
+          "type": {
+            "written": "Ten",
+            "resolved": "acme__shapes::Ten"
+          }
+        }
+      ],
+      "resultType": {
+        "written": "Side",
+        "resolved": "u32"
+      },
+      "clauses": [
+        {
+          "keyword": "ensures",
+          "name": null,
+          "text": "result ≤ 10",
+          "isAboutRawMemory": false,
+          "place": {
+            "path": "src/lib.rt",
+            "line": 81,
+            "column": 1
+          }
+        }
+      ],
+      "isComplete": true,
+      "isTotal": false,
+      "isPanicFree": false,
+      "isUnconfined": false,
+      "isAssumed": false,
+      "docComment": null
+    },
+    {
+      "path": "acme__shapes::print_length",
+      "compilerPath": "acme__shapes::print_length",
+      "name": "print_length",
+      "owner": null,
+      "place": {
+        "path": "src/lib.rt",
+        "line": 84,
+        "column": 1
+      },
+      "signature": "pub fn print_length(length: Side)",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "length",
+          "passing": "value",
+          "type": {
+            "written": "Side",
+            "resolved": "u32"
+          }
+        }
+      ],
+      "resultType": {
+        "written": null,
+        "resolved": "()"
+      },
+      "clauses": [],
+      "isComplete": true,
+      "isTotal": false,
+      "isPanicFree": false,
+      "isUnconfined": true,
+      "isAssumed": false,
+      "docComment": "Prints the length."
+    },
+    {
+      "path": "acme__shapes::printf",
+      "compilerPath": "acme__shapes::printf",
+      "name": "printf",
+      "owner": null,
+      "place": {
+        "path": "src/lib.rt",
+        "line": 93,
+        "column": 5
+      },
+      "signature": "pub fn printf(format: *const u8, ...) -> i32",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "format",
+          "passing": "value",
+          "type": {
+            "written": "*const u8",
+            "resolved": "*const u8"
+          }
+        },
+        {
+          "name": null,
+          "passing": "variadic",
+          "type": null
+        }
+      ],
+      "resultType": {
+        "written": "i32",
+        "resolved": "i32"
+      },
+      "clauses": [],
+      "isComplete": true,
+      "isTotal": false,
+      "isPanicFree": false,
+      "isUnconfined": false,
+      "isAssumed": true,
+      "docComment": null
+    }
+  ],
+  "types": [
+    {
+      "path": "acme__shapes::Paint",
+      "place": {
+        "path": "src/lib.rt",
+        "line": 11,
+        "column": 1
+      },
+      "generics": [],
+      "ghostFields": [],
+      "model": null,
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "Plain",
+          "fields": []
+        },
+        {
+          "name": "Striped",
+          "fields": [
+            {
+              "name": "0",
+              "type": {
+                "written": "Side",
+                "resolved": "u32"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mixed",
+          "fields": [
+            {
+              "name": "first",
+              "type": {
+                "written": "Side",
+                "resolved": "u32"
+              }
+            },
+            {
+              "name": "second",
+              "type": {
+                "written": "Side",
+                "resolved": "u32"
+              }
+            }
+          ]
+        }
+      ],
+      "docComment": "How a shape is painted."
+    },
+    {
+      "path": "acme__shapes::Square",
+      "place": {
+        "path": "src/lib.rt",
+        "line": 18,
+        "column": 1
+      },
+      "generics": [],
+      "ghostFields": [],
+      "model": null,
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "label",
+          "type": {
+            "written": "Side",
+            "resolved": "u32"
+          }
+        }
+      ],
+      "hasPrivateFields": true,
+      "docComment": "Above the first attribute.\nBetween the attributes.\nAfter the last attribute."
+    },
+    {
+      "path": "acme__shapes::Grid",
+      "place": {
+        "path": "src/lib.rt",
+        "line": 38,
+        "column": 1
+      },
+      "generics": [
+        {
+          "kind": "type",
+          "name": "T"
+        },
+        {
+          "kind": "const",
+          "name": "WIDTH",
+          "type": "usize"
+        }
+      ],
+      "ghostFields": [],
+      "model": null,
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "cells",
+          "type": {
+            "written": "[T; WIDTH]",
+            "resolved": "[T; WIDTH]"
+          }
+        }
+      ],
+      "hasPrivateFields": false,
+      "docComment": "Rows of one length."
+    },
+    {
+      "path": "acme__shapes::Ten",
+      "place": {
+        "path": "src/lib.rt",
+        "line": 81,
+        "column": 1
+      },
+      "generics": [],
+      "ghostFields": [
+        {
+          "name": "bounded",
+          "text": "size ≤ 10"
+        }
+      ],
+      "model": null,
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "size",
+          "type": {
+            "written": "Side",
+            "resolved": "u32"
+          }
+        }
+      ],
+      "hasPrivateFields": false,
+      "docComment": null
+    }
+  ]
+}

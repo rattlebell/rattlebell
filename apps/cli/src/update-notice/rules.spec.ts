@@ -79,14 +79,15 @@ describe('isIntervalPassedSince', () =>
 describe('isUpdateNoticeWanted', () =>
 {
   it.each([
-    { env: {}, commandWords: ['install'], wanted: true },
-    { env: { [UPDATE_NOTICE_SWITCH]: 'off' }, commandWords: ['install'], wanted: false },
-    { env: { [UPDATE_NOTICE_SWITCH]: 'OFF' }, commandWords: ['install'], wanted: false },
-    { env: { [UPDATE_NOTICE_SWITCH]: 'on' }, commandWords: ['install'], wanted: true },
-    { env: {}, commandWords: ['completion', 'zsh'], wanted: false },
-  ])('answers $wanted for $env and $commandWords', (testCase) =>
+    { env: {}, commandWords: ['install'], isOffline: false, wanted: true },
+    { env: { [UPDATE_NOTICE_SWITCH]: 'off' }, commandWords: ['install'], isOffline: false, wanted: false },
+    { env: { [UPDATE_NOTICE_SWITCH]: 'OFF' }, commandWords: ['install'], isOffline: false, wanted: false },
+    { env: { [UPDATE_NOTICE_SWITCH]: 'on' }, commandWords: ['install'], isOffline: false, wanted: true },
+    { env: {}, commandWords: ['completion', 'zsh'], isOffline: false, wanted: false },
+    { env: {}, commandWords: ['install'], isOffline: true, wanted: false },
+  ])('answers $wanted for $env, $commandWords, and offline $isOffline', ({ wanted, ...run }) =>
   {
-    expect(isUpdateNoticeWanted({ env: testCase.env, commandWords: testCase.commandWords })).toBe(testCase.wanted);
+    expect(isUpdateNoticeWanted(run)).toBe(wanted);
   });
 });
 

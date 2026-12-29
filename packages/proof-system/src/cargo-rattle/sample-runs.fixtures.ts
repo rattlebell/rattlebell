@@ -5,11 +5,10 @@ import type {
   BuildMode,
   BuildOutcome,
   BuildRun,
-  ContractClause,
   ContractsOutcome,
-  ContractType,
   CrateAnswer,
-  FunctionContract,
+  DetailedAnswer,
+  DetailedProofOutcome,
   FunctionCounts,
   InstalledProofToolchain,
   LintOutcome,
@@ -21,6 +20,7 @@ import type {
 } from '../proof-system.ts';
 import type { ProgramIntegrities, RecordedTool } from './recorded-runs.fixtures.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
+import type { StartTool } from './tool-run.ts';
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -49,8 +49,6 @@ import {
   greetingPackage,
   greetingTextPackage,
   greetingWithoutTextPackage,
-  shapesName,
-  shapesPackage,
   shoutAcrossCratesPackage,
   shoutLintedPackage,
   shoutName,
@@ -60,7 +58,7 @@ import {
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
 
-export type SampleOutcome = ProofOutcome | BuildOutcome | ContractsOutcome | LintOutcome;
+export type SampleOutcome = ProofOutcome | DetailedProofOutcome | BuildOutcome | ContractsOutcome | LintOutcome;
 
 // Those that run on a project, as a formatter does not.
 type SampleMethod = Exclude<keyof ProofSystem, 'identity' | 'formatSources'>;
@@ -80,21 +78,25 @@ export type SampleRun = {
   buildExpected: (workFolderPath: string, programIntegrities: ProgramIntegrities) => BellResult<SampleOutcome>;
 };
 
-const RUN_TIMEOUT_SECONDS = 300;
+export const RUN_TIMEOUT_SECONDS = 300;
 
 const buildProofSample = (params: {
   title: string;
   recordingName: string;
   packages: SamplePackage[];
+  // proveProject when left out.
+  method?: 'proveProject' | 'proveProjectInDetail';
   // One per package, in their order.
-  answers: CheckAnswer[];
-  // The names of the programs of the root, each with that of its crate; none when left out.
+  answers: DetailedAnswer[];
+  // The names of the programs of the root, each with that of its crate, which proveProject alone answers; none when left
+  // out.
   crateNamesByProgram?: Record<string, string>;
   // RUN_TIMEOUT_SECONDS when left out.
   timeoutSeconds?: number;
 }): SampleRun =>
 {
-  const crates = params.answers.map((answer, index): CrateAnswer =>
+  const method = params.method ?? 'proveProject';
+  const crates = params.answers.map((answer, index): CrateAnswer<DetailedAnswer> =>
   {
     const samplePackage = params.packages[index];
 
@@ -110,10 +112,15 @@ const buildProofSample = (params: {
     title: params.title,
     recordingName: params.recordingName,
     packages: params.packages,
-    method: 'proveProject',
+    method: method,
     timeoutSeconds: params.timeoutSeconds ?? RUN_TIMEOUT_SECONDS,
     buildExpected: (workFolderPath, programIntegrities) =>
     {
+      if (method === 'proveProjectInDetail')
+      {
+        return { success: true, value: { crates: crates } };
+      }
+
       const programs = Object.entries(params.crateNamesByProgram ?? {}).map(([name, crateName]) =>
       {
         const integrity = programIntegrities[crateName];
@@ -342,6 +349,119 @@ fn main() -> u8 {
             message: 'returns : ⟦result ≡ 11⟧ where result = shout_volume.result',
           }],
           goalCount: 1,
+        },
+      },
+    ],
+  }),
+  buildProofSample({
+    title: 'says in detail what is known of each open goal of a program beside a library',
+    recordingName: 'library-program-goals-detailed',
+    method: 'proveProjectInDetail',
+    packages: [
+      greetingPackage,
+      addPrograms(shoutPackage, {
+        serve: `fn add_louder(volume: u8, step: u8) -> u8 {
+    volume + step
+}
+
+fn count_steps(limit: u8) -> u8
+    ensures { result ≡ limit }
+{
+    let mut step = 0;
+    while step < limit {
+        step += 1;
+    }
+    step
+}
+
+fn main() -> u8 {
+    add_louder(1, count_steps(2))
+}
+`,
+      }),
+    ],
+    answers: [
+      undecidedInRefusedRun,
+      {
+        state: 'refused',
+        cause: {
+          kind: 'goals-unproved',
+          goals: [
+            {
+              place: { path: 'bins/serve/src/main.rt', line: 2, column: 5 },
+              functionName: 'add_louder',
+              message: 'overflow_add-result : (args.volume + args.step) < (2 ^ 8)',
+              brokenBy: { values: [{ name: 'volume', value: '255' }, { name: 'step', value: '1' }], caveat: null },
+              facts: [
+                { name: 'this-call', text: 'ThisCall' },
+                { name: 'args', text: '{ volume : ℕ; step : ℕ; }' },
+                { name: 'ranges', text: '{ volume : args.volume < (2 ^ 8); step : args.step < (2 ^ 8); }' },
+              ],
+              givens: [],
+              notes: [
+                'change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.',
+                'Take `known.args.volume` = `255`, `known.args.step` = `1`: the hypotheses hold, and the goal fails, since `Prim.Native.Nat.◌<◌ (Prim.Native.Nat.◌+◌ known.args.volume known.args.step) (Prim.Native.Nat.◌^◌ 2 8)`',
+                'does not hold',
+              ],
+              pastes: [{
+                purpose: 'answer',
+                destination: { kind: 'folder', path: 'bins/serve/proofs' },
+                text: `from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.serve.crate.needs use add_louder-overflow_add-result-goal
+pub add_louder-overflow_add-result {𝓁} : add_louder-overflow_add-result-goal {𝓁}
+-- A tactic sees inside an \`unfoldable\` spec only with the line \`unfolding NAME\` here.
+add_louder-overflow_add-result known = grind_qf
+`,
+              }],
+            },
+            {
+              place: { path: 'bins/serve/src/main.rt', line: 12, column: 5 },
+              functionName: 'count_steps',
+              message: 'returns : ⟦result ≡ limit⟧ where limit = args.limit, result = loop-step.step',
+              brokenBy: { values: [{ name: 'limit', value: '0' }, { name: 'now.step', value: '1' }], caveat: null },
+              facts: [
+                { name: 'this-call', text: 'ThisCall' },
+                { name: 'args', text: '{ limit : ℕ; }' },
+                { name: 'ranges', text: '{ limit : args.limit < (2 ^ 8); }' },
+                { name: 'loop-step', text: '{ step : ℕ; invariant : ⊤; }' },
+                { name: 'ranges-loop-step', text: '{ step : loop-step.step < (2 ^ 8); }' },
+                { name: 'loop-step-test', text: '{ is : args.limit ≤ loop-step.step; }' },
+              ],
+              givens: [{ name: 'loop-step', type: 'count_steps-loop-step → Type κ' }],
+              notes: [
+                'count_steps-loop-step is { this-call : ThisCall; args : { limit : ℕ; }; limit : ℕ; step : ℕ; step-initial : ℕ; }',
+                "each loop's invariant is ⊤ until Invariants.antt gives these",
+                'change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.',
+                'Take `known.args.limit` = `0`, `known.loop-step.step` = `1`: the hypotheses hold, and the goal fails, since `Rattle.serve.crate.contracts.count_steps-ensures-as-written {𝓁} record {} known.this-call known.args.limit known.loop-step.step`',
+                'does not hold',
+              ],
+              pastes: [
+                {
+                  purpose: 'invariants',
+                  destination: { kind: 'file', path: 'bins/serve/proofs/Invariants.antt' },
+                  text: `from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.serve.crate.given use count_steps-given
+abbrev pub count_steps {𝓁} : count_steps-given {𝓁, _}
+count_steps = record { loop-step = ..; }
+`,
+                },
+                {
+                  purpose: 'answer',
+                  destination: { kind: 'folder', path: 'bins/serve/proofs' },
+                  text: `from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.serve.crate.needs use count_steps-returns-goal
+pub count_steps-returns {𝓁} : count_steps-returns-goal {𝓁}
+-- A tactic sees inside an \`unfoldable\` spec only with the line \`unfolding NAME\` here.
+count_steps-returns known = grind_qf
+`,
+                },
+              ],
+            },
+          ],
+          goalCount: 2,
         },
       },
     ],
@@ -733,143 +853,8 @@ help: install one (Debian and Ubuntu: \`apt install gcc\`; Fedora: \`dnf install
   }),
 ];
 
-const sideType: ContractType = { written: 'Side', resolved: 'u32' };
-
-const positiveWidthClause: ContractClause = {
-  keyword: 'ensures',
-  name: 'positive',
-  text: 'result ≥ 1',
-  isAboutRawMemory: false,
-  place: { path: 'src/lib.rt', line: 5, column: 9 },
-};
-
-const buildFunctionContract = (
-  contract:
-    & Pick<FunctionContract, 'crateName' | 'path' | 'place' | 'signature' | 'resultType'>
-    & Partial<FunctionContract>,
-): FunctionContract =>
-{
-  return {
-    parameters: [],
-    clauses: [],
-    isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
-    isAssumed: false,
-    isExported: true,
-    ...contract,
-  };
-};
-
-const shapesFunctions: FunctionContract[] = [
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::Shape::width',
-    place: { path: 'src/lib.rt', line: 4, column: 5 },
-    signature: 'fn width(&self) -> Side',
-    parameters: [{ name: 'self', passing: 'shared', type: { written: null, resolved: '&Self' } }],
-    resultType: sideType,
-    clauses: [positiveWidthClause],
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::impl-Shape-for-Square::width',
-    place: { path: 'src/lib.rt', line: 13, column: 5 },
-    signature: 'fn width(&self) -> Side',
-    parameters: [{ name: 'self', passing: 'shared', type: { written: null, resolved: '&acme__shapes::Square' } }],
-    resultType: sideType,
-    clauses: [positiveWidthClause],
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::half',
-    place: { path: 'src/lib.rt', line: 18, column: 1 },
-    signature: 'pub fn half(length: Side, (_, _): (bool, bool)) -> Side',
-    parameters: [
-      { name: 'length', passing: 'value', type: sideType },
-      { name: null, passing: 'value', type: { written: '(bool, bool)', resolved: '(bool, bool)' } },
-    ],
-    resultType: sideType,
-    clauses: [
-      {
-        keyword: 'requires',
-        name: null,
-        text: 'length ≤ 100',
-        isAboutRawMemory: false,
-        place: { path: 'src/lib.rt', line: 20, column: 5 },
-      },
-      {
-        keyword: 'ensures',
-        name: null,
-        text: 'result ≤ length',
-        isAboutRawMemory: false,
-        place: { path: 'src/lib.rt', line: 21, column: 5 },
-      },
-    ],
-    isTotal: true,
-    isPanicFree: true,
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::clear',
-    place: { path: 'src/lib.rt', line: 26, column: 1 },
-    signature: 'fn clear(sides: &mut [Side])',
-    parameters: [{ name: 'sides', passing: 'mutable', type: { written: '&mut [Side]', resolved: '&mut [u32]' } }],
-    resultType: { written: null, resolved: '()' },
-    isExported: false,
-  }),
-  buildFunctionContract({
-    crateName: shapesName,
-    path: 'acme__shapes::getpid',
-    place: { path: 'src/lib.rt', line: 29, column: 5 },
-    signature: 'safe fn getpid() -> i32',
-    resultType: { written: 'i32', resolved: 'i32' },
-    isAssumed: true,
-    isExported: false,
-  }),
-];
-
-const greetingMainFunctions: FunctionContract[] = [
-  buildFunctionContract({
-    crateName: greetingName,
-    path: 'acme__greeting::greeting_volume',
-    place: { path: 'src/lib.rt', line: 1, column: 1 },
-    signature: 'pub fn greeting_volume() -> u8',
-    resultType: { written: 'u8', resolved: 'u8' },
-  }),
-  buildFunctionContract({
-    crateName: greetingName,
-    path: 'acme__greeting::main',
-    place: { path: 'src/lib.rt', line: 5, column: 1 },
-    signature: 'fn main()',
-    // The exit code, which the tool names for a main function that writes no type.
-    resultType: { written: null, resolved: 'u8' },
-    isExported: false,
-  }),
-];
-
+// The runs that list contracts stand in contracts-samples.fixtures.ts, each with a recorded document.
 const contractsRuns: SampleRun[] = [
-  buildProjectSample({
-    title: 'reads the contract of each function of the sources, in their order',
-    recordingName: 'contracts-loaded',
-    packages: [shapesPackage],
-    method: 'loadContracts',
-    expected: { success: true, value: { kind: 'loaded', functions: shapesFunctions } },
-  }),
-  buildProjectSample({
-    title: 'reads no function the compiler writes into a crate with a main function',
-    recordingName: 'contracts-of-main-loaded',
-    packages: [
-      buildGreetingPackage(`pub fn greeting_volume() -> u8 {
-    1
-}
-
-fn main() {}
-`),
-    ],
-    method: 'loadContracts',
-    expected: { success: true, value: { kind: 'loaded', functions: greetingMainFunctions } },
-  }),
   buildProjectSample({
     title: 'names the errors of sources whose contracts the compiler cannot read',
     recordingName: 'contracts-rejected',
@@ -1104,6 +1089,20 @@ export const createSampleRun = async (params: {
   };
 };
 
+export const createSampleProofSystem = (params: {
+  workFolderPath: string;
+  pythonPath: string;
+  startTool: StartTool;
+}): ProofSystem =>
+{
+  return createCargoRattle({
+    pythonPath: params.pythonPath,
+    // No program stands there, so no run rests on one of the machine, such as a C compiler.
+    pathVariable: join(params.workFolderPath, 'no-programs'),
+    startTool: params.startTool,
+  });
+};
+
 export type SampleRunResult = {
   result: BellResult<SampleOutcome>;
   expected: BellResult<SampleOutcome>;
@@ -1122,13 +1121,12 @@ export const runSample = async (params: {
     buildMode: params.sampleRun.buildMode ?? 'development',
     timeoutSeconds: params.sampleRun.timeoutSeconds,
   });
-  const cargoRattle = createCargoRattle({
+  const proofSystem = createSampleProofSystem({
+    workFolderPath: run.workFolderPath,
     pythonPath: params.pythonPath,
-    // No program stands there, so no run rests on one of the machine, such as a C compiler.
-    pathVariable: join(run.workFolderPath, 'no-programs'),
     startTool: params.tool.startTool,
   });
-  const result = await cargoRattle[params.sampleRun.method](run);
+  const result = await proofSystem[params.sampleRun.method](run);
 
   return {
     result: result,

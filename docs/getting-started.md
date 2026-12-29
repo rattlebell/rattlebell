@@ -6,7 +6,7 @@ rattlebell is a security-first package manager and registry for the language Rat
 
 ## What you need
 
-The commands that manage packages run wherever `bell` does. Those that run the toolchain of a project, such as `bell build`, need x86-64 Linux with AVX2 and Python 3.11 or later, or else Docker; [Where the compiler runs](/docs/building#where-the-compiler-runs) lists them. On a Mac with Apple silicon, `bell build` and `bell run` can also do without Docker; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac).
+The commands that manage packages run wherever `bell` does, on Windows too. Those that run the toolchain of a project, such as `bell build`, need x86-64 Linux with AVX2 and Python 3.11 or later, or else Docker; [Where the compiler runs](/docs/building#where-the-compiler-runs) lists them. On a Mac with Apple silicon, `bell build` and `bell run` can also do without Docker; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac). On Windows itself the compiler does not run.
 
 You install no compiler yourself: `bell` downloads the release your project pins when a command such as `bell build` first needs it.
 
@@ -51,3 +51,27 @@ Every command with its options is listed in [Commands](/docs/commands).
 ## For AI agents
 
 These docs are also served as one plain text index at [/llms.txt](/llms.txt), and as the agent skill `rattlebell` at [/skills/rattlebell/SKILL.md](/skills/rattlebell/SKILL.md). Every error of `bell` carries a ready prompt that names the fix; see [Errors](/docs/errors). With `--json`, every command prints its events and its outcome as JSON for a script or an agent to read; see [JSON output](/docs/json-output).
+
+### The plugin for Claude Code
+
+In Claude Code, two commands add the marketplace of rattlebell and install its plugin:
+
+```text
+/plugin marketplace add rattlebell/rattlebell
+/plugin install rattlebell@rattlebell
+```
+
+The plugin brings two things:
+
+- the skill `rattlebell`, with which the agent drives `bell`: it starts a project, adds and installs packages, builds, proves, and checks. It publishes nothing, logs in nowhere, and passes no `--unsafe` and no `--allow-failed-proof` unless you ask for exactly that;
+- the MCP server of the registry, whose tools find a package and show its versions, its README, its files, and its score.
+
+This skill is another text than the one served at `/skills/rattlebell/SKILL.md`: it is short, links these docs, and comes with the plugin alone. An agent needs one of the two.
+
+The plugin installs no `bell`; see [Install the CLI](/docs/install-the-cli). While it is on, Claude Code connects to the server of the registry. It holds no hook, and nothing else of it runs on its own.
+
+Claude Code does not update the plugin by itself, since it updates by default only the marketplaces of its maker. To take a new version, run `/plugin marketplace update rattlebell`, or turn on auto-update for the marketplace: open `/plugin`, go to Marketplaces, and choose `rattlebell`.
+
+### The MCP server
+
+Any other agent that speaks MCP takes the server by its address, `https://rattlebell.com/mcp`, over Streamable HTTP. It only reads, and it needs no login and no key.

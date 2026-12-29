@@ -7,6 +7,7 @@ import { processTerminalOutput } from './terminal/process-terminal.ts';
 const unsupportedNodeText = findUnsupportedNodeText({
   nodeVersion: process.versions.node,
   supportedRange: manifest.engines.node,
+  platform: process.platform,
 });
 
 if (unsupportedNodeText !== null)
@@ -17,7 +18,11 @@ if (unsupportedNodeText !== null)
 else
 {
   await startBell({
-    install: findBellInstall({ fileUrl: import.meta.url, otherwise: unknownPackageInstall }),
+    install: findBellInstall({
+      fileUrl: import.meta.url,
+      platform: process.platform,
+      otherwise: unknownPackageInstall,
+    }),
     programCommand: [process.execPath, import.meta.filename],
   });
 }

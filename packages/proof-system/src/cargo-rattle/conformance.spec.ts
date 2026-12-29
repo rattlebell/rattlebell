@@ -14,6 +14,7 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { createCargoRattle, startNativeTool } from '../cargo-rattle.ts';
+import { contractsSamples, expectRecordedDocument } from './contracts-samples.fixtures.ts';
 import {
   createRunRecorder,
   recordedCompilerIntegrities,
@@ -48,7 +49,7 @@ const loadReleaseVersion = async (folderPath: string): Promise<RecordedVersion> 
 
 const listProvedPrograms = (result: BellResult<SampleOutcome>): ProvedProgram[] =>
 {
-  return result.success && 'crates' in result.value ? result.value.programs : [];
+  return result.success && 'crates' in result.value && 'programs' in result.value ? result.value.programs : [];
 };
 
 const loadIntegrities = (programs: ProvedProgram[]): Promise<Integrity[]> =>
@@ -96,6 +97,26 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
       const recorded = await replayRecordedRun(sampleRun.recordingName, version);
 
       expect(recorder.getProgramIntegrities()).toEqual(recorded.getProgramIntegrities());
+    });
+  }
+
+  for (const sample of contractsSamples)
+  {
+    it(sample.title, { timeout: SAMPLE_RUN_TIMEOUT_MS }, async () =>
+    {
+      const recorder = createRunRecorder();
+
+      await expectRecordedDocument({
+        sample: sample,
+        toolchain: toolchain,
+        pythonPath: pythonPath,
+        startTool: recorder.startTool,
+      });
+
+      if (shouldRecord)
+      {
+        await recorder.saveRun(sample.recordingName, version);
+      }
     });
   }
 

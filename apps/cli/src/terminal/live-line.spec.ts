@@ -46,6 +46,7 @@ const secondCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'std
 const outcome: CommandOutcome = {
   success: true,
   value: { result: null, blocks: () => [buildNote('Built the app.')], exitStatus: 0, annotations: [] },
+  offlineAge: null,
 };
 
 type SpecRun = {

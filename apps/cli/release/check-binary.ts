@@ -1,6 +1,6 @@
 import { deepStrictEqual } from 'node:assert';
 import { exec, execFile } from 'node:child_process';
-import { cp, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { cp, mkdtempDisposable, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,7 +20,8 @@ const runShellCommand = promisify(exec);
 const npmBundlePath = join(import.meta.dirname, '..', 'dist', 'bell.mjs');
 const examplePath = join(import.meta.dirname, '..', '..', '..', 'examples', 'bell_example_greeting');
 
-const workFolderPath = await realpath(await mkdtemp(join(tmpdir(), 'bell-binary-')));
+await using workFolder = await mkdtempDisposable(join(tmpdir(), 'bell-binary-'));
+const workFolderPath = await realpath(workFolder.path);
 const projectFolderPath = join(workFolderPath, 'project');
 const executablePath = join(workFolderPath, executableName);
 
@@ -37,7 +38,7 @@ const options = {
 unpackBinaryArchive(workFolderPath);
 await cp(examplePath, projectFolderPath, { recursive: true });
 
-const server = createServer((_request, response) =>
+await using server = createServer((_request, response) =>
 {
   response.end('{ "latest": "0.0.0" }');
 });
@@ -75,8 +76,3 @@ await test('the other names start the same bell', async () =>
     deepStrictEqual(actual, expected);
   }
 });
-
-// Not in the hook after of node:test, which runs once the first awaited test ended. A failed test does not throw here.
-server.close();
-server.closeAllConnections();
-await rm(workFolderPath, { recursive: true, force: true });

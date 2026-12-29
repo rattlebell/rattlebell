@@ -11,6 +11,7 @@ import type { LockedVersionFinding, UncheckedPackage } from '../resolve/locked-v
 
 import { collectShortestChains } from '../lib/dependency-chains.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
+import { nameEachMissingDocument } from '../lib/offline.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildAside, buildStatus, parseAsideProse } from '../output/blocks.ts';
@@ -109,22 +110,29 @@ export const auditCommand: Command<'audit', AuditResult> = {
 
     context.report({ kind: 'activity', label: 'Checking the locked versions', progress: null });
 
-    const locked = await loadAnsweredLockedVersions({
-      loadDocument: buildRunDocumentLoader(context),
-      versions: listLockedRegistryVersions(lockfile),
-    });
-    const { findings, unchecked } = listLockedVersionFindings({
-      locked: locked,
-      root: project.manifest,
-      compiler: lockfile.toolchain?.compiler ?? null,
-      registry: findRegistryOption(context),
-    });
-    const [firstUnchecked] = unchecked;
-
-    // Without a single document the audit has no answer to give.
-    if (firstUnchecked !== undefined && unchecked.length === locked.length)
+    const checked = await nameEachMissingDocument(buildRunDocumentLoader(context), async (loadDocument) =>
     {
-      return { success: false, error: firstUnchecked.error };
+      const locked = await loadAnsweredLockedVersions({
+        loadDocument: loadDocument,
+        versions: listLockedRegistryVersions(lockfile),
+      });
+      const found = listLockedVersionFindings({
+        locked: locked,
+        root: project.manifest,
+        compiler: lockfile.toolchain?.compiler ?? null,
+        registry: findRegistryOption(context),
+      });
+      const [firstUnchecked] = found.unchecked;
+
+      // Without a single document the audit has no answer to give.
+      return firstUnchecked !== undefined && found.unchecked.length === locked.length
+        ? { success: false, error: firstUnchecked.error }
+        : { success: true, value: found };
+    });
+
+    if (!checked.success)
+    {
+      return checked;
     }
 
     const chains = collectShortestChains(project.manifest, lockfile.packages);
@@ -133,11 +141,11 @@ export const auditCommand: Command<'audit', AuditResult> = {
       success: true,
       value: {
         projectName: project.manifest.name,
-        findings: findings.map((finding): AuditFinding =>
+        findings: checked.value.findings.map((finding): AuditFinding =>
         {
           return { ...finding, chain: chains.get(finding.name) ?? [] };
         }),
-        unchecked: unchecked,
+        unchecked: checked.value.unchecked,
       },
     };
   },

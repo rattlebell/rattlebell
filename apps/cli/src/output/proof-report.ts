@@ -8,7 +8,7 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
-import { formatAnswerDescription, formatTrust } from '../resolve/answer-text.ts';
+import { formatTrust } from '../resolve/answer-text.ts';
 import { buildAside, buildNote, buildStatus, buildStatusRow } from './blocks.ts';
 
 // What the commands that prove a project show of their answers, one per package.
@@ -93,12 +93,24 @@ export const buildUnprovedBlock = (packages: CrateAnswer[], lines: RichText[]): 
   });
 };
 
-// One line per package, and each of its goals on a line below it.
+// One line per package, each of its goals below it, and what is known of a goal below the goal.
 export const listPackageLines = (packages: CrateAnswer[], describeAnswer: DescribeAnswer): Block[] =>
 {
   return packages.map((crate) =>
   {
-    return buildNote(`${formatPackageName(crate)}: ${formatAnswerDescription(describeAnswer(crate.answer))}`);
+    const description = describeAnswer(crate.answer);
+    const packageText = `${formatPackageName(crate)}: ${description.clause}`;
+
+    if (description.goalLines.length === 0)
+    {
+      return buildNote(packageText);
+    }
+
+    return buildStatus({
+      state: answerLooks[crate.answer.state].rowState,
+      title: `${packageText}:`,
+      lines: description.goalLines,
+    });
   });
 };
 
@@ -155,7 +167,7 @@ export const listPersonPackageBlocks = (params: {
         state: answerLooks[crate.answer.state].rowState,
         title: formatPackageName(crate),
         detail: description.clause,
-        lines: description.goalTexts,
+        lines: description.goalLines,
       });
     });
 

@@ -76,7 +76,7 @@ In both modes, a program checks each index, sum, division, and shift of your pac
 
 ## The toolchain
 
-`bell build` takes the toolchain that [rattlebell.json](/docs/manifest#rattle) pins and `rattlebell.lock` locks, from the store. When the store lacks it, `bell build` downloads it first and checks it against the integrity of the lockfile.
+`bell build` takes the toolchain that [rattlebell.json](/docs/manifest#rattle) pins and `rattlebell.lock` locks, from the store. When the store lacks it, `bell build` downloads it first and checks it against the integrity of the lockfile. [bell fetch](/docs/offline) downloads it ahead of time, for a build with `--offline`.
 
 Without a pin it ends with `toolchain-not-pinned`, whose fix is `bell toolchain install`, and with a pin the lockfile does not lock, with `toolchain-not-installed`, whose fix is `bell install`. See [Toolchains](/docs/toolchains).
 
@@ -87,7 +87,8 @@ The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that d
 - On x86-64 Linux with AVX2 and a `python3` of version 3.11 or later on the `PATH`, they run directly, with the rights of your user.
 - On x86-64 Linux with AVX2 and without such a Python, they run in Docker, and a line says so. Where Docker does not answer either, the command ends with `host-unsupported` and names both ways.
 - On macOS and on Linux on any other processor, they run in Docker.
-- On x86-64 Linux without AVX2, and on Windows, the command ends with `host-unsupported`. A container shares the processor of the machine, so it brings no AVX2.
+- On x86-64 Linux without AVX2, the command ends with `host-unsupported`. A container shares the processor of the machine, so it brings no AVX2.
+- On Windows, the command ends with `host-unsupported` too. Linux in WSL2 may run it, but nobody has tested that yet. The commands that manage packages need no compiler and work on Windows itself.
 
 On a Mac with Apple silicon, `bell build` and `bell run` can take a compiler for the Mac instead; see [Build natively on a Mac](#build-natively-on-a-mac).
 
@@ -100,7 +101,7 @@ On either route the tool gets a fixed set of variables, never the environment of
 For each of the [commands that run the toolchain](#where-the-compiler-runs), in Docker:
 
 - It needs Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` it ends with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. On macOS, at a terminal, `bell` first offers to open Docker: Enter opens it, and the command goes on by itself once the engine answers, for which it waits up to 2 minutes. A container that Docker cannot start ends `bell build` with `build-failed` and the others with `docker-run-failed`; what Docker printed stands before the error.
-- The container is a public image with Python on Debian, pinned by its digest. It holds no shell, and Docker downloads it on the first run, but never for `bell run` with [the name of a program](/docs/running#a-program-by-its-name).
+- The container is a public image with Python on Debian, pinned by its digest. It holds no shell, and Docker downloads it on the first run, but never for `bell run` with [the name of a program](/docs/running#a-program-by-its-name) and never with [--offline](/docs/offline).
 - The container has no network and no capability, its own files are read-only, and it runs as your user and group, so the files it writes belong to you.
 - It mounts two folders of your machine, each at the path it has there: the folder of the toolchain, read-only, and the [work folder of the command](#where-it-keeps-its-files), to which `bell` copied the sources. It sees nothing else of the project, of the store, or of your home folder.
 

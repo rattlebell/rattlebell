@@ -1,6 +1,6 @@
 import type { CommandPlace } from './command-links.ts';
 
-import { chmod, lstat, mkdir, readdir, readFile, readlink, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readdir, readFile, symlink, unlink, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join, relative } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -16,6 +16,7 @@ import {
   loadCommandPlaceState,
   placeCommandLink,
 } from './command-links.ts';
+import { loadLinkTarget } from './file-system.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from './program-store.ts';
 
 const SERVE_NAME = programNameSchema.parse('serve');
@@ -101,7 +102,7 @@ describe('placeCommandLink', () =>
   it('creates the link with the missing command folder', async () =>
   {
     expect(await placeCommandLink(place, buildStorePath('a'))).toEqual({ success: true, value: 'placed' });
-    expect(await readlink(place.linkPath)).toBe(buildStorePath('a'));
+    expect(getSpecValue(await loadLinkTarget(place.linkPath))).toBe(buildStorePath('a'));
   });
 
   it('leads an own link that dangles to another file, and leaves nothing beside it', async () =>
@@ -109,7 +110,7 @@ describe('placeCommandLink', () =>
     await placeCommandLink(place, buildStorePath('a'));
 
     expect(await placeCommandLink(place, buildStorePath('b'))).toEqual({ success: true, value: 'placed' });
-    expect(await readlink(place.linkPath)).toBe(buildStorePath('b'));
+    expect(getSpecValue(await loadLinkTarget(place.linkPath))).toBe(buildStorePath('b'));
     expect(await readdir(commandFolderPath)).toEqual(['serve']);
   });
 
@@ -119,7 +120,7 @@ describe('placeCommandLink', () =>
     await unlink(place.linkPath);
 
     expect(await placeCommandLink(place, buildStorePath('b'))).toEqual({ success: true, value: 'placed' });
-    expect(await readlink(place.linkPath)).toBe(buildStorePath('b'));
+    expect(getSpecValue(await loadLinkTarget(place.linkPath))).toBe(buildStorePath('b'));
   });
 
   it.each(foreignEntries)('answers taken for $title, and leaves it', async ({ createEntry }) =>
@@ -142,7 +143,9 @@ describe('placeCommandLink', () =>
       return { targetPath: targetPath, placement: getSpecValue(await placeCommandLink(place, targetPath)) };
     }));
 
-    expect(placements).toContainEqual({ targetPath: await readlink(place.linkPath), placement: 'placed' });
+    const linkedPath = getSpecValue(await loadLinkTarget(place.linkPath));
+
+    expect(placements).toContainEqual({ targetPath: linkedPath, placement: 'placed' });
     expect(await readdir(commandFolderPath)).toEqual(['serve']);
   });
 
@@ -187,7 +190,8 @@ describe('deleteOwnCommandLink', () =>
   });
 });
 
-describe('findCommandPath', () =>
+// A file of Windows has no right to execute, by which the function knows a command.
+describe.skipIf(process.platform === 'win32')('findCommandPath', () =>
 {
   const findServe = (entries: string[]): Promise<string | null> =>
   {
@@ -252,13 +256,13 @@ describe('findCommandPath', () =>
 describe('isCommandFolderOnPath', () =>
 {
   it.each([
-    { pathVariable: '/usr/bin:/home/user/.local/bin', isOnPath: true },
-    { pathVariable: '/home/user/.local/bin/:/usr/bin', isOnPath: true },
-    { pathVariable: '/usr/bin:/home/user/.local/bin/tools', isOnPath: false },
-    { pathVariable: '', isOnPath: false },
-  ])('answers $isOnPath for the PATH "$pathVariable"', ({ pathVariable, isOnPath }) =>
+    { entries: ['/usr/bin', '/home/user/.local/bin'], isOnPath: true },
+    { entries: ['/home/user/.local/bin/', '/usr/bin'], isOnPath: true },
+    { entries: ['/usr/bin', '/home/user/.local/bin/tools'], isOnPath: false },
+    { entries: [], isOnPath: false },
+  ])('answers $isOnPath for a PATH of $entries', ({ entries, isOnPath }) =>
   {
-    expect(isCommandFolderOnPath('/home/user/.local/bin', pathVariable)).toBe(isOnPath);
+    expect(isCommandFolderOnPath('/home/user/.local/bin', entries.join(delimiter))).toBe(isOnPath);
   });
 
   it('counts no entry that depends on the current folder', () =>

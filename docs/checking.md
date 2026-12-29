@@ -14,7 +14,7 @@ Run it in a project after `bell install`. `bell check`:
 
 1. Loads the project, its `rattlebell.lock`, and the manifest of each installed package, as `bell build` does.
 2. Finds [where the compiler runs](/docs/building#where-the-compiler-runs) on this machine.
-3. Takes the pinned toolchain and its [proof kit](/docs/toolchains#proof-kits) from the store, and downloads first what the store lacks.
+3. Takes the pinned toolchain and its [proof kit](/docs/toolchains#proof-kits) from the store, and downloads first what the store lacks. With [--offline](/docs/offline) it ends with `not-stored` instead.
 4. Copies the sources of each package into a new, empty folder below `.rattlebell/` of the project, and runs the proof there.
 5. Answers for each package, and removes the folder.
 

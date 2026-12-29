@@ -13,10 +13,12 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createCargoRattle } from './cargo-rattle.ts';
+import { contractsSamples, expectRecordedDocument } from './cargo-rattle/contracts-samples.fixtures.ts';
 import { recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
 import {
   addPrograms,
   appPackage,
+  greetingMainPackage,
   greetingLintedPackage,
   greetingPackage,
   shoutLintedPackage,
@@ -83,6 +85,23 @@ describe.each(recordedVersions)('createCargoRattle with the output of %s', (vers
       });
 
       expect(result).toEqual(expected);
+      expect(replayed.listCommandNamesLeft()).toEqual([]);
+    });
+  }
+
+  for (const sample of contractsSamples)
+  {
+    it(sample.title, async () =>
+    {
+      const replayed = await replayRecordedRun(sample.recordingName, version);
+
+      await expectRecordedDocument({
+        sample: sample,
+        toolchain: buildSampleToolchain(await createReleaseFolder(), version),
+        pythonPath: PYTHON_PATH,
+        startTool: replayed.startTool,
+      });
+
       expect(replayed.listCommandNamesLeft()).toEqual([]);
     });
   }
@@ -156,27 +175,31 @@ describe('proveProject', () =>
     expect(result).toMatchObject({ success: false, error: { code: 'proof-kit-not-installed' } });
   });
 
-  it('says that the proof kit cannot be read where the system answers more than its absence', async () =>
-  {
-    const run = await createSpecRun([greetingPackage]);
-    const toolchainFolderPath = join(run.toolchain.folderPath, 'loop');
-    const proofKitPath = join(toolchainFolderPath, 'prove');
+  // Windows answers ENOENT for a path through a link to itself, so there it counts as a missing entry.
+  it.skipIf(process.platform === 'win32')(
+    'says that the proof kit cannot be read where the system answers more than its absence',
+    async () =>
+    {
+      const run = await createSpecRun([greetingPackage]);
+      const toolchainFolderPath = join(run.toolchain.folderPath, 'loop');
+      const proofKitPath = join(toolchainFolderPath, 'prove');
 
-    await symlink(toolchainFolderPath, toolchainFolderPath);
+      await symlink(toolchainFolderPath, toolchainFolderPath);
 
-    const result = await createSpecProofSystem(refuseToStart).proveProject({
-      ...run,
-      toolchain: { ...run.toolchain, folderPath: toolchainFolderPath },
-    });
+      const result = await createSpecProofSystem(refuseToStart).proveProject({
+        ...run,
+        toolchain: { ...run.toolchain, folderPath: toolchainFolderPath },
+      });
 
-    expect(result).toMatchObject({
-      success: false,
-      error: {
-        code: 'file-system-failed',
-        message: `rattlebell could not read the proof kit ${proofKitPath}: the file system answered ELOOP.`,
-      },
-    });
-  });
+      expect(result).toMatchObject({
+        success: false,
+        error: {
+          code: 'file-system-failed',
+          message: `rattlebell could not read the proof kit ${proofKitPath}: the file system answered ELOOP.`,
+        },
+      });
+    },
+  );
 
   it('accepts nothing where the record of the proof lacks a crate the verdict should cover', async () =>
   {
@@ -266,6 +289,27 @@ describe('proveProject', () =>
     expect(lines).toContainEqual({ text: '     Proving acme__greeting v1.2.0 (acme__greeting)', isRoutine: true });
     expect(lines.every((line) => line.isRoutine)).toBe(true);
     expect(lines.some((line) => line.text.startsWith('{'))).toBe(false);
+  });
+});
+
+describe('proveProjectInDetail', () =>
+{
+  it.each<{ method: 'proveProject' | 'proveProjectInDetail'; options: string[]; }>([
+    { method: 'proveProject', options: ['--no-unfold', '--no-values'] },
+    { method: 'proveProjectInDetail', options: ['--no-unfold'] },
+  ])('starts the tool for $method with its own options', async (testCase) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const commands: string[][] = [];
+
+    await createSpecProofSystem((params) =>
+    {
+      commands.push(params.command.slice(3, params.command.indexOf('--offline')));
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    })[testCase.method](run);
+
+    expect(commands).toEqual([['prove', ...testCase.options, '--message-format', 'json']]);
   });
 });
 
@@ -575,6 +619,21 @@ describe('loadContracts', () =>
     }).loadContracts(run);
 
     expect(result).toMatchObject({ success: false, error: { code: 'build-failed' } });
+  });
+
+  it('fails where a source file it reads the doc comments from is gone after the run', async () =>
+  {
+    const run = await createSpecRun([greetingMainPackage]);
+    const replayed = await replayRecordedRun('contracts-of-main-loaded');
+
+    const result = await createSpecProofSystem(async (params) =>
+    {
+      await rm(join(run.workFolderPath, 'project', 'acme__greeting'), { recursive: true });
+
+      return replayed.startTool(params);
+    }).loadContracts(run);
+
+    expect(result).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
   });
 
   it('rejects a crate whose root file is a link, which it never follows', async () =>

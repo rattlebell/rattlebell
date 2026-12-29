@@ -33,7 +33,7 @@ import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-syste
 import { serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { findProgramMachine } from './host.ts';
-import { buildPublishedPrograms } from './published-build.ts';
+import { buildPublishedPrograms, findMissingBuildTexts } from './published-build.ts';
 
 const PROVED_FILE_FIX = '`bell x --bin http @acme/http` runs the proved file of http in Docker.';
 
@@ -167,6 +167,43 @@ const listLeftWorkFolders = async (context: CommandContext): Promise<string[]> =
 {
   return (await readdir(context.store.rootFolderPath)).filter((name) => name.startsWith('.'));
 };
+
+describe('findMissingBuildTexts', () =>
+{
+  it('names each tarball and the toolchain, and nothing once a build brought them', async () =>
+  {
+    fakeRegistry.reset();
+    const resolved = serveSpecHttp();
+    const mac = await createSpecMac(buildSpecHttpPrograms);
+    const emptyCompilers = createCompilerStore(await createTemporaryFolder());
+    const tarballTexts = [
+      'the tarball of @acme/http@1.0.0',
+      'the tarball of json@1.0.0',
+      'the tarball of text@1.0.0',
+    ];
+
+    expect(
+      await findMissingBuildTexts({
+        context: { store: mac.context.store, compilers: emptyCompilers },
+        resolved: resolved,
+        toolchain: specLockedMacBuild,
+      }),
+    ).toEqual([
+      ...tarballTexts,
+      'the toolchain of Rattle Foundation 0.1.0-preview.3 for macOS on Apple silicon',
+    ]);
+    expect(await findMissingBuildTexts({ context: mac.context, resolved: resolved, toolchain: null })).toEqual([
+      ...tarballTexts,
+      'the list of the toolchains',
+    ]);
+
+    getSpecValue(await mac.build(resolved, ['http']));
+
+    expect(
+      await findMissingBuildTexts({ context: mac.context, resolved: resolved, toolchain: specLockedMacBuild }),
+    ).toEqual([]);
+  });
+});
 
 describe('buildPublishedPrograms', () =>
 {

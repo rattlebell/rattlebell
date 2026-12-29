@@ -129,6 +129,11 @@ export const buildLineReader = <TFindings, TEnd>(params: {
 
 type ToolLineOption = z.ZodObject<{ reason: z.ZodLiteral<string>; }>;
 
+export const buildUnknownFormCause = (reason: string): string =>
+{
+  return `a line "${reason}" of it has a form that is not known`;
+};
+
 // Reads the lines whose reason an option of the schema names, and skips every other reason, as the form of the tool asks
 // of a reader. A line of a version it does not know, or of another form, makes the whole output unreadable.
 export const buildReportReader = <TOptions extends [ToolLineOption, ...ToolLineOption[]], TFindings, TEnd>(params: {
@@ -171,7 +176,7 @@ export const buildReportReader = <TOptions extends [ToolLineOption, ...ToolLineO
 
       return line.success
         ? params.readLine(report.findings, line.data)
-        : { kind: 'unreadable', cause: `a line "${envelope.data.reason}" of it has a form that is not known` };
+        : { kind: 'unreadable', cause: buildUnknownFormCause(envelope.data.reason) };
     },
   });
 };

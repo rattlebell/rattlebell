@@ -184,49 +184,61 @@ export const createTextRenderer = (params: {
       : drawPersonBlocks(blocks, buildPersonView(screen, params.call.programName));
   };
 
-  return {
-    renderEvent: (event) =>
+  const renderEvent = (event: CommandEvent): void =>
+  {
+    params.output.writeStderr(formatEvent(event));
+  };
+
+  const renderResultOrError = (outcome: CommandOutcome): void =>
+  {
+    if (outcome.success)
     {
-      params.output.writeStderr(formatEvent(event));
-    },
+      const screen = params.screens.stdout;
+      const text = drawBlocks(outcome.value.blocks(buildReader(screen)), screen);
+
+      if (text !== '')
+      {
+        params.output.writeStdout(text);
+      }
+
+      if (params.isActionsJob)
+      {
+        outcome.value.annotations.map(formatAnnotationLine).forEach(params.output.writeStderr);
+      }
+
+      return;
+    }
+
+    const screen = params.screens.stderr;
+
+    if (screen === null)
+    {
+      params.output.writeStderr(drawPlainError(outcome.error));
+
+      return;
+    }
+
+    const blocks = buildErrorBlocks({
+      error: outcome.error,
+      view: outcome.view,
+      command: params.call.command,
+      reader: buildReader(screen),
+    });
+
+    params.output.writeStderr(drawBlocks(blocks, screen));
+  };
+
+  return {
+    renderEvent: renderEvent,
     close: () => undefined,
     renderOutcome: (outcome) =>
     {
-      if (outcome.success)
+      renderResultOrError(outcome);
+
+      if (outcome.offlineAge !== null)
       {
-        const screen = params.screens.stdout;
-        const text = drawBlocks(outcome.value.blocks(buildReader(screen)), screen);
-
-        if (text !== '')
-        {
-          params.output.writeStdout(text);
-        }
-
-        if (params.isActionsJob)
-        {
-          outcome.value.annotations.map(formatAnnotationLine).forEach(params.output.writeStderr);
-        }
-
-        return;
+        renderEvent({ kind: 'notice', text: outcome.offlineAge.text });
       }
-
-      const screen = params.screens.stderr;
-
-      if (screen === null)
-      {
-        params.output.writeStderr(drawPlainError(outcome.error));
-
-        return;
-      }
-
-      const blocks = buildErrorBlocks({
-        error: outcome.error,
-        view: outcome.view,
-        command: params.call.command,
-        reader: buildReader(screen),
-      });
-
-      params.output.writeStderr(drawBlocks(blocks, screen));
     },
   };
 };
@@ -246,6 +258,11 @@ export const createJsonRenderer = (output: TerminalOutput): TerminalRenderer =>
       const document: CommandJsonDocument = outcome.success
         ? { ok: true, result: outcome.value.result }
         : { ok: false, error: outcome.error };
+
+      if (outcome.offlineAge !== null)
+      {
+        document.asOf = outcome.offlineAge.asOf.toISOString();
+      }
 
       output.writeStdout(`${JSON.stringify(document)}\n`);
     },

@@ -13,6 +13,7 @@ import {
   buildSpecCommandContext,
   buildSpecLockfile,
   buildSpecManifest,
+  buildSpecOfflineCommandContext,
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
@@ -302,6 +303,22 @@ warning  Could not check 1 package for a yank or the platform checks
     lockDirectJson();
 
     expect(getSpecError(await runAudit()).code).toBe('not-found');
+  });
+
+  it('names every document in one error where a run offline holds none', async () =>
+  {
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__ini: '^5.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      acme__ini: buildLockedRegistryPackage('acme__ini', '5.0.0'),
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+    });
+
+    const error = getSpecError(
+      await auditCommand.run({ options: {}, positionals: [] }, buildSpecOfflineCommandContext()),
+    );
+
+    expect(error.code).toBe('not-stored');
+    expect(error.message).toContain('does not hold the document of @acme/ini and the document of json.');
   });
 
   it('answers not-installed for a project without a lockfile, naming the same command to run again', async () =>

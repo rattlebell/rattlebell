@@ -13,8 +13,7 @@ import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { InstalledProofToolchain, InstalledToolchain } from '@rattlebell/proof-system/proof-system';
 
 import type { ReportCommandEvent } from '../command.ts';
-import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
-import type { CompilerCommandText } from './host.ts';
+import type { CompilerStore, LockedArchives, LockedBuild, LockedRelease } from '../lib/compiler-store.ts';
 
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { formatCompilerText } from '@rattlebell/contract/compilers';
@@ -22,7 +21,6 @@ import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
-import { formatTargetOption } from '../resolve/build-target.ts';
 import {
   findListedToolchain,
   findToolchainIntegrityError,
@@ -34,11 +32,14 @@ export type ToolchainRegistry = Pick<RegistryClient, 'fetchCompilerArchive'> & {
   toolchains: Pick<RegistryClient['toolchains'], 'getToolchainList'>;
 };
 
-export type ToolchainInstallParams = {
+type ToolchainSource = {
   compilers: CompilerStore;
   registry: ToolchainRegistry;
   report: ReportCommandEvent;
-  toolchain: LockedCompilerToolchain;
+};
+
+export type ToolchainInstallParams<TKey extends LockedArchives> = ToolchainSource & {
+  key: TKey;
 };
 
 export type BuildToolchainInstall = {
@@ -65,7 +66,7 @@ const buildToolchainNotListedError = (compiler: CompilerIdentity, listed: Listed
   };
 };
 
-const buildProofKitNotLockedError = (compiler: CompilerIdentity): BellError =>
+export const buildProofKitNotLockedError = (compiler: CompilerIdentity): BellError =>
 {
   return {
     code: 'proof-kit-not-found',
@@ -92,7 +93,7 @@ const buildProofKitNotListedError = (compiler: CompilerIdentity): BellError =>
 // The entry of the registry for the locked compiler, whose build archive and executable are the locked ones.
 const loadListedToolchain = async (
   registry: ToolchainRegistry,
-  locked: LockedCompilerToolchain,
+  locked: LockedArchives,
 ): Promise<BellResult<ImportedToolchain>> =>
 {
   const list = await registry.toolchains.getToolchainList({});
@@ -133,7 +134,7 @@ const getListedProofKit = (listed: ImportedToolchain, locked: LockedRelease): Be
 };
 
 const downloadArchive = async (
-  params: Pick<ToolchainInstallParams, 'registry' | 'report'> & {
+  params: Pick<ToolchainSource, 'registry' | 'report'> & {
     archive: CompilerArchive;
     addToStore: (archive: Readable) => Promise<BellResult<{ folderPath: string; }>>;
   },
@@ -151,20 +152,18 @@ const downloadArchive = async (
 };
 
 const downloadBuildPart = async (
-  params: ToolchainInstallParams,
+  params: ToolchainInstallParams<LockedBuild>,
   listed: ImportedToolchain,
 ): Promise<BellResult<{ folderPath: string; }>> =>
 {
-  const build = toLockedBuild(params.toolchain);
-
   return downloadArchive({
     registry: params.registry,
     report: params.report,
-    archive: { compiler: build.compiler, kind: 'build', integrity: build.buildIntegrity },
+    archive: { compiler: params.key.compiler, kind: 'build', integrity: params.key.buildIntegrity },
     addToStore: (archive) =>
     {
       return params.compilers.addBuild({
-        key: build,
+        key: params.key,
         archive: archive,
         expectedSizeBytes: listed.archives.build.sizeBytes,
       });
@@ -173,40 +172,34 @@ const downloadBuildPart = async (
 };
 
 const downloadProofKit = async (
-  params: ToolchainInstallParams & {
-    release: LockedRelease;
-    listedProofKit: ListedArchive;
-  },
+  params: ToolchainInstallParams<LockedRelease>,
+  listedProofKit: ListedArchive,
 ): Promise<BellResult<{ folderPath: string; }>> =>
 {
-  const proofKitText = formatArchiveText('proof-kit', params.release.compiler);
+  const proofKitText = formatArchiveText('proof-kit', params.key.compiler);
   params.report({
     kind: 'notice',
     text: `This command needs ${proofKitText}, which is not in the store yet: bell downloads ${
-      formatByteSize(params.listedProofKit.sizeBytes)
+      formatByteSize(listedProofKit.sizeBytes)
     }.`,
   });
 
   return downloadArchive({
     registry: params.registry,
     report: params.report,
-    archive: {
-      compiler: params.release.compiler,
-      kind: 'proof-kit',
-      integrity: params.release.proofKitIntegrity,
-    },
+    archive: { compiler: params.key.compiler, kind: 'proof-kit', integrity: params.key.proofKitIntegrity },
     addToStore: (archive) =>
     {
       return params.compilers.addProofKit({
-        key: params.release,
+        key: params.key,
         archive: archive,
-        expectedSizeBytes: params.listedProofKit.sizeBytes,
+        expectedSizeBytes: listedProofKit.sizeBytes,
       });
     },
   });
 };
 
-const toInstalledToolchain = <TKey extends LockedCompilerToolchain>(compilers: CompilerStore, key: TKey): {
+const toInstalledToolchain = <TKey extends LockedArchives>(compilers: CompilerStore, key: TKey): {
   compiler: CompilerIdentity;
   integrities: Omit<TKey, 'compiler'>;
   folderPath: string;
@@ -221,21 +214,59 @@ const toInstalledToolchain = <TKey extends LockedCompilerToolchain>(compilers: C
   };
 };
 
+// null where the lockfile locks no proof kit.
+export const findLockedRelease = (toolchain: LockedCompilerToolchain): LockedRelease | null =>
+{
+  return toolchain.proofKitIntegrity === null
+    ? null
+    : { ...toolchain, proofKitIntegrity: toolchain.proofKitIntegrity };
+};
+
+// proof-kit-not-found where the lockfile locks no proof kit, which no download mends.
+export const toLockedRelease = (toolchain: LockedCompilerToolchain): BellResult<LockedRelease> =>
+{
+  const release = findLockedRelease(toolchain);
+
+  return release === null
+    ? { success: false, error: buildProofKitNotLockedError(toolchain.compiler) }
+    : { success: true, value: release };
+};
+
+// What an error calls each archive of the key the store lacks, for a run that downloads none.
+export const findMissingArchiveTexts = async (compilers: CompilerStore, key: LockedArchives): Promise<string[]> =>
+{
+  // The folder of a release holds its build part too.
+  if (await compilers.has(key))
+  {
+    return [];
+  }
+
+  const buildText = formatArchiveText('build', key.compiler);
+
+  if (key.proofKitIntegrity === null)
+  {
+    return [buildText];
+  }
+
+  const proofKitText = formatArchiveText('proof-kit', key.compiler);
+
+  return await compilers.has(toLockedBuild(key)) ? [proofKitText] : [buildText, proofKitText];
+};
+
 // Enough to build a project. What the store holds is taken without a request, here and in installProofToolchain: its
 // folder names the hashes of the archives alone, so the locked compilerIntegrity is then not compared.
 export const installBuildToolchain = async (
-  params: ToolchainInstallParams,
+  params: ToolchainInstallParams<LockedBuild>,
 ): Promise<BellResult<BuildToolchainInstall>> =>
 {
-  const build = toLockedBuild(params.toolchain);
-  const toolchain = toInstalledToolchain(params.compilers, build);
+  const toolchain = toInstalledToolchain(params.compilers, params.key);
 
-  if (await params.compilers.has(build))
+  if (await params.compilers.has(params.key))
   {
     return { success: true, value: { toolchain: toolchain, isBuildDownloaded: false } };
   }
 
-  const listed = await loadListedToolchain(params.registry, params.toolchain);
+  const listed = await loadListedToolchain(params.registry, params.key);
 
   if (!listed.success)
   {
@@ -252,71 +283,15 @@ export const installBuildToolchain = async (
   return { success: true, value: { toolchain: toolchain, isBuildDownloaded: true } };
 };
 
-// The whole release where the store holds it, since its proof kit lets the formatter format more, else the build part
-// alone. It never downloads the proof kit, which is several gigabytes.
-export const installFormatToolchain = async (
-  params: ToolchainInstallParams,
-): Promise<BellResult<{ toolchain: InstalledToolchain; }>> =>
-{
-  if (params.toolchain.proofKitIntegrity !== null)
-  {
-    const release: LockedRelease = { ...params.toolchain, proofKitIntegrity: params.toolchain.proofKitIntegrity };
-
-    if (await params.compilers.has(release))
-    {
-      return { success: true, value: { toolchain: toInstalledToolchain(params.compilers, release) } };
-    }
-  }
-
-  return installBuildToolchain(params);
-};
-
-// As installBuildToolchain, for a command that downloads nothing: it asks the store alone.
-export const findStoredBuildToolchain = async (params: {
-  compilers: CompilerStore;
-  toolchain: LockedCompilerToolchain;
-  projectFolderPath: string;
-  commandText: CompilerCommandText;
-}): Promise<BellResult<{ toolchain: InstalledToolchain; }>> =>
-{
-  const build = toLockedBuild(params.toolchain);
-
-  if (await params.compilers.has(build))
-  {
-    return { success: true, value: { toolchain: toInstalledToolchain(params.compilers, build) } };
-  }
-
-  const { compiler } = params.toolchain;
-
-  return {
-    success: false,
-    error: {
-      code: 'toolchain-not-installed',
-      message: `The store does not hold ${
-        formatArchiveText('build', compiler)
-      }, and \`${params.commandText}\` downloads nothing.`,
-      fix: `Run \`bell toolchain install${
-        formatTargetOption(compiler.target)
-      }\` in ${params.projectFolderPath}, then run \`${params.commandText}\` again.`,
-    },
-  };
-};
-
-// The whole release, for a command that needs the proof kit. Both archives are compared with the list before either is
-// downloaded, and a failure of the proof kit leaves the build part in the store.
+// The whole release, which a proof needs. Both archives are compared with the list before either is downloaded, and a
+// failure of the proof kit leaves the build part in the store.
 export const installProofToolchain = async (
-  params: ToolchainInstallParams,
+  params: ToolchainInstallParams<LockedRelease>,
 ): Promise<BellResult<ProofToolchainInstall>> =>
 {
-  if (params.toolchain.proofKitIntegrity === null)
-  {
-    return { success: false, error: buildProofKitNotLockedError(params.toolchain.compiler) };
-  }
+  const toolchain = toInstalledToolchain(params.compilers, params.key);
 
-  const release: LockedRelease = { ...params.toolchain, proofKitIntegrity: params.toolchain.proofKitIntegrity };
-  const toolchain = toInstalledToolchain(params.compilers, release);
-
-  if (await params.compilers.has(release))
+  if (await params.compilers.has(params.key))
   {
     return {
       success: true,
@@ -324,25 +299,26 @@ export const installProofToolchain = async (
     };
   }
 
-  const listed = await loadListedToolchain(params.registry, release);
+  const listed = await loadListedToolchain(params.registry, params.key);
 
   if (!listed.success)
   {
     return listed;
   }
 
-  const listedProofKit = getListedProofKit(listed.value, release);
+  const listedProofKit = getListedProofKit(listed.value, params.key);
 
   if (!listedProofKit.success)
   {
     return listedProofKit;
   }
 
-  const isBuildInStore = await params.compilers.has(toLockedBuild(release));
+  const build = toLockedBuild(params.key);
+  const isBuildInStore = await params.compilers.has(build);
 
   if (!isBuildInStore)
   {
-    const buildDownloaded = await downloadBuildPart(params, listed.value);
+    const buildDownloaded = await downloadBuildPart({ ...params, key: build }, listed.value);
 
     if (!buildDownloaded.success)
     {
@@ -350,11 +326,7 @@ export const installProofToolchain = async (
     }
   }
 
-  const proofKitDownloaded = await downloadProofKit({
-    ...params,
-    release: release,
-    listedProofKit: listedProofKit.value,
-  });
+  const proofKitDownloaded = await downloadProofKit(params, listedProofKit.value);
 
   if (!proofKitDownloaded.success)
   {
@@ -364,5 +336,81 @@ export const installProofToolchain = async (
   return {
     success: true,
     value: { toolchain: toolchain, isBuildDownloaded: !isBuildInStore, isProofKitDownloaded: true },
+  };
+};
+
+// The whole release where the store holds it, since its proof kit lets the formatter format more, else the build part
+// alone, because no format is worth the download of a proof kit, which is several gigabytes.
+export const findFormatArchives = async (
+  compilers: CompilerStore,
+  toolchain: LockedCompilerToolchain,
+): Promise<LockedArchives> =>
+{
+  const release = findLockedRelease(toolchain);
+
+  return release !== null && await compilers.has(release) ? release : toLockedBuild(toolchain);
+};
+
+type ArchivesInstall = BuildToolchainInstall & {
+  // null where the key names no proof kit; false when the store held it already.
+  isProofKitDownloaded: boolean | null;
+};
+
+// For a command that takes either kind of key.
+export const installArchives = async (
+  params: ToolchainInstallParams<LockedArchives>,
+): Promise<BellResult<ArchivesInstall>> =>
+{
+  if (params.key.proofKitIntegrity !== null)
+  {
+    return installProofToolchain({ ...params, key: params.key });
+  }
+
+  const build = await installBuildToolchain({ ...params, key: params.key });
+
+  return build.success
+    ? { success: true, value: { ...build.value, isProofKitDownloaded: null } }
+    : build;
+};
+
+type StoreInstall = {
+  // false when the store already held the toolchain.
+  installed: boolean;
+  // null where the command asked for no proof kit, or the lockfile locks none; installed as for the toolchain.
+  proofKit: { installed: boolean; } | null;
+};
+
+export type StoreInstallResult = StoreInstall & {
+  // As the lockfile of a project holds it, for the target the command names, so with its proof kit also where the
+  // command asked for none.
+  toolchain: LockedCompilerToolchain;
+};
+
+// For a command whose work is to bring the toolchain, with what of it was downloaded.
+export const installIntoStore = async (
+  context: ToolchainSource,
+  key: LockedArchives,
+): Promise<BellResult<StoreInstall>> =>
+{
+  const installed = await installArchives({
+    compilers: context.compilers,
+    registry: context.registry,
+    report: context.report,
+    key: key,
+  });
+
+  if (!installed.success)
+  {
+    return installed;
+  }
+
+  const { isBuildDownloaded, isProofKitDownloaded } = installed.value;
+
+  return {
+    success: true,
+    value: {
+      installed: isBuildDownloaded,
+      proofKit: isProofKitDownloaded === null ? null : { installed: isProofKitDownloaded },
+    },
   };
 };

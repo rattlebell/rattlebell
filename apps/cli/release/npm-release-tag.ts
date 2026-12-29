@@ -7,6 +7,12 @@ import { findChangelogSection } from './changelog.ts';
 
 export const CLI_RELEASE_TAG_PREFIX = 'cli-v';
 
+// A string, since a manifest may hold a placeholder in place of the version.
+export const buildCliReleaseTag = (version: string): string =>
+{
+  return `${CLI_RELEASE_TAG_PREFIX}${version}`;
+};
+
 const CLI_MANIFEST_PATH = 'apps/cli/package.json';
 
 export type DistTag = 'latest' | 'next';

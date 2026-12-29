@@ -1,6 +1,6 @@
 import type * as FileSystem from 'node:fs/promises';
 
-import { lstat, mkdir, readdir, readFile, readlink, realpath, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +15,7 @@ import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_INTEGRITY } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { loadLinkTarget } from './file-system.ts';
 import { linkTargetToLinkedFolder, loadCrateLinkTargets, saveCrateLinks } from './links.ts';
 
 // Every call stays real; a spec may make realpath meet an entry gone since the listing.
@@ -50,14 +51,14 @@ const buildStoreFolderPath = (folderName: string): string =>
   return join(testFolderPath, 'store', folderName);
 };
 
-const loadCrateLinkTargetsByName = async (): Promise<Record<string, string>> =>
+const loadCrateLinkTargetsByName = async (): Promise<Record<string, string | null>> =>
 {
   const names = await readdir(cratesFolderPath);
-  const targets: Record<string, string> = {};
+  const targets: Record<string, string | null> = {};
 
   for (const name of names.toSorted())
   {
-    targets[name] = await readlink(join(cratesFolderPath, name));
+    targets[name] = getSpecValue(await loadLinkTarget(join(cratesFolderPath, name)));
   }
 
   return targets;

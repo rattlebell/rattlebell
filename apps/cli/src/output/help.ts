@@ -24,6 +24,7 @@ const environmentTable: Block = {
     ['RATTLEBELL_REGISTRY', 'The registry, when --registry is left out.'],
     ['RATTLEBELL_HOME', 'The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.'],
     ['RATTLEBELL_BIN_DIR', 'The folder of the commands bell add -g keeps, by default ~/.local/bin.'],
+    ['RATTLEBELL_OFFLINE', 'Set to 1 to send no request, as with --offline.'],
     ['RATTLEBELL_ANIMATION', 'Set to off for plain lines on a terminal, in place of the animated line.'],
     ['RATTLEBELL_UPDATE_NOTICE', 'Set to off to stop the check for a newer bell and its notice.'],
   ],

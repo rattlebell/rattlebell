@@ -213,6 +213,35 @@ export const attemptReadTolerating = async <T>(params: {
   });
 };
 
+// The text of each file by its path, as the tool names it, relative to the folder of the project. It reads the copies the
+// tool read, so the text is the one the places of the tool count in.
+export const loadSourceTexts = async (
+  folders: ToolFolders,
+  toolFilePaths: string[],
+): Promise<BellResult<Map<string, string>>> =>
+{
+  const sourceTexts = new Map<string, string>();
+
+  for (const toolFilePath of toolFilePaths)
+  {
+    const filePath = join(folders.projectFolderPath, toolFilePath);
+    const sourceText = await attemptRead({
+      subject: 'the source file',
+      path: filePath,
+      read: () => readFile(filePath, 'utf8'),
+    });
+
+    if (!sourceText.success)
+    {
+      return sourceText;
+    }
+
+    sourceTexts.set(toolFilePath, sourceText.value);
+  }
+
+  return { success: true, value: sourceTexts };
+};
+
 // The text of a file the tool or its proof kit may hold; null where there is none.
 export const loadToolText = async (params: {
   subject: string;

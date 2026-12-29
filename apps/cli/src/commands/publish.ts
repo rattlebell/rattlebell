@@ -20,6 +20,7 @@ import type { Command, CommandContext, ReportCommandEvent } from '../command.ts'
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { fetchActionsOidcToken, findActionsEnvironment } from '../lib/github-actions.ts';
+import { buildNetworkRequiredError } from '../lib/offline.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { buildRegistryClient } from '../lib/registry.ts';
 import { buildNext, buildNote, buildStatus } from '../output/blocks.ts';
@@ -308,6 +309,12 @@ export const publishCommand: Command<'publish', PublishResult> = {
           entryPaths: packed.value.entryPaths,
         },
       };
+    }
+
+    // Before the OIDC token, whose own error would blame GitHub.
+    if (context.offline !== null)
+    {
+      return { success: false, error: buildNetworkRequiredError() };
     }
 
     const registry = await loadPublishRegistry({ context: context, name: name });

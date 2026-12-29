@@ -123,6 +123,24 @@ Every error code is listed in [Errors](/docs/errors).
 
 These examples are spread over several lines to be read; `bell` prints each object on one line.
 
+## The age of an answer
+
+With [--offline](/docs/offline), a command takes what the registry said from the store. The outcome then holds `asOf` beside `ok`, the time at which the oldest answer it took was loaded, for a success and for an error alike:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "not-stored",
+    "message": "This run is offline, and this machine does not hold the document of file_path.",
+    "fix": "Once the network is there, run `bell fetch --no-offline` in the project, which loads everything rattlebell.lock names, then run the command again. For what no lockfile names, run the command itself once with --no-offline in place of --offline."
+  },
+  "asOf": "2026-12-20T14:03:12.418Z"
+}
+```
+
+The field is absent where the command took no answer from the store, as on every run online.
+
 ## A new project
 
 The results of `bell new` and of `bell init` name the project, the `files` the command wrote and those it kept, and in `pinError` and `installError` why the project has no pin or no finished install, each `null` where nothing went wrong. The fields stand in [The JSON result](/docs/starting-a-project#the-json-result) of a new project.
@@ -224,7 +242,7 @@ The result of [bell outdated](/docs/installing#bell-outdated) holds every outdat
 
 ## Deprecated versions
 
-The result of `bell install`, of `bell update`, and of `bell outdated` lists in `deprecated` each package whose locked version its owner [deprecated](/docs/deprecating), with its `name`, its `version`, and the `deprecation`: the `message`, the `successor`, which is `null` when the owner named none, and `deprecatedAt`. The result of `bell add` and of `bell remove` holds the same under `install`.
+The result of `bell install`, of `bell fetch`, of `bell update`, and of `bell outdated` lists in `deprecated` each package whose locked version its owner [deprecated](/docs/deprecating), with its `name`, its `version`, and the `deprecation`: the `message`, the `successor`, which is `null` when the owner named none, and `deprecatedAt`. The result of `bell add` and of `bell remove` holds the same under `install`.
 
 ```json
 {
@@ -413,6 +431,17 @@ More kinds can join, so let a script pass over a `kind` it does not know. Every 
 
 The command has [exit statuses of its own](/docs/installing#bell-audit).
 
+## What a fetch loaded
+
+The result of [bell fetch](/docs/offline#bell-fetch) holds:
+
+- `packages`: each package as the lockfile locks it, by its name.
+- `downloaded`: the names of the packages this run downloaded; the store held the others.
+- `yanks`, `deprecated`, and `platform`: what the result of `bell install` holds under the same names.
+- `toolchain`: the toolchain of the pin, with the fields `toolchain`, `installed`, and `proofKit` of `bell toolchain install`; `null` for a project without a pin. `proofKit` is `null` where the lockfile locks none.
+- `macToolchain`: the same for the toolchain [for a Mac](/docs/lockfile#mactoolchain); `null` where the lockfile locks none, and on every other machine.
+- `image`: the Docker image of the compiler, with its `reference` and whether this run pulled it as `isPulled`; `null` on a machine that runs the compiler without Docker, and for a project without a pin.
+
 ## What a build leaves
 
 The result of `bell build` holds:
@@ -527,6 +556,55 @@ The result of `bell ls -g` holds the `commandFolder` and in `packages` an entry 
 Each entry of `packages` in the result of `bell check` and of `bell prove` holds the `name`, the `version`, and the `answer`: a `state` of `accepted`, `refused`, `undecided`, or `uncheckable`, and a `cause` with a `kind`. The kinds and their fields stand in [The JSON result](/docs/checking#the-json-result) of a check.
 
 The result of `bell check` also names the `compiler` and, in `provenance`, what the answers were made with. That of `bell prove` names neither, since it gives no verdict.
+
+### What is known of an open goal
+
+In the result of `bell prove` alone, each entry of `goals` holds five more fields beside its `place`, its `functionName`, and its `message`:
+
+- `brokenBy`: values for which everything known at the goal holds and the goal does not, or `null` when the toolchain names none, which says nothing about the goal. The [default tactic](/docs/proving#--default-tactic) finds them as it tries the goal, so a goal it does not try has `null`, as each one of a project without a default tactic. Its `values` hold at least one entry, each with a `value` and the `name` of a parameter, such as `a` or `balance.old`, of a variable of a loop, such as `now.i`, or of a step of the function. The toolchain names whole numbers alone, and only those it has such a name for. So more values can belong to them, and `null` can stand where the prover found some; `notes` may hold them in its own terms. Its `caveat` says why the values mean less than that, and is `null` when the toolchain names no reason. The values hint that the code, its contract, or an invariant lacks something; no run of the program needs to reach them.
+- `facts`: what holds at the goal, so its proof may use it, each with a `name` and a `text`. Two facts can have the same name.
+- `givens`: what the proof of the function takes from `proofs/Invariants.antt`, such as the invariant of a loop, each with a `name` and the `type` it has to have. A given is no fact, and does not say whether you wrote it yet.
+- `notes`: what the prover said of its attempt, in its own terms and in no fixed form.
+- `pastes`: texts for the proofs of the package, each with a `purpose`, a `destination`, and the `text`.
+
+```json
+{
+  "place": { "path": "src/lib.rt", "line": 4, "column": 5 },
+  "functionName": "midpoint",
+  "message": "overflow_add-result : (args.a + args.b) < (2 ^ 32)",
+  "brokenBy": {
+    "values": [
+      { "name": "a", "value": "2147483648" },
+      { "name": "b", "value": "2147483648" }
+    ],
+    "caveat": null
+  },
+  "facts": [{ "name": "requires", "text": "⟦a ≤ b⟧ where a = args.a, b = args.b" }],
+  "givens": [],
+  "notes": ["does not hold"],
+  "pastes": []
+}
+```
+
+This example is shortened: the run names more facts and notes, and a paste.
+
+The `purpose` of a paste says what its text is:
+
+- `answer`: a file with its header that states the answer to the goal, with a tactic to start from. Nothing says that the tactic proves the goal.
+- `default-tactic`: one line to add to the file.
+- `invariants`: a file with its header, and `..` in each place where you have to write.
+- `other`: a text of which `bell` knows nothing more.
+
+The `destination` of a paste is a `path` relative to the folder of the package, without a slash at its end, and its `kind`: `file` for that file, or `folder` where any module in the folder will do. For a [program below `bins/`](/docs/manifest#programs) it starts with `bins/<program>/`.
+
+An `answer` is whole as a new `proofs/Lib.antt`. When that file exists, there are two ways:
+
+- Give the answer a file of its own, such as `proofs/Answers.antt`: write `mod Answers` in place of `mod proofs` in the text, and add the line `pub mod Answers` to `proofs/Lib.antt`. The compiler rejects a file no such line names.
+- Add the text to `proofs/Lib.antt`: its header, the lines up to `mod proofs … where`, at the top, unless the file starts with one, and the rest at the end. A file with the line of a `default-tactic` alone has no header and needs none until it holds an answer.
+
+`null` and an empty list mean that the toolchain names none. The compiler prints an `answer` for one goal of a function at a time, so the `pastes` of its other goals hold none and can be empty.
+
+A field is absent for one reason alone: the toolchain did not give it in a form this `bell` knows. `facts` and `givens` come from one list of the toolchain, so they are absent together. The goal and its other fields stand all the same.
 
 ## What a lint run finds
 
