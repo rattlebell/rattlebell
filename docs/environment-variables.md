@@ -22,6 +22,8 @@ The registry, when `--registry` is left out. With neither set, `bell` uses `http
 
 ## RATTLEBELL_HOME
 
+An empty value uses the default folder. If the shell leaves a literal `~` at the start of the path, `bell` refuses it. Use an absolute path or unset the variable.
+
 The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. A relative path counts from the folder the command runs in. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, the programs of [bell x](/docs/published-programs) and [bell add -g](/docs/published-programs#keep-a-program-as-a-command) under `<RATTLEBELL_HOME>/programs/`, and the records of what `bell add -g` keeps under `<RATTLEBELL_HOME>/kept-programs/`. The install with [curl](/docs/install-the-cli#curl) or [PowerShell](/docs/install-the-cli#powershell) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
 
 ## RATTLEBELL_BIN_DIR
