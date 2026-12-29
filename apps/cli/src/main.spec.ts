@@ -413,6 +413,7 @@ describe('runBell', () =>
     { argv: ['completion', '--version'], env: {}, screen: specScreen },
     { argv: ['--version', '--offline'], env: {}, screen: specScreen },
     { argv: ['--version'], env: { RATTLEBELL_OFFLINE: '1' }, screen: specScreen },
+    { argv: ['--version'], env: { RATTLEBELL_HOME: '~/.rattlebell' }, screen: specScreen },
   ])('asks npm nothing and names no newer version for $argv with $env on the screen $screen', async (testCase) =>
   {
     const run = startSpecBellAfterNotice({
@@ -630,6 +631,23 @@ fix    Pass a name to bell greet.
     expect(parseJsonOutcome(run)).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
     expect(run.stdout).toContain(greetDescription.usage);
   });
+
+  it.each(['~', '~/.rattlebell', '~\\.rattlebell'])(
+    'refuses the unexpanded RATTLEBELL_HOME %s before the command',
+    async (home) =>
+    {
+      const run = await runSpecCommand(['ping', '--json'], { RATTLEBELL_HOME: home });
+
+      expect(run.exitStatus).toBe(1);
+      expect(parseJsonOutcome(run)).toMatchObject({
+        ok: false,
+        error: {
+          code: 'invalid-request',
+          message: 'RATTLEBELL_HOME starts with a literal ~, which the shell did not expand.',
+        },
+      });
+    },
+  );
 
   it('refuses positionals to a command that takes none', async () =>
   {
@@ -1177,6 +1195,15 @@ describe('buildProcessContext', () =>
   {
     const context = await loadSpecProcessContext({ env: { ...specProcessEnv, RATTLEBELL_HOME: './rh' } });
     const homePath = join(process.cwd(), 'rh');
+
+    expect(context.store.rootFolderPath).toBe(join(homePath, 'store'));
+    expect(context.compilers.getFolderPath(specLockedRelease).startsWith(join(homePath, 'compilers'))).toBe(true);
+  });
+
+  it('uses the default home instead of the current folder for an empty RATTLEBELL_HOME', async () =>
+  {
+    const context = await loadSpecProcessContext({ env: { ...specProcessEnv, RATTLEBELL_HOME: '' } });
+    const homePath = join(homedir(), '.rattlebell');
 
     expect(context.store.rootFolderPath).toBe(join(homePath, 'store'));
     expect(context.compilers.getFolderPath(specLockedRelease).startsWith(join(homePath, 'compilers'))).toBe(true);

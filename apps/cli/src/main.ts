@@ -130,6 +130,12 @@ const buildVersionText = (form: OutputReader['form'], install: BellInstall): str
   return install.description === null ? personText : `${personText}, ${install.description}`;
 };
 
+// A literal tilde would create a folder inside the project, including the credentials and the store.
+const hasUnexpandedHome = (env: Record<string, string>): boolean =>
+{
+  return /^~(?:[/\\]|$)/u.test(env['RATTLEBELL_HOME'] ?? '');
+};
+
 const dispatchCommand = async (params: {
   commandLine: CommandLine;
   env: Record<string, string>;
@@ -199,6 +205,20 @@ const dispatchCommand = async (params: {
     return toCommandOutcome(registryUrl, null);
   }
 
+  if (hasUnexpandedHome(params.env))
+  {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: 'RATTLEBELL_HOME starts with a literal ~, which the shell did not expand.',
+        fix: 'Set RATTLEBELL_HOME to an absolute path or unset it to use the default folder.',
+      },
+      view: null,
+      offlineAge: null,
+    };
+  }
+
   const context = await params.buildContext({
     env: params.env,
     registryUrl: registryUrl.value,
@@ -244,6 +264,7 @@ export const runBell = async (params: {
   const isOffline = isOfflineChosen(globals.offline, params.env);
   const personScreens = findPersonScreens({ isJson: globals.json, screens: params.screens, env: params.env });
   const noticeWanted = personScreens.stderr !== null
+    && !hasUnexpandedHome(params.env)
     && isUpdateNoticeWanted({ env: params.env, commandWords: commandWords, isOffline: isOffline });
   const startedNotice = noticeWanted
     ? await startUpdateNotice({
@@ -347,7 +368,9 @@ const loadCpuInfoText = async (): Promise<string | null> =>
 // Absolute also for a relative variable, since a run of the compiler starts in another folder than bell.
 const findRattlebellHomePath = (env: Record<string, string>): string =>
 {
-  return resolve(env['RATTLEBELL_HOME'] ?? join(homedir(), '.rattlebell'));
+  const folderPath = env['RATTLEBELL_HOME'] ?? '';
+
+  return folderPath === '' ? join(homedir(), '.rattlebell') : resolve(folderPath);
 };
 
 // The folder install.sh and install.ps1 put bell into, by the same rule: an empty variable counts as not set.
