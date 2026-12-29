@@ -904,6 +904,7 @@ const loadHeldFix = async (params: {
         manifest: params.fix.root,
         registry: params.fix.registry,
         name: params.target.name,
+        tookVersion: params.tookVersion,
         reason: found.reason,
         youngCall: found.youngCall,
       }),

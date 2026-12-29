@@ -85,6 +85,7 @@ const listTexts = (reason: HeldFixReason, held: Partial<HeldFix> = {}): string[]
       manifest: manifest,
       registry: null,
       name: jsonName,
+      tookVersion: held.tookVersion ?? null,
       reason: reason,
       youngCall: findYoungCall({ manifest: manifest, name: jsonName, reason: reason }),
     }),
@@ -210,6 +211,7 @@ describe('listFixSteps', () =>
       manifest: buildSpecManifest({ acme__json: '^1.0.0' }),
       registry: 'https://r.test',
       name: jsonName,
+      tookVersion: null,
       reason: { ...declaredReason, releaseAge: { ...releaseAge, entries: ['http'] } },
       youngCall: null,
     });
@@ -227,10 +229,61 @@ describe('listFixSteps', () =>
       manifest: buildSpecManifest({}, { failedProofDependencies: { acme__json: '1.2.0' } }),
       registry: null,
       name: jsonName,
+      tookVersion: null,
       reason: declaredReason,
       youngCall: null,
     });
 
     expect(steps[0]).toEqual({ kind: 'command', command: 'bell add @acme/json@^2.0.0' });
+  });
+
+  it.each<{ title: string; reason: HeldFixReason; commands: string[]; }>([
+    {
+      title: 'after another version of the package above it',
+      reason: { kind: 'kept-out', version: fixedVersion, requirements: [httpRequirement] },
+      commands: ['bell update --registry https://r.test @acme/json', 'bell audit --fix --registry https://r.test'],
+    },
+    {
+      title: 'after a call that names only the package above it',
+      reason: {
+        kind: 'out-of-range',
+        version: fixedVersion,
+        rangeChanges: [{
+          kind: 'declared',
+          requirement: {
+            name: httpName,
+            declaredRange: rangeSchema.parse('^1.0.0'),
+            requester: { kind: 'root', name: packageNameSchema.parse('app') },
+          },
+          accepted: { name: httpName, version: fixedVersion },
+        }],
+        releaseAge: null,
+      },
+      commands: [
+        'bell add --registry https://r.test http@^2.0.0',
+        'bell update --registry https://r.test @acme/json',
+        'bell audit --fix --registry https://r.test',
+      ],
+    },
+    {
+      title: 'never after a call that names the package itself',
+      reason: declaredReason,
+      commands: [
+        'bell add --registry https://r.test @acme/json@^2.0.0',
+        'bell audit --fix --registry https://r.test',
+      ],
+    },
+  ])('updates a package the fix moved to an older version $title', ({ reason, commands }) =>
+  {
+    const steps = listFixSteps({
+      manifest: buildSpecManifest({ acme__json: '^1.0.0', http: '^1.0.0' }),
+      registry: 'https://r.test',
+      name: jsonName,
+      tookVersion: versionSchema.parse('1.1.0'),
+      reason: reason,
+      youngCall: null,
+    });
+
+    expect(steps.flatMap((step) => step.kind === 'command' ? [step.command] : [])).toEqual(commands);
   });
 });
