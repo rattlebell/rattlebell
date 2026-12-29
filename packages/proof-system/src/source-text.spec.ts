@@ -7,7 +7,7 @@ describe('listCodeTokens', () =>
   it('reads every character into one token, with its place', () =>
   {
     const text = "fn f() ensures { a } { 'x' } // end\n/* open";
-    const tokens = listCodeTokens(text);
+    const tokens = listCodeTokens(text, '.rt');
 
     expect(tokens.map((token) => token.text).join('')).toBe(text);
     expect(tokens.every((token) => text.slice(token.start, token.end) === token.text)).toBe(true);
@@ -28,7 +28,7 @@ describe('listCodeTokens', () =>
 
   it.each(['/* a /* b */', '"a', 'r#"a"', 'ensures { a', 'ensures { {- }', `'`])('reads %j to its end', (text) =>
   {
-    const tokens = listCodeTokens(text);
+    const tokens = listCodeTokens(text, '.rt');
 
     expect(tokens.at(-1)?.end).toBe(text.length);
     expect(tokens.map((token) => token.isClosed)).toEqual([...tokens.slice(1).map(() => true), false]);
@@ -57,7 +57,9 @@ describe('listCodeTokens', () =>
     { text: 'let f = |x| |y| requires { a } canceled { b } { c };', logic: ['{ a }', '{ b }'] },
   ])('takes the brace of a clause for logic in %j', ({ text, logic }) =>
   {
-    expect(listCodeTokens(text).filter((token) => token.kind === 'logic').map((token) => token.text)).toEqual(logic);
+    const logicTokens = listCodeTokens(text, '.rt').filter((token) => token.kind === 'logic');
+
+    expect(logicTokens.map((token) => token.text)).toEqual(logic);
   });
 
   it.each([
@@ -89,12 +91,23 @@ describe('listCodeTokens', () =>
     'match x { | A => b, | spec { a } => c }',
   ])('takes no brace for logic in %j', (text) =>
   {
-    expect(listCodeTokens(text).filter((token) => token.kind === 'logic')).toEqual([]);
+    expect(listCodeTokens(text, '.rt').filter((token) => token.kind === 'logic')).toEqual([]);
+  });
+
+  it.each([
+    'for name in requires { a }',
+    'if ensures { a }',
+    'let ghost = Ghost { a };',
+    'fn f() -> spec where T: Copy, total_if { a }',
+    'prove! { a }',
+  ])('takes no brace of a .rs file for logic in %j', (text) =>
+  {
+    expect(listCodeTokens(text, '.rs').filter((token) => token.kind === 'logic')).toEqual([]);
   });
 
   it('reads a long run of clauses in a moment', () =>
   {
-    const tokens = listCodeTokens(`fn f() ${'spec {} '.repeat(100_000)}`);
+    const tokens = listCodeTokens(`fn f() ${'spec {} '.repeat(100_000)}`, '.rt');
 
     expect(tokens.filter((token) => token.kind === 'logic')).toHaveLength(100_000);
   });
@@ -115,7 +128,7 @@ describe('blankCommentsAndTexts', () =>
     ['f(ghost n: { name } = { name -- name\n})', 'f(ghost n: { name } = { name  \n})'],
   ])('keeps the code of %j', (text, code) =>
   {
-    expect(blankCommentsAndTexts(text, 'rattle')).toBe(code);
+    expect(blankCommentsAndTexts(text, '.rt')).toBe(code);
   });
 
   it.each([
@@ -127,11 +140,11 @@ describe('blankCommentsAndTexts', () =>
     ['name // name', 'name // name'],
   ])('keeps the logic of %j', (text, code) =>
   {
-    expect(blankCommentsAndTexts(text, 'antt')).toBe(code);
+    expect(blankCommentsAndTexts(text, '.antt')).toBe(code);
   });
 
-  it.each(['rattle', 'antt'] as const)('reads a literal of twenty million characters in %s', (language) =>
+  it.each(['.rt', '.antt'] as const)('reads a literal of twenty million characters in a %s file', (extension) =>
   {
-    expect(blankCommentsAndTexts(`"${'a'.repeat(20_000_000)}" name`, language)).toBe('  name');
+    expect(blankCommentsAndTexts(`"${'a'.repeat(20_000_000)}" name`, extension)).toBe('  name');
   });
 });

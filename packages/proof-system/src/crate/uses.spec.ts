@@ -19,7 +19,7 @@ use r#acme__http___codec as codec;
 fn send() requires { acme__http___frame.isWhole } { acme__http___codec::send("acme__http___text") }
 `;
 
-    expect(readCrateUses({ text: text, language: 'rattle', names: names })).toEqual([
+    expect(readCrateUses({ text: text, extension: '.rt', names: names })).toEqual([
       { name: 'acme__http___codec', line: 3 },
       { name: 'acme__http___frame', line: 5 },
     ]);
@@ -33,7 +33,7 @@ open import Rattle.acme__http___codec.specs
 size : Rattle.«acme__http___frame».Size
 `;
 
-    expect(readCrateUses({ text: text, language: 'antt', names: names })).toEqual([
+    expect(readCrateUses({ text: text, extension: '.antt', names: names })).toEqual([
       { name: 'acme__http___codec', line: 3 },
       { name: 'acme__http___frame', line: 4 },
     ]);
@@ -43,14 +43,14 @@ size : Rattle.«acme__http___frame».Size
   {
     const text = `while !canceled {\n    print('"');\n    acme__http___codec::send();\n}\n`;
 
-    expect(readCrateUses({ text: text, language: 'rattle', names: names })).toEqual([
+    expect(readCrateUses({ text: text, extension: '.rt', names: names })).toEqual([
       { name: 'acme__http___codec', line: 3 },
     ]);
   });
 
   it('ends a name of Rattle at a hyphen', () =>
   {
-    expect(readCrateUses({ text: 'x-acme__http___wire::SIZE', language: 'rattle', names: names })).toEqual([
+    expect(readCrateUses({ text: 'x-acme__http___wire::SIZE', extension: '.rt', names: names })).toEqual([
       { name: 'acme__http___wire', line: 1 },
     ]);
   });
@@ -67,7 +67,7 @@ size : Rattle.«acme__http___frame».Size
     'use acme__http___codec___wire;',
   ])('finds no use in %j', (text) =>
   {
-    expect(readCrateUses({ text: text, language: 'rattle', names: names })).toEqual([]);
+    expect(readCrateUses({ text: text, extension: '.rt', names: names })).toEqual([]);
   });
 
   it.each([
@@ -77,6 +77,6 @@ size : Rattle.«acme__http___frame».Size
     'acme__http___codec→acme__http___wire : Nat',
   ])('takes %j for another name of AnTT', (text) =>
   {
-    expect(readCrateUses({ text: text, language: 'antt', names: names })).toEqual([]);
+    expect(readCrateUses({ text: text, extension: '.antt', names: names })).toEqual([]);
   });
 });

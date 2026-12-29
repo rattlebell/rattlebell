@@ -13,7 +13,7 @@ import { join, posix } from 'node:path';
 import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { collectEachResult } from '@rattlebell/contract/errors';
-import { findSourceLanguage } from '@rattlebell/contract/source-language';
+import { findSourceExtension } from '@rattlebell/contract/source-language';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import { orderByUses } from './crate/graph.ts';
@@ -53,11 +53,11 @@ const loadCrateUses = async (params: {
 
   for (const sourcePath of sourcePaths.toSorted(compareCodeUnits))
   {
-    const language = findSourceLanguage(sourcePath);
+    const extension = findSourceExtension(sourcePath);
     // A file of another kind beside the code can hold anything, such as a table the code includes.
-    const uses = language === null ? [] : readCrateUses({
+    const uses = extension === null ? [] : readCrateUses({
       text: await readFile(join(crateFolderPath, sourcePath), 'utf8'),
-      language: language,
+      extension: extension,
       names: params.usableNames,
     });
 

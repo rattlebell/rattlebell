@@ -150,6 +150,32 @@ where
     ]);
   });
 
+  it('reads the words of a clause in a .rs file as ordinary names', async () =>
+  {
+    const folderPath = await createSpecPackageWithTexts({
+      'src/lib.rt': '',
+      'crates/bits/src/lib.rs': `fn list(requires: Names) {
+    for name in requires {
+        // As ${WIRE}.
+    }
+}
+`,
+      'crates/codec/src/lib.rt': '',
+      'crates/wire/src/lib.rs': `fn send(ensures: bool) {
+    if ensures {
+        put('"', ${CODEC}::f())
+    }
+}
+`,
+    });
+
+    expect((await loadSpecCrate(folderPath)).internalCrates.found).toMatchObject([
+      { name: BITS, usedCrateNames: [] },
+      { name: CODEC, usedCrateNames: [] },
+      { name: WIRE, usedCrateNames: [CODEC] },
+    ]);
+  });
+
   it('takes a name of AnTT that starts with the name of a crate for no use', async () =>
   {
     const folderPath = await createSpecPackageWithTexts({

@@ -47,7 +47,8 @@ const readSourceTokens = (text: string): SourceToken[] | null =>
   const openGroups: { opener: GroupOpener; start: number; before: SourceToken[]; }[] = [];
   let tokens: SourceToken[] = [];
 
-  for (const token of listCodeTokens(text))
+  // A change is judged by a contract, and only a .rt file can hold one.
+  for (const token of listCodeTokens(text, '.rt'))
   {
     if (!token.isClosed)
     {

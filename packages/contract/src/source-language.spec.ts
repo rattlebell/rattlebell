@@ -1,23 +1,25 @@
 import { describe, expect, it } from 'vitest';
 
-import { findSourceLanguage, sourceExtensionChoices } from './source-language.ts';
+import { findSourceExtension, findSourceLanguage, sourceExtensionChoices } from './source-language.ts';
 
-describe('findSourceLanguage', () =>
+describe('findSourceExtension and findSourceLanguage', () =>
 {
   it.each([
-    ['src/lib.rt', 'rattle'],
-    ['src/lib.rs', 'rattle'],
-    ['proofs/Lib.antt', 'antt'],
-    ['/work/app/src/two.parts.rt', 'rattle'],
-  ])('names the language of %s', (path, language) =>
+    ['src/lib.rt', '.rt', 'rattle'],
+    ['src/lib.rs', '.rs', 'rattle'],
+    ['proofs/Lib.antt', '.antt', 'antt'],
+    ['/work/app/src/two.parts.rt', '.rt', 'rattle'],
+  ])('name the extension and the language of %s', (path, extension, language) =>
   {
+    expect(findSourceExtension(path)).toBe(extension);
     expect(findSourceLanguage(path)).toBe(language);
   });
 
   it.each(['README.md', 'src/greeting.txt', 'src/lib.rt.orig', 'rt', 'src/lib.RT', ''])(
-    'names none for %j',
+    'name none for %j',
     (path) =>
     {
+      expect(findSourceExtension(path)).toBeNull();
       expect(findSourceLanguage(path)).toBeNull();
     },
   );

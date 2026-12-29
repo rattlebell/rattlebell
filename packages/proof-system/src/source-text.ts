@@ -1,4 +1,4 @@
-import type { SourceLanguage } from '@rattlebell/contract/source-language';
+import type { SourceExtension } from '@rattlebell/contract/source-language';
 
 // The lexical rules of Rattle and of AnTT: what of a text is code, and what a comment or a literal. Every text is read
 // to its end, also one that is no code, since who asks has to answer for a source that does not compile.
@@ -377,9 +377,11 @@ const findCodeTokenEnd = (params: {
   return groups['openText'] === undefined ? end : findTextEnd(params.text, end);
 };
 
+type CodeExtension = Exclude<SourceExtension, '.antt'>;
+
 // The tokens of a text of Rattle, each behind the one before it with nothing between them. No bracket is matched, and
 // types are not told from expressions.
-export const listCodeTokens = (text: string): CodeToken[] =>
+export const listCodeTokens = (text: string, extension: CodeExtension): CodeToken[] =>
 {
   const tokens: CodeToken[] = [];
   // Without the gaps and the comments, which say nothing about the braces behind them.
@@ -393,7 +395,7 @@ export const listCodeTokens = (text: string): CodeToken[] =>
   {
     const match = matchAt(codePattern, text, index);
     const kind = codeTokenKinds.find((name) => match.groups?.[name] !== undefined) ?? 'sign';
-    const isLogic = match[0] === '{' && isLogicOpening(readTokens, place);
+    const isLogic = extension === '.rt' && match[0] === '{' && isLogicOpening(readTokens, place);
     const end = findCodeTokenEnd({ text: text, match: match, isLogic: isLogic });
     const token: CodeToken = {
       kind: isLogic ? 'logic' : kind,
@@ -453,9 +455,9 @@ const blankLogicTexts = (text: string): string =>
   return parts.join('');
 };
 
-const blankCodeTexts = (text: string): string =>
+const blankCodeTexts = (text: string, extension: CodeExtension): string =>
 {
-  return listCodeTokens(text).map((token) =>
+  return listCodeTokens(text, extension).map((token) =>
   {
     switch (token.kind)
     {
@@ -476,25 +478,29 @@ const blankCodeTexts = (text: string): string =>
 
 // The code of a text alone: a blank stands for each comment, each literal of characters, and each lifetime. Every line
 // break stays, so a line keeps its number.
-export const blankCommentsAndTexts = (text: string, language: SourceLanguage): string =>
+export const blankCommentsAndTexts = (text: string, extension: SourceExtension): string =>
 {
-  switch (language)
+  switch (extension)
   {
-    case 'rattle':
-      return blankCodeTexts(text);
-    case 'antt':
+    case '.rt':
+    case '.rs':
+      return blankCodeTexts(text, extension);
+    case '.antt':
       return blankLogicTexts(text);
   }
 };
 
-// A name of AnTT holds any other sign as well, such as a hyphen or a prime.
-const wordPatterns: Record<SourceLanguage, RegExp> = {
-  rattle: /\p{ID_Continue}+/gu,
-  antt: /[^\s(){}⦃⦄«».,;@"]+/gu,
+const codeWordPattern = /\p{ID_Continue}+/gu;
+
+const wordPatterns: Record<SourceExtension, RegExp> = {
+  '.rt': codeWordPattern,
+  '.rs': codeWordPattern,
+  // A name of AnTT holds any other sign as well, such as a hyphen or a prime.
+  '.antt': /[^\s(){}⦃⦄«».,;@"]+/gu,
 };
 
 // Each whole word of a code without comments and literals, and of a path each part.
-export const listCodeWords = (code: string, language: SourceLanguage): string[] =>
+export const listCodeWords = (code: string, extension: SourceExtension): string[] =>
 {
-  return code.match(wordPatterns[language]) ?? [];
+  return code.match(wordPatterns[extension]) ?? [];
 };
