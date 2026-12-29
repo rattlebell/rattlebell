@@ -4,8 +4,6 @@ import { dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { BellError } from '@rattlebell/contract/errors';
-
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { DEAD_PID } from '../testing/dead-process.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -19,11 +17,6 @@ const OTHER_PID_NAMESPACE_HOST = buildOwnerHash(hostname(), `${PID_NAMESPACE}-ot
 const WORK_FOLDER_START_MS = Math.round(performance.timeOrigin);
 const OTHER_HOST = WORK_FOLDER_HOST === 'f'.repeat(12) ? 'e'.repeat(12) : 'f'.repeat(12);
 const EIGHT_DAYS_MS = 8 * 24 * 60 * 60 * 1000;
-
-const throwLeftover = (error: BellError): never =>
-{
-  throw new Error(`The spec expects no leftover: ${error.message}`);
-};
 
 describe('runInNewWorkFolder', () =>
 {
@@ -44,7 +37,6 @@ describe('runInNewWorkFolder', () =>
 
         return { success: true, value: 'answer' };
       },
-      reportLeftover: throwLeftover,
     });
 
     expect(outcome).toEqual({ success: true, value: 'answer' });
@@ -59,7 +51,6 @@ describe('runInNewWorkFolder', () =>
       parentFolderPath: parentFolderPath,
       prefix: 'job-',
       run: () => Promise.resolve({ success: true, value: 'answer' }),
-      reportLeftover: throwLeftover,
     });
 
     expect(outcome).toEqual({ success: true, value: 'answer' });
@@ -75,7 +66,6 @@ describe('runInNewWorkFolder', () =>
       parentFolderPath: join(filePath, 'store'),
       prefix: 'job-',
       run: () => Promise.reject(new Error('The job ran.')),
-      reportLeftover: throwLeftover,
     });
 
     expect(getSpecError(outcome).code).toBe('file-system-failed');
@@ -89,7 +79,6 @@ describe('runInNewWorkFolder', () =>
       parentFolderPath: parentFolderPath,
       prefix: 'job-',
       run: () => Promise.reject(new Error('a bug')),
-      reportLeftover: throwLeftover,
     });
 
     await expect(outcome).rejects.toThrow('a bug');
@@ -130,7 +119,6 @@ describe('runInNewWorkFolder', () =>
         parentFolderPath: parentFolderPath,
         prefix: 'job-',
         run: () => Promise.resolve({ success: true, value: null }),
-        reportLeftover: throwLeftover,
       }),
     );
 
@@ -141,6 +129,7 @@ describe('runInNewWorkFolder', () =>
 describe('runInStoreWorkFolder', () =>
 {
   it.each<{ jobName: Parameters<typeof runInStoreWorkFolder>[0]['jobName']; prefix: string; }>([
+    { jobName: 'check', prefix: '.check-' },
     { jobName: 'format', prefix: '.format-' },
     { jobName: 'program-build', prefix: '.program-build-' },
     { jobName: 'contracts-build', prefix: '.contracts-build-' },

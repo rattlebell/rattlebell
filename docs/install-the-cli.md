@@ -37,7 +37,7 @@ On Windows with an x86-64 processor, with neither Node.js nor npm on the machine
 irm https://rattlebell.com/install.ps1 | iex
 ```
 
-This is the way to take on Windows, since the commands it installs hand every argument on as PowerShell gave it; [npm on Windows](#npm-on-windows) says what the launchers of npm change.
+This is the way to take on Windows, since the commands it installs hand every argument on as PowerShell gave it; [npm on Windows](#npm-on-windows) says what the launchers of npm change. The commands that run the compiler need Docker, or Linux in WSL2 with a `bell` of its own; see [Windows](/docs/windows).
 
 The script needs no administrator and changes no `PATH`. It installs for your user alone:
 

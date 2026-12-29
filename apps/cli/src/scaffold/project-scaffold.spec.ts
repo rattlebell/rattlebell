@@ -33,6 +33,7 @@ describe('buildProjectScaffold', () =>
     expect(scaffold.rootFilePath).toBe(rootFilePath);
     expect(scaffold.files.map((file) => file.path)).toEqual([
       '.gitignore',
+      '.gitattributes',
       'README.md',
       'AGENTS.md',
       '.github/workflows/package.yml',

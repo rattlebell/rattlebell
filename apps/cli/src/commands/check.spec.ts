@@ -1,4 +1,4 @@
-import { mkdir, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -10,11 +10,9 @@ import type { CheckResult } from './check.ts';
 
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 
-import { buildOwnedNamePrefix, loadCurrentEntryOwner } from '../lib/entry-owner.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
-import { DEAD_PID } from '../testing/dead-process.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildSpecCrateManifest, specAppLockfile, specAppManifest } from '../testing/project-crates.ts';
 import {
@@ -27,7 +25,6 @@ import {
   specProofSystemIdentity,
   specTrustingAnswer,
 } from '../testing/proof-system.ts';
-import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { checkCommand } from './check.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -62,6 +59,11 @@ const buildCheckResult = (answers: CheckAnswer[]): CheckResult =>
   };
 };
 
+const listCheckFolders = async (storeFolderPath: string): Promise<string[]> =>
+{
+  return (await readdir(storeFolderPath)).filter((name) => name.startsWith('.check'));
+};
+
 describe('checkCommand', () =>
 {
   it('answers per package, with what proved it, from a run in a new folder it removes', async () =>
@@ -87,13 +89,15 @@ describe('checkCommand', () =>
     expect(contentsAtStart).toEqual([[], []]);
 
     const [firstRun, secondRun] = proofSystem.proofRuns;
+    const storeFolderPath = project.context.store.rootFolderPath;
 
     expect(firstRun?.workFolderPath).not.toBe(secondRun?.workFolderPath);
     expect(firstRun).toMatchObject({
-      workFolderPath: expect.stringContaining(join(project.projectFolderPath, '.rattlebell/check-')) as unknown,
+      workFolderPath: expect.stringContaining(join(storeFolderPath, '.check-')) as unknown,
       timeoutSeconds: null,
       project: { crates: [{ name: 'geometry' }, { name: 'app' }] },
     });
+    expect(await listCheckFolders(storeFolderPath)).toEqual([]);
     expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
     expect(project.reportedEvents[0]).toEqual({ kind: 'activity', label: 'Proving 2 packages', progress: null });
   });
@@ -127,49 +131,14 @@ describe('checkCommand', () =>
     });
 
     expect(await checkCommand.run(INPUT, project.context)).toEqual({ success: false, error: failure });
-    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
+    expect(await listCheckFolders(project.context.store.rootFolderPath)).toEqual([]);
   });
 
-  it('removes its folder when the proof system throws', async () =>
-  {
-    const project = await setUpSpecCompilerProject({ proofSystem: createSpecProofSystem({}) });
-
-    await expect(checkCommand.run(INPUT, project.context)).rejects.toThrow('gave no answer');
-    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
-  });
-
-  it('removes the folder a killed check left behind and nothing else of the project', async () =>
+  it('writes nothing into a project without dependencies', async () =>
   {
     const proofSystem = createSpecProofSystem({
       proveProject: () => Promise.resolve({ success: true, value: { crates: [] } }),
     });
-    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
-    const owner = getSpecValue(await loadCurrentEntryOwner());
-    const killedFolderName = `${buildOwnedNamePrefix('check-', { ...owner, pid: DEAD_PID })}aaaaaa`;
-    await mkdir(join(project.projectFolderPath, '.rattlebell', killedFolderName, 'target'), { recursive: true });
-    await mkdir(join(project.projectFolderPath, '.rattlebell', 'build'));
-
-    getSpecValue(await checkCommand.run(INPUT, project.context));
-
-    expect((await readdir(join(project.projectFolderPath, '.rattlebell'))).toSorted()).toEqual(['build', 'crates']);
-  });
-
-  it('refuses a link in the place of .rattlebell and writes nothing behind it', async () =>
-  {
-    const proofSystem = createSpecProofSystem({});
-    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
-    const outsideFolderPath = join(await createTemporaryFolder(), 'outside');
-    await rename(join(project.projectFolderPath, '.rattlebell'), outsideFolderPath);
-    await symlink(outsideFolderPath, join(project.projectFolderPath, '.rattlebell'));
-
-    expect(getSpecError(await checkCommand.run(INPUT, project.context)).code).toBe('project-folder-linked');
-    expect(await readdir(outsideFolderPath)).toEqual(['crates']);
-    expect(proofSystem.proofRuns).toEqual([]);
-  });
-
-  it('refuses a file in the place of .rattlebell in a project without dependencies', async () =>
-  {
-    const proofSystem = createSpecProofSystem({});
     const project = await setUpSpecCompilerProject({
       proofSystem: proofSystem,
       projectManifest: buildSpecCrateManifest({
@@ -179,12 +148,12 @@ describe('checkCommand', () =>
       }),
       lockfile: { ...specAppLockfile, packages: {} },
     });
-    const bellFolderPath = join(project.projectFolderPath, '.rattlebell');
-    await rm(bellFolderPath, { recursive: true });
-    await writeFile(bellFolderPath, 'a file');
+    await rm(join(project.projectFolderPath, '.rattlebell'), { recursive: true });
+    const namesBefore = await readdir(project.projectFolderPath);
 
-    expect(getSpecError(await checkCommand.run(INPUT, project.context)).code).toBe('project-folder-linked');
-    expect(proofSystem.proofRuns).toEqual([]);
+    getSpecValue(await checkCommand.run(INPUT, project.context));
+
+    expect(await readdir(project.projectFolderPath)).toEqual(namesBefore);
   });
 
   it('hands the timeout to the proof system', async () =>

@@ -383,14 +383,22 @@ static class Launcher
     Write-Line "Installed bell $version as $commandPath."
     $found = Get-Command bell -CommandType Application, ExternalScript -ErrorAction Ignore | Select-Object -First 1
 
-    if ($null -eq $found) {
+    # The PATH may spell the folder in another way, such as with a doubled backslash.
+    if ($null -ne $found -and [IO.Path]::GetFullPath($found.Source) -eq $commandPath) {
+      return
+    }
+
+    $pathFolders = $env:Path -split ';' | ForEach-Object { $_.Trim('"').Replace('/', '\').TrimEnd('\') }
+
+    if ($pathFolders -notcontains $binFolder.TrimEnd('\')) {
       $quotedFolder = [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($binFolder)
       Write-Line "$binFolder is not in your PATH. Add it to Path, a variable of your user, in the dialog this opens:"
       Write-Line '  rundll32 sysdm.cpl,EditEnvironmentVariables'
       Write-Line 'For this session alone, run:'
       Write-Line "  `$env:Path = '$quotedFolder;' + `$env:Path"
     }
-    elseif ([IO.Path]::GetFullPath($found.Source) -ne $commandPath) {
+
+    if ($null -ne $found) {
       Write-Line "Your PATH finds another bell first: $($found.Source)"
     }
   }

@@ -11,10 +11,12 @@ import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
 import { buildSpecFoundationCompiler, SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
+import { packageNameSchema } from '@rattlebell/contract/names';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createManifest, loadManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
+import { buildProjectScaffold } from '../scaffold/project-scaffold.ts';
 import { getSpecError, getSpecValue, specWriteError } from '../testing/bell-result.ts';
 import {
   buildFakeRegistrySpecContext,
@@ -31,14 +33,9 @@ vi.mock('../lib/project.ts', { spy: true });
 
 const TOOLCHAIN_LIST_ROUTE = 'GET /api/v1/toolchain-list';
 
-const SCAFFOLD_PATHS = [
-  '.gitignore',
-  'README.md',
-  'AGENTS.md',
-  '.github/workflows/package.yml',
-  'proofs/Lib.antt',
-  'src/lib.rt',
-];
+const SCAFFOLD_PATHS = buildProjectScaffold({ name: packageNameSchema.parse('my_thing'), kind: 'library' })
+  .files
+  .map((file) => file.path);
 const PROJECT_FILE_PATHS = ['rattlebell.json', 'rattlebell.lock'];
 
 const newestPin = compilerPinSchema.parse('rattle-foundation@0.1.0-preview.4');

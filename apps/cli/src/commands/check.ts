@@ -4,15 +4,12 @@ import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
 
-import { join } from 'node:path';
-
 import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/child-process';
 
-import { createProjectFolder } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { rememberProof } from '../lib/known-proof.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
-import { runInNewWorkFolder } from '../lib/work-folder.ts';
+import { runInStoreWorkFolder } from '../lib/work-folder.ts';
 import { buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
 import { getFindingsExitStatus } from '../output/finding-blocks.ts';
 import {
@@ -34,10 +31,6 @@ export type CheckResult = {
 };
 
 const COMMAND_TEXT = 'bell check';
-
-const WORK_FOLDER_PARENT_NAME = '.rattlebell';
-
-const WORK_FOLDER_PREFIX = 'check-';
 
 export const checkCommand: Command<'check', CheckResult> = {
   run: async (input, context) =>
@@ -69,24 +62,12 @@ export const checkCommand: Command<'check', CheckResult> = {
       progress: null,
     });
 
-    const parentFolderPath = join(project.folderPath, WORK_FOLDER_PARENT_NAME);
-    const parentFolder = await createProjectFolder({
-      projectFolderPath: project.folderPath,
-      folderPath: parentFolderPath,
-    });
-
-    if (!parentFolder.success)
-    {
-      return parentFolder;
-    }
-
-    const outcome = await runInNewWorkFolder({
-      parentFolderPath: parentFolderPath,
-      prefix: WORK_FOLDER_PREFIX,
-      reportLeftover: (error) =>
-      {
-        context.report({ kind: 'notice', text: error.message });
-      },
+    // In the store, as each other run of the compiler, so its files do not cross into the file system of Windows where a
+    // project in WSL2 stands below /mnt/c. What a killed check of bell 0.14.0 or older left below .rattlebell/ of a
+    // project stays there.
+    const outcome = await runInStoreWorkFolder({
+      store: context.store,
+      jobName: 'check',
       run: (workFolderPath) =>
       {
         return proofSystem.proveProject({

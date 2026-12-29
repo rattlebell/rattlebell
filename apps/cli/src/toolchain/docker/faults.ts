@@ -4,6 +4,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { CompilerCommandText } from '../host.ts';
 
 import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
+import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
 
 // What the container runs, in the middle of a sentence of an error: the compiler with its tool, or a program of a person.
 type ContainerSubject = 'the proof system' | 'the program';
@@ -32,6 +33,9 @@ const formatDockerStartFix = (platform: string, commandText: CompilerCommandText
     } and wait until \`docker version\` shows a Server. Then run \`${commandText}\` again.`;
 };
 
+const WSL2_WAY =
+  `Linux in WSL2 on this machine needs no Docker: \`wsl --install -d Ubuntu-24.04\` installs it, and ${PRODUCTION_ORIGIN}/docs/windows#the-compiler-in-wsl2 shows the way from there.`;
+
 export const buildDockerUnavailableError = (params: {
   outcome: ChildProcessOutcome;
   // As DockerCommand names it.
@@ -42,12 +46,14 @@ export const buildDockerUnavailableError = (params: {
 {
   if (params.outcome.kind === 'not-started' && params.outcome.errorCode === 'ENOENT')
   {
+    const installFix = `Install ${
+      formatDockerProduct(params.platform)
+    }, so that \`docker\` is on the PATH, then run \`${params.commandText}\` again.`;
+
     return {
       code: 'docker-not-found',
       message: `\`${params.commandText}\` needs Docker on this machine, and no \`docker\` is on the PATH.`,
-      fix: `Install ${
-        formatDockerProduct(params.platform)
-      }, so that \`docker\` is on the PATH, then run \`${params.commandText}\` again.`,
+      fix: params.platform === 'win32' ? `${installFix} ${WSL2_WAY}` : installFix,
     };
   }
 

@@ -27,6 +27,11 @@ const GITIGNORE_TEXT = `.rattlebell/
 /*.tgz
 `;
 
+const GITATTRIBUTES_TEXT =
+  `# Git for Windows would else check texts out with CRLF, which the prover refuses in an AnTT file.
+* text=auto eol=lf
+`;
+
 // What a new project holds beside its manifest and its lockfile.
 export const buildProjectScaffold = (params: {
   name: PackageName;
@@ -40,6 +45,7 @@ export const buildProjectScaffold = (params: {
     rootFilePath: rootFile.path,
     files: [
       { path: GITIGNORE_PATH, content: GITIGNORE_TEXT },
+      { path: '.gitattributes', content: GITATTRIBUTES_TEXT },
       { path: 'README.md', content: readmeText },
       { path: 'AGENTS.md', content: buildAgentsGuideText(params.kind) },
       { path: '.github/workflows/package.yml', content: WORKFLOW_TEXT },

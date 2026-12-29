@@ -1,7 +1,7 @@
 import { mkdtemp, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { EntryOwner } from './entry-owner.ts';
 import type { PackageStore } from './store.ts';
@@ -52,8 +52,6 @@ export const runInNewWorkFolder = async <T>(params: {
   parentFolderPath: string;
   prefix: string;
   run: (workFolderPath: string) => Promise<BellResult<T>>;
-  // Takes the error of a work folder that could not be deleted; the answer of the job stands either way.
-  reportLeftover: (error: BellError) => void;
 }): Promise<BellResult<T>> =>
 {
   const owner = await loadCurrentEntryOwner();
@@ -95,19 +93,15 @@ export const runInNewWorkFolder = async <T>(params: {
   }
   finally
   {
-    const deleted = await deleteFolder(workFolderPath.value);
-
-    if (!deleted.success)
-    {
-      params.reportLeftover(deleted.error);
-    }
+    // One that cannot be deleted harms nothing, and the sweep of a later job takes it.
+    await deleteFolder(workFolderPath.value);
   }
 };
 
-// Runs a job on files of no folder of the user, in a new work folder of the package store.
+// Runs a job in a new work folder of the package store.
 export const runInStoreWorkFolder = async <T>(params: {
   store: Pick<PackageStore, 'rootFolderPath'>;
-  jobName: 'format' | 'program-build' | 'contracts-build';
+  jobName: 'check' | 'format' | 'program-build' | 'contracts-build';
   run: (workFolderPath: string) => Promise<BellResult<T>>;
 }): Promise<BellResult<T>> =>
 {
@@ -116,7 +110,5 @@ export const runInStoreWorkFolder = async <T>(params: {
     // A dot name, which no package name can take, so it never meets a folder of the package store.
     prefix: `.${params.jobName}-`,
     run: params.run,
-    // It harms nothing, and the sweep of a later run of the job takes it.
-    reportLeftover: () => null,
   });
 };

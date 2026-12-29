@@ -717,6 +717,19 @@ describe('publishCommand', () =>
     expect(run.requests().map((request) => request.method)).toEqual(['POST', 'PUT']);
   });
 
+  it('names the clock where a certificate on the way to the upload is not valid by it', async () =>
+  {
+    const cause = Object.assign(new Error('certificate has expired'), { code: 'CERT_HAS_EXPIRED' });
+    const run = buildSpecRun({
+      token: TOKEN,
+      answers: { upload: () => Promise.reject(new TypeError('fetch failed', { cause: cause })) },
+    });
+
+    expect(getSpecError(await runPublish(run, false)).message).toBe(
+      'The connection to https://bucket.rattlebell.test failed: by the clock of this machine, a certificate on the way is not valid.',
+    );
+  });
+
   it('answers upload-failed with the status for an upload answered 403 and sends no finalize', async () =>
   {
     const run = buildSpecRun({

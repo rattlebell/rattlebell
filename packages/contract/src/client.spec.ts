@@ -20,8 +20,8 @@ type SeenRequest = {
   init: RequestInit;
 };
 
-// A fetch that records each request and answers with the next answer of the list; null stands for a failed request.
-const createRecordingFetch = (answers: (Response | null)[]): { fetch: typeof fetch; seen: SeenRequest[]; } =>
+// A fetch that records each request and answers with the next answer of the list, or fails with it when it is an error.
+const createRecordingFetch = (answers: (Response | Error)[]): { fetch: typeof fetch; seen: SeenRequest[]; } =>
 {
   const seen: SeenRequest[] = [];
   const queue = [...answers];
@@ -30,16 +30,16 @@ const createRecordingFetch = (answers: (Response | null)[]): { fetch: typeof fet
   {
     seen.push({ url: input instanceof Request ? input.url : String(input), init: init ?? {} });
 
-    const answer = queue.shift() ?? null;
+    const answer = queue.shift() ?? new Error('network down');
 
-    return answer === null ? Promise.reject(new Error('network down')) : Promise.resolve(answer);
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
   };
 
   return { fetch: recordingFetch, seen: seen };
 };
 
 const createSpecClient = (
-  answers: (Response | null)[],
+  answers: (Response | Error)[],
   token: string | null = null,
 ): { client: RegistryClient; seen: SeenRequest[]; } =>
 {
@@ -151,7 +151,7 @@ describe('createRegistryClient', () =>
   it('answers registry-unreachable when the request fails, and internal for a body it does not read', async () =>
   {
     const { client } = createSpecClient([
-      null,
+      new Error('network down'),
       Response.json({ ok: 'yes' }),
       new Response('oops'),
       new Response('oops', { status: 502 }),
@@ -166,6 +166,35 @@ describe('createRegistryClient', () =>
     expect(unreadable.success ? '' : unreadable.error.code).toBe('internal');
     expect(notJson.success ? '' : notJson.error.code).toBe('internal');
     expect(gateway.success ? '' : gateway.error.code).toBe('internal');
+  });
+
+  it.each<{ code: string; address: string; call: (client: RegistryClient) => Promise<BellResult<unknown>>; }>([
+    {
+      code: 'CERT_NOT_YET_VALID',
+      address: 'https://r.test/api/v1/health',
+      call: (client) => client.system.getHealth({}),
+    },
+    {
+      code: 'CERT_HAS_EXPIRED',
+      // Without the query of its path, which can hold a signature.
+      address: 'https://r.test/registry/programs/serve',
+      call: (client) => client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT }),
+    },
+  ])('names the clock where the connection to $address fails with $code', async (testCase) =>
+  {
+    const cause = Object.assign(new Error('a certificate is not valid'), { code: testCase.code });
+    const { client } = createSpecClient([new TypeError('fetch failed', { cause: cause })]);
+
+    expect(await testCase.call(client)).toEqual({
+      success: false,
+      error: {
+        code: 'registry-unreachable',
+        message:
+          `The connection to ${testCase.address} failed: by the clock of this machine, a certificate on the way is not valid.`,
+        fix:
+          'Set the clock of this machine to the right time, then run the command again. If the clock is right already, report this message to the maintainers of rattlebell.',
+      },
+    });
   });
 
   it.each([200, 502])('answers registry-unreachable when the body of a %i breaks off', async (status) =>
@@ -441,7 +470,7 @@ describe('createRegistryClient', () =>
     },
   ])('names the registry and any host behind it where the $download got no answer', async (testCase) =>
   {
-    const { client } = createSpecClient([null]);
+    const { client } = createSpecClient([new Error('network down')]);
 
     expect(await testCase.fetchFile(client)).toEqual({
       success: false,
@@ -457,7 +486,7 @@ describe('createRegistryClient', () =>
 
   it('names the registry alone where a toolchain got no answer', async () =>
   {
-    const { client } = createSpecClient([null]);
+    const { client } = createSpecClient([new Error('network down')]);
 
     const unanswered = await client.fetchToolchainArchive(proofKit);
 

@@ -7,6 +7,7 @@ import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { packPackageFolder } from '@rattlebell/archive/pack';
 import { findPrivatePackageRefusal } from '@rattlebell/archive/rules';
+import { fetchAnswer } from '@rattlebell/contract/client';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   formatPackageDisplayName,
@@ -205,20 +206,25 @@ const uploadPackedArchive = async (params: {
 }): Promise<BellResult<null>> =>
 {
   const uploadOrigin = new URL(params.upload.url).origin;
-  const answer = await params.fetch(params.upload.url, {
-    method: 'PUT',
-    headers: params.upload.headers,
-    body: params.bytes,
-  }).catch(() => null);
+  const answer = await fetchAnswer({
+    fetch: params.fetch,
+    url: params.upload.url,
+    init: { method: 'PUT', headers: params.upload.headers, body: params.bytes },
+    address: uploadOrigin,
+    buildUnansweredError: buildUploadUnreachableError,
+  });
 
-  if (answer === null)
+  if (!answer.success)
   {
-    return { success: false, error: buildUploadUnreachableError(uploadOrigin) };
+    return answer;
   }
 
-  if (!answer.ok)
+  if (!answer.value.ok)
   {
-    return { success: false, error: buildUploadFailedError({ uploadOrigin: uploadOrigin, status: answer.status }) };
+    return {
+      success: false,
+      error: buildUploadFailedError({ uploadOrigin: uploadOrigin, status: answer.value.status }),
+    };
   }
 
   return { success: true, value: null };
