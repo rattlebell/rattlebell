@@ -19,6 +19,7 @@
     "./proofs-root": "./src/proofs-root.ts",
     "./rattle-project": "./src/rattle-project.ts",
     "./source-folders": "./src/source-folders.ts",
+    "./source-text": "./src/source-text.ts",
     "./tool-python": "./src/tool-python.ts"
   },
   "scripts": {

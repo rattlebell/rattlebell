@@ -16,6 +16,7 @@ import {
   internalCrateFolderNameSchema,
   internalCrateNameSchema,
   libraryCrateNameSchema,
+  listInternalCrateNames,
   listPackageEntries,
   listPackageNames,
   listSortedPackageEntries,
@@ -359,6 +360,33 @@ describe('the name of an internal crate', () =>
     {
       return crateNameSchema.safeParse(text).success;
     })).toEqual([true, true, false]);
+  });
+});
+
+describe('listInternalCrateNames', () =>
+{
+  it('finds each name with its index, one that stands twice included', () =>
+  {
+    const text = 'use acme__http___codec as codec;\nacme__http___wire::send(r#acme__http___codec::X)';
+
+    expect(listInternalCrateNames(text)).toEqual([
+      { name: 'acme__http___codec', index: 4 },
+      { name: 'acme__http___wire', index: 33 },
+      { name: 'acme__http___codec', index: 59 },
+    ]);
+  });
+
+  it.each([
+    '',
+    'use acme__http as http;',
+    'my_acme__http___codec_',
+    'acme__http___codecé',
+    'Acme__http___codec',
+    'acme__http___codec___wire',
+    '_'.repeat(1_000_000),
+  ])('finds none in %.40s', (text) =>
+  {
+    expect(listInternalCrateNames(text)).toEqual([]);
   });
 });
 

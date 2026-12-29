@@ -1,33 +1,20 @@
-import type { PackageName } from '@rattlebell/contract/names';
-
-import type { ProofPackage, ProofProjectResult } from './proof-project.ts';
+import type { ProofProjectResult } from './proof-project.ts';
 import type { ProofCrate } from './proof-system.ts';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
-import { buildSpecProgram } from './cargo-rattle/spec-project.fixtures.ts';
 import { noPackagePrograms } from './package-programs.ts';
 import { buildSpecManifest } from './project-manifest.fixtures.ts';
+import { buildSpecCrate, buildSpecInternalCrate, buildSpecProgram } from './proof-crate.fixtures.ts';
 import {
   buildProofProject,
-  crateRootFilePaths,
+  listDependencyNamesAboveMain,
   listEntryErrors,
+  listPackageCrates,
   listProgramNames,
   namePackagePrograms,
+  readManifestCrate,
 } from './proof-project.ts';
-
-const toPackageName = (name: string): PackageName =>
-{
-  return packageNameSchema.parse(name);
-};
-
-const buildSpecPackage = (...manifestArguments: Parameters<typeof buildSpecManifest>): ProofPackage =>
-{
-  const manifest = buildSpecManifest(...manifestArguments);
-
-  return { manifest: manifest, folderPath: `/packages/${manifest.name}` };
-};
 
 const getCrates = (result: ProofProjectResult): ProofCrate[] =>
 {
@@ -39,11 +26,38 @@ const getCrates = (result: ProofProjectResult): ProofCrate[] =>
   return result.project.crates;
 };
 
-describe('crateRootFilePaths', () =>
+describe('readManifestCrate', () =>
 {
-  it('lists the root files of a library before those of a program', () =>
+  it('takes a library that depends on nothing from the defaults of a manifest', () =>
   {
-    expect(crateRootFilePaths).toEqual(['src/lib.rt', 'src/lib.rs', 'src/main.rt', 'src/main.rs']);
+    expect(readManifestCrate(buildSpecManifest('acme__alpha'))).toEqual({
+      name: 'acme__alpha',
+      version: '1.0.0',
+      kind: 'library',
+      rootFilePath: 'src/lib.rt',
+      dependencyNames: [],
+      unprovedModules: [],
+      axioms: [],
+    });
+  });
+
+  it('takes a program, its packages in order, and what it declares as unproved', () =>
+  {
+    const manifest = buildSpecManifest('acme__app', {
+      root: 'src/main.rs',
+      dependencies: { acme__zeta: '^1.0.0', acme__alpha: '^1.0.0' },
+      proof: { proved: true, unprovedModules: ['io'], axioms: ['acme__app-clock'] },
+    });
+
+    expect(readManifestCrate(manifest)).toEqual({
+      name: 'acme__app',
+      version: '1.0.0',
+      kind: 'program',
+      rootFilePath: 'src/main.rs',
+      dependencyNames: ['acme__alpha', 'acme__zeta'],
+      unprovedModules: ['io'],
+      axioms: ['acme__app-clock'],
+    });
   });
 });
 
@@ -52,14 +66,13 @@ describe('buildProofProject', () =>
   it('orders each crate after those it depends on, with the root last', () =>
   {
     const result = buildProofProject({
-      rootName: toPackageName('acme__app'),
-      packages: [
-        buildSpecPackage('acme__app', { dependencies: { acme__alpha: '^1.0.0', acme__beta: '^1.0.0' } }),
-        buildSpecPackage('acme__alpha', { dependencies: { acme__beta: '^1.0.0', acme__gamma: '^1.0.0' } }),
-        buildSpecPackage('acme__beta', { dependencies: { acme__gamma: '^1.0.0' } }),
-        buildSpecPackage('acme__gamma'),
-      ],
+      root: buildSpecCrate('acme__app', { dependencyNames: ['acme__alpha', 'acme__beta'] }),
       programs: noPackagePrograms,
+      dependencies: [
+        buildSpecCrate('acme__alpha', { dependencyNames: ['acme__beta', 'acme__gamma'] }),
+        buildSpecCrate('acme__beta', { dependencyNames: ['acme__gamma'] }),
+        buildSpecCrate('acme__gamma'),
+      ],
     });
 
     expect(getCrates(result).map((crate) => crate.name)).toEqual([
@@ -70,62 +83,12 @@ describe('buildProofProject', () =>
     ]);
   });
 
-  it('takes what a crate is from its manifest', () =>
-  {
-    const result = buildProofProject({
-      rootName: toPackageName('acme__app'),
-      packages: [
-        buildSpecPackage('acme__app', {
-          root: 'src/main.rs',
-          dependencies: { acme__zeta: '^1.0.0', acme__alpha: '^1.0.0' },
-          proof: { proved: true, unprovedModules: ['io'], axioms: ['acme__app-clock'] },
-        }),
-        buildSpecPackage('acme__alpha'),
-        buildSpecPackage('acme__zeta'),
-      ],
-      programs: noPackagePrograms,
-    });
-
-    expect(getCrates(result)).toEqual([
-      {
-        name: 'acme__alpha',
-        version: '1.0.0',
-        kind: 'library',
-        folderPath: '/packages/acme__alpha',
-        rootFilePath: 'src/lib.rt',
-        dependencyNames: [],
-        unprovedModules: [],
-        axioms: [],
-      },
-      {
-        name: 'acme__zeta',
-        version: '1.0.0',
-        kind: 'library',
-        folderPath: '/packages/acme__zeta',
-        rootFilePath: 'src/lib.rt',
-        dependencyNames: [],
-        unprovedModules: [],
-        axioms: [],
-      },
-      {
-        name: 'acme__app',
-        version: '1.0.0',
-        kind: 'program',
-        folderPath: '/packages/acme__app',
-        rootFilePath: 'src/main.rs',
-        dependencyNames: ['acme__alpha', 'acme__zeta'],
-        unprovedModules: ['io'],
-        axioms: ['acme__app-clock'],
-      },
-    ]);
-  });
-
   it('names a dependency no package stands for, with the package that wants it', () =>
   {
     const result = buildProofProject({
-      rootName: toPackageName('acme__app'),
-      packages: [buildSpecPackage('acme__app', { dependencies: { acme__alpha: '^1.0.0' } })],
+      root: buildSpecCrate('acme__app', { dependencyNames: ['acme__alpha'] }),
       programs: noPackagePrograms,
+      dependencies: [],
     });
 
     expect(result).toEqual({ kind: 'package-missing', name: 'acme__alpha', dependentName: 'acme__app' });
@@ -134,13 +97,12 @@ describe('buildProofProject', () =>
   it('names the packages of a cycle, without those that only lead to it', () =>
   {
     const result = buildProofProject({
-      rootName: toPackageName('acme__app'),
-      packages: [
-        buildSpecPackage('acme__app', { dependencies: { acme__alpha: '^1.0.0' } }),
-        buildSpecPackage('acme__alpha', { dependencies: { acme__beta: '^1.0.0' } }),
-        buildSpecPackage('acme__beta', { dependencies: { acme__alpha: '^1.0.0' } }),
-      ],
+      root: buildSpecCrate('acme__app', { dependencyNames: ['acme__alpha'] }),
       programs: noPackagePrograms,
+      dependencies: [
+        buildSpecCrate('acme__alpha', { dependencyNames: ['acme__beta'] }),
+        buildSpecCrate('acme__beta', { dependencyNames: ['acme__alpha'] }),
+      ],
     });
 
     expect(result).toEqual({ kind: 'cycle', names: ['acme__alpha', 'acme__beta', 'acme__alpha'] });
@@ -149,38 +111,26 @@ describe('buildProofProject', () =>
   it('names a package the root does not depend on', () =>
   {
     const result = buildProofProject({
-      rootName: toPackageName('acme__app'),
-      packages: [buildSpecPackage('acme__app'), buildSpecPackage('acme__alpha')],
+      root: buildSpecCrate('acme__app'),
       programs: noPackagePrograms,
+      dependencies: [buildSpecCrate('acme__alpha')],
     });
 
     expect(result).toEqual({ kind: 'package-unreached', name: 'acme__alpha' });
   });
 
-  it('throws where the packages lack the root, which only a caller at fault hands in', () =>
-  {
-    expect(() =>
-    {
-      return buildProofProject({
-        rootName: toPackageName('acme__app'),
-        packages: [],
-        programs: noPackagePrograms,
-      });
-    }).toThrow('do not hold its root acme__app');
-  });
-
   it.each([
-    { root: 'src/lib.rt', mostBeside: 32 },
-    { root: 'src/main.rt', mostBeside: 31 },
-  ])('takes $mostBeside programs beside $root, and none of more', ({ root, mostBeside }) =>
+    { kind: 'library' as const, rootFilePath: 'src/lib.rt', mostBeside: 32 },
+    { kind: 'program' as const, rootFilePath: 'src/main.rt', mostBeside: 31 },
+  ])('takes $mostBeside programs beside $rootFilePath, and none of more', ({ mostBeside, ...rootFields }) =>
   {
     const programs = Array.from({ length: mostBeside + 1 }, (_, index) => buildSpecProgram(`tool_${index}`));
     const buildPrograms = (found: typeof programs): unknown =>
     {
       const result = buildProofProject({
-        rootName: toPackageName('acme__app'),
-        packages: [buildSpecPackage('acme__app', { root: root })],
+        root: buildSpecCrate('acme__app', rootFields),
         programs: { found: found, faults: ['a fault of the folder'] },
+        dependencies: [],
       });
 
       return result.kind === 'built' ? result.project.programs : result;
@@ -196,25 +146,20 @@ describe('buildProofProject', () =>
   it.each([
     {
       title: 'a program beside a root program of its name is a fault',
-      root: 'src/main.rt',
+      root: buildSpecCrate('acme__app', { kind: 'program', rootFilePath: 'src/main.rt' }),
       faults: ['src/main.rt and bins/app are both the program app, and each needs a name of its own'],
       programNames: ['app', 'serve', 'app'],
     },
     {
       title: 'a program beside a library of its name is none',
-      root: 'src/lib.rt',
+      root: buildSpecCrate('acme__app'),
       faults: [],
       programNames: ['serve', 'app'],
     },
   ])('says that $title, before the build as well as for it', (testCase) =>
   {
     const programs = { found: [buildSpecProgram('serve'), buildSpecProgram('app')], faults: [] };
-    const rootPackage = buildSpecPackage('acme__app', { root: testCase.root });
-    const result = buildProofProject({
-      rootName: toPackageName('acme__app'),
-      packages: [rootPackage],
-      programs: programs,
-    });
+    const result = buildProofProject({ root: testCase.root, programs: programs, dependencies: [] });
 
     if (result.kind !== 'built')
     {
@@ -223,10 +168,11 @@ describe('buildProofProject', () =>
 
     expect(result.project.programs).toEqual({ found: programs.found, faults: testCase.faults });
     expect(listProgramNames(result.project)).toEqual(testCase.programNames);
-    expect(namePackagePrograms({ manifest: rootPackage.manifest, programs: programs })).toEqual({
-      programNames: testCase.programNames,
-      programs: result.project.programs,
-    });
+    expect(namePackagePrograms({
+      packageName: testCase.root.name,
+      rootFilePath: testCase.root.rootFilePath,
+      programs: programs,
+    })).toEqual({ programNames: testCase.programNames, programs: result.project.programs });
   });
 });
 
@@ -234,11 +180,71 @@ describe('listEntryErrors', () =>
 {
   it('makes each fault an error of the package without a place, and none of what was found', () =>
   {
-    const packageName = toPackageName('acme__app');
+    const packageName = buildSpecCrate('acme__app').name;
 
     expect(listEntryErrors(packageName, { found: [buildSpecProgram('serve')], faults: ['one', 'two'] })).toEqual([
       { crateName: 'acme__app', message: 'one', place: null },
       { crateName: 'acme__app', message: 'two', place: null },
+    ]);
+  });
+});
+
+// The main crate uses codec, which uses wire. Nothing uses trace, which uses wire too.
+const internalCrates = {
+  found: [
+    buildSpecInternalCrate('acme__http___wire'),
+    buildSpecInternalCrate('acme__http___trace', ['acme__http___wire']),
+    buildSpecInternalCrate('acme__http___codec', ['acme__http___wire']),
+  ],
+  faults: [],
+};
+
+describe('listPackageCrates', () =>
+{
+  it('puts the main crate behind those it reaches, and hands it to every other one', () =>
+  {
+    const crate = buildSpecCrate('acme__http', {
+      dependencyNames: ['acme__log'],
+      usedCrateNames: ['acme__http___codec'],
+      internalCrates: internalCrates,
+    });
+
+    expect(listPackageCrates(crate).map((entry) => [entry.name, entry.folderPath, entry.dependencyNames])).toEqual([
+      ['acme__http___wire', 'crates/wire', ['acme__log']],
+      ['acme__http___codec', 'crates/codec', ['acme__log', 'acme__http___wire']],
+      ['acme__http', '.', ['acme__log', 'acme__http___codec']],
+      ['acme__http___trace', 'crates/trace', ['acme__log', 'acme__http___wire', 'acme__http']],
+    ]);
+  });
+
+  it('hands a main crate that is a program to none', () =>
+  {
+    const crate = buildSpecCrate('acme__http', {
+      kind: 'program',
+      rootFilePath: 'src/main.rt',
+      internalCrates: internalCrates,
+    });
+
+    expect(listPackageCrates(crate).map((entry) => [entry.name, entry.kind, entry.dependencyNames])).toEqual([
+      ['acme__http', 'program', []],
+      ['acme__http___wire', 'library', []],
+      ['acme__http___trace', 'library', ['acme__http___wire']],
+      ['acme__http___codec', 'library', ['acme__http___wire']],
+    ]);
+  });
+});
+
+describe('listDependencyNamesAboveMain', () =>
+{
+  it('hands a program its packages, the internal crates it uses, and the library of the package', () =>
+  {
+    const crate = buildSpecCrate('acme__http', { dependencyNames: ['acme__log'], internalCrates: internalCrates });
+    const program = buildSpecProgram('serve', ['acme__http___wire']);
+
+    expect(listDependencyNamesAboveMain(crate, program)).toEqual(['acme__log', 'acme__http___wire', 'acme__http']);
+    expect(listDependencyNamesAboveMain({ ...crate, kind: 'program' }, program)).toEqual([
+      'acme__log',
+      'acme__http___wire',
     ]);
   });
 });

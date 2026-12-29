@@ -1,20 +1,26 @@
 import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
-import type { PackageName, ProgramName } from '@rattlebell/contract/names';
+import type { CrateName, InternalCrateName, PackageName, ProgramName } from '@rattlebell/contract/names';
 
-import type { PackageEntries, PackagePrograms, ProofCrate, ProofProject, SourceError } from './proof-system.ts';
+import type { CrateCycle } from './crate-graph.ts';
+import type {
+  CrateFolder,
+  PackageEntries,
+  PackagePrograms,
+  ProofCrate,
+  ProofInternalCrate,
+  ProofProject,
+  SourceError,
+} from './proof-system.ts';
 
 import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { getRootProgramName, listSortedPackageNames } from '@rattlebell/contract/names';
 
-import { CODE_FOLDER_NAME } from './source-folders.ts';
+import { buildCrateClosures, orderByUses } from './crate-graph.ts';
+import { crateRootFileNames } from './source-folders.ts';
 
-export type ProofPackage = {
-  // As the package or the project states it in rattlebell.json.
-  manifest: Pick<ProjectManifest, 'name' | 'version' | 'root' | 'proof' | DependencyListName>;
-  // Absolute.
-  folderPath: string;
-};
+// What a proof takes from rattlebell.json, as the package or the project states it there.
+export type PackageManifest = Pick<ProjectManifest, 'name' | 'version' | 'root' | 'proof' | DependencyListName>;
 
 type ProofProjectBuilt = {
   kind: 'built';
@@ -27,32 +33,15 @@ type ProofProjectPackageMissing = {
   dependentName: PackageName;
 };
 
-type ProofProjectCycle = {
-  kind: 'cycle';
-  // From one package along its dependencies back to that same package.
-  names: PackageName[];
-};
-
 type ProofProjectPackageUnreached = {
   kind: 'package-unreached';
   name: PackageName;
 };
 
-type ProofProjectFault = ProofProjectPackageMissing | ProofProjectCycle | ProofProjectPackageUnreached;
+type ProofProjectFault = ProofProjectPackageMissing | CrateCycle<PackageName> | ProofProjectPackageUnreached;
 
 // A fault is a value, so each caller words its own error.
 export type ProofProjectResult = ProofProjectBuilt | ProofProjectFault;
-
-// The name a new project takes stands first.
-export const crateRootFileNames: Record<ProofCrate['kind'], [string, ...string[]]> = {
-  library: ['lib.rt', 'lib.rs'],
-  program: ['main.rt', 'main.rs'],
-};
-
-// Every root file the tools of Rattle take, relative to the folder of the crate, those of a library first.
-export const crateRootFilePaths = Object.values(crateRootFileNames)
-  .flat()
-  .map((fileName) => `${CODE_FOLDER_NAME}/${fileName}`);
 
 const getCrateKind = (rootFilePath: string): ProofCrate['kind'] =>
 {
@@ -61,15 +50,15 @@ const getCrateKind = (rootFilePath: string): ProofCrate['kind'] =>
   return crateRootFileNames.program.includes(rootFileName) ? 'program' : 'library';
 };
 
-const buildProofCrate = (proofPackage: ProofPackage): ProofCrate =>
+// The crate of a package as its manifest alone says it, without what stands in its folder.
+export const readManifestCrate = (
+  manifest: PackageManifest,
+): Omit<ProofCrate, 'folderPath' | 'usedCrateNames' | 'internalCrates'> =>
 {
-  const manifest = proofPackage.manifest;
-
   return {
     name: manifest.name,
     version: manifest.version,
     kind: getCrateKind(manifest.root),
-    folderPath: proofPackage.folderPath,
     rootFilePath: manifest.root,
     dependencyNames: listSortedPackageNames(getDirectDependencies(manifest)),
     unprovedModules: manifest.proof?.unprovedModules ?? [],
@@ -79,12 +68,12 @@ const buildProofCrate = (proofPackage: ProofPackage): ProofCrate =>
 
 // The programs of a package, with a fault for more than it may have, the one of its root file counted, and for one that
 // bears the name of that root program.
-const checkPrograms = (params: {
+const checkPrograms = <TProgram extends CrateFolder<ProgramName>>(params: {
   // null for a library.
   rootProgramName: ProgramName | null;
   rootFilePath: string;
-  programs: PackagePrograms;
-}): PackagePrograms =>
+  programs: PackageEntries<TProgram>;
+}): PackageEntries<TProgram> =>
 {
   const programCount = params.programs.found.length + (params.rootProgramName === null ? 0 : 1);
 
@@ -115,33 +104,35 @@ const checkPrograms = (params: {
   };
 };
 
-const joinProgramNames = (rootProgramName: ProgramName | null, programs: PackagePrograms): ProgramName[] =>
+const joinProgramNames = (
+  rootProgramName: ProgramName | null,
+  programs: PackageEntries<CrateFolder<ProgramName>>,
+): ProgramName[] =>
 {
   const names = programs.found.map((program) => program.name);
 
   return rootProgramName === null ? names : [rootProgramName, ...names];
 };
 
-type NamedPackagePrograms = {
+// What the programs of a package are called, as a build of it would find them, without the packages it depends on.
+export const namePackagePrograms = <TProgram extends CrateFolder<ProgramName>>(params: {
+  packageName: PackageName;
+  rootFilePath: string;
+  // As loadProgramFolders of package-programs.ts or loadProofPrograms of proof-crate.ts reads them.
+  programs: PackageEntries<TProgram>;
+}): {
   // Every program, the one of the root file first.
   programNames: ProgramName[];
   // Those below bins/, with every fault a build of the package ends with.
-  programs: PackagePrograms;
-};
-
-// What the programs of a package are called, as a build of it would find them, without the packages it depends on.
-export const namePackagePrograms = (params: {
-  manifest: Pick<ProofPackage['manifest'], 'name' | 'root'>;
-  // As loadPackagePrograms of package-programs.ts reads them.
-  programs: PackagePrograms;
-}): NamedPackagePrograms =>
+  programs: PackageEntries<TProgram>;
+} =>
 {
-  const rootProgramName = getCrateKind(params.manifest.root) === 'program'
-    ? getRootProgramName(params.manifest.name)
+  const rootProgramName = getCrateKind(params.rootFilePath) === 'program'
+    ? getRootProgramName(params.packageName)
     : null;
   const programs = checkPrograms({
     rootProgramName: rootProgramName,
-    rootFilePath: params.manifest.root,
+    rootFilePath: params.rootFilePath,
     programs: params.programs,
   });
 
@@ -178,84 +169,123 @@ export const listProgramNames = (project: ProofProject): ProgramName[] =>
   return joinProgramNames(rootProgramName, project.programs);
 };
 
-// Orders the packages below the root, each after those it depends on. The packages hold the root and everything below
-// it, each once.
+// Orders the packages below the root, each after those it depends on. The dependencies are every package below the root,
+// each once.
 export const buildProofProject = (params: {
-  rootName: PackageName;
-  packages: ProofPackage[];
-  // Of the root, as loadPackagePrograms of package-programs.ts reads them.
+  root: ProofCrate;
+  // Of the root, as loadProofPrograms of proof-crate.ts reads them.
   programs: PackagePrograms;
+  dependencies: ProofCrate[];
 }): ProofProjectResult =>
 {
-  const cratesByName = new Map(params.packages.map((proofPackage) =>
+  const cratesByName = new Map([...params.dependencies, params.root].map((crate) => [crate.name, crate]));
+  const orderedCrates = orderByUses({
+    startCrates: [params.root],
+    listUsedNames: (crate) => crate.dependencyNames,
+    findCrate: (name, dependent) =>
+    {
+      const crate = cratesByName.get(name);
+
+      return crate === undefined
+        ? { success: false, error: { kind: 'package-missing' as const, name: name, dependentName: dependent.name } }
+        : { success: true, value: crate };
+    },
+  });
+
+  if (!orderedCrates.success)
   {
-    return [proofPackage.manifest.name, buildProofCrate(proofPackage)] as const;
+    return orderedCrates.error;
+  }
+
+  const unreachedCrate = params.dependencies.find((crate) => !orderedCrates.value.includes(crate));
+
+  if (unreachedCrate !== undefined)
+  {
+    return { kind: 'package-unreached', name: unreachedCrate.name };
+  }
+
+  const { programs } = namePackagePrograms({
+    packageName: params.root.name,
+    rootFilePath: params.root.rootFilePath,
+    programs: params.programs,
+  });
+
+  return { kind: 'built', project: { crates: orderedCrates.value, programs: programs } };
+};
+
+// The internal crates of a package that its main crate uses, directly or through another.
+const listReachedCrateNames = (crate: ProofCrate): Set<InternalCrateName> =>
+{
+  const closures = buildCrateClosures(crate.internalCrates.found.map((internalCrate) =>
+  {
+    return { name: internalCrate.name, dependencyNames: internalCrate.usedCrateNames };
   }));
-  const rootPackage = params.packages.find((proofPackage) => proofPackage.manifest.name === params.rootName);
-  const rootCrate = cratesByName.get(params.rootName);
 
-  if (rootPackage === undefined || rootCrate === undefined)
-  {
-    throw new Error(`The packages of the project do not hold its root ${params.rootName}.`);
-  }
+  return new Set(crate.usedCrateNames.flatMap((name) => [...closures.get(name) ?? []]));
+};
 
-  const orderedCrates = new Map<PackageName, ProofCrate>();
-  const pathNames: PackageName[] = [];
+type CrateUser = Pick<ProofCrate, 'usedCrateNames'>;
 
-  const visitCrate = (crate: ProofCrate): ProofProjectFault | null =>
-  {
-    if (orderedCrates.has(crate.name))
-    {
-      return null;
-    }
+// What the main crate of a package depends on, and each internal crate below it: all its package depends on, and the
+// internal crates it uses.
+const listDependencyNamesUpToMain = (packageCrate: ProofCrate, user: CrateUser): CrateName[] =>
+{
+  return [...packageCrate.dependencyNames, ...user.usedCrateNames];
+};
 
-    const pathIndex = pathNames.indexOf(crate.name);
+// What a program of the package depends on, and each internal crate its main crate does not reach: the main crate too,
+// unless that is a program, on which no crate can depend.
+export const listDependencyNamesAboveMain = (packageCrate: ProofCrate, user: CrateUser): CrateName[] =>
+{
+  const names = listDependencyNamesUpToMain(packageCrate, user);
 
-    if (pathIndex !== -1)
-    {
-      return { kind: 'cycle', names: [...pathNames.slice(pathIndex), crate.name] };
-    }
+  return packageCrate.kind === 'program' ? names : [...names, packageCrate.name];
+};
 
-    pathNames.push(crate.name);
+// How a path names the folder it starts from.
+export const SAME_FOLDER_PATH = '.';
 
-    for (const dependencyName of crate.dependencyNames)
-    {
-      const dependency = cratesByName.get(dependencyName);
+// A crate of a package as a build of it needs it.
+export type PackageCrate = {
+  name: CrateName;
+  kind: ProofCrate['kind'];
+  // Relative to the package; SAME_FOLDER_PATH for the main crate.
+  folderPath: string;
+  // Relative to folderPath.
+  rootFilePath: string;
+  // The packages, the internal crates of its own package, and its main crate. Without the library of the compiler.
+  dependencyNames: CrateName[];
+};
 
-      if (dependency === undefined)
-      {
-        return { kind: 'package-missing', name: dependencyName, dependentName: crate.name };
-      }
-
-      const fault = visitCrate(dependency);
-
-      if (fault !== null)
-      {
-        return fault;
-      }
-    }
-
-    pathNames.pop();
-    orderedCrates.set(crate.name, crate);
-
-    return null;
+const buildInternalPackageCrate = (crate: ProofInternalCrate, dependencyNames: CrateName[]): PackageCrate =>
+{
+  return {
+    name: crate.name,
+    kind: 'library',
+    folderPath: crate.folderPath,
+    rootFilePath: crate.rootFilePath,
+    dependencyNames: dependencyNames,
   };
+};
 
-  const fault = visitCrate(rootCrate);
-
-  if (fault !== null)
+// The main crate of a package and every internal one, each after those it depends on.
+export const listPackageCrates = (crate: ProofCrate): PackageCrate[] =>
+{
+  const reachedNames = listReachedCrateNames(crate);
+  const { above = [], below = [] } = Object.groupBy(crate.internalCrates.found, (internalCrate) =>
   {
-    return fault;
-  }
+    return reachedNames.has(internalCrate.name) ? 'below' : 'above';
+  });
 
-  const unreachedName = [...cratesByName.keys()].find((name) => !orderedCrates.has(name));
-
-  if (unreachedName !== undefined)
-  {
-    return { kind: 'package-unreached', name: unreachedName };
-  }
-
-  const { programs } = namePackagePrograms({ manifest: rootPackage.manifest, programs: params.programs });
-
-  return { kind: 'built', project: { crates: [...orderedCrates.values()], programs: programs } };
+  return [
+    ...below.map((entry) => buildInternalPackageCrate(entry, listDependencyNamesUpToMain(crate, entry))),
+    {
+      name: crate.name,
+      kind: crate.kind,
+      folderPath: SAME_FOLDER_PATH,
+      rootFilePath: crate.rootFilePath,
+      dependencyNames: listDependencyNamesUpToMain(crate, crate),
+    },
+    ...above.map((entry) => buildInternalPackageCrate(entry, listDependencyNamesAboveMain(crate, entry))),
+  ];
 };
