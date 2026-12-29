@@ -13,10 +13,12 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createCargoRattle } from './cargo-rattle.ts';
+import { contractsSamples, expectRecordedDocument } from './cargo-rattle/contracts-samples.fixtures.ts';
 import { recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
 import {
   addPrograms,
   appPackage,
+  greetingMainPackage,
   greetingPackage,
   shoutPackage,
   shoutWithProgramsPackage,
@@ -81,6 +83,23 @@ describe.each(recordedVersions)('createCargoRattle with the output of %s', (vers
       });
 
       expect(result).toEqual(expected);
+      expect(replayed.listCommandNamesLeft()).toEqual([]);
+    });
+  }
+
+  for (const sample of contractsSamples)
+  {
+    it(sample.title, async () =>
+    {
+      const replayed = await replayRecordedRun(sample.recordingName, version);
+
+      await expectRecordedDocument({
+        sample: sample,
+        toolchain: buildSampleToolchain(await createReleaseFolder(), version),
+        pythonPath: PYTHON_PATH,
+        startTool: replayed.startTool,
+      });
+
       expect(replayed.listCommandNamesLeft()).toEqual([]);
     });
   }
@@ -573,6 +592,21 @@ describe('loadContracts', () =>
     }).loadContracts(run);
 
     expect(result).toMatchObject({ success: false, error: { code: 'build-failed' } });
+  });
+
+  it('fails where a source file it reads the doc comments from is gone after the run', async () =>
+  {
+    const run = await createSpecRun([greetingMainPackage]);
+    const replayed = await replayRecordedRun('contracts-of-main-loaded');
+
+    const result = await createSpecProofSystem(async (params) =>
+    {
+      await rm(join(run.workFolderPath, 'project', 'acme__greeting'), { recursive: true });
+
+      return replayed.startTool(params);
+    }).loadContracts(run);
+
+    expect(result).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
   });
 
   it('rejects a crate whose root file is a link, which it never follows', async () =>
