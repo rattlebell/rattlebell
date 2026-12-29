@@ -6,6 +6,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { ImagePull } from '../host.ts';
 import type { DockerCall, DockerCommand } from './client.ts';
+import type { OpeningBound } from './start.ts';
 
 import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
 
@@ -14,6 +15,7 @@ import { runInClaimedFolder } from '../../lib/folder-claim.ts';
 import { buildFolderDigest, removeDockerContainer, runDockerCommand } from './client.ts';
 import { dockerTaskOutcomeToError } from './faults.ts';
 import { compilerContainerFolders, planDockerCopy } from './run.ts';
+import { getOpeningTimeoutMs } from './start.ts';
 
 // Each volume of bell carries it, with the path of the toolchain folder as its value, so a person finds them all by it.
 const TOOLCHAIN_LABEL = 'com.rattlebell.toolchain';
@@ -59,6 +61,8 @@ type ToolchainVolumeParams = DockerCall & {
   // Of the container that takes the copy and never runs.
   image: string;
   imagePull: ImagePull;
+  // null for a run that may wait for a copy.
+  openingBound: OpeningBound | null;
   // Called before a copy, which takes from seconds to minutes; never where the volume stands.
   reportCopy: () => void;
   onLine: ChildProcessLineReporter;
@@ -97,7 +101,10 @@ const loadVolumeWholeness = async (work: VolumeWork): Promise<BellResult<boolean
   const volumeNames = await runDockerStep(work, {
     name: 'volume ls',
     arguments: ['--quiet', '--filter', `label=${FOLDER_IDENTITY_LABEL}=${work.folderIdentity}`],
-    timeout: volumeCommandTimeout,
+    timeout: {
+      ...volumeCommandTimeout,
+      afterMs: getOpeningTimeoutMs(volumeCommandTimeout.afterMs, work.openingBound),
+    },
   });
 
   return volumeNames.success
@@ -228,7 +235,7 @@ const copyMissingToolchain = async (work: VolumeWork): Promise<BellResult<null>>
 };
 
 // Null once the volume of the toolchain folder holds the whole toolchain, which it does from its first copy on, until
-// another folder stands at the path.
+// another folder stands at the path. A run with a bound on its opening makes no copy.
 export const prepareToolchainVolume = async (params: ToolchainVolumeParams): Promise<BellError | null> =>
 {
   const folderIdentity = await loadFolderIdentity(params.toolchainFolderPath);
@@ -256,6 +263,11 @@ export const prepareToolchainVolume = async (params: ToolchainVolumeParams): Pro
     if (wholeness.value)
     {
       return null;
+    }
+
+    if (params.openingBound !== null)
+    {
+      return params.openingBound.copyRefusal;
     }
 
     const copied = await runInClaimedFolder({
