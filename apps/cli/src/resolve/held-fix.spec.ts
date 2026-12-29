@@ -8,7 +8,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 
 import { buildSpecManifest } from '../testing/dependency-commands.ts';
-import { listFixSteps, listHeldFixTexts } from './held-fix.ts';
+import { findYoungCall, listFixSteps, listHeldFixTexts } from './held-fix.ts';
 import { buildHeldBackWaiver } from './resolution-errors.ts';
 
 const jsonName = packageNameSchema.parse('acme__json');
@@ -74,17 +74,19 @@ const buildFailedProofReason = (): HeldFixReason =>
 
 const listTexts = (reason: HeldFixReason, held: Partial<HeldFix> = {}): string[] =>
 {
+  const manifest = buildSpecManifest({ acme__json: '^1.0.0' });
+
   return listHeldFixTexts({
     name: jsonName,
     lockedVersion: versionSchema.parse('1.2.0'),
     tookVersion: null,
     reason: reason,
     steps: listFixSteps({
-      manifest: buildSpecManifest({ acme__json: '^1.0.0' }),
+      manifest: manifest,
       registry: null,
       name: jsonName,
       reason: reason,
-      needsYoungVersion: true,
+      youngCall: findYoungCall({ manifest: manifest, name: jsonName, reason: reason }),
     }),
     ...held,
   });
@@ -202,14 +204,14 @@ describe('listHeldFixTexts', () =>
 
 describe('listFixSteps', () =>
 {
-  it('names the entries before the call for a listed package that needs no young version itself', () =>
+  it('names the entries before the call for the range where no call with --allow-young takes the version', () =>
   {
     const steps = listFixSteps({
       manifest: buildSpecManifest({ acme__json: '^1.0.0' }),
       registry: 'https://r.test',
       name: jsonName,
       reason: { ...declaredReason, releaseAge: { ...releaseAge, entries: ['http'] } },
-      needsYoungVersion: false,
+      youngCall: null,
     });
 
     expect(steps).toEqual([
@@ -226,7 +228,7 @@ describe('listFixSteps', () =>
       registry: null,
       name: jsonName,
       reason: declaredReason,
-      needsYoungVersion: false,
+      youngCall: null,
     });
 
     expect(steps[0]).toEqual({ kind: 'command', command: 'bell add @acme/json@^2.0.0' });
