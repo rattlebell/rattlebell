@@ -13,6 +13,7 @@ import {
 
 import '../testing/dependency-command-mocks.ts';
 
+import { emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { specUnreadError } from '../testing/capability-readings.ts';
 import {
@@ -22,7 +23,6 @@ import {
   buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
-  emptyCapabilityReview,
   emptyInstallReport,
   publishSpecPackage,
   resetSpecWorld,
@@ -429,6 +429,7 @@ warning  Deprecated: 1 package
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      capabilities: emptyCapabilityReview,
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
       lockfileChanged: true,
       advisories: {

@@ -92,7 +92,7 @@ The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that d
 
 On a Mac with Apple silicon, `bell build` and `bell run` can take a compiler for the Mac instead; see [Build natively on a Mac](#build-natively-on-a-mac).
 
-`bell add` and `bell update` run the compiler in the same places to [read what the changed packages may do](/docs/capabilities#the-warning-of-bell-add-and-bell-update). They download no toolchain and no image for it, and where the compiler cannot run, they say so and go on.
+`bell add`, `bell update`, and `bell audit --fix` run the compiler in the same places to [read what the changed packages may do](/docs/capabilities#the-warning-of-a-gained-capability). They download no toolchain and no image for it, and where the compiler cannot run, they say so and go on.
 
 `bell` itself always runs on your machine, on every route.
 
