@@ -30,9 +30,6 @@ import { DOCKER_PLATFORM, planDockerRun } from './run.ts';
 // An engine that starts answers within seconds; one that hangs must not hold the command.
 export const DOCKER_PROBE_TIMEOUT_MS = 30_000;
 
-// macOS answers as soon as it started the app, long before its engine runs.
-const dockerOpeningTimeout: ChildProcessTimeout = { afterMs: 30_000, graceMs: 1000 };
-
 // Docker removes a container within a second or two; a removal the engine does not answer must not outlast the timeout
 // of the run it follows by much.
 const containerRemovalTimeout: ChildProcessTimeout = { afterMs: 20_000, graceMs: 1000 };
@@ -109,23 +106,30 @@ export const loadDockerMemory = async (place: DockerClientPlace): Promise<number
   return Number.isSafeInteger(bytes) ? bytes : null;
 };
 
-// Null when `docker` is on the PATH and its engine answers for Linux containers.
-export const findDockerFault = async (params: DockerProbe): Promise<BellError | null> =>
+export type DockerEngineProbe = {
+  // An engine for Windows containers answers too. Starting another engine cannot fix its mode.
+  answered: boolean;
+  fault: BellError | null;
+};
+
+export const probeDockerEngine = async (params: DockerProbe): Promise<DockerEngineProbe> =>
 {
   const probe = await runDockerCommand(
     { folderPath: params.folderPath, env: params.env, timeout: toProbeTimeout(params.timeoutMs) },
     { name: 'version', arguments: ['--format', '{{.Server.Os}}'] },
   );
 
-  return dockerProbeOutcomeToError({
+  const fault = dockerProbeOutcomeToError({
     outcome: probe.outcome,
     outputLines: probe.outputLines,
     commandText: params.commandText,
     platform: params.platform,
   });
+
+  return { answered: hasSucceeded(probe.outcome), fault: fault };
 };
 
-// It asks an engine that answered findDockerFault before.
+// It asks an engine that answered probeDockerEngine before.
 export const probeDockerImage = async (params: DockerProbe & { image: string; }): Promise<DockerImageState> =>
 {
   const probe = await runDockerCommand(
@@ -158,18 +162,21 @@ export const pullDockerImage = async (params: DockerCall & { image: string; }): 
   });
 };
 
-// Opens Docker Desktop on macOS; answers false when the system could not.
-export const openDockerDesktop = async (params: DockerClientPlace): Promise<boolean> =>
+// Some launchers wait for a VM to start, others return as soon as the application opens.
+export const openDockerEngine = async (
+  params: DockerClientPlace & { command: string[]; timeoutMs: number; },
+): Promise<boolean> =>
 {
   const outcome = await runChildProcess({
-    command: ['open', '-a', 'Docker'],
+    command: params.command,
+    forwardedSignals: stopSignals,
     folderPath: params.folderPath,
     env: params.env,
     onLine: () =>
     {
       // The error of Docker that follows a failure says what to do.
     },
-    timeout: dockerOpeningTimeout,
+    timeout: toProbeTimeout(params.timeoutMs),
   });
 
   return hasSucceeded(outcome);

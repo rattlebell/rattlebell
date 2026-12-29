@@ -6,6 +6,7 @@ import type { CommandEvent } from '../../command.ts';
 import type { SpecPerson } from '../../testing/command-context.ts';
 
 import { buildSpecPerson } from '../../testing/command-context.ts';
+import { dockerDesktop } from './mac-engine.ts';
 import { offerDockerStart } from './start.ts';
 
 const notRunning: BellError = {
@@ -28,6 +29,7 @@ const startSpecDocker = async (params: {
   fault?: BellError;
   platform?: string;
   opens?: boolean;
+  openingMs?: number;
   answeringProbe?: number | null;
 }): Promise<SpecStart> =>
 {
@@ -39,6 +41,7 @@ const startSpecDocker = async (params: {
 
   const fault = await offerDockerStart({
     fault: params.fault ?? notRunning,
+    engine: dockerDesktop,
     platform: params.platform ?? 'darwin',
     askPerson: params.person?.askPerson ?? null,
     report: (event) =>
@@ -49,16 +52,16 @@ const startSpecDocker = async (params: {
       openDocker: () =>
       {
         openCount += 1;
+        waitedMs += params.openingMs ?? 0;
 
         return Promise.resolve(params.opens ?? true);
       },
-      findFault: (timeoutMs) =>
+      probe: (timeoutMs) =>
       {
         probeTimeoutsMs.push(timeoutMs);
+        const answered = answeringProbe !== null && probeTimeoutsMs.length >= answeringProbe;
 
-        return Promise.resolve(
-          answeringProbe !== null && probeTimeoutsMs.length >= answeringProbe ? null : notRunning,
-        );
+        return Promise.resolve({ answered: answered, fault: answered ? null : notRunning });
       },
       now: () => new Date(waitedMs),
       wait: (durationMs) =>
@@ -120,6 +123,13 @@ describe('offerDockerStart', () =>
     const start = await startSpecDocker({ person: buildSpecPerson(''), opens: false });
 
     expect(start).toMatchObject({ fault: notRunning, probeTimeoutsMs: [] });
+  });
+
+  it('counts the time the start command took towards the two minutes', async () =>
+  {
+    const start = await startSpecDocker({ person: buildSpecPerson(''), openingMs: 118_500 });
+
+    expect(start).toMatchObject({ fault: notRunning, probeTimeoutsMs: [1500, 500], waitedMs: 120_000 });
   });
 
   it.each<{ title: string; platform: string; fault: BellError; }>([
