@@ -14,6 +14,7 @@ import { formatCompletionScript } from '../lib/completion-scripts.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBell } from '../testing/bell-run.ts';
 import { buildRecordingSpecContext } from '../testing/command-context.ts';
+import { buildLockedRegistryPackage, buildSpecLockfile, buildSpecManifest } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildCompletionCommand } from './completion.ts';
@@ -56,11 +57,46 @@ describe('completionCommand', () =>
 
     expect(await run('--list', 'scripts')).toEqual({ exitStatus: 0, stdout: 'verify\n', stderr: '' });
     expect(await run('--list', 'packages')).toEqual({ exitStatus: 0, stdout: '@acme/file_path\n', stderr: '' });
+    expect(await run('--list', 'dependencies')).toEqual({ exitStatus: 0, stdout: '@acme/file_path\n', stderr: '' });
     expect(await run('--list', 'programs')).toEqual({ exitStatus: 0, stdout: '', stderr: '' });
     expect(await run('--list', 'tests')).toEqual({ exitStatus: 0, stdout: '', stderr: '' });
     expect((await run('fish')).stdout).toContain('--arguments mutate');
     expect((await run('--list', 'unknown')).exitStatus).toBe(1);
     expect((await run('--list', 'scripts', '--registry', 'no-url')).exitStatus).toBe(1);
+  });
+
+  it('completes reachable names for tree and why, keeping packages direct even with a lockfile', async () =>
+  {
+    const root = await createTemporaryFolder();
+    const cwd = join(root, 'src');
+    await mkdir(cwd);
+    const manifest = buildSpecManifest({ json: '^1.0.0' }, { unsafeDependencies: { io: '1.0.0' } });
+    const lockfile = buildSpecLockfile({
+      json: buildLockedRegistryPackage('json', '1.0.0', ['acme__text', 'missing']),
+      io: buildLockedRegistryPackage('io', '1.0.0', ['acme__text']),
+      acme__text: buildLockedRegistryPackage('acme__text', '1.0.0', ['json']),
+      stale: buildLockedRegistryPackage('stale', '1.0.0'),
+    });
+    await writeFile(join(root, 'rattlebell.json'), JSON.stringify(manifest));
+    await writeFile(join(root, 'rattlebell.lock'), JSON.stringify(lockfile));
+    const run = (list: string) =>
+      runSpecBell({
+        argv: ['completion', '--list', list],
+        commandEntries: commands,
+        getWorkingFolder: () => cwd,
+        buildContext: () => Promise.reject(new Error('Shell completion opened the full command context.')),
+      });
+
+    expect(await run('dependencies')).toEqual({
+      exitStatus: 0,
+      stdout: '@acme/text\nio\njson\nmissing\n',
+      stderr: '',
+    });
+    const direct = { exitStatus: 0, stdout: 'io\njson\n', stderr: '' };
+    expect(await run('packages')).toEqual(direct);
+    await writeFile(join(root, 'rattlebell.lock'), '{');
+    expect(await run('dependencies')).toEqual(direct);
+    expect(await run('packages')).toEqual(direct);
   });
 
   it('prints the script of the shell for the table it reads when it runs', async () =>
@@ -146,7 +182,7 @@ describe('completionCommand', () =>
     }
 
     await writeFile(join(cwd, 'rattlebell.json'), '{');
-    for (const list of ['scripts', 'packages', 'programs', 'tests'])
+    for (const list of ['scripts', 'packages', 'dependencies', 'programs', 'tests'])
     {
       const broken = await command.run({ options: { list: list }, positionals: [] }, spec.context);
 

@@ -43,6 +43,17 @@ const listProjectNames = async (project: Project, list: CompletionList): Promise
 
       return listPackageNames(getDirectDependencies(manifest)).map(formatPackageDisplayName);
     }
+    case 'dependencies':
+    {
+      const { loadLockfile } = await import('../lib/lockfile.ts');
+      const { collectNamesReachableFromManifest } = await import('../lib/locked-packages.ts');
+      const lockfile = await loadLockfile(folderPath);
+      // When the lockfile is missing or still being written, the manifest still gives the direct names.
+      const packages = lockfile.success ? lockfile.value?.packages ?? {} : {};
+      const graph = collectNamesReachableFromManifest(manifest, packages);
+
+      return [...graph.keys()].map(formatPackageDisplayName);
+    }
     case 'programs':
     {
       const { loadFolderPrograms } = await import('../lib/crate-manifests.ts');

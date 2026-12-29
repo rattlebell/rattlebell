@@ -210,11 +210,13 @@ Try Tab after `bell toolchain ` for its subcommands, or after `bell add --path `
 
 For options with a fixed set of choices, Tab offers those values. Try `bell build --target `, `bell docs --format `, `bell audit --severity `, or `bell search --sort s` for `score` and `stars`.
 
-In a project, `bell run` completes script names and `bell run --package` completes the direct dependencies. The same package names appear with `bell remove`, `bell update`, `bell outdated`, `bell info`, `bell why`, and `bell docs`. Global commands skip these project names.
+In a project, `bell run` completes script names and `bell run --package` completes the direct dependencies. The same package names appear with `bell remove`, `bell update`, `bell outdated`, `bell info`, and `bell docs`. Global commands skip these project names.
+
+After `bell tree` and `bell why`, Tab also offers indirect dependencies. It follows the dependencies of the project through `rattlebell.lock`, skipping entries that no dependency reaches. With a missing or invalid lockfile it offers just the direct names.
 
 After `bell run --bin` and `bell test --bin`, Tab offers the programs of the project. Choosing a dependency with `bell run --package` leaves those local names out. After `bell test --test`, Tab offers test names such as `volume` for `tests/volume.rt` or `tests/volume/main.rt`.
 
-The shell asks `bell completion --list` for `scripts`, `packages`, `programs`, or `tests`, one name per line. These calls read the nearest manifest and, for program and test names, the entries under `bins/` or `tests/`. They run no script and make no registry request. A missing or invalid manifest gives an empty list.
+The shell asks `bell completion --list` for `scripts`, `packages`, `dependencies`, `programs`, or `tests`, one name per line. Each reads the nearest manifest. Only `dependencies` reads the lockfile. The lists of programs and tests read entries under `bins/` and `tests/`. These calls run no script and make no registry request. A missing or invalid manifest gives an empty list.
 
 ## Check the install
 

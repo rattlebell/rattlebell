@@ -454,7 +454,11 @@ end`);
       { line: 'bell run --package json ', offered: [], left: ['verify'] },
       { line: 'bell run -- ', offered: [], left: ['verify'] },
       { line: 'bell run verify ', offered: [], left: ['verify', '--release'] },
-      { line: 'bell remove ', offered: ['@acme/file_path', 'json'], left: ['verify'] },
+      { line: 'bell remove ', offered: ['@acme/file_path', 'json'], left: ['verify', 'itoa'] },
+      { line: 'bell tree ', offered: ['json', '@acme/text', 'itoa'], left: ['verify'] },
+      { line: 'bell tree --depth 2 ', offered: ['json', 'itoa'], left: ['verify'] },
+      { line: 'bell why --shortest ', offered: ['@acme/text', 'itoa'], left: ['verify'] },
+      { line: 'bell tree json ', offered: [], left: ['json', 'itoa'] },
       { line: 'bell update json ', offered: ['@acme/file_path'], left: ['verify'] },
       { line: 'bell update -g ', offered: [], left: ['json', '@acme/file_path'] },
       { line: 'bell -g remove ', offered: [], left: ['json', '@acme/file_path'] },
@@ -466,6 +470,7 @@ end`);
         `case "$*" in
   'completion --list scripts') printf '%s\\n' test:all verify ;;
   'completion --list packages') printf '%s\\n' @acme/file_path json ;;
+  'completion --list dependencies') printf '%s\\n' @acme/file_path @acme/text itoa json ;;
   'completion --list programs') printf '%s\\n' serve serve_dev worker ;;
   'completion --list tests') printf '%s\\n' volume voltage Extra-Case ;;
   *) exit 1 ;;
@@ -497,7 +502,11 @@ esac`,
       { line: 'rattlebell completion ', offered: ['bash', 'zsh', 'fish'], left: ['ls'] },
       { line: 'bell toolchain ls ', offered: [], left: ['install', 'ls'] },
       { line: 'bell toolchain -- ', offered: [], left: ['install', 'ls'] },
-      { line: 'bell completion --list ', offered: ['scripts', 'packages', 'programs', 'tests'], left: ['bash'] },
+      {
+        line: 'bell completion --list ',
+        offered: ['scripts', 'packages', 'dependencies', 'programs', 'tests'],
+        left: ['bash'],
+      },
       { line: 'bell search --sort ', offered: ['newest', 'score', 'stars', 'weekly-downloads'], left: ['--all'] },
       { line: 'bell search --keyword web --sort s', offered: ['score', 'stars'], left: ['newest'] },
       { line: 'bell build --target ', offered: ['x86_64-linux', 'aarch64-darwin'], left: ['--release'] },
