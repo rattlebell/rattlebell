@@ -177,15 +177,15 @@ What it does not do:
 - **It moves no package for a yank or a refusal.** Such a version stays a finding with a command of its own.
 - **It brings in no new affected version.** No package moves to a version an advisory reaches.
 
-A package it cannot fix is listed under `Not fixed`, in the plan and in the result, with the reason and, where you can do something about it, the steps in their order:
+A package it cannot fix is listed under `Not fixed`, in the plan and in the result, with the reason and, where you can do something about it, the steps in their order. One it took to an older version is listed under `Moved to an older version`, with the reason why no newer one came. The reasons are:
 
-- The fixed version is too young: the call of `bell add --allow-young`, or the entry for `minimumReleaseAgeExclude`. Or wait, and run `bell audit --fix` again.
-- A range or an override of your project keeps it out: the call of `bell add` that changes the range, or the line to edit.
-- The range of another package of the registry keeps it out: only a new version of that package helps.
-- Every version without an advisory is yanked: only its owner can help.
-- The platform has not accepted such a version: the command that takes it anyway. Whether to build with it is your decision, so an AI agent leaves it to you.
-- An advisory reaches every published version, or every newer one where the fix took an older version: wait for a release that fixes it.
-- No set of versions that fit together was found.
+- The newer version is too young: the step is the call of `bell add --allow-young`, or the entry for `minimumReleaseAgeExclude`. Or wait, and run `bell audit --fix` again.
+- A range or an override of your project keeps it out: the step is the call of `bell add` that changes the range, or the line to edit.
+- The range of another package of the registry keeps it out: depend on another version of that package, or ask its maintainers to publish one that takes the fixed version.
+- Every version without an advisory is yanked: only the owner can help.
+- The platform has not accepted such a version: the reason comes with the command that takes it anyway. Whether to build with it is your decision, so an AI agent leaves it to you.
+- An advisory reaches every published version, or every newer one: wait for a release that fixes it.
+- No set of versions that fit together was found, such as where the platform accepted the package above it only together with the affected version.
 
 After a step that changes a range or an entry, run `bell audit --fix` again.
 
