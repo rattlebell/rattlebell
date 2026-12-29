@@ -7,8 +7,8 @@ import { dirname, join, posix } from 'node:path';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { INTERNAL_CRATES_FOLDER_NAME, PROGRAMS_FOLDER_NAME, sourceFolderNames } from '../source-folders.ts';
-import { loadFolderEntries } from './entries.ts';
+import { packageCratesFolderNames, sourceFolderNames } from '../source-folders.ts';
+import { loadOwnFolders } from './entries.ts';
 
 // Every function here reads an entry as it stands, so a link is neither a file nor a folder and never followed, and
 // throws an error of the file system as it is.
@@ -133,10 +133,9 @@ const findCrateFolderPaths = async (packageFolderPath: string): Promise<string[]
 {
   const cratePaths: string[] = [];
 
-  for (const folderName of [PROGRAMS_FOLDER_NAME, INTERNAL_CRATES_FOLDER_NAME])
+  for (const folderName of packageCratesFolderNames)
   {
-    const entries = await loadFolderEntries(packageFolderPath, folderName);
-    const folders = typeof entries === 'string' ? [] : entries.filter((entry) => entry.kind === 'folder');
+    const folders = await loadOwnFolders(packageFolderPath, folderName);
 
     cratePaths.push(...folders.map((folder) => folder.path));
   }

@@ -10,13 +10,13 @@ import type { CrateFolder, PackagePrograms, ProofCrate, ProofInternalCrate, Proo
 import { readFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 
+import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
 import { orderByUses } from './crate/graph.ts';
 import { readCrateUses } from './crate/uses.ts';
 import { loadInternalCrateFolders } from './internal-crates.ts';
-import { formatEntryPath } from './package/entries.ts';
 import { loadProgramFolders } from './package/programs.ts';
 import { findSourceFolderFilePaths } from './package/sources.ts';
 import { readManifestCrate, SAME_FOLDER_PATH } from './proof-project.ts';
@@ -79,31 +79,19 @@ const listUsedCrateNames = (uses: PlacedCrateUse[]): InternalCrateName[] =>
   return uses.map((use) => use.name);
 };
 
-type ScannedInternalCrate = CrateFolder<InternalCrateName> & { uses: PlacedCrateUse[]; };
-
 const formatCycleFault = (
-  cratesByName: Map<InternalCrateName, ScannedInternalCrate>,
+  usesByCrateName: Map<InternalCrateName, PlacedCrateUse[]>,
   cycle: CrateCycle<InternalCrateName>,
 ): string =>
 {
   const stepTexts = cycle.names.flatMap((name, i) =>
   {
-    const use = cratesByName.get(name)?.uses.find((candidate) => candidate.name === cycle.names[i + 1]);
+    const use = usesByCrateName.get(name)?.find((candidate) => candidate.name === cycle.names[i + 1]);
 
-    return use === undefined ? [] : [`${formatEntryPath(use.path)} uses ${use.name} at line ${use.line}`];
+    return use === undefined ? [] : [`${formatAsciiJsonString(use.path)} uses ${use.name} at line ${use.line}`];
   });
 
   return `the internal crates use each other in a circle: ${stepTexts.join(', ')}`;
-};
-
-const toInternalCrate = (crate: ScannedInternalCrate): ProofInternalCrate =>
-{
-  return {
-    name: crate.name,
-    folderPath: crate.folderPath,
-    rootFilePath: crate.rootFilePath,
-    usedCrateNames: listUsedCrateNames(crate.uses),
-  };
 };
 
 export type ProofCrateSource = {
@@ -134,19 +122,21 @@ export const loadProofCrate = async (params: ProofCrateSource): Promise<ProofCra
       usableNames: usableNames,
     });
   };
-  const cratesByName = new Map<InternalCrateName, ScannedInternalCrate>();
+  const usesByCrateName = new Map<InternalCrateName, PlacedCrateUse[]>();
+  const cratesByName = new Map<InternalCrateName, ProofInternalCrate>();
 
   for (const folder of folders.found)
   {
     const uses = await loadUses(folder, names.filter((name) => name !== folder.name));
 
-    cratesByName.set(folder.name, { ...folder, uses: uses });
+    usesByCrateName.set(folder.name, uses);
+    cratesByName.set(folder.name, { ...folder, usedCrateNames: listUsedCrateNames(uses) });
   }
 
   const orderedCrates = orderByUses({
     startCrates: [...cratesByName.values()],
-    listUsedNames: (crate) => listUsedCrateNames(crate.uses),
-    findCrate: (name): Result<ScannedInternalCrate, never> =>
+    listUsedNames: (crate) => crate.usedCrateNames,
+    findCrate: (name): Result<ProofInternalCrate, never> =>
     {
       const crate = cratesByName.get(name);
 
@@ -167,7 +157,7 @@ export const loadProofCrate = async (params: ProofCrateSource): Promise<ProofCra
       usedCrateNames: [],
       internalCrates: {
         found: [],
-        faults: [...folders.faults, formatCycleFault(cratesByName, orderedCrates.error)],
+        faults: [...folders.faults, formatCycleFault(usesByCrateName, orderedCrates.error)],
       },
     };
   }
@@ -178,7 +168,7 @@ export const loadProofCrate = async (params: ProofCrateSource): Promise<ProofCra
     ...manifestCrate,
     folderPath: params.folderPath,
     usedCrateNames: listUsedCrateNames(uses),
-    internalCrates: { found: orderedCrates.value.map(toInternalCrate), faults: folders.faults },
+    internalCrates: { found: orderedCrates.value, faults: folders.faults },
   };
 };
 

@@ -10,6 +10,7 @@ import type {
 import type { CrateCycle } from './crate/graph.ts';
 import type {
   CrateFolder,
+  CrateUser,
   PackageEntries,
   PackagePrograms,
   ProofCrate,
@@ -24,7 +25,7 @@ import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { getRootProgramName, listSortedPackageNames, splitInternalCrateName } from '@rattlebell/contract/names';
 
 import { buildCrateClosures, orderByUses } from './crate/graph.ts';
-import { crateRootFileNames } from './source-folders.ts';
+import { crateRootFileNames, getFileName } from './source-folders.ts';
 
 // What a proof takes from rattlebell.json, as the package or the project states it there.
 export type PackageManifest = Pick<ProjectManifest, 'name' | 'version' | 'root' | 'proof' | DependencyListName>;
@@ -229,8 +230,6 @@ const listReachedCrateNames = (crate: ProofCrate): Set<InternalCrateName> =>
 
   return new Set(crate.usedCrateNames.flatMap((name) => [...closures.get(name) ?? []]));
 };
-
-type CrateUser = Pick<ProofCrate, 'usedCrateNames'>;
 
 // What the main crate of a package depends on, and each internal crate below it: all its package depends on, and the
 // internal crates it uses.

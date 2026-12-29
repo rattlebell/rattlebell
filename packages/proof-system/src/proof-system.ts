@@ -33,7 +33,7 @@ export type CrateFolder<TName> = {
   rootFilePath: string;
 };
 
-type CrateUser = {
+export type CrateUser = {
   // The internal crates of its own package that its sources name, each once and in the order of their names.
   usedCrateNames: InternalCrateName[];
 };

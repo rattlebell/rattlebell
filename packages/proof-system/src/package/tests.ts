@@ -5,6 +5,7 @@ import type { FolderEntryFile, FolderEntryFolder, PackageEntry } from './entries
 
 import { posix } from 'node:path';
 
+import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { TEST_FILE_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { testFileNameSchema } from '@rattlebell/contract/names';
@@ -12,7 +13,7 @@ import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
 import { findRootFileNames } from '../crate/folders.ts';
 import { INTERNAL_CRATES_FOLDER_NAME } from '../source-folders.ts';
-import { buildEntryFault, formatEntryPath, loadFolderEntries, loadPackageEntries } from './entries.ts';
+import { buildEntryFault, loadOwnFolders, loadPackageEntries } from './entries.ts';
 import { findFolderLinkPaths } from './sources.ts';
 
 // The tests of a package beside its code: each file of Rattle directly below tests/ is a program of tests of the name of
@@ -30,7 +31,7 @@ type TestFile = {
 
 const readTestFile = (nameText: string, path: string): PackageEntry<TestFile> =>
 {
-  const pathText = formatEntryPath(path);
+  const pathText = formatAsciiJsonString(path);
   const name = testFileNameSchema.safeParse(nameText);
 
   return name.success
@@ -51,8 +52,10 @@ const readTestFolder = (folder: FolderEntryFolder): PackageEntry<TestFile> | nul
 
   if (otherRootFileName !== undefined)
   {
+    const folderText = formatAsciiJsonString(folder.path);
+
     return buildEntryFault(
-      `the folder ${formatEntryPath(folder.path)} holds main.rt and main.rs, and a test program has one root file`,
+      `the folder ${folderText} holds main.rt and main.rs, and a test program has one root file`,
     );
   }
 
@@ -82,7 +85,7 @@ const listNamesakeFaults = (testFiles: TestFile[]): string[] =>
       return [];
     }
 
-    const pathsText = `${formatEntryPath(namesake.path)} and ${formatEntryPath(testFile.path)}`;
+    const pathsText = `${formatAsciiJsonString(namesake.path)} and ${formatAsciiJsonString(testFile.path)}`;
 
     return [`${pathsText} are both the test file ${testFile.name}, and each needs a name of its own`];
   });
@@ -96,20 +99,19 @@ const findNestedLinkFaults = async (packageFolderPath: string): Promise<string[]
   return linkPaths
     .filter((linkPath) => posix.dirname(linkPath) !== TESTS_FOLDER_NAME)
     .toSorted(compareCodeUnits)
-    .map((linkPath) => `${formatEntryPath(linkPath)} is a link, and ${LINK_CLAUSE}`);
+    .map((linkPath) => `${formatAsciiJsonString(linkPath)} is a link, and ${LINK_CLAUSE}`);
 };
 
 // No run takes the tests beside the code of an internal crate, so they would be left out in silence.
 const findInternalCrateFaults = async (packageFolderPath: string): Promise<string[]> =>
 {
-  const entries = await loadFolderEntries(packageFolderPath, INTERNAL_CRATES_FOLDER_NAME);
-  const crateFolders = typeof entries === 'string' ? [] : entries.filter((entry) => entry.kind === 'folder');
+  const crateFolders = await loadOwnFolders(packageFolderPath, INTERNAL_CRATES_FOLDER_NAME);
 
   return crateFolders
     .filter((folder) => folder.entries.some((entry) => entry.name === TESTS_FOLDER_NAME && entry.isDirectory()))
     .map((folder) =>
     {
-      const testsPath = formatEntryPath(`${folder.path}/${TESTS_FOLDER_NAME}`);
+      const testsPath = formatAsciiJsonString(`${folder.path}/${TESTS_FOLDER_NAME}`);
 
       return `no test run takes the folder ${testsPath}, since the test files of a package stand in its own folder ${TESTS_FOLDER_NAME}`;
     });

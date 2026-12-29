@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { packedRules, projectRules } from './package/rules.ts';
 import { buildSpecManifest } from './project-manifest.fixtures.ts';
+import { buildSpecInternalCrate, buildSpecProgram } from './proof-crate.fixtures.ts';
 import { loadProofCrate, loadProofPrograms } from './proof-crate.ts';
 import { createSpecPackage, createSpecPackageWithTexts } from './spec-package.fixtures.ts';
 
@@ -57,9 +58,9 @@ describe('loadProofCrate', () =>
     expect(crate.usedCrateNames).toEqual([CODEC, WIRE]);
     expect(crate.internalCrates).toEqual({
       found: [
-        { name: BITS, folderPath: 'crates/bits', rootFilePath: 'src/lib.rt', usedCrateNames: [] },
-        { name: WIRE, folderPath: 'crates/wire', rootFilePath: 'src/lib.rt', usedCrateNames: [BITS] },
-        { name: CODEC, folderPath: 'crates/codec', rootFilePath: 'src/lib.rt', usedCrateNames: [WIRE] },
+        buildSpecInternalCrate(BITS),
+        buildSpecInternalCrate(WIRE, [BITS]),
+        buildSpecInternalCrate(CODEC, [WIRE]),
       ],
       faults: [],
     });
@@ -142,10 +143,7 @@ describe('loadProofPrograms', () =>
     });
 
     expect(await loadProofPrograms(await loadSpecCrate(folderPath), projectRules)).toEqual({
-      found: [
-        { name: 'dump', folderPath: 'bins/dump', rootFilePath: 'src/main.rt', usedCrateNames: [CODEC, WIRE] },
-        { name: 'serve', folderPath: 'bins/serve', rootFilePath: 'src/main.rt', usedCrateNames: [] },
-      ],
+      found: [buildSpecProgram('dump', [CODEC, WIRE]), buildSpecProgram('serve')],
       faults: [
         '"bins/watch.rt" belongs to no program, since each one is a folder, such as bins/serve with src/main.rt',
       ],
