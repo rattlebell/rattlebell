@@ -29,14 +29,15 @@ RUN pnpm --filter @rattlebell/checker run build
 
 # The files of the runtime stage, laid out as it holds them. Of Node.js it takes the executable alone, without npm and
 # corepack. The find sets every folder to 0755 and every file to 0644, so the user checker can read them whatever umask
-# the build ran under; the executable then takes 0755.
+# the build ran under; the two programs then take 0755.
 RUN mkdir -p /stage/opt/rattlebell /stage/usr/local/bin \
   && cp apps/checker/dist/checker.mjs apps/checker/dist/THIRD-PARTY-NOTICES LICENSE NOTICE /stage/opt/rattlebell/ \
+  && cp apps/checker/src/checker/start-confined.py /stage/opt/rattlebell/ \
   && cp /usr/local/LICENSE /stage/opt/rattlebell/LICENSE-node \
   && cp /usr/local/bin/node /stage/usr/local/bin/node \
   && find /stage -type d -exec chmod 0755 {} + \
   && find /stage -type f -exec chmod 0644 {} + \
-  && chmod 0755 /stage/usr/local/bin/node
+  && chmod 0755 /stage/usr/local/bin/node /stage/opt/rattlebell/start-confined.py
 
 FROM ${DEBIAN_IMAGE}
 
@@ -50,11 +51,11 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && find / -xdev -type f -perm /06000 -exec chmod a-s {} +
 
-# The prover process and all it starts run as checker; the runner alone stays root.
+# The prover process and all it starts run as checker, started by start-confined.py; the runner alone stays root.
 RUN groupadd --gid 10001 checker \
   && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/checker --shell /usr/sbin/nologin checker
 
 COPY --from=build /stage/ /
 
-# The runner starts as root and drops to checker for the proof, so no USER follows.
+# The runner starts as root and hands the proof to checker, so no USER follows.
 ENTRYPOINT ["/usr/bin/tini", "--", "node", "/opt/rattlebell/checker.mjs"]

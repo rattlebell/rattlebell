@@ -52,7 +52,7 @@ type PlatformCheckRunParams = {
   programCommand: string[];
   toolchainsFolderPath: string;
   bellVersion: Version;
-  endCheckerProcesses: () => Promise<ChildProcessOutcome>;
+  endCheckerProcesses: (onStderrLine: (line: string) => void) => Promise<ChildProcessOutcome>;
   now: () => number;
   log: CheckerLog;
 };
@@ -234,6 +234,10 @@ const runProver = async (check: ListedCheck): Promise<ProverReport> =>
     return buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds));
   }
 
+  const logStderrLine = (line: string): void =>
+  {
+    check.run.log('prover-stderr', { line: line });
+  };
   const prover = await runAsCheckerUser({
     user: check.run.checkerUser,
     pathVariable: check.run.pathVariable,
@@ -243,32 +247,32 @@ const runProver = async (check: ListedCheck): Promise<ProverReport> =>
       buildCheckerHomePaths(check.run.checkerUser.home).jobFilePath,
     ],
     timeout: timeout,
-    onStderrLine: (line) =>
-    {
-      check.run.log('prover-stderr', { line: line });
-    },
+    onStderrLine: logStderrLine,
   });
   // The prover process has ended, but a process below it may live on.
-  const processesEnd = await check.run.endCheckerProcesses();
+  const processesEnd = await check.run.endCheckerProcesses(logStderrLine);
+
+  const isTimedOut = prover.end.kind === 'timed-out';
+  const faults: string[] = [];
+
+  if (!isTimedOut && !hasSucceeded(prover.end))
+  {
+    faults.push(`the prover process ${formatChildProcessOutcome(prover.end)}`);
+  }
 
   if (!hasSucceeded(processesEnd))
   {
-    return buildNoVerdictReport(
-      `the end of the processes of the checker user ${formatChildProcessOutcome(processesEnd)}`,
-    );
+    faults.push(`the end of the processes of the checker user ${formatChildProcessOutcome(processesEnd)}`);
   }
 
-  if (prover.end.kind === 'timed-out')
+  if (faults.length > 0)
   {
-    return buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds));
+    return buildNoVerdictReport(faults.join(', and '));
   }
 
-  if (!hasSucceeded(prover.end))
-  {
-    return buildNoVerdictReport(`the prover process ${formatChildProcessOutcome(prover.end)}`);
-  }
-
-  return parseProverReport(prover.stdoutLines);
+  return isTimedOut
+    ? buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds))
+    : parseProverReport(prover.stdoutLines);
 };
 
 const proveCheck = async (check: ListedCheck): Promise<ProverReport> =>

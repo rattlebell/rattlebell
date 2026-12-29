@@ -78,11 +78,6 @@ export type ChildProcessTimeout = {
   graceMs: number;
 };
 
-export type ChildProcessUser = {
-  uid: number;
-  gid: number;
-};
-
 export type ChildProcessLineReporter = (stream: 'stdout' | 'stderr', line: string) => void;
 
 const isNoSuchProcessError = (error: unknown): boolean =>
@@ -187,8 +182,6 @@ export const runChildProcess = (params: {
   onLine: ChildProcessLineReporter;
   // null runs the child without a bound.
   timeout: ChildProcessTimeout | null;
-  // The user the child runs as; left out, it runs as the user of this process.
-  user?: ChildProcessUser;
   // The signals this process passes on to the group of the child in place of ending by them; left out, SIGINT alone.
   forwardedSignals?: NodeJS.Signals[];
   // Those it passes on to the child alone, and not to what the child started; left out, none.
@@ -210,12 +203,6 @@ export const runChildProcess = (params: {
     // On Windows a detached child loses the console, and with it the Ctrl+C.
     detached: !isWindows,
   };
-
-  if (params.user !== undefined)
-  {
-    spawnOptions.uid = params.user.uid;
-    spawnOptions.gid = params.user.gid;
-  }
 
   return new Promise((resolve) =>
   {
