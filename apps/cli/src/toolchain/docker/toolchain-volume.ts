@@ -8,7 +8,7 @@ import type { ImagePull } from '../host.ts';
 import type { DockerCall, DockerCommand } from './client.ts';
 import type { OpeningBound } from './start.ts';
 
-import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
+import { isInterrupted, runNotingInterrupt, runShielded } from '@rattlebell/child-process/interrupt';
 
 import { attemptFileSystemCall } from '../../lib/file-system.ts';
 import { runInClaimedFolder } from '../../lib/folder-claim.ts';
@@ -72,7 +72,6 @@ type VolumeWork = ToolchainVolumeParams & {
   names: ToolchainVolumeNames;
   // Read before the copy, so a folder that is replaced meanwhile leads to a new copy.
   folderIdentity: string;
-  isInterrupted: () => boolean;
 };
 
 type DockerStep = DockerCommand & {
@@ -80,20 +79,20 @@ type DockerStep = DockerCommand & {
   timeout: ChildProcessTimeout | null;
 };
 
-// Answers what the step wrote on stdout. A SIGINT ends the work as an error, whatever the docker client made of it.
+// Answers what the step wrote on stdout. An interrupt ends the work as an error, whatever the docker client made of it.
 const runDockerStep = async (work: VolumeWork, step: DockerStep): Promise<BellResult<string[]>> =>
 {
-  const end = work.isInterrupted() ? null : await runDockerCommand({ ...work, timeout: step.timeout }, step);
+  const end = await runDockerCommand({ ...work, timeout: step.timeout }, step);
   const error = dockerTaskOutcomeToError({
     task: 'toolchain-copy',
     dockerCommandName: step.name,
-    outcome: end === null || work.isInterrupted() ? { kind: 'killed', signal: 'SIGINT' } : end.outcome,
-    errorLines: end?.errorLines ?? [],
+    outcome: isInterrupted() ? { kind: 'killed', signal: 'SIGINT' } : end.outcome,
+    errorLines: end.errorLines,
     commandText: work.commandText,
     platform: work.platform,
   });
 
-  return error === null ? { success: true, value: end?.outputLines ?? [] } : { success: false, error: error };
+  return error === null ? { success: true, value: end.outputLines } : { success: false, error: error };
 };
 
 const loadVolumeWholeness = async (work: VolumeWork): Promise<BellResult<boolean>> =>
@@ -213,7 +212,7 @@ const copyToolchain = async (work: VolumeWork): Promise<BellError | null> =>
     // The error says what went wrong, and the next copy removes what stays here.
     const removal = planVolumeRemoval(work.names);
 
-    await runDockerCommand({ ...work, timeout: removal.timeout }, removal);
+    await runShielded(() => runDockerCommand({ ...work, timeout: removal.timeout }, removal));
   }
 
   return error;
@@ -245,13 +244,12 @@ export const prepareToolchainVolume = async (params: ToolchainVolumeParams): Pro
     return folderIdentity.error;
   }
 
-  return runNotingInterrupt(async (isInterrupted) =>
+  return runNotingInterrupt(async () =>
   {
     const work: VolumeWork = {
       ...params,
       names: buildToolchainVolumeNames(params.toolchainFolderPath),
       folderIdentity: folderIdentity.value,
-      isInterrupted: isInterrupted,
     };
     const wholeness = await loadVolumeWholeness(work);
 
