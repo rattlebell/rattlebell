@@ -1,4 +1,4 @@
-import type { SourceFile } from './package-sources.ts';
+import type { SourceFile } from './package/sources.ts';
 import type { ProofFinding } from './proof-system.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';

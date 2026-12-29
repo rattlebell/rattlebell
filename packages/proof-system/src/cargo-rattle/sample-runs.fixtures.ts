@@ -42,7 +42,7 @@ import {
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { canCompilerRunTests, cargoRattleIdentity, createCargoRattle } from '../cargo-rattle.ts';
-import { loadPackageTestFiles } from '../package-tests.ts';
+import { loadPackageTestFiles } from '../package/tests.ts';
 import { getRootCrate } from '../proof-project.ts';
 import { buildSpecSourceFunction } from '../source-function.fixtures.ts';
 import { getToolFolders, writeToolProject } from './project-folder.ts';

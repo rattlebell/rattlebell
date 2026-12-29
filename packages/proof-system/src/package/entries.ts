@@ -1,6 +1,6 @@
 import type { Dirent } from 'node:fs';
 
-import type { PackageEntries } from './proof-system.ts';
+import type { PackageEntries } from '../proof-system.ts';
 
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';

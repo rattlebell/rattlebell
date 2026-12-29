@@ -3,9 +3,9 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { loadProgramFolders, noPackagePrograms } from './package-programs.ts';
-import { checkedRules, projectRules } from './package-rules.ts';
-import { createSpecPackage } from './spec-package.fixtures.ts';
+import { createSpecPackage } from '../spec-package.fixtures.ts';
+import { loadProgramFolders, noPackagePrograms } from './programs.ts';
+import { checkedRules, projectRules } from './rules.ts';
 
 describe('loadProgramFolders', () =>
 {

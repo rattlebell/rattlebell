@@ -12,7 +12,7 @@ import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtu
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { loadPackageTestFiles } from '../package-tests.ts';
+import { loadPackageTestFiles } from '../package/tests.ts';
 import { getRootCrate } from '../proof-project.ts';
 import { getToolFolders, loadSourceTexts, loadToolText, writeToolProject } from './project-folder.ts';
 import {

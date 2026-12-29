@@ -1,7 +1,7 @@
 import type { TestFileName } from '@rattlebell/contract/names';
 
-import type { FolderEntryFile, FolderEntryFolder, PackageEntry } from './package-entries.ts';
-import type { PackageTestFiles } from './proof-system.ts';
+import type { PackageTestFiles } from '../proof-system.ts';
+import type { FolderEntryFile, FolderEntryFolder, PackageEntry } from './entries.ts';
 
 import { posix } from 'node:path';
 
@@ -10,10 +10,10 @@ import { TEST_FILE_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { testFileNameSchema } from '@rattlebell/contract/names';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { findRootFileNames } from './crate-folders.ts';
-import { buildEntryFault, formatEntryPath, loadFolderEntries, loadPackageEntries } from './package-entries.ts';
-import { findFolderLinkPaths } from './package-sources.ts';
-import { INTERNAL_CRATES_FOLDER_NAME } from './source-folders.ts';
+import { findRootFileNames } from '../crate/folders.ts';
+import { INTERNAL_CRATES_FOLDER_NAME } from '../source-folders.ts';
+import { buildEntryFault, formatEntryPath, loadFolderEntries, loadPackageEntries } from './entries.ts';
+import { findFolderLinkPaths } from './sources.ts';
 
 // The tests of a package beside its code: each file of Rattle directly below tests/ is a program of tests of the name of
 // that file, and so is each folder there with a root file of a program, of the name of that folder. Every other folder

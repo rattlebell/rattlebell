@@ -14,8 +14,8 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
-import { copyPackageFiles, findFolderFilePaths, findSourceFolderFilePaths } from '../package-sources.ts';
-import { TESTS_FOLDER_NAME } from '../package-tests.ts';
+import { copyPackageFiles, findFolderFilePaths, findSourceFolderFilePaths } from '../package/sources.ts';
+import { TESTS_FOLDER_NAME } from '../package/tests.ts';
 import { SAME_FOLDER_PATH } from '../proof-project.ts';
 import { getRecipePath } from './proof-kit.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';

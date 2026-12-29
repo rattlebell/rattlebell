@@ -7,8 +7,8 @@ import { dirname, join, posix } from 'node:path';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { loadFolderEntries } from './package-entries.ts';
-import { INTERNAL_CRATES_FOLDER_NAME, PROGRAMS_FOLDER_NAME, sourceFolderNames } from './source-folders.ts';
+import { INTERNAL_CRATES_FOLDER_NAME, PROGRAMS_FOLDER_NAME, sourceFolderNames } from '../source-folders.ts';
+import { loadFolderEntries } from './entries.ts';
 
 // Every function here reads an entry as it stands, so a link is neither a file nor a folder and never followed, and
 // throws an error of the file system as it is.

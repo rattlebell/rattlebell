@@ -95,7 +95,7 @@ import {
   runTool,
   startRunBound,
 } from './cargo-rattle/tool-run.ts';
-import { buildCrateClosures } from './crate-graph.ts';
+import { buildCrateClosures } from './crate/graph.ts';
 
 export type { StartTool, ToolHost } from './cargo-rattle/tool-run.ts';
 export { isIllegalInstructionLine, startNativeTool } from './cargo-rattle/tool-run.ts';

@@ -29,7 +29,7 @@ import {
 } from '@rattlebell/contract/reported-text';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
-import { buildCrateClosures } from '../crate-graph.ts';
+import { buildCrateClosures } from '../crate/graph.ts';
 import { readCheckErrors } from './check-report.ts';
 import { isProofRejection, readReportEnd } from './diagnostic-lines.ts';
 import { acceptedFindings, buildRefusedFindings, unknownFindings } from './proof-findings.ts';

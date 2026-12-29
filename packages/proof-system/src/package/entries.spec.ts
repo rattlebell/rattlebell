@@ -3,8 +3,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildEntryFault, loadFolderEntries, loadPackageEntries } from './package-entries.ts';
-import { createSpecPackage } from './spec-package.fixtures.ts';
+import { createSpecPackage } from '../spec-package.fixtures.ts';
+import { buildEntryFault, loadFolderEntries, loadPackageEntries } from './entries.ts';
 
 describe('loadFolderEntries', () =>
 {

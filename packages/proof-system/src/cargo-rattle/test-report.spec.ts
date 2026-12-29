@@ -8,7 +8,7 @@ import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/name
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { noPackagePrograms } from '../package-programs.ts';
+import { noPackagePrograms } from '../package/programs.ts';
 import { buildSpecCrate, buildSpecInternalCrate } from '../proof-crate.fixtures.ts';
 import {
   specProgramProject,

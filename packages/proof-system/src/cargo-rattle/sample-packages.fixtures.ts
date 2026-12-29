@@ -11,8 +11,8 @@ import { parseJsonText } from '@rattlebell/contract/json-text';
 import { MANIFEST_FILE_NAME, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
-import { projectRules } from '../package-rules.ts';
-import { loadPackageSources } from '../package-sources.ts';
+import { projectRules } from '../package/rules.ts';
+import { loadPackageSources } from '../package/sources.ts';
 import { buildSpecManifest } from '../project-manifest.fixtures.ts';
 import { loadProofCrate, loadProofPrograms } from '../proof-crate.ts';
 import { buildProofProject } from '../proof-project.ts';

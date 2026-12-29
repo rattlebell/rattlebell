@@ -4,13 +4,8 @@ import { join } from 'node:path';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import {
-  copyPackageFiles,
-  findPackageFilePaths,
-  findSourceFolderFilePaths,
-  loadPackageSources,
-} from './package-sources.ts';
-import { createSpecPackage } from './spec-package.fixtures.ts';
+import { createSpecPackage } from '../spec-package.fixtures.ts';
+import { copyPackageFiles, findPackageFilePaths, findSourceFolderFilePaths, loadPackageSources } from './sources.ts';
 
 describe('findSourceFolderFilePaths', () =>
 {

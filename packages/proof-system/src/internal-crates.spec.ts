@@ -1,4 +1,4 @@
-import type { PackageRules } from './package-rules.ts';
+import type { PackageRules } from './package/rules.ts';
 
 import { symlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
 import { loadInternalCrateFolders } from './internal-crates.ts';
-import { checkedRules, dependencyRules, packedRules, projectRules } from './package-rules.ts';
+import { checkedRules, dependencyRules, packedRules, projectRules } from './package/rules.ts';
 import { createSpecPackage } from './spec-package.fixtures.ts';
 
 const loadSpecFolders = (

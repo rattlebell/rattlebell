@@ -1,4 +1,4 @@
-import type { NestedPackageRule } from './package-entries.ts';
+import type { NestedPackageRule } from './entries.ts';
 
 import {
   CRATE_NAME_MAX_LENGTH,

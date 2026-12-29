@@ -1,7 +1,7 @@
 import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { CrateName, InternalCrateName, PackageName, ProgramName } from '@rattlebell/contract/names';
 
-import type { CrateCycle } from './crate-graph.ts';
+import type { CrateCycle } from './crate/graph.ts';
 import type {
   CrateFolder,
   PackageEntries,
@@ -17,7 +17,7 @@ import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { getRootProgramName, listSortedPackageNames } from '@rattlebell/contract/names';
 
-import { buildCrateClosures, orderByUses } from './crate-graph.ts';
+import { buildCrateClosures, orderByUses } from './crate/graph.ts';
 import { crateRootFileNames } from './source-folders.ts';
 
 // What a proof takes from rattlebell.json, as the package or the project states it there.
@@ -118,7 +118,7 @@ const joinProgramNames = (
 export const namePackagePrograms = <TProgram extends CrateFolder<ProgramName>>(params: {
   packageName: PackageName;
   rootFilePath: string;
-  // As loadProgramFolders of package-programs.ts or loadProofPrograms of proof-crate.ts reads them.
+  // As loadProgramFolders of package/programs.ts or loadProofPrograms of proof-crate.ts reads them.
   programs: PackageEntries<TProgram>;
 }): {
   // Every program, the one of the root file first.
