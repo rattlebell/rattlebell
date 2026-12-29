@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { readSourcesRejected } from './build-answer.ts';
 import {
   buildReportReader,
-  readCrateName,
+  readPackageName,
   readReportEnd,
   takeSourceError,
   toolErrorLineSchema,
@@ -87,7 +87,7 @@ type ContractsFindings = {
   // The crate the next functions belong to; null before the first one.
   crateLine: CrateLine | null;
   // An entry for each package of the project, in its order, with the functions of each of its crates.
-  functionsByCrate: Map<PackageName, FunctionContract[]>;
+  functionsByPackage: Map<PackageName, FunctionContract[]>;
   // Those the project does not hold among them.
   functionLineCount: number;
   errors: ToolSourceError[];
@@ -178,16 +178,16 @@ const takeFunctionLine = (params: {
     return { kind: 'found', findings: counted };
   }
 
-  const crateName = readCrateName(params.toolProject, crateLine.crate);
+  const packageName = readPackageName(params.toolProject, crateLine.crate);
 
-  if (!crateName.success)
+  if (!packageName.success)
   {
-    return { kind: 'unreadable', cause: crateName.error };
+    return { kind: 'unreadable', cause: packageName.error };
   }
 
   const place = findSourcePlace({
     toolProject: params.toolProject,
-    crateName: crateName.value,
+    crateName: packageName.value,
     toolPlace: params.line.at,
   });
 
@@ -198,16 +198,16 @@ const takeFunctionLine = (params: {
 
   const functionContract = toFunctionContract({
     toolProject: params.toolProject,
-    crateName: crateName.value,
+    crateName: packageName.value,
     place: place,
     line: params.line,
   });
 
-  const crateFunctions = counted.functionsByCrate.get(crateName.value) ?? [];
-  const functionsByCrate = new Map(counted.functionsByCrate)
-    .set(crateName.value, [...crateFunctions, functionContract]);
+  const packageFunctions = counted.functionsByPackage.get(packageName.value) ?? [];
+  const functionsByPackage = new Map(counted.functionsByPackage)
+    .set(packageName.value, [...packageFunctions, functionContract]);
 
-  return { kind: 'found', findings: { ...counted, functionsByCrate: functionsByCrate } };
+  return { kind: 'found', findings: { ...counted, functionsByPackage: functionsByPackage } };
 };
 
 export const buildFunctionsReportReader = (
@@ -218,7 +218,7 @@ export const buildFunctionsReportReader = (
 
   return buildReportReader({
     schema: contractsLineSchema,
-    noFindings: { crateLine: null, functionsByCrate: noFunctions, functionLineCount: 0, errors: [] },
+    noFindings: { crateLine: null, functionsByPackage: noFunctions, functionLineCount: 0, errors: [] },
     readLine: (findings: ContractsFindings, line): ContractsLineEffect =>
     {
       switch (line.reason)
@@ -237,16 +237,16 @@ export const buildFunctionsReportReader = (
 };
 
 // The tool lists the functions of a file in an order of its own.
-const sortBySource = (crateFunctions: FunctionContract[]): FunctionContract[] =>
+const sortBySource = (packageFunctions: FunctionContract[]): FunctionContract[] =>
 {
-  const filePaths = [...new Set(crateFunctions.map((entry) => entry.place.path))];
+  const filePaths = [...new Set(packageFunctions.map((entry) => entry.place.path))];
   const filePositions = new Map(filePaths.map((filePath, position) => [filePath, position]));
   const getFilePosition = (entry: FunctionContract): number =>
   {
     return filePositions.get(entry.place.path) ?? 0;
   };
 
-  return crateFunctions.toSorted((left, right) =>
+  return packageFunctions.toSorted((left, right) =>
   {
     return getFilePosition(left) - getFilePosition(right)
       || left.place.line - right.place.line
@@ -304,7 +304,7 @@ export const readFunctionsOutcome = (run: ContractsRun): Result<FunctionsOutcome
     };
   }
 
-  const functions = [...findings.functionsByCrate.values()].flatMap(sortBySource);
+  const functions = [...findings.functionsByPackage.values()].flatMap(sortBySource);
 
   return { success: true, value: { kind: 'loaded', functions: functions } };
 };

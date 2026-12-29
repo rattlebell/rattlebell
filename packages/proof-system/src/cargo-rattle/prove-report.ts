@@ -20,13 +20,13 @@ import { z } from 'zod';
 import {
   buildReportReader,
   isProofRejection,
-  readCrateName,
+  readPackageName,
   readSourceError,
   removeQuotedText,
   toolErrorLineSchema,
   toolPlaceShape,
 } from './diagnostic-lines.ts';
-import { findAnsweringCrateName, findPackagePath, findSourcePlace } from './tool-project.ts';
+import { findAnsweringPackageName, findPackagePath, findSourcePlace } from './tool-project.ts';
 
 const toPastePurpose = (toolPurpose: string): ProofPaste['purpose'] =>
 {
@@ -269,8 +269,9 @@ const findForeignFunctionName = (message: string): string | null =>
   return null;
 };
 
-// The tool names the program as the crate of such an error, whichever crate holds the call.
-const findForeignCallCrateName = (params: {
+// The package that answers for the call. The tool names the program as the crate of such an error, whichever crate holds
+// the call.
+const findForeignCallPackageName = (params: {
   toolProject: ToolProject;
   line: ToolErrorLine;
   functionName: string;
@@ -281,11 +282,13 @@ const findForeignCallCrateName = (params: {
 
   for (const toolCrateName of [userName, declaringName])
   {
-    const crateName = toolCrateName === undefined ? null : findAnsweringCrateName(params.toolProject, toolCrateName);
+    const packageName = toolCrateName === undefined
+      ? null
+      : findAnsweringPackageName(params.toolProject, toolCrateName);
 
-    if (crateName !== null)
+    if (packageName !== null)
     {
-      return crateName;
+      return packageName;
     }
   }
 
@@ -297,7 +300,7 @@ const allocatorClashPattern = /^`([^`]+)` and `([^`]+)` both define `global::ext
 
 // The package of the library whose allocator clashes with that of the generated program. Null for a clash between crates
 // of the project, which no program can link.
-const findAllocatorCrateName = (toolProject: ToolProject, message: string): PackageName | null =>
+const findAllocatorPackageName = (toolProject: ToolProject, message: string): PackageName | null =>
 {
   const clashingNames = allocatorClashPattern.exec(message)?.slice(1) ?? [];
   const clashingCrates = toolProject.crates.filter((crate) => clashingNames.includes(crate.name));
@@ -379,16 +382,16 @@ const takeGoalLine = (params: {
   line: GoalLine;
 }): ProveLineEffect =>
 {
-  const crateName = readCrateName(params.toolProject, params.line.crate);
+  const packageName = readPackageName(params.toolProject, params.line.crate);
 
-  if (!crateName.success)
+  if (!packageName.success)
   {
-    return { kind: 'unreadable', cause: crateName.error };
+    return { kind: 'unreadable', cause: packageName.error };
   }
 
   const place = findSourcePlace({
     toolProject: params.toolProject,
-    crateName: crateName.value,
+    crateName: packageName.value,
     toolPlace: params.line,
   });
 
@@ -406,14 +409,14 @@ const takeGoalLine = (params: {
     place: place,
     declaration: params.line.declaration,
     isTimedOut: params.line.status === TIMED_OUT_GOAL_STATUS,
-    details: readGoalDetails({ toolProject: params.toolProject, crateName: crateName.value, line: params.line }),
+    details: readGoalDetails({ toolProject: params.toolProject, crateName: packageName.value, line: params.line }),
   };
 
   return {
     kind: 'found',
     findings: {
       ...params.findings,
-      crates: addToItsCrate(params.findings.crates, { crateName: crateName.value, finding: goal }),
+      crates: addToItsCrate(params.findings.crates, { crateName: packageName.value, finding: goal }),
     },
   };
 };
@@ -464,32 +467,32 @@ const readErrorFinding = (toolProject: ToolProject, line: ToolErrorLine): Result
 
   if (foreignFunctionName !== null)
   {
-    const crateName = findForeignCallCrateName({
+    const packageName = findForeignCallPackageName({
       toolProject: toolProject,
       line: line,
       functionName: foreignFunctionName,
     });
-    const error = readErrorOfCrate({ toolProject: toolProject, crateName: crateName, line: line });
+    const error = readErrorOfCrate({ toolProject: toolProject, crateName: packageName, line: line });
 
     return {
       success: true,
       value: {
-        crateName: crateName,
+        crateName: packageName,
         finding: { kind: 'foreign-call', ...error, foreignFunctionName: foreignFunctionName },
       },
     };
   }
 
-  const allocatorCrateName = findAllocatorCrateName(toolProject, line.message);
+  const allocatorPackageName = findAllocatorPackageName(toolProject, line.message);
 
-  if (allocatorCrateName !== null)
+  if (allocatorPackageName !== null)
   {
-    const error = readErrorOfCrate({ toolProject: toolProject, crateName: allocatorCrateName, line: line });
+    const error = readErrorOfCrate({ toolProject: toolProject, crateName: allocatorPackageName, line: line });
 
     return {
       success: true,
       value: {
-        crateName: allocatorCrateName,
+        crateName: allocatorPackageName,
         finding: { kind: 'unsupported-setting', ...error, settingName: 'global-allocator' },
       },
     };

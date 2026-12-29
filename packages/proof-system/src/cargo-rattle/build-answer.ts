@@ -12,10 +12,11 @@ import {
   isCompileRejection,
   locateSourceError,
   NO_MORE_TEXT,
+  readPlaceLine,
   removeProjectFolderPath,
   removeQuotedText,
 } from './diagnostic-lines.ts';
-import { findAnsweringCrateNameOfFile } from './tool-project.ts';
+import { findAnsweringPackageNameOfFile } from './tool-project.ts';
 
 // The compiler names the code of an error that has one, such as `error[moved-value]: `.
 const errorPrefixPattern = /error(?:\[[^\]]+\])?: /u;
@@ -88,15 +89,6 @@ type PrintedError = {
   // null where the line below the message names none.
   place: ToolPlace | null;
   followingLines: string[];
-};
-
-const placeLinePattern = /^ *--> (.+):(\d+):(\d+)$/u;
-
-const readPlaceLine = (line: string): ToolPlace | null =>
-{
-  const [, file, lineText, columnText] = placeLinePattern.exec(line) ?? [];
-
-  return file === undefined ? null : { file: file, line: Number(lineText), column: Number(columnText) };
 };
 
 const listPrintedErrors = (errorLines: string[]): PrintedError[] =>
@@ -262,7 +254,7 @@ const listPrintedSourceErrors = (toolProject: ToolProject, errorLines: string[])
 
     const missingFilePath = findMissingFilePath(message);
 
-    if (missingFilePath !== null && findAnsweringCrateNameOfFile(toolProject, missingFilePath) !== null)
+    if (missingFilePath !== null && findAnsweringPackageNameOfFile(toolProject, missingFilePath) !== null)
     {
       return [locateSourceError(toolProject, { message: message, file: missingFilePath, line: null, column: null })];
     }

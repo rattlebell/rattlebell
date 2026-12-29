@@ -18,7 +18,6 @@ import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/sys
 import { loadFolderEntries } from '../package/entries.ts';
 import { copyPackageFiles, findFolderFilePaths, findSourceFolderFilePaths } from '../package/sources.ts';
 import { TESTS_FOLDER_NAME } from '../package/tests.ts';
-import { SAME_FOLDER_PATH } from '../proof-project.ts';
 import { crateRootFileNames, getFileName } from '../source-folders.ts';
 import { getRecipePath } from './proof-kit.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
@@ -223,7 +222,7 @@ const computeProofInputDigest = (
 
 export type WrittenProject = {
   // The packages that hold no regular file at the path of their root.
-  rootlessCrateNames: PackageName[];
+  rootlessPackageNames: PackageName[];
   // As the one of ProofOutcome.
   proofInputDigest: Integrity;
 };
@@ -253,7 +252,7 @@ export const writeToolProject = async (params: {
         await writeFile(filePath, file.text);
       }
 
-      const rootlessCrateNames: PackageName[] = [];
+      const rootlessPackageNames: PackageName[] = [];
       const inputFiles: ProofInputFile[] = [];
 
       for (const crate of params.toolProject.crates.filter((entry) => entry.kind !== 'generated-program'))
@@ -273,9 +272,9 @@ export const writeToolProject = async (params: {
         );
 
         // A crate below bins/ or crates/ without its root file is a fault of that folder already.
-        if (crate.sourceFolderPath === SAME_FOLDER_PATH && !copiedPaths.includes(crate.rootFilePath))
+        if (crate.role.kind === 'main' && !copiedPaths.includes(crate.rootFilePath))
         {
-          rootlessCrateNames.push(crate.package.name);
+          rootlessPackageNames.push(crate.package.name);
         }
       }
 
@@ -291,7 +290,7 @@ export const writeToolProject = async (params: {
       }
 
       return {
-        rootlessCrateNames: rootlessCrateNames,
+        rootlessPackageNames: rootlessPackageNames,
         proofInputDigest: computeProofInputDigest(params.toolProject, inputFiles, params.basis),
       };
     },
