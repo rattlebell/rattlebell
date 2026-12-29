@@ -18,6 +18,7 @@ import { addCommand } from '../add.ts';
 import { auditCommand } from '../audit.ts';
 import { capabilitiesCommand } from '../capabilities.ts';
 import { whyCommand } from '../why.ts';
+import { ENTRIES_MAX_COUNT } from './answer.ts';
 import { loadNamedPackage } from './named-package.ts';
 import { defineTool } from './tool.ts';
 
@@ -38,8 +39,6 @@ type AddAnswer =
     gainedCapabilities: CapabilityReview['gained'];
     unreadCapabilities: CapabilityReview['unread'];
   };
-
-const ENTRIES_MAX_COUNT = 50;
 
 const lockedPackageSchema = z.string().optional().describe(
   'Answer this package of the lockfile alone, such as @acme/http, or the project by its own name. Leave it out for all.',

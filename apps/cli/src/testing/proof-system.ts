@@ -37,6 +37,7 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecCrateFunction } from '@rattlebell/proof-system/crate-function.fixtures';
 
 import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from '../lib/store.ts';
@@ -119,6 +120,14 @@ export const specDependencyRefusedAnswer: CheckAnswer = {
   state: 'refused',
   cause: { kind: 'dependency-refused', name: packageNameSchema.parse('geometry'), version: specCrateVersion },
 };
+
+export const specRejectedAnswer: CheckAnswer = {
+  state: 'refused',
+  cause: { kind: 'source-rejected', message: 'expected `;`', place: specOpenGoal.place },
+};
+
+// Of geometry, in another language, so a capability of its package.
+export const specMeasuringFunction = buildSpecCrateFunction('geometry::measure', { isForeignCode: true });
 
 export const specProofSystemIdentity: ProofSystemIdentity = { name: 'spec-prover', methodVersion: 7 };
 

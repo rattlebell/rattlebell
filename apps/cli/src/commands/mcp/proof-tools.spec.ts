@@ -52,7 +52,7 @@ const runProve = async (proofSystem: SpecProofSystem, input: Record<string, unkn
 {
   const { machine } = await createSpecInstalledCheckout(proofSystem);
 
-  return runSpecTool({ tool: proveTool, input: input, context: machine.buildContext({ isOffline: false }) });
+  return runSpecTool({ machine: machine, tool: proveTool, input: input });
 };
 
 beforeEach(() =>
@@ -187,9 +187,11 @@ describe('check', () =>
       },
     });
     const { machine } = await createSpecInstalledCheckout(proofSystem);
-    const context = machine.buildContext({ isOffline: false });
 
-    return { answer: await runSpecTool({ tool: checkTool, input: input, context: context }), proofSystem: proofSystem };
+    return {
+      answer: await runSpecTool({ machine: machine, tool: checkTool, input: input }),
+      proofSystem: proofSystem,
+    };
   };
 
   it('answers a refused project as a result, the goals of the project first', async () =>
