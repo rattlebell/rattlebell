@@ -183,15 +183,15 @@ export const findYoungCall = (params: Pick<FixStepParams, 'manifest' | 'name' | 
   }
 };
 
-const listClosingSteps = (params: FixStepParams, call: TakingCall | null): FixStep[] =>
+const listClosingSteps = (params: FixStepParams): FixStep[] =>
 {
   // Also after a call that moves the package itself, which takes the newest version of its range, and another advisory
   // may reach that one.
   const auditStep: FixStep = { kind: 'command', command: formatAdvisoryFixCommand(params.registry) };
-  const isMovedByCall = call !== null && call.entries.some(([name]) => name === params.name);
 
-  // No advisory reaches the older version, so the audit alone would leave the package at that lock.
-  return params.tookVersion === null || isMovedByCall
+  // No advisory reaches the older version, so the audit alone would leave the package at that lock. So may a call of
+  // bell add --allow-young that names it, where it needs no young version.
+  return params.tookVersion === null
     ? [auditStep]
     : [{ kind: 'command', command: formatUpdateCommand([params.name], params.registry) }, auditStep];
 };
@@ -228,7 +228,7 @@ const listProjectChangeSteps = (
     });
   }
 
-  return [...steps, ...listClosingSteps(params, call)];
+  return [...steps, ...listClosingSteps(params)];
 };
 
 // One per package whose range is in the way.
@@ -256,7 +256,7 @@ export const listFixSteps = (params: FixStepParams): FixStep[] =>
     case 'out-of-range':
       return listProjectChangeSteps(params, params.reason);
     case 'kept-out':
-      return [...listReplacementSteps(params.name, params.reason), ...listClosingSteps(params, null)];
+      return [...listReplacementSteps(params.name, params.reason), ...listClosingSteps(params)];
     case 'yanked':
     case 'not-accepted':
     case 'none-published':
