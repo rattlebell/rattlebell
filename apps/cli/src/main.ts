@@ -369,6 +369,7 @@ type CallerPorts = Pick<
   CommandContext,
   | 'cwd'
   | 'token'
+  | 'credentials'
   | 'fetch'
   | 'report'
   | 'reportsRoutineLines'
@@ -399,7 +400,7 @@ const buildFolderContext = (params: RunSettings & CallerPorts): CommandContext =
       storeFolderPath: storeFolderPath,
       isOffline: params.isOffline,
     }),
-    credentials: createProcessCredentials(params.env),
+    credentials: params.credentials,
     store: createPackageStore(storeFolderPath),
     compilers: createCompilerStore(join(rattlebellHomePath, COMPILERS_FOLDER_NAME)),
     programs: createProgramStore(join(rattlebellHomePath, PROGRAMS_FOLDER_NAME)),
@@ -450,8 +451,26 @@ const refuseCallStdin = (): Promise<never> =>
   return Promise.reject(new Error('The stdin of bell belongs to the protocol, so no call of a client reads it.'));
 };
 
+const refuseCallCredentials = (): Promise<never> =>
+{
+  return Promise.reject(new Error('The login belongs to the person, so no call of a client reads or changes it.'));
+};
+
+const callCredentials: CredentialsStore = {
+  loadToken: refuseCallCredentials,
+  saveToken: refuseCallCredentials,
+  deleteToken: refuseCallCredentials,
+};
+
+const removeRegistryToken = (env: Record<string, string>): Record<string, string> =>
+{
+  return Object.fromEntries(Object.entries(env).filter(([name]) => name !== 'RATTLEBELL_TOKEN'));
+};
+
 const buildProtocolHost = (settings: RunSettings): ProtocolHost =>
 {
+  const callSettings: RunSettings = { ...settings, env: removeRegistryToken(settings.env) };
+
   return {
     openConnection: () =>
     {
@@ -460,9 +479,10 @@ const buildProtocolHost = (settings: RunSettings): ProtocolHost =>
     openCallContext: (call) =>
     {
       return buildFolderContext({
-        ...settings,
+        ...callSettings,
         cwd: call.folderPath,
         token: null,
+        credentials: callCredentials,
         fetch: buildEndingFetch(call.signal),
         report: (event) =>
         {
@@ -481,9 +501,10 @@ const buildProtocolHost = (settings: RunSettings): ProtocolHost =>
 
 export const buildProcessContext: BuildCommandContext = async (params) =>
 {
+  const credentials = createProcessCredentials(params.env);
   const token = await loadRegistryToken({
     env: params.env,
-    credentials: createProcessCredentials(params.env),
+    credentials: credentials,
     registryUrl: params.registryUrl,
   });
 
@@ -500,6 +521,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       ...settings,
       cwd: process.cwd(),
       token: token.value,
+      credentials: credentials,
       fetch: fetch,
       report: params.report,
       reportsRoutineLines: params.reportsRoutineLines,

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 
 import { describe, expect, it } from 'vitest';
@@ -14,6 +13,7 @@ import {
   parseTimeoutSeconds,
   runChildProcess,
 } from './child-process.ts';
+import { isProcessRunning } from './process-state.fixtures.ts';
 import { createTemporaryFolder } from './temporary-folder.fixtures.ts';
 
 type SpecLine = {
@@ -62,38 +62,6 @@ const runSpecScript = (params: SpecRunOptions & { script: string; }): Promise<Sp
 const runSpecSource = (params: SpecRunOptions & { source: string; }): Promise<SpecRun> =>
 {
   return runSpecCommand({ ...params, command: [process.execPath, '-e', params.source] });
-};
-
-// A killed process stays a zombie until its parent reaps it, which the init of a container may do a second or more
-// later, though it ended. Where no /proc lists the state of a process, the check reads the signal alone.
-const isProcessZombie = (processId: number): boolean =>
-{
-  try
-  {
-    const stat = readFileSync(`/proc/${processId}/stat`, 'utf8');
-    // The state follows the name in parentheses, which may itself hold a space or a parenthesis.
-    const stateIndex = stat.lastIndexOf(')') + 2;
-
-    return stat[stateIndex] === 'Z';
-  }
-  catch
-  {
-    return false;
-  }
-};
-
-const isProcessRunning = (processId: number): boolean =>
-{
-  try
-  {
-    process.kill(processId, 0);
-  }
-  catch
-  {
-    return false;
-  }
-
-  return !isProcessZombie(processId);
 };
 
 describe('buildChildProcessEnv', () =>

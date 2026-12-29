@@ -1220,12 +1220,16 @@ describe('buildProcessContext', () =>
       cwd: '/project/inner',
       token: null,
       registryUrl: 'https://r.test',
-      env: specProcessEnv,
       reportsRoutineLines: true,
       askPerson: null,
       programTerminal: null,
       protocolHost: null,
     });
+    expect(context.env).toEqual({ RATTLEBELL_HOME: '/nowhere/rattlebell' });
+    await expect(context.credentials.loadToken('https://r.test')).rejects.toThrow('belongs to the person');
+    await expect(context.credentials.saveToken({ registryUrl: 'https://r.test', token: 'bell_cli_new' })).rejects
+      .toThrow('belongs to the person');
+    await expect(context.credentials.deleteToken('https://r.test')).rejects.toThrow('belongs to the person');
     await expect(context.loadStdin()).rejects.toThrow('belongs to the protocol');
 
     context.report({ kind: 'block-notice', blocks: [buildNote('Look here.')] });

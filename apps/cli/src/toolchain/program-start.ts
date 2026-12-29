@@ -5,6 +5,7 @@ import type { CommandContext, ProgramTerminal } from '../command.ts';
 
 import { runChildProcess } from '@rattlebell/child-process/child-process';
 import { runForegroundProcess } from '@rattlebell/child-process/foreground-process';
+import { stopSignals } from '@rattlebell/child-process/interrupt';
 
 import { parseRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
 
@@ -77,7 +78,7 @@ const createStart = (context: StartContext, reportedSignals: ReportedStartSignal
 
 export const createProgramStart = (context: StartContext): StartProgram =>
 {
-  return createStart(context, { forwardedSignals: ['SIGINT', 'SIGTERM', 'SIGHUP'], childOnlySignals: [] });
+  return createStart(context, { forwardedSignals: stopSignals, childOnlySignals: [] });
 };
 
 // The signals of a script under --json reach the processes they reach at a terminal: its whole group gets the SIGINT of
