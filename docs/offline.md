@@ -85,6 +85,7 @@ A command that has no use without the registry ends with `network-required` and 
 | `bell build`, `bell run`, `bell check`, `bell prove`         | Take the toolchain, the proof kit, and the image of the machine, and pull no image.                   |
 | `bell fmt`                                                   | Takes the toolchain and the image of the machine, with the proof kit where the store holds it.        |
 | `bell diff`                                                  | Takes the saved documents, the packages, the toolchains, and the image of the machine.                |
+| `bell bisect`                                                | Takes the same with the proof kit, for both lockfiles, and leaves out a missing version between them. |
 | `bell new`, `bell init`                                      | Take the pin from the saved list, and write the project without one where no list is saved.           |
 | `bell toolchain install`                                     | Pins a toolchain the store holds.                                                                     |
 | `bell x`, `bell add -g`, `bell update -g`                    | Take a program this machine downloaded before. `bell fetch` brings none, since no lockfile names one. |
