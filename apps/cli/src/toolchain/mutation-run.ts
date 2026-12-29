@@ -30,7 +30,7 @@ import { formatCount } from '../lib/format-count.ts';
 import { toProjectRelativePath } from '../lib/project.ts';
 import { loadSourceFiles } from '../lib/source-files.ts';
 import { describeProofAnswer } from '../resolve/answer-text.ts';
-import { quoteForeignText } from '../resolve/foreign-text.ts';
+import { quoteForeignText } from '@rattlebell/contract/foreign-text';
 import { listOwnFunctions, parseFunctionSelector, selectFunctions } from '../resolve/mutation/function-selection.ts';
 import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from '../resolve/mutation/mutant-batches.ts';
 import { listMutants, orderMutants, plantMutants } from '../resolve/mutation/mutants.ts';

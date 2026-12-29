@@ -221,7 +221,7 @@ describe('mutateProject', () =>
   {
     const error = { crateName: packageNameSchema.parse('app'), message: 'expected `;`', place: null };
     const project = await setUpSpecMutatedProject(createSpecMutationProver({
-      loadContracts: () =>
+      loadFunctions: () =>
       {
         return Promise.resolve({ success: true, value: { kind: 'sources-rejected', errors: [error] } });
       },

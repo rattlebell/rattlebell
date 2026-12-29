@@ -9,7 +9,7 @@ import { formatCount } from '../lib/format-count.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { buildAside, buildNote, buildStatus, listBarParts, parseAsideProse } from '../output/blocks.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
-import { toOneLine } from '../resolve/foreign-text.ts';
+import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { getMutateExitStatus } from '../resolve/mutation/mutate-result.ts';
 import { MUTATE_COMMAND_TEXT, mutateProject } from '../toolchain/mutation-run.ts';
 import { openProofRun } from '../toolchain/project-run.ts';
