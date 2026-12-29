@@ -9,7 +9,8 @@ import type { ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
 import { advisorySeverities, compareSeverities } from '@rattlebell/contract/advisories';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { formatLimitedList, formatReleaseAgeEnd, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
+import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
+import { formatReleaseAgeEnd, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { DependencyChainLink } from '../lib/dependency-chains.ts';

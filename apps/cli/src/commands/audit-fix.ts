@@ -17,7 +17,7 @@ import type { AdvisoryFix } from '../resolve/advisory-fix.ts';
 import type { HeldFix } from '../resolve/held-fix.ts';
 import type { AffectedVersion } from '../resolve/locked-versions.ts';
 import type { LoadDocument, LocalPackage } from '../resolve/resolve.ts';
-import type { LoadToolchains } from './toolchain-entry.ts';
+import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 
 import { formatAdvisoryFixCommand } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
