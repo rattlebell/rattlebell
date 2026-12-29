@@ -63,21 +63,36 @@ jobs:
         run: wsl bash --login scripts/run-in-wsl2.sh project in_linux
       - name: Prove a project in the file system of Windows
         run: wsl bash --login scripts/run-in-wsl2.sh project /mnt/c/wsl2/in_windows
+      # The second clone is one of a project older than the .gitattributes bell new writes.
       - name: Clone the project with Git for Windows
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          git config --global core.autocrlf true
+          git config --global user.name tester
+          git config --global user.email tester@example.com
           Set-Location C:\wsl2\in_windows
           git init --quiet
-          git config user.name tester
-          git config user.email tester@example.com
           git add --all
           git commit --quiet --message 'A project of bell new'
-          git clone --config core.autocrlf=true . ..\with_attributes
+          git clone . ..\with_attributes
           git rm --cached .gitattributes
           git commit --quiet --message 'Without .gitattributes'
-          git clone --config core.autocrlf=true . ..\without_attributes
-      - name: Prove the clones
-        run: wsl bash --login scripts/run-in-wsl2.sh clones /mnt/c/wsl2
+          git clone . ..\without_attributes
+      - name: Prove the clone with LF
+        run: wsl bash --login scripts/run-in-wsl2.sh lf-clone /mnt/c/wsl2/with_attributes
+      - name: Refuse the clone with CRLF
+        run: wsl bash --login scripts/run-in-wsl2.sh crlf-clone /mnt/c/wsl2/without_attributes
+      - name: Mend the clone as docs/windows.md says, and prove it
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Push-Location C:\wsl2\without_attributes
+          Set-Content -LiteralPath .gitattributes -Value '* text=auto eol=lf'
+          git add .gitattributes
+          git commit --message 'Check out with LF'
+          git rm -r --cached --quiet .
+          git reset --hard
+          Pop-Location
+          wsl bash --login scripts/run-in-wsl2.sh lf-clone /mnt/c/wsl2/without_attributes
       - name: Set the clock wrong
         run: wsl bash --login scripts/run-in-wsl2.sh wrong-clock
       - name: Set the clock right by a new start of WSL2
