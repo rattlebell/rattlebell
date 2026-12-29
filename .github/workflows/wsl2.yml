@@ -1,7 +1,7 @@
 name: WSL2
 
-# Runs bell in Ubuntu under WSL2 as docs/windows.md describes it, from the install to a proof, on each change of its own
-# two files and once a week, since WSL2, Ubuntu, and the runner change without a commit here.
+# Runs bell in Ubuntu under WSL2 as a user does, from the install to a proof, on each change of its own two files and
+# once a week, since WSL2, Ubuntu, and the runner change without a commit here.
 on:
   pull_request:
     paths:
@@ -15,6 +15,15 @@ permissions:
   contents: read
 
 jobs:
+  script:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck scripts/run-in-wsl2.sh
+
   wsl2:
     runs-on: windows-latest
     timeout-minutes: 45
@@ -69,5 +78,9 @@ jobs:
           git clone --config core.autocrlf=true . ..\without_attributes
       - name: Prove the clones
         run: wsl bash --login scripts/run-in-wsl2.sh clones /mnt/c/wsl2
-      - name: Set the clock wrong and right again
-        run: wsl bash --login scripts/run-in-wsl2.sh clock
+      - name: Set the clock wrong
+        run: wsl bash --login scripts/run-in-wsl2.sh wrong-clock
+      - name: Set the clock right by a new start of WSL2
+        run: |
+          wsl --shutdown
+          wsl bash --login scripts/run-in-wsl2.sh right-clock
