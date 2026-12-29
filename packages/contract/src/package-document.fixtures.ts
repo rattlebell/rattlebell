@@ -171,12 +171,13 @@ const buildPackageChecks = (platform: SpecPlatform): SpecPackageCheck[] =>
 // buildSpecVersionEntry, and the schema brands the rest.
 export const buildSpecPackageVersion = (params: SpecPackageVersionParams): PackageVersion =>
 {
-  const { name, version, platform = 'accepted', ...fields } = params;
+  const { name, version, platform = 'accepted', advisories = [], ...fields } = params;
 
   return packageVersionSchema.parse(buildSpecVersionEntry(version, {
     description: `The package ${name}.`,
     license: 'MIT',
     ...fields,
+    advisories: advisories ?? undefined,
     checks: buildPackageChecks(platform),
   }));
 };

@@ -430,17 +430,15 @@ const listReachingAdvisories = (
 
 export const buildAdvisoryReport = (locked: AnsweredLockedVersion[]): AdvisoryReport =>
 {
+  const versions = locked.map((answered) =>
+  {
+    return { name: answered.name, version: answered.version, listed: findAnsweredVersion(answered) };
+  });
+
   return {
-    affected: locked.flatMap((answered) =>
-    {
-      return listReachingAdvisories({
-        name: answered.name,
-        version: answered.version,
-        listed: findAnsweredVersion(answered),
-      });
-    }),
-    unserved: locked.filter((answered) => findAnsweredVersion(answered)?.advisories === null)
-      .map((answered) => answered.name),
+    affected: versions.flatMap(listReachingAdvisories),
+    unserved: versions.filter(({ listed }) => listed !== null && listed.advisories === undefined)
+      .map(({ name }) => name),
   };
 };
 
