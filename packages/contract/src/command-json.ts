@@ -4,14 +4,13 @@ import type { PlatformCheckRefusal } from './platform-checks.ts';
 
 import { bellErrorSchema } from './errors.ts';
 import { CHECK_GOAL_MAX_COUNT, CHECK_SOURCE_MESSAGE_MAX_LENGTH } from './limits.ts';
-import { packageNameSchema } from './names.ts';
 import {
   failedGoalSchema,
   platformCheckProvenanceSchema,
   platformCheckRefusalSchema,
   sourcePlaceSchema,
 } from './platform-checks.ts';
-import { versionSchema } from './versions.ts';
+import { versionIdentitySchema } from './version-identity.ts';
 
 // When the oldest answer of the registry that a run offline took from the store was loaded; absent where it took none.
 const commandAsOfSchema = z.iso.datetime().optional();
@@ -26,8 +25,6 @@ const buildCommandJsonDocumentSchema = <TResult extends z.ZodType>(resultSchema:
 };
 
 export type CommandJsonDocument = z.infer<ReturnType<typeof buildCommandJsonDocumentSchema<z.ZodUnknown>>>;
-
-const checkPackageIdentitySchema = z.object({ name: packageNameSchema, version: versionSchema });
 
 // The refusals of platformCheckRefusalSchema, and one that `bell check` alone reports.
 /** @deprecated Replaced by the cause of a refused checkAnswerSchema in checks.ts. */
@@ -56,14 +53,14 @@ export const isPlatformCheckRefusal = (refusal: CheckCommandRefusal): refusal is
 /** @deprecated It has no successor yet: bell adds one over checkAnswerSchema with its new check command. */
 export const checkCommandResultSchema = z.object({
   packages: z.array(z.discriminatedUnion('state', [
-    checkPackageIdentitySchema.extend({ state: z.literal('accepted') }),
-    checkPackageIdentitySchema.extend({
+    versionIdentitySchema.extend({ state: z.literal('accepted') }),
+    versionIdentitySchema.extend({
       state: z.literal('refused'),
       refusal: checkCommandRefusalSchema,
       // Every goal of the failed step, the one of the refusal first; only beside a refusal of the kind goal-failed.
       goals: z.array(failedGoalSchema).min(1).max(CHECK_GOAL_MAX_COUNT).optional(),
     }),
-    checkPackageIdentitySchema.extend({ state: z.literal('undecided'), cause: z.unknown() }),
+    versionIdentitySchema.extend({ state: z.literal('undecided'), cause: z.unknown() }),
   ])),
   // The target the check ran for, as text, because a reader older than the CLI knows no target added since; it and the
   // provenance are absent from the result of a CLI older than both.
