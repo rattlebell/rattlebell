@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildSpecFoundationCompiler } from './compilers.fixtures.ts';
-import { builtContractsDocumentSchema, contractsDocumentSchema } from './contracts-document.ts';
+import {
+  builtContractsDocumentSchema,
+  contractsDocumentReadingSchema,
+  contractsDocumentSchema,
+} from './contracts-document.ts';
 import { getJsonByteCount } from './json-text.ts';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES, CONTRACTS_DOCUMENT_MAX_BYTES } from './limits.ts';
 import { scoredDimensions } from './package-scores.ts';
@@ -147,6 +151,32 @@ describe('contractsDocumentSchema', () =>
   });
 });
 
+describe('contractsDocumentReadingSchema', () =>
+{
+  const availableReading = { state: 'available', ...publishedDocument };
+
+  it.each([availableReading, { state: 'pending' }, { state: 'none' }])(
+    'reads a version whose document is $state',
+    (reading) =>
+    {
+      expect(contractsDocumentReadingSchema.parse(reading)).toEqual(reading);
+    },
+  );
+
+  it('answers a document that contractsDocumentSchema reads', () =>
+  {
+    expect(contractsDocumentSchema.parse(availableReading)).toEqual(publishedDocument);
+  });
+
+  it.each([{ state: 'refused' }, { state: 'available' }, publishedDocument])(
+    'refuses %j, which has an unknown state, no document, or no state',
+    (answer) =>
+    {
+      expect(contractsDocumentReadingSchema.safeParse(answer).success).toBe(false);
+    },
+  );
+});
+
 it.each([
   { name: 'builtContractsDocumentSchema', schema: builtContractsDocumentSchema },
   { name: 'contractsDocumentSchema', schema: contractsDocumentSchema },
@@ -169,7 +199,7 @@ it.each([
   });
 });
 
-it('has room in the served document for every claim of every function of a built one', () =>
+it('has room in the answer of the registry for its state and every claim of every function of a built document', () =>
 {
   // The shortest function the schema takes, and the longest findings of it without a counterexample.
   const smallestFunction = {
@@ -203,6 +233,8 @@ it('has room in the served document for every claim of every function of a built
 
   const functionCount = Math.floor(BUILT_CONTRACTS_DOCUMENT_MAX_BYTES / getJsonByteCount(smallestFunction));
   const findingsBytes = getJsonByteCount(filledFunction) - getJsonByteCount(smallestFunction);
+  const stateBytes = getJsonByteCount({ state: 'available' });
 
-  expect(BUILT_CONTRACTS_DOCUMENT_MAX_BYTES + functionCount * findingsBytes).toBeLessThan(CONTRACTS_DOCUMENT_MAX_BYTES);
+  expect(BUILT_CONTRACTS_DOCUMENT_MAX_BYTES + functionCount * findingsBytes + stateBytes)
+    .toBeLessThan(CONTRACTS_DOCUMENT_MAX_BYTES);
 });

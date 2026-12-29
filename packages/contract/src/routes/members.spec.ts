@@ -21,15 +21,21 @@ describe('membersRoutes', () =>
     },
   );
 
-  it.each(['getPackageDocument', 'getPackageScore', 'listVersionFiles', 'getVersionFile', 'getCheckRun'] as const)(
-    'reads and answers on %s what the public route of the name does',
-    (name) =>
-    {
-      expect(membersRoutes[name].path).toBe(`/members${packagesRoutes[name].path}`);
-      expect(membersRoutes[name].request).toBe(packagesRoutes[name].request);
-      expect(membersRoutes[name].response).toBe(packagesRoutes[name].response);
-    },
-  );
+  it.each(
+    [
+      'getPackageDocument',
+      'getPackageScore',
+      'listVersionFiles',
+      'getVersionFile',
+      'getContractsDocument',
+      'getCheckRun',
+    ] as const,
+  )('reads and answers on %s what the public route of the name does', (name) =>
+  {
+    expect(membersRoutes[name].path).toBe(`/members${packagesRoutes[name].path}`);
+    expect(membersRoutes[name].request).toBe(packagesRoutes[name].request);
+    expect(membersRoutes[name].response).toBe(packagesRoutes[name].response);
+  });
 });
 
 describe('listMemberPackages', () =>

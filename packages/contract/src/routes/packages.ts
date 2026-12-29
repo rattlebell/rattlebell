@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { archivePathSchema } from '../archive-paths.ts';
 import { checkRunSchema, latestChecksSchema, versionCheckStateSchema } from '../checks.ts';
 import { compilerKeySchema } from '../compilers.ts';
+import { contractsDocumentReadingSchema } from '../contracts-document.ts';
 import { indexDocumentSchema } from '../index-document.ts';
 import { keywordQuerySchema, keywordSchema } from '../keywords.ts';
 import { ARCHIVE_FILE_MAX_COUNT } from '../limits.ts';
@@ -15,6 +16,7 @@ import {
   platformCheckSchema,
   platformCheckStateSchema,
 } from '../platform-checks.ts';
+import { versionIdentitySchema } from '../version-identity.ts';
 import { versionSchema } from '../versions.ts';
 import { downloadCountSchema } from './downloads.ts';
 import { buildOffsetCursorSchema } from './offset-cursor.ts';
@@ -228,9 +230,7 @@ export const packagesRoutes = {
     method: 'GET',
     path: '/packages/:name/versions/:version/files',
     accepts: [],
-    request: z.object({
-      name: packageNameSchema,
-      version: versionSchema,
+    request: versionIdentitySchema.extend({
       // By the order of the files in the archive, whose last index is the highest offset.
       cursor: buildOffsetCursorSchema(ARCHIVE_FILE_MAX_COUNT - 1).nullable().default(null),
     }),
@@ -242,12 +242,20 @@ export const packagesRoutes = {
     method: 'GET',
     path: '/packages/:name/versions/:version/file',
     accepts: [],
-    request: z.object({
-      name: packageNameSchema,
-      version: versionSchema,
-      path: archivePathSchema,
-    }),
+    request: versionIdentitySchema.extend({ path: archivePathSchema }),
     response: versionFileSchema.extend({ content: versionFileContentSchema }),
+  },
+  // What the functions of a published version promise, and what Rattle proved or refuted of them; not-found for each
+  // version listVersionFiles answers it for. The document is of the check findCountingCheck of package-document.ts gives
+  // without a pin, so a check with a newer compiler can replace the document or take it away. It comes whole, within
+  // CONTRACTS_DOCUMENT_MAX_BYTES.
+  getContractsDocument: {
+    kind: 'json',
+    method: 'GET',
+    path: '/packages/:name/versions/:version/contracts',
+    accepts: [],
+    request: versionIdentitySchema,
+    response: contractsDocumentReadingSchema,
   },
   // The latest run of the check of a version with one compiler, which can differ from what the package document says of
   // it; not-found when the version has no check with that compiler.
@@ -256,7 +264,7 @@ export const packagesRoutes = {
     method: 'GET',
     path: '/packages/:name/versions/:version/checks/:compiler',
     accepts: [],
-    request: z.object({ name: packageNameSchema, version: versionSchema, compiler: compilerKeySchema }),
+    request: versionIdentitySchema.extend({ compiler: compilerKeySchema }),
     response: checkRunSchema,
   },
   // The first checks that finished last over all packages, whatever their answer, and the checks that run now, at most

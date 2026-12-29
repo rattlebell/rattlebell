@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { githubAccountSchema } from '../account.ts';
 import { GITHUB_LOGIN_MAX_LENGTH, READ_TOKEN_MAX_LIFETIME_DAYS, READ_TOKEN_MIN_LIFETIME_DAYS } from '../limits.ts';
 import { packageNameSchema, scopeSchema } from '../names.ts';
-import { integritySchema, versionSchema } from '../versions.ts';
+import { versionIdentitySchema } from '../version-identity.ts';
+import { integritySchema } from '../versions.ts';
 import { organizationsRoutes } from './organizations.ts';
 import {
   packageListingCursorSchema,
@@ -77,6 +78,7 @@ export const membersRoutes = {
   getPackageScore: buildMemberRoute(packagesRoutes.getPackageScore),
   listVersionFiles: buildMemberRoute(packagesRoutes.listVersionFiles),
   getVersionFile: buildMemberRoute(packagesRoutes.getVersionFile),
+  getContractsDocument: buildMemberRoute(packagesRoutes.getContractsDocument),
   getCheckRun: buildMemberRoute(packagesRoutes.getCheckRun),
   // Where to download the tarball without a token until expiresAt.
   getVersionTarball: {
@@ -84,7 +86,7 @@ export const membersRoutes = {
     method: 'GET',
     path: '/members/packages/:name/versions/:version/tarball',
     accepts: readingRouteTokenKinds,
-    request: z.object({ name: packageNameSchema, version: versionSchema }),
+    request: versionIdentitySchema,
     response: z.object({ url: z.url(), expiresAt: z.iso.datetime(), integrity: integritySchema }),
   },
   // Makes every version of the package public, once and for good: no route makes a public package private.
