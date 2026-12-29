@@ -46,7 +46,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 
 `bell --version` keeps to no such limit: it asks on every call, waits up to 2 seconds for the answer once the version is printed, and names a newer version each time.
 
-`bell` never asks in CI, [offline](/docs/offline), under `--json`, when stderr is no terminal, or for `bell completion`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`. Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the line, for `bell --version` too.
+`bell` never asks in CI, [offline](/docs/offline), under `--json`, when stderr is no terminal, for `bell completion`, or for `bell doctor`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`. Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the line, for `bell --version` too.
 
 ## RATTLEBELL_RUNNING_SCRIPTS
 

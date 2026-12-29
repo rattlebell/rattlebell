@@ -1196,6 +1196,16 @@ export const commandCatalogue = {
     guide: installingGuide,
     note: null,
   },
+  doctor: {
+    group: 'machine',
+    alias: null,
+    summary: 'Look for problems of this machine that stop bell or a kept program.',
+    usage: 'bell doctor',
+    options: {},
+    allowPositionals: false,
+    guide: installTheCliGuide,
+    note: 'It works offline, reads no project, and changes nothing. It exits with 1 when it finds a problem.',
+  },
   completion: {
     group: 'machine',
     alias: null,

@@ -23,14 +23,13 @@ import type { TakenYoungVersion } from './published-program.ts';
 import { isCommandFolderOnPath } from '../lib/command-links.ts';
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { findRegistryOption } from '../lib/registry.ts';
-import { quotePosixShellText } from '../lib/shell-arguments.ts';
-import { buildNote, buildStatus } from '../output/blocks.ts';
+import { buildStatus } from '../output/blocks.ts';
 import { formatKeptUpdateCall } from '../resolve/kept-programs.ts';
 import { resolvePublishedPackage } from '../resolve/published-package.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { buildKeptPackageContext, keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
-import { buildCommandTable, listRemovedLines } from './kept-command-blocks.ts';
+import { buildCommandTable, buildFolderNotOnPathBlock, listRemovedLines } from './kept-command-blocks.ts';
 import { listTakenYoungVersions } from './published-program.ts';
 
 const COMMAND_TEXT = 'bell add -g';
@@ -320,20 +319,7 @@ export const addGlobalCommand: Command<'add -g', AddGlobalResult> = {
         lines: listRemovedLines(result.removedCommands),
         body: [buildCommandTable(result.commands)],
       }),
-      ...(isFolderUsed && !result.isCommandFolderOnPath
-        ? [
-          buildStatus({
-            state: 'attention',
-            title: `${result.commandFolder} is not in your PATH. Add this line to the startup file of your shell`,
-            body: [
-              buildNote([{
-                role: 'input',
-                text: `export PATH=${quotePosixShellText(result.commandFolder)}:"$PATH"`,
-              }]),
-            ],
-          }),
-        ]
-        : []),
+      ...(isFolderUsed && !result.isCommandFolderOnPath ? [buildFolderNotOnPathBlock(result.commandFolder)] : []),
     ];
   },
 };
