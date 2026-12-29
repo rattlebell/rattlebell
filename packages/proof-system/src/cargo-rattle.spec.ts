@@ -3,6 +3,7 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
+import type { ContainerFolders } from './cargo-rattle/tool-places.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
 import type { BuildMode, BuildRun, ProofOutcome, ProofRun, ProofSystem, TestRun, TestTarget } from './proof-system.ts';
 
@@ -46,10 +47,17 @@ const refuseToStart: StartTool = () =>
   throw new Error('No run starts the tool here.');
 };
 
-const createSpecProofSystem = (startTool: StartTool): ProofSystem =>
+const createSpecProofSystem = (startTool: StartTool, containerFolders: ContainerFolders | null = null): ProofSystem =>
 {
-  return createCargoRattle({ pythonPath: PYTHON_PATH, pathVariable: '/usr/bin', startTool: startTool });
+  return createCargoRattle({
+    pythonPath: PYTHON_PATH,
+    pathVariable: '/usr/bin',
+    folders: containerFolders,
+    startTool: startTool,
+  });
 };
+
+const specContainerFolders: ContainerFolders = { toolchainFolderPath: '/in/toolchain', workFolderPath: '/in/work' };
 
 const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun & BuildRun & TestRun> =>
 {
@@ -702,6 +710,26 @@ describe('testProject', () =>
     expect(watched.commands).toEqual([['test', '--no-fail-fast', '--json', '--no-doc']]);
   });
 
+  it('cuts the folder a container shows out of what the tool refuses', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    const result = await createSpecProofSystem((params) =>
+    {
+      params.onLine(
+        'stderr',
+        'cargo-rattle: two test programs are named `a`: /in/work/project/a.rt and /in/work/project/A.rt',
+      );
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 1 } });
+    }, specContainerFolders).testProject(run);
+
+    expect(result).toMatchObject({
+      success: true,
+      value: { kind: 'sources-rejected', errors: [{ message: 'two test programs are named `a`: a.rt and A.rt' }] },
+    });
+  });
+
   it('starts nothing for a project with a fault of a program or of a test file', async () =>
   {
     const run = await createSpecRun([greetingPackage]);
@@ -930,15 +958,51 @@ describe('lintProject', () =>
   it.each([
     { title: 'has no proof kit', missingPath: 'prove', code: 'proof-kit-not-installed' },
     { title: 'has a proof kit without its recipe', missingPath: 'prove/recipe.json', code: 'toolchain-not-installed' },
-  ])('fails before it starts anything where the toolchain $title', async (testCase) =>
+  ])('fails before it starts anything where the toolchain $title, with its path on this machine', async (testCase) =>
   {
     const run = await createSpecRun([greetingPackage]);
+    const missingPath = join(run.toolchain.folderPath, testCase.missingPath);
 
-    await rm(join(run.toolchain.folderPath, testCase.missingPath), { recursive: true });
+    await rm(missingPath, { recursive: true });
 
-    const result = await createSpecProofSystem(refuseToStart).lintProject(run);
+    const result = await createSpecProofSystem(refuseToStart, specContainerFolders).lintProject(run);
 
     expect(result).toMatchObject({ success: false, error: { code: testCase.code } });
+    expect(result.success ? null : result.error.message).toContain(missingPath);
+  });
+
+  it('names no path of this machine to a step that runs in a container', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutPackage]);
+    const commands: string[][] = [];
+
+    const result = await createSpecProofSystem((params) =>
+    {
+      commands.push(params.command);
+
+      if (params.command.includes('check'))
+      {
+        return passCheck(params);
+      }
+
+      const isContractStep = params.command.includes('theorem');
+
+      if (isContractStep)
+      {
+        params.onLine('stderr', 'note: --lint-contracts found nothing to warn of');
+      }
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: isContractStep ? 1 : 0 } });
+    }, specContainerFolders).lintProject(run);
+
+    const commandArguments = commands.flat();
+
+    expect(result).toEqual({ success: true, value: { kind: 'linted', lints: [] } });
+    expect(commands.length).toBe(3);
+    expect(commandArguments.join('\n')).not.toContain(run.toolchain.folderPath);
+    expect(commandArguments.join('\n')).not.toContain(run.workFolderPath);
+    expect(commandArguments).toContain('std=/in/toolchain/prove/source/antt/lib/src');
+    expect(commandArguments).toContain('/in/work/target/check/acme__greeting.rti');
   });
 
   it.each<{ title: string; startTool: StartTool; message: string; }>([

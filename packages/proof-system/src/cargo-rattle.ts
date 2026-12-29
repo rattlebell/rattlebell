@@ -5,9 +5,9 @@ import type { Integrity, Version } from '@rattlebell/contract/versions';
 import type { CheckRun } from './cargo-rattle/check-report.ts';
 import type { ToolRunEnd, ToolRunEndFinished } from './cargo-rattle/diagnostic-lines.ts';
 import type { CrateRootFile } from './cargo-rattle/lint-steps.ts';
-import type { ToolFolders } from './cargo-rattle/project-folder.ts';
 import type { CheckedLogic } from './cargo-rattle/proof-kit.ts';
 import type { ToolTestTarget } from './cargo-rattle/test-report.ts';
+import type { ToolFolders, ToolPath } from './cargo-rattle/tool-places.ts';
 import type { ToolProject } from './cargo-rattle/tool-project.ts';
 import type { RunBound, ToolHost, ToolRun } from './cargo-rattle/tool-run.ts';
 import type {
@@ -20,7 +20,6 @@ import type {
   DetailedProofOutcome,
   FunctionsOutcome,
   InstalledProofToolchain,
-  InstalledToolchain,
   LintOutcome,
   ProjectRun,
   ProjectRunTimedOut,
@@ -67,17 +66,17 @@ import { buildOutsideCauseError } from './cargo-rattle/outside-cause-error.ts';
 import { findFunctionCounts, isRoutineLine } from './cargo-rattle/printed-lines.ts';
 import {
   attemptReadTolerating,
-  getToolFolders,
   loadRecipeText,
   loadSourceTexts,
   loadToolText,
   writeToolProject,
 } from './cargo-rattle/project-folder.ts';
 import { buildRejectedFindings, unknownFindings } from './cargo-rattle/proof-findings.ts';
-import { getProofKitPath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
+import { getProofKitPath, getRecipePath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
 import { parseProofRecord, PROOF_RECORD_PATH, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
 import { listToolTestTargets, readDocTestReport, readTestReport } from './cargo-rattle/test-report.ts';
+import { getToolFolders, getToolPlaces, joinToolPath } from './cargo-rattle/tool-places.ts';
 import {
   buildProofToolProject,
   buildTestToolProject,
@@ -120,7 +119,7 @@ const buildToolError = (commandText: string, cause: string): BellError =>
 // The tool takes the proof kit from the folder of its compiler alone, and refuses a link to one.
 const findProofKitError = async (toolchain: InstalledProofToolchain): Promise<BellError | null> =>
 {
-  const proofKitPath = getProofKitPath(toolchain.folderPath);
+  const proofKitPath = getProofKitPath(toolchain.folderPath, join);
   const stats = await attemptReadTolerating({
     subject: 'the proof kit',
     path: proofKitPath,
@@ -148,6 +147,7 @@ const findProofKitError = async (toolchain: InstalledProofToolchain): Promise<Be
 
 type PreparedProject = {
   toolProject: ToolProject;
+  // Of this machine.
   folders: ToolFolders;
   // For which the tool would read no crate.
   errors: SourceError[];
@@ -156,7 +156,7 @@ type PreparedProject = {
 
 const prepareProject = async (toolProject: ToolProject, run: RunFolders): Promise<BellResult<PreparedProject>> =>
 {
-  const folders = getToolFolders(run.workFolderPath);
+  const folders = getToolFolders(run.workFolderPath, join);
   const written = await writeToolProject({
     toolProject: toolProject,
     folders: folders,
@@ -235,20 +235,19 @@ const CHECK_COMMAND_TEXT = 'cargo-rattle check';
 // Whether the compiler takes the sources, which leaves the interface of each crate in the target folder.
 const checkSources = async (params: {
   host: ToolHost;
-  toolchain: InstalledToolchain;
-  prepared: PreparedProject;
+  run: RunFolders;
+  toolProject: ToolProject;
   bound: RunBound;
   reportLine: (line: string) => void;
 }): Promise<BellResult<ToolRun & CheckRun>> =>
 {
   return runReportingTool({
     host: params.host,
-    toolchain: params.toolchain,
-    folders: params.prepared.folders,
+    run: params.run,
     toolArguments: ['check', '--warnings', 'allow'],
     bound: params.bound,
     reportLine: params.reportLine,
-    reader: buildCheckReportReader(params.prepared.toolProject),
+    reader: buildCheckReportReader(params.toolProject),
   });
 };
 
@@ -273,8 +272,8 @@ const checkIncludedFiles = async (params: {
 
   return checkSources({
     host: params.host,
-    toolchain: params.run.toolchain,
-    prepared: prepared.value,
+    run: params.run,
+    toolProject: prepared.value.toolProject,
     bound: params.bound,
     reportLine: ignoreToolLine,
   });
@@ -331,8 +330,7 @@ const runProof = async (params: {
 
   const proof = await runReportingTool({
     host: params.host,
-    toolchain: params.run.toolchain,
-    folders: folders,
+    run: params.run,
     toolArguments: ['prove', ...params.options],
     bound: bound,
     reportLine: (line) =>
@@ -482,7 +480,7 @@ const findInterruptionError = (commandText: string, end: ToolRunEndFinished): Be
 const explainFailedBuild = async (params: {
   host: ToolHost;
   run: ProjectRun;
-  prepared: PreparedProject;
+  toolProject: ToolProject;
   bound: RunBound;
   // The one that did not end well.
   commandText: string;
@@ -498,8 +496,8 @@ const explainFailedBuild = async (params: {
 
   const check = await checkSources({
     host: params.host,
-    toolchain: params.run.toolchain,
-    prepared: params.prepared,
+    run: params.run,
+    toolProject: params.toolProject,
     bound: params.bound,
     reportLine: ignoreToolLine,
   });
@@ -510,7 +508,7 @@ const explainFailedBuild = async (params: {
   }
 
   const refusal = readBuildRefusal({
-    toolProject: params.prepared.toolProject,
+    toolProject: params.toolProject,
     buildErrorLines: params.build.errorLines,
     check: check.value,
   });
@@ -538,8 +536,7 @@ const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<B
   {
     const build = await runTool({
       host: host,
-      toolchain: run.toolchain,
-      folders: folders,
+      run: run,
       toolArguments: [command.name, ...command.options],
       bound: bound,
       reportLine: (line) => reportToolLine(run, line),
@@ -558,7 +555,7 @@ const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<B
       return explainFailedBuild({
         host: host,
         run: run,
-        prepared: opened.prepared,
+        toolProject: toolProject,
         bound: bound,
         commandText: `cargo-rattle ${command.name}`,
         build: build.value,
@@ -607,19 +604,23 @@ type TestCommand = {
 
 // The functions of the targets first. The examples in the docs of the library belong to none of the targets, and the
 // tool answers them in text alone.
-const listTestCommands = (prepared: PreparedProject, run: TestRun): TestCommand[] =>
+const listTestCommands = (params: {
+  toolProject: ToolProject;
+  run: TestRun;
+  // As the tool names it.
+  projectFolderPath: ToolPath;
+}): TestCommand[] =>
 {
-  const { toolProject, folders } = prepared;
-  const targets = listToolTestTargets(toolProject, run.target);
-  const filterArguments = run.nameFilter === null ? [] : [run.nameFilter];
-  const targetOptions = run.target === null ? [] : listTargetOptions(targets);
+  const targets = listToolTestTargets(params.toolProject, params.run.target);
+  const filterArguments = params.run.nameFilter === null ? [] : [params.run.nameFilter];
+  const targetOptions = params.run.target === null ? [] : listTargetOptions(targets);
   const functionCommand: TestCommand = {
     options: [...filterArguments, ...targetOptions, '--no-fail-fast', '--json', '--no-doc'],
-    trailingArguments: run.includesIgnored ? ['--include-ignored'] : [],
+    trailingArguments: params.run.includesIgnored ? ['--include-ignored'] : [],
     readAnswers: (end, outputLines) =>
     {
       return readTestReport({
-        toolProject: toolProject,
+        toolProject: params.toolProject,
         targets: targets,
         end: end,
         lastOutputLine: outputLines.at(-1) ?? null,
@@ -627,7 +628,7 @@ const listTestCommands = (prepared: PreparedProject, run: TestRun): TestCommand[
     },
   };
 
-  if (run.target !== null || toolProject.rootCrate.kind === 'program')
+  if (params.run.target !== null || params.toolProject.rootCrate.kind === 'program')
   {
     return [functionCommand];
   }
@@ -638,9 +639,9 @@ const listTestCommands = (prepared: PreparedProject, run: TestRun): TestCommand[
     readAnswers: (end, outputLines) =>
     {
       return readDocTestReport({
-        toolProject: toolProject,
-        projectFolderPath: folders.projectFolderPath,
-        compilerVersion: run.toolchain.compiler.version,
+        toolProject: params.toolProject,
+        projectFolderPath: params.projectFolderPath,
+        compilerVersion: params.run.toolchain.compiler.version,
         end: end,
         outputLines: outputLines,
       });
@@ -658,16 +659,16 @@ type TestAnswersFound = {
 const runTestCommand = async (params: {
   host: ToolHost;
   run: TestRun;
-  prepared: PreparedProject;
+  toolProject: ToolProject;
+  // As the tool names it.
+  projectFolderPath: ToolPath;
   command: TestCommand;
 }): Promise<BellResult<TestAnswersFound | SourcesRejected>> =>
 {
-  const { toolProject, folders } = params.prepared;
   const outputLines: string[] = [];
   const test = await runTool({
     host: params.host,
-    toolchain: params.run.toolchain,
-    folders: folders,
+    run: params.run,
     toolArguments: ['test', ...params.command.options],
     trailingArguments: params.command.trailingArguments,
     // Nobody but the person who waits knows how long a test may take.
@@ -711,8 +712,8 @@ const runTestCommand = async (params: {
   }
 
   const refusal = readTestRefusal({
-    toolProject: toolProject,
-    projectFolderPath: folders.projectFolderPath,
+    toolProject: params.toolProject,
+    projectFolderPath: params.projectFolderPath,
     errorLines: errorLines,
   });
 
@@ -735,12 +736,20 @@ const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<Tes
     return opened.result;
   }
 
-  const { prepared } = opened;
+  const { toolProject, proofInputDigest } = opened.prepared;
+  const { projectFolderPath } = getToolPlaces(host, run).folders;
+  const commands = listTestCommands({ toolProject: toolProject, run: run, projectFolderPath: projectFolderPath });
   const answers: TestAnswer[] = [];
 
-  for (const command of listTestCommands(prepared, run))
+  for (const command of commands)
   {
-    const tested = await runTestCommand({ host: host, run: run, prepared: prepared, command: command });
+    const tested = await runTestCommand({
+      host: host,
+      run: run,
+      toolProject: toolProject,
+      projectFolderPath: projectFolderPath,
+      command: command,
+    });
 
     if (!tested.success)
     {
@@ -755,7 +764,7 @@ const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<Tes
     answers.push(...tested.value.answers);
   }
 
-  return { success: true, value: { kind: 'tested', tests: answers, proofInputDigest: prepared.proofInputDigest } };
+  return { success: true, value: { kind: 'tested', tests: answers, proofInputDigest: proofInputDigest } };
 };
 
 const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResult<ContractsOutcome>> =>
@@ -770,8 +779,7 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
 
   const contracts = await runReportingTool({
     host: host,
-    toolchain: run.toolchain,
-    folders: opened.prepared.folders,
+    run: run,
     toolArguments: ['contracts', '--all'],
     bound: bound,
     reportLine: (line) => reportToolLine(run, line),
@@ -814,8 +822,7 @@ const loadFunctions = async (host: ToolHost, run: ProjectRun): Promise<BellResul
 
   const listing = await runReportingTool({
     host: host,
-    toolchain: run.toolchain,
-    folders: opened.prepared.folders,
+    run: run,
     toolArguments: ['contracts', '--all'],
     bound: bound,
     reportLine: (line) => reportToolLine(run, line),
@@ -844,12 +851,13 @@ const buildCrateRootFile = (crate: ProofCrate): CrateRootFile =>
 const lintCheckedSources = async (params: {
   host: ToolHost;
   run: ProofRun;
-  prepared: PreparedProject;
+  toolProject: ToolProject;
   logic: CheckedLogic;
   bound: RunBound;
 }): Promise<BellResult<LintOutcome>> =>
 {
-  const { toolProject, folders } = params.prepared;
+  const { toolProject } = params;
+  const { toolchainFolderPath, folders } = getToolPlaces(params.host, params.run);
   const crates = [toolProject.rootCrate, ...toolProject.programs.map((program) => program.crate)];
   const lints: SourceLint[] = [];
 
@@ -861,16 +869,15 @@ const lintCheckedSources = async (params: {
     {
       const step = await runCompiler({
         host: params.host,
-        toolchain: params.run.toolchain,
-        folders: folders,
+        run: params.run,
         bound: params.bound,
         compilerArguments: buildArguments({
           ...buildCrateRootFile(crate),
           otherCrates: toolProject.crates.filter((entry) => entry.name !== crate.name).map(buildCrateRootFile),
-          outputPath: join(folders.temporaryFolderPath, 'linted'),
+          outputPath: joinToolPath(folders.temporaryFolderPath, 'linted'),
           logic: params.logic,
           interfaces: listCrateInterfaces({
-            toolchainFolderPath: params.run.toolchain.folderPath,
+            toolchainFolderPath: toolchainFolderPath,
             targetFolderPath: folders.targetFolderPath,
             crate: crate,
           }),
@@ -921,7 +928,7 @@ const lintProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<Li
     return { success: false, error: proofKitError };
   }
 
-  const proofKitPath = getProofKitPath(run.toolchain.folderPath);
+  const proofKitPath = getProofKitPath(run.toolchain.folderPath, join);
   const recipeText = await loadRecipeText(proofKitPath);
 
   if (!recipeText.success)
@@ -929,11 +936,14 @@ const lintProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<Li
     return recipeText;
   }
 
-  const logic = parseCheckedLogic(recipeText.value, proofKitPath);
+  const { toolchainFolderPath } = getToolPlaces(host, run);
+  const logic = parseCheckedLogic(recipeText.value, getProofKitPath(toolchainFolderPath, joinToolPath));
 
-  if (!logic.success)
+  if (logic === null)
   {
-    return { success: false, error: buildToolchainError(logic.error) };
+    const cause = `its proof kit does not say in ${getRecipePath(proofKitPath)} what its logic is`;
+
+    return { success: false, error: buildToolchainError(cause) };
   }
 
   const opened = await openProject(buildToolProject(run.project), run);
@@ -945,8 +955,8 @@ const lintProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<Li
 
   const check = await checkSources({
     host: host,
-    toolchain: run.toolchain,
-    prepared: opened.prepared,
+    run: run,
+    toolProject: opened.prepared.toolProject,
     bound: bound,
     reportLine: (line) => reportToolLine(run, line),
   });
@@ -976,8 +986,8 @@ const lintProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<Li
       return lintCheckedSources({
         host: host,
         run: run,
-        prepared: opened.prepared,
-        logic: logic.value,
+        toolProject: opened.prepared.toolProject,
+        logic: logic,
         bound: bound,
       });
     case 'without-verdict':

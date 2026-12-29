@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildLintReportReader, lintSteps, readStepLints } from './lint-steps.ts';
 import { compilerBugMessages, readSpecLines, specProjectWithPrograms } from './spec-project.fixtures.ts';
+import { toolPathSchema } from './tool-places.ts';
 import { buildToolProject } from './tool-project.ts';
 
 const toolProject = buildToolProject(specProjectWithPrograms);
@@ -357,13 +358,16 @@ describe('lintSteps', () =>
       { name: 'acme__base', rootFilePath: 'acme__base/src/lib.rt' },
       { name: 'acme__middle', rootFilePath: 'acme__middle/src/lib.rs' },
     ],
-    outputPath: '/work/temporary/linted',
+    outputPath: toolPathSchema.parse('/work/temporary/linted'),
     logic: {
-      hashesPath: '/kit/logic.hashes',
-      checkedLogicPath: '/kit/checked_logic',
-      sources: [{ name: 'std', folderPath: '/kit/source/std' }],
+      hashesPath: toolPathSchema.parse('/kit/logic.hashes'),
+      checkedLogicPath: toolPathSchema.parse('/kit/checked_logic'),
+      sources: [{ name: 'std', folderPath: toolPathSchema.parse('/kit/source/std') }],
     },
-    interfaces: [{ interfacePath: '/std/core.rti', codegenInterfacePath: '/std/core.rtc' }],
+    interfaces: [{
+      interfacePath: toolPathSchema.parse('/std/core.rti'),
+      codegenInterfacePath: toolPathSchema.parse('/std/core.rtc'),
+    }],
   };
 
   it('lints the code of a crate by its root file, with those of the other crates', () =>
