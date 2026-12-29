@@ -576,6 +576,7 @@ describe('openStoredToolchain', () =>
         lockfile: specAppLockfile,
         ...files,
       },
+      getLeftSeconds: () => 20,
     });
   };
 

@@ -1,7 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofProjectResult } from '@rattlebell/proof-system/proof-project';
-import type { ProofProject } from '@rattlebell/proof-system/proof-system';
+import type { ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import type { InstalledCrates } from '../lib/crate-manifests.ts';
 import type { DependencyPrograms } from './run-choice.ts';
@@ -99,6 +99,17 @@ export const buildInstalledProofProject = (
   }
 };
 
+// The crate of the name and every one below it, in the order of the project.
+export const listCratesFrom = (project: ProofProject, name: PackageName): ProofCrate[] =>
+{
+  const reachedNames = collectReachableNames({
+    startNames: [name],
+    getNextNames: (reachedName) => project.crates.find((crate) => crate.name === reachedName)?.dependencyNames ?? [],
+  });
+
+  return project.crates.filter((crate) => reachedNames.has(crate.name));
+};
+
 // The part of the project below a dependency, with that one as the root: it stays the last of its part, since nothing it
 // depends on depends on it.
 export const buildDependencyProofProject = (
@@ -106,13 +117,5 @@ export const buildDependencyProofProject = (
   dependency: Pick<DependencyPrograms, 'name' | 'programs'>,
 ): ProofProject =>
 {
-  const reachedNames = collectReachableNames({
-    startNames: [dependency.name],
-    getNextNames: (name) => project.crates.find((crate) => crate.name === name)?.dependencyNames ?? [],
-  });
-
-  return {
-    crates: project.crates.filter((crate) => reachedNames.has(crate.name)),
-    programs: dependency.programs,
-  };
+  return { crates: listCratesFrom(project, dependency.name), programs: dependency.programs };
 };

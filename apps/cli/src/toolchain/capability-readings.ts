@@ -1,5 +1,5 @@
 import type { CapabilityReading } from '@rattlebell/contract/capabilities';
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult, Result } from '@rattlebell/contract/errors';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
@@ -13,6 +13,7 @@ import type {
 
 import { resolve } from 'node:path';
 
+import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
 import { buildCapabilityReading } from '@rattlebell/contract/capabilities';
 import { findOwnEntry, formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
 import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
@@ -29,6 +30,7 @@ import type { SourcesTexts } from './project-build.ts';
 import type { OpenedBuildRun, ToolchainRun } from './project-run.ts';
 
 import { formatCount } from '../lib/format-count.ts';
+import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadStoredPackage } from '../lib/stored-package.ts';
 import { startTimeBound, toWholeSeconds } from '../lib/time-bound.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
@@ -49,14 +51,36 @@ const reportReading = (context: CommandContext): void =>
   context.report({ kind: 'activity', label: 'Reading what the packages may do', progress: null });
 };
 
+// Fails for an interrupt alone, which counts whenever it comes, also where no child is there to receive it.
+const loadUnlessInterrupted = <T>(
+  interruptError: BellError,
+  loadReadings: (isInterrupted: () => boolean) => Promise<T>,
+): Promise<BellResult<T>> =>
+{
+  return runNotingInterrupt(async (isInterrupted): Promise<BellResult<T>> =>
+  {
+    const readings = await loadReadings(isInterrupted);
+
+    return isInterrupted() ? { success: false, error: interruptError } : { success: true, value: readings };
+  });
+};
+
+type ReadingBound = {
+  getLeftSeconds: () => number;
+  // Of each package still open once the time is over.
+  overError: BellError;
+  // In place of the fix of a run that failed.
+  faultFix: string;
+};
+
 // What each run of the compiler shares, whichever graph its packages are of.
 type ReadingRuns = {
   store: PackageStore;
   toolchainRun: ToolchainRun<InstalledToolchain>;
   // One folder for all of them: the proof system writes the project of each run anew.
   workFolderPath: string;
-  // null for runs without a bound.
-  getLeftSeconds: (() => number) | null;
+  isInterrupted: () => boolean;
+  bound: ReadingBound | null;
 };
 
 // The packages of one graph, a part of which may be settled already.
@@ -68,95 +92,67 @@ type ReadingGraph = {
   getSourcesTexts: (rootCrate: ProofCrate) => SourcesTexts;
 };
 
-type RunsEndTimedOut = {
-  kind: 'timed-out';
-};
-
-// By the machine, the toolchain, or an answer nobody can read, which says nothing about the packages.
-type RunsEndFailed = {
-  kind: 'failed';
-  error: BellError;
-};
-
-// Why no further run would answer.
-type RunsEnd = RunsEndTimedOut | RunsEndFailed;
-
 type GraphReading = {
-  // With each package settled where end is null.
+  // With each package settled, but where an interrupt ended the runs.
   reads: PackageReads;
-  end: RunsEnd | null;
+  // Of each package no run answered, by the time, the machine, or the toolchain; null where the runs reached each one.
+  endError: BellError | null;
   // Of the sources of each run that answered, by the root of the run.
   proofInputDigests: Map<PackageName, Integrity>;
 };
 
-// By each package of the run, also one without a function. A function of any other crate may be of each of them, and an
-// empty reading would hide it, so the answer says nothing then.
+// By each package of the run, also one without a function.
 const groupReadings = (
   project: ProofProject,
   functions: CrateFunction[],
-): BellResult<Map<PackageName, CapabilityReading>> =>
+): Map<PackageName, CapabilityReading> =>
 {
-  const stray = functions.find((entry) => project.crates.every((crate) => crate.name !== entry.crateName));
-
-  if (stray !== undefined)
+  return new Map(project.crates.map((crate) =>
   {
-    return {
-      success: false,
-      error: {
-        code: 'build-failed',
-        message: `The compiler names a function of ${
-          formatPackageDisplayName(stray.crateName)
-        }, which is no package it was to read.`,
-        fix: 'Report this message to the maintainers of rattlebell.',
-      },
-    };
-  }
-
-  return {
-    success: true,
-    value: new Map(project.crates.map((crate) =>
-    {
-      return [crate.name, buildCapabilityReading(functions.filter((entry) => entry.crateName === crate.name))];
-    })),
-  };
+    return [crate.name, buildCapabilityReading(functions.filter((entry) => entry.crateName === crate.name))];
+  }));
 };
 
-const keepReadings = async (
-  store: PackageStore,
-  sources: ReadingGraph['sources'],
-  readings: Map<PackageName, CapabilityReading>,
-): Promise<void> =>
+const saveReadings = async (params: {
+  store: PackageStore;
+  sources: ReadingGraph['sources'];
+  readings: Map<PackageName, CapabilityReading>;
+}): Promise<void> =>
 {
-  for (const [name, reading] of readings)
+  for (const [name, reading] of params.readings)
   {
-    const key = sources.get(name)?.key ?? null;
+    const key = params.sources.get(name)?.key ?? null;
 
     if (key !== null)
     {
       // One that could not be kept is read again the next time.
-      await store.saveCapabilityReading(key, reading);
+      await params.store.saveCapabilityReading(key, reading);
     }
   }
 };
 
-// Reads one root after the other until each package is settled, or until no further run would answer.
+// Reads one root after the other until each package is settled, until no further run would answer, or until an interrupt.
 const readOpenPackages = async (runs: ReadingRuns, graph: ReadingGraph): Promise<GraphReading> =>
 {
   const proofInputDigests: GraphReading['proofInputDigests'] = new Map();
   let reads = graph.reads;
 
-  const endRuns = (end: RunsEnd): GraphReading =>
+  const endRuns = (endError: BellError): GraphReading =>
   {
-    return { reads: reads, end: end, proofInputDigests: proofInputDigests };
+    return { reads: settleEveryOpen(reads, endError), endError: endError, proofInputDigests: proofInputDigests };
   };
 
-  for (let rootName = findNextRoot(reads); rootName !== null; rootName = findNextRoot(reads))
+  for (
+    let rootName = findNextRoot(reads);
+    rootName !== null && !runs.isInterrupted();
+    rootName = findNextRoot(reads)
+  )
   {
-    const leftSeconds = runs.getLeftSeconds === null ? null : runs.getLeftSeconds();
+    const leftSeconds = runs.bound === null ? null : runs.bound.getLeftSeconds();
 
-    if (leftSeconds !== null && leftSeconds <= 0)
+    if (runs.bound !== null && leftSeconds !== null && leftSeconds <= 0)
     {
-      return endRuns({ kind: 'timed-out' });
+      return endRuns(runs.bound.overError);
     }
 
     const project = graph.getProject(rootName);
@@ -165,11 +161,12 @@ const readOpenPackages = async (runs: ReadingRuns, graph: ReadingGraph): Promise
       project: project,
       workFolderPath: runs.workFolderPath,
       timeoutSeconds: leftSeconds === null ? null : toWholeSeconds(leftSeconds),
+      isInterrupted: runs.isInterrupted,
     });
 
     if (!outcome.success)
     {
-      return endRuns({ kind: 'failed', error: outcome.error });
+      return endRuns(runs.bound === null ? outcome.error : { ...outcome.error, fix: runs.bound.faultFix });
     }
 
     switch (outcome.value.kind)
@@ -178,14 +175,9 @@ const readOpenPackages = async (runs: ReadingRuns, graph: ReadingGraph): Promise
       {
         const readings = groupReadings(project, outcome.value.functions);
 
-        if (!readings.success)
-        {
-          return endRuns({ kind: 'failed', error: readings.error });
-        }
-
-        await keepReadings(runs.store, graph.sources, readings.value);
+        await saveReadings({ store: runs.store, sources: graph.sources, readings: readings });
         proofInputDigests.set(rootName, outcome.value.proofInputDigest);
-        reads = settleRead(reads, readings.value);
+        reads = settleRead(reads, readings);
         break;
       }
       case 'sources-rejected':
@@ -200,11 +192,18 @@ const readOpenPackages = async (runs: ReadingRuns, graph: ReadingGraph): Promise
         break;
       }
       case 'timed-out':
-        return endRuns({ kind: 'timed-out' });
+      {
+        if (runs.bound === null)
+        {
+          throw new Error('A run without a timeout was stopped by one.');
+        }
+
+        return endRuns(runs.bound.overError);
+      }
     }
   }
 
-  return { reads: reads, end: null, proofInputDigests: proofInputDigests };
+  return { reads: reads, endError: null, proofInputDigests: proofInputDigests };
 };
 
 // In a throwaway folder, since what a kept one holds could change an answer.
@@ -259,37 +258,33 @@ const buildProjectGraph = (project: ProofProject, sources: ReadingGraph['sources
   };
 };
 
-const getUnboundedEndError = (end: RunsEnd): BellError =>
-{
-  switch (end.kind)
-  {
-    case 'timed-out':
-      throw new Error('A run without a timeout was stopped by one.');
-    case 'failed':
-      return end.error;
-  }
-};
-
-// Every package of an installed project and the project itself, each read anew, and what may be kept is kept.
-export const readProjectCapabilities = async (params: {
+type ProjectReadingParams = {
   context: CommandContext;
   opened: OpenedBuildRun;
   // Of the lockfile of the project.
   sources: Map<PackageName, LockedSources>;
-}): Promise<ProjectCapabilityReadings> =>
+};
+
+const readProjectPackages = async (
+  params: ProjectReadingParams,
+  isInterrupted: () => boolean,
+): Promise<ProjectCapabilityReadings> =>
 {
-  const { project } = params.opened.run;
-  const { store } = params.context;
-  const graph = buildProjectGraph(project, params.sources);
+  const graph = buildProjectGraph(params.opened.run.project, params.sources);
 
   reportReading(params.context);
 
-  const reading = await runReadings(store, (workFolderPath) =>
+  const reading = await runReadings(params.context.store, (workFolderPath) =>
   {
-    return readOpenPackages(
-      { store: store, toolchainRun: params.opened, workFolderPath: workFolderPath, getLeftSeconds: null },
-      graph,
-    );
+    const runs: ReadingRuns = {
+      store: params.context.store,
+      toolchainRun: params.opened,
+      workFolderPath: workFolderPath,
+      isInterrupted: isInterrupted,
+      bound: null,
+    };
+
+    return readOpenPackages(runs, graph);
   });
 
   if (!reading.success)
@@ -297,17 +292,28 @@ export const readProjectCapabilities = async (params: {
     return { readings: settleEveryOpen(graph.reads, reading.error).settled, proofInputDigest: null };
   }
 
-  const { reads, end, proofInputDigests } = reading.value;
-
   return {
-    readings: (end === null ? reads : settleEveryOpen(reads, getUnboundedEndError(end))).settled,
-    proofInputDigest: proofInputDigests.get(getRootCrate(project).name) ?? null,
+    readings: reading.value.reads.settled,
+    proofInputDigest: reading.value.proofInputDigests.get(getRootCrate(params.opened.run.project).name) ?? null,
   };
+};
+
+// Every package of an installed project and the project itself, each read anew, and what may be kept is kept. It fails
+// for an interrupt alone.
+export const loadProjectCapabilities = (params: ProjectReadingParams): Promise<BellResult<ProjectCapabilityReadings>> =>
+{
+  const interruptError: BellError = {
+    code: 'build-failed',
+    message: 'The reading of what the packages may do was interrupted.',
+    fix: `Run \`${CAPABILITIES_COMMAND_TEXT}\` again.`,
+  };
+
+  return loadUnlessInterrupted(interruptError, (isInterrupted) => readProjectPackages(params, isInterrupted));
 };
 
 export type LockedGraph = {
   packages: LockfileFormat2['packages'];
-  // The path packages of the graph.
+  // The path packages the project has after the change, also for the graph before it.
   locals: Record<PackageName, LocalPackage>;
   sources: Map<PackageName, LockedSources>;
 };
@@ -336,25 +342,25 @@ const buildReadAgainFix = (params: LockedReadingParams): string =>
   return `Run \`${CAPABILITIES_COMMAND_TEXT}\` in ${params.files.project.folderPath}, which reads every package again.`;
 };
 
+// Why a package cannot be read, whose fix is the one of buildReadAgainFix.
+type LockedFault = Pick<BellError, 'code' | 'message'>;
+
 const loadLockedPackage = async (params: LockedReadingParams, locked: {
   name: PackageName;
   entry: LockedPackage;
   locals: LockedGraph['locals'];
-}): Promise<BellResult<ProofPackage>> =>
+}): Promise<Result<ProofPackage, LockedFault>> =>
 {
-  const { name, entry } = locked;
-
-  if (entry.source === 'path')
+  if (locked.entry.source === 'path')
   {
-    const local = findOwnEntry(locked.locals, name);
+    const local = findOwnEntry(locked.locals, locked.name);
 
-    return local === null
+    return local === null || local.path !== locked.entry.path
       ? {
         success: false,
         error: {
           code: 'manifest-not-found',
-          message: `The project no longer reads ${formatPackageDisplayName(name)} from ${entry.path}.`,
-          fix: buildReadAgainFix(params),
+          message: `The project no longer reads ${formatPackageDisplayName(locked.name)} from ${locked.entry.path}.`,
         },
       }
       : {
@@ -364,9 +370,9 @@ const loadLockedPackage = async (params: LockedReadingParams, locked: {
   }
 
   const stored = await loadStoredPackage(params.context.store, {
-    name: name,
-    version: entry.version,
-    integrity: entry.integrity,
+    name: locked.name,
+    version: locked.entry.version,
+    integrity: locked.entry.integrity,
   });
 
   switch (stored.kind)
@@ -374,19 +380,15 @@ const loadLockedPackage = async (params: LockedReadingParams, locked: {
     case 'loaded':
       return { success: true, value: stored.proofPackage };
     case 'unreadable':
-      return { success: false, error: { ...stored.error, fix: buildReadAgainFix(params) } };
+      return { success: false, error: stored.error };
     case 'mismatched':
-      return {
-        success: false,
-        error: { code: 'manifest-mismatch', message: `${stored.fault}.`, fix: buildReadAgainFix(params) },
-      };
+      return { success: false, error: { code: 'manifest-mismatch', message: `${stored.fault}.` } };
   }
 };
 
 const buildLockedProject = (
-  params: LockedReadingParams,
   root: { name: PackageName; packages: ProofPackage[]; },
-): BellResult<ProofProject> =>
+): Result<ProofProject, LockedFault> =>
 {
   const result = buildProofProject({ rootName: root.name, packages: root.packages, programs: noPackagePrograms });
 
@@ -395,7 +397,7 @@ const buildLockedProject = (
     case 'built':
       return { success: true, value: result.project };
     case 'cycle':
-      return { success: false, error: { ...buildCycleError(result.names), fix: buildReadAgainFix(params) } };
+      return { success: false, error: buildCycleError(result.names) };
     case 'package-missing':
     case 'package-unreached':
       return {
@@ -405,24 +407,23 @@ const buildLockedProject = (
           message: `The packages below ${formatPackageDisplayName(root.name)} do not fit together: ${
             formatProjectFault(result, 'the lockfile')
           }.`,
-          fix: buildReadAgainFix(params),
         },
       };
   }
 };
 
-const loadKeptReadings = async (
-  store: PackageStore,
-  names: PackageName[],
-  sources: LockedGraph['sources'],
-): Promise<Map<PackageName, CapabilityReading>> =>
+const loadKeptReadings = async (params: {
+  store: PackageStore;
+  names: PackageName[];
+  sources: LockedGraph['sources'];
+}): Promise<Map<PackageName, CapabilityReading>> =>
 {
   const readings = new Map<PackageName, CapabilityReading>();
 
-  for (const name of names)
+  for (const name of params.names)
   {
-    const key = sources.get(name)?.key ?? null;
-    const reading = key === null ? null : await store.loadCapabilityReading(key);
+    const key = params.sources.get(name)?.key ?? null;
+    const reading = key === null ? null : await params.store.loadCapabilityReading(key);
 
     if (reading !== null)
     {
@@ -433,18 +434,20 @@ const loadKeptReadings = async (
   return readings;
 };
 
-// The packages of the names the graph holds, with every one settled that needs no compiler: one whose reading is kept,
-// and one that cannot be read. Each open one has its project.
+// The packages of the names the graph takes from the registry, with every one settled that needs no compiler: one whose
+// reading is kept, and one that cannot be read. Each open one has its project.
 const prepareLockedGraph = async (params: LockedReadingParams, graph: LockedGraph): Promise<ReadingGraph> =>
 {
-  const names = params.names.filter((name) => findOwnEntry(graph.packages, name) !== null);
+  const names = params.names.filter((name) => findRegistryVersion(findOwnEntry(graph.packages, name)) !== null);
+  const readAgainFix = buildReadAgainFix(params);
   const started = startPackageReads({
     names: names,
     dependencyNames: new Map(
       listPackageEntries(graph.packages).map(([name, entry]) => [name, entry.dependencies]),
     ),
   });
-  let reads = settleRead(started, await loadKeptReadings(params.context.store, names, graph.sources));
+  const keptReadings = await loadKeptReadings({ store: params.context.store, names: names, sources: graph.sources });
+  let reads = settleRead(started, keptReadings);
 
   const listNamesOfRun = (rootName: PackageName): PackageName[] =>
   {
@@ -471,7 +474,7 @@ const prepareLockedGraph = async (params: LockedReadingParams, graph: LockedGrap
     }
     else
     {
-      reads = settleFaulty(reads, [name], loaded.error);
+      reads = settleFaulty(reads, [name], { ...loaded.error, fix: readAgainFix });
     }
   }
 
@@ -479,7 +482,7 @@ const prepareLockedGraph = async (params: LockedReadingParams, graph: LockedGrap
 
   for (const rootName of listOpenNames(reads))
   {
-    const project = buildLockedProject(params, {
+    const project = buildLockedProject({
       name: rootName,
       packages: listNamesOfRun(rootName).flatMap((name) => proofPackages.get(name) ?? []),
     });
@@ -490,7 +493,7 @@ const prepareLockedGraph = async (params: LockedReadingParams, graph: LockedGrap
     }
     else
     {
-      reads = settleFaulty(reads, [rootName], project.error);
+      reads = settleFaulty(reads, [rootName], { ...project.error, fix: readAgainFix });
     }
   }
 
@@ -519,28 +522,22 @@ const prepareLockedGraph = async (params: LockedReadingParams, graph: LockedGrap
   };
 };
 
-const buildBoundedEndError = (params: LockedReadingParams, end: RunsEnd): BellError =>
+const readLockedGraphs = async (
+  params: LockedReadingParams,
+  isInterrupted: () => boolean,
+): Promise<LockedGraphReadings> =>
 {
-  switch (end.kind)
-  {
-    case 'timed-out':
-      return {
-        code: 'build-failed',
-        message: `The time of ${
-          formatCount(params.timeoutSeconds, 'second', 'seconds')
-        } for reading the changed packages is over.`,
-        fix: `Run \`${CAPABILITIES_COMMAND_TEXT}\`, which reads without a bound.`,
-      };
-    case 'failed':
-      return { ...end.error, fix: buildReadAgainFix(params) };
-  }
-};
-
-// The kept readings of the names in both graphs, and the compiler only for what the store lacks. It downloads nothing.
-export const loadLockedReadings = async (params: LockedReadingParams): Promise<LockedGraphReadings> =>
-{
-  const getLeftSeconds = startTimeBound(params.context.now, params.timeoutSeconds);
-  const { store } = params.context;
+  const bound: ReadingBound = {
+    getLeftSeconds: startTimeBound(params.context.now, params.timeoutSeconds),
+    overError: {
+      code: 'build-failed',
+      message: `The time of ${
+        formatCount(params.timeoutSeconds, 'second', 'seconds')
+      } for reading the changed packages is over.`,
+      fix: `Run \`${CAPABILITIES_COMMAND_TEXT}\`, which reads without a bound.`,
+    },
+    faultFix: buildReadAgainFix(params),
+  };
   const previous = await prepareLockedGraph(params, params.previous);
   const next = await prepareLockedGraph(params, params.next);
 
@@ -563,38 +560,45 @@ export const loadLockedReadings = async (params: LockedReadingParams): Promise<L
     context: params.context,
     commandText: params.commandText,
     files: params.files,
+    getLeftSeconds: bound.getLeftSeconds,
   });
 
   if (!toolchainRun.success)
   {
-    return settleBoth(toolchainRun.error);
+    return settleBoth(bound.getLeftSeconds() <= 0 ? bound.overError : toolchainRun.error);
   }
 
-  const readings = await runReadings(store, async (workFolderPath): Promise<LockedGraphReadings> =>
+  const readings = await runReadings(params.context.store, async (workFolderPath): Promise<LockedGraphReadings> =>
   {
     const runs: ReadingRuns = {
-      store: store,
+      store: params.context.store,
       toolchainRun: toolchainRun.value,
       workFolderPath: workFolderPath,
-      getLeftSeconds: getLeftSeconds,
+      isInterrupted: isInterrupted,
+      bound: bound,
     };
     // First, since without it the reading of the previous graph says nothing.
     const nextReading = await readOpenPackages(runs, next);
-    const previousReading = nextReading.end === null
-      ? await readOpenPackages(runs, previous)
-      : { reads: previous.reads, end: nextReading.end };
+    const previousReads = nextReading.endError === null
+      ? (await readOpenPackages(runs, previous)).reads
+      : settleEveryOpen(previous.reads, nextReading.endError);
 
-    const settleRest = (reading: Pick<GraphReading, 'reads' | 'end'>): PackageReadings =>
-    {
-      return reading.end === null
-        ? reading.reads.settled
-        : settleEveryOpen(reading.reads, buildBoundedEndError(params, reading.end)).settled;
-    };
-
-    return { previous: settleRest(previousReading), next: settleRest(nextReading) };
+    return { previous: previousReads.settled, next: nextReading.reads.settled };
   });
 
-  return readings.success
-    ? readings.value
-    : settleBoth(buildBoundedEndError(params, { kind: 'failed', error: readings.error }));
+  return readings.success ? readings.value : settleBoth({ ...readings.error, fix: bound.faultFix });
+};
+
+// The kept readings of the names in both graphs, and the compiler only for what the store lacks. It downloads nothing,
+// and fails for an interrupt alone.
+export const loadLockedReadings = (params: LockedReadingParams): Promise<BellResult<LockedGraphReadings>> =>
+{
+  const interruptError: BellError = {
+    code: 'build-failed',
+    message:
+      `The reading of what the packages may do was interrupted, and \`${params.commandText}\` wrote no file of the project.`,
+    fix: `Run \`${params.commandText}\` again.`,
+  };
+
+  return loadUnlessInterrupted(interruptError, (isInterrupted) => readLockedGraphs(params, isInterrupted));
 };

@@ -9,7 +9,7 @@ import { buildSpecIntegrity, SPEC_COMPILER_INTEGRITY } from '@rattlebell/contrac
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { buildSpecAppLockfile, buildSpecRegistryEntry, SPEC_INTEGRITY } from '../../testing/project-crates.ts';
-import { listLockedSources, listNamesToRead } from './locked-sources.ts';
+import { listLockedSources, listVersionsToRead } from './locked-sources.ts';
 
 const jsonLockfile = buildSpecAppLockfile({
   text: buildSpecRegistryEntry([]),
@@ -94,14 +94,16 @@ describe('listLockedSources', () =>
   });
 });
 
-describe('listNamesToRead', () =>
+describe('listVersionsToRead', () =>
 {
   const listNames = (previous: LockfileFormat2, next: LockfileFormat2): string[] =>
   {
-    return listNamesToRead(listLockedSources(previous, SPEC_COMPILER_INTEGRITY), {
+    const versions = listVersionsToRead(listLockedSources(previous, SPEC_COMPILER_INTEGRITY), {
       lockfile: next,
       sources: listLockedSources(next, SPEC_COMPILER_INTEGRITY),
     });
+
+    return versions.map((locked) => locked.name);
   };
 
   it('names the changed package and those above it, and a new one, in the order of the lockfile', () =>

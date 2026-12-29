@@ -2,6 +2,7 @@ import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfi
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
+import type { LockedRegistryVersion } from '../../lib/locked-packages.ts';
 import type { CapabilityReadingKey } from '../../lib/store.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -88,12 +89,13 @@ export const listLockedSources = (
 
 // The registry packages of the new lockfile whose sources are new or other ones. A package of a path is code of the
 // person, which no registry accepts, so the review leaves it out; it can still stand below one of these.
-export const listNamesToRead = (
+export const listVersionsToRead = (
   previous: Map<PackageName, LockedSources>,
   next: { lockfile: LockfileFormat2; sources: Map<PackageName, LockedSources>; },
-): PackageName[] =>
+): LockedRegistryVersion[] =>
 {
-  return listLockedRegistryVersions(next.lockfile)
-    .map((lockedVersion) => lockedVersion.name)
-    .filter((name) => next.sources.get(name)?.sourcesText !== previous.get(name)?.sourcesText);
+  return listLockedRegistryVersions(next.lockfile).filter((locked) =>
+  {
+    return next.sources.get(locked.name)?.sourcesText !== previous.get(locked.name)?.sourcesText;
+  });
 };

@@ -1,10 +1,10 @@
-import type { CapabilityFinding, CapabilityGain } from '@rattlebell/contract/capabilities';
+import type { CapabilityGain } from '@rattlebell/contract/capabilities';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
+import type { LockedRegistryVersion } from '../../lib/locked-packages.ts';
 import type { UncheckedPackage } from '../locked-versions.ts';
-import type { PackageFindings } from './package-findings.ts';
 import type { PackageReadings } from './package-reads.ts';
 
 import { listCapabilityGains } from '@rattlebell/contract/capabilities';
@@ -32,60 +32,37 @@ export type CapabilityReview = {
 };
 
 export type ReviewedGraph = {
-  packages: LockfileFormat2['packages'];
+  // Of registry packages alone: what stood at a path was another package.
   readings: PackageReadings;
   provedNames: Set<PackageName>;
 };
 
-const getRegistryVersion = (graph: ReviewedGraph, name: PackageName): Version =>
-{
-  const version = findRegistryVersion(findOwnEntry(graph.packages, name));
-
-  if (version === null)
-  {
-    throw new Error(`A review takes registry packages alone, and ${name} is none.`);
-  }
-
-  return version;
-};
-
-// null where the project took no version of the registry before: what stood at a path was another package.
-const findPreviousFindings = (params: {
-  previousVersion: Version | null;
-  findings: PackageFindings;
-  name: PackageName;
-}): CapabilityFinding[] | null =>
-{
-  return params.previousVersion === null ? null : getPackageFindings(params.findings, params.name);
-};
-
 export const buildCapabilityReview = (params: {
-  // As listNamesToRead gives them.
-  names: PackageName[];
-  previous: ReviewedGraph;
+  // As listVersionsToRead gives them.
+  versions: LockedRegistryVersion[];
+  previous: ReviewedGraph & { packages: LockfileFormat2['packages']; };
   next: ReviewedGraph;
 }): CapabilityReview =>
 {
   const previousFindings = listPackageFindings(params.previous.readings, params.previous.provedNames);
   const nextFindings = listPackageFindings(params.next.readings, params.next.provedNames);
-  const unread = listUnreadPackages(params.next.readings, params.names);
+  const unread = listUnreadPackages(params.next.readings, params.versions.map((locked) => locked.name));
   const unreadNames = new Set(unread.map((entry) => entry.name));
-  const readNames = params.names.filter((name) => !unreadNames.has(name));
+  const readVersions = params.versions.filter((locked) => !unreadNames.has(locked.name));
 
   return {
-    gained: readNames.flatMap((name): GainedPackage[] =>
+    gained: readVersions.flatMap((locked): GainedPackage[] =>
     {
-      const previousEntry = findOwnEntry(params.previous.packages, name);
-      const previousVersion = findRegistryVersion(previousEntry);
+      const previousEntry = findOwnEntry(params.previous.packages, locked.name);
       const gains = listCapabilityGains(
-        findPreviousFindings({ previousVersion: previousVersion, findings: previousFindings, name: name }),
-        getPackageFindings(nextFindings, name),
+        previousFindings.get(locked.name) ?? null,
+        getPackageFindings(nextFindings, locked.name),
       );
 
       return gains.length === 0 ? [] : [{
-        name: name,
-        previousVersion: previousVersion,
-        version: getRegistryVersion(params.next, name),
+        name: locked.name,
+        previousVersion: findRegistryVersion(previousEntry),
+        version: locked.version,
         isNew: previousEntry === null,
         gains: gains,
       }];
