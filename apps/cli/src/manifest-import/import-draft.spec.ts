@@ -127,6 +127,13 @@ describe('draftImport', () =>
     { stated: { keywords: ['', 'bits'] }, key: 'keywords', value: ['bits'], text: '"" is no keyword' },
     { stated: { root: { kind: 'named', path: '/lib.rt' } }, key: 'root', value: 'src/lib.rt', text: '"/lib.rt"' },
     { stated: { root: { kind: 'named', path: '../a.rt' } }, key: 'root', value: 'src/lib.rt', text: '"../a.rt"' },
+    { stated: { root: { kind: 'named', path: 'a\0.rt' } }, key: 'root', value: 'src/lib.rt', text: 'no path inside' },
+    {
+      stated: { root: { kind: 'named', path: `app/${'./'.repeat(2)}/x/../demo.rt` } },
+      key: 'root',
+      value: 'app/demo.rt',
+      text: 'do not take "app/demo.rt"',
+    },
     {
       stated: { root: { kind: 'named', path: 'demo.rt' } },
       key: 'root',

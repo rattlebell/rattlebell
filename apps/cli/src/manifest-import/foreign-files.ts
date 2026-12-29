@@ -306,8 +306,7 @@ const listStatedRootPaths = (root: ForeignRoot): string[] =>
 
   const path = parseNamedRootPath(root.path);
 
-  // Node.js throws on a path with a null byte, where no file can stand.
-  return path === null || path.includes('\0') ? [] : [path];
+  return path === null ? [] : [path];
 };
 
 const listStandingRootPaths = async (cwd: string, paths: string[]): Promise<BellResult<string[]>> =>
@@ -320,7 +319,7 @@ const listStandingRootPaths = async (cwd: string, paths: string[]): Promise<Bell
     const stats = await attemptFileSystemCallTolerating({
       action: 'read the type of',
       path: filePath,
-      toleratedSystemCodes: [...ABSENT_SYSTEM_CODES, 'ENAMETOOLONG'],
+      toleratedSystemCodes: ABSENT_SYSTEM_CODES,
       call: () => lstat(filePath),
     });
 

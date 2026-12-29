@@ -1,6 +1,6 @@
 import type { ForeignDependencySource } from './package.ts';
 
-import { toForeignFolderPath } from './folders.ts';
+import { toForeignPath } from './folders.ts';
 
 // The host stands right behind the scheme and the user, so a host such as github.com.example.org or a path that names
 // GitHub never passes. The first form is a URL or an address without a scheme, the second one the form of scp.
@@ -19,7 +19,7 @@ export const toOriginSource = (origin: string): ForeignDependencySource =>
 
 export const toPathSource = (filePath: string, folderText: string): ForeignDependencySource =>
 {
-  const folderPath = toForeignFolderPath(folderText);
+  const folderPath = toForeignPath(folderText);
 
   return folderPath === null
     ? { kind: 'other', origin: folderText }

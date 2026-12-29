@@ -68,4 +68,12 @@ describe('findLinkedSourcePath', () =>
     expect(getSpecValue(await findLinkedSourcePath(folderPath, 'proofs/Lib.antt'))).toBe('proofs/Lib.antt');
     expect(getSpecValue(await findLinkedSourcePath(folderPath, 'proofs/Other.antt'))).toBeNull();
   });
+
+  it('finds no link below a missing folder, nor under a name longer than the file system takes', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    expect(getSpecValue(await findLinkedSourcePath(folderPath, `src${'/a'.repeat(100_000)}`))).toBeNull();
+    expect(getSpecValue(await findLinkedSourcePath(folderPath, `${'a'.repeat(300)}/lib.rt`))).toBeNull();
+  });
 });

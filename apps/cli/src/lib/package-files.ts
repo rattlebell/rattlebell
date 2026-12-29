@@ -12,11 +12,12 @@ export const findLinkedSourcePath = async (
   sourcePath: string,
 ): Promise<BellResult<string | null>> =>
 {
-  const segments = sourcePath.split('/');
-  const entryPaths = segments.map((_, i) => segments.slice(0, i + 1).join('/'));
+  let entryPath = '';
 
-  for (const entryPath of entryPaths)
+  for (const segment of sourcePath.split('/'))
   {
+    entryPath = entryPath === '' ? segment : `${entryPath}/${segment}`;
+
     const path = join(packageFolderPath, entryPath);
     const stats = await attemptFileSystemCallTolerating({
       action: 'read',
@@ -30,7 +31,13 @@ export const findLinkedSourcePath = async (
       return stats;
     }
 
-    if (stats.value?.isSymbolicLink() === true)
+    // Nothing stands below a missing entry, so a path of very many segments costs one read and not one for each.
+    if (stats.value === null)
+    {
+      return { success: true, value: null };
+    }
+
+    if (stats.value.isSymbolicLink())
     {
       return { success: true, value: entryPath };
     }
