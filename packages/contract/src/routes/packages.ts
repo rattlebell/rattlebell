@@ -243,10 +243,9 @@ export const packagesRoutes = {
     request: versionIdentitySchema.extend({ path: archivePathSchema }),
     response: versionFileSchema.extend({ content: versionFileContentSchema }),
   },
-  // What the functions of a published version promise, and what Rattle proved or refuted of them; not-found for each
-  // version listVersionFiles answers it for. The document is of the check findCountingCheck of package-document.ts gives
-  // without a pin, so a check with a newer compiler can replace the document or take it away. It comes whole, within
-  // CONTRACTS_DOCUMENT_MAX_BYTES.
+  // What the functions of a published version promise, and what Rattle proved or refuted of them, by the check that
+  // findCountingCheck of package-document.ts gives without a pin. The answer comes whole, within
+  // CONTRACTS_DOCUMENT_MAX_BYTES; not-found for each version listVersionFiles answers it for.
   getContractsDocument: {
     kind: 'json',
     method: 'GET',

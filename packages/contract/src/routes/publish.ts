@@ -5,6 +5,7 @@ import type { PackageName } from '../names.ts';
 import { ARCHIVE_COMPRESSED_MAX_BYTES } from '../limits.ts';
 import { getPackageScope, packageNameSchema } from '../names.ts';
 import { versionDeprecationSchema, yankedVersionSchema } from '../package-document.ts';
+import { versionIdentitySchema } from '../version-identity.ts';
 import { integritySchema, rangeSchema, versionSchema } from '../versions.ts';
 import { versionNoticeMessageSchema } from './notice-text.ts';
 
@@ -51,9 +52,7 @@ export const publishRoutes = {
     method: 'POST',
     path: '/packages/:name/versions/:version/upload',
     accepts: ['cli', 'ci', 'oidc'],
-    request: z.object({
-      name: packageNameSchema,
-      version: versionSchema,
+    request: versionIdentitySchema.extend({
       sizeBytes: z.number().int().positive().max(ARCHIVE_COMPRESSED_MAX_BYTES),
       integrity: integritySchema,
       // null takes the one the package has, and public for a new name. invalid-request refuses another one than the
@@ -77,15 +76,11 @@ export const publishRoutes = {
     method: 'POST',
     path: '/packages/:name/versions/:version/finalize',
     accepts: ['cli', 'ci', 'oidc'],
-    request: z.object({
-      name: packageNameSchema,
-      version: versionSchema,
+    request: versionIdentitySchema.extend({
       uploadId: uploadIdSchema,
       visibility: publishVisibilitySchema,
     }).refine(isVisibilityOfName, unscopedPrivateRefusal),
-    response: z.object({
-      name: packageNameSchema,
-      version: versionSchema,
+    response: versionIdentitySchema.extend({
       integrity: integritySchema,
       publishedAt: z.iso.datetime(),
     }),
@@ -95,8 +90,8 @@ export const publishRoutes = {
     method: 'DELETE',
     path: '/packages/:name/versions/:version',
     accepts: ['session', 'cli'],
-    request: z.object({ name: packageNameSchema, version: versionSchema }),
-    response: z.object({ name: packageNameSchema, version: versionSchema, state: z.literal('unpublished') }),
+    request: versionIdentitySchema,
+    response: versionIdentitySchema.extend({ state: z.literal('unpublished') }),
   },
   // Marks a published version so a new resolution does not take it, with no window and whatever depends on it; a
   // yank of a yanked version replaces its message and its time.
@@ -105,7 +100,7 @@ export const publishRoutes = {
     method: 'POST',
     path: '/packages/:name/versions/:version/yank',
     accepts: ['session', 'cli'],
-    request: z.object({ name: packageNameSchema, version: versionSchema, message: versionNoticeMessageSchema }),
+    request: versionIdentitySchema.extend({ message: versionNoticeMessageSchema }),
     response: yankedVersionSchema,
   },
   unyankVersion: {
@@ -113,8 +108,8 @@ export const publishRoutes = {
     method: 'DELETE',
     path: '/packages/:name/versions/:version/yank',
     accepts: ['session', 'cli'],
-    request: z.object({ name: packageNameSchema, version: versionSchema }),
-    response: z.object({ name: packageNameSchema, version: versionSchema, yank: z.null() }),
+    request: versionIdentitySchema,
+    response: versionIdentitySchema.extend({ yank: z.null() }),
   },
   // Sets one deprecation on each version it reaches, in place of the one a version has already. Whoever may yank a
   // version of the package may call it. not-found says that the registry holds no package of the name.

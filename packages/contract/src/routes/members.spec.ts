@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { JsonRouteEntry } from './entry.ts';
 
 import { GITHUB_LOGIN_MAX_LENGTH, READ_TOKEN_MAX_LIFETIME_DAYS, READ_TOKEN_MIN_LIFETIME_DAYS } from '../limits.ts';
+import { closedRoutePaths } from './closed-routes.ts';
 import { membersRoutes } from './members.ts';
 import { packagesRoutes } from './packages.ts';
 
@@ -21,21 +22,22 @@ describe('membersRoutes', () =>
     },
   );
 
-  it.each(
-    [
-      'getPackageDocument',
-      'getPackageScore',
-      'listVersionFiles',
-      'getVersionFile',
-      'getContractsDocument',
-      'getCheckRun',
-    ] as const,
-  )('reads and answers on %s what the public route of the name does', (name) =>
-  {
-    expect(membersRoutes[name].path).toBe(`/members${packagesRoutes[name].path}`);
-    expect(membersRoutes[name].request).toBe(packagesRoutes[name].request);
-    expect(membersRoutes[name].response).toBe(packagesRoutes[name].response);
-  });
+  const closedPaths = new Set<string>(closedRoutePaths);
+  const publicPackageRoutes: [string, JsonRouteEntry][] = Object.entries(packagesRoutes).filter(
+    ([, route]) => route.path.startsWith('/packages/:name/') && !closedPaths.has(route.path),
+  );
+
+  it.each(publicPackageRoutes)(
+    'reads and answers on %s what the public route of the name does',
+    (name, publicRoute) =>
+    {
+      const memberRoute = routes.find(([memberName]) => memberName === name)?.[1];
+
+      expect(memberRoute?.path).toBe(`/members${publicRoute.path}`);
+      expect(memberRoute?.request).toBe(publicRoute.request);
+      expect(memberRoute?.response).toBe(publicRoute.response);
+    },
+  );
 });
 
 describe('listMemberPackages', () =>
