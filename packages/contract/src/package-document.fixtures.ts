@@ -77,6 +77,7 @@ export type SpecPackageVersionParams = {
   // None known when left out; null for a registry that sends no advisories.
   advisories?: VersionAdvisory[] | null;
   publisher?: PackageVersion['publisher'];
+  trustedPublisher?: PackageVersion['trustedPublisher'];
   // Accepted when left out.
   platform?: SpecPlatform;
 };
