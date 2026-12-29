@@ -1,7 +1,7 @@
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { ProofPackage } from '../proof-project.ts';
-import type { ProofProject } from '../proof-system.ts';
+import type { PackageManifest } from '../proof-project.ts';
+import type { ProofCrate, ProofProject } from '../proof-system.ts';
 
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,9 +11,10 @@ import { parseJsonText } from '@rattlebell/contract/json-text';
 import { MANIFEST_FILE_NAME, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
-import { loadPackagePrograms } from '../package-programs.ts';
+import { projectRules } from '../package-rules.ts';
 import { loadPackageSources } from '../package-sources.ts';
 import { buildSpecManifest } from '../project-manifest.fixtures.ts';
+import { loadProofCrate, loadProofPrograms } from '../proof-crate.ts';
 import { buildProofProject } from '../proof-project.ts';
 import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '../proofs-root.ts';
 
@@ -22,7 +23,7 @@ export const shoutName = packageNameSchema.parse('acme__shout');
 export const appName = packageNameSchema.parse('acme__app');
 
 export type SamplePackage = {
-  manifest: ProofPackage['manifest'];
+  manifest: PackageManifest;
   // The text of each file, by its path within the package.
   files: Record<string, string>;
 };
@@ -538,7 +539,7 @@ export const loadPackageFolder = async (folderPath: string): Promise<SamplePacka
 // Writes each package into a folder of its own below the one given; the last package is the root of the project.
 export const writeSampleProject = async (folderPath: string, samplePackages: SamplePackage[]): Promise<ProofProject> =>
 {
-  const packages: ProofPackage[] = [];
+  const crates: ProofCrate[] = [];
 
   for (const samplePackage of samplePackages)
   {
@@ -548,20 +549,26 @@ export const writeSampleProject = async (folderPath: string, samplePackages: Sam
     await mkdir(packageFolderPath, { recursive: true });
     await writeFolderFiles(packageFolderPath, samplePackage.files);
 
-    packages.push({ manifest: samplePackage.manifest, folderPath: packageFolderPath });
+    crates.push(
+      await loadProofCrate({
+        manifest: samplePackage.manifest,
+        folderPath: packageFolderPath,
+        rules: projectRules,
+      }),
+    );
   }
 
-  const rootName = packages.at(-1)?.manifest.name;
+  const root = crates.at(-1);
 
-  if (rootName === undefined)
+  if (root === undefined)
   {
     throw new Error('A sample project holds no package.');
   }
 
   const result = buildProofProject({
-    rootName: rootName,
-    packages: packages,
-    programs: await loadPackagePrograms(join(folderPath, rootName)),
+    root: root,
+    programs: await loadProofPrograms(root, projectRules),
+    dependencies: crates.slice(0, -1),
   });
 
   if (result.kind !== 'built')

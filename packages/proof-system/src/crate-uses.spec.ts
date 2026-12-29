@@ -31,7 +31,11 @@ fn send() requires { acme__http___frame.isWhole } { acme__http___codec::send("ac
     ]);
   });
 
-  it.each(['use acme__http;', 'use acme__log___codec;', 'use acme__http___codec_more_;'])('finds no use in %j', (text) =>
+  it.each([
+    'use acme__http;',
+    'use acme__log___codec;',
+    'use acme__http___codec_more_;',
+  ])('finds no use in %j', (text) =>
   {
     expect(readCrateUses({ text: text, language: 'rattle', packageName: packageName })).toEqual([]);
   });
