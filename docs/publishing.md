@@ -10,6 +10,38 @@ bell publish
 
 `bell publish` packs the project and publishes it to the registry. You need to be [logged in](/docs/logging-in), or to publish from a job of GitHub Actions through a [trusted publisher](/docs/ci#publishing-without-a-stored-token) of the package, and the name must be yours: see [Package names](/docs/package-names).
 
+## Publish a command
+
+Start with a program that prints `Twice 21 is 42.`. Replace `acme` with [your scope](/docs/package-names#who-owns-a-name) throughout. The package `@acme/hello_bell` goes in the folder `acme__hello_bell`. Its command is called `hello_bell`.
+
+```sh
+bell new --bin @acme/hello_bell
+cd acme__hello_bell
+bell run
+```
+
+In `src/main.rt`, `double` has a contract that says what it returns. The function `main` prints the result. It carries `#[unconfined]`, so check the printed line yourself. See [Starting a project](/docs/starting-a-project) for the other files.
+
+Set the description and license in `rattlebell.json` and put the full text of that license in `LICENSE` beside it. The registry needs the license text to [serve the program](/docs/platform-checks#the-programs-of-an-accepted-version), even for a package that passes its check.
+
+```sh
+bell check
+bell publish --dry-run
+```
+
+Look for `@acme/hello_bell 0.1.0: accepted` from the check. Review the file list from the dry run. It should include `LICENSE`, `proofs/Lib.antt`, `rattlebell.json` and `src/main.rt`. No login is needed so far.
+
+When you are ready to make those files public, run `bell login` and `bell publish`. The registry checks the package and builds the program itself. Follow the [platform check](/docs/platform-checks) with `bell info @acme/hello_bell`.
+
+Once the version is accepted, has a program file and is at least 72 hours old, try it from outside the project.
+
+```sh
+cd ..
+bell x @acme/hello_bell@0.1.0
+```
+
+For a fresh version you trust, [`--allow-young`](/docs/published-programs#a-version-younger-than-72-hours) goes before the package name. On x86-64 Linux with AVX2, `bell x` runs the proved file directly. On a Mac it runs that file in Docker by default. See [Where a program runs](/docs/published-programs#where-a-program-runs) for the native Mac build and other systems.
+
 ## Raise the version
 
 ```sh
