@@ -4,9 +4,8 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
-import { mkdtempDisposable, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -48,17 +47,18 @@ const parseOutcomes = (text: string): ProbeOutcomes =>
   return outcomesSchema.parse(JSON.parse(text));
 };
 
-// By the text of the file, since the user may not read the repository. The launcher starts the command.
-const loadProverOutcomes = async (
-  user: CheckerUser,
-  probes: Record<string, Probe>,
-  launcher: string[] = [],
-): Promise<ProbeOutcomes> =>
+// By the text of the file, since the user may not read the repository.
+const loadProverOutcomes = async (params: {
+  user: CheckerUser;
+  probes: Record<string, Probe>;
+  // The words before the command of the probes, of a program that starts it; left out, none.
+  launcher?: string[];
+}): Promise<ProbeOutcomes> =>
 {
   const programText = await readFile(PROBES_PATH, 'utf8');
-  const lines = await loadCommandLines(user, [
-    ...launcher,
-    ...[PYTHON_PATH, '-I', '-c', programText, 'try', JSON.stringify(probes)],
+  const lines = await loadCommandLines(params.user, [
+    ...(params.launcher ?? []),
+    ...[PYTHON_PATH, '-I', '-c', programText, 'try', JSON.stringify(params.probes)],
   ]);
 
   return parseOutcomes(lines.join('\n'));
@@ -85,7 +85,7 @@ const holdRefusals = async (user: CheckerUser, refusedProbes: Record<string, Ref
   const probes = Object.fromEntries(entries.map(([title, entry]) => [title, entry.probe]));
   const refusals = Object.fromEntries(entries.map(([title, entry]) => [title, entry.refusal]));
 
-  assert.deepEqual(await loadProverOutcomes(user, probes), refusals);
+  assert.deepEqual(await loadProverOutcomes({ user: user, probes: probes }), refusals);
 
   const rootOutcomes = await loadRootOutcomes(probes);
 
@@ -228,29 +228,21 @@ const holdNoWayAroundFilter = async (user: CheckerUser): Promise<void> =>
   });
 };
 
-// A program that starts what it gets through the start program of the image, by a mode of network-probes.py that starts
-// a command. It takes the place of that start program, so the code of the checker starts it.
-const createStartProgram = async (params: {
-  user: CheckerUser;
-  folderPath: string;
-  mode: 'start-with-socket' | 'start-without-seccomp';
-}): Promise<CheckerUser> =>
+// The code of the checker then starts the start program of the image through that mode of network-probes.py.
+const buildUserWithStartMode = (
+  user: CheckerUser,
+  mode: 'start-with-socket' | 'start-without-seccomp',
+): CheckerUser =>
 {
-  const startProgramPath = join(params.folderPath, 'start');
-  const command = [PYTHON_PATH, '-I', PROBES_PATH, params.mode, params.user.startProgramPath];
-
-  await writeFile(startProgramPath, `#!/bin/sh\nexec ${command.join(' ')} "$@"\n`, { mode: 0o755 });
-
-  return { ...params.user, startProgramPath: startProgramPath };
+  return { ...user, startCommand: [PYTHON_PATH, '-I', PROBES_PATH, mode, ...user.startCommand] };
 };
 
 const holdNoSocketFromOutside = async (user: CheckerUser): Promise<void> =>
 {
-  await using folder = await mkdtempDisposable(join(tmpdir(), 'rattlebell-checker-start-'));
-  const userWithSocket = await createStartProgram({ user: user, folderPath: folder.path, mode: 'start-with-socket' });
+  const userWithSocket = buildUserWithStartMode(user, 'start-with-socket');
   const probes: Record<string, Probe> = { 'the open sockets': ['list_inherited_sockets'] };
 
-  assert.deepEqual(await loadProverOutcomes(userWithSocket, probes), { 'the open sockets': '' });
+  assert.deepEqual(await loadProverOutcomes({ user: userWithSocket, probes: probes }), { 'the open sockets': '' });
   assert.deepEqual(await loadRootOutcomes(probes, ['start-with-socket', PYTHON_PATH, '-I', PROBES_PATH]), {
     'the open sockets': '50',
   });
@@ -282,27 +274,26 @@ const holdFilterForGood = async (user: CheckerUser): Promise<void> =>
 
   const probes: Record<string, Probe> = { 'TCP in a session of its own': ['exchange', ...connectionArguments] };
 
-  assert.deepEqual(await loadProverOutcomes(user, probes, ['/usr/bin/setsid', '--wait']), {
-    'TCP in a session of its own': 'EACCES',
+  const outcomes = await loadProverOutcomes({
+    user: user,
+    probes: probes,
+    launcher: ['/usr/bin/setsid', '--wait'],
   });
+
+  assert.deepEqual(outcomes, { 'TCP in a session of its own': 'EACCES' });
 };
 
 const holdLocalSockets = async (user: CheckerUser): Promise<void> =>
 {
-  assert.deepEqual(await loadProverOutcomes(user, { 'a local socket': ['exchange_locally'] }), {
-    'a local socket': 'reached',
-  });
+  const outcomes = await loadProverOutcomes({ user: user, probes: { 'a local socket': ['exchange_locally'] } });
+
+  assert.deepEqual(outcomes, { 'a local socket': 'reached' });
 };
 
 const holdNoStartWithoutFilter = async (user: CheckerUser): Promise<void> =>
 {
-  await using folder = await mkdtempDisposable(join(tmpdir(), 'rattlebell-checker-start-'));
-  const userWithoutFilter = await createStartProgram({
-    user: user,
-    folderPath: folder.path,
-    mode: 'start-without-seccomp',
-  });
-  const run = await runSpecCheck({ checkerUser: userWithoutFilter });
+  const userWithoutFilter = buildUserWithStartMode(user, 'start-without-seccomp');
+  const run = await runSpecCheck({ processes: { kind: 'of-the-image', user: userWithoutFilter } });
   const reason =
     'the prover process exited with the code 1, and the end of the processes of the checker user exited with the code 1';
 

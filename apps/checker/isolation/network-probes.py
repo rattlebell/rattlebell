@@ -26,19 +26,14 @@ starter = runpy.run_path('/opt/rattlebell/start-confined.py')
 
 INHERITED_DESCRIPTOR = 50
 
-# The number of the call socket on x86-64.
-SOCKET = 41
-
 PR_SET_SECCOMP = 22
-PR_SET_NO_NEW_PRIVS = 38
 PR_GET_NO_NEW_PRIVS = 39
 SECCOMP_MODE_DISABLED = 0
 
 # A request of HTTP, and for the DNS server of the cases a message of the length it needs.
 REQUEST = b'GET / HTTP/1.0\r\n\r\n'
 
-libc = ctypes.CDLL(None, use_errno=True)
-libc.syscall.restype = ctypes.c_long
+libc = starter['libc']
 
 
 def exchange(family, kind, address, port):
@@ -54,7 +49,7 @@ def exchange(family, kind, address, port):
 def exchange_past_own_filter(*arguments):
     starter['forbid_new_privileges']()
     libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_DISABLED, 0, 0, 0)
-    starter['set_filter'](starter['answer'](starter['ALLOW']))
+    starter['set_filter'](starter['build_answer'](starter['ALLOW']))
 
     return exchange(*arguments)
 
@@ -93,7 +88,7 @@ def list_families_not_refused():
 
     # Linux numbers its families from 0 on, 45 of them by now, and its kinds of a socket from 1 to 10.
     for family in range(128):
-        outcomes = [name_outcome(call_kernel, [SOCKET, family, kind, 0]) for kind in range(1, 11)]
+        outcomes = [name_outcome(socket.socket, [family, kind]) for kind in range(1, 11)]
 
         if set(outcomes) != {'EACCES'}:
             families.append(family)
@@ -102,10 +97,7 @@ def list_families_not_refused():
 
 
 def call_kernel(call_number, *arguments):
-    if libc.syscall(ctypes.c_ulong(call_number), *(ctypes.c_ulong(argument) for argument in arguments)) == -1:
-        error_number = ctypes.get_errno()
-
-        raise OSError(error_number, os.strerror(error_number))
+    starter['call_kernel'](libc.syscall, call_number, *arguments)
 
     return 'answered'
 
@@ -147,27 +139,9 @@ def receive_descriptor():
 
 
 def clear_no_new_privs():
-    libc.prctl(PR_SET_NO_NEW_PRIVS, 0, 0, 0, 0)
+    libc.prctl(starter['PR_SET_NO_NEW_PRIVS'], 0, 0, 0, 0)
 
     return str(libc.prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0))
-
-
-probe_functions = {
-    function.__name__: function
-    for function in [
-        exchange,
-        exchange_past_own_filter,
-        exchange_locally,
-        look_up_name,
-        make_socket,
-        list_families_not_refused,
-        call_kernel,
-        make_socket_by_32_bit_call,
-        list_inherited_sockets,
-        receive_descriptor,
-        clear_no_new_privs,
-    ]
-}
 
 
 # What the function answers, or the name of the error it met.
@@ -185,7 +159,7 @@ def try_probe(function_name, *arguments):
 
     if child == 0:
         try:
-            os.write(writer, name_outcome(probe_functions[function_name], arguments).encode())
+            os.write(writer, name_outcome(globals()[function_name], arguments).encode())
         except BaseException:
             traceback.print_exc()
         finally:
@@ -209,9 +183,9 @@ def open_inherited_socket():
 def refuse_seccomp():
     starter['forbid_new_privileges']()
     starter['set_filter']([
-        *starter['load'](starter['CALL_NUMBER']),
-        *starter['answer_when_equal'](starter['SECCOMP'], starter['REFUSE']),
-        *starter['answer'](starter['ALLOW']),
+        *starter['build_load'](starter['CALL_NUMBER']),
+        *starter['build_answer_when_equal'](starter['SECCOMP'], starter['REFUSE']),
+        *starter['build_answer'](starter['ALLOW']),
     ])
 
 
