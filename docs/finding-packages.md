@@ -120,7 +120,7 @@ The score says how much the contracts of a package tell you, from 0 to 100 with 
 - on the home page, whose card "Highest score" names the packages with the highest ones;
 - on [/trending](/trending), beside the packages with the most weekly downloads and the newest ones;
 - on [/packages](/packages), which also sorts by score, the highest first and the packages without one last;
-- on the page of a package;
+- on the page of a package, and in the preview image of a link to it;
 - in the suggestions of the search.
 
 `bell` shows no score in its text yet; `bell search --json` holds it as `score`, without its decimal place, and as `scoreTenths`, in tenths of a point.

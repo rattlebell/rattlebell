@@ -17,7 +17,7 @@ Behind the score stand four metrics and the dimensions. Of each you see a level,
 
 ## The levels
 
-Contract coverage and each dimension take one of seven levels. The functions are the public ones the question concerns:
+Contract coverage and each dimension take one of seven levels. The functions are the public ones the question concerns, and in four dimensions also the methods you write for a trait, where they lower the level:
 
 | Level          | What it means                                            |
 | -------------- | -------------------------------------------------------- |
@@ -77,7 +77,7 @@ To get better, keep each promise you published. Add a new function beside an old
 
 ## The dimensions
 
-A dimension asks one question of each public function. Never panics, Terminates, Result described, and Result determined also ask it of each method you write for a trait. One that asks of no function of the package is left out, such as the one on errors when no function can fail.
+A dimension asks one question of each public function. Never panics, Terminates, Result described, and Result determined also ask it of each method you write for a trait. One that asks of no function of the package is left out, such as the one on errors when no function can fail. One that only methods of a trait are asked of shows while one of them leaves it open, which takes nothing off but keeps the score from 100.
 
 ### How a function behaves
 
