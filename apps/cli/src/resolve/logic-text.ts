@@ -6,26 +6,26 @@ export const codeClosersByOpener = { '(': ')', '[': ']', '{': '}' } as const;
 // Of AnTT, which has a pair of its own.
 export const logicClosersByOpener = { ...codeClosersByOpener, '⦃': '⦄' } as const;
 
-type LogicPieceRange = {
+export type TextPieceRange = {
   text: string;
   // In characters of the text it was read from, the end excluded.
   start: number;
   end: number;
 };
 
-type LogicPieceEnclosed = LogicPieceRange & {
+type LogicPieceEnclosed = TextPieceRange & {
   // A literal is a text, a byte such as b'(', or a marked name such as «a (b».
   kind: 'comment' | 'literal';
   // False where nothing ends it. A comment then runs to the end, and a literal to the end of its line.
   isClosed: boolean;
 };
 
-type LogicPieceBracket = LogicPieceRange & {
+type LogicPieceBracket = TextPieceRange & {
   kind: 'bracket';
 };
 
 // What stands between the others, with its white space.
-type LogicPiecePlain = LogicPieceRange & {
+type LogicPiecePlain = TextPieceRange & {
   kind: 'plain';
 };
 
@@ -77,13 +77,19 @@ export const findBlockCommentEnd = (text: string, start: number): number | null 
   return null;
 };
 
-const findPlainEnd = (text: string, start: number): number =>
+export const findPlainEnd = (params: {
+  text: string;
+  start: number;
+  // Each sticky. The first matches a piece of any other kind, and the second what holds the start of none.
+  piecePattern: RegExp;
+  runPattern: RegExp;
+}): number =>
 {
-  let end = start;
+  let end = params.start;
 
-  while (end < text.length && matchAt(logicPiecePattern, text, end) === null)
+  while (end < params.text.length && matchAt(params.piecePattern, params.text, end) === null)
   {
-    end += matchAt(plainRunPattern, text, end)?.[0].length ?? 1;
+    end += matchAt(params.runPattern, params.text, end)?.[0].length ?? 1;
   }
 
   return end;
@@ -101,7 +107,12 @@ export const readLogicPiece = (text: string, start: number): LogicPiece | null =
 
   if (match === null)
   {
-    const plainEnd = findPlainEnd(text, start);
+    const plainEnd = findPlainEnd({
+      text: text,
+      start: start,
+      piecePattern: logicPiecePattern,
+      runPattern: plainRunPattern,
+    });
 
     return { kind: 'plain', text: text.slice(start, plainEnd), start: start, end: plainEnd };
   }

@@ -1,12 +1,14 @@
 import type { OfferedClause } from '@rattlebell/contract/contracts-document';
 
+import { isIoClause } from '@rattlebell/contract/contracts-document';
+
 import type { Conjunct } from './conjuncts.ts';
 import type { ContractChangeTier, JudgedChange, PartChange } from './contract-change.ts';
 import type { GenericPositions } from './generic-names.ts';
+import type { ComparedPart, PartText } from './part-changes.ts';
 
 import { parseConjuncts, toWholeConjunct } from './conjuncts.ts';
-import { pairEntries } from './pair-entries.ts';
-import { IO_CLAUSE_NAME } from './promise-changes.ts';
+import { compareParts } from './part-changes.ts';
 
 export type ClauseChange = JudgedChange<PartChange<'clause'>>;
 
@@ -18,10 +20,14 @@ type ClauseSide = {
   positions: GenericPositions;
 };
 
-type ClauseConjunct = Conjunct & {
-  key: string;
-  clause: string;
-};
+// One claim of a clause, which its name names.
+type ClausePart =
+  & ComparedPart<'clause'>
+  & Pick<Conjunct, 'premises' | 'usedBinders' | 'conclusion'>
+  & {
+    name: string;
+    written: PartText;
+  };
 
 const promiseTiers: ClauseTiers = {
   added: 'added',
@@ -50,76 +56,88 @@ const unorderedTiers: ClauseTiers = {
 // A clause that says it says nothing.
 const TRIVIAL_CONCLUSION = '⊤';
 
-const writeKeyword = (clause: OfferedClause): string => clause.isAboutRawMemory ? `${clause.keyword}*` : clause.keyword;
+// Whether a caller can rely on the clause, and does not have to show it.
+export const isPromisingClause = (clause: OfferedClause): boolean =>
+{
+  return tiersByKeyword.get(clause.keyword) === promiseTiers;
+};
+
+const writeKeyword = (clause: OfferedClause): string =>
+{
+  return clause.isAboutRawMemory ? `${clause.keyword}*` : clause.keyword;
+};
 
 const writeClauseName = (clause: OfferedClause): string =>
 {
   return clause.name === null ? writeKeyword(clause) : `${writeKeyword(clause)} ${clause.name}`;
 };
 
-// The name of a clause that a caller asks to hold or can rely on is a label alone, but for io, which says that the
-// clause is about the calls of the system. Of any other keyword it says which clause it is.
+// The name of a clause that a caller asks to hold or can rely on is a label alone, but for one on IO. Of any other
+// keyword it says which clause it is.
 const buildClauseGroupKey = (clause: OfferedClause): string =>
 {
-  const isLabel = tiersByKeyword.has(clause.keyword) && clause.name !== IO_CLAUSE_NAME;
+  const isLabel = tiersByKeyword.has(clause.keyword) && !isIoClause(clause);
 
   return isLabel ? writeKeyword(clause) : writeClauseName(clause);
 };
 
-const toClauseConjunct = (clause: OfferedClause, conjunct: Conjunct): ClauseConjunct =>
+const toClausePart = (clause: OfferedClause, conjunct: Conjunct): ClausePart =>
 {
   return {
-    ...conjunct,
-    key: JSON.stringify([conjunct.premises, conjunct.conclusion]),
-    clause: writeClauseName(clause),
+    kind: 'clause',
+    name: writeClauseName(clause),
+    written: { text: conjunct.text, key: conjunct.key },
+    resolved: null,
+    premises: conjunct.premises,
+    usedBinders: conjunct.usedBinders,
+    conclusion: conjunct.conclusion,
   };
 };
 
-const listWholeClauses = (side: ClauseSide): ClauseConjunct[] =>
+const listWholeClauses = (side: ClauseSide): ClausePart[] =>
 {
-  return side.clauses.map((clause) => toClauseConjunct(clause, toWholeConjunct(clause.text, side.positions)));
+  return side.clauses.map((clause) => toClausePart(clause, toWholeConjunct(clause.text, side.positions)));
 };
 
 type ClauseParts = {
   // What the clauses say. One that does not split stands whole among them.
-  parts: ClauseConjunct[];
+  parts: ClausePart[];
   hasSplitWhole: boolean;
 };
 
 const listClauseParts = (side: ClauseSide): ClauseParts =>
 {
-  const parts: ClauseConjunct[] = [];
-  let hasSplitWhole = true;
-
-  for (const clause of side.clauses)
+  const parsedClauses = side.clauses.map((clause) =>
   {
-    const conjuncts = parseConjuncts(clause.text, side.positions);
+    return { clause: clause, ...parseConjuncts(clause.text, side.positions) };
+  });
 
-    if (conjuncts === null)
+  return {
+    parts: parsedClauses.flatMap(({ clause, conjuncts }) =>
     {
-      hasSplitWhole = false;
-    }
-
-    for (const conjunct of conjuncts ?? [toWholeConjunct(clause.text, side.positions)])
-    {
-      if (conjunct.conclusion !== TRIVIAL_CONCLUSION)
-      {
-        parts.push(toClauseConjunct(clause, conjunct));
-      }
-    }
-  }
-
-  return { parts: parts, hasSplitWhole: hasSplitWhole };
+      return conjuncts
+        .filter((conjunct) => conjunct.conclusion !== TRIVIAL_CONCLUSION)
+        .map((conjunct) => toClausePart(clause, conjunct));
+    }),
+    hasSplitWhole: parsedClauses.every((parsed) => parsed.hasSplit),
+  };
 };
 
 const findPremiseTier = (params: {
-  before: ClauseConjunct;
-  after: ClauseConjunct;
+  before: ClausePart;
+  after: ClausePart;
   tiers: ClauseTiers;
 }): ContractChangeTier =>
 {
   const premisesBefore = new Set(params.before.premises);
   const premisesAfter = new Set(params.after.premises);
+  const hasBinderChanged = params.before.usedBinders.some((premise) => !premisesAfter.has(premise))
+    || params.after.usedBinders.some((premise) => !premisesBefore.has(premise));
+
+  if (hasBinderChanged)
+  {
+    return 'unknown';
+  }
 
   if (premisesBefore.isSubsetOf(premisesAfter))
   {
@@ -129,66 +147,37 @@ const findPremiseTier = (params: {
   return premisesAfter.isSubsetOf(premisesBefore) ? params.tiers.premiseRemoved : 'unknown';
 };
 
-const removeRepeats = (conjuncts: ClauseConjunct[]): ClauseConjunct[] =>
+const removeRepeats = (parts: ClausePart[]): ClausePart[] =>
 {
-  return [...new Map(conjuncts.map((entry) => [entry.key, entry])).values()];
+  return [...new Map(parts.map((part) => [part.written.key, part])).values()];
 };
 
-const compareConjuncts = (params: {
-  before: ClauseConjunct[];
-  after: ClauseConjunct[];
+const compareClauseParts = (params: {
+  before: ClausePart[];
+  after: ClausePart[];
   tiers: ClauseTiers;
 }): ClauseChange[] =>
 {
-  // The same claim, then the same conclusion under other premises, then another text in the place of one.
-  const { current, gone } = pairEntries({
+  return compareParts({
     before: removeRepeats(params.before),
     after: removeRepeats(params.after),
-    pairKeys: [(entry) => entry.key, (entry) => entry.conclusion, (entry) => entry.clause],
+    // The same claim, then the same conclusion under other premises, then another text in the place of one.
+    pairKeys: [(part) => part.written.key, (part) => part.conclusion, (part) => part.name],
+    tiers: { clause: params.tiers },
+    getChangedTier: (before, after) =>
+    {
+      return before.conclusion === after.conclusion
+        ? findPremiseTier({ before: before, after: after, tiers: params.tiers })
+        : 'unknown';
+    },
+    // The source shows every clause.
+    haveCompilersChanged: false,
   });
-
-  return [
-    ...current.filter((pair) => pair.before?.key !== pair.after.key).map((pair): ClauseChange =>
-    {
-      const part = { kind: 'clause' as const, name: pair.after.clause };
-
-      if (pair.before === null)
-      {
-        return {
-          tier: params.tiers.added,
-          detail: { kind: 'part-added', part: part, after: pair.after.text },
-          canStemFromCompilers: false,
-        };
-      }
-
-      return {
-        tier: pair.before.conclusion === pair.after.conclusion
-          ? findPremiseTier({ before: pair.before, after: pair.after, tiers: params.tiers })
-          : 'unknown',
-        detail: {
-          kind: 'part-changed',
-          part: part,
-          reading: 'written',
-          before: pair.before.text,
-          after: pair.after.text,
-        },
-        canStemFromCompilers: false,
-      };
-    }),
-    ...gone.map((entry): ClauseChange =>
-    {
-      return {
-        tier: params.tiers.removed,
-        detail: { kind: 'part-removed', part: { kind: 'clause', name: entry.clause }, before: entry.text },
-        canStemFromCompilers: false,
-      };
-    }),
-  ];
 };
 
 const compareWholeClauses = (before: ClauseSide, after: ClauseSide): ClauseChange[] =>
 {
-  return compareConjuncts({
+  return compareClauseParts({
     before: listWholeClauses(before),
     after: listWholeClauses(after),
     tiers: unorderedTiers,
@@ -213,7 +202,7 @@ const compareClauseGroup = (before: ClauseSide, after: ClauseSide): ClauseChange
   // Parts of one version against a whole clause of the other would tell of claims that came or went where none did, and
   // a text not read in parts does not tell which of two asks for more. Against nothing, either tells it.
   return haveBothSplit || doesOneSayNothing
-    ? compareConjuncts({ before: partsBefore.parts, after: partsAfter.parts, tiers: tiers })
+    ? compareClauseParts({ before: partsBefore.parts, after: partsAfter.parts, tiers: tiers })
     : compareWholeClauses(before, after);
 };
 

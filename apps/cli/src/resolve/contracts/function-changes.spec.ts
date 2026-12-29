@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
+import type { SpecFunctionFields } from './contracts.fixtures.ts';
+
 import { buildSpecClause, buildSpecField, buildSpecFunction } from './contracts.fixtures.ts';
 import { compareFunctions } from './function-changes.ts';
-
-type FunctionFields = NonNullable<Parameters<typeof buildSpecFunction>[1]>;
 
 type FunctionChange = ReturnType<typeof compareFunctions>[number];
 
 const compareFields = (
-  before: FunctionFields,
-  after: FunctionFields,
+  before: SpecFunctionFields,
+  after: SpecFunctionFields,
   haveCompilersChanged = false,
 ): FunctionChange[] =>
 {
@@ -31,13 +31,14 @@ const listKinds = (changes: FunctionChange[]): string[] =>
   });
 };
 
-const buildParameter = (written: string, resolved: string): NonNullable<FunctionFields['parameters']>[number] =>
+const buildParameter = (written: string, resolved: string): NonNullable<SpecFunctionFields['parameters']>[number] =>
 {
   return { name: 'a', passing: 'value', type: buildSpecField('a', written, resolved).type };
 };
 
 const ioClause = buildSpecClause('ensures', 'calls ≡ []', { name: 'io' });
 const otherIoClause = buildSpecClause('ensures', 'calls ≡ [ read ]', { name: 'io' });
+const ioDemand = buildSpecClause('requires', '[] ≡ io.old', { name: 'io' });
 const traitOwner = { kind: 'trait' as const, trait: 'acme__shapes::Shape' };
 const side = buildParameter('Side', 'u8');
 const variadic = { name: null, passing: 'variadic' as const, type: null };
@@ -143,6 +144,30 @@ describe('compareFunctions', () =>
     expect(listKinds(compareFields({ clauses: before }, { clauses: after }))).toEqual(changes);
   });
 
+  it.each([
+    {
+      title: 'beside a promise that came to an unconfined function',
+      before: { isUnconfined: true },
+      after: { clauses: [ioDemand, buildSpecClause('always', 'io.log ≡ io.old', { name: 'io' })] },
+      changes: ['added promise-changed io', 'weaker part-added clause'],
+    },
+    {
+      title: 'that came to a function without a system call',
+      before: {},
+      after: { clauses: [ioDemand] },
+      changes: ['weaker promise-changed io', 'weaker part-added clause'],
+    },
+    {
+      title: 'that went with all IO',
+      before: { clauses: [ioDemand] },
+      after: {},
+      changes: ['added promise-changed io', 'note part-removed clause'],
+    },
+  ])('shows a demand on IO $title', ({ before, after, changes }) =>
+  {
+    expect(listKinds(compareFields(before, after))).toEqual(changes);
+  });
+
   it('shows a clause on IO that came to a function that stays unconfined', () =>
   {
     const before = { isUnconfined: true };
@@ -177,7 +202,7 @@ describe('compareFunctions', () =>
 
   it('shows a renamed parameter alone where nothing else changed', () =>
   {
-    const buildFields = (name: string): FunctionFields =>
+    const buildFields = (name: string): SpecFunctionFields =>
     {
       return {
         signature: `pub fn f<${name}>(a: ${name}) -> ${name}`,
@@ -185,7 +210,11 @@ describe('compareFunctions', () =>
         bounds: [`${name}: core::cmp::Ord`],
         parameters: [buildParameter(name, name)],
         resultType: { written: name, resolved: name },
-        clauses: [buildSpecClause('ensures', `sorted ${name} (${name}.now) × T₁`), buildSpecClause('spec', name)],
+        clauses: [
+          buildSpecClause('ensures', `sorted ${name} (${name}.now) × T₁`),
+          buildSpecClause('ensures', `${name}-Ord.cmp a a ≡ equal`),
+          buildSpecClause('spec', name),
+        ],
       };
     };
 
@@ -206,12 +235,12 @@ describe('compareFunctions', () =>
 
   it('knows nothing of what is new or gone in a function a trait declares, but a renaming', () =>
   {
-    const before: FunctionFields = {
+    const before: SpecFunctionFields = {
       owner: traitOwner,
       generics: [{ kind: 'type', name: 'T' }],
       clauses: [buildSpecClause('requires', 'A')],
     };
-    const after: FunctionFields = {
+    const after: SpecFunctionFields = {
       owner: traitOwner,
       generics: [{ kind: 'type', name: 'U' }],
       clauses: [buildSpecClause('ensures', 'B')],

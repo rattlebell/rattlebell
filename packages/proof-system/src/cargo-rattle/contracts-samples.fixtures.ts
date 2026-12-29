@@ -9,6 +9,7 @@ import { builtContractsDocumentSchema, contractsDocumentSchema } from '@rattlebe
 import { expect } from 'vitest';
 
 import { buildContractsDocument } from '../contracts-document.ts';
+import { buildRecordedContractsPath } from '../recorded-contracts.fixtures.ts';
 import { greetingMainPackage, loadPackageFolder, shapesPackage } from './sample-packages.fixtures.ts';
 import { createSampleProofSystem, createSampleRun, RUN_TIMEOUT_SECONDS } from './sample-runs.fixtures.ts';
 
@@ -115,6 +116,6 @@ export const expectRecordedDocument = async (params: {
     functions: document.value.functions.map((entry) => ({ ...entry, findings: [] })),
   });
   await expect(`${JSON.stringify(document.value, null, 2)}\n`).toMatchFileSnapshot(
-    join(import.meta.dirname, 'recorded-documents', `${params.sample.recordingName}.json`),
+    buildRecordedContractsPath(params.sample.recordingName),
   );
 };

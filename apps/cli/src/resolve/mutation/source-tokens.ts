@@ -1,3 +1,4 @@
+import { codeLiteralPattern, lifetimePattern, lineCommentPattern } from '../code-text.ts';
 import { codeClosersByOpener, findBlockCommentEnd, matchAt, readLogicPiece } from '../logic-text.ts';
 
 // The tokens of Rattle code, as deep as a change of a function body needs them: brackets are matched, comments left out,
@@ -34,14 +35,14 @@ export type SourceToken = SourceTokenPlain | SourceTokenLogic | SourceTokenGroup
 
 const codePattern = new RegExp(
   [
-    /(?<gap>\s+|\/\/[^\n]*)/u,
-    /(?<text>[bc]?r(?<hashes>#*)".*?"\k<hashes>|[bc]?"(?:\\.|[^"\\])*"|b?'(?:\\(?:x\w{2}|u\{[^}]*\}|.)|[^'\\\n])')/u,
-    /(?<lifetime>'[a-z_]\w*)/u,
+    `(?<gap>\\s+|${lineCommentPattern.source})`,
+    `(?<text>${codeLiteralPattern.source})`,
+    `(?<lifetime>${lifetimePattern.source})`,
     // The point of 1..2, of 1.max(2), and of pair.0.first is none of the number before it.
-    /(?<number>0[box]\w*|\d[\d_]*(?:\.\d[\d_]*|\.(?![\w.]))?(?:e[+\-]?_*\d[\d_]*)?\w*)/u,
-    /(?<word>(?:r#|\$)?[a-z_]\w*)/u,
-    /(?<sign><<=|>>=|\.\.\.|\.\.=|::|->|=>|&&|\|\||[=!<>+\-*\/%^&|]=|<<|>>|\.\.|[^\w\s"'])/u,
-  ].map((part) => part.source).join('|'),
+    /(?<number>0[box]\w*|\d[\d_]*(?:\.\d[\d_]*|\.(?![\w.]))?(?:e[+\-]?_*\d[\d_]*)?\w*)/u.source,
+    /(?<word>(?:r#|\$)?[a-z_]\w*)/u.source,
+    /(?<sign><<=|>>=|\.\.\.|\.\.=|::|->|=>|&&|\|\||[=!<>+\-*\/%^&|]=|<<|>>|\.\.|[^\w\s"'])/u.source,
+  ].join('|'),
   'isuy',
 );
 

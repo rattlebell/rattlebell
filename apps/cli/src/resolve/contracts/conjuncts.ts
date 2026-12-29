@@ -1,14 +1,19 @@
 import type { GenericPositions } from './generic-names.ts';
 
 import { logicClosersByOpener, readLogicPiece } from '../logic-text.ts';
-import { toPositionalWord } from './generic-names.ts';
+import { listWordNames, toPositionalWord } from './generic-names.ts';
 
 // The parts of a clause that each hold on their own, so that another order, another split into clauses, or another
 // layout is no change: `P → (A × B)` says `P → A` and `P → B`. It compares texts and knows no meaning of one.
 
 export type Conjunct = {
+  // What two parts share that claim the same.
+  key: string;
   // Each once and sorted, with one space between two tokens and each parameter by its position, as in the conclusion.
   premises: string[];
+  // Those of the premises that bind a name, such as (n : ℕ), which the conclusion or another premise uses. The part
+  // claims itself for every value of the name, so it says neither more nor less than one without such a premise.
+  usedBinders: string[];
   conclusion: string;
   // As the source writes it.
   text: string;
@@ -43,6 +48,9 @@ type TokenRange = {
 type Premise = {
   tokenText: string;
   sourceText: string;
+  boundNames: string[];
+  // Every name it holds, those it binds included.
+  names: Set<string>;
 };
 
 type PendingPart = {
@@ -67,6 +75,10 @@ const conjunctions = new Set(['×']);
 const looserOperators = new Set(['⊎', '∨₁', '↔', '≃', '↪', 'if', '∨', '∧']);
 // Each takes all that follows it, also as the last argument of a call.
 const tailWords = new Set(['λ', 'let', 'unfold', 'do']);
+// Takes all that follows it too, but where a part starts with it, the names behind it are a premise.
+const QUANTIFIER = '∀';
+// Stands in the place of a name that nothing can use.
+const UNNAMED = '_';
 
 // A bracket, a literal, or a whole word. A name can hold an arrow or a cross, so either parts a clause only where it
 // stands alone. A comment is none; one that nothing ends stands for itself, so that no change in it is lost.
@@ -136,7 +148,15 @@ const pairBrackets = (tokens: Token[]): Map<number, number> | null =>
   return openIndexes.length === 0 ? pairs : null;
 };
 
-const formatTokens = (tokens: Token[]): string => tokens.map((token) => token.comparedText).join(' ');
+const formatTokens = (tokens: Token[]): string =>
+{
+  return tokens.map((token) => token.comparedText).join(' ');
+};
+
+const listTokenNames = (tokens: Token[]): Set<string> =>
+{
+  return new Set(tokens.flatMap((token) => listWordNames(token.text)));
+};
 
 const removeParentheses = (clause: ClauseTokens, range: TokenRange): TokenRange =>
 {
@@ -158,9 +178,16 @@ const splitRange = (clause: ClauseTokens, range: TokenRange, separators: Set<str
   let partStartIndex = range.startIndex;
   let i = range.startIndex;
 
-  while (i < range.endIndex && !tailWords.has(clause.tokens[i]?.text ?? ''))
+  while (i < range.endIndex)
   {
-    if (separators.has(clause.tokens[i]?.text ?? ''))
+    const text = clause.tokens[i]?.text ?? '';
+
+    if (tailWords.has(text) || (text === QUANTIFIER && i > range.startIndex))
+    {
+      break;
+    }
+
+    if (separators.has(text))
     {
       parts.push({ startIndex: partStartIndex, endIndex: i });
       partStartIndex = i + 1;
@@ -177,28 +204,55 @@ const formatSource = (clause: ClauseTokens, range: TokenRange): string =>
   return clause.text.slice(clause.tokens[range.startIndex]?.startIndex, clause.tokens[range.endIndex - 1]?.endIndex);
 };
 
+// The names that all behind the part can use: of (m n : A), of several such brackets in a row, or of all behind ∀, which
+// need no type. Empty for a part that is anything else.
+const listBoundNames = (clause: ClauseTokens, range: TokenRange): string[] =>
+{
+  const isQuantified = clause.tokens[range.startIndex]?.text === QUANTIFIER;
+  const names: string[] = [];
+  let i = isQuantified ? range.startIndex + 1 : range.startIndex;
+
+  while (i < range.endIndex)
+  {
+    const closingIndex = clause.bracketPairs.get(i);
+    const content = closingIndex === undefined
+      ? { startIndex: i, endIndex: i + 1 }
+      : removeParentheses(clause, { startIndex: i + 1, endIndex: closingIndex });
+    const [named = content, ...types] = splitRange(clause, content, new Set([':']));
+
+    if (!isQuantified && types.length === 0)
+    {
+      return [];
+    }
+
+    for (const token of clause.tokens.slice(named.startIndex, named.endIndex))
+    {
+      names.push(token.text);
+    }
+
+    i = (closingIndex ?? i) + 1;
+  }
+
+  return names;
+};
+
 const toPremise = (clause: ClauseTokens, range: TokenRange): Premise =>
 {
   const { startIndex, endIndex } = removeParentheses(clause, range);
+  const tokens = clause.tokens.slice(startIndex, endIndex);
 
   return {
-    tokenText: formatTokens(clause.tokens.slice(startIndex, endIndex)),
+    tokenText: formatTokens(tokens),
     sourceText: formatSource(clause, range),
+    boundNames: listBoundNames(clause, range).filter((name) => name !== UNNAMED),
+    names: listTokenNames(tokens),
   };
-};
-
-// (x : A), whose name all that follows it can use.
-const isNamedPart = (clause: ClauseTokens, range: TokenRange): boolean =>
-{
-  const content = removeParentheses(clause, range);
-
-  return content.startIndex > range.startIndex && splitRange(clause, content, new Set([':'])).length > 1;
 };
 
 const splitConjunction = (clause: ClauseTokens, range: TokenRange): TokenRange[] =>
 {
   const parts = splitRange(clause, range, conjunctions);
-  const namedIndex = parts.findIndex((part) => isNamedPart(clause, part));
+  const namedIndex = parts.findIndex((part) => listBoundNames(clause, part).length > 0);
   const namedPart = parts[namedIndex];
 
   return namedPart === undefined
@@ -224,24 +278,51 @@ const splitPart = (clause: ClauseTokens, part: PendingPart): PendingPart[] | nul
   return parts.length > 1 ? parts.map((entry) => ({ range: entry, premises: part.premises })) : null;
 };
 
+const buildConjunct = (fields: Omit<Conjunct, 'key'>): Conjunct =>
+{
+  return { ...fields, key: JSON.stringify([fields.premises, fields.conclusion]) };
+};
+
+const listUsedBinders = (premises: Premise[], conclusionNames: Set<string>): string[] =>
+{
+  const premiseCounts = new Map<string, number>();
+
+  for (const name of premises.flatMap((premise) => [...premise.names]))
+  {
+    premiseCounts.set(name, (premiseCounts.get(name) ?? 0) + 1);
+  }
+
+  return premises.filter((premise) =>
+  {
+    return premise.boundNames.some((name) => conclusionNames.has(name) || (premiseCounts.get(name) ?? 0) > 1);
+  }).map((premise) => premise.tokenText);
+};
+
 const toConjunct = (clause: ClauseTokens, part: PendingPart): Conjunct =>
 {
   const { startIndex, endIndex } = removeParentheses(clause, part.range);
+  const tokens = clause.tokens.slice(startIndex, endIndex);
 
-  return {
+  return buildConjunct({
     premises: [...new Set(part.premises.map((premise) => premise.tokenText))].toSorted(),
-    conclusion: formatTokens(clause.tokens.slice(startIndex, endIndex)),
+    usedBinders: listUsedBinders(part.premises, listTokenNames(tokens)),
+    conclusion: formatTokens(tokens),
     text: [...part.premises.map((premise) => premise.sourceText), formatSource(clause, part.range)].join(' → '),
-  };
+  });
 };
 
 export const toWholeConjunct = (text: string, positions: GenericPositions): Conjunct =>
 {
-  return { premises: [], conclusion: formatTokens(listTokens(text, positions).tokens), text: text };
+  return buildConjunct({
+    premises: [],
+    usedBinders: [],
+    conclusion: formatTokens(listTokens(text, positions).tokens),
+    text: text,
+  });
 };
 
 // null for a clause past a limit, or whose brackets do not pair, or with a literal or a comment that nothing ends.
-export const parseConjuncts = (text: string, positions: GenericPositions): Conjunct[] | null =>
+const splitClause = (text: string, positions: GenericPositions): Conjunct[] | null =>
 {
   const { tokens, isClosed } = listTokens(text, positions);
   const bracketPairs = pairBrackets(tokens);
@@ -290,11 +371,24 @@ export const parseConjuncts = (text: string, positions: GenericPositions): Conju
   return conjuncts;
 };
 
+type ParsedClause = {
+  // The whole clause alone where it does not split.
+  conjuncts: Conjunct[];
+  // Whether the clause was read in parts, also where it holds a single one.
+  hasSplit: boolean;
+};
+
+export const parseConjuncts = (text: string, positions: GenericPositions): ParsedClause =>
+{
+  const conjuncts = splitClause(text, positions);
+
+  return { conjuncts: conjuncts ?? [toWholeConjunct(text, positions)], hasSplit: conjuncts !== null };
+};
+
 // What two texts share that claim the same, whatever their layout, order, and grouping.
 export const buildClaimsKey = (text: string, positions: GenericPositions): string =>
 {
-  const conjuncts = parseConjuncts(text, positions) ?? [toWholeConjunct(text, positions)];
-  const keys = conjuncts.map((conjunct) => JSON.stringify([conjunct.premises, conjunct.conclusion]));
+  const keys = parseConjuncts(text, positions).conjuncts.map((conjunct) => conjunct.key);
 
   return JSON.stringify([...new Set(keys)].toSorted());
 };

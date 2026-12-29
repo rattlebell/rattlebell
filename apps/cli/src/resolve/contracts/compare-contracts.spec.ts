@@ -2,33 +2,17 @@ import type { BuiltContractsDocument, OfferedFunction } from '@rattlebell/contra
 
 import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
 import { foreignTextSchema } from '@rattlebell/contract/foreign-text';
+import { specOtherCompiler } from '@rattlebell/contract/package-document.fixtures';
+import { loadRecordedContracts } from '@rattlebell/proof-system/recorded-contracts.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import type { ContractsComparison } from './contract-change.ts';
+import type { SpecFunctionFields } from './contracts.fixtures.ts';
 
-import { loadRecordedContracts } from '../../testing/recorded-contracts.ts';
 import { compareContracts } from './compare-contracts.ts';
-import {
-  buildSpecClause,
-  buildSpecContracts,
-  buildSpecFunction,
-  buildSpecStruct,
-  specOtherCompiler,
-} from './contracts.fixtures.ts';
+import { buildSpecClause, buildSpecContracts, buildSpecFunction, buildSpecStruct } from './contracts.fixtures.ts';
 
-const recordedContracts = await Promise.all([
-  'contracts-loaded',
-  'contracts-of-base64',
-  'contracts-of-checksum',
-  'contracts-of-example-app',
-  'contracts-of-example-greeting',
-  'contracts-of-example-shout',
-  'contracts-of-hex',
-  'contracts-of-main-loaded',
-].map(async (recordingName) => ({
-  recordingName: recordingName,
-  contracts: await loadRecordedContracts(recordingName),
-})));
+const recordedContracts = await loadRecordedContracts();
 
 // Each as `tier subject path kind`.
 const listChanges = ({ changes }: ContractsComparison): string[] =>
@@ -44,7 +28,7 @@ const compareFunctionLists = (before: OfferedFunction[], after: OfferedFunction[
 // Of an impl of Grid<…>, whose path and whose compiler path hold the name of its parameter.
 const buildGridFunction = (
   parameter: string,
-  fields: NonNullable<Parameters<typeof buildSpecFunction>[1]> = {},
+  fields: SpecFunctionFields = {},
 ): OfferedFunction =>
 {
   return buildSpecFunction(`acme__shapes::Grid<${parameter}>::width`, {
@@ -92,9 +76,16 @@ describe('compareContracts', () =>
     });
   });
 
-  it('finds the one clause that a published package would lose', async () =>
+  it('finds the one clause that a published package would lose', () =>
   {
-    const contracts = await loadRecordedContracts('contracts-of-base64');
+    const recorded = recordedContracts.find(({ recordingName }) => recordingName === 'contracts-of-base64');
+
+    if (recorded === undefined)
+    {
+      throw new Error('No recording holds the contracts of rattlebell__base64.');
+    }
+
+    const contracts = recorded.contracts;
     const functions = contracts.functions.map((offered) =>
     {
       return { ...offered, clauses: offered.clauses.filter((clause) => clause.name !== 'sized') };
@@ -210,18 +201,22 @@ describe('compareContracts', () =>
       });
     };
 
-    expect(listChanges(compareFunctionLists(
+    const comparison = compareFunctionLists(
       [buildTraitFunction('width', 'acme::Shape', 'T')],
       [
         buildTraitFunction('width', 'acme::Shape', 'U'),
         buildTraitFunction('depth', 'acme::Shape', 'U'),
         buildTraitFunction('paint', 'acme::Paint', 'U'),
       ],
-    ))).toEqual([
+    );
+
+    expect(listChanges(comparison)).toEqual([
       'unknown function acme::Shape<U>::depth added',
       'note function acme::Shape<U>::width generics-renamed',
       'added function acme::Paint<U>::paint added',
     ]);
+    expect(comparison.changes[0]?.detail).toEqual({ kind: 'added', isInKnownTrait: true });
+    expect(comparison.changes[2]?.detail).toEqual({ kind: 'added', isInKnownTrait: false });
   });
 
   it('marks what two compilers can have made of the same source', () =>

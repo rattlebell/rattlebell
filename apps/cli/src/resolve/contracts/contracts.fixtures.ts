@@ -2,21 +2,22 @@ import type { z } from 'zod';
 
 import type { BuiltContractsDocument, OfferedFunction, OfferedType } from '@rattlebell/contract/contracts-document';
 
-import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import { builtContractsDocumentSchema } from '@rattlebell/contract/contracts-document';
+import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
+
+import type { FunctionPartKind, PartChange, TypePartKind } from './contract-change.ts';
 
 type DocumentInput = z.input<typeof builtContractsDocumentSchema>;
 
 type FunctionInput = DocumentInput['functions'][number];
+
+export type SpecFunctionFields = Partial<FunctionInput>;
 
 type TypeInput = DocumentInput['types'][number];
 
 type FieldInput = Extract<TypeInput, { kind: 'struct'; }>['fields'][number];
 
 const specPlace = { path: 'src/lib.rt', line: 1, column: 1 };
-
-export const specCompiler = buildSpecFoundationCompiler();
-export const specOtherCompiler = buildSpecFoundationCompiler('0.1.0-preview.4', 'f'.repeat(40));
 
 export const buildSpecContracts = (offered: Partial<DocumentInput>): BuiltContractsDocument =>
 {
@@ -32,7 +33,7 @@ export const buildSpecContracts = (offered: Partial<DocumentInput>): BuiltContra
 };
 
 // Complete, confined, without a clause, a mark, or a parameter.
-export const buildSpecFunction = (path: string, fields: Partial<FunctionInput> = {}): OfferedFunction =>
+export const buildSpecFunction = (path: string, fields: SpecFunctionFields = {}): OfferedFunction =>
 {
   const name = path.split('::').at(-1) ?? path;
   const [offered] = buildSpecContracts({
@@ -110,4 +111,18 @@ export const buildSpecStruct = (fields: Partial<Extract<TypeInput, { kind: 'stru
 export const buildSpecEnum = (fields: Partial<Extract<TypeInput, { kind: 'enum'; }>> = {}): OfferedType =>
 {
   return buildSpecType({ ...specTypeFields, kind: 'enum', variants: [], ...fields });
+};
+
+// What happened to the texts of the part, as `+ after`, `- before`, or `before ⇒ after`.
+export const formatSpecPartChange = (detail: PartChange<FunctionPartKind | TypePartKind>): string =>
+{
+  switch (detail.kind)
+  {
+    case 'part-added':
+      return `+ ${detail.after}`;
+    case 'part-removed':
+      return `- ${detail.before}`;
+    case 'part-changed':
+      return `${detail.before} ⇒ ${detail.after}`;
+  }
 };

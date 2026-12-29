@@ -1,11 +1,11 @@
-import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
+import type { OfferedClause, OfferedFunction } from '@rattlebell/contract/contracts-document';
+
+import { isIoClause } from '@rattlebell/contract/contracts-document';
 
 import type { JudgedChange, PromiseChange, PromiseStep } from './contract-change.ts';
 
+import { isPromisingClause } from './clause-changes.ts';
 import { promiseSteps } from './contract-change.ts';
-
-// The name Rattle gives a clause on the calls of the system.
-export const IO_CLAUSE_NAME = 'io';
 
 const getTerminationStep = (offered: OfferedFunction): PromiseStep<'termination'> =>
 {
@@ -17,6 +17,17 @@ const getTerminationStep = (offered: OfferedFunction): PromiseStep<'termination'
   return offered.isPanicFree ? 'panic-free' : 'unpromised';
 };
 
+// Whether the clause says which IO the function may do. A `requires io` asks something of its caller instead.
+export const isIoPromise = (clause: OfferedClause): boolean =>
+{
+  return isIoClause(clause) && isPromisingClause(clause);
+};
+
+export const hasIoPromise = (offered: OfferedFunction): boolean =>
+{
+  return offered.clauses.some(isIoPromise);
+};
+
 // A contract that did not read whole can hold a clause on IO nobody saw, so of it no-io is never said.
 const getIoStep = (offered: OfferedFunction): PromiseStep<'io'> =>
 {
@@ -25,12 +36,19 @@ const getIoStep = (offered: OfferedFunction): PromiseStep<'io'> =>
     return 'unconfined';
   }
 
-  const canHaveIoClause = !offered.isComplete || offered.clauses.some((clause) => clause.name === IO_CLAUSE_NAME);
+  if (!offered.isComplete || hasIoPromise(offered))
+  {
+    return 'confined';
+  }
 
-  return canHaveIoClause ? 'confined' : 'no-io';
+  // Beside a `requires io`, a promise that is missing promises nothing.
+  return offered.clauses.some(isIoClause) ? 'unconfined' : 'no-io';
 };
 
-const getBodyStep = (offered: OfferedFunction): PromiseStep<'body'> => offered.isAssumed ? 'assumed' : 'checked';
+const getBodyStep = (offered: OfferedFunction): PromiseStep<'body'> =>
+{
+  return offered.isAssumed ? 'assumed' : 'checked';
+};
 
 const listPromises = (before: OfferedFunction, after: OfferedFunction): PromiseChange[] =>
 {
@@ -44,7 +62,7 @@ const listPromises = (before: OfferedFunction, after: OfferedFunction): PromiseC
     { kind: 'promise-changed', promise: 'body', before: getBodyStep(before), after: getBodyStep(after) },
   ];
 
-  // Between two confined ones the clauses decide, and they tell it only where both contracts read whole.
+  // Where no mark makes one unconfined the clauses decide, and they tell it only where both contracts read whole.
   if ((before.isComplete && after.isComplete) || before.isUnconfined || after.isUnconfined)
   {
     promises.push({ kind: 'promise-changed', promise: 'io', before: getIoStep(before), after: getIoStep(after) });
