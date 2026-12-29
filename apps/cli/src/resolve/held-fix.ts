@@ -17,7 +17,7 @@ import {
 import type { TakingCall } from './release-age-exclusion.ts';
 import type { HeldBackWaiver, ProjectRangeChange } from './resolution-errors.ts';
 
-import { formatAdvisoryFixCommand } from '../lib/dependency-lists.ts';
+import { formatAdvisoryFixCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
 import { formatTakingCall, listTakingCalls } from './release-age-exclusion.ts';
 import { formatKeepingOut, formatRangeChange, formatWaiverCommand } from './resolution-errors.ts';
 
@@ -113,6 +113,8 @@ type FixStepParams = {
   // The value of --registry the commands need, null for none.
   registry: string | null;
   name: PackageName;
+  // Of HeldFix.
+  tookVersion: Version | null;
   reason: HeldFixReason;
   // The one of findYoungCall where it lets the graph of the reason stand, else null.
   youngCall: TakingCall | null;
@@ -181,6 +183,19 @@ export const findYoungCall = (params: Pick<FixStepParams, 'manifest' | 'name' | 
   }
 };
 
+const listClosingSteps = (params: FixStepParams, call: TakingCall | null): FixStep[] =>
+{
+  // Also after a call that moves the package itself, which takes the newest version of its range, and another advisory
+  // may reach that one.
+  const auditStep: FixStep = { kind: 'command', command: formatAdvisoryFixCommand(params.registry) };
+  const isMovedByCall = call !== null && call.entries.some(([name]) => name === params.name);
+
+  // No advisory reaches the older version, so the audit alone would leave the package at that lock.
+  return params.tookVersion === null || isMovedByCall
+    ? [auditStep]
+    : [{ kind: 'command', command: formatUpdateCommand([params.name], params.registry) }, auditStep];
+};
+
 // The edits first, so the call after them resolves a project that holds all of them.
 const listProjectChangeSteps = (
   params: FixStepParams,
@@ -213,7 +228,7 @@ const listProjectChangeSteps = (
     });
   }
 
-  return steps;
+  return [...steps, ...listClosingSteps(params, call)];
 };
 
 // One per package whose range is in the way.
@@ -234,18 +249,14 @@ const listReplacementSteps = (name: PackageName, reason: HeldFixReasonKeptOut): 
 
 export const listFixSteps = (params: FixStepParams): FixStep[] =>
 {
-  // Also after a call that moves the package itself, which takes the newest version of its range, and another advisory
-  // may reach that one.
-  const auditStep: FixStep = { kind: 'command', command: formatAdvisoryFixCommand(params.registry) };
-
   switch (params.reason.kind)
   {
     case 'too-young':
-      return [...listProjectChangeSteps(params, { ...params.reason, rangeChanges: [] }), auditStep];
+      return listProjectChangeSteps(params, { ...params.reason, rangeChanges: [] });
     case 'out-of-range':
-      return [...listProjectChangeSteps(params, params.reason), auditStep];
+      return listProjectChangeSteps(params, params.reason);
     case 'kept-out':
-      return [...listReplacementSteps(params.name, params.reason), auditStep];
+      return [...listReplacementSteps(params.name, params.reason), ...listClosingSteps(params, null)];
     case 'yanked':
     case 'not-accepted':
     case 'none-published':

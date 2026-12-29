@@ -9,7 +9,7 @@ import type { PackageDocument } from '@rattlebell/contract/package-document';
 
 import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type { AdvisoryFix } from './advisory-fix.ts';
-import type { LocalPackage } from './resolve.ts';
+import type { LoadDocument, LocalPackage } from './resolve.ts';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures';
@@ -26,6 +26,7 @@ import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-relea
 import { buildSpecAgedPackageDocument, buildSpecIntegrity } from '../testing/package-documents.ts';
 import { planAdvisoryFix } from './advisory-fix.ts';
 import { buildAdvisoryReport } from './locked-versions.ts';
+import { resolveDependencies } from './resolve.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 
@@ -152,11 +153,9 @@ const buildLocals = (locals: FixFixture['locals'] = {}): Record<PackageName, Loc
   );
 };
 
-const loadPlan = async (fixture: FixFixture): Promise<BellResult<AdvisoryFix>> =>
+const buildDocumentLoader = (fixture: FixFixture, documents: PackageDocument[]): LoadDocument =>
 {
-  const documents = buildDocuments(fixture.packages);
-  const lockfile = buildLockfile(fixture, documents);
-  const loadDocument = (name: PackageName): Promise<BellResult<PackageDocument>> =>
+  return (name) =>
   {
     const document = name === fixture.failingName ? undefined : documents.find((candidate) => candidate.name === name);
 
@@ -164,6 +163,13 @@ const loadPlan = async (fixture: FixFixture): Promise<BellResult<AdvisoryFix>> =
       document === undefined ? { success: false, error: documentError } : { success: true, value: document },
     );
   };
+};
+
+const loadPlan = async (fixture: FixFixture): Promise<BellResult<AdvisoryFix>> =>
+{
+  const documents = buildDocuments(fixture.packages);
+  const lockfile = buildLockfile(fixture, documents);
+  const loadDocument = buildDocumentLoader(fixture, documents);
   const report = buildAdvisoryReport(
     await Promise.all(
       listLockedRegistryVersions(lockfile).map(async (locked) =>
@@ -186,10 +192,10 @@ const loadPlan = async (fixture: FixFixture): Promise<BellResult<AdvisoryFix>> =
   });
 };
 
-const getVersions = (fix: AdvisoryFix): Record<string, string | null> =>
+const getVersions = ({ lockfile }: { lockfile: LockfileFormat2; }): Record<string, string | null> =>
 {
   return Object.fromEntries(
-    Object.entries(fix.lockfile.packages).map(([name, locked]) =>
+    Object.entries(lockfile.packages).map(([name, locked]) =>
     {
       return [name, locked.source === 'registry' ? locked.version : null];
     }),
@@ -207,6 +213,22 @@ const plan = async (fixture: FixFixture): Promise<AdvisoryFix> =>
 };
 
 const auditCommand = { kind: 'command', command: 'bell audit --fix' };
+const jsonUpdateCommand = { kind: 'command', command: 'bell update json' };
+const jsonEntryEdit = { kind: 'edit', text: 'Add "json" to minimumReleaseAgeExclude in rattlebell.json.' };
+
+// The fix takes json 1.1.0, since 1.4.2 is too young, and a call of bell add would take the affected 1.5.0.
+const movedBackFixture: FixFixture = {
+  project: { dependencies: { json: '^1.0.0' } },
+  packages: {
+    json: [
+      { version: '1.1.0' },
+      buildAffected('1.2.0'),
+      { version: '1.4.2', hoursAgo: 30 },
+      buildAffected('1.5.0'),
+    ],
+  },
+  locked: { json: '1.2.0' },
+};
 
 describe('planAdvisoryFix', () =>
 {
@@ -622,6 +644,82 @@ describe('planAdvisoryFix on a package it holds', () =>
         auditCommand,
       ],
     }]);
+  });
+
+  it.each<{ title: string; fixture: FixFixture; steps: object[]; }>([
+    {
+      title: 'updates a listed package before the audit',
+      fixture: movedBackFixture,
+      steps: [jsonEntryEdit, jsonUpdateCommand, auditCommand],
+    },
+    {
+      title: 'updates a package below another one before the audit',
+      fixture: {
+        project: { dependencies: { http: '^1.0.0' } },
+        packages: {
+          http: [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }],
+          json: [{ version: '1.1.0' }, buildAffected('1.2.0'), { version: '1.4.2', hoursAgo: 30 }],
+        },
+        locked: { http: '1.0.0', json: '1.2.0' },
+      },
+      steps: [jsonEntryEdit, jsonUpdateCommand, auditCommand],
+    },
+    {
+      title: 'names no update beside a call of bell add that moves the package',
+      fixture: {
+        project: { dependencies: { json: '^1.0.0' } },
+        packages: { json: [{ version: '1.1.0' }, buildAffected('1.2.0'), { version: '1.4.2', hoursAgo: 30 }] },
+        locked: { json: '1.2.0' },
+      },
+      steps: [{ kind: 'command', command: 'bell add --allow-young json@^1.0.0' }, auditCommand],
+    },
+    {
+      title: 'updates a package after the change of its override',
+      fixture: {
+        project: { dependencies: { json: '^1.0.0' }, overrides: { json: '<1.4.0' } },
+        packages: { json: [{ version: '1.1.0' }, buildAffected('1.2.0'), { version: '1.4.2' }] },
+        locked: { json: '1.2.0' },
+      },
+      steps: [
+        {
+          kind: 'edit',
+          text:
+            'Change the override of json in rattlebell.json to a range that the accepted version 1.4.2 satisfies; `bell info json` lists its versions.',
+        },
+        jsonUpdateCommand,
+        auditCommand,
+      ],
+    },
+  ])('$title where it moved the package to an older version', async ({ fixture, steps }) =>
+  {
+    const fix = await plan(fixture);
+
+    expect(fix.held).toMatchObject([{ name: 'json', tookVersion: '1.1.0', steps: steps }]);
+  });
+
+  it('reaches the newer version of a package it moved to an older one once its steps are taken', async () =>
+  {
+    const project = { ...movedBackFixture.project, minimumReleaseAgeExclude: ['json'] };
+    const fix = await plan(movedBackFixture);
+    const updated = getSpecValue(
+      await resolveDependencies({
+        root: buildSpecProjectManifest('app', project),
+        compiler: null,
+        locals: {},
+        loadDocument: buildDocumentLoader(movedBackFixture, buildDocuments(movedBackFixture.packages)),
+        now: NOW,
+        young: { kind: 'wait' },
+        locked: fix.lockfile,
+        released: new Set([packageNameSchema.parse('json')]),
+        registry: null,
+      }),
+    );
+
+    expect(getVersions(updated)).toEqual({ json: '1.5.0' });
+
+    const fixAfterUpdate = await plan({ ...movedBackFixture, project: project, locked: { json: '1.5.0' } });
+
+    expect(getVersions(fixAfterUpdate)).toEqual({ json: '1.4.2' });
   });
 
   it('names the call whose entry covers the scope of the young version, also where it takes another one', async () =>
