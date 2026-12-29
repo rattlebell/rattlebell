@@ -93,6 +93,7 @@ const proveFinishedLineSchema = z.object({
   errors: z.number().int().nonnegative(),
   // How many errors a step found, where it found more than the tool lists.
   errors_found: z.number().int().nonnegative().nullable().default(null),
+  errors_listed: z.number().int().nonnegative().nullable().default(null),
   message: z.string().nullable(),
   // The functions the proof takes on trust.
   assumed: z.array(z.string()).default([]),

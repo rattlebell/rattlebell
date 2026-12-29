@@ -88,6 +88,38 @@ const createProofsRoot = async (projectFolderPath: string): Promise<void> =>
 
 describe('proveCommand', () =>
 {
+  it('qualifies the number of open goals when the compiler cut its list of errors', async () =>
+  {
+    const crates = buildCrateAnswers(specAcceptedAnswer, goalsOpenAnswer);
+    const truncatedErrors = { found: 120, listed: 100 };
+    const proofSystem = createSpecProofSystem({
+      proveProjectInDetail: () =>
+        Promise.resolve({ success: true, value: { crates: crates, truncatedErrors: truncatedErrors } }),
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const result = getSpecValue(await proveCommand.run(PROVE, project.context));
+    const text = drawSpecResult(proveCommand, result);
+
+    expect(result.truncatedErrors).toEqual(truncatedErrors);
+    expect(result.packages).toEqual(crates);
+    expect(text.person).toContain('2 open goals listed');
+    expect(text.plain).toContain('2 open goals listed');
+    expect(text.plain).toContain('The compiler listed 100 of 120 errors');
+    expect(text.plain).not.toContain('120 open goals');
+  });
+
+  it('never claims that no goal is open when the compiler left errors out', () =>
+  {
+    const result: ProveResult = {
+      packages: buildCrateAnswers(specAcceptedAnswer, specRejectedAnswer),
+      truncatedErrors: { found: 212, listed: null },
+    };
+    const text = drawSpecResult(proveCommand, result);
+
+    expect(text.plain).toContain('No open goal listed');
+    expect(text.plain).toContain('The compiler listed only some of the 212 errors');
+  });
+
   it('proves in the folder the store keeps for the project, without a bound', async () =>
   {
     const crates = buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer);

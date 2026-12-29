@@ -159,6 +159,47 @@ const readRefusedAnswers = (project: ProofProject, errorLines: SpecLine[]): Chec
 
 describe('readProofAnswers', () =>
 {
+  it('keeps the number of errors of a cut step apart from the number of open goals', () =>
+  {
+    const proof = buildSpecRun({
+      end: { ...refusedEnd, errors_found: 120, errors_listed: 100 },
+      findings: { acme__base: { entries: [specGoal], goalCount: 200 } },
+    });
+
+    expect(readProofAnswers(proof, SPEC_COMPILER_INTEGRITY)).toMatchObject({
+      success: true,
+      value: {
+        truncatedErrors: { found: 120, listed: 100 },
+        findings: { isComplete: false },
+      },
+    });
+    expect(readSpecAnswers(proof)[0]).toMatchObject({ state: 'refused', cause: { goalCount: 200 } });
+  });
+
+  it('keeps the warning without guessing how many errors the tool listed', () =>
+  {
+    const proof = buildSpecRun({
+      end: { ...refusedEnd, errors_found: 200 },
+      findings: { acme__base: { entries: [buildRejection('invalid source')] } },
+    });
+
+    expect(readProofAnswers(proof, SPEC_COMPILER_INTEGRITY)).toMatchObject({
+      success: true,
+      value: { truncatedErrors: { found: 200, listed: null } },
+    });
+  });
+
+  it('gives no verdict where the tool says proved but also reports omitted errors', () =>
+  {
+    const answers = readSpecAnswers(buildSpecRun({ end: { errors_found: 120, errors_listed: 100 } }));
+
+    expect(answers).toHaveLength(3);
+    for (const answer of answers)
+    {
+      expect(answer).toMatchObject({ state: 'undecided', cause: { kind: 'no-verdict' } });
+    }
+  });
+
   it('names an assumed function for its crate and those above it, and one of the library of the compiler for each', () =>
   {
     const answers = readSpecAnswers(buildSpecRun({

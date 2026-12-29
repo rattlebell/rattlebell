@@ -453,9 +453,16 @@ const proveProjectInDetail = async (host: ToolHost, run: ProofRun): Promise<Bell
     return outcome;
   }
 
-  const { crates, proofInputDigest } = outcome.value;
+  const { crates, proofInputDigest, truncatedErrors } = outcome.value;
 
-  return { success: true, value: { crates: crates, proofInputDigest: proofInputDigest } };
+  return {
+    success: true,
+    value: {
+      crates: crates,
+      proofInputDigest: proofInputDigest,
+      ...(truncatedErrors === undefined ? {} : { truncatedErrors: truncatedErrors }),
+    },
+  };
 };
 
 type ToolMode = {

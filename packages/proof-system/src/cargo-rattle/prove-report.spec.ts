@@ -74,6 +74,16 @@ const readSpecGoalDetails = (line: SpecLine): GoalDetails =>
 
 describe('buildProveReportReader', () =>
 {
+  it('reads both counts when the compiler lists only a part of the errors', () =>
+  {
+    const line = { ...finishedLine, verdict: 'refused', exit_status: 101, errors_found: 120, errors_listed: 100 };
+
+    expect(readSpecReport([line])).toMatchObject({
+      unreadableCause: null,
+      end: { errors_found: 120, errors_listed: 100 },
+    });
+  });
+
   it('skips a line whose reason it does not know, and keys it does not know', () =>
   {
     const report = readSpecReport([{ reason: 'timing', seconds: 3 }, { ...finishedLine, seconds: 3 }]);

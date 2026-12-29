@@ -11,6 +11,7 @@ import type {
   ProofFindings,
   ProvedProgram,
   SourceError,
+  TruncatedErrors,
 } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ProofRecord } from './proof-record.ts';
@@ -264,7 +265,7 @@ const findRecordFault = (toolProject: ToolProject, record: ProofRecord): string 
 
 const judgeProvedEnd = (proof: FinishedProof, end: ProveEnd): ProofJudgementUndecided | ProofJudgementProved =>
 {
-  if (end.exit_status !== 0 || proof.report.findings.crates.size > 0)
+  if (end.exit_status !== 0 || proof.report.findings.crates.size > 0 || (end.errors_found ?? 0) > 0)
   {
     return buildNoVerdictJudgement('cargo-rattle says proved, but not without a goal or an error');
   }
@@ -490,6 +491,7 @@ type ProofAnswers = {
   // The programs of the package whose proof the run made; none where it accepted nothing.
   programs: ProvedToolProgram[];
   findings: ProofFindings;
+  truncatedErrors?: TruncatedErrors;
 };
 
 export type ProvedToolProgram = Omit<ProvedProgram, 'filePath'> & { crateName: PackageName; };
@@ -541,6 +543,7 @@ export const readProofAnswers = (proof: FinishedProof, compilerIntegrity: Integr
       };
     case 'refused':
     {
+      const { errors_found: found, errors_listed: listed } = judgement.end;
       const ownAnswers = new Map([...proof.report.findings.crates].map(([name, findings]) =>
       {
         return [name, buildOwnAnswer({ crateName: name, findings: findings, check: proof.check })] as const;
@@ -552,6 +555,7 @@ export const readProofAnswers = (proof: FinishedProof, compilerIntegrity: Integr
           crates: completeCrateAnswers(crates, ownAnswers),
           programs: [],
           findings: buildRefusedFindings(proof.report.findings, judgement.end),
+          ...(found === null || found === 0 ? {} : { truncatedErrors: { found: found, listed: listed } }),
         },
       };
     }
