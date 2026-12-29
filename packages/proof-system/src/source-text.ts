@@ -272,7 +272,7 @@ export const listCodeTokens = (text: string): CodeToken[] =>
       text: text.slice(index, end ?? text.length),
       start: index,
       end: end ?? text.length,
-      isClosed: end !== null && match[0] !== '\'',
+      isClosed: end !== null && match[0] !== "'",
     };
 
     tokens.push(token);

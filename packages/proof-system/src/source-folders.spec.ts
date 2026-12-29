@@ -47,4 +47,3 @@ describe('isCrateSourcePath', () =>
     expect(isCrateSourcePath({ rootFilePath: 'src/lib.rt' }, relativePath)).toBe(false);
   });
 });
-

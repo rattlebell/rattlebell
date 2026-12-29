@@ -1,19 +1,19 @@
 import type { TestFileName } from '@rattlebell/contract/names';
-import type { Dirent } from 'node:fs';
 
-import type { PackageEntry } from './package-entries.ts';
+import type { FolderEntryFile, FolderEntryFolder, PackageEntry } from './package-entries.ts';
 import type { PackageTestFiles } from './proof-system.ts';
 
-import { join, posix } from 'node:path';
+import { posix } from 'node:path';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { TEST_FILE_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { testFileNameSchema } from '@rattlebell/contract/names';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { buildEntryFault, formatEntryPath, listEntries, loadPackageEntries } from './package-entries.ts';
+import { findRootFileNames } from './crate-folders.ts';
+import { buildEntryFault, formatEntryPath, loadFolderEntries, loadPackageEntries } from './package-entries.ts';
 import { findFolderLinkPaths } from './package-sources.ts';
-import { crateRootFileNames } from './proof-project.ts';
+import { INTERNAL_CRATES_FOLDER_NAME } from './source-folders.ts';
 
 // The tests of a package beside its code: each file of Rattle directly below tests/ is a program of tests of the name of
 // that file, and so is each folder there with a root file of a program, of the name of that folder. Every other folder
@@ -40,40 +40,34 @@ const readTestFile = (nameText: string, path: string): PackageEntry<TestFile> =>
     );
 };
 
-const readTestFolder = async (
-  packageFolderPath: string,
-  folderName: string,
-): Promise<PackageEntry<TestFile> | null> =>
+const readTestFolder = (folder: FolderEntryFolder): PackageEntry<TestFile> | null =>
 {
-  const folderPath = `${TESTS_FOLDER_NAME}/${folderName}`;
-  const entries = await listEntries(join(packageFolderPath, folderPath));
-  const rootEntries = crateRootFileNames.program.flatMap((name) => entries.filter((entry) => entry.name === name));
-  const [rootFile, otherRootFile] = rootEntries.filter((entry) => entry.isFile());
+  const [rootFileName, otherRootFileName] = findRootFileNames(folder.entries, 'program');
 
-  if (rootFile === undefined)
+  if (rootFileName === undefined)
   {
     return null;
   }
 
-  if (otherRootFile !== undefined)
+  if (otherRootFileName !== undefined)
   {
     return buildEntryFault(
-      `the folder ${formatEntryPath(folderPath)} holds main.rt and main.rs, and a test program has one root file`,
+      `the folder ${formatEntryPath(folder.path)} holds main.rt and main.rs, and a test program has one root file`,
     );
   }
 
-  return readTestFile(folderName, `${folderPath}/${rootFile.name}`);
+  return readTestFile(folder.name, `${folder.path}/${rootFileName}`);
 };
 
-const readTestEntry = async (packageFolderPath: string, entry: Dirent): Promise<PackageEntry<TestFile> | null> =>
+const readTestEntry = (entry: FolderEntryFile | FolderEntryFolder): PackageEntry<TestFile> | null =>
 {
-  if (entry.isDirectory())
+  if (entry.kind === 'folder')
   {
-    return readTestFolder(packageFolderPath, entry.name);
+    return readTestFolder(entry);
   }
 
-  return entry.isFile() && findSourceLanguage(entry.name) === 'rattle'
-    ? readTestFile(posix.parse(entry.name).name, `${TESTS_FOLDER_NAME}/${entry.name}`)
+  return findSourceLanguage(entry.name) === 'rattle'
+    ? readTestFile(posix.parse(entry.name).name, entry.path)
     : null;
 };
 
@@ -105,6 +99,22 @@ const findNestedLinkFaults = async (packageFolderPath: string): Promise<string[]
     .map((linkPath) => `${formatEntryPath(linkPath)} is a link, and ${LINK_CLAUSE}`);
 };
 
+// No run takes the tests beside the code of an internal crate, so they would be left out in silence.
+const findInternalCrateFaults = async (packageFolderPath: string): Promise<string[]> =>
+{
+  const entries = await loadFolderEntries(packageFolderPath, INTERNAL_CRATES_FOLDER_NAME);
+  const crateFolders = typeof entries === 'string' ? [] : entries.filter((entry) => entry.kind === 'folder');
+
+  return crateFolders
+    .filter((folder) => folder.entries.some((entry) => entry.name === TESTS_FOLDER_NAME && entry.isDirectory()))
+    .map((folder) =>
+    {
+      const testsPath = formatEntryPath(`${folder.path}/${TESTS_FOLDER_NAME}`);
+
+      return `no test run takes the folder ${testsPath}, since the test files of a package stand in its own folder ${TESTS_FOLDER_NAME}`;
+    });
+};
+
 // Reads the names of the files alone. An error of the file system is thrown as it is.
 export const loadPackageTestFiles = async (packageFolderPath: string): Promise<PackageTestFiles> =>
 {
@@ -112,7 +122,8 @@ export const loadPackageTestFiles = async (packageFolderPath: string): Promise<P
     packageFolderPath: packageFolderPath,
     folderName: TESTS_FOLDER_NAME,
     linkClause: LINK_CLAUSE,
-    readEntry: (entry) => readTestEntry(packageFolderPath, entry),
+    nestedPackages: 'left-alone',
+    readEntry: (entry) => Promise.resolve(readTestEntry(entry)),
   });
 
   return {
@@ -121,6 +132,7 @@ export const loadPackageTestFiles = async (packageFolderPath: string): Promise<P
       ...entries.faults,
       ...await findNestedLinkFaults(packageFolderPath),
       ...listNamesakeFaults(entries.found),
+      ...await findInternalCrateFaults(packageFolderPath),
     ],
   };
 };
