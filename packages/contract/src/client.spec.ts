@@ -38,6 +38,17 @@ const createRecordingFetch = (answers: (Response | null)[]): { fetch: typeof fet
   return { fetch: recordingFetch, seen: seen };
 };
 
+const createSpecClient = (
+  answers: (Response | null)[],
+  token: string | null = null,
+): { client: RegistryClient; seen: SeenRequest[]; } =>
+{
+  const recording = createRecordingFetch(answers);
+  const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: token });
+
+  return { client: client, seen: recording.seen };
+};
+
 // The connection breaks after the headers and the first bytes of the body.
 const buildBrokenAnswer = (status: number): Response =>
 {
@@ -97,11 +108,7 @@ const PROGRAM_TEXT = 'program serve of acme__http 1.2.0';
 // archive.
 const fetchRefusedArchive = async (refusal: Response): Promise<BellError | null> =>
 {
-  const client = createRegistryClient({
-    baseUrl: 'https://r.test',
-    fetch: createRecordingFetch([refusal]).fetch,
-    token: null,
-  });
+  const { client } = createSpecClient([refusal]);
   const answer = await client.fetchCompilerArchive(compilerArchive);
 
   return answer.success ? null : answer.error;
@@ -111,14 +118,13 @@ describe('createRegistryClient', () =>
 {
   it('fills the path, sends the other fields of a GET as its query, and the token as a bearer', async () =>
   {
-    const recording = createRecordingFetch([Response.json({ packages: [], nextCursor: null })]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: 'bell_cli_x' });
+    const { client, seen } = createSpecClient([Response.json({ packages: [], nextCursor: null })], 'bell_cli_x');
 
     const answer = await client.packages.listPackages({ query: 'ser', cursor: null });
 
     expect(answer).toEqual({ success: true, value: { packages: [], nextCursor: null } });
-    expect(recording.seen[0]?.url).toBe('https://r.test/api/v1/packages?query=ser');
-    expect(recording.seen[0]?.init.headers).toMatchObject({ authorization: 'Bearer bell_cli_x' });
+    expect(seen[0]?.url).toBe('https://r.test/api/v1/packages?query=ser');
+    expect(seen[0]?.init.headers).toMatchObject({ authorization: 'Bearer bell_cli_x' });
   });
 
   it('sends the fields of a POST that no path parameter took as its JSON body, and no bearer without a token', async () =>
@@ -137,21 +143,19 @@ describe('createRegistryClient', () =>
   it('answers with the BellError of the registry', async () =>
   {
     const error = { code: 'name-taken', message: 'The name is taken.', fix: 'Pick another name.' };
-    const recording = createRecordingFetch([Response.json(error, { status: 409 })]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const { client } = createSpecClient([Response.json(error, { status: 409 })]);
 
     expect(await client.system.getHealth({})).toEqual({ success: false, error: error });
   });
 
   it('answers registry-unreachable when the request fails, and internal for a body it does not read', async () =>
   {
-    const recording = createRecordingFetch([
+    const { client } = createSpecClient([
       null,
       Response.json({ ok: 'yes' }),
       new Response('oops'),
       new Response('oops', { status: 502 }),
     ]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
 
     const unreachable = await client.system.getHealth({});
     const unreadable = await client.system.getHealth({});
@@ -166,8 +170,7 @@ describe('createRegistryClient', () =>
 
   it.each([200, 502])('answers registry-unreachable when the body of a %i breaks off', async (status) =>
   {
-    const recording = createRecordingFetch([buildBrokenAnswer(status)]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const { client } = createSpecClient([buildBrokenAnswer(status)]);
 
     const answer = await client.system.getHealth({});
 
@@ -181,8 +184,7 @@ describe('createRegistryClient', () =>
       weeklyVersionDownloads: { '1.2.3': 3 },
       dailyDownloads: [{ day: '2026-12-19', downloads: 3 }],
     };
-    const recording = createRecordingFetch([Response.json(downloads)]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const { client, seen } = createSpecClient([Response.json(downloads)]);
 
     expect(Object.keys(client).toSorted()).toEqual([
       ...Object.keys(routeGroups),
@@ -196,24 +198,22 @@ describe('createRegistryClient', () =>
       success: true,
       value: downloads,
     });
-    expect(recording.seen[0]?.url).toBe('https://r.test/api/v1/packages/acme__file_path/downloads');
+    expect(seen[0]?.url).toBe('https://r.test/api/v1/packages/acme__file_path/downloads');
   });
 
   it('builds the URL of a navigation route and sends nothing', () =>
   {
-    const recording = createRecordingFetch([]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const { client, seen } = createSpecClient([]);
 
     expect(client.auth.startGithubLogin({ returnTo: '/account' })).toBe(
       'https://r.test/api/v1/auth/github/start?returnTo=%2Faccount',
     );
-    expect(recording.seen).toEqual([]);
+    expect(seen).toEqual([]);
   });
 
   it('reads a tarball at the path of the registry layout, with no token', async () =>
   {
-    const recording = createRecordingFetch([new Response('bytes'), new Response('', { status: 404 })]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: 'bell_cli_x' });
+    const { client, seen } = createSpecClient([new Response('bytes'), new Response('', { status: 404 })], 'bell_cli_x');
     const tarball = { name: parseNameOrThrow('acme__file_path'), version: versionSchema.parse('1.2.3') };
 
     const found = await client.fetchTarball(tarball);
@@ -221,14 +221,13 @@ describe('createRegistryClient', () =>
 
     expect(found.success ? await found.value.text() : '').toBe('bytes');
     expect(missing.success ? '' : missing.error.code).toBe('not-found');
-    expect(recording.seen[0]?.url).toBe('https://r.test/registry/tarballs/acme__file_path/1.2.3.tgz');
-    expect(recording.seen[0]?.init.headers).toBeUndefined();
+    expect(seen[0]?.url).toBe('https://r.test/registry/tarballs/acme__file_path/1.2.3.tgz');
+    expect(seen[0]?.init.headers).toBeUndefined();
   });
 
   it('reads a toolchain archive at the path of the registry layout, and answers toolchain-not-found on 404', async () =>
   {
-    const recording = createRecordingFetch([new Response('bytes'), new Response('', { status: 404 })]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const { client, seen } = createSpecClient([new Response('bytes'), new Response('', { status: 404 })]);
     const toolchain = {
       target: toolchainTargetSchema.parse('x86_64-linux'),
       rattle: rattleRevisionSchema.parse('a'.repeat(40)),
@@ -239,24 +238,22 @@ describe('createRegistryClient', () =>
 
     expect(found.success ? await found.value.text() : '').toBe('bytes');
     expect(missing.success ? '' : missing.error.code).toBe('toolchain-not-found');
-    expect(recording.seen[0]?.url).toBe(`https://r.test/registry/toolchains/x86_64-linux/${'a'.repeat(40)}.tgz`);
+    expect(seen[0]?.url).toBe(`https://r.test/registry/toolchains/x86_64-linux/${'a'.repeat(40)}.tgz`);
   });
 
   it('reads a proof kit archive at the path of the registry layout', async () =>
   {
-    const recording = createRecordingFetch([new Response('bytes')]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const { client, seen } = createSpecClient([new Response('bytes')]);
 
     const found = await client.fetchProofKitArchive(proofKit);
 
     expect(found.success ? await found.value.text() : '').toBe('bytes');
-    expect(recording.seen[0]?.url).toBe(PROOF_KIT_URL);
+    expect(seen[0]?.url).toBe(PROOF_KIT_URL);
   });
 
   it('names a proof kit archive as not available in the code a bell up to 0.8.0 reads', async () =>
   {
-    const recording = createRecordingFetch([new Response('', { status: 503 })]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const { client } = createSpecClient([new Response('', { status: 503 })]);
 
     expect(await client.fetchProofKitArchive(proofKit)).toEqual({
       success: false,
@@ -270,19 +267,18 @@ describe('createRegistryClient', () =>
 
   it('reads an archive of a compiler at the path of the registry layout, with no token', async () =>
   {
-    const recording = createRecordingFetch([new Response('kit'), new Response('compiler')]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: 'bell_cli_x' });
+    const { client, seen } = createSpecClient([new Response('kit'), new Response('compiler')], 'bell_cli_x');
 
     const foundKit = await client.fetchCompilerArchive(compilerArchive);
     const foundBuild = await client.fetchCompilerArchive({ ...compilerArchive, kind: 'build' });
 
     expect(foundKit.success ? await foundKit.value.text() : '').toBe('kit');
     expect(foundBuild.success ? await foundBuild.value.text() : '').toBe('compiler');
-    expect(recording.seen.map((request) => request.url)).toEqual([
+    expect(seen.map((request) => request.url)).toEqual([
       COMPILER_ARCHIVE_URL,
       COMPILER_ARCHIVE_URL.replace('/proof-kit/', '/build/'),
     ]);
-    expect(recording.seen[0]?.init.headers).toBeUndefined();
+    expect(seen[0]?.init.headers).toBeUndefined();
   });
 
   it.each([
@@ -399,13 +395,12 @@ describe('createRegistryClient', () =>
   // The fetch follows a redirect with the options of the request, so options without a token send none there either.
   it('reads a program at the path of its entry, query included, and gives the fetch no token to send', async () =>
   {
-    const recording = createRecordingFetch([new Response('program')]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: 'bell_cli_x' });
+    const { client, seen } = createSpecClient([new Response('program')], 'bell_cli_x');
 
     const found = await client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT });
 
     expect(found.success ? await found.value.text() : '').toBe('program');
-    expect(recording.seen).toEqual([{ url: `https://r.test${servedProgram.path}`, init: {} }]);
+    expect(seen).toEqual([{ url: `https://r.test${servedProgram.path}`, init: {} }]);
   });
 
   // An open body nobody reads holds the process of the client until its connection ends.
@@ -424,8 +419,7 @@ describe('createRegistryClient', () =>
     const cancel = vi.fn();
     const body = new ReadableStream({ cancel: cancel });
     const refusal = new Response(body, { status: 403, headers: { 'content-type': 'application/xml' } });
-    const recording = createRecordingFetch([refusal]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const { client } = createSpecClient([refusal]);
 
     const refused = await testCase.fetchArchive(client);
 
@@ -447,8 +441,7 @@ describe('createRegistryClient', () =>
     },
   ])('names the registry and any host behind it where the $download got no answer', async (testCase) =>
   {
-    const recording = createRecordingFetch([null]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const { client } = createSpecClient([null]);
 
     expect(await testCase.fetchFile(client)).toEqual({
       success: false,
@@ -464,8 +457,7 @@ describe('createRegistryClient', () =>
 
   it('names the registry alone where a toolchain got no answer', async () =>
   {
-    const recording = createRecordingFetch([null]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const { client } = createSpecClient([null]);
 
     const unanswered = await client.fetchToolchainArchive(proofKit);
 
@@ -478,8 +470,7 @@ describe('createRegistryClient', () =>
   ])('keeps the route path of a file read for the hostile path %j and sends it as the path query value', async (path) =>
   {
     const file = { path: path, sizeBytes: 0, content: { kind: 'text', text: '' } };
-    const recording = createRecordingFetch([Response.json(file)]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const { client, seen } = createSpecClient([Response.json(file)]);
 
     await client.packages.getVersionFile({
       name: parseNameOrThrow('acme__file_path'),
@@ -487,7 +478,7 @@ describe('createRegistryClient', () =>
       path: path,
     });
 
-    const url = new URL(recording.seen[0]?.url ?? '');
+    const url = new URL(seen[0]?.url ?? '');
 
     expect(url.pathname).toBe('/api/v1/packages/acme__file_path/versions/1.2.3/file');
     expect(url.searchParams.get('path')).toBe(path);
