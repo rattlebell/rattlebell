@@ -5,20 +5,19 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { CombinedVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
-import { findDependencyList, setManifestDependencies } from '@rattlebell/contract/manifest';
+import { setManifestDependencies } from '@rattlebell/contract/manifest';
 import { buildExactRange } from '@rattlebell/contract/versions';
-import { VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
 import { buildCandidateContext, findCombinedVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { PackageChange } from '../../lib/locked-packages.ts';
 import type { TakingCall } from '../release-age-exclusion.ts';
-import type { ProjectGraphSearch } from '../resolve.ts';
-import type { FoundCulprit, FoundPackage } from './bisect-result.ts';
-import type { BisectInputs } from './changes.ts';
+import type { ProjectGraphSearch, ProjectGraphSearchUnsuccessful } from '../resolve.ts';
+import type { BisectedVersion, BisectInputs } from './changes.ts';
+import type { RestoredChange } from './found-culprits.ts';
 
 import { listPackageChanges } from '../../lib/locked-packages.ts';
-import { formatTakingCall } from '../release-age-exclusion.ts';
-import { searchProjectGraph } from '../resolve.ts';
+import { findTakingList, formatTakingCall } from '../release-age-exclusion.ts';
+import { searchWaitingGraph } from '../resolve.ts';
 
 type RestoreCommand = {
   kind: 'command';
@@ -29,9 +28,9 @@ type RestoreCommand = {
   movesAlong: PackageChange[];
 };
 
-type RestoreRefusal = CombinedVersionRefusal | Exclude<ProjectGraphSearch, { kind: 'found'; }>;
+type RestoreRefusal = CombinedVersionRefusal | ProjectGraphSearchUnsuccessful;
 
-type RestoreNone = {
+export type RestoreNone = {
   kind: 'none';
   // Why the first call that was tried does not stand; no other one does.
   refusal: RestoreRefusal;
@@ -47,82 +46,81 @@ type RestoreUnsettled = {
 // The way back to the last version that proves.
 export type Restore = RestoreCommand | RestoreNone | RestoreUnsettled;
 
-type RestoredChange = Pick<FoundCulprit, 'packages'>;
-
 // One call of bell add, with exact versions.
 type RestoreCall = {
   change: RestoredChange;
+  list: TakingCall['list'];
   // Those of the change that the call names.
-  packages: [FoundPackage, ...FoundPackage[]];
+  packages: BisectedVersion[];
 };
 
-// --allow-failed-proof refuses a version that is proved, so a package listed there moves over to dependencies.
 const getCallList = (root: ProjectManifest, name: PackageName): TakingCall['list'] =>
 {
-  return findDependencyList(root, name) === 'unsafeDependencies' ? 'unsafeDependencies' : 'dependencies';
+  return findTakingList(root, name) ?? 'dependencies';
 };
 
 const isListed = (root: ProjectManifest, name: PackageName): boolean =>
 {
-  return findDependencyList(root, name) !== null;
+  return findTakingList(root, name) !== null;
+};
+
+// The call that names every package of the change; none for one package, or for those of two lists, since a call writes
+// to one list alone.
+const listJointCalls = (root: ProjectManifest, change: RestoredChange): RestoreCall[] =>
+{
+  const [list, ...furtherLists] = new Set(change.packages.map(({ name }) => getCallList(root, name)));
+
+  return list === undefined || furtherLists.length > 0 || change.packages.length === 1
+    ? []
+    : [{ change: change, list: list, packages: change.packages }];
 };
 
 // In the order to try them. One change that goes back is enough, since the proof accepted the others beside it.
 const listRestoreCalls = (root: ProjectManifest, changes: RestoredChange[]): RestoreCall[] =>
 {
-  const singleCalls = changes.flatMap((change) =>
-  {
-    return change.packages.map((found): RestoreCall => ({ change: change, packages: [found] }));
-  });
-  const jointCalls = changes.flatMap((change): RestoreCall[] =>
-  {
-    const lists = new Set(change.packages.map(({ name }) => getCallList(root, name)));
-
-    return change.packages.length > 1 && lists.size === 1 ? [{ change: change, packages: change.packages }] : [];
-  });
+  const singles = changes.flatMap((change) => change.culprits.map((culprit) => ({ change: change, culprit: culprit })));
+  const orderedSingles = [
+    ...singles.filter(({ culprit }) => isListed(root, culprit.name)),
+    ...singles.filter(({ culprit }) => !isListed(root, culprit.name)),
+  ];
 
   return [
-    ...singleCalls.filter(({ packages: [found] }) => isListed(root, found.name)),
-    ...singleCalls.filter(({ packages: [found] }) => !isListed(root, found.name)),
-    ...jointCalls,
+    ...orderedSingles.map(({ change, culprit }): RestoreCall =>
+    {
+      return { change: change, list: getCallList(root, culprit.name), packages: [culprit] };
+    }),
+    ...changes.flatMap((change) => listJointCalls(root, change)),
   ];
 };
 
-const buildTakingCall = (root: ProjectManifest, call: RestoreCall): TakingCall =>
+const buildTakingCall = (call: RestoreCall): TakingCall =>
 {
   return {
-    list: getCallList(root, call.packages[0].name),
-    entries: call.packages.map(({ name, lastGoodVersion }) => [name, buildExactRange(lastGoodVersion)]),
+    list: call.list,
+    entries: call.packages.map(({ name, version }) => [name, buildExactRange(version)]),
   };
 };
 
-// The search of bell add for the call, which releases no package from its lock.
+// The search of bell add for the call.
 const searchCallGraph = async (
   inputs: BisectInputs,
   root: ProjectManifest,
 ): Promise<BellResult<ProjectGraphSearch>> =>
 {
-  return await searchProjectGraph({
+  return await searchWaitingGraph({
     root: root,
     compiler: inputs.compiler,
     locals: inputs.locals,
     loadDocument: inputs.loadDocument,
     now: inputs.now,
     locked: inputs.current,
-    young: { kind: 'wait' },
-    targets: new Set(),
-    liftedNames: new Set(),
     arrangeVersions: (versions) => versions,
-    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
   });
 };
 
 const isChangeRestored = (lockfile: LockfileFormat2, change: RestoredChange): boolean =>
 {
-  return change.packages.every(({ name, lastGoodVersion }) =>
-  {
-    return findLockedRegistryPackage(lockfile, name)?.version === lastGoodVersion;
-  });
+  return change.packages.every(({ name, version }) => findLockedRegistryPackage(lockfile, name)?.version === version);
 };
 
 const loadCallRefusal = async (params: {
@@ -140,7 +138,7 @@ const loadCallRefusal = async (params: {
     locked: params.inputs.current,
   });
 
-  for (const { name, lastGoodVersion } of params.call.packages)
+  for (const { name, version } of params.call.packages)
   {
     const document = await params.inputs.loadDocument(name);
 
@@ -153,7 +151,7 @@ const loadCallRefusal = async (params: {
       context: context,
       name: name,
       document: document.value,
-      version: lastGoodVersion,
+      version: version,
     });
 
     if (refusal !== null)
@@ -168,17 +166,16 @@ const loadCallRefusal = async (params: {
 
 export const loadRestore = async (params: {
   inputs: BisectInputs;
-  // Those that turn the answer.
-  culprits: [RestoredChange, ...RestoredChange[]];
+  changes: RestoredChange[];
   // The value of --registry the command needs, null for none.
   registry: string | null;
 }): Promise<BellResult<Restore>> =>
 {
   let firstRefusal: RestoreRefusal | null = null;
 
-  for (const call of listRestoreCalls(params.inputs.root, params.culprits))
+  for (const call of listRestoreCalls(params.inputs.root, params.changes))
   {
-    const takingCall = buildTakingCall(params.inputs.root, call);
+    const takingCall = buildTakingCall(call);
     const root = setManifestDependencies(params.inputs.root, takingCall);
     const search = await searchCallGraph(params.inputs, root);
 

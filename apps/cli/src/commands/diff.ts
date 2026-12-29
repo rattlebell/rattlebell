@@ -329,14 +329,7 @@ export const diffCommand: Command<'diff', DiffResult> = {
       : { before: beforeText, after: 'The project' };
 
     return [
-      ...listContractChangeBlocks({
-        comparison: result,
-        sides: {
-          before: { text: sides.before, compiler: before.compiler },
-          after: { text: sides.after, compiler: after.compiler },
-        },
-        reader: reader,
-      }),
+      ...listContractChangeBlocks({ comparison: result, sides: sides, reader: reader }),
       ...(versionRaise === null ? [] : listVersionRaiseBlocks(versionRaise, after.version)),
     ];
   },

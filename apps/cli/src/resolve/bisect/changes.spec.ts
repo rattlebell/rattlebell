@@ -14,6 +14,7 @@ import {
 
 import { getSpecError, getSpecValue } from '../../testing/bell-result.ts';
 import { buildSpecIntegrity } from '../../testing/package-documents.ts';
+import { bisectEndToOutcome } from './bisect-result.ts';
 import { buildSpecBisectInputs, getSpecLockedVersions, specDocumentError } from './bisect.fixtures.ts';
 import { listStateVersions, loadStateGraph, planBisect } from './changes.ts';
 
@@ -47,6 +48,12 @@ const getLockfile = (search: StateGraphSearch): LockfileFormat2 =>
 const loadStateVersions = async (fixture: SpecBisect, state: number[]): Promise<Record<string, string>> =>
 {
   return getSpecLockedVersions(getLockfile(await loadGraph(fixture, state)));
+};
+
+// Of each change, the versions at each of its steps.
+const listSteps = (plan: BisectPlan): Record<string, string>[][] =>
+{
+  return plan.changes.map((change) => change.steps.map((versions) => Object.fromEntries(versions)));
 };
 
 // Each change as the versions of its packages, with the names of the packages it needs.
@@ -94,6 +101,19 @@ const httpWithJson: SpecBisect = {
   },
 };
 
+// http moves by a version of its own before the two have to move together.
+const httpBeforeJson: SpecBisect = {
+  ...httpWithJson,
+  packages: {
+    ...httpWithJson.packages,
+    http: [
+      { version: '1.0.0', dependencies: { json: '^1.0.0' } },
+      { version: '1.5.0', dependencies: { json: '^1.0.0' } },
+      { version: '2.0.0', dependencies: { json: '^2.0.0' } },
+    ],
+  },
+};
+
 const contradictingPackages: SpecBisect['packages'] = Object.fromEntries(
   Object.entries(buildContradictingDependencies(13)).map(([name, versions]) =>
   {
@@ -112,12 +132,16 @@ describe('planBisect', () =>
 
     expect(plan).toMatchObject({
       changes: [
-        { lastStep: 3, needs: [], leadVersions: ['1.0.0', '1.1.0', '1.2.0', '2.0.0'], packages: [{ name: 'json' }] },
-        { lastStep: 1, needs: [], leadVersions: ['1.0.0', '1.1.0'], packages: [{ name: 'yaml' }] },
+        { lastStep: 3, needs: [], packages: [{ name: 'json' }] },
+        { lastStep: 1, needs: [], packages: [{ name: 'yaml' }] },
       ],
-      laterStarts: [],
+      replacedStarts: [],
       leftOut: [],
     });
+    expect(listSteps(plan)).toEqual([
+      [{ json: '1.0.0' }, { json: '1.1.0' }, { json: '1.2.0' }, { json: '2.0.0' }],
+      [{ yaml: '1.0.0' }, { yaml: '1.1.0' }],
+    ]);
   });
 
   it('counts no added, removed, unchanged, or path package as a change', async () =>
@@ -145,7 +169,7 @@ describe('planBisect', () =>
   {
     const { plan } = await loadPlan({ ...jsonAndYaml, earlier: jsonAndYaml.current });
 
-    expect(plan).toEqual({ changes: [], laterStarts: [], leftOut: [] });
+    expect(plan).toEqual({ changes: [], replacedStarts: [], leftOut: [] });
   });
 
   it('leaves out each version between that no state can hold, and says why', async () =>
@@ -166,7 +190,7 @@ describe('planBisect', () =>
       },
     });
 
-    expect(plan.changes[0]?.leadVersions).toEqual(['1.0.0', '1.5.0', '2.0.0']);
+    expect(listSteps(plan)[0]).toEqual([{ json: '1.0.0' }, { json: '1.5.0' }, { json: '2.0.0' }]);
     expect(plan.leftOut).toMatchObject([
       { name: 'json', version: '1.1.0', reason: { kind: 'yanked' } },
       { name: 'json', version: '1.2.0', reason: { kind: 'not-accepted', state: 'refused' } },
@@ -194,11 +218,11 @@ describe('planBisect', () =>
     const none = await loadPlan(buildFixture('2.0.0'));
 
     expect(listChanges(later.plan)).toEqual([{ versions: ['json 1.1.0 2.0.0'], needs: [] }]);
-    expect(later.plan.laterStarts).toMatchObject([
+    expect(later.plan.replacedStarts).toMatchObject([
       { name: 'json', earlierVersion: '1.0.0', startVersion: '1.1.0', refusal: refusal },
     ]);
     expect(none.plan.changes).toEqual([]);
-    expect(none.plan.laterStarts).toMatchObject([{ name: 'json', startVersion: '2.0.0', refusal: refusal }]);
+    expect(none.plan.replacedStarts).toMatchObject([{ name: 'json', startVersion: '2.0.0', refusal: refusal }]);
   });
 
   it('starts at a yanked earlier version, since the lock lifts its yank, also where the current one is yanked', async () =>
@@ -213,7 +237,7 @@ describe('planBisect', () =>
     };
     const { plan } = await loadPlan(fixture);
 
-    expect(plan.laterStarts).toEqual([]);
+    expect(plan.replacedStarts).toEqual([]);
     expect(listChanges(plan)).toEqual([
       { versions: ['json 1.0.0 2.0.0'], needs: [] },
       { versions: ['http 1.0.0 2.0.0'], needs: ['json'] },
@@ -226,8 +250,42 @@ describe('planBisect', () =>
   {
     const { plan } = await loadPlan({ ...jsonAndYaml, project: { dependencies: { json: '>=1.2.0', yaml: '*' } } });
 
-    expect(plan.laterStarts).toEqual([
+    expect(plan.replacedStarts).toEqual([
       { name: 'json', earlierVersion: '1.0.0', startVersion: '1.2.0', refusal: null },
+    ]);
+  });
+
+  it.each<{ title: string; text: SpecAgedVersion; range: string; refusal: object | null; }>([
+    {
+      title: 'was unpublished',
+      text: { version: '1.0.0', state: 'unpublished' },
+      range: '^1.0.0',
+      refusal: { kind: 'unpublished' },
+    },
+    {
+      title: 'was refused',
+      text: { version: '1.0.0', platform: 'refused' },
+      range: '^1.0.0',
+      refusal: { kind: 'not-accepted', state: 'refused' },
+    },
+    { title: 'does not fit', text: { version: '1.0.0' }, range: '^1.1.0', refusal: null },
+  ])('names a package of the earlier lockfile alone whose version $title', async ({ text, range, refusal }) =>
+  {
+    const { inputs, plan } = await loadPlan({
+      project: { dependencies: { http: '*' } },
+      packages: {
+        http: [{ version: '1.0.0', dependencies: { text: range } }, { version: '2.0.0' }],
+        text: [text, { version: '1.1.0' }],
+      },
+      earlier: { http: '1.0.0', text: '1.0.0' },
+      current: { http: '2.0.0' },
+    });
+    const base = getSpecValue(await loadStateGraph({ inputs: inputs, plan: plan, state: [0] }));
+
+    expect(getSpecLockedVersions(getLockfile(base))).toEqual({ http: '1.0.0', text: '1.1.0' });
+    expect(bisectEndToOutcome(plan, { kind: 'base-refused' })).toEqual({ kind: 'earlier-unreachable' });
+    expect(plan.replacedStarts).toMatchObject([
+      { name: 'text', earlierVersion: '1.0.0', startVersion: '1.1.0', refusal: refusal },
     ]);
   });
 
@@ -243,7 +301,7 @@ describe('planBisect', () =>
     };
     const { plan } = await loadPlan(fixture);
 
-    expect(plan.laterStarts).toEqual([]);
+    expect(plan.replacedStarts).toEqual([]);
     expect(listChanges(plan)).toEqual([
       { versions: ['http 1.0.0 2.0.0'], needs: [] },
       { versions: ['json 1.0.0 2.0.0'], needs: [] },
@@ -263,7 +321,8 @@ describe('planBisect', () =>
       current: { json: '1.0.0', yaml: '1.0.0' },
     });
 
-    expect(plan.changes).toMatchObject([{ lastStep: 2, leadVersions: ['2.0.0', '1.1.0', '1.0.0'] }]);
+    expect(plan.changes).toMatchObject([{ lastStep: 2 }]);
+    expect(listSteps(plan)).toEqual([[{ json: '2.0.0' }, { json: '1.1.0' }, { json: '1.0.0' }]]);
     expect(plan.leftOut).toMatchObject([{ version: '1.2.0' }]);
   });
 
@@ -299,12 +358,123 @@ describe('planBisect', () =>
     ]);
   });
 
-  it('joins packages that need each other, led by the one with the most versions between', async () =>
+  it('joins packages that need each other', async () =>
   {
     const { plan } = await loadPlan(httpWithJson);
 
-    expect(listChanges(plan)).toEqual([{ versions: ['json 1.0.0 2.0.0', 'http 1.0.0 2.0.0'], needs: [] }]);
-    expect(plan.changes[0]?.leadVersions).toEqual(['1.0.0', '1.1.0', '1.2.0', '2.0.0']);
+    expect(listChanges(plan)).toEqual([{ versions: ['http 1.0.0 2.0.0', 'json 1.0.0 2.0.0'], needs: [] }]);
+    expect(plan.changes[0]?.lastStep).toBe(3);
+  });
+
+  it('steps through the versions of packages that only fit together, the nearest that fit first', async () =>
+  {
+    const { inputs, plan } = await loadPlan(httpBeforeJson);
+    const stepNumbers = Array.from({ length: (plan.changes[0]?.lastStep ?? 0) + 1 }, (_, step) => step);
+    const steps = await Promise.all(stepNumbers.map(async (step) =>
+    {
+      const search = await loadStateGraph({ inputs: inputs, plan: plan, state: [step] });
+
+      return getSpecLockedVersions(getLockfile(getSpecValue(search)));
+    }));
+
+    expect(plan.changes).toHaveLength(1);
+    expect(steps).toEqual([
+      { http: '1.0.0', json: '1.0.0' },
+      { http: '1.5.0', json: '1.0.0' },
+      { http: '1.5.0', json: '1.1.0' },
+      { http: '1.5.0', json: '1.2.0' },
+      { http: '2.0.0', json: '2.0.0' },
+    ]);
+  });
+
+  it('steps down through a downgrade of packages that only fit together', async () =>
+  {
+    const { plan } = await loadPlan({
+      ...httpBeforeJson,
+      earlier: httpBeforeJson.current,
+      current: httpBeforeJson.earlier,
+    });
+
+    expect(listSteps(plan)).toEqual([[
+      { http: '2.0.0', json: '2.0.0' },
+      { http: '1.5.0', json: '1.2.0' },
+      { http: '1.0.0', json: '1.2.0' },
+      { http: '1.0.0', json: '1.1.0' },
+      { http: '1.0.0', json: '1.0.0' },
+    ]]);
+  });
+
+  it('moves packages by pairs where no other versions fit, and tries each pair', async () =>
+  {
+    const { plan } = await loadPlan({
+      ...httpWithJson,
+      packages: {
+        http: ['1.0.0', '2.0.0', '3.0.0'].map((version) => ({ version: version, dependencies: { json: version } })),
+        json: ['1.0.0', '2.0.0', '3.0.0'].map((version) => ({ version: version, dependencies: { http: version } })),
+      },
+      current: { http: '3.0.0', json: '3.0.0' },
+    });
+
+    expect(listSteps(plan)).toEqual([[
+      { http: '1.0.0', json: '1.0.0' },
+      { http: '2.0.0', json: '2.0.0' },
+      { http: '3.0.0', json: '3.0.0' },
+    ]]);
+  });
+
+  it('holds what a group needs at its current version while it steps', async () =>
+  {
+    const { inputs, plan } = await loadPlan({
+      project: { dependencies: { http: '*', json: '*', text: '*' } },
+      packages: {
+        http: [
+          { version: '1.0.0', dependencies: { json: '^1.0.0' } },
+          { version: '1.5.0', dependencies: { json: '^1.0.0', text: '^2.0.0' } },
+          { version: '2.0.0', dependencies: { json: '^2.0.0', text: '^2.0.0' } },
+        ],
+        json: listVersions('1.0.0', '2.0.0'),
+        text: listVersions('1.0.0', '2.0.0'),
+      },
+      earlier: { http: '1.0.0', json: '1.0.0', text: '1.0.0' },
+      current: { http: '2.0.0', json: '2.0.0', text: '2.0.0' },
+    });
+    const middle = getSpecValue(await loadStateGraph({ inputs: inputs, plan: plan, state: [1, 1] }));
+
+    expect(listChanges(plan)).toEqual([
+      { versions: ['text 1.0.0 2.0.0'], needs: [] },
+      { versions: ['http 1.0.0 2.0.0', 'json 1.0.0 2.0.0'], needs: ['text'] },
+    ]);
+    expect(getSpecLockedVersions(getLockfile(middle))).toEqual({ http: '1.5.0', json: '1.0.0', text: '2.0.0' });
+  });
+
+  it.each<{ title: string; http: SpecAgedVersion[]; passedOver: string; }>([
+    {
+      title: 'that no version of the others fits beside',
+      http: [
+        { version: '1.0.0', dependencies: { json: '~1.0.0' } },
+        { version: '2.0.0', dependencies: { json: '^2.0.0' } },
+      ],
+      passedOver: 'json 1.1.0',
+    },
+    {
+      title: 'whose dependency does not load',
+      http: [
+        { version: '1.0.0', dependencies: { json: '^1.0.0' } },
+        { version: '1.5.0', dependencies: { json: '^1.0.0', zlib: '*' } },
+        { version: '2.0.0', dependencies: { json: '^2.0.0' } },
+      ],
+      passedOver: 'http 1.5.0',
+    },
+  ])('passes over a version of a group $title, and lists it', async ({ http, passedOver }) =>
+  {
+    const { plan } = await loadPlan({
+      ...httpWithJson,
+      packages: { http: http, json: listVersions('1.0.0', '1.1.0', '2.0.0') },
+    });
+
+    expect(plan.leftOut.map(({ name, version, reason }) => `${name} ${version} ${reason.kind}`))
+      .toEqual([`${passedOver} passed-over`]);
+    expect(listSteps(plan)[0]?.at(-1)).toEqual({ http: '2.0.0', json: '2.0.0' });
   });
 
   it('puts a change without a graph of its own last, and claims no needs of it', async () =>
@@ -392,7 +562,7 @@ describe('planBisect', () =>
       { versions: ['http 1.0.0 2.0.0'], needs: [] },
       { versions: ['json 1.0.0 2.0.0'], needs: [] },
     ]);
-    expect(plan.laterStarts).toEqual([]);
+    expect(plan.replacedStarts).toEqual([]);
     expect(getSpecValue(await loadStateGraph({ inputs: inputs, plan: plan, state: [0, 0] }))).toEqual({ kind: end });
   });
 
@@ -466,7 +636,7 @@ describe('loadStateGraph', () =>
     expect(await loadGraph(fixture, [1, 0])).toEqual({ kind: 'no-graph' });
   });
 
-  it('lets the resolver pick the packages beside the lead between their two ends', async () =>
+  it('holds every package of a group at the version of its step', async () =>
   {
     const fixture: SpecBisect = {
       ...httpWithJson,
@@ -481,6 +651,7 @@ describe('loadStateGraph', () =>
       },
     };
 
+    expect(await loadStateVersions(fixture, [1])).toEqual({ http: '1.5.0', json: '1.1.0' });
     expect(await loadStateVersions(fixture, [2])).toEqual({ http: '1.5.0', json: '1.2.0' });
   });
 
@@ -527,16 +698,14 @@ describe('listStateVersions', () =>
       .toEqual([{ name: 'json', version: '2.0.0' }, { name: 'yaml', version: '1.1.0' }]);
   });
 
-  it('lists the versions of the plan for a state without a graph, less those the resolver would pick', async () =>
+  it('lists the versions of the plan for a state without a graph', async () =>
   {
     const { plan } = await loadPlan(jsonAndYaml);
     const joined = await loadPlan(httpWithJson);
 
     expect(listStateVersions({ plan: plan, state: [1, 0], lockfile: null }))
       .toEqual([{ name: 'json', version: '1.1.0' }, { name: 'yaml', version: '1.0.0' }]);
-    expect(listStateVersions({ plan: joined.plan, state: [0], lockfile: null }))
-      .toEqual([{ name: 'json', version: '1.0.0' }, { name: 'http', version: '1.0.0' }]);
     expect(listStateVersions({ plan: joined.plan, state: [1], lockfile: null }))
-      .toEqual([{ name: 'json', version: '1.1.0' }]);
+      .toEqual([{ name: 'http', version: '1.0.0' }, { name: 'json', version: '1.1.0' }]);
   });
 });

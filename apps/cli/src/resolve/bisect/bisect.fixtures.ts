@@ -8,9 +8,10 @@ import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import type { SpecAgedVersion } from '../../testing/package-documents.ts';
-import type { BisectInputs } from './changes.ts';
+import type { BisectInputs, BisectPlan } from './changes.ts';
 
 import { listLockedRegistryVersions } from '../../lib/locked-packages.ts';
+import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
 import { buildSpecAgedPackageDocument, buildSpecIntegrity } from '../../testing/package-documents.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
@@ -86,6 +87,57 @@ export const buildSpecBisectInputs = (fixture: SpecBisect): BisectInputs =>
     earlier: buildLockfile(fixture.earlier, fixture.locals),
     current: buildLockfile(fixture.current, fixture.locals),
   };
+};
+
+// http and json only fit together, and yaml stands behind them.
+export const specBisectPlan: BisectPlan = {
+  changes: [
+    {
+      lastStep: 3,
+      needs: [],
+      packages: [
+        {
+          kind: 'moved',
+          name: toSpecName('http'),
+          leftVersion: toSpecVersion('1.0.0'),
+          tookVersion: toSpecVersion('3.0.0'),
+        },
+        {
+          kind: 'moved',
+          name: toSpecName('json'),
+          leftVersion: toSpecVersion('1.0.0'),
+          tookVersion: toSpecVersion('2.0.0'),
+        },
+      ],
+      steps: [
+        new Map([[toSpecName('http'), toSpecVersion('1.0.0')], [toSpecName('json'), toSpecVersion('1.0.0')]]),
+        new Map([[toSpecName('http'), toSpecVersion('1.0.0')], [toSpecName('json'), toSpecVersion('1.2.0')]]),
+        new Map([[toSpecName('http'), toSpecVersion('1.0.0')], [toSpecName('json'), toSpecVersion('1.4.0')]]),
+        new Map([[toSpecName('http'), toSpecVersion('3.0.0')], [toSpecName('json'), toSpecVersion('2.0.0')]]),
+      ],
+    },
+    {
+      lastStep: 1,
+      needs: [],
+      packages: [{
+        kind: 'moved',
+        name: toSpecName('yaml'),
+        leftVersion: toSpecVersion('2.0.0'),
+        tookVersion: toSpecVersion('1.0.0'),
+      }],
+      steps: [
+        new Map([[toSpecName('yaml'), toSpecVersion('2.0.0')]]),
+        new Map([[toSpecName('yaml'), toSpecVersion('1.0.0')]]),
+      ],
+    },
+  ],
+  replacedStarts: [],
+  leftOut: [
+    { name: toSpecName('json'), version: toSpecVersion('1.1.0'), reason: { kind: 'yanked' } },
+    { name: toSpecName('json'), version: toSpecVersion('1.3.0'), reason: { kind: 'unpublished' } },
+    { name: toSpecName('http'), version: toSpecVersion('2.0.0'), reason: { kind: 'passed-over' } },
+    { name: toSpecName('yaml'), version: toSpecVersion('1.5.0'), reason: { kind: 'yanked' } },
+  ],
 };
 
 export const getSpecLockedVersions = (lockfile: LockfileFormat2): Record<string, string> =>

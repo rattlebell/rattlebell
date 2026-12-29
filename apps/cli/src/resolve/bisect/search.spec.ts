@@ -65,9 +65,9 @@ const runSearch = (changes: SearchedChange[], answerState: AnswerState): SearchR
   {
     const move = findNextMove(changes, answered);
 
-    if (move.kind === 'end')
+    if (move.kind !== 'prove')
     {
-      return { end: move.end, asked: answered.map((entry) => entry.state) };
+      return { end: move, asked: answered.map((entry) => entry.state) };
     }
 
     if (askedTexts.has(String(move.state)))
@@ -107,7 +107,7 @@ const isTruthfulEnd = (end: BisectEnd, faults: Fault[]): boolean =>
   switch (end.kind)
   {
     case 'current-unanswered':
-    case 'base-unanswered':
+    case 'earlier-unanswered':
       return true;
     case 'changes-unanswered':
       return faults.some((fault) => end.indexes.includes(fault.index));
@@ -123,7 +123,7 @@ const isTruthfulEnd = (end: BisectEnd, faults: Fault[]): boolean =>
 
       return isEachAtFault && (steps.length === faults.length || end.openPartners.length > 0);
     }
-    case 'current-accepted':
+    case 'nothing-broken':
     case 'base-refused':
       return false;
   }
@@ -219,7 +219,7 @@ describe('findNextMove', () =>
   });
 
   it.each<{ title: string; answers: Record<string, StateAnswer>; end: BisectEnd; }>([
-    { title: 'the current state is accepted', answers: { '1,1': 'accepted' }, end: { kind: 'current-accepted' } },
+    { title: 'the current state is accepted', answers: { '1,1': 'accepted' }, end: { kind: 'nothing-broken' } },
     { title: 'the current state has no answer', answers: { '1,1': 'none' }, end: { kind: 'current-unanswered' } },
     {
       title: 'the base is refused too',
@@ -229,7 +229,7 @@ describe('findNextMove', () =>
     {
       title: 'the base has no answer',
       answers: { '1,1': 'refused', '0,0': 'none' },
-      end: { kind: 'base-unanswered' },
+      end: { kind: 'earlier-unanswered' },
     },
     {
       title: 'the only state between has no answer',
@@ -255,7 +255,7 @@ describe('findNextMove', () =>
   });
 
   it.each<{ answer: StateAnswer; end: BisectEnd; }>([
-    { answer: 'accepted', end: { kind: 'current-accepted' } },
+    { answer: 'accepted', end: { kind: 'nothing-broken' } },
     { answer: 'none', end: { kind: 'current-unanswered' } },
     { answer: 'refused', end: { kind: 'base-refused' } },
   ])('proves one state where nothing moved, and ends with $end.kind', ({ answer, end }) =>

@@ -7,18 +7,19 @@ import type { CommandContext } from '../command.ts';
 import type { EarlierLockfileOrigin } from '../lib/earlier-lockfile.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type {
-  BisectedVersion,
   BisectOutcome,
   BisectResult,
-  BisectStateRecord,
   Culprit,
   CulpritComparison,
   CulpritPackage,
-  FoundCulprit,
+} from '../resolve/bisect/bisect-result.ts';
+import type { BisectedVersion, BisectInputs, BisectPlan, StateGraphSearch } from '../resolve/bisect/changes.ts';
+import type {
+  BisectStateRecord,
   FoundPackage,
   RecordedState,
-} from '../resolve/bisect/bisect-result.ts';
-import type { BisectInputs, BisectPlan, StateGraphSearch } from '../resolve/bisect/changes.ts';
+  RestoredChange,
+} from '../resolve/bisect/found-culprits.ts';
 import type { Restore } from '../resolve/bisect/restore.ts';
 import type { BisectEnd, BisectEndFound, BisectState } from '../resolve/bisect/search.ts';
 import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
@@ -41,14 +42,14 @@ import { nameEachMissingDocument } from '../lib/offline.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { copySourceFiles } from '../lib/source-files.ts';
 import { runInNewWorkFolder, runInStoreWorkFolder } from '../lib/work-folder.ts';
-import {
-  bisectEndToOutcome,
-  buildProvedRecord,
-  listChangeNames,
-  listFoundCulprits,
-  recordToAnswer,
-} from '../resolve/bisect/bisect-result.ts';
+import { bisectEndToOutcome, listChangeNames } from '../resolve/bisect/bisect-result.ts';
 import { listStateVersions, loadStateGraph, planBisect } from '../resolve/bisect/changes.ts';
+import {
+  buildProvedRecord,
+  listFoundCulprits,
+  listRestoredChanges,
+  recordToAnswer,
+} from '../resolve/bisect/found-culprits.ts';
 import { loadRestore } from '../resolve/bisect/restore.ts';
 import {
   buildBaseState,
@@ -395,9 +396,9 @@ const searchChanges = async (run: BisectRun): Promise<BellResult<FinishedSearch>
     const answered = progress.recorded.map(({ state, record }) => ({ state: state, answer: recordToAnswer(record) }));
     const move = findNextMove(run.plan.changes, answered);
 
-    if (move.kind === 'end')
+    if (move.kind !== 'prove')
     {
-      return { success: true, value: { recorded: progress.recorded, end: move.end } };
+      return { success: true, value: { recorded: progress.recorded, end: move } };
     }
 
     const record = await loadStateRecord(run, progress, move.state);
@@ -425,14 +426,11 @@ const formatUnknownReason = (run: BisectRun, error: BellError): string =>
   return run.isInterrupted() ? INTERRUPTED_REASON : error.message;
 };
 
-const loadSettledRestore = async (
-  run: BisectRun,
-  culprits: [FoundCulprit, ...FoundCulprit[]],
-): Promise<Restore> =>
+const loadSettledRestore = async (run: BisectRun, changes: RestoredChange[]): Promise<Restore> =>
 {
   run.params.context.report({ kind: 'activity', label: 'Looking for the way back', progress: null });
 
-  const restore = await loadRestore({ inputs: run.inputs, culprits: culprits, registry: run.params.registry });
+  const restore = await loadRestore({ inputs: run.inputs, changes: changes, registry: run.params.registry });
 
   return restore.success ? restore.value : { kind: 'unsettled', reason: formatUnknownReason(run, restore.error) };
 };
@@ -497,7 +495,7 @@ const loadFoundOutcome = async (
 ): Promise<BisectOutcome> =>
 {
   const foundCulprits = listFoundCulprits({ plan: run.plan, found: end.found, recorded: recorded });
-  const restore = await loadSettledRestore(run, foundCulprits);
+  const restore = await loadSettledRestore(run, listRestoredChanges(run.plan, end.found));
   const culprits = await mapEachInTurn(foundCulprits, async (culprit): Promise<Culprit> =>
   {
     const packages = await mapEachInTurn(culprit.packages, async (found): Promise<CulpritPackage> =>
@@ -542,7 +540,7 @@ const runBisect = async (run: BisectRun): Promise<BellResult<BisectResult>> =>
     value: {
       compiler: run.opened.run.toolchain.compiler,
       earlier: run.params.earlierOrigin,
-      laterStarts: run.plan.laterStarts,
+      replacedStarts: run.plan.replacedStarts,
       // Two states of one graph share its record, which counts as one proof.
       states: [...new Set(search.value.recorded.map(({ record }) => record))],
       outcome: await loadOutcome(run, search.value),

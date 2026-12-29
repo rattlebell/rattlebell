@@ -930,7 +930,7 @@ The result of [bell bisect](/docs/finding-a-broken-update) holds:
 
 - `compiler`: the release of Rattle that made every proof.
 - `earlier`: where the earlier lockfile comes from, by its `kind`: `commit`, with the full id in `commit`, or `file`, with the absolute `path`.
-- `laterStarts`: the packages that could not start at the version of the earlier lockfile. Each holds its `name`, that `earlierVersion`, the `startVersion` it took instead, and the `refusal`, a [reason](#versions-held-back) that keeps the earlier version out, or `null` where only the ranges of the packages, or the versions the platform accepted together, do.
+- `replacedStarts`: the packages that could not start at the version of the earlier lockfile, also those that the current one lacks. Each holds its `name`, that `earlierVersion`, the `startVersion` it took instead, and the `refusal`, a [reason](#versions-held-back) that keeps the earlier version out, or `null` where only the ranges of the packages, or the versions the platform accepted together, do.
 - `states`: every set of versions that was tried, in that order. Its `versions` list each package that moved with its `name` and its `version`. Its `kind` is one of these:
   - `proved`: a proof ran. `answer` is `accepted`, `refused`, `undecided`, or `uncheckable`, and `unproved` lists [the answer](#the-answer-for-a-package) for each package that is not accepted.
   - `not-proved`: no proof ran to an answer. `reason` says why, as a sentence.
@@ -940,18 +940,18 @@ The `kind` of the `outcome` is one of these:
 
 - `nothing-broken`: the project proves as it stands.
 - `found`: an update broke the proof; its fields stand below.
-- `project`: the project is refused with the earlier versions too, or no package moved.
+- `project`: no update is at fault. `hasMovedPackages` is `true` where the project is refused with the earlier versions too, and `false` where no package moved.
 - `current-unanswered` and `earlier-unanswered`: the proof with the current versions, or with the earlier ones, gave no answer.
-- `earlier-unreachable`: the project is refused at the start, and `laterStarts` names packages that could not start at their earlier version.
+- `earlier-unreachable`: the project is refused at the start, and `replacedStarts` names packages that could not start at their earlier version.
 - `packages-unanswered`: the proofs that would name the package gave no answer. `names` lists those it can still be.
 - `interrupted`: Ctrl-C ended the run.
 
 An `outcome` of the kind `found` holds:
 
 - `culprits`: what broke the proof. Several entries fail only together. Each holds:
-  - `packages`: one package, or several that only fit together, each with its `name`, its `lastGoodVersion`, its `firstBadVersion`, and the `comparison` of the two. A `comparison` of the kind `compared` holds `before`, `after`, `changes`, `unchangedFunctionCount`, and `unchangedTypeCount`, as [a comparison of contracts](#what-a-comparison-of-contracts-finds) does. One of the kind `not-compared` holds the `reason`, a sentence.
+  - `packages`: one package, or several that no proof told apart, each with its `name`, its `lastGoodVersion`, its `firstBadVersion`, and the `comparison` of the two. A `comparison` of the kind `compared` holds `before`, `after`, `changes`, `unchangedFunctionCount`, and `unchangedTypeCount`, as [a comparison of contracts](#what-a-comparison-of-contracts-finds) does. One of the kind `not-compared` holds the `reason`, a sentence.
   - `unproved`: the answer for each package that is not accepted with the first bad version.
-  - `leftOut`: the versions between the last good and the first bad one that say nothing, each with its `name`, its `version`, and a `reason`. Any of them can be the first bad one. The `reason` is one that [holds a version back](#versions-held-back), or of the kind `unanswered` with a `text` that says why its proof gave no answer.
+  - `leftOut`: the versions between the last good and the first bad one that say nothing, each with its `name`, its `version`, and a `reason`. Any of them can be the first bad one. The `reason` is one that [holds a version back](#versions-held-back), or of the kind `unanswered` with a `text` that says why its proof gave no answer, or of the kind `passed-over` for a version that was not tried, since no versions of the packages it has to fit together with were found beside it.
 - `openPartners`: the names of packages of which one more may belong to the culprits, since the proofs that would tell gave no answer. It is empty where that is settled.
 - `restore`: the way back, by its `kind`:
   - `command`: the `command` to run. `addsDependencies` names the packages it makes direct dependencies of the project, and `movesAlong` lists what it moves beside the packages it names, each with its `name` and a `kind`: `moved`, with `leftVersion` and `tookVersion`; `added`, with `tookVersion`; or `removed`, with `leftVersion`.
@@ -969,7 +969,7 @@ Beside the kinds under [Versions held back](#versions-held-back), a reason here 
     "target": "x86_64-linux"
   },
   "earlier": { "kind": "commit", "commit": "89abcdef0123456789abcdef0123456789abcdef" },
-  "laterStarts": [],
+  "replacedStarts": [],
   "states": [
     {
       "kind": "proved",
@@ -1080,7 +1080,7 @@ A newer `bell` can tell more kinds apart here too, so let a script pass over a `
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell diff](/docs/comparing-contracts#exit-status), [bell bisect](/docs/finding-a-broken-update#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell test` that ends with 2 because a test failed prints `ok: true` and its result. A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell lint` that ends with 2 or 3, and a `bell audit` that ends so or with 1 for a package it could not check, print `ok: true` and their findings. A `bell mutate` that ends with 2, 3, or 130 prints `ok: true` and [what it settled](#what-a-mutation-run-finds). A `bell diff` that ends with 2 or 3 prints `ok: true` and [the changes](#what-a-comparison-of-contracts-finds). A `bell bisect` that ends with 2, 3, 4, or 130 prints `ok: true` and [what it found](#what-a-bisect-finds). So read `ok` to tell a finding in the project from an error of the command.
+Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell diff](/docs/comparing-contracts#exit-status), [bell bisect](/docs/finding-a-broken-update#exit-status), and [bell audit](/docs/installing#bell-audit). Such a status stands for what the command found. The command then prints `ok: true` and its result; `ok: false` stands for an error of the command alone.
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 
