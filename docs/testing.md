@@ -137,7 +137,7 @@ With `--json`, the result holds:
 - `target` and `nameFilter`: what the call chose, each `null` for everything. A target has a `kind`, `library`, `program`, or `test-file`, and the last two a `name`;
 - `durationMs`: how long the run took, in milliseconds;
 - `counts`: how many tests `passed`, `failed`, and were `leftOut`;
-- `tests`: an entry for each test, with its `target`, its `name`, and its `outcome`, `passed`, `left-out`, or `failed`. An example in the docs has the target kind `documentation`. One left out also holds a `reason`, `null` where its source marks it `#[ignore]`. A failed one holds its `failure`: the `crateName`, the `message`, the `place` or `null`, and in `printedText` what else it printed;
+- `tests`: an entry for each test, with its `target`, its `name`, and its `outcome`, `passed`, `left-out`, or `failed`. A test of an internal crate has the target `{ "kind": "internal-crate", "name": "codec" }`, named by its folder, also where the call chose `library`. An example in the docs has the target kind `documentation`. One left out also holds a `reason`, `null` where its source marks it `#[ignore]`. A failed one holds its `failure`: the `crateName`, the `message`, the `place` or `null`, and in `printedText` what else it printed;
 - `proof`: `null` where `bell` knows no proof of these sources, or none that accepted a package, else the command it was `provedBy` and its `packages`, each in the form of [bell check](/docs/checking#the-json-result).
 
 `ok` is `true` also when a test failed, with the exit status `2`. See [JSON output](/docs/json-output).

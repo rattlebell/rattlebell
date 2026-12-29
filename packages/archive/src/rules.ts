@@ -129,9 +129,9 @@ export const isPackableFileName = (fileName: string): boolean =>
   return PACKABLE_FILE_EXTENSIONS.some((extension) => fileName.endsWith(extension) && fileName !== extension);
 };
 
-// Whether the folder that lists these entries is the root of a package. The pack, which leaves out such a folder below
-// its own root, and the readers of bins/, crates/, and tests/ in the proof system share this rule and have to agree,
-// since the platform refuses in an archive what the pack leaves out.
+// Whether the folder that lists these entries is the root of a package. The pack leaves out such a folder at any depth,
+// and the proof system leaves one alone in bins/, crates/, and tests/. Below src/, specs/, lemmas/, and proofs/ it reads
+// every file, since an older bell packed them too, and one left out there would read as proved.
 export const holdsPackageManifest = (entries: { name: string; isFile: () => boolean; }[]): boolean =>
 {
   return entries.some((entry) => entry.name === MANIFEST_FILE_NAME && entry.isFile());

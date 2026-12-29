@@ -33,18 +33,17 @@ export const GITHUB_LOGIN_MAX_LENGTH = 39;
 // A scope is a login.
 export const SCOPE_MAX_LENGTH = GITHUB_LOGIN_MAX_LENGTH;
 
-// The bounds of the package format of the Rattle Foundation for the whole name of a crate, so for acme__http___codec with
-// acme__http in it. A tool writes no name over the first and reads one up to the second, so a later format can raise the
-// first without breaking the tools of today. The name of a package can be longer, and the cargo index then lacks its
-// versions.
+// The bound of the package format of the Rattle Foundation for the whole name of a crate, such as acme__http___codec. The
+// name of a package can be longer.
 export const CRATE_NAME_MAX_LENGTH = 64;
+// A tool reads a name up to this length, so a later format can raise the bound without breaking the tools of today.
 export const CRATE_NAME_READ_MAX_LENGTH = 128;
 
 // The programs of one package, the one of its root included. Each is proved with its package, within the one timeout of
 // the check.
 export const PACKAGE_PROGRAM_MAX_COUNT = 32;
 // The internal crates of one published package, a bound on what one check proves. A package nobody publishes, such as the
-// one of a large repository, has none.
+// one of a large repository, has no such bound.
 export const PACKAGE_INTERNAL_CRATE_MAX_COUNT = 32;
 // One proved program a checker keeps, whose memory holds the whole file. The largest of the registry in December 2026
 // has 245 kB.
