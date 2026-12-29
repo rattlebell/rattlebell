@@ -20,7 +20,7 @@ import { buildSpecClause, buildSpecContracts, buildSpecFunction } from '../resol
 import { getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
-import { buildSpecContractsRoute } from '../testing/contracts.ts';
+import { serveSpecContracts } from '../testing/contracts.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createSpecMachine, createSpecProjectFolder } from '../testing/locked-project.ts';
@@ -63,9 +63,7 @@ const serveSpecShapes = (versions: Record<string, Pick<SpecPackageVersionParams,
       files: { 'src/lib.rt': `// ${version}\n` },
     });
 
-    fakeRegistry.answerRoute(buildSpecContractsRoute('acme__shapes', version), [
-      buildJsonAnswer(200, { state: 'none' }),
-    ]);
+    serveSpecContracts({ name: 'acme__shapes', version: version }, null);
 
     return { ...fields, ...served };
   });
@@ -167,9 +165,7 @@ describe('bell diff of two published versions', () =>
   it('compares a document of the registry with one built on this machine', async () =>
   {
     serveSpecShapes({ '1.0.0': {}, '1.1.0': {} });
-    fakeRegistry.answerRoute(buildSpecContractsRoute('acme__shapes', '1.0.0'), [
-      buildJsonAnswer(200, { state: 'available', ...buildSpecContracts({ functions: [looseScale] }) }),
-    ]);
+    serveSpecContracts({ name: 'acme__shapes', version: '1.0.0' }, buildSpecContracts({ functions: [looseScale] }));
     const machine = await createSpecDiffMachine({ '1.1.0': [looseScale, area] }, '/nowhere');
 
     const run = await machine.runDiff(['@acme/shapes@1.0.0', '@acme/shapes@1.1.0', '--json']);

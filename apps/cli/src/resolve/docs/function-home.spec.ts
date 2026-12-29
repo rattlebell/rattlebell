@@ -1,24 +1,15 @@
-import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
-
+import type { SpecFunctionFields } from '../contracts/contracts.fixtures.ts';
 import type { FunctionHome } from './function-home.ts';
 
 import { expect, it } from 'vitest';
 
-import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
-
 import { recordedDocuments } from '../../testing/recorded-documents.ts';
+import { buildSpecFunction } from '../contracts/contracts.fixtures.ts';
 import { findFunctionHome } from './function-home.ts';
 
 const { shapes } = recordedDocuments;
 
-const parseFunctions = (path: string, owner: unknown): OfferedFunction[] =>
-{
-  const [recorded] = shapes.functions;
-
-  return contractsDocumentSchema.parse({ ...shapes, functions: [{ ...recorded, path: path, owner: owner }] }).functions;
-};
-
-it.each<{ path: string; owner: unknown; home: FunctionHome; }>([
+it.each<{ path: string; owner: Required<SpecFunctionFields>['owner']; home: FunctionHome; }>([
   { path: 'acme__shapes::codec::f', owner: null, home: { kind: 'module', modulePath: 'acme__shapes::codec' } },
   { path: 'f', owner: null, home: { kind: 'module', modulePath: 'acme__shapes' } },
   {
@@ -43,7 +34,7 @@ it.each<{ path: string; owner: unknown; home: FunctionHome; }>([
   },
 ])('finds the home of $path', (testCase) =>
 {
-  const homes = parseFunctions(testCase.path, testCase.owner).map((offered) => findFunctionHome(shapes.name, offered));
+  const offered = buildSpecFunction(testCase.path, { owner: testCase.owner });
 
-  expect(homes).toEqual([testCase.home]);
+  expect(findFunctionHome(shapes.name, offered)).toEqual(testCase.home);
 });

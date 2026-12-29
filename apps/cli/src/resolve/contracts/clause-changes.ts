@@ -7,6 +7,7 @@ import type { ContractChangeTier, JudgedChange, PartChange } from './contract-ch
 import type { GenericPositions } from './generic-names.ts';
 import type { ComparedPart, PartText } from './part-changes.ts';
 
+import { formatClauseKeyword, formatClauseName } from '../contract-text.ts';
 import { parseConjuncts, toWholeConjunct } from './conjuncts.ts';
 import { compareParts } from './part-changes.ts';
 
@@ -62,23 +63,13 @@ export const isPromisingClause = (clause: OfferedClause): boolean =>
   return tiersByKeyword.get(clause.keyword) === promiseTiers;
 };
 
-const formatKeyword = (clause: OfferedClause): string =>
-{
-  return clause.isAboutRawMemory ? `${clause.keyword}*` : clause.keyword;
-};
-
-const formatClauseName = (clause: OfferedClause): string =>
-{
-  return clause.name === null ? formatKeyword(clause) : `${formatKeyword(clause)} ${clause.name}`;
-};
-
 // The name of a clause that a caller asks to hold or can rely on is a label alone, but for one on IO. Of any other
 // keyword it says which clause it is.
 const buildClauseGroupKey = (clause: OfferedClause): string =>
 {
   const isLabel = tiersByKeyword.has(clause.keyword) && !isIoClause(clause);
 
-  return isLabel ? formatKeyword(clause) : formatClauseName(clause);
+  return isLabel ? formatClauseKeyword(clause) : formatClauseName(clause);
 };
 
 const toClausePart = (clause: OfferedClause, conjunct: Conjunct): ClausePart =>

@@ -29,6 +29,8 @@ export const genericSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('const'), name: foreignLineSchema, type: foreignLineSchema }),
 ]);
 
+export type OfferedGeneric = z.infer<typeof genericSchema>;
+
 export const ownerSchema = z.discriminatedUnion('kind', [
   // The type the impl is for, and null for the trait of an impl without one.
   z.object({ kind: z.literal('impl'), type: foreignLineSchema, trait: foreignLineSchema.nullable() }),
@@ -121,6 +123,8 @@ export const fieldSchema = z.object({ name: foreignLineSchema, type: typeUseSche
 export type OfferedField = z.infer<typeof fieldSchema>;
 
 export const variantSchema = z.object({ name: foreignLineSchema, fields: z.array(fieldSchema) });
+
+export type OfferedVariant = z.infer<typeof variantSchema>;
 
 const typeDeclarationShape = {
   ...declarationShape,

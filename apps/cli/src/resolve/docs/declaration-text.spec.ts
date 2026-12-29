@@ -2,9 +2,8 @@ import type { OfferedClause, OfferedType } from '@rattlebell/contract/contracts-
 
 import { describe, expect, it } from 'vitest';
 
-import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
-
 import { recordedDocuments } from '../../testing/recorded-documents.ts';
+import { buildSpecEnum, buildSpecField, buildSpecStruct } from '../contracts/contracts.fixtures.ts';
 import { formatClause, formatTypeDeclaration } from './declaration-text.ts';
 
 const allDocuments = Object.values(recordedDocuments);
@@ -26,26 +25,7 @@ const findClauses = (path: string): OfferedClause[] =>
   return allDocuments.flatMap((document) => document.functions).find((entry) => entry.path === path)?.clauses ?? [];
 };
 
-const parseType = (fields: Record<string, unknown>): OfferedType[] =>
-{
-  const type = {
-    kind: 'struct',
-    path: 'acme__shapes::Pair',
-    place: { path: 'src/lib.rt', line: 1, column: 1 },
-    docComment: null,
-    generics: [],
-    ghostFields: [],
-    model: null,
-    fields: [],
-    hasPrivateFields: false,
-    ...fields,
-  };
-
-  return contractsDocumentSchema.parse({ ...recordedDocuments.shapes, types: [type] }).types;
-};
-
-const u32Type = { written: 'u32', resolved: 'u32' };
-const hiddenType = { written: null, resolved: 'bool' };
+const PAIR_PATH = 'acme__shapes::Pair';
 
 describe('formatClause', () =>
 {
@@ -120,25 +100,29 @@ impl Model for Adler32 {
   });
 
   it.each([
-    { title: 'a struct without a field', fields: {}, text: 'pub struct Pair;' },
+    { title: 'a struct without a field', type: buildSpecStruct({ path: PAIR_PATH }), text: 'pub struct Pair;' },
     {
       title: 'a tuple, with the resolved type where the source writes none',
-      fields: { fields: [{ name: '0', type: u32Type }, { name: '1', type: hiddenType }] },
+      type: buildSpecStruct({
+        path: PAIR_PATH,
+        fields: [buildSpecField('0', 'u32'), { name: '1', type: { written: null, resolved: 'bool' } }],
+      }),
       text: 'pub struct Pair(pub u32, pub bool);',
     },
     {
       title: 'a tuple with a private value by the positions of the public ones',
-      fields: { fields: [{ name: '1', type: u32Type }], hasPrivateFields: true },
+      type: buildSpecStruct({ path: PAIR_PATH, fields: [buildSpecField('1', 'u32')], hasPrivateFields: true }),
       text: 'pub struct Pair {\n    pub 1: u32,\n    // private fields\n}',
     },
-    { title: 'an enum without a variant', fields: { kind: 'enum', variants: [] }, text: 'pub enum Pair {}' },
+    { title: 'an enum without a variant', type: buildSpecEnum({ path: PAIR_PATH }), text: 'pub enum Pair {}' },
     {
       title: 'logic of several lines, and the generics of a model',
-      fields: {
+      type: buildSpecStruct({
+        path: PAIR_PATH,
         generics: [{ kind: 'type', name: 'T' }, { kind: 'const', name: 'N', type: 'usize' }],
         ghostFields: [{ name: 'sorted', text: 'a\n        ∧ b' }],
         model: 'List T',
-      },
+      }),
       text: `pub struct Pair<T, const N: usize> {
     ghost sorted: {
         a
@@ -152,6 +136,6 @@ impl<T, const N: usize> Model for Pair<T, N> {
     },
   ])('writes $title', (testCase) =>
   {
-    expect(parseType(testCase.fields).map(formatTypeDeclaration)).toEqual([testCase.text]);
+    expect(formatTypeDeclaration(testCase.type)).toBe(testCase.text);
   });
 });

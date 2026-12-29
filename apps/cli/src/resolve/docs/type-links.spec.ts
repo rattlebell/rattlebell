@@ -4,18 +4,12 @@ import type { LinkedText } from './type-links.ts';
 
 import { describe, expect, it } from 'vitest';
 
-import { typeUseSchema } from '@rattlebell/contract/contracts-document';
-
 import { recordedDocuments } from '../../testing/recorded-documents.ts';
+import { buildSpecTypeUse } from '../contracts/contracts.fixtures.ts';
 import { formatTypeDeclaration, listDeclaredTypeUses } from './declaration-text.ts';
 import { linkTypes } from './type-links.ts';
 
 const typePaths = new Set(['acme::Square', 'acme::codec::Error', 'acme::Shape']);
-
-const buildUse = (written: string | null, resolved: string): TypeUse =>
-{
-  return typeUseSchema.parse({ written: written, resolved: resolved });
-};
 
 // The text with each link as [word](path), and the other types behind it.
 const describeLinks = (linked: LinkedText): string =>
@@ -39,9 +33,9 @@ describe('linkTypes', () =>
       title: 'links each word that names a type, within another type too',
       text: 'pub fn f(a: &Square, b: Vec<Square>) -> Result<(), codec::Error>',
       uses: [
-        buildUse('&Square', '&acme::Square'),
-        buildUse('Vec<Square>', 'alloc::vec::Vec<acme::Square>'),
-        buildUse('Result<(), codec::Error>', 'core::result::Result<(), acme::codec::Error>'),
+        buildSpecTypeUse('&Square', '&acme::Square'),
+        buildSpecTypeUse('Vec<Square>', 'alloc::vec::Vec<acme::Square>'),
+        buildSpecTypeUse('Result<(), codec::Error>', 'core::result::Result<(), acme::codec::Error>'),
       ],
       linked:
         'pub fn f(a: &[Square](acme::Square), b: Vec<[Square](acme::Square)>) -> Result<(), codec::[Error](acme::codec::Error)>',
@@ -49,35 +43,35 @@ describe('linkTypes', () =>
     {
       title: 'links no type of another crate with the same last name',
       text: 'fn f(a: fmt::Error, b: Error)',
-      uses: [buildUse('fmt::Error', 'core::fmt::Error'), buildUse('Error', 'acme::codec::Error')],
+      uses: [buildSpecTypeUse('fmt::Error', 'core::fmt::Error'), buildSpecTypeUse('Error', 'acme::codec::Error')],
       linked: 'fn f(a: fmt::Error, b: [Error](acme::codec::Error))',
     },
     {
       title: 'tells two types with one last name within one use',
       text: 'fn f(a: Pair<Error, fmt::Error>)',
-      uses: [buildUse('Pair<Error, fmt::Error>', 'acme::Pair<acme::codec::Error, core::fmt::Error>')],
+      uses: [buildSpecTypeUse('Pair<Error, fmt::Error>', 'acme::Pair<acme::codec::Error, core::fmt::Error>')],
       linked: 'fn f(a: Pair<[Error](acme::codec::Error), fmt::Error>)',
     },
     {
       title: 'links no word an alias leaves in doubt',
       text: 'fn f(a: Outcome<Error>)',
-      uses: [buildUse('Outcome<Error>', 'core::result::Result<core::fmt::Error, acme::codec::Error>')],
+      uses: [buildSpecTypeUse('Outcome<Error>', 'core::result::Result<core::fmt::Error, acme::codec::Error>')],
       linked: 'fn f(a: Outcome<Error>) + acme::codec::Error',
     },
     {
       title: 'names a type that an alias, an import, or a receiver hides beside the text',
       text: 'fn f(&self, a: Side) -> Failure',
       uses: [
-        buildUse(null, '&acme::Shape'),
-        buildUse('Side', 'acme::Square'),
-        buildUse('Failure', 'acme::codec::Error'),
+        buildSpecTypeUse(null, '&acme::Shape'),
+        buildSpecTypeUse('Side', 'acme::Square'),
+        buildSpecTypeUse('Failure', 'acme::codec::Error'),
       ],
       linked: 'fn f(&self, a: Side) -> Failure + acme::Shape + acme::Square + acme::codec::Error',
     },
     {
       title: 'links no name of a function, a parameter, a lifetime, or a variant',
       text: "fn Square(Square: &'Square Square)",
-      uses: [buildUse("&'Square Square", '&acme::Square')],
+      uses: [buildSpecTypeUse("&'Square Square", '&acme::Square')],
       linked: "fn Square(Square: &'Square [Square](acme::Square))",
     },
     {
@@ -89,7 +83,7 @@ describe('linkTypes', () =>
     ghost Square: { Square < { Error } },
     Shape,
 }`,
-      uses: [buildUse('Square', 'acme::Square'), buildUse('Error', 'acme::codec::Error')],
+      uses: [buildSpecTypeUse('Square', 'acme::Square'), buildSpecTypeUse('Error', 'acme::codec::Error')],
       linked: `pub enum Shape {
     Error,
     Square([Square](acme::Square)),
@@ -131,7 +125,11 @@ describe('linkTypes', () =>
     'gives any text back unchanged',
     (text) =>
     {
-      const linked = linkTypes({ text: text, uses: [buildUse('Square', 'acme::Square')], typePaths: typePaths });
+      const linked = linkTypes({
+        text: text,
+        uses: [buildSpecTypeUse('Square', 'acme::Square')],
+        typePaths: typePaths,
+      });
 
       expect(linked.parts.map((part) => part.text).join('') === text).toBe(true);
     },
@@ -143,7 +141,7 @@ describe('linkTypes', () =>
     (part) =>
     {
       const text = part.repeat(Math.ceil(1024 * 1024 / part.length));
-      const linked = linkTypes({ text: text, uses: [buildUse(text, text)], typePaths: typePaths });
+      const linked = linkTypes({ text: text, uses: [buildSpecTypeUse(text, text)], typePaths: typePaths });
 
       expect(linked.parts.map((linkedPart) => linkedPart.text).join('') === text).toBe(true);
     },

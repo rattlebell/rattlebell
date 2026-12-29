@@ -6,11 +6,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecMachine } from '../testing/locked-project.ts';
 
-import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
-import { buildSpecContractsDocument, buildSpecContractsRoute } from '../testing/contracts.ts';
+import { buildSpecContractsDocument, serveSpecContracts } from '../testing/contracts.ts';
 import {
   createSpecCheckout,
   createSpecMachine,
@@ -24,16 +24,9 @@ const httpDocument = buildSpecContractsDocument({ name: 'acme__http', version: '
 
 const serveContracts = (name: string, version: string): void =>
 {
-  const document = buildSpecContractsDocument({ name: name, version: version });
+  const identity = { name: name, version: version };
 
-  fakeRegistry.answerRoute(buildSpecContractsRoute(name, version), [
-    buildJsonAnswer(200, { state: 'available', ...document }),
-  ]);
-};
-
-const serveNoContracts = (name: string, version: string): void =>
-{
-  fakeRegistry.answerRoute(buildSpecContractsRoute(name, version), [buildJsonAnswer(200, { state: 'none' })]);
+  serveSpecContracts(identity, buildSpecContractsDocument(identity));
 };
 
 const runDocs = (machine: SpecMachine, argv: string[]): Promise<SpecBellRun> =>
@@ -122,7 +115,7 @@ describe('bell docs', () =>
   {
     const machine = await createInstalledMachine();
 
-    serveNoContracts('geometry', '1.0.0');
+    serveSpecContracts({ name: 'geometry', version: '1.0.0' }, null);
 
     expect(await runJsonDocs(machine, ['geometry'])).toMatchObject({
       result: { origin: 'project-build', document: { name: 'geometry', version: '1.0.0' } },
@@ -146,7 +139,7 @@ describe('bell docs', () =>
   {
     const { machine } = await createReader();
 
-    serveNoContracts('acme__http', '1.0.0');
+    serveSpecContracts({ name: 'acme__http', version: '1.0.0' }, null);
     serveSpecToolchainList([specListedRelease]);
     serveSpecArchives(specListedRelease);
 

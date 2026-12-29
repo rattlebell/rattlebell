@@ -1,13 +1,6 @@
-import type { TypeUse } from '@rattlebell/contract/contracts-document';
-
-import { typeUseSchema } from '@rattlebell/contract/contracts-document';
-
 import type { DocsEntry, DocsPage } from '../../resolve/docs/page.ts';
 
-const buildUse = (written: string | null, resolved: string): TypeUse =>
-{
-  return typeUseSchema.parse({ written: written, resolved: resolved });
-};
+import { buildSpecTypeUse } from '../../resolve/contracts/contracts.fixtures.ts';
 
 export const buildSpecEntry = (fields: Partial<DocsEntry> = {}): DocsEntry =>
 {
@@ -47,7 +40,7 @@ const squareEntry = buildSpecEntry({
     pub label: Side,
     // private fields
 }`,
-    uses: [buildUse('Side', 'u32')],
+    uses: [buildSpecTypeUse('Side', 'u32')],
   },
   comment: 'Four equal sides.',
 });
@@ -57,7 +50,10 @@ const widthEntry = buildSpecEntry({
   key: 'acme__shapes::impl-Shape-for-Square::width',
   path: '<acme__shapes::Square as acme__shapes::Shape>::width',
   implOf: 'impl Shape for Square',
-  code: { text: 'fn width(&self) -> Side', uses: [buildUse(null, '&acme__shapes::Square'), buildUse('Side', 'u32')] },
+  code: {
+    text: 'fn width(&self) -> Side',
+    uses: [buildSpecTypeUse(null, '&acme__shapes::Square'), buildSpecTypeUse('Side', 'u32')],
+  },
   bounds: ['T: core::cmp::Ord'],
   clauses: [{ text: 'ensures positive { result ≥ 1 }', note: null }],
 });
@@ -71,9 +67,9 @@ export const specPage: DocsPage = buildSpecPage({
       code: {
         text: 'pub fn half(shape: &Square, at: *mut u8) -> Square',
         uses: [
-          buildUse('&Square', '&acme__shapes::Square'),
-          buildUse('*mut u8', '*mut u8'),
-          buildUse('Square', 'acme__shapes::Square'),
+          buildSpecTypeUse('&Square', '&acme__shapes::Square'),
+          buildSpecTypeUse('*mut u8', '*mut u8'),
+          buildSpecTypeUse('Square', 'acme__shapes::Square'),
         ],
       },
       clauses: [
@@ -147,7 +143,7 @@ export const buildHostilePage = (text: string): DocsPage =>
     key: text,
     path: text,
     implOf: text,
-    code: { text: text, uses: [buildUse(text, text), buildUse(null, text)] },
+    code: { text: text, uses: [buildSpecTypeUse(text, text), buildSpecTypeUse(null, text)] },
     bounds: [text],
     clauses: [{ text: text, note: text }],
     marks: [text],

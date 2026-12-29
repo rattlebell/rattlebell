@@ -13,6 +13,7 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { quoteForeignText } from '@rattlebell/contract/foreign-text';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
 
 import { formatWithoutModules, PATH_SEPARATOR } from '../rattle-paths.ts';
 import { formatClause, formatTypeDeclaration, listDeclaredTypeUses } from './declaration-text.ts';
@@ -174,22 +175,6 @@ type DocsModule = {
   traits: Map<string, DocsGroup>;
 };
 
-const findOrAdd = <TValue>(values: Map<string, TValue>, key: string, buildValue: () => TValue): TValue =>
-{
-  const known = values.get(key);
-
-  if (known !== undefined)
-  {
-    return known;
-  }
-
-  const added = buildValue();
-
-  values.set(key, added);
-
-  return added;
-};
-
 // A parent stands right before its children, so the separator orders before each letter of a name.
 const toSortKey = (modulePath: string): string =>
 {
@@ -201,12 +186,12 @@ const listModules = (document: ContractsDocument): DocsModule[] =>
   const modules = new Map<string, DocsModule>();
   const findModule = (path: string): DocsModule =>
   {
-    return findOrAdd(modules, path, () => ({ path: path, functions: [], types: new Map(), traits: new Map() }));
+    return getOrBuildValue(modules, path, () => ({ path: path, functions: [], types: new Map(), traits: new Map() }));
   };
 
   for (const type of document.types)
   {
-    findOrAdd(findModule(getModulePath(document.name, type.path)).types, type.path, () =>
+    getOrBuildValue(findModule(getModulePath(document.name, type.path)).types, type.path, () =>
     {
       return { key: type.path, path: type.path, type: type, functions: [] };
     });
@@ -226,12 +211,15 @@ const listModules = (document: ContractsDocument): DocsModule[] =>
       {
         const key = home.isOfPackage ? home.path : `${home.modulePath} ${home.path}`;
 
-        findOrAdd(module.types, key, () => ({ key: key, path: home.path, type: null, functions: [] }))
+        getOrBuildValue(module.types, key, () => ({ key: key, path: home.path, type: null, functions: [] }))
           .functions.push(offered);
         break;
       }
       case 'trait':
-        findOrAdd(module.traits, home.path, () => ({ key: home.path, path: home.path, type: null, functions: [] }))
+        getOrBuildValue(module.traits, home.path, () =>
+        {
+          return { key: home.path, path: home.path, type: null, functions: [] };
+        })
           .functions.push(offered);
         break;
     }

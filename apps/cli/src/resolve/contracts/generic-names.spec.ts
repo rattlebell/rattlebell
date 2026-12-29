@@ -1,20 +1,12 @@
-import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
+import type { OfferedGeneric } from '@rattlebell/contract/contracts-document';
 
 import { describe, expect, it } from 'vitest';
 
 import { buildSpecFunction } from './contracts.fixtures.ts';
-import {
-  buildGenericPositions,
-  formatGenerics,
-  matchGenerics,
-  toPositionalText,
-  toPositionalWord,
-} from './generic-names.ts';
-
-type Generic = OfferedFunction['generics'][number];
+import { buildGenericPositions, matchGenerics, toPositionalText, toPositionalWord } from './generic-names.ts';
 
 // `T` is a type, and `N: usize` a const.
-const buildGenerics = (...texts: string[]): Generic[] =>
+const buildGenerics = (...texts: string[]): OfferedGeneric[] =>
 {
   return buildSpecFunction('acme__shapes::f', {
     generics: texts.map((text) =>
@@ -93,14 +85,5 @@ describe('matchGenerics', () =>
     expect(matched.renames).toEqual([]);
     expect(toPositionalText('T U N M', matched.before)).toBe('T U N M');
     expect(toPositionalText('T U N M', matched.after)).toBe('T U N M');
-  });
-});
-
-describe('formatGenerics', () =>
-{
-  it('writes them as the source does', () =>
-  {
-    expect(formatGenerics(buildGenerics('T', 'N: usize'))).toBe('<T, const N: usize>');
-    expect(formatGenerics([])).toBe('');
   });
 });
