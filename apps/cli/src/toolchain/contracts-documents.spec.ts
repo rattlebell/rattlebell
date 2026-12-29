@@ -151,7 +151,7 @@ const loadSpecVersion = (
 {
   return loadVersionContracts({
     context: context,
-    commandText: 'bell check',
+    commandText: 'bell diff',
     name: toSpecName('acme__http'),
     version: versionSchema.parse(options.version ?? '1.0.0'),
     loadDocument: (name) => context.registry.packages.getPackageDocument({ name: name }),
@@ -197,7 +197,7 @@ describe('loadVersionContracts', () =>
       },
     });
     expect(machine.proofSystem.starts).toEqual([
-      { route: { kind: 'native', pythonPath: '/usr/bin/python3' }, commandText: 'bell check' },
+      { route: { kind: 'native', pythonPath: '/usr/bin/python3' }, commandText: 'bell diff' },
     ]);
 
     const [run] = machine.proofSystem.contractsRuns;
@@ -371,7 +371,7 @@ describe('loadVersionContracts', () =>
     const error = getSpecError(await loadSpecVersion(machine.context));
 
     expect(error.code).toBe('manifest-mismatch');
-    expect(error.fix).toContain('Run `bell check` with another version of @acme/http, or read the contracts');
+    expect(error.fix).toContain('Run `bell diff` with another version of @acme/http, or read the contracts');
     expect(machine.proofSystem.contractsRuns).toEqual([]);
   });
 
@@ -399,7 +399,7 @@ describe('loadProjectContracts', () =>
     const proofSystem = answerContracts(emptyContracts);
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
 
-    const loaded = getSpecValue(await loadProjectContracts({ context: project.context, commandText: 'bell check' }));
+    const loaded = getSpecValue(await loadProjectContracts({ context: project.context, commandText: 'bell diff' }));
 
     expect(loaded).toMatchObject({
       origin: 'project-build',
@@ -417,7 +417,7 @@ describe('loadProjectContracts', () =>
       projectManifest: { ...specAppManifest, rattle: null },
     });
 
-    const loaded = await loadProjectContracts({ context: project.context, commandText: 'bell check' });
+    const loaded = await loadProjectContracts({ context: project.context, commandText: 'bell diff' });
 
     expect(getSpecError(loaded).code).toBe('toolchain-not-pinned');
   });
@@ -426,7 +426,7 @@ describe('loadProjectContracts', () =>
   {
     const project = await setUpSpecCompilerProject({ proofSystem: answerContracts(rejectedOutcome) });
 
-    const error = getSpecError(await loadProjectContracts({ context: project.context, commandText: 'bell check' }));
+    const error = getSpecError(await loadProjectContracts({ context: project.context, commandText: 'bell diff' }));
 
     expect(error.code).toBe('build-failed');
     expect(error.message).toContain('The compiler rejects the sources of the project:');
@@ -453,7 +453,7 @@ describe('loadProjectContracts', () =>
       }),
     });
 
-    const error = getSpecError(await loadProjectContracts({ context: project.context, commandText: 'bell check' }));
+    const error = getSpecError(await loadProjectContracts({ context: project.context, commandText: 'bell diff' }));
 
     expect(error.code).toBe('build-failed');
     expect(error.message).toMatch(
@@ -474,7 +474,7 @@ describe('loadProjectContracts', () =>
           throw new Error('The spec set no context.');
         }
 
-        const second = await loadProjectContracts({ context: context, commandText: 'bell check' });
+        const second = await loadProjectContracts({ context: context, commandText: 'bell diff' });
 
         return second.success ? { success: true, value: emptyContracts } : second;
       },
@@ -482,7 +482,7 @@ describe('loadProjectContracts', () =>
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
     waiting.context = project.context;
 
-    const loaded = await loadProjectContracts({ context: project.context, commandText: 'bell check' });
+    const loaded = await loadProjectContracts({ context: project.context, commandText: 'bell diff' });
 
     expect(getSpecError(loaded).code).toBe('project-busy');
   });
