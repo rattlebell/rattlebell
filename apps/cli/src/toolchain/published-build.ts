@@ -19,7 +19,6 @@ import type { CompilerCommandText, CompilerRouteNative } from './host.ts';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { attemptFileSystemCall } from '../lib/file-system.ts';
-import { TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import { findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildPrograms } from './project-build.ts';
@@ -148,11 +147,12 @@ export const findMissingBuildTexts = async (params: {
     params.context.store,
     [getRootVersion(params.resolved), ...params.resolved.dependencies],
   );
-  const toolchainTexts = params.toolchain === null
-    ? [TOOLCHAIN_LIST_TEXT]
-    : await findMissingArchiveTexts(params.context.compilers, toLockedBuild(params.toolchain));
+  const archiveTexts = await findMissingArchiveTexts(
+    params.context.compilers,
+    params.toolchain === null ? null : toLockedBuild(params.toolchain),
+  );
 
-  return [...tarballTexts, ...toolchainTexts];
+  return [...tarballTexts, ...archiveTexts];
 };
 
 // Builds from the source of the registry alone, and reads and writes no folder of the user. Every tarball is verified

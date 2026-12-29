@@ -1,4 +1,4 @@
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
@@ -17,7 +17,7 @@ import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { findRegistryVersion } from '../lib/locked-packages.ts';
-import { findNotStoredError, nameEachMissingDocument, TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
+import { findNotStoredError, nameEachMissingDocument } from '../lib/offline.ts';
 import { findMissingTarballTexts } from '../lib/package-downloads.ts';
 import {
   findPublishedBuildToolchain,
@@ -25,10 +25,8 @@ import {
   NO_TOOLCHAIN_LISTED_TEXT,
 } from '../resolve/toolchain-lock.ts';
 import { findNewestReadableVersion, loadVersionSource } from '../resolve/version-source.ts';
-import { compilerImage } from './compiler-image.ts';
 import { buildContracts, buildContractsActivity } from './contracts-build.ts';
 import { COMPILER_IMAGE_TEXT } from './docker/faults.ts';
-import { loadDockerImageState } from './docker/start.ts';
 import { loadInstalledContracts } from './installed-contracts.ts';
 import { findStoredRoute, loadCompilerRoute } from './project-run.ts';
 import {
@@ -137,37 +135,6 @@ const loadBuildToolchain = async (
     : { success: true, value: toolchain };
 };
 
-const loadMissingSourceTexts = (params: NamedVersionParams, source: VersionSource): Promise<string[]> =>
-{
-  return findMissingTarballTexts(params.context.store, [source.root, ...source.dependencies]);
-};
-
-// Of a run offline without the list of the toolchains, so nothing says which archive it needs: names the list beside
-// everything else that is missing.
-const loadListNotStoredError = async (
-  params: NamedVersionParams & { route: CompilerRoute; listError: BellError; },
-  source: VersionSource,
-): Promise<BellError> =>
-{
-  const imageState = params.route.kind === 'native' ? null : await loadDockerImageState({
-    context: params.context,
-    commandText: params.commandText,
-    folderPath: params.context.cwd,
-    image: compilerImage.reference,
-  });
-
-  if (imageState?.kind === 'unavailable')
-  {
-    return imageState.error;
-  }
-
-  return findNotStoredError([
-    ...(imageState?.kind === 'missing' ? [COMPILER_IMAGE_TEXT] : []),
-    ...await loadMissingSourceTexts(params, source),
-    TOOLCHAIN_LIST_TEXT,
-  ]) ?? params.listError;
-};
-
 type SettledBuild = {
   toolchain: LockedCompilerToolchain;
   route: CompilerRoute;
@@ -178,6 +145,7 @@ const settleBuild = async (params: NamedVersionParams, source: VersionSource): P
 {
   const toolchain = await loadBuildToolchain(params, source);
 
+  // Offline without the list of the toolchains goes on, so its one error names everything else that is missing too.
   if (!toolchain.success && toolchain.error.code !== 'not-stored')
   {
     return toolchain;
@@ -193,42 +161,36 @@ const settleBuild = async (params: NamedVersionParams, source: VersionSource): P
     return machineRoute;
   }
 
-  if (!toolchain.success)
-  {
-    return {
-      success: false,
-      error: await loadListNotStoredError(
-        { ...params, route: machineRoute.value, listError: toolchain.error },
-        source,
-      ),
-    };
-  }
-
-  if (params.context.offline === null)
+  if (toolchain.success && params.context.offline === null)
   {
     return { success: true, value: { toolchain: toolchain.value, route: machineRoute.value } };
   }
 
-  const sourceTexts = await loadMissingSourceTexts(params, source);
+  const tarballTexts = await findMissingTarballTexts(params.context.store, [source.root, ...source.dependencies]);
   const storedRoute = await findStoredRoute({
     context: params.context,
     commandText: params.commandText,
     route: machineRoute.value,
-    key: toLockedBuild(toolchain.value),
+    key: toolchain.success ? toLockedBuild(toolchain.value) : null,
     projectFolderPath: params.context.cwd,
     refuseAbsent: (absent) =>
     {
       return findNotStoredError([
         ...(absent.isImageAbsent ? [COMPILER_IMAGE_TEXT] : []),
-        ...sourceTexts,
+        ...tarballTexts,
         ...absent.archiveTexts,
       ]);
     },
   });
 
-  return storedRoute.success
+  if (!storedRoute.success)
+  {
+    return storedRoute;
+  }
+
+  return toolchain.success
     ? { success: true, value: { toolchain: toolchain.value, route: storedRoute.value } }
-    : storedRoute;
+    : toolchain;
 };
 
 const buildVersionContracts = async (params: NamedVersionParams): Promise<BellResult<LoadedContracts>> =>

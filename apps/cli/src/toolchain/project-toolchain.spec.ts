@@ -158,6 +158,13 @@ describe('findMissingArchiveTexts', () =>
 
     expect(await findMissingArchiveTexts(world.compilers, specLockedRelease)).toEqual([]);
   });
+
+  it('names the list of the toolchains where nothing says which archives the run needs', async () =>
+  {
+    const { compilers } = await setUpSpecWorld({ toolchains: [] });
+
+    expect(await findMissingArchiveTexts(compilers, null)).toEqual(['the list of the toolchains']);
+  });
 });
 
 describe('installIntoStore', () =>
