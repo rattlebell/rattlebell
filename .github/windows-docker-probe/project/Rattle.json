@@ -1,0 +1,12 @@
+{
+  "name": "my_program",
+  "version": "0.1.0",
+  "crates": {
+    "my_program": {
+      "path": "my_program",
+      "deps": [
+        "std"
+      ]
+    }
+  }
+}

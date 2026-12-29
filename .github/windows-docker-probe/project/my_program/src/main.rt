@@ -1,0 +1,13 @@
+// `requires` and `ensures` are the contract of the function: what a caller must hold, and what the caller gets.
+fn double(number: u8) -> u8
+    requires { number < 128 }
+    ensures { result ≡ number + number }
+{
+    number + number
+}
+
+// A function that prints is `#[unconfined]`: no contract speaks for its output.
+#[unconfined]
+fn main() {
+    println!("Twice 21 is {}.", double(21));
+}
