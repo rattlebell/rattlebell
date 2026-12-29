@@ -9,8 +9,9 @@ import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 import { stopSignals } from '@rattlebell/child-process/interrupt';
 import { createCargoRattle, isIllegalInstructionLine, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
 
+import { formatByteSize } from '../lib/format-byte-size.ts';
 import { compilerImage } from './compiler-image.ts';
-import { buildFolderDigest, loadMounts, runDockerContainer } from './docker/client.ts';
+import { buildFolderDigest, loadDockerMemory, loadMounts, runDockerContainer } from './docker/client.ts';
 import { findIllegalInstructionError } from './docker/faults.ts';
 import { compilerContainerFolders, isolatedDockerReach } from './docker/run.ts';
 import { buildToolchainVolumeNames } from './docker/toolchain-volume.ts';
@@ -49,14 +50,28 @@ const loadToolMounts = async (
   ]);
 };
 
-const buildContainerToolStart = (params: {
-  route: CompilerRouteContainer;
+type RouteProofSystemParams = {
+  route: CompilerRoute;
+  // The command an error of the route runs again.
   commandText: CompilerCommandText;
   platform: string;
+  // Of the docker client, as DockerClientPlace names it; the native tool runs in a folder of its own.
   folderPath: string;
   env: Record<string, string>;
-}): StartTool =>
+  reportNotice?: (text: string) => void;
+};
+
+// Cargo-rattle can outlive a prover that the system killed. It reports the signal in an error or the final verdict.
+const saysStepKilled = (stream: 'stdout' | 'stderr', line: string): boolean =>
 {
+  return line.includes('crashed (signal: 9, SIGKILL)')
+    && (stream === 'stderr' ? line.startsWith('error: the ') : /"reason"\s*:\s*"prove-finished"/u.test(line));
+};
+
+const buildContainerToolStart = (params: RouteProofSystemParams & { route: CompilerRouteContainer; }): StartTool =>
+{
+  let hasReportedKill = false;
+
   return async (tool) =>
   {
     const mounts = await loadToolMounts(params.route, tool);
@@ -72,6 +87,7 @@ const buildContainerToolStart = (params: {
     }
 
     let hasIllegalInstructionBelow = false;
+    let hasKilledStep = false;
     const end = await runDockerContainer({
       run: {
         image: compilerImage.reference,
@@ -91,6 +107,11 @@ const buildContainerToolStart = (params: {
       timeout: tool.timeout,
       onLine: (stream, line) =>
       {
+        if (saysStepKilled(stream, line))
+        {
+          hasKilledStep = true;
+        }
+
         if (stream === 'stderr' && isIllegalInstructionLine(line))
         {
           hasIllegalInstructionBelow = true;
@@ -113,18 +134,31 @@ const buildContainerToolStart = (params: {
       platform: params.platform,
     });
 
-    return illegalInstructionError === null ? end : { success: false, error: illegalInstructionError };
-  };
-};
+    if (illegalInstructionError !== null)
+    {
+      return { success: false, error: illegalInstructionError };
+    }
 
-type RouteProofSystemParams = {
-  route: CompilerRoute;
-  // The command an error of the route runs again.
-  commandText: CompilerCommandText;
-  platform: string;
-  // Of the docker client, as DockerClientPlace names it; the native tool runs in a folder of its own.
-  folderPath: string;
-  env: Record<string, string>;
+    // Docker reports SIGKILL as 128 + 9. Cargo-rattle exits with 102 where a step crashed below it.
+    const killed = end.value.kind === 'exited'
+      && (end.value.exitCode === 137 || (end.value.exitCode === 102 && hasKilledStep));
+
+    if (
+      killed && !hasReportedKill && params.reportNotice !== undefined && tool.isInterrupted?.() !== true
+      && tool.command.some((word, index) => word === 'prove' && tool.command[index - 1]?.endsWith('/cargo-rattle'))
+    )
+    {
+      hasReportedKill = true;
+      const bytes = await loadDockerMemory({ folderPath: params.folderPath, env: buildChildProcessEnv(params.env) });
+      const memory = bytes === null ? '' : ` The engine reports ${formatByteSize(bytes)} of memory in total.`;
+
+      params.reportNotice(
+        `A proof step in Docker was killed and may have run out of memory.${memory} Check the memory available to Docker before running \`${params.commandText}\` again.`,
+      );
+    }
+
+    return end;
+  };
 };
 
 const buildToolHost = (params: RouteProofSystemParams): ToolHost =>

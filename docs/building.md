@@ -134,6 +134,12 @@ docker volume rm $(docker volume ls --quiet --filter label=com.rattlebell.toolch
 
 The next command that needs the toolchain copies it again.
 
+### When a proof in Docker is killed
+
+If a proof step ends with SIGKILL or its container exits with 137, `bell` reports the total memory the engine names, where available. Other processes and container limits can leave less for the proof. Memory pressure is one possible cause. A person or a time limit can also stop the process.
+
+Check the memory available to the engine and to the container before you retry. On Docker Desktop, check how much memory the Linux virtual machine can use. An ordinary refusal of a proof needs no such check.
+
 ### Faults of the emulation
 
 Two faults of the emulation carry the code `host-unsupported`. The second one is a notice where a program of `bell run` or `bell x` stops so, and the command exits with the status of the program:

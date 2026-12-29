@@ -81,6 +81,34 @@ const toProbeTimeout = (timeoutMs: number): ChildProcessTimeout =>
   return { afterMs: timeoutMs, graceMs: 1000 };
 };
 
+// An optional detail after a stopped proof. Ask only for the memory figure and never hold up the error for long.
+export const loadDockerMemory = async (place: DockerClientPlace): Promise<number | null> =>
+{
+  const read = (field: string): Promise<GatheredChildProcess> =>
+  {
+    return runDockerCommand(
+      { ...place, timeout: { afterMs: 2000, graceMs: 200 } },
+      { name: 'info', arguments: ['--format', field] },
+    );
+  };
+  const first = await read('{{.MemTotal}}');
+  // The docker command of Podman exposes the same count under Host. A timeout or another error warrants no retry.
+  const answer = first.outcome.kind === 'exited' && first.outcome.exitCode !== 0
+      && first.errorLines.some((line) => line.includes("can't evaluate field MemTotal"))
+    ? await read('{{.Host.MemTotal}}')
+    : first;
+  const text = answer.outputLines[0]?.trim() ?? '';
+
+  if (!hasSucceeded(answer.outcome) || answer.outputLines.length !== 1 || !/^[1-9][0-9]*$/u.test(text))
+  {
+    return null;
+  }
+
+  const bytes = Number(text);
+
+  return Number.isSafeInteger(bytes) ? bytes : null;
+};
+
 // Null when `docker` is on the PATH and its engine answers for Linux containers.
 export const findDockerFault = async (params: DockerProbe): Promise<BellError | null> =>
 {

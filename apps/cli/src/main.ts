@@ -459,6 +459,7 @@ const buildFolderContext = (params: RunSettings & CallerPorts): CommandContext =
         platform: process.platform,
         folderPath: params.cwd,
         env: params.env,
+        reportNotice: (text) => params.report({ kind: 'notice', text: text }),
       });
     },
     host: {
