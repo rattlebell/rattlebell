@@ -77,7 +77,7 @@ src/lib.rt:4:5 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)
 
 [The JSON result](#the-json-result) holds more: what the proof takes from `proofs/Invariants.antt`, what the prover said of its attempt, and texts to paste into `proofs/`.
 
-While the proof runs, the tool of the toolchain prints its own text, which `bell prove` passes on, but for the lines that end every proof; `--verbose` shows those too. That text has no fixed form.
+During the proof, `bell prove` passes on the tool's own messages. Use `--verbose` to see routine output too, including when the tool reuses steps of an earlier proof. That text has no fixed form.
 
 The line below the headline counts the open goals of all packages, and beside them the packages without a proof for another cause.
 

@@ -12,6 +12,8 @@ const functionCountsPattern =
 
 // The notes that say the same of each run, or what the answer of the run says too, by how they start and end.
 const routineNotePatterns = [
+  // bell prove names bell check for a verdict. The tool suggests a command outside bell on a cache hit.
+  /^ {6}Reused what antt kept of \d+ steps? of an earlier run \(for a verdict that others rely on, run `cargo rattle prove --no-cache`, which starts from nothing\)$/u,
   /^note: nothing was proved, so the program comes with no guarantee\.$/u,
   /^note: nothing was proved: this read the code and checked its types, not its contracts; .* proves them(?:, on Linux only)?\.$/u,
   // Of each crate of a release build, where no build has a proof behind it.
