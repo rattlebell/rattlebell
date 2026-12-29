@@ -114,7 +114,7 @@ const findTypePositions = (parts: RattleTextPart[]): Set<number> =>
       continue;
     }
 
-    const closing = closingBracketsByOpening[text];
+    const closing = closingBracketsByOpening.get(text);
 
     if (closing !== undefined && (!isInLogic || text === '{'))
     {
