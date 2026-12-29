@@ -100,7 +100,9 @@ const buildLocals = (locals: Record<string, LocalPackage>): Record<PackageName, 
   return Object.fromEntries(Object.entries(locals).map(([name, local]) => [packageNameSchema.parse(name), local]));
 };
 
-const buildLockfile = (packages: Record<string, { version: string; integrity?: string; }>): LockfileFormat2 =>
+const buildLockfile = (
+  packages: Record<string, { version: string; integrity?: string; dependencies?: string[]; }>,
+): LockfileFormat2 =>
 {
   return lockfileFormat2Schema.parse({
     formatVersion: 2,
@@ -111,7 +113,7 @@ const buildLockfile = (packages: Record<string, { version: string; integrity?: s
           source: 'registry',
           version: locked.version,
           integrity: locked.integrity ?? buildSpecIntegrity(name, locked.version),
-          dependencies: [],
+          dependencies: locked.dependencies ?? [],
         }];
       }),
     ),
@@ -203,6 +205,86 @@ const textUtilsDocument = buildPackageDocument('text_utils', [
 
 describe('resolveDependencies', () =>
 {
+  it('starts the children of independent decisions together and still reads a shared dependency once', async () =>
+  {
+    const registry = buildRegistry([
+      buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { first: '*', shared: '*' } }]),
+      buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { second: '*', shared: '*' } }]),
+      ...['first', 'second', 'shared'].map((name) => buildPackageDocument(name, [{ version: '1.0.0' }])),
+    ]);
+    const gate = Promise.withResolvers<void>();
+    const resolution = resolveDependencies({
+      root: buildManifest({ dependencies: { alpha: '*', beta: '*' } }),
+      compiler: null,
+      locals: {},
+      readAhead: true,
+      loadDocument: async (name) =>
+      {
+        const loaded = registry.loadDocument(name);
+
+        if (name !== 'alpha' && name !== 'beta')
+        {
+          await gate.promise;
+        }
+
+        return loaded;
+      },
+      now: SPEC_NOW,
+      young: { kind: 'wait' },
+      locked: null,
+      released: new Set(),
+      registry: null,
+    });
+
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const started = registry.loadedNames.toSorted();
+    gate.resolve();
+
+    expect((await resolution).success).toBe(true);
+    expect(started).toEqual(['alpha', 'beta', 'first', 'second', 'shared']);
+    expect(registry.loadedNames.toSorted()).toEqual(started);
+  });
+
+  it('reads the reachable lock graph together, skipping unrelated names and ignoring an unused failure', async () =>
+  {
+    const registry = buildRegistry([
+      buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { beta: '*' } }]),
+      buildPackageDocument('beta', [{ version: '1.0.0' }]),
+    ]);
+    const gate = Promise.withResolvers<void>();
+    const resolution = resolveDependencies({
+      root: buildManifest({ dependencies: { alpha: '*' } }),
+      compiler: null,
+      locals: {},
+      readAhead: true,
+      loadDocument: async (name) =>
+      {
+        const loaded = registry.loadDocument(name);
+        await gate.promise;
+
+        return loaded;
+      },
+      now: SPEC_NOW,
+      young: { kind: 'wait' },
+      locked: buildLockfile({
+        alpha: { version: '1.0.0', dependencies: ['beta'] },
+        beta: { version: '1.0.0', dependencies: ['stale'] },
+        stale: { version: '1.0.0', dependencies: ['alpha'] },
+        unrelated: { version: '1.0.0' },
+      }),
+      released: new Set(),
+      registry: null,
+    });
+
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const started = registry.loadedNames.toSorted();
+    gate.resolve();
+
+    expect(Object.keys(expectResolution(await resolution).packages).toSorted()).toEqual(['alpha', 'beta']);
+    expect(started).toEqual(['alpha', 'beta', 'stale']);
+    expect(registry.loadedNames.toSorted()).toEqual(started);
+  });
+
   it('resolves a range to the newest satisfying published version, with its integrity and dependency names', async () =>
   {
     const result = await resolveWith({

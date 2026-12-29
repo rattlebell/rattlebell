@@ -60,9 +60,11 @@ import {
   listPublishedVersions,
 } from '@rattlebell/resolver/version-refusals';
 
+import type { DocumentReader } from './read-ahead.ts';
 import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegistry } from './resolution-errors.ts';
 
 import { collectReachableNames } from '../lib/locked-packages.ts';
+import { createDocumentReader } from './read-ahead.ts';
 import {
   buildCombinationConflictError,
   buildRangeOnlyConflictError,
@@ -119,6 +121,8 @@ export type ResolutionInputs = {
   // The path dependencies of the root and of each other, by crate name.
   locals: Record<PackageName, LocalPackage>;
   loadDocument: LoadDocument;
+  // Only for online installs. Offline diagnostics count exactly the documents the search asked for.
+  readAhead?: boolean;
   now: Date;
   young: YoungVersionRule;
   // The lockfile of the project, whose versions stand while they still satisfy the manifests.
@@ -197,6 +201,7 @@ type SearchContext = Omit<ConflictContext, 'registry'> & {
   released: Set<PackageName>;
   requirements: DeclaredRequirement[];
   loadDocument: LoadDocument;
+  startDocuments?: DocumentReader['start'];
   // Counted down by every search made from this context, beside the bound each search has of its own.
   budget: SearchBudget;
 };
@@ -305,6 +310,17 @@ const loadCandidates = async (context: SearchContext, name: PackageName): Promis
     keptLockedVersion: context.released.has(name) ? null : lockedVersion,
     compiler: context.compiler,
   });
+
+  // While another direct dependency is still loading, start the children every candidate here requires.
+  // A candidate that wins a tie or loses one cannot change this list.
+  if (context.startDocuments !== undefined && candidates[0] !== undefined)
+  {
+    const children = listSortedPackageNames(candidates[0].dependencies).filter((child) =>
+    {
+      return candidates.every((candidate) => findOwnEntry(candidate.dependencies, child) !== null);
+    });
+    context.startDocuments(children);
+  }
 
   return {
     success: true,
@@ -964,9 +980,49 @@ const buildResolvedLockfile = (params: {
   return lockfile;
 };
 
-const searchVersions = async (context: SearchContext): Promise<VersionSearch> =>
+const searchReadingAhead = async (context: SearchContext): Promise<SearchOutcome<Decision, BellError>> =>
 {
-  const outcome = await searchGraph(context, keepCandidates);
+  const reader = createDocumentReader(context.loadDocument, context.fixedNames);
+  const direct = new Set(context.requirements.map((requirement) => requirement.name));
+
+  if (context.locked !== null)
+  {
+    // The search starts the direct reads itself. Follow only the locks it can still reach, stopping at path
+    // dependencies and at names the update releases. Each path dependency already gave its own requirements.
+    const reached = collectReachableNames({
+      startNames: [...direct],
+      getNextNames: (name) =>
+      {
+        if (context.fixedNames.has(name) || context.released.has(name))
+        {
+          return [];
+        }
+
+        return findLockedRegistryPackage(context.locked, name)?.dependencies ?? [];
+      },
+    });
+    reader.start([...reached.keys()].filter((name) =>
+    {
+      return !direct.has(name) && findLockedRegistryPackage(context.locked, name) !== null;
+    }));
+  }
+
+  try
+  {
+    return await searchGraph(
+      { ...context, loadDocument: reader.loadDocument, startDocuments: reader.start },
+      keepCandidates,
+    );
+  }
+  finally
+  {
+    await reader.finish();
+  }
+};
+
+const searchVersions = async (context: SearchContext, readAhead = false): Promise<VersionSearch> =>
+{
+  const outcome = readAhead ? await searchReadingAhead(context) : await searchGraph(context, keepCandidates);
 
   if (outcome.kind !== 'resolved')
   {
@@ -1340,7 +1396,7 @@ export const resolveDependencies = async (params: ResolutionInputs): Promise<Bel
   }
 
   const context = buildProjectContext(params, fixed.value);
-  const search = await searchVersions(context);
+  const search = await searchVersions(context, params.readAhead);
 
   switch (search.kind)
   {
