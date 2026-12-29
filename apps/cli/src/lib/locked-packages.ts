@@ -48,7 +48,7 @@ export const findRegistryVersion = (entry: LockedPackage | null): Version | null
   return entry.version;
 };
 
-type PackageChangeMoved = {
+export type PackageChangeMoved = {
   kind: 'moved';
   name: PackageName;
   leftVersion: Version;

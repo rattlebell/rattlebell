@@ -3,6 +3,8 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import type { Mutant, MutantOutcome, MutateResult, SettledMutant, UnmutatedFunction } from './mutant.ts';
 
+import { INTERRUPTED_EXIT_STATUS } from '../../lib/interrupted-exit-status.ts';
+
 const findStopCause = (params: {
   mutants: Mutant[];
   chosenMutants: Mutant[];
@@ -58,9 +60,6 @@ export const buildMutateResult = (params: {
     failsOnSurvivors: params.failsOnSurvivors,
   };
 };
-
-// How a shell names the end of a process by a SIGINT.
-const INTERRUPTED_EXIT_STATUS = 130;
 
 // 2 says that a mutant survived, 3 that none did but one is undecided or was left untried for the time. Mutants beyond
 // --max-mutants, which the caller chose, change nothing, and neither does one that does not compile.
