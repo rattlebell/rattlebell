@@ -1,5 +1,6 @@
 import { advisorySeverityChoices } from './advisories.ts';
 import { formatChoices } from './format-choices.ts';
+import { packageRankingChoices } from './package-search.ts';
 import { PRODUCTION_ORIGIN } from './site.ts';
 import { sourceExtensionChoices } from './source-language.ts';
 
@@ -1092,7 +1093,7 @@ export const commandCatalogue = {
     group: 'registry',
     alias: null,
     summary: 'Search the registry for packages by name, keyword, owner, or description, the closest match first.',
-    usage: 'bell search [<word>...] [--keyword <keyword>] [--all]',
+    usage: 'bell search [<word>...] [--keyword <keyword>] [--sort <ranking>] [--all]',
     options: {
       keyword: {
         type: 'string',
@@ -1101,17 +1102,23 @@ export const commandCatalogue = {
         description:
           'Find the packages that index the keyword in its normal form, such as machine-learning for Machine Learning. With a word, only those of them that match it.',
       },
+      sort: {
+        type: 'string',
+        default: null,
+        valueName: 'ranking',
+        description: `Without a word, list the first page by ${packageRankingChoices}. May be combined with --keyword.`,
+      },
       all: {
         type: 'boolean',
         default: false,
         description:
-          'Follow every page the registry offers for the words. Without a word, bell already lists every package.',
+          'Follow every page the registry offers for the words or ranking. Without either, bell already lists every package.',
       },
     },
     allowPositionals: true,
     guide: findingPackagesGuide,
     note:
-      'A package matches when each word is the start of one of its words, such as pars of parser. Without a word it lists every package by name.',
+      'A package matches when each word is the start of one of its words, such as pars of parser. Without a word or --sort it lists every package by name.',
   },
   info: {
     group: 'registry',

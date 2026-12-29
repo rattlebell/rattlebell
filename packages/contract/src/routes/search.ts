@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { keywordQuerySchema } from '../keywords.ts';
 import { PACKAGE_RANKING_OFFSET_MAX, PACKAGE_SEARCH_OFFSET_MAX } from '../limits.ts';
-import { packageSearchTextSchema } from '../package-search.ts';
+import { packageRankings, packageSearchTextSchema } from '../package-search.ts';
 import { buildOffsetCursorSchema } from './offset-cursor.ts';
 import { datedPackageListingSchema, packageListingPageSchema, packageListingSchema } from './packages.ts';
 
@@ -17,8 +17,7 @@ const packageSearchResultSchema = packageListingPageSchema.extend({
 
 export type PackageSearchResult = z.infer<typeof packageSearchResultSchema>;
 
-// In the order the website shows them.
-export const packageRankings = ['stars', 'score', 'newest', 'weekly-downloads'] as const;
+export { packageRankings };
 
 const packageRankingSchema = z.enum(packageRankings);
 

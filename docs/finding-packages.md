@@ -21,6 +21,8 @@ bell search http client
 bell search @acme/
 bell search --keyword parser
 bell search file --keyword parser
+bell search --sort newest
+bell search --sort weekly-downloads --keyword parser --all
 ```
 
 `bell search <word>...` lists the 20 closest matches and says when more packages match. Without a word, `bell search` lists every package of the registry in the order of their names.
@@ -29,7 +31,14 @@ Use `bell search <word>... --all` to follow every page the registry offers, in t
 
 `bell search --keyword <keyword>` lists every package that indexes the keyword, in the order of their names. The keyword is read in its normal form, so `--keyword "Machine Learning"` finds the packages of `machine-learning`; which keywords of a package the registry indexes is explained under [keywords](/docs/manifest#keywords). With a word as well, it lists the 20 closest matches among the packages of the keyword.
 
-A keyword that has no normal form, and a search with too many words or characters, fail with `invalid-request` before `bell` asks the registry.
+To browse the registry in a different order, use `bell search --sort <ranking>`. It lists the first 50 packages. Add `--all` for every page the registry offers, or `--keyword <keyword>` to rank only packages with that keyword. Ties go by package name.
+
+- `stars` shows the most starred packages first.
+- `score` shows the highest [scores](/docs/package-scores) first. Packages without a score come last.
+- `newest` shows the most recently introduced packages first. It uses the UTC date of the first publication, so releasing another version keeps the package in its place.
+- `weekly-downloads` shows the packages with the most downloads over the current UTC day and the six days before it.
+
+Word searches always put the closest matches first. Combining words with `--sort`, naming an unknown ranking, giving a keyword with no normal form, or writing too many words or characters fails with `invalid-request` before `bell` asks the registry.
 
 Each line shows the name, the newest published version that is not yanked, and the description. When the registry supplies [scores](#the-score-of-a-package) or [star counts](#the-stars-of-a-package), they appear in their own columns. A dash means the figure is unavailable. A zero is a measured value.
 

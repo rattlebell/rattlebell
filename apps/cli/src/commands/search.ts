@@ -1,15 +1,19 @@
 import type { RegistryClient } from '@rattlebell/contract/client';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Keyword } from '@rattlebell/contract/keywords';
-import type { PackageListing } from '@rattlebell/contract/routes/packages';
-import type { PackageSearchResult } from '@rattlebell/contract/routes/search';
+import type { DatedPackageListing, PackageListing } from '@rattlebell/contract/routes/packages';
+import type { PackageRanking } from '@rattlebell/contract/routes/search';
 
 import { loadEveryCursorPage } from '@rattlebell/contract/client';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { keywordRuleText, toKeyword } from '@rattlebell/contract/keywords';
 import { PACKAGE_SEARCH_TEXT_MAX_LENGTH, PACKAGE_SEARCH_WORD_MAX_COUNT } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
-import { packageSearchTextSchema, toPackageSearchText } from '@rattlebell/contract/package-search';
+import {
+  packageRankingChoices,
+  packageSearchTextSchema,
+  toPackageSearchText,
+} from '@rattlebell/contract/package-search';
 import { searchRoutes } from '@rattlebell/contract/routes/search';
 import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
@@ -20,43 +24,70 @@ import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageScore } from '../lib/format-package-score.ts';
 import { buildAside, buildNote } from '../output/blocks.ts';
 
+type SearchListing = PackageListing | DatedPackageListing;
+
 export type SearchResult = {
   // The words as the registry searched them, in the form of toPackageSearchText; empty when the search took none.
   query: string;
   // The keyword the registry matched, in its normal form; null when the search took none.
   keyword: Keyword | null;
-  // With a word the closest matches, the best one first; without one every package, by name.
-  packages: PackageListing[];
+  // Only for --sort. Ranked listings also give the time of first publication.
+  ranking?: PackageRanking;
+  // The closest matches, the requested ranking, or every package by name.
+  packages: SearchListing[];
   // Whether more packages match than packages holds.
   hasMorePackages: boolean;
   // Packages whose names resemble the words; empty unless hardly any package matched.
   similarPackages: PackageListing[];
 };
 
-// The list by name has opaque cursors. A word search has bounded offsets and names similar packages on its first page.
-const listPackages = async (
-  registry: RegistryClient,
-  keyword: Keyword | null,
-  query: string,
-): Promise<BellResult<PackageSearchResult>> =>
+type SearchPage = {
+  packages: SearchListing[];
+  nextCursor: string | null;
+  similarPackages?: PackageListing[];
+};
+
+const listPackages = async (registry: RegistryClient, params: {
+  keyword: Keyword | null;
+  query: string;
+  ranking: PackageRanking | null;
+  all: boolean;
+}): Promise<BellResult<SearchPage>> =>
 {
+  const { query, keyword, ranking } = params;
+  const loadPage = (cursor: string | null): Promise<BellResult<SearchPage>> =>
+  {
+    if (ranking !== null)
+    {
+      return registry.search.rankPackages({ ranking: ranking, keyword: keyword, cursor: cursor });
+    }
+
+    return query === ''
+      ? registry.packages.searchPackages({ query: '', keyword: keyword, cursor: cursor })
+      : registry.search.findPackages({ query: query, keyword: keyword, cursor: cursor });
+  };
+
+  // The list by name has opaque cursors and always runs to the end. Searches and rankings have bounded offsets.
+  const byName = query === '' && ranking === null;
+
+  if (!params.all && !byName)
+  {
+    return loadPage(null);
+  }
+
+  const route = ranking === null ? searchRoutes.findPackages : searchRoutes.rankPackages;
   const similarPackages: PackageListing[] = [];
   const packages = await loadEveryCursorPage({
     loadPage: async (cursor) =>
     {
-      if (query === '')
-      {
-        return registry.packages.searchPackages({ query: '', keyword: keyword, cursor: cursor });
-      }
+      const page = await loadPage(cursor);
 
-      const page = await registry.search.findPackages({ query: query, keyword: keyword, cursor: cursor });
-
-      if (!page.success)
+      if (!page.success || byName)
       {
         return page;
       }
 
-      const next = searchRoutes.findPackages.request.shape.cursor.safeParse(page.value.nextCursor);
+      const next = route.request.shape.cursor.safeParse(page.value.nextCursor);
 
       if (!next.success || (next.data !== null && next.data <= Number(cursor)))
       {
@@ -65,12 +96,14 @@ const listPackages = async (
           error: {
             code: 'internal',
             message: 'The registry gave no usable cursor for the next page of the search.',
-            fix: 'Narrow the search with another word or run it without --all.',
+            fix: ranking === null
+              ? 'Narrow the search with another word or run it without --all.'
+              : 'Run the ranking again without --all.',
           },
         };
       }
 
-      if (cursor === null)
+      if (cursor === null && page.value.similarPackages !== undefined)
       {
         similarPackages.push(...page.value.similarPackages);
       }
@@ -92,7 +125,7 @@ const formatNoMatchText = (result: SearchResult): string =>
 {
   if (result.keyword === null)
   {
-    return `No package matches "${result.query}"`;
+    return result.query === '' ? 'The registry has no packages' : `No package matches "${result.query}"`;
   }
 
   if (result.query === '')
@@ -127,21 +160,33 @@ const hasScore = (listing: PackageListing): boolean =>
   return listing.scoreTenths !== null || listing.score !== null;
 };
 
-const buildPackageTable = (listings: PackageListing[]): Block =>
+const buildPackageTable = (listings: SearchListing[], ranking?: PackageRanking): Block =>
 {
-  const scores = listings.some(hasScore);
-  const stars = listings.some((listing) => listing.starCount !== null);
+  const scores = ranking === 'score' || listings.some(hasScore);
+  const stars = ranking === 'stars' || listings.some((listing) => listing.starCount !== null);
+  const newest = ranking === 'newest';
+  const downloads = ranking === 'weekly-downloads';
 
   return {
     kind: 'table',
-    header: scores || stars
-      ? ['Package', 'Version', ...scores ? ['Score'] : [], ...stars ? ['Stars'] : [], 'Description']
+    header: scores || stars || newest || downloads
+      ? [
+        'Package',
+        'Version',
+        ...newest ? ['First published'] : [],
+        ...downloads ? ['Downloads (7d)'] : [],
+        ...scores ? ['Score'] : [],
+        ...stars ? ['Stars'] : [],
+        'Description',
+      ]
       : null,
     rows: listings.map((listing) =>
     {
       return [
         formatPackageDisplayName(listing.name),
         buildVersionCell(listing),
+        ...newest ? ['firstPublishedAt' in listing ? listing.firstPublishedAt.slice(0, 10) : '-'] : [],
+        ...downloads ? [formatNumber(listing.weeklyDownloads)] : [],
         ...scores ? [formatPackageScore(listing) ?? '-'] : [],
         ...stars ? [listing.starCount === null ? '-' : formatNumber(listing.starCount)] : [],
         listing.description,
@@ -169,6 +214,31 @@ export const searchCommand: Command<'search', SearchResult> = {
 
     const text = input.positionals.join(' ');
     const query = toPackageSearchText(text);
+    const ranking = searchRoutes.rankPackages.request.shape.ranking.nullable().safeParse(input.options.sort);
+
+    if (!ranking.success)
+    {
+      return {
+        success: false,
+        error: {
+          code: 'invalid-request',
+          message: `The registry cannot rank packages by "${input.options.sort}".`,
+          fix: `Write one of ${packageRankingChoices} after --sort.`,
+        },
+      };
+    }
+
+    if (ranking.data !== null && query !== '')
+    {
+      return {
+        success: false,
+        error: {
+          code: 'invalid-request',
+          message: 'A search with words always gives the closest matches first.',
+          fix: 'Leave out --sort to search by word, or use --keyword to limit a ranking to one keyword.',
+        },
+      };
+    }
 
     // The query rather than the text, so the blanks typed between the words count for no limit.
     if (query !== '' && !packageSearchTextSchema.safeParse(query).success)
@@ -184,9 +254,12 @@ export const searchCommand: Command<'search', SearchResult> = {
       };
     }
 
-    const found = query === '' || input.options.all
-      ? await listPackages(context.registry, keyword, query)
-      : await context.registry.search.findPackages({ query: query, keyword: keyword });
+    const found = await listPackages(context.registry, {
+      query: query,
+      keyword: keyword,
+      ranking: ranking.data,
+      all: input.options.all,
+    });
 
     if (!found.success)
     {
@@ -198,22 +271,29 @@ export const searchCommand: Command<'search', SearchResult> = {
       value: {
         query: query,
         keyword: keyword,
+        ...ranking.data === null ? {} : { ranking: ranking.data },
         packages: found.value.packages,
         hasMorePackages: found.value.nextCursor !== null,
-        similarPackages: found.value.similarPackages,
+        similarPackages: found.value.similarPackages ?? [],
       },
     };
   },
   blocks: (result) =>
   {
     const blocks: Block[] = [
-      result.packages.length === 0 ? buildNote(formatNoMatchText(result)) : buildPackageTable(result.packages),
+      result.packages.length === 0
+        ? buildNote(formatNoMatchText(result))
+        : buildPackageTable(result.packages, result.ranking),
     ];
 
     if (result.hasMorePackages)
     {
       blocks.push(
-        buildNote(buildAside('More packages match. Add --all to see the rest or another word to narrow the search.')),
+        buildNote(buildAside(
+          result.ranking === undefined
+            ? 'More packages match. Add --all to see the rest or another word to narrow the search.'
+            : 'More packages follow. Add --all to see the rest.',
+        )),
       );
     }
 
