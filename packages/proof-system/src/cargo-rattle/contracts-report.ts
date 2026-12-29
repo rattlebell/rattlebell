@@ -10,6 +10,7 @@ import {
   compilerPathSchema,
   fieldSchema,
   genericSchema,
+  isIoClause,
   ownerSchema,
   passingSchema,
   typeUseSchema,
@@ -225,12 +226,11 @@ const buildReadablePath = (line: OfferedFunctionLine): ForeignLine =>
   }
 };
 
-// The default of a crate reaches only a function without a clause on its IO, which Rattle names `io`. A mark on the
-// function itself holds beside such a clause.
+// The default of a crate reaches only a function without a clause on its IO. A mark on the function itself holds beside
+// such a clause.
 const isUnconfinedFunction = (crateLine: CrateLine, line: OfferedFunctionLine): boolean =>
 {
-  return line.marks.includes('unconfined')
-    || (crateLine.unconfined && !line.clauses.some((clause) => clause.name === 'io'));
+  return line.marks.includes('unconfined') || (crateLine.unconfined && !line.clauses.some(isIoClause));
 };
 
 const toListedFunction = (params: {

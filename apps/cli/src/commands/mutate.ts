@@ -12,7 +12,7 @@ import { buildAside, buildNote, buildStatus, listBarParts, parseAsideProse } fro
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
 import { getMutateExitStatus } from '../resolve/mutation/mutate-result.ts';
 import { MUTATE_COMMAND_TEXT, mutateProject } from '../toolchain/mutation-run.ts';
-import { openProofRun } from '../toolchain/project-run.ts';
+import { openProofRun, runProjectCommand } from '../toolchain/project-run.ts';
 
 // Far above what any project holds.
 const MUTANT_COUNT_MAX = 1_000_000;
@@ -238,22 +238,16 @@ export const mutateCommand: Command<'mutate', MutateResult> = {
       return timeoutSeconds;
     }
 
-    const opened = await openProofRun({ context: context, commandText: MUTATE_COMMAND_TEXT });
-
-    if (!opened.success)
-    {
-      return opened;
-    }
-
-    return context.store.runInProjectWorkFolder({
-      projectFolderPath: opened.value.project.folderPath,
-      workFolder: { name: 'mutate', holderText: MUTATE_COMMAND_TEXT },
+    return runProjectCommand({
+      context: context,
       commandText: MUTATE_COMMAND_TEXT,
-      run: (workFolderPath) =>
+      workFolderName: 'mutate',
+      open: openProofRun,
+      run: (opened, workFolderPath) =>
       {
         return mutateProject({
           context: context,
-          opened: opened.value,
+          opened: opened,
           workFolderPath: workFolderPath,
           selection: input.positionals,
           mutantMaxCount: mutantMaxCount.value,

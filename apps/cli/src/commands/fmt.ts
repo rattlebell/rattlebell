@@ -34,7 +34,7 @@ import {
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { loadSourceFiles } from '../lib/source-files.ts';
-import { runInNewWorkFolder } from '../lib/work-folder.ts';
+import { runInStoreWorkFolder } from '../lib/work-folder.ts';
 import { buildAside, buildNext, buildStatus, parseAsideProse } from '../output/blocks.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
 import {
@@ -59,9 +59,6 @@ type FormatRequestStdin = {
 type FormatRequest = FormatRequestProject | FormatRequestStdin;
 
 const COMMAND_TEXT = 'bell fmt';
-
-// A dot name, which no package name can take, so it never meets a folder of the package store.
-const WORK_FOLDER_PREFIX = '.format-';
 
 const PROOF_KIT_COMMAND_TEXT = 'bell toolchain install --proof-kit';
 
@@ -112,9 +109,9 @@ const formatTexts = (params: {
   sources: SourceText[];
 }): Promise<BellResult<FormatAnswer[]>> =>
 {
-  return runInNewWorkFolder({
-    parentFolderPath: params.context.store.rootFolderPath,
-    prefix: WORK_FOLDER_PREFIX,
+  return runInStoreWorkFolder({
+    store: params.context.store,
+    jobName: 'format',
     run: (workFolderPath) =>
     {
       return params.opened.proofSystem.formatSources({
@@ -123,8 +120,6 @@ const formatTexts = (params: {
         sources: params.sources,
       });
     },
-    // It harms nothing, and the sweep of a later run takes it.
-    reportLeftover: () => null,
   });
 };
 

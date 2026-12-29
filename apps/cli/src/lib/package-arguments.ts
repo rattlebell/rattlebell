@@ -280,6 +280,41 @@ export type PackageVersionArgument = {
   version: Version;
 };
 
+const parseVersionArgument = (text: string, fix: string): BellResult<PackageVersionArgument> =>
+{
+  const parts = parseArgumentParts({
+    text: text,
+    schema: versionSchema,
+    buildFaultError: (fault) =>
+    {
+      return {
+        code: 'invalid-request',
+        message: `The version "${fault.versionText}" is not a semantic version.`,
+        fix: fix,
+      };
+    },
+  });
+
+  if (!parts.success)
+  {
+    return parts;
+  }
+
+  if (parts.value.version === null)
+  {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: `The argument "${text}" names no version.`,
+        fix: fix,
+      },
+    };
+  }
+
+  return { success: true, value: { name: parts.value.name, version: parts.value.version } };
+};
+
 export const parsePackageVersionArgument = (
   positionals: string[],
   usage: string,
@@ -293,41 +328,73 @@ export const parsePackageVersionArgument = (
     usage: usage,
     expected: 'one package version as <name>@<version>',
     fix: fix,
-    parseArgument: (text) =>
-    {
-      const parts = parseArgumentParts({
-        text: text,
-        schema: versionSchema,
-        buildFaultError: (fault) =>
-        {
-          return {
-            code: 'invalid-request',
-            message: `The version "${fault.versionText}" is not a semantic version.`,
-            fix: fix,
-          };
-        },
-      });
-
-      if (!parts.success)
-      {
-        return parts;
-      }
-
-      if (parts.value.version === null)
-      {
-        return {
-          success: false,
-          error: {
-            code: 'invalid-request',
-            message: `The argument "${text}" names no version.`,
-            fix: fix,
-          },
-        };
-      }
-
-      return { success: true, value: { name: parts.value.name, version: parts.value.version } };
-    },
+    parseArgument: (text) => parseVersionArgument(text, fix),
   });
+};
+
+export type VersionPairArgument = {
+  name: PackageName;
+  before: Version;
+  // null when the call names one version alone.
+  after: Version | null;
+};
+
+export const parseVersionPairArguments = (
+  [beforeText, afterText, ...rest]: [string, ...string[]],
+  usage: string,
+): BellResult<VersionPairArgument> =>
+{
+  const fix =
+    `Run \`${usage}\` with the earlier version and the later one, such as @acme/file_path@1.0.0 @acme/file_path@1.1.0, or with the earlier one alone.`;
+
+  if (rest.length > 0)
+  {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: `The command takes at most two versions of one package, and got ${rest.length + 2}.`,
+        fix: fix,
+      },
+    };
+  }
+
+  const before = parseVersionArgument(beforeText, fix);
+  const after = afterText === undefined ? null : parseVersionArgument(afterText, fix);
+
+  if (!before.success)
+  {
+    return before;
+  }
+
+  if (after === null)
+  {
+    return { success: true, value: { name: before.value.name, before: before.value.version, after: null } };
+  }
+
+  if (!after.success)
+  {
+    return after;
+  }
+
+  if (after.value.name !== before.value.name)
+  {
+    const names = [before.value.name, after.value.name];
+
+    return {
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: `The command compares two versions of one package, and got ${formatPackageDisplayNames(names)}.`,
+        fix: fix,
+      },
+    };
+  }
+
+  return {
+    success: true,
+    value: { name: before.value.name, before: before.value.version, after: after.value.version },
+  };
 };
 
 export type PackageArgument = {

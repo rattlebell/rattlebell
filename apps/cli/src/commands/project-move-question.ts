@@ -8,7 +8,7 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 
 import type { AskPerson, PersonQuestion } from '../command.ts';
 import type { ProjectMove } from '../resolve/project-move.ts';
-import type { LoadToolchains } from './toolchain-entry.ts';
+import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 
 import { loadProjectFilesToMove } from '../lib/project-files.ts';
 import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';

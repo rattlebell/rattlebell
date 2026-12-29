@@ -8,7 +8,7 @@ import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
-import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildWebVersionFolderPath } from '@rattlebell/contract/web-paths';
 import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
@@ -23,15 +23,16 @@ import type { CompilerCommandText, ProgramRouteKind } from '../toolchain/host.ts
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
-import { findNotStoredError, nameEachMissingDocument } from '../lib/offline.ts';
+import { findNotStoredError } from '../lib/offline.ts';
 import { buildAside, buildFactTable, buildNote, buildStatus } from '../output/blocks.ts';
-import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
+import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { findProgramSupply, getSupplyTarget } from '../resolve/published-program.ts';
-import { buildMacToolchainNotListedError, findMacBuildToolchain } from '../resolve/toolchain-lock.ts';
+import { buildMacToolchainNotListedError, findVersionToolchain, toMacCompiler } from '../resolve/toolchain-lock.ts';
 import { COMPILER_IMAGE_TEXT } from '../toolchain/docker/faults.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
 import { prepareProgramRoute } from '../toolchain/program-run.ts';
-import { buildPublishedPrograms, findMissingBuildTexts } from '../toolchain/published-build.ts';
+import { buildPublishedPrograms } from '../toolchain/published-build.ts';
+import { findMissingBuildTexts, resolveReportedPackage } from '../toolchain/published-project.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { confirmStep, isYesAnswer } from './unconfirmed-step.ts';
 
@@ -75,21 +76,13 @@ export const loadPublishedPackage = async (params: {
   otherVersionFix: string | null;
 }): Promise<BellResult<LoadedPackage>> =>
 {
-  params.context.report({
-    kind: 'activity',
-    label: `Resolving ${formatPackageDisplayName(params.name)}`,
-    progress: null,
-  });
-
-  const resolved = await nameEachMissingDocument(params.loadDocument, (loadDocument) =>
-  {
-    return resolvePublishedPackage({
-      name: params.name,
-      version: params.version,
-      otherVersionFix: params.otherVersionFix,
-      loadDocument: loadDocument,
-      context: params.candidateContext,
-    });
+  const resolved = await resolveReportedPackage({
+    report: params.context.report,
+    name: params.name,
+    version: params.version,
+    otherVersionFix: params.otherVersionFix,
+    loadDocument: params.loadDocument,
+    context: params.candidateContext,
   });
 
   if (!resolved.success)
@@ -151,7 +144,7 @@ const prepareBuild = async (params: BuildToPrepare): Promise<BellResult<Prepared
     return toolchains;
   }
 
-  const toolchain = findMacBuildToolchain(toolchains.value, params.loaded.resolved.provedWith);
+  const toolchain = findVersionToolchain(toolchains.value, toMacCompiler(params.loaded.resolved.provedWith));
 
   return toolchain === null
     ? { success: false, error: buildMacToolchainNotListedError(null, formatMissingToolchainFix(params, otherWayText)) }

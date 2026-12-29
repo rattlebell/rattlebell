@@ -1,3 +1,6 @@
+import { codeLiteralPattern, lifetimePattern, lineCommentPattern } from '../code-text.ts';
+import { codeClosersByOpener, findBlockCommentEnd, matchAt, readLogicPiece } from '../logic-text.ts';
+
 // The tokens of Rattle code, as deep as a change of a function body needs them: brackets are matched, comments left out,
 // and types not told from expressions.
 
@@ -20,9 +23,7 @@ type SourceTokenLogic = TokenRange & {
   kind: 'logic';
 };
 
-const closersByOpener = { '(': ')', '[': ']', '{': '}' } as const;
-
-type GroupOpener = keyof typeof closersByOpener;
+type GroupOpener = keyof typeof codeClosersByOpener;
 
 export type SourceTokenGroup = TokenRange & {
   kind: 'group';
@@ -34,61 +35,17 @@ export type SourceToken = SourceTokenPlain | SourceTokenLogic | SourceTokenGroup
 
 const codePattern = new RegExp(
   [
-    /(?<gap>\s+|\/\/[^\n]*)/u,
-    /(?<text>[bc]?r(?<hashes>#*)".*?"\k<hashes>|[bc]?"(?:\\.|[^"\\])*"|b?'(?:\\(?:x\w{2}|u\{[^}]*\}|.)|[^'\\\n])')/u,
-    /(?<lifetime>'[a-z_]\w*)/u,
+    `(?<gap>\\s+|${lineCommentPattern.source})`,
+    `(?<text>${codeLiteralPattern.source})`,
+    `(?<lifetime>${lifetimePattern.source})`,
     // The point of 1..2, of 1.max(2), and of pair.0.first is none of the number before it.
-    /(?<number>0[box]\w*|\d[\d_]*(?:\.\d[\d_]*|\.(?![\w.]))?(?:e[+\-]?_*\d[\d_]*)?\w*)/u,
-    /(?<word>(?:r#|\$)?[a-z_]\w*)/u,
-    /(?<sign><<=|>>=|\.\.\.|\.\.=|::|->|=>|&&|\|\||[=!<>+\-*\/%^&|]=|<<|>>|\.\.|[^\w\s"'])/u,
-  ].map((part) => part.source).join('|'),
+    /(?<number>0[box]\w*|\d[\d_]*(?:\.\d[\d_]*|\.(?![\w.]))?(?:e[+\-]?_*\d[\d_]*)?\w*)/u.source,
+    /(?<word>(?:r#|\$)?[a-z_]\w*)/u.source,
+    /(?<sign><<=|>>=|\.\.\.|\.\.=|::|->|=>|&&|\|\||[=!<>+\-*\/%^&|]=|<<|>>|\.\.|[^\w\s"'])/u.source,
+  ].join('|'),
   'isuy',
 );
 
-const logicPattern = new RegExp(
-  [
-    /(?<comment>\{-)/u,
-    /(?<brace>[{}])/u,
-    // Two hyphens start a comment only where a word can start, and so does the literal of a byte.
-    /(?<=[ \n(){}.;,@"»⦃⦄])--[^\n]*/u,
-    /(?<=[ \n(){};,@"»⦃⦄])b'(?:[^'\\\n]|\\[\\"'nrt0])'(?=[ \n(){}.;,@"«»⦃⦄])/u,
-    // A text and a marked name end with their line at the latest.
-    /"(?:\\[^\n]|[^"\\\n])*"?/u,
-    /«[^»\n]*»?/u,
-    /[^{}"«b\-]+/u,
-    /./u,
-  ].map((part) => part.source).join('|'),
-  'suy',
-);
-
-const matchAt = (pattern: RegExp, text: string, index: number): RegExpExecArray | null =>
-{
-  pattern.lastIndex = index;
-
-  return pattern.exec(text);
-};
-
-// Block comments of both languages nest, and each of their marks is two characters long. null for one that never ends.
-const findCommentEnd = (text: string, start: number): number | null =>
-{
-  const opener = text.slice(start, start + 2);
-  const marks = text.slice(start).matchAll(opener === '/*' ? /\/\*|\*\//gu : /\{-|-\}/gu);
-  let depth = 0;
-
-  for (const mark of marks)
-  {
-    depth += mark[0] === opener ? 1 : -1;
-
-    if (depth === 0)
-    {
-      return start + mark.index + mark[0].length;
-    }
-  }
-
-  return null;
-};
-
-// By the rules of AnTT for comments and texts, whose braces close nothing.
 const findLogicEnd = (text: string, start: number): number | null =>
 {
   let depth = 1;
@@ -96,28 +53,24 @@ const findLogicEnd = (text: string, start: number): number | null =>
 
   while (depth > 0)
   {
-    const match = matchAt(logicPattern, text, index);
+    const piece = readLogicPiece(text, index);
 
-    if (match === null)
+    if (piece === null || (piece.kind === 'comment' && !piece.isClosed))
     {
       return null;
     }
 
-    const end = match.groups?.['comment'] === undefined
-      ? index + match[0].length
-      : findCommentEnd(text, index);
-
-    if (end === null)
+    if (piece.kind === 'bracket' && piece.text === '{')
     {
-      return null;
+      depth += 1;
     }
 
-    if (match.groups?.['brace'] !== undefined)
+    if (piece.kind === 'bracket' && piece.text === '}')
     {
-      depth += match[0] === '{' ? 1 : -1;
+      depth -= 1;
     }
 
-    index = end;
+    index = piece.end;
   }
 
   return index;
@@ -181,11 +134,11 @@ const opensLogic = (tokens: SourceToken[]): boolean =>
   );
 };
 
-const closers: string[] = Object.values(closersByOpener);
+const closers: string[] = Object.values(codeClosersByOpener);
 
 const isGroupOpener = (text: string): text is GroupOpener =>
 {
-  return Object.hasOwn(closersByOpener, text);
+  return Object.hasOwn(codeClosersByOpener, text);
 };
 
 // null for a text that is no code, such as one with an open bracket.
@@ -200,7 +153,7 @@ const readSourceTokens = (text: string): SourceToken[] | null =>
   {
     if (text.startsWith('/*', index))
     {
-      const commentEnd = findCommentEnd(text, index);
+      const commentEnd = findBlockCommentEnd(text, index);
 
       if (commentEnd === null)
       {
@@ -250,7 +203,7 @@ const readSourceTokens = (text: string): SourceToken[] | null =>
     {
       const openGroup = openGroups.pop();
 
-      if (openGroup === undefined || closersByOpener[openGroup.opener] !== word)
+      if (openGroup === undefined || codeClosersByOpener[openGroup.opener] !== word)
       {
         return null;
       }

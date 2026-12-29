@@ -16,6 +16,7 @@ import {
   parsePackageNameArguments,
   parsePackageRangeArgument,
   parsePackageVersionArgument,
+  parseVersionPairArguments,
 } from './package-arguments.ts';
 
 const USAGE = 'bell add <name>[@<range>]...';
@@ -377,6 +378,44 @@ describe('parsePackageVersionArgument', () =>
     expect(parsePackageVersionArgument(['file-path@1.0.0'], VERSION_USAGE)).toMatchObject({
       success: false,
       error: { code: 'invalid-package-name' },
+    });
+  });
+});
+
+describe('parseVersionPairArguments', () =>
+{
+  const PAIR_USAGE = 'bell diff [<package>@<old> [<package>@<new>]]';
+  const PAIR_FIX =
+    'Run `bell diff [<package>@<old> [<package>@<new>]]` with the earlier version and the later one, such as @acme/file_path@1.0.0 @acme/file_path@1.1.0, or with the earlier one alone.';
+
+  it.each<{ positionals: [string, ...string[]]; after: string | null; }>([
+    { positionals: ['@acme/file_path@1.0.0', 'acme__file_path@1.1.0'], after: '1.1.0' },
+    { positionals: ['@acme/file_path@1.0.0'], after: null },
+  ])('reads $positionals', (example) =>
+  {
+    expect(parseVersionPairArguments(example.positionals, PAIR_USAGE)).toEqual({
+      success: true,
+      value: { name: 'acme__file_path', before: '1.0.0', after: example.after },
+    });
+  });
+
+  it.each<{ positionals: [string, ...string[]]; message: string; }>([
+    {
+      positionals: ['json@1.0.0', 'json@1.1.0', 'json@1.2.0'],
+      message: 'The command takes at most two versions of one package, and got 3.',
+    },
+    {
+      positionals: ['json@1.0.0', '@acme/http@1.1.0'],
+      message: 'The command compares two versions of one package, and got json, @acme/http.',
+    },
+    { positionals: ['json'], message: 'The argument "json" names no version.' },
+    { positionals: ['json@1.0.0', 'json'], message: 'The argument "json" names no version.' },
+    { positionals: ['json@1.0.0', 'json@^1.1.0'], message: 'The version "^1.1.0" is not a semantic version.' },
+  ])('refuses $positionals as invalid-request', (example) =>
+  {
+    expect(parseVersionPairArguments(example.positionals, PAIR_USAGE)).toEqual({
+      success: false,
+      error: { code: 'invalid-request', message: example.message, fix: PAIR_FIX },
     });
   });
 });

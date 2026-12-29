@@ -91,7 +91,7 @@ const formatSourceError = (error: SourceError): string =>
 };
 
 // What a person can do about rejected sources depends on whose they are, so who builds them words it.
-type SourcesTexts = {
+export type SourcesTexts = {
   // What the compiler rejects, such as "the sources of the project".
   sourcesText: string;
   // The fix where it rejects them.

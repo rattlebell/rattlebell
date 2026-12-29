@@ -25,7 +25,7 @@ import {
 } from '../output/proof-report.ts';
 import { countUnprovedGoals, describeProofAnswer, formatTrust } from '../resolve/answer-text.ts';
 import { isEveryPackageAccepted, isUnreachedPackage } from '../resolve/package-answers.ts';
-import { runProofKitCommand } from '../toolchain/project-run.ts';
+import { openProofRun, runProjectCommand } from '../toolchain/project-run.ts';
 
 export type ProveResult = {
   // One per package of the project, each after the packages it depends on, the project itself last.
@@ -226,15 +226,17 @@ const proveInWorkFolder = async (params: {
 export const proveCommand: Command<'prove', ProveResult> = {
   run: async (input, context) =>
   {
-    return runProofKitCommand({
+    return runProjectCommand({
       context: context,
-      name: 'prove',
-      run: (opened, proofRun) =>
+      commandText: 'bell prove',
+      workFolderName: 'prove',
+      open: openProofRun,
+      run: (opened, workFolderPath) =>
       {
         return proveInWorkFolder({
           opened: opened,
           store: context.store,
-          proofRun: proofRun,
+          proofRun: { ...opened.run, workFolderPath: workFolderPath, timeoutSeconds: null },
           isDefaultTacticWanted: input.options['default-tactic'],
           report: context.report,
         });
