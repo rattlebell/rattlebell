@@ -28,8 +28,15 @@ import { loadProject } from '../lib/project.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatIsoTime } from '../output/format-iso-time.ts';
 
+// Every version holds a list of advisories, as scripts read it since bell 0.14.0, also where the registry sent none.
+type InfoDocument = Omit<PackageDocument, 'versions'> & {
+  versions: (PackageVersion & Required<Pick<PackageVersion, 'advisories'>>)[];
+};
+
 export type InfoResult = {
-  document: PackageDocument;
+  document: InfoDocument;
+  // false where the registry sent a version without its advisories, so an empty list says nothing about that version.
+  servesAdvisories: boolean;
   // null when the registry did not answer the downloads, such as one that predates their route.
   weeklyDownloads: number | null;
   // The published versions the minimum release age still holds back, by their order in the document, none of them
@@ -201,6 +208,17 @@ const listYoungVersions = (params: {
   });
 };
 
+const fillAdvisories = (document: PackageDocument): InfoDocument =>
+{
+  return {
+    ...document,
+    versions: document.versions.map((version) =>
+    {
+      return { ...version, advisories: version.advisories ?? [] };
+    }),
+  };
+};
+
 export const infoCommand: Command<'info', InfoResult> = {
   run: async (input, context) =>
   {
@@ -224,7 +242,8 @@ export const infoCommand: Command<'info', InfoResult> = {
     return {
       success: true,
       value: {
-        document: document.value,
+        document: fillAdvisories(document.value),
+        servesAdvisories: document.value.versions.every((version) => version.advisories !== undefined),
         weeklyDownloads: downloads.success ? downloads.value.weeklyDownloads : null,
         tooYoung: listYoungVersions({
           document: document.value,

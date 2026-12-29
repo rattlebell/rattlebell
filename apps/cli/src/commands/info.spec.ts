@@ -10,6 +10,7 @@ import type { SpecPackageVersionParams } from '@rattlebell/contract/package-docu
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
+  buildSpecVersionAdvisory,
   specDeprecation,
 } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -82,7 +83,7 @@ describe('bell info', () =>
 
       expect(run.outcome).toEqual({
         success: true,
-        value: { document: document, weeklyDownloads: 1234, tooYoung: [youngVersion] },
+        value: { document: document, servesAdvisories: true, weeklyDownloads: 1234, tooYoung: [youngVersion] },
       });
       expect(run.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
     },
@@ -101,7 +102,25 @@ describe('bell info', () =>
 
     expect(run.outcome).toEqual({
       success: true,
-      value: { document: document, weeklyDownloads: null, tooYoung: [youngVersion] },
+      value: { document: document, servesAdvisories: true, weeklyDownloads: null, tooYoung: [youngVersion] },
+    });
+  });
+
+  it('lists no advisories for a version the registry sends none for, and says that it does not serve them', async () =>
+  {
+    const advisory = buildSpecVersionAdvisory();
+    const mixed = buildInfoDocument([
+      buildInfoVersion({ version: '1.0.0', advisories: null }),
+      buildInfoVersion({ version: '1.1.0', advisories: [advisory] }),
+    ]);
+    const run = await runInfo(['acme__file_path'], [Response.json(mixed), Response.json(downloads)]);
+
+    expect(run.outcome).toMatchObject({
+      success: true,
+      value: {
+        document: { versions: [{ version: '1.0.0', advisories: [] }, { version: '1.1.0', advisories: [advisory] }] },
+        servesAdvisories: false,
+      },
     });
   });
 
@@ -209,7 +228,11 @@ const drawInfo = (
 ): ReturnType<typeof drawSpecResult> =>
 {
   return drawSpecResult(infoCommand, {
-    document: buildInfoDocument(versions),
+    document: {
+      ...buildInfoDocument(versions),
+      versions: versions.map((version) => ({ ...version, advisories: version.advisories ?? [] })),
+    },
+    servesAdvisories: true,
     weeklyDownloads: null,
     tooYoung: [],
     ...result,
