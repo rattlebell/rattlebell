@@ -132,6 +132,11 @@ const getListedProofKit = (listed: ImportedToolchain, locked: LockedRelease): Be
     : { success: false, error: mismatch };
 };
 
+// The same activities go to a live line and to logs. Leave a small archive at one line and
+// space updates at least one twentieth of the transfer apart, except for a resume and the end.
+const MIN_DOWNLOAD_STEP_BYTES = 1_000_000;
+const MAX_DOWNLOAD_STEPS = 20;
+
 const downloadArchive = async (
   params: Pick<ToolchainSource, 'registry' | 'report'> & {
     archive: CompilerArchive;
@@ -142,11 +147,43 @@ const downloadArchive = async (
 ): Promise<BellResult<{ folderPath: string; }>> =>
 {
   const archiveText = formatArchiveText(params.archive.kind, params.archive.compiler);
-  params.report({ kind: 'activity', label: `Downloading and unpacking ${archiveText}`, progress: null });
+  const total = params.sizeBytes;
+  const step = Math.max(MIN_DOWNLOAD_STEP_BYTES, Math.ceil(total / MAX_DOWNLOAD_STEPS));
+  const counted = total > step;
+  let next = 0;
+  const reportBytes = (done: number): void =>
+  {
+    if (!counted || (done < next && done !== total))
+    {
+      return;
+    }
+
+    params.report({
+      kind: 'activity',
+      label: `Downloading ${archiveText}`,
+      progress: { done: done, total: total, unit: 'bytes' },
+    });
+    next = done + step;
+
+    if (done === total)
+    {
+      params.report({ kind: 'activity', label: `Checking and unpacking ${archiveText}`, progress: null });
+    }
+  };
+
+  if (counted)
+  {
+    reportBytes(0);
+  }
+  else
+  {
+    params.report({ kind: 'activity', label: `Downloading and unpacking ${archiveText}`, progress: null });
+  }
 
   return downloadCompilerArchive({
     fileText: archiveText,
     folderPath: params.folderPath,
+    onProgress: reportBytes,
     onResume: (offset) =>
     {
       params.report({
@@ -154,6 +191,8 @@ const downloadArchive = async (
         label: `Resuming the download of ${archiveText} at ${formatByteSize(offset)}`,
         progress: null,
       });
+      next = offset;
+      reportBytes(offset);
     },
     sizeBytes: params.sizeBytes,
     fetch: (offset) => params.registry.fetchCompilerArchive(params.archive, offset),

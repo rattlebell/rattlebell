@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { BellError } from '@rattlebell/contract/errors';
 import type { ImportedToolchain, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 
-import type { ReportCommandEvent } from '../command.ts';
+import type { CommandEventActivity, ReportCommandEvent } from '../command.ts';
 import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 import type { ToolchainRegistry } from './project-toolchain.ts';
 
@@ -562,6 +562,102 @@ describe('continuing an interrupted download with another command', () =>
 
     getSpecValue(await installBuildToolchain({ ...world, key: lockedBuild }));
     expect(offsets).toEqual([0, 5, 10, 15]);
+  });
+});
+
+describe('the progress of a large toolchain download', () =>
+{
+  const total = 2_500_000;
+  const bytes = Buffer.alloc(total);
+  const listed = {
+    ...specListedRelease,
+    archives: {
+      ...specListedRelease.archives,
+      build: { ...specListedRelease.archives.build, sizeBytes: total },
+    },
+  };
+  const readProgress = async (world: SpecWorld, error: BellError['code']): Promise<CommandEventActivity[]> =>
+  {
+    const activities: CommandEventActivity[] = [];
+    const report: ReportCommandEvent = (event) =>
+    {
+      if (event.kind === 'activity')
+      {
+        activities.push(event);
+      }
+    };
+
+    // The test bytes have the right length but the wrong hash. Finishing the transfer alone
+    // cannot count as a successful install.
+    expect(getSpecError(await installBuildToolchain({ ...world, key: lockedBuild, report: report })).code).toBe(error);
+    expect(await world.compilers.has(lockedBuild)).toBe(false);
+
+    return activities;
+  };
+
+  it('counts unique bytes when a reconnect sends the whole archive, without a line for every chunk', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [listed] });
+    world.registry.fetchCompilerArchive = (_archive, offset) =>
+    {
+      const body = offset === undefined ? interruptedBody(bytes.subarray(0, 1_000_000)) : new ReadableStream({
+        start: (controller) =>
+        {
+          for (let start = 0; start < total; start += 10_000)
+          {
+            controller.enqueue(bytes.subarray(start, start + 10_000));
+          }
+
+          controller.close();
+        },
+      });
+
+      return Promise.resolve({ success: true, value: new Response(body) });
+    };
+
+    const activities = await readProgress(world, 'integrity-mismatch');
+
+    expect(activities).toEqual([
+      ...[0, 1_000_000, 2_000_000, total].map((done) => ({
+        kind: 'activity',
+        label: `Downloading the toolchain of ${SPEC_COMPILER_TEXT}`,
+        progress: { done: done, total: total, unit: 'bytes' },
+      })),
+      { kind: 'activity', label: `Checking and unpacking the toolchain of ${SPEC_COMPILER_TEXT}`, progress: null },
+    ]);
+  });
+
+  it('includes the saved part and never calls a short response complete', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [listed] });
+    world.registry.fetchCompilerArchive = (_archive, offset = 0) =>
+    {
+      const body = interruptedBody(bytes.subarray(offset, offset + 500_000));
+
+      return Promise.resolve({ success: true, value: partialAnswer(bytes, offset, body) });
+    };
+    const first = await readProgress(world, 'registry-unreachable');
+
+    expect(first.map((activity) => activity.progress?.done)).toEqual([0, 1_000_000]);
+    reopenStore(world);
+    world.registry.fetchCompilerArchive = (_archive, offset = 0) =>
+    {
+      return Promise.resolve({ success: true, value: partialAnswer(bytes, offset) });
+    };
+    const second = await readProgress(world, 'integrity-mismatch');
+
+    expect(second.flatMap((activity) => activity.progress?.done ?? [])).toEqual([0, 1_500_000, total]);
+  });
+
+  it('waits for the end of the response even when it has read the listed number of bytes', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [listed] });
+    world.registry.fetchCompilerArchive = () =>
+      Promise.resolve({ success: true, value: new Response(interruptedBody(bytes)) });
+
+    const activities = await readProgress(world, 'registry-unreachable');
+
+    expect(activities.map((activity) => activity.progress?.done)).toEqual([0]);
   });
 });
 

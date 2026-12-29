@@ -74,6 +74,8 @@ type StoreDownload<T> = Download & {
   folderPath: string;
   addToStore: (source: ArchiveSource) => Promise<BellResult<T>>;
   onResume: (offset: number) => void;
+  // Counts each byte once, even if a retry sends some of them again. The final count requires EOF.
+  onProgress: (received: number) => void;
 };
 
 const readPrefix = async function*(prefix: SavedPrefix): AsyncGenerator<Uint8Array>
@@ -200,6 +202,11 @@ const downloadIntoStore = async <T>(
 
       if (chunk.done)
       {
+        if (received === params.sizeBytes)
+        {
+          params.onProgress(received);
+        }
+
         return;
       }
 
@@ -209,6 +216,11 @@ const downloadIntoStore = async <T>(
       if (bytes.length > 0)
       {
         received += bytes.length;
+        if (received < params.sizeBytes)
+        {
+          params.onProgress(received);
+        }
+
         yield bytes;
       }
     }

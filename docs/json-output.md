@@ -53,6 +53,18 @@ What the command does from now until its next activity or its outcome, such as t
 { "kind": "activity", "label": "Downloading", "progress": { "done": 3, "total": 12 } }
 ```
 
+For a [toolchain archive](/docs/toolchains#bell-toolchain-install) larger than 1 MB, `progress.unit` is `bytes`. The count includes the part saved from an earlier download and counts a byte once even if the registry sends it again. Without `unit`, the count is of items as above.
+
+```json
+{
+  "kind": "activity",
+  "label": "Downloading the proof kit of Rattle Foundation 0.1.0-preview.3",
+  "progress": { "done": 5000000, "total": 25000000, "unit": "bytes" }
+}
+```
+
+Equal counts tell you that the transfer ended at the listed size. Read the outcome on stdout to learn whether the archive passed its checks and the install succeeded.
+
 ```json
 { "kind": "activity", "label": "Uploading @acme/file_path 1.2.0, 18 kB", "progress": null }
 ```
