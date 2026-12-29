@@ -76,6 +76,16 @@ jobs:
           report="$(env -i HOME="$RUNNER_TEMP/" PATH="$path" sh < apps/cli/install.sh)"
           echo "$report"
           case "$report" in *PATH*) echo 'The script does not find its own bell in the PATH.'; exit 1 ;; esac
+      - name: Name the bell of another folder the PATH holds first
+        run: |
+          mkdir "$RUNNER_TEMP/other"
+          printf '#!/bin/sh\n' > "$RUNNER_TEMP/other/bell"
+          chmod +x "$RUNNER_TEMP/other/bell"
+          path="$RUNNER_TEMP/other:/usr/bin:/bin:/usr/sbin:/sbin:$RUNNER_TEMP/.local/bin/"
+          report="$(env -i HOME="$RUNNER_TEMP" PATH="$path" sh < apps/cli/install.sh)"
+          echo "$report"
+          case "$report" in *'is not in your PATH'*) echo 'The script misses its folder in the PATH.'; exit 1 ;; esac
+          case "$report" in *"finds another bell first: $RUNNER_TEMP/other/bell"*) ;; *) exit 1 ;; esac
 
   install-on-alpine:
     runs-on: ubuntu-latest
