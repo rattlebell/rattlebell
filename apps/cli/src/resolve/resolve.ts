@@ -48,6 +48,7 @@ import {
   rangeSchema,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
+import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 import { getPlatformTierRank, orderCandidates } from '@rattlebell/resolver/range-judgment';
 import { listVersionsSatisfyingAll, searchDependencies, VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
 import {
@@ -67,12 +68,12 @@ import { collectReachableNames } from '../lib/locked-packages.ts';
 import { createDocumentReader } from './read-ahead.ts';
 import {
   buildCombinationConflictError,
-  buildRangeOnlyConflictError,
   buildResolutionGaveUpError,
   buildRootNameConflictError,
   findIntegrityMismatchError,
   listCombinationCauses,
   listHolderCombinations,
+  loadRangeOnlyConflictError,
 } from './resolution-errors.ts';
 
 export type LoadDocument = (name: PackageName) => Promise<BellResult<PackageDocument>>;
@@ -759,9 +760,31 @@ const loadConflictError = async (
   const lift = await loadReleaseAgeLift(context, new Set());
   const youngVersions = lift?.youngVersions ?? null;
 
+  // Test the actual project even when an unbound search below found the conflict. One budget for all suggestions,
+  // with the original age, compiler, lock and combination rules in force. A failed trial needs no further advice.
+  const loadDocument = memoizeLoad<BellResult<PackageDocument>>((name) =>
+  {
+    const known = context.searchedDocuments.get(name);
+
+    return known === undefined ? context.loadDocument(name) : Promise.resolve({ success: true, value: known });
+  });
+  const trials = buildSearchContext({ ...context, loadDocument: loadDocument });
+  const tryOverride = async (name: PackageName, range: Range): Promise<SearchOutcome<Decision, BellError>['kind']> =>
+  {
+    const root = { ...context.root, overrides: { ...context.root.overrides, [name]: range } };
+    const outcome = await searchGraph({ ...trials, root: root }, keepCandidates);
+
+    return outcome.kind;
+  };
+
   if (firstCombinationCause === undefined)
   {
-    return buildRangeOnlyConflictError({ context: context, causes: causes, youngVersions: youngVersions });
+    return loadRangeOnlyConflictError({
+      context: context,
+      causes: causes,
+      youngVersions: youngVersions,
+      tryOverride: tryOverride,
+    });
   }
 
   const unboundContext = buildSearchContext(context);
@@ -770,10 +793,11 @@ const loadConflictError = async (
   switch (unboundOutcome.kind)
   {
     case 'conflict':
-      return buildRangeOnlyConflictError({
+      return loadRangeOnlyConflictError({
         context: unboundContext,
         causes: unboundOutcome.causes,
         youngVersions: youngVersions,
+        tryOverride: tryOverride,
       });
     case 'resolved':
     case 'aborted':
