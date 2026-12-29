@@ -27,7 +27,10 @@ import {
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { buildSpecProgramFile, setUpSpecPublishedPackage } from '../testing/published-programs.ts';
+import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { storePruneCommand } from './store.ts';
+
+vi.mock('../toolchain/program-run.ts', { spy: true });
 
 const current = buildSpecVersionFile('http', '1.2.0');
 const older = buildSpecVersionFile('http', '1.1.0');
@@ -239,8 +242,17 @@ describe('bell store prune --programs', () =>
       expect(getSpecValue(await other.runWithPrograms('run', () => load(program)))).toBe(file);
       return load(program);
     });
+    // Test the claim through execution on every system, including those that cannot launch this shell fixture.
+    vi.mocked(runBuiltProgram).mockImplementationOnce(async ({ programPath }) =>
+    {
+      expect(programPath).toBe(file);
+      await checkBusy();
+
+      return { success: true, value: { kind: 'exited', exitCode: 0 } };
+    });
     expect((await runSpecBellInContext(context, ['--json', 'x', '--yes', '@acme/http'])).exitStatus).toBe(0);
     expect(lookup).toHaveBeenCalled();
+    expect(runBuiltProgram).toHaveBeenCalledOnce();
     getSpecValue(
       await other.runWithPrograms('prune', async () =>
       {
