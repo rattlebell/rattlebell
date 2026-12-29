@@ -35,7 +35,7 @@ type ListedKeptPackageBroken = {
   error: BellError;
 };
 
-type ListedKeptPackage = ListedKeptPackageKept | ListedKeptPackageBroken;
+export type ListedKeptPackage = ListedKeptPackageKept | ListedKeptPackageBroken;
 
 export type LsGlobalResult = {
   commandFolder: string;
@@ -112,6 +112,27 @@ const listKeptPackage = async (context: CommandContext, record: KeptPackageRecor
     : { kind: 'broken', name: keptPackage.name, error: commands.error };
 };
 
+// Each package of the records with the state of its commands. It hashes the file of each command and changes nothing.
+export const listKeptPackages = async (
+  context: CommandContext,
+  records: KeptPackageRecord[],
+): Promise<ListedKeptPackage[]> =>
+{
+  const packages: ListedKeptPackage[] = [];
+
+  for (const record of records)
+  {
+    packages.push(await listKeptPackage(context, record));
+  }
+
+  return packages;
+};
+
+export const isKeptPackageWhole = (listed: ListedKeptPackage): boolean =>
+{
+  return listed.kind === 'kept' && listed.commands.every((command) => command.state === 'linked');
+};
+
 const buildStateCell = (state: CommandState): RichText =>
 {
   return state === 'linked' ? state : [{ role: 'attention', text: state }];
@@ -135,7 +156,7 @@ const listRepairLines = (listed: ListedKeptPackageKept): RichText[] =>
     ];
 };
 
-const buildPackageBlock = (listed: ListedKeptPackage): Block =>
+export const buildKeptPackageBlock = (listed: ListedKeptPackage): Block =>
 {
   if (listed.kind === 'broken')
   {
@@ -145,7 +166,7 @@ const buildPackageBlock = (listed: ListedKeptPackage): Block =>
     );
   }
 
-  const isWhole = listed.commands.every((command) => command.state === 'linked');
+  const isWhole = isKeptPackageWhole(listed);
 
   return buildStatus({
     state: isWhole ? 'done' : 'attention',
@@ -172,14 +193,9 @@ export const lsGlobalCommand: Command<'ls -g', LsGlobalResult> = {
       return records;
     }
 
-    const packages: ListedKeptPackage[] = [];
-
-    for (const record of records.value)
-    {
-      packages.push(await listKeptPackage(context, record));
-    }
+    const packages = await listKeptPackages(context, records.value);
 
     return { success: true, value: { commandFolder: context.commandFolderPath, packages: packages } };
   },
-  blocks: (result) => result.packages.length === 0 ? [nothingKeptBlock] : result.packages.map(buildPackageBlock),
+  blocks: (result) => result.packages.length === 0 ? [nothingKeptBlock] : result.packages.map(buildKeptPackageBlock),
 };

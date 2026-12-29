@@ -6,6 +6,7 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import type { KeptCommand } from '../lib/kept-programs.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 
+import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { buildNext, buildNote, buildStatus, parseAsideProse, parseProse } from '../output/blocks.ts';
 import { formatProofState } from './published-program.ts';
 
@@ -23,6 +24,15 @@ export const buildCommandTable = (commands: KeptCommand[]): Block =>
 export const listRemovedLines = (names: ProgramName[]): string[] =>
 {
   return names.length === 0 ? [] : [`Removed ${names.join(', ')}`];
+};
+
+export const buildFolderNotOnPathBlock = (folderPath: string): Block =>
+{
+  return buildStatus({
+    state: 'attention',
+    title: `${folderPath} is not in your PATH. Add this line to the startup file of your shell`,
+    body: [buildNote([{ role: 'input', text: `export PATH=${quotePosixShellText(folderPath)}:"$PATH"` }])],
+  });
 };
 
 // One package that failed beside others that did not.

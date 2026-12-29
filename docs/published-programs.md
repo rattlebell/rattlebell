@@ -190,6 +190,8 @@ It decides as `bell update -g` does and changes nothing, so a package an update 
 
 For `outdated` and `missing` it names `bell update -g <name>`, which brings the commands back in order. An update replaces nothing of others and no changed file, so for `replaced` it first names the path to look at: remove what stands there, or the changed file it leads to, then run the update.
 
+[bell doctor](/docs/install-the-cli#look-for-problems-with-bell-doctor) also says whether your `PATH` finds each command.
+
 ### What a start does not check
 
 A kept command starts without `bell`. That differs from `bell x`:

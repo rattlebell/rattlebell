@@ -53,8 +53,11 @@ export const isUpdateNoticeWanted = (params: {
     return false;
   }
 
-  // A shell sources the output of completion, so nothing of bell's own may reach it.
-  return params.commandWords[0] !== 'completion';
+  const [commandName = ''] = params.commandWords;
+
+  // A shell sources the output of completion, so nothing of bell's own may reach it. doctor works offline and writes no
+  // file, not even the one of this check.
+  return !['completion', 'doctor'].includes(commandName);
 };
 
 export const isIntervalPassedSince = (params: {

@@ -788,6 +788,16 @@ The result of `bell ls -g` holds the `commandFolder` and in `packages` an entry 
 - `kept`: with the `version`, the `registryUrl`, and the `commands`, each of which also holds its `state`: `linked`, `outdated`, `missing`, or `replaced`; see [Published programs](/docs/published-programs#keep-a-program-as-a-command).
 - `broken`: with the `error` that says why `bell` cannot read its record of the package, or what stands at the place of a command.
 
+## The result of bell doctor
+
+The result of [bell doctor](/docs/install-the-cli#look-for-problems-with-bell-doctor) holds `isHealthy`, the `bellVersion`, the `machine` with its `platform` and `arch` as Node.js names them, and three parts. `isHealthy` is `false` when the `state` of a part is `problem`. A part that could not be used or read then holds the `error`, in the shape of [every error](/docs/errors#the-shape-of-an-error).
+
+- `compiler`: with the `state` `ok`, the `route` is `native` or `container`, and `note` says what would spare the machine Docker, or is `null`.
+- `nativePrograms`: with the `state` `ok`, the `target` of the programs this machine runs without a container, and their `origin`, `proved` or `built`. With `unsupported`, the `reason` why there are none for it, and a `fix` or `null`.
+- `keptPrograms`: the `commandFolder` and the `packages` as `bell ls -g` gives them, and beside them:
+  - `pathFaults`: each kept command your `PATH` does not lead to, with its `name`, its `path`, and a `kind`: `folder-not-on-path`, `not-executable`, or `shadowed`, which also holds the `foundPath` of the command that runs in its place.
+  - `unrecordedLinks`: the paths of the links `bell` made in the command folder that no readable record names.
+
 ## The answer for a package
 
 Each entry of `packages` in the result of `bell check` and of `bell prove`, and in the `proof` of that of `bell test`, holds the `name`, the `version`, and the `answer`: a `state` of `accepted`, `refused`, `undecided`, or `uncheckable`, and a `cause` with a `kind`. The kinds and their fields stand in [The JSON result](/docs/checking#the-json-result) of a check.
@@ -1134,5 +1144,7 @@ A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a 
 Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell diff](/docs/comparing-contracts#exit-status), [bell bisect](/docs/finding-a-broken-update#exit-status), and [bell audit](/docs/installing#bell-audit). Such a status stands for what the command found. The command then prints `ok: true` and its result; `ok: false` stands for an error of the command alone.
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. With `--dry-run` it does so when a package would fail, and `bell outdated -g` does the same. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
+
+`bell doctor` exits with 1 when it finds a problem, and prints `ok: true` and its result.
 
 `bell run` and `bell x` exit with the status of the program or the script they started, and print `ok: true` whatever that status is; see [Running](/docs/running#streams-signals-and-the-exit-status).

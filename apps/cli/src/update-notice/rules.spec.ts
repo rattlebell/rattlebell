@@ -83,6 +83,7 @@ describe('isUpdateNoticeWanted', () =>
     { env: { [UPDATE_NOTICE_SWITCH]: 'off' }, commandWords: ['install'], isOffline: false, wanted: false },
     { env: { [UPDATE_NOTICE_SWITCH]: 'OFF' }, commandWords: ['install'], isOffline: false, wanted: false },
     { env: { [UPDATE_NOTICE_SWITCH]: 'on' }, commandWords: ['install'], isOffline: false, wanted: true },
+    { env: {}, commandWords: ['doctor'], isOffline: false, wanted: false },
     { env: {}, commandWords: ['completion', 'zsh'], isOffline: false, wanted: false },
     { env: {}, commandWords: ['install'], isOffline: true, wanted: false },
   ])('answers $wanted for $env, $commandWords, and offline $isOffline', ({ wanted, ...run }) =>

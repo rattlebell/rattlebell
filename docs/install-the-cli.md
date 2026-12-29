@@ -214,6 +214,25 @@ bell --version
 
 On a terminal, this prints the version and how this `bell` was installed, such as `installed with Homebrew` or `standalone binary`, where its folder shows that. In a pipe, it prints the version alone. On a terminal, it also asks npm on every call whether a newer one is out, which a line below the version then names.
 
+## Look for problems with bell doctor
+
+```sh
+bell doctor
+```
+
+Run `bell doctor` to check the machine and the commands you keep with `bell add -g`. Each problem comes with a suggested fix.
+
+- Can the Rattle compiler run on this machine or [in Docker](/docs/building#build-in-docker)? The answer applies to `bell build`, `bell check`, and `bell prove`.
+- Can [published programs](/docs/published-programs#where-a-program-runs) run without a container? A [native build on a Mac](/docs/building#build-natively-on-a-mac) needs Apple silicon, Node.js for arm64, macOS 15 or later, and Python 3.11 or later.
+- Does each command [still have its original file](/docs/published-programs#bell-ls--g)? Does your `PATH` find that command first?
+- Does the command folder contain links that have lost their records? Even after you delete `~/.rattlebell`, these links can still take up names that `bell add -g` needs.
+
+The command works offline. It leaves files alone and skips requests to the registry and npm. It can check the Python version and run `docker version` when the compiler needs Docker. It leaves a stopped Docker engine alone.
+
+A problem gives exit status 1. Warnings alone give 0. For example, an Intel Mac can use Docker even though it cannot run a published program natively. Scripts can read the [JSON result](/docs/json-output#the-result-of-bell-doctor).
+
+For release availability on a Mac, run `bell toolchain ls` online. On a machine with another processor, the first build tests whether Docker runs x86-64 programs. The doctor skips the project. Errors that stop all commands, such as a broken credentials file, stop this one too.
+
 Next, create your first project as [Getting started](/docs/getting-started) shows.
 
 ## Update

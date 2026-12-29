@@ -1,5 +1,7 @@
 import type { CommandName } from '@rattlebell/contract/commands';
 
+import { release } from 'node:os';
+
 import { commandCatalogue } from '@rattlebell/contract/commands';
 
 import type { Command, CommandEntry } from '../command.ts';
@@ -23,6 +25,7 @@ import { buildCompletionCommand } from './completion.ts';
 import { deprecateCommand } from './deprecate.ts';
 import { diffCommand } from './diff.ts';
 import { docsCommand } from './docs.ts';
+import { buildDoctorCommand } from './doctor.ts';
 import { fetchCommand } from './fetch.ts';
 import { fmtCommand } from './fmt.ts';
 import { infoCommand } from './info.ts';
@@ -121,6 +124,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   'advisory info': bindCatalogueCommand('advisory info', advisoryInfoCommand),
   search: bindCatalogueCommand('search', searchCommand),
   info: bindCatalogueCommand('info', infoCommand),
+  doctor: bindCatalogueCommand('doctor', buildDoctorCommand(release())),
   // bell completion reads the list when it runs, after the list is built.
   completion: bindCatalogueCommand('completion', buildCompletionCommand(() => commands)),
 };
