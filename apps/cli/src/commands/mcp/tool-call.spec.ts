@@ -1,6 +1,6 @@
 import { tmpdir } from 'node:os';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
@@ -159,6 +159,32 @@ describe('answerToolCall', () =>
 
     expect(interrupts).toEqual([false, true]);
     expect(call.answer).toBeNull();
+  });
+
+  it('sends no progress from the cancel on, while the clean-up of the call goes on', async () =>
+  {
+    vi.useFakeTimers();
+    onTestFinished(() =>
+    {
+      vi.useRealTimers();
+    });
+
+    const canceller = new AbortController();
+
+    const call = await answerSpecCall({
+      signal: canceller.signal,
+      run: async (context) =>
+      {
+        context.report({ kind: 'activity', label: 'Proving app', progress: null });
+        canceller.abort();
+        context.report({ kind: 'activity', label: 'Removing the container', progress: null });
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        return succeed();
+      },
+    });
+
+    expect(call.progressMessages).toEqual([{ progress: 1, message: 'Proving app' }]);
   });
 
   it('takes the error of a request the cancel ended for no bug, and any other one for one', async () =>

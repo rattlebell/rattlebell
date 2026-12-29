@@ -2,6 +2,7 @@ import { runChildProcess } from '@rattlebell/child-process/child-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 
 import { toCommandEntry } from '../command.ts';
+import { buildMcpCommand } from '../commands/mcp.ts';
 import { readProcessEnvironment } from '../lib/process-environment.ts';
 import { buildProcessContext } from '../main.ts';
 import { processTerminalOutput } from '../terminal/process-terminal.ts';
@@ -53,37 +54,12 @@ const tools = [
   buildChildTool({ name: 'noisy_child', script: NOISY_CHILD, breaks: false }),
 ];
 
-// bell mcp as a process of its own, on the streams, the signals, and the context of a real bell, with tools that start a
-// child in place of the compiler.
+// The command itself as a process of its own, on the streams, the signals, and the context of a real bell, with tools that
+// start a child in place of the compiler.
 const mcpEntry = toCommandEntry({
   name: 'mcp',
   description: commandCatalogue.mcp,
-  implementation: {
-    run: async (_input, context) =>
-    {
-      const { serveTools } = await import('../commands/mcp/serve.ts');
-
-      if (context.protocolHost === null)
-      {
-        throw new Error('The process has no streams for a protocol.');
-      }
-
-      await serveTools({
-        host: context.protocolHost,
-        folderPath: context.cwd,
-        bellVersion: context.bellVersion,
-        instructions: 'Ask the spec.',
-        tools: tools,
-        reportNotice: (text) =>
-        {
-          context.report({ kind: 'notice', text: text });
-        },
-      });
-
-      return { success: true, value: null };
-    },
-    blocks: () => [],
-  },
+  implementation: buildMcpCommand(() => Promise.resolve({ serverInstructions: 'Ask the spec.', tools: tools })),
 });
 
 process.exitCode = await startSpecBell({

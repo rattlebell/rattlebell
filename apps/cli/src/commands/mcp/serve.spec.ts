@@ -9,9 +9,9 @@ import type { CommandContext } from '../../command.ts';
 import type { SpecMcpClient } from '../../testing/mcp-client.ts';
 import type { Tool } from './tool.ts';
 
-import { buildSpecCommandContextFromFetch, SPEC_BELL_VERSION } from '../../testing/command-context.ts';
+import { SPEC_BELL_VERSION } from '../../testing/command-context.ts';
 import { connectSpecMcpClient, getSpecAnswerText } from '../../testing/mcp-client.ts';
-import { buildHeldSpecTool, buildSpecTool } from '../../testing/mcp-tools.ts';
+import { buildHeldSpecTool, buildSpecCallContext, buildSpecTool } from '../../testing/mcp-tools.ts';
 import { serveTools } from './serve.ts';
 import { defineTool } from './tool.ts';
 
@@ -83,23 +83,12 @@ const startSpecServer = async (tools: Tool[], clientOptions?: ClientOptions): Pr
       openConnection: () => ({ input: input, output: output, stopSignal: stopController.signal }),
       openCallContext: (call) =>
       {
-        return buildSpecCommandContextFromFetch({
-          cwd: call.folderPath,
-          env: {},
-          // Answers whether the signal of the call lets a request go out.
-          fetch: () =>
-          {
-            return call.signal.aborted
-              ? Promise.reject(new Error('The signal of the call aborted.'))
-              : Promise.resolve(new Response());
-          },
-          report: (event) =>
-          {
-            if (event.kind !== 'block-notice')
-            {
-              call.report(event);
-            }
-          },
+        // Its fetch answers whether the signal of the call lets a request go out.
+        return buildSpecCallContext(call, () =>
+        {
+          return call.signal.aborted
+            ? Promise.reject(new Error('The signal of the call aborted.'))
+            : Promise.resolve(new Response());
         });
       },
     },

@@ -17,36 +17,61 @@ const buildFolderError = (serverFolderPath: string, folder: string): BellError =
   };
 };
 
+// The real path of the folder at this path, which the server works in; an error where a file or nothing stands there.
+export const loadServerFolder = async (path: string): Promise<BellResult<string>> =>
+{
+  const folderPath = await loadRealPath(path);
+
+  if (!folderPath.success)
+  {
+    return folderPath;
+  }
+
+  const stats = await loadEntryStats(folderPath.value);
+
+  if (!stats.success)
+  {
+    return stats;
+  }
+
+  if (stats.value?.isDirectory() !== true)
+  {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: `${path} is no folder, so bell mcp cannot work in it.`,
+        fix: 'Name the folder of a project with `--folder`, or leave the option out for the folder bell mcp starts in.',
+      },
+    };
+  }
+
+  return folderPath;
+};
+
 // The real path of the folder a call names, which is the folder of the server or stands in it once every link is
 // followed.
 export const findCallFolder = async (params: {
   // A real path.
   serverFolderPath: string;
-  // As the client wrote it; left out, the folder of the server counts.
-  folder: string | undefined;
+  // As the client wrote it; null for the folder of the server.
+  folder: string | null;
 }): Promise<BellResult<string>> =>
 {
-  if (params.folder === undefined)
+  if (params.folder === null)
   {
     return { success: true, value: params.serverFolderPath };
   }
 
-  const refusal: BellResult<string> = {
-    success: false,
-    error: buildFolderError(params.serverFolderPath, params.folder),
-  };
-
-  const folderPath = await loadRealPath(resolve(params.serverFolderPath, params.folder));
+  const folderPath = await loadServerFolder(resolve(params.serverFolderPath, params.folder));
 
   if (
     !folderPath.success
     || !isFolderWithin({ folderPath: folderPath.value, outerPath: params.serverFolderPath, separator: sep })
   )
   {
-    return refusal;
+    return { success: false, error: buildFolderError(params.serverFolderPath, params.folder) };
   }
 
-  const stats = await loadEntryStats(folderPath.value);
-
-  return stats.success && stats.value?.isDirectory() === true ? folderPath : refusal;
+  return folderPath;
 };

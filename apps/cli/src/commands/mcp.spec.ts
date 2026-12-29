@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/client';
 
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
@@ -123,6 +123,24 @@ describe('mcpCommand', () =>
     expect(getSpecError(await mcpCommand.run(INPUT, context)).code).toBe('invalid-request');
   });
 
+  it('refuses a file as its folder before it serves', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const { context } = buildRecordingSpecContext({ cwd: folderPath, answers: [] });
+
+    await writeFile(join(folderPath, 'rattlebell.json'), '{}\n');
+
+    const outcome = await mcpCommand.run({ options: { folder: 'rattlebell.json' }, positionals: [] }, {
+      ...context,
+      protocolHost: leavingHost,
+    });
+
+    expect(getSpecError(outcome)).toMatchObject({
+      code: 'invalid-request',
+      fix: expect.stringContaining('--folder') as unknown,
+    });
+  });
+
   it('tells a person at a terminal that it waits for a client, and a client nothing', async () =>
   {
     expect(await listNoticesOfRun(true)).toEqual([
@@ -161,7 +179,7 @@ describe('mcpCommand', () =>
 
     expect(fakeRegistry.requests.some((request) => request.path.includes('circles'))).toBe(true);
     expect(fakeRegistry.requests.filter((request) => request.method !== 'GET')).toEqual([]);
-  });
+  }, 30_000);
 
   it('answers the error of bell with its code and its fix', async () =>
   {

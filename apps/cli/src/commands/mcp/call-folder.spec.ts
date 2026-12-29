@@ -33,7 +33,7 @@ describe('findCallFolder', () =>
   {
     const { serverFolderPath } = await setUpSpecFolders();
     const innerPath = join(serverFolderPath, 'packages', 'geometry');
-    const folders = [undefined, '.', serverFolderPath, 'packages/geometry', innerPath, 'packages/../packages/geometry'];
+    const folders = [null, '.', serverFolderPath, 'packages/geometry', innerPath, 'packages/../packages/geometry'];
 
     const found = await Promise.all(folders.map((folder) =>
     {

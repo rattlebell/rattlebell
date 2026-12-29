@@ -1,10 +1,31 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { CommandContext } from '../command.ts';
+import type { CommandContext, ProtocolHost } from '../command.ts';
 import type { AnswerFields } from '../commands/mcp/answer.ts';
 import type { Tool } from '../commands/mcp/tool.ts';
 
 import { defineTool } from '../commands/mcp/tool.ts';
+import { buildSpecCommandContextFromFetch } from './command-context.ts';
+
+// The context of a call on this fetch, whose events reach the client. No tool of a spec draws a block.
+export const buildSpecCallContext = (
+  call: Parameters<ProtocolHost['openCallContext']>[0],
+  fetch: typeof globalThis.fetch,
+): CommandContext =>
+{
+  return buildSpecCommandContextFromFetch({
+    cwd: call.folderPath,
+    env: {},
+    fetch: fetch,
+    report: (event) =>
+    {
+      if (event.kind !== 'block-notice')
+      {
+        call.report(event);
+      }
+    },
+  });
+};
 
 // A tool without an input of its own, for the server around the tools.
 export const buildSpecTool = (params: {
