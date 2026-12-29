@@ -42,7 +42,7 @@ import type { HeldFix, HeldFixAge, HeldFixReason } from './held-fix.ts';
 import type { AffectedVersion } from './locked-versions.ts';
 import type { ProjectGraph, ResolutionInputs } from './resolve.ts';
 
-import { collectNamesAbove } from '../lib/locked-packages.ts';
+import { collectNamesLeadingTo } from '../lib/locked-packages.ts';
 import { listFixSteps } from './held-fix.ts';
 import { buildHeldBackWaiver, listExcludingRequirements } from './resolution-errors.ts';
 import { searchProjectGraph } from './resolve.ts';
@@ -568,6 +568,14 @@ const loadLockedRequirements = async (
   return graph.success ? { success: true, value: graph.value?.requirements ?? [] } : graph;
 };
 
+// Less the path dependencies, which have no document to load.
+const collectRegistryNamesLeadingTo = (lockfile: LockfileFormat2, name: PackageName): Set<PackageName> =>
+{
+  const names = [...collectNamesLeadingTo(lockfile.packages, name)];
+
+  return new Set(names.filter((leadingName) => findLockedVersion(lockfile, leadingName) !== null));
+};
+
 const buildHeldFixAge = (youngVersions: YoungVersion[]): HeldFixAge | null =>
 {
   const [first, ...further] = youngVersions;
@@ -620,7 +628,7 @@ const searchReason = async (params: {
       },
       young: search.young,
       liftedNames: search.areRangesLifted
-        ? collectNamesAbove(params.fixed.lockfile.packages, params.target.name)
+        ? collectRegistryNamesLeadingTo(params.fixed.lockfile, params.target.name)
         : new Set(),
       budget: params.budget,
     });

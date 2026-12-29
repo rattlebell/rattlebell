@@ -7,7 +7,7 @@ import {
   toSpecName,
 } from '../testing/dependency-commands.ts';
 import {
-  collectNamesAbove,
+  collectNamesLeadingTo,
   collectNamesReachableFromManifest,
   collectReachableNames,
   findRegistryVersion,
@@ -72,9 +72,9 @@ describe('collectReachableNames', () =>
   });
 });
 
-describe('collectNamesAbove', () =>
+describe('collectNamesLeadingTo', () =>
 {
-  it('answers the package and those of the registry that reach it, also through a path, and none beside or below', () =>
+  it('answers the package and every one that reaches it, those from a path among them, and none beside or below', () =>
   {
     const { packages } = buildSpecLockfile({
       client: buildLockedRegistryPackage('client', '1.0.0', ['http']),
@@ -86,11 +86,12 @@ describe('collectNamesAbove', () =>
       yaml: buildLockedRegistryPackage('yaml', '1.0.0'),
     });
 
-    expect([...collectNamesAbove(packages, toSpecName('json'))].toSorted()).toEqual([
+    expect([...collectNamesLeadingTo(packages, toSpecName('json'))].toSorted()).toEqual([
       'client',
       'http',
       'json',
       'server',
+      'tools',
     ]);
   });
 });

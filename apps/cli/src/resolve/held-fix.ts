@@ -311,12 +311,17 @@ const formatWaiver = (name: PackageName, reason: HeldFixReasonNotAccepted): stri
   return [...texts, reason.waiver.warningText].join(' ');
 };
 
+// A sentence, with the command in backticks.
+export const formatFixStep = (step: FixStep): string =>
+{
+  return step.kind === 'command' ? `Run \`${step.command}\`.` : step.text;
+};
+
 // Why the fix is held, as the first text, with the waiver where one helps, then the steps. Each is one line of prose,
 // with every command in backticks.
 export const listHeldFixTexts = (held: HeldFix): string[] =>
 {
   const waiverTexts = held.reason.kind === 'not-accepted' ? [formatWaiver(held.name, held.reason)] : [];
-  const stepTexts = held.steps.map((step) => step.kind === 'command' ? `Run \`${step.command}\`.` : step.text);
 
-  return [formatHeldFixCause(held), ...waiverTexts, ...stepTexts];
+  return [formatHeldFixCause(held), ...waiverTexts, ...held.steps.map(formatFixStep)];
 };
