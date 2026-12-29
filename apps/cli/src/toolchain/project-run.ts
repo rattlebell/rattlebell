@@ -1,6 +1,6 @@
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
+import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { Version } from '@rattlebell/contract/versions';
 import type {
   InstalledProofToolchain,
@@ -99,6 +99,8 @@ type LoadToolchain<TKey extends LockedArchives, TToolchain extends InstalledTool
 // The run of a command on an installed project.
 type OpenedRun<TToolchain extends InstalledToolchain> = CompilerRun<TToolchain> & {
   project: Project;
+  // What the last install linked.
+  lockfile: LockfileFormat2;
   // For the program a build leaves.
   programRoute: ProgramRoute;
 };
@@ -673,6 +675,7 @@ const openRun = async <TKey extends LockedArchives, TToolchain extends Installed
       proofSystem: pinned.value.proofSystem,
       run: { ...pinned.value.run, project: proofProject },
       project: installed.project,
+      lockfile: installed.lockfile,
       programRoute: compilerRouteToProgramRoute(pinned.value.route, params.context.host),
     },
   };
