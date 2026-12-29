@@ -75,8 +75,8 @@ export type ProgramRoute = ProgramRouteNative | ProgramRouteContainer;
 export type ProgramRouteKind = ProgramRoute['kind'];
 
 // How an error names the command that runs the Rattle compiler on this machine: a build with its options, every other
-// one, such as `bell x` or `bell add -g`, by its name in the catalogue.
-export type CompilerCommandText = BuildCommand['text'] | `bell ${CommandName}`;
+// one, such as `bell x` or `bell add -g`, by its name in the catalogue, which does not hold `bell bisect` yet.
+export type CompilerCommandText = BuildCommand['text'] | `bell ${CommandName}` | 'bell bisect';
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 

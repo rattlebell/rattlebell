@@ -295,6 +295,18 @@ const findMoveBetween = (changes: SearchedChange[], findAnswer: FindAnswer): Bis
   }
 };
 
+// Every change at its start.
+export const buildBaseState = (changes: SearchedChange[]): BisectState =>
+{
+  return changes.map(() => 0);
+};
+
+// Every change at its last step.
+export const buildCurrentState = (changes: SearchedChange[]): BisectState =>
+{
+  return changes.map((change) => change.lastStep);
+};
+
 // The caller asks for a state, adds its answer, and calls again until the search ends.
 export const findNextMove = (changes: SearchedChange[], answered: AnsweredState[]): BisectMove =>
 {
@@ -302,8 +314,8 @@ export const findNextMove = (changes: SearchedChange[], answered: AnsweredState[
   {
     return answered.find((candidate) => isSameState(candidate.state, state))?.answer ?? null;
   };
-  const currentState = changes.map((change) => change.lastStep);
-  const baseState = changes.map(() => 0);
+  const currentState = buildCurrentState(changes);
+  const baseState = buildBaseState(changes);
 
   switch (findAnswer(currentState))
   {
