@@ -374,6 +374,119 @@ exit 1`);
 
 describe('createRouteProofSystem on the container route', () =>
 {
+  const runProofInDocker = async (proofScript: string, infoScript: string) =>
+  {
+    const docker = await createSpecDocker(`if [ "$1" = info ]; then
+${infoScript}
+fi
+${proofScript}`);
+    const notices: string[] = [];
+    const proofSystem = createRouteProofSystem({
+      route: containerRoute,
+      commandText: 'bell check',
+      platform: 'darwin',
+      folderPath: docker.folderPath,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+      reportNotice: (text) => notices.push(text),
+    });
+    const proof = getSpecValue(await proofSystem.proveProject(await setUpProofRun()));
+    const calls = await loadSpecDockerCalls(docker.callsPath);
+
+    return {
+      proof: proof,
+      notices: notices,
+      probes: calls.filter((call) => call.startsWith('info ')),
+    };
+  };
+
+  it('names the memory of the engine after exit 137 without changing the verdict or claiming a cause', async () =>
+  {
+    const result = await runProofInDocker('exit 137', 'echo 2000000000; exit 0');
+
+    expect(result.proof.crates.map((crate) => crate.answer.state)).toEqual(['undecided', 'undecided']);
+    expect(result.proof.crates[0]?.answer).toHaveProperty('cause.kind', 'no-verdict');
+    expect(result.proof.crates[0]?.answer).toHaveProperty('cause.message', expect.stringContaining('137'));
+    expect(result.probes).toEqual(['info --format {{.MemTotal}}']);
+    expect(result.notices).toHaveLength(1);
+    expect(result.notices[0]).toContain('2.0 GB');
+    expect(result.notices[0]).toContain('may');
+    expect(result.notices[0]).toContain('bell check');
+  });
+
+  it('also recognizes a compiler step killed below cargo-rattle and the report of Podman', async () =>
+  {
+    const result = await runProofInDocker(
+      `echo 'error: the prover crashed (signal: 9, SIGKILL): no verdict' >&2
+exit 102`,
+      `if [ "$3" = '{{.MemTotal}}' ]; then
+  echo "can't evaluate field MemTotal in type system.infoReport" >&2
+  exit 125
+fi
+echo 4000000000; exit 0`,
+    );
+
+    expect(result.probes).toEqual(['info --format {{.MemTotal}}', 'info --format {{.Host.MemTotal}}']);
+    expect(result.notices).toEqual([expect.stringContaining('4.0 GB')]);
+    expect(result.proof.crates[0]?.answer).toMatchObject({ state: 'undecided' });
+  });
+
+  it('finds the signal in a final verdict and keeps the message of the proof', async () =>
+  {
+    const message = 'the prover crashed (signal: 9, SIGKILL): no verdict';
+    const line = buildToolLineScript({
+      reason: 'prove-finished',
+      version: 1,
+      verdict: 'crashed',
+      exit_status: 102,
+      goals: 0,
+      errors: 0,
+      message: message,
+    });
+    const result = await runProofInDocker(`${line}\nexit 102`, 'echo 8000000000; exit 0');
+
+    expect(result.proof.crates[0]?.answer.state).toBe('undecided');
+    expect(result.proof.crates[0]?.answer).toHaveProperty('cause.message', expect.stringContaining(message));
+    expect(result.notices).toEqual([expect.stringContaining('8.0 GB')]);
+  });
+
+  it.each([
+    'echo invalid; exit 0',
+    'echo 0; exit 0',
+    'echo 2000000000; exit 1',
+    'echo 2; echo 3; exit 0',
+    'echo 1e9; exit 0',
+    'echo 9999999999999999999999999999; exit 0',
+  ])(
+    'leaves out the figure for an unusable memory report (%s)',
+    async (infoScript) =>
+    {
+      const result = await runProofInDocker('exit 137', infoScript);
+
+      expect(result.notices).toHaveLength(1);
+      expect(result.notices[0]).not.toContain('GB');
+      expect(result.notices[0]).toContain('memory');
+      expect(result.proof.crates[0]?.answer).toMatchObject({ state: 'undecided' });
+    },
+  );
+
+  it.each([
+    'exit 130',
+    'exit 143',
+    'exit 1',
+    'echo "warning: (signal: 9, SIGKILL)" >&2; exit 102',
+    'echo "error: the prover crashed (signal: 9, SIGKILL)" >&2; exit 130',
+    'echo "error: the prover crashed (signal: 9, SIGKILL)" >&2; exit 0',
+  ])(
+    'does not probe memory for another failure (%s)',
+    async (script) =>
+    {
+      const result = await runProofInDocker(script, 'echo 2000000000; exit 0');
+
+      expect(result.probes).toEqual([]);
+      expect(result.notices).toEqual([]);
+    },
+  );
+
   const setUpContainerRun = async (params: {
     runScript: string;
     commandText?: CompilerCommandText;
