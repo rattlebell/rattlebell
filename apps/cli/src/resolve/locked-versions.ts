@@ -50,6 +50,7 @@ import {
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 
 import { formatAddCommand, formatAdvisoryFixCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
+import { collectNamesAbove } from '../lib/locked-packages.ts';
 import { listTakingCommands } from './release-age-exclusion.ts';
 
 export type AnsweredLockedVersion = LockedRegistryVersion & {
@@ -559,9 +560,17 @@ const buildFixCommands = (params: {
   return [updateCommand];
 };
 
+// null also for a name no answer stands for, such as that of a path dependency.
+const findAnsweredVersionByName = (locked: AnsweredLockedVersion[], name: PackageName): PackageVersion | null =>
+{
+  const answered = locked.find((candidate) => candidate.name === name);
+
+  return answered === undefined ? null : findAnsweredVersion(answered);
+};
+
 // Whether the ranges on the package are known to admit the version. false also where a locked package depends on it and
 // nobody read its range: that of a path dependency, or of a package whose document did not load.
-const isVersionKnownToFit = (params: {
+const isVersionInKnownRanges = (params: {
   root: ProjectManifest;
   packages: LockfileFormat2['packages'];
   locked: AnsweredLockedVersion[];
@@ -590,11 +599,47 @@ const isVersionKnownToFit = (params: {
       return true;
     }
 
-    const dependent = params.locked.find((answered) => answered.name === dependentName);
-    const listed = dependent === undefined ? null : findAnsweredVersion(dependent);
+    const listed = findAnsweredVersionByName(params.locked, dependentName);
     const range = listed === null ? null : findOwnEntry(listed.dependencies, params.name);
 
     return range !== null && isVersionSatisfying(params.version, range);
+  });
+};
+
+// Whether the platform is known to accept every package above with the version in place of the locked one, or the root
+// waives that. The version itself does not count, since what stands below it can still move.
+const isVersionInKnownCombinations = (params: {
+  root: ProjectManifest;
+  packages: LockfileFormat2['packages'];
+  locked: AnsweredLockedVersion[];
+  compiler: CompilerIdentity | null;
+  name: PackageName;
+  version: Version;
+}): boolean =>
+{
+  const graph = buildLockedGraph(params.locked);
+  const namesAbove = [...collectNamesAbove(params.packages, params.name)].filter((name) => name !== params.name);
+
+  graph.set(params.name, { version: { version: params.version } });
+
+  return namesAbove.every((name) =>
+  {
+    const listed = findAnsweredVersionByName(params.locked, name);
+
+    if (listed === null)
+    {
+      return false;
+    }
+
+    const refusal = findLockedGraphRefusal({
+      name: name,
+      version: listed,
+      lockedGraph: graph,
+      compiler: params.compiler,
+    });
+
+    return refusal === null
+      || isVersionWaived({ root: params.root, compiler: params.compiler, name: name, version: listed });
   });
 };
 
@@ -629,15 +674,20 @@ const findFixedReleaseAge = (params: {
   }
 
   const furtherAdvisories = findListedVersion(params.document, params.affected.advisory.fixed)?.advisories ?? [];
-  const isFitting = isVersionKnownToFit({
+  const fixedInGraph = {
     root: params.root,
     packages: params.packages,
     locked: params.locked,
+    compiler: params.compiler,
     name: params.affected.name,
     version: params.affected.advisory.fixed,
-  });
+  };
 
-  if (furtherAdvisories.length > 0 || !isFitting)
+  if (
+    furtherAdvisories.length > 0
+    || !isVersionInKnownRanges(fixedInGraph)
+    || !isVersionInKnownCombinations(fixedInGraph)
+  )
   {
     return null;
   }

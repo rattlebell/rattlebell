@@ -457,7 +457,7 @@ The result of [bell audit](/docs/installing#bell-audit) holds:
 
 A finding is one fact about one locked version, so a version that is yanked and waived gives two, and so does one that two advisories reach. Its `kind` says which fact, and some kinds have fields of their own:
 
-- `advisory`: a security advisory reaches the version. `advisory` holds its `id`, its `severity`, its summary as the `message`, `fixed`, and `publishedAt`. `fixedReleaseAge` is `null` unless the minimum release age alone holds the fixed version back, so also where another advisory reaches that version, or where the ranges on the package are not known to let it in. Else its `wait` holds `comesOfAgeAt` and `remainingMs`, and its `takingCommands` the calls of `bell add --allow-young` that take the version now, empty for a package `rattlebell.json` does not list.
+- `advisory`: a security advisory reaches the version. `advisory` holds its `id`, its `severity`, its summary as the `message`, `fixed`, and `publishedAt`. `fixedReleaseAge` is `null` unless the minimum release age alone holds the fixed version back, so also where another advisory reaches that version, or where the ranges on the package, or the versions the platform accepted the packages above it with, are not known to let it in. Else its `wait` holds `comesOfAgeAt` and `remainingMs`, and its `takingCommands` the calls of `bell add --allow-young` that take the version now, empty for a package `rattlebell.json` does not list.
 - `yanked`: the owner yanked the version. `yank` holds the `message` and the time as `yankedAt`.
 - `unpublished`: the owner unpublished the version.
 - `not-listed`: the registry does not list the version for its package.
