@@ -3,6 +3,8 @@ import { basename, join } from 'node:path';
 import type { DocsFormat } from '@rattlebell/contract/commands';
 import type { ContractsDocument } from '@rattlebell/contract/contracts-document';
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { PackageName } from '@rattlebell/contract/names';
+import type { Version } from '@rattlebell/contract/versions';
 
 import { DOCS_FORMATS, docsFormatChoices } from '@rattlebell/contract/commands';
 import { quoteForeignText } from '@rattlebell/contract/foreign-text';
@@ -11,7 +13,9 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import type { Command, CommandContext } from '../command.ts';
 import type { PackageArgument } from '../lib/package-arguments.ts';
 import type { DocsPage, DocsPageSource } from '../resolve/docs/page.ts';
+import type { DocsSubjectInstalled, DocsSubjectPublished } from '../resolve/docs/subject.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
+import type { LoadDocument } from '../resolve/resolve.ts';
 
 import { refuseArguments } from '../command.ts';
 import { saveNewFile } from '../lib/new-file.ts';
@@ -21,10 +25,11 @@ import { listDocsBlocks } from '../output/docs/blocks.ts';
 import { formatDocsHtml } from '../output/docs/html.ts';
 import { formatDocsMarkdown } from '../output/docs/markdown.ts';
 import { narrowDocument } from '../resolve/docs/narrow-document.ts';
+import { findNewestReadableVersion } from '../resolve/docs/newest-version.ts';
 import { buildDocsPage } from '../resolve/docs/page.ts';
 import { findDocsSubject, parseDocsArguments } from '../resolve/docs/subject.ts';
-import { loadInstalledContracts } from '../toolchain/installed-contracts.ts';
-import { loadVersionContracts } from '../toolchain/version-contracts.ts';
+import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
+import { loadProjectContracts, loadServedContracts, loadVersionContracts } from '../toolchain/contracts-documents.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
@@ -60,6 +65,78 @@ const parseDocsFormat = (options: { format: string | null; overwrite: boolean; }
     : { success: true, value: format };
 };
 
+const loadInstalledContracts = async (
+  subject: DocsSubjectInstalled,
+  context: CommandContext,
+): Promise<BellResult<LoadedContracts>> =>
+{
+  const { name, publishedVersion } = subject;
+  const served: BellResult<LoadedContracts | null> = publishedVersion === null
+    ? { success: true, value: null }
+    : await loadServedContracts({ context: context, name: name, version: publishedVersion });
+
+  if (!served.success)
+  {
+    return served;
+  }
+
+  if (served.value !== null)
+  {
+    return { success: true, value: served.value };
+  }
+
+  return loadProjectContracts({
+    context: context,
+    commandText: COMMAND_TEXT,
+    crateName: name,
+    workFolderName: `dependency-docs/${name}`,
+  });
+};
+
+const loadNewestReadableVersion = async (
+  loadDocument: LoadDocument,
+  name: PackageName,
+): Promise<BellResult<Version>> =>
+{
+  const document = await loadDocument(name);
+
+  if (!document.success)
+  {
+    return document;
+  }
+
+  const newest = findNewestReadableVersion(document.value);
+
+  return newest.success ? { success: true, value: newest.value.version } : newest;
+};
+
+const loadPublishedContracts = async (
+  subject: DocsSubjectPublished,
+  context: CommandContext,
+): Promise<BellResult<LoadedContracts>> =>
+{
+  const { name } = subject;
+  const loadDocument = buildRunDocumentLoader(context);
+  const version: BellResult<Version> = subject.version === null
+    ? await loadNewestReadableVersion(loadDocument, name)
+    : { success: true, value: subject.version };
+
+  if (!version.success)
+  {
+    return version;
+  }
+
+  return loadVersionContracts({
+    context: context,
+    commandText: COMMAND_TEXT,
+    name: name,
+    version: version.value,
+    fixes: buildNamedVersionFixes(COMMAND_TEXT, name),
+    loadDocument: loadDocument,
+    loadToolchains: buildRunToolchainLoader(context),
+  });
+};
+
 const loadSubjectContracts = async (
   argument: PackageArgument | null,
   context: CommandContext,
@@ -76,18 +153,17 @@ const loadSubjectContracts = async (
 
   switch (subject.kind)
   {
-    case 'installed':
-      return loadInstalledContracts({ context: context, commandText: COMMAND_TEXT, name: subject.name });
-    case 'published':
-      return loadVersionContracts({
+    case 'project':
+      return loadProjectContracts({
         context: context,
         commandText: COMMAND_TEXT,
-        name: subject.name,
-        version: subject.version,
-        lockfile: files.value?.lockfile ?? null,
-        loadDocument: buildRunDocumentLoader(context),
-        loadToolchains: buildRunToolchainLoader(context),
+        crateName: null,
+        workFolderName: 'docs',
       });
+    case 'installed':
+      return loadInstalledContracts(subject, context);
+    case 'published':
+      return loadPublishedContracts(subject, context);
   }
 };
 

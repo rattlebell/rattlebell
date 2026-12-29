@@ -5,8 +5,8 @@ import type { LinkedText } from './type-links.ts';
 import { describe, expect, it } from 'vitest';
 
 import { typeUseSchema } from '@rattlebell/contract/contracts-document';
-import { recordedDocuments } from '@rattlebell/proof-system/recorded-documents.fixtures';
 
+import { recordedDocuments } from '../../testing/recorded-documents.ts';
 import { formatTypeDeclaration, listDeclaredTypeUses } from './declaration-text.ts';
 import { linkTypes } from './type-links.ts';
 

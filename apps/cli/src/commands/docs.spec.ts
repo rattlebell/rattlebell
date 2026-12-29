@@ -9,6 +9,7 @@ import type { SpecMachine } from '../testing/locked-project.ts';
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 
 import { runSpecBellInContext } from '../testing/command-run.ts';
+import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecContractsDocument, buildSpecContractsRoute } from '../testing/contracts.ts';
 import {
   createSpecCheckout,
@@ -16,7 +17,7 @@ import {
   installSpecCheckout,
   serveSpecLockedApp,
 } from '../testing/locked-project.ts';
-import { serveSpecPackage } from '../testing/served-answers.ts';
+import { serveSpecArchives, serveSpecPackage, serveSpecToolchainList } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 
 const httpDocument = buildSpecContractsDocument({ name: 'acme__http', version: '1.0.0' });
@@ -28,6 +29,11 @@ const serveContracts = (name: string, version: string): void =>
   fakeRegistry.answerRoute(buildSpecContractsRoute(name, version), [
     buildJsonAnswer(200, { state: 'available', ...document }),
   ]);
+};
+
+const serveNoContracts = (name: string, version: string): void =>
+{
+  fakeRegistry.answerRoute(buildSpecContractsRoute(name, version), [buildJsonAnswer(200, { state: 'none' })]);
 };
 
 const runDocs = (machine: SpecMachine, argv: string[]): Promise<SpecBellRun> =>
@@ -87,7 +93,7 @@ describe('bell docs', () =>
     expect(await runJsonDocs(machine, argv)).toEqual({
       ok: true,
       result: {
-        origin: 'built',
+        origin: 'project-build',
         path: path,
         document: buildSpecContractsDocument({ name: 'app', version: '1.0.0' }),
         file: null,
@@ -112,6 +118,20 @@ describe('bell docs', () =>
     });
   });
 
+  it('reads the locked version through the project where the registry holds no contracts of it', async () =>
+  {
+    const machine = await createInstalledMachine();
+
+    serveNoContracts('geometry', '1.0.0');
+
+    expect(await runJsonDocs(machine, ['geometry'])).toMatchObject({
+      result: { origin: 'project-build', document: { name: 'geometry', version: '1.0.0' } },
+    });
+    expect(machine.proofSystem.contractsRuns.map((run) => run.workFolderPath)).toEqual([
+      expect.stringMatching(/[/\\]dependency-docs[/\\]geometry$/u),
+    ]);
+  });
+
   it('takes the newest version outside a project', async () =>
   {
     const { machine } = await createReader();
@@ -119,6 +139,20 @@ describe('bell docs', () =>
     expect(await runJsonDocs(machine, ['@acme/http'])).toEqual({
       ok: true,
       result: { origin: 'registry', path: null, document: httpDocument, file: null },
+    });
+  });
+
+  it('builds the document of that version where the registry holds no contracts of it', async () =>
+  {
+    const { machine } = await createReader();
+
+    serveNoContracts('acme__http', '1.0.0');
+    serveSpecToolchainList([specListedRelease]);
+    serveSpecArchives(specListedRelease);
+
+    expect(await runJsonDocs(machine, ['@acme/http'])).toEqual({
+      ok: true,
+      result: { origin: 'version-build', path: null, document: httpDocument, file: null },
     });
   });
 

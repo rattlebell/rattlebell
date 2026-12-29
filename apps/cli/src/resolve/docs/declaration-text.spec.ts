@@ -3,8 +3,8 @@ import type { OfferedClause, OfferedType } from '@rattlebell/contract/contracts-
 import { describe, expect, it } from 'vitest';
 
 import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
-import { recordedDocuments } from '@rattlebell/proof-system/recorded-documents.fixtures';
 
+import { recordedDocuments } from '../../testing/recorded-documents.ts';
 import { formatClause, formatTypeDeclaration } from './declaration-text.ts';
 
 const allDocuments = Object.values(recordedDocuments);

@@ -774,6 +774,18 @@ export const openStoredToolchain = async (params: {
     : pinned;
 };
 
+// The opened run with a crate below the project as the root of what it compiles.
+export const rootRunAtCrate = (
+  opened: OpenedBuildRun,
+  crate: Pick<DependencyPrograms, 'name' | 'programs'>,
+): OpenedBuildRun =>
+{
+  return {
+    ...opened,
+    run: { ...opened.run, project: buildDependencyProofProject(opened.run.project, crate) },
+  };
+};
+
 // As openStoredBuildRun, with a direct dependency of the project as the root.
 export const openStoredDependencyRun = async (
   params: TargetedRunParams & { dependency: DependencyPrograms; },
@@ -781,21 +793,9 @@ export const openStoredDependencyRun = async (
 {
   const opened = await openStoredBuildRun(params);
 
-  if (!opened.success)
-  {
-    return opened;
-  }
-
-  return {
-    success: true,
-    value: {
-      ...opened.value,
-      run: {
-        ...opened.value.run,
-        project: buildDependencyProofProject(opened.value.run.project, params.dependency),
-      },
-    },
-  };
+  return opened.success
+    ? { success: true, value: rootRunAtCrate(opened.value, params.dependency) }
+    : opened;
 };
 
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>

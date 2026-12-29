@@ -1,4 +1,4 @@
-import type { BuiltContractsDocument } from '@rattlebell/contract/contracts-document';
+import type { ContractsDocument } from '@rattlebell/contract/contracts-document';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -6,16 +6,21 @@ import type { Version } from '@rattlebell/contract/versions';
 import type { InstalledToolchain, ProofCrate } from '@rattlebell/proof-system/proof-system';
 
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
+import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildContractsDocument } from '@rattlebell/proof-system/contracts-document';
+import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
+import type { ProjectWorkFolder } from '../lib/store.ts';
+import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
+import type { VersionFixes } from '../resolve/version-fixes.ts';
 import type { CompilerCommandText } from './host.ts';
 import type { SourcesTexts } from './project-build.ts';
 import type { CompilerRun } from './project-run.ts';
@@ -26,15 +31,15 @@ import { findNotStoredError } from '../lib/offline.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildNoToolchainListedError, findVersionToolchain } from '../resolve/toolchain-lock.ts';
-import { buildProjectSourcesTexts, buildUnansweredRunError } from './project-build.ts';
-import { openBuildRun, openLockedToolchain, runProjectCommand, toBuildKey } from './project-run.ts';
+import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
+import { buildUnansweredRunError, deriveSourcesTexts } from './project-build.ts';
+import { openBuildRun, openLockedToolchain, rootRunAtCrate, runProjectCommand, toBuildKey } from './project-run.ts';
 import { installBuildToolchain } from './project-toolchain.ts';
 import { findMissingBuildTexts, loadPublishedProject, resolveReportedPackage } from './published-project.ts';
 
-export type LoadedContracts = {
-  // On this machine, from the source of a published version or of the project at hand.
-  origin: 'version-build' | 'project-build';
-  document: BuiltContractsDocument;
+type PublishedVersion = {
+  name: PackageName;
+  version: Version;
 };
 
 type ContractsParams = {
@@ -42,27 +47,21 @@ type ContractsParams = {
   commandText: CompilerCommandText;
 };
 
-// How a person goes on without the contracts of the version. The caller alone knows who chose it, and which calls take
-// another one.
-export type VersionFixes = {
-  // A sentence, for a version bell cannot take.
-  notTaken: string;
-  // A sentence without its full stop, for a source at fault; the way to that source is joined to it.
-  sourceAtFault: string;
-};
-
-type VersionContractsParams = ContractsParams & {
-  name: PackageName;
-  version: Version;
+type VersionContractsParams = ContractsParams & PublishedVersion & {
   fixes: VersionFixes;
   // Both built once per run of a command, so what they load is read once.
   loadDocument: LoadDocument;
   loadToolchains: LoadToolchains;
 };
 
-const formatCrate = (crate: ProofCrate): string =>
+const formatCrate = (crate: Pick<ProofCrate, 'name' | 'version'>): string =>
 {
   return formatPackageVersionDisplayName(crate.name, crate.version);
+};
+
+const reportReading = (context: CommandContext, crate: Pick<ProofCrate, 'name' | 'version'>): void =>
+{
+  context.report({ kind: 'activity', label: `Reading the contracts of ${formatCrate(crate)}`, progress: null });
 };
 
 const buildDocumentTooLargeError = (params: {
@@ -87,18 +86,16 @@ const buildDocument = async (
     // Where the document would pass its limit.
     tooLargeFix: string;
   },
-): Promise<BellResult<BuiltContractsDocument>> =>
+): Promise<BellResult<ContractsDocument>> =>
 {
   const rootCrate = getRootCrate(params.run.project);
 
-  params.context.report({
-    kind: 'activity',
-    label: `Reading the contracts of ${formatCrate(rootCrate)}`,
-    progress: null,
-  });
+  reportReading(params.context, rootCrate);
 
   const outcome = await params.proofSystem.loadContracts({
     ...params.run,
+    // Without programs, since they offer nothing and a fault of one would end the run.
+    project: { ...params.run.project, programs: noPackagePrograms },
     workFolderPath: params.workFolderPath,
     timeoutSeconds: null,
   });
@@ -118,14 +115,20 @@ const buildDocument = async (
     outcome.value,
   );
 
-  return document.success ? document : {
-    success: false,
-    error: buildDocumentTooLargeError({
-      crate: rootCrate,
-      sizeBytes: document.error.sizeBytes,
-      fix: params.tooLargeFix,
-    }),
-  };
+  if (!document.success)
+  {
+    return {
+      success: false,
+      error: buildDocumentTooLargeError({
+        crate: rootCrate,
+        sizeBytes: document.error.sizeBytes,
+        fix: params.tooLargeFix,
+      }),
+    };
+  }
+
+  // Gives a built document the type of a served one, whose functions carry findings.
+  return { success: true, value: contractsDocumentSchema.parse(document.value) };
 };
 
 const chooseToolchain = async (
@@ -216,9 +219,43 @@ const openVersionRun = async (
     : project;
 };
 
-// The contracts of one published version, whatever its age and whether it is yanked. It reads and writes no folder of
-// the user.
-export const loadVersionContracts = async (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
+// null offline, and where the registry has none, which a registry without the route says too.
+export const loadServedContracts = async (
+  params: PublishedVersion & { context: CommandContext; },
+): Promise<BellResult<LoadedContracts | null>> =>
+{
+  if (params.context.offline !== null)
+  {
+    return { success: true, value: null };
+  }
+
+  reportReading(params.context, params);
+
+  const reading = await params.context.registry.packages.getContractsDocument({
+    name: params.name,
+    version: params.version,
+  });
+
+  if (!reading.success)
+  {
+    return reading.error.code === 'not-found' ? { success: true, value: null } : reading;
+  }
+
+  switch (reading.value.state)
+  {
+    case 'available':
+      // The schema drops the state, which is no field of the document.
+      return {
+        success: true,
+        value: { origin: 'registry', document: contractsDocumentSchema.parse(reading.value) },
+      };
+    case 'pending':
+    case 'none':
+      return { success: true, value: null };
+  }
+};
+
+const buildVersionContracts = async (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
 {
   const resolved = await resolveReportedPackage({
     report: params.context.report,
@@ -271,24 +308,54 @@ export const loadVersionContracts = async (params: VersionContractsParams): Prom
     : document;
 };
 
-// The contracts of the installed project as its files stand, with the toolchain it pins.
-export const loadProjectContracts = async (params: ContractsParams): Promise<BellResult<LoadedContracts>> =>
+// The contracts of one published version, whatever its age and whether it is yanked: the document of the registry, and
+// where it holds none, one built on this machine. It reads and writes no folder of the user.
+export const loadVersionContracts = async (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
+{
+  const served = await loadServedContracts(params);
+
+  if (!served.success)
+  {
+    return served;
+  }
+
+  return served.value === null
+    ? buildVersionContracts(params)
+    : { success: true, value: served.value };
+};
+
+// The contracts of the installed project as its files stand, or of a crate below it, with the toolchain the project pins
+// and the versions it locks.
+export const loadProjectContracts = async (
+  params: ContractsParams & {
+    // null for the project itself.
+    crateName: PackageName | null;
+    workFolderName: ProjectWorkFolder['name'];
+  },
+): Promise<BellResult<LoadedContracts>> =>
 {
   const document = await runProjectCommand({
     context: params.context,
     commandText: params.commandText,
-    workFolderName: 'contracts',
+    workFolderName: params.workFolderName,
     open: (runParams) => openBuildRun({ ...runParams, target: PROVING_COMPILER_TARGET }),
     run: (opened, workFolderPath) =>
     {
+      const rooted = params.crateName === null
+        ? opened
+        : rootRunAtCrate(opened, { name: params.crateName, programs: noPackagePrograms });
+
       return buildDocument({
-        proofSystem: opened.proofSystem,
-        run: opened.run,
+        proofSystem: rooted.proofSystem,
+        run: rooted.run,
         context: params.context,
         workFolderPath: workFolderPath,
-        ...buildProjectSourcesTexts(params.commandText),
-        tooLargeFix:
-          `Offer fewer functions and types from the project, or shorten their contracts and doc comments, then run \`${params.commandText}\` again.`,
+        ...deriveSourcesTexts(rooted, params.commandText),
+        tooLargeFix: params.crateName === null
+          ? `Offer fewer functions and types from the project, or shorten their contracts and doc comments, then run \`${params.commandText}\` again.`
+          : `${
+            buildNamedVersionFixes(params.commandText, params.crateName).sourceAtFault
+          }, or, for a path dependency, offer fewer functions and types from it.`,
       });
     },
   });

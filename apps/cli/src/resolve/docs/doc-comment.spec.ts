@@ -3,8 +3,7 @@ import type { DocCommentBlock } from './doc-comment.ts';
 
 import { describe, expect, it } from 'vitest';
 
-import { recordedDocuments } from '@rattlebell/proof-system/recorded-documents.fixtures';
-
+import { recordedDocuments } from '../../testing/recorded-documents.ts';
 import { parseDocComment } from './doc-comment.ts';
 
 const buildText = (text: string): DocCommentSpan =>

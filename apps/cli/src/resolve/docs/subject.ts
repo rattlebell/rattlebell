@@ -20,20 +20,26 @@ export type DocsArguments = {
   path: string | null;
 };
 
-type DocsSubjectInstalled = {
-  kind: 'installed';
-  // Of a crate the project has installed; null for the project itself.
-  name: PackageName | null;
+type DocsSubjectProject = {
+  kind: 'project';
 };
 
-type DocsSubjectPublished = {
+// A crate below the project, which reads it with the toolchain and the versions it locks.
+export type DocsSubjectInstalled = {
+  kind: 'installed';
+  name: PackageName;
+  // The one the registry can serve the document of; null for a path dependency.
+  publishedVersion: Version | null;
+};
+
+export type DocsSubjectPublished = {
   kind: 'published';
   name: PackageName;
   // null for the newest one.
   version: Version | null;
 };
 
-export type DocsSubject = DocsSubjectInstalled | DocsSubjectPublished;
+export type DocsSubject = DocsSubjectProject | DocsSubjectInstalled | DocsSubjectPublished;
 
 export const parseDocsArguments = (positionals: string[]): BellResult<DocsArguments> =>
 {
@@ -73,25 +79,33 @@ export const findDocsSubject = (argument: PackageArgument | null, files: Project
 {
   if (argument === null)
   {
-    return { kind: 'installed', name: null };
+    return { kind: 'project' };
   }
 
-  if (argument.version !== null)
-  {
-    return { kind: 'published', name: argument.name, version: argument.version };
-  }
-
-  if (files?.project.manifest.name === argument.name)
-  {
-    return { kind: 'installed', name: null };
-  }
-
-  const declared = findOwnEntry(files?.project.manifest.dependencies ?? {}, argument.name);
   const locked = findOwnEntry(files?.lockfile?.packages ?? {}, argument.name);
-  // Also before an install locks it, since a package of a stranger can bear the name of a folder.
-  const isDeclaredByPath = declared !== null && typeof declared !== 'string';
 
-  return isDeclaredByPath || locked?.source === 'path'
-    ? { kind: 'installed', name: argument.name }
-    : { kind: 'published', name: argument.name, version: findRegistryVersion(locked) };
+  if (argument.version === null)
+  {
+    if (files?.project.manifest.name === argument.name)
+    {
+      return { kind: 'project' };
+    }
+
+    const declared = findOwnEntry(files?.project.manifest.dependencies ?? {}, argument.name);
+    // Also before an install locks it, since a package of a stranger can bear the name of a folder.
+    const isDeclaredByPath = declared !== null && typeof declared !== 'string';
+
+    if (isDeclaredByPath || locked?.source === 'path')
+    {
+      return { kind: 'installed', name: argument.name, publishedVersion: null };
+    }
+  }
+
+  const lockedVersion = findRegistryVersion(locked);
+  const version = argument.version ?? lockedVersion;
+
+  // Without a locked toolchain, the project has none to read the version with.
+  return version !== null && version === lockedVersion && files?.lockfile?.toolchain !== undefined
+    ? { kind: 'installed', name: argument.name, publishedVersion: version }
+    : { kind: 'published', name: argument.name, version: version };
 };
