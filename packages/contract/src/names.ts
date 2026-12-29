@@ -158,6 +158,23 @@ export const packageNameSchema = z.string()
 
 export type PackageName = z.infer<typeof packageNameSchema>;
 
+// cargo-rattle refuses these crate names on every host. An old document, record or lockfile can still name one.
+export const isWindowsDeviceName = (name: PackageName): boolean =>
+{
+  return /^(?:con|prn|aux|nul|com\d|lpt\d)$/u.test(name);
+};
+
+export const findNewCrateNameError = (name: PackageName): BellError | null =>
+{
+  return isWindowsDeviceName(name)
+    ? {
+      code: 'invalid-package-name',
+      message: `The compiler refuses the crate name "${name}" because it names a device on Windows.`,
+      fix: `Choose another name, such as ${name}_tools, or put the package in your scope, such as @acme/${name}.`,
+    }
+    : null;
+};
+
 export type PackageAtVersion = {
   name: PackageName;
   version: Version;

@@ -525,6 +525,16 @@ describe('bell init', () =>
     expect(getSpecError(await runSpecInit(await buildSpecContext(folderPath))).code).toBe('manifest-exists');
   });
 
+  it.skipIf(process.platform === 'win32')('creates no project in a folder named after a Windows device', async () =>
+  {
+    const folderPath = await createSpecProjectFolder('aux');
+    const error = getSpecError(await runSpecInit(await buildSpecContext(folderPath)));
+
+    expect(error.code).toBe('invalid-package-name');
+    expect(error.message).toContain('aux');
+    expect(await readdir(folderPath)).toEqual([]);
+  });
+
   it('answers invalid-package-name for a folder whose name is no crate name and writes nothing', async () =>
   {
     const folderPath = await createSpecProjectFolder('My-Thing');

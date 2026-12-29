@@ -8,7 +8,7 @@ import type { Version } from './versions.ts';
 
 import { getFileName } from './file-name.ts';
 import { listedArchiveSchema } from './listed-toolchains.ts';
-import { listSortedPackageEntries, packageNameSchema } from './names.ts';
+import { isWindowsDeviceName, listSortedPackageEntries, packageNameSchema } from './names.ts';
 import { findCountingCheck } from './package-document.ts';
 import { buildArchivePath } from './registry-layout.ts';
 import { compareVersions, integrityToHexDigest, versionSchema } from './versions.ts';
@@ -16,11 +16,11 @@ import { compareVersions, integrityToHexDigest, versionSchema } from './versions
 // The package index that cargo-rattle of the Rattle Foundation reads, by rfcs/0000-package-index.md of its repository at
 // v0.1.0-preview.3. Where the reader in stack/cargo-rattle differs from that text, this module follows the reader.
 
-// The Foundation reserves the first three; its build refuses a crate named like a device of Windows.
-const refusedNameExpression = /^(?:rattle|cargo|antt|con|prn|aux|nul|com\d|lpt\d)$/u;
+// The Foundation reserves these names in its index.
+const refusedNameExpression = /^(?:rattle|cargo|antt)$/u;
 
 const indexedNameSchema = packageNameSchema.refine(
-  (name) => name.length >= 3 && name.length <= 64 && !refusedNameExpression.test(name),
+  (name) => name.length >= 3 && name.length <= 64 && !refusedNameExpression.test(name) && !isWindowsDeviceName(name),
   'not a package name the index of cargo-rattle takes',
 );
 

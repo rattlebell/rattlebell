@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { parsePackageName } from '@rattlebell/contract/names';
+import { findNewCrateNameError, parsePackageName } from '@rattlebell/contract/names';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { ImportReport } from '../manifest-import/import-draft.ts';
@@ -136,6 +136,13 @@ export const initCommand: Command<'init', InitResult> = {
     if (!draft.success)
     {
       return draft;
+    }
+
+    const nameError = findNewCrateNameError(draft.value.fields.name);
+
+    if (nameError !== null)
+    {
+      return { success: false, error: nameError };
     }
 
     const linkedPath = await findLinkedSourcePath(context.cwd, draft.value.fields.root);

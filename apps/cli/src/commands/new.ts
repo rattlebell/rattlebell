@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { findNewCrateNameError } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { CreatedProject } from './create-project.ts';
@@ -57,6 +58,13 @@ export const newCommand: Command<'new', CreatedProject> = {
     if (!name.success)
     {
       return name;
+    }
+
+    const nameError = findNewCrateNameError(name.value);
+
+    if (nameError !== null)
+    {
+      return { success: false, error: nameError };
     }
 
     const folderPath = join(context.cwd, name.value);

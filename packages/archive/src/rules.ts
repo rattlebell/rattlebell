@@ -16,7 +16,7 @@ import {
   projectManifestSchema,
   publishedManifestSchema,
 } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
+import { findNewCrateNameError, formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
 import { findRepeatedJsonKey, stripByteOrderMark } from '@rattlebell/contract/project-json';
 import { sourceExtensions } from '@rattlebell/contract/source-language';
 
@@ -734,5 +734,9 @@ export const parsePackedManifestText = (fileText: string): BellResult<PackedMani
     return manifest;
   }
 
-  return { success: true, value: { text: text, manifest: manifest.value } };
+  const nameError = findNewCrateNameError(manifest.value.name);
+
+  return nameError === null
+    ? { success: true, value: { text: text, manifest: manifest.value } }
+    : { success: false, error: nameError };
 };

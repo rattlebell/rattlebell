@@ -117,6 +117,53 @@ beforeEach(async () =>
 
 describe('packPackageFolder', () =>
 {
+  it.each(['con', 'prn', 'aux', 'nul', 'com0', 'com9', 'lpt0', 'lpt9'])(
+    'refuses a new pack named %s while an existing manifest of that name remains readable',
+    async (name) =>
+    {
+      const manifest = JSON.stringify({ ...PACKAGE_MANIFEST, name: name });
+
+      await writeFolderFiles(folderPath, { 'rattlebell.json': manifest, 'src/lib.rt': 'lib' });
+
+      expect(parsePublishedManifestText(manifest).success).toBe(true);
+      const packed = await packPackageFolder(folderPath);
+
+      expect(packed.success ? null : packed.error.code).toBe('invalid-package-name');
+      expect(packed.success ? null : packed.error.message).toContain(name);
+    },
+  );
+
+  it.each(['proofs/-x.antt', 'lemmas/@local/X.antt', 'specs/a/-b/L.antt', 'bins/serve/proofs/@Lib.antt'])(
+    'names a proof file that the compiler cannot take as an argument, %s',
+    async (entryPath) =>
+    {
+      await writeFolderFiles(folderPath, {
+        'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST),
+        'src/lib.rt': 'lib',
+        [entryPath]: 'a proof',
+      });
+
+      const packed = await packPackageFolder(folderPath);
+
+      expect(packed.success ? null : packed.error.code).toBe('archive-entry-refused');
+      expect(packed.success ? null : packed.error.message).toContain(entryPath);
+    },
+  );
+
+  it.each(['acme__aux', 'com10', 'auxiliary'])('keeps %s and names outside the logic of a crate', async (name) =>
+  {
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': JSON.stringify({ ...PACKAGE_MANIFEST, name: name }),
+      'src/lib.rt': 'lib',
+      'src/-data.rt': 'data',
+      'docs/proofs/-x.antt': 'example',
+      'proofs/@notes.md': 'notes',
+      'proofs/x-y.antt': 'a proof',
+    });
+
+    expect((await packPackageFolder(folderPath)).success).toBe(true);
+  });
+
   it('packs the allowed files in code-unit order and skips dot entries and files outside the allowlist', async () =>
   {
     await writeFolderFiles(folderPath, {

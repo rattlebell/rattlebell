@@ -39,4 +39,6 @@ Two names collide only when they are equal. `file_path` and `filepath` are two d
 
 ## Reserved names
 
+The compiler refuses the Windows device names `con`, `prn`, `aux`, `nul`, `com0` through `com9` and `lpt0` through `lpt9` as crate names on every system. `bell new`, `bell init` and the pack for a publication check the whole crate name. A scoped name such as `@acme/aux` gives the crate `acme__aux` and works.
+
 A flat name cannot be a keyword of Rattle (`crate`, `self`, `super`, `extern`) or a library crate of Rattle (`core`, `os`, `access`, `heap`, `global`, `alloc`, `std`, `arena`, `bump`), since a package of such a name could never be linked beside them.

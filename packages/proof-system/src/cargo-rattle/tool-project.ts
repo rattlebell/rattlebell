@@ -8,6 +8,7 @@ import { getFileName } from '@rattlebell/contract/file-name';
 import {
   findFreeCrateName,
   getRootProgramName,
+  isWindowsDeviceName,
   libraryCrateNameSchema,
   packageNameSchema,
 } from '@rattlebell/contract/names';
@@ -109,8 +110,6 @@ const buildNamedFolderPaths = (crates: ManifestCrate[]): CrateFolderPaths =>
   return new Map(crates.map((crate) => [crate.name, crate.name]));
 };
 
-// The tool takes no crate of such a name.
-const windowsDeviceNameExpression = /^(?:con|prn|aux|nul|com\d|lpt\d)$/u;
 const PROGRAM_CRATE_NAME_BASE = 'program';
 
 // The crate of a program below bins/: its own name where a crate can have it and no other one does, else the first free
@@ -119,7 +118,7 @@ const findProgramCrateName = (programName: ProgramName, takenNames: ReadonlySet<
 {
   const ownName = packageNameSchema.safeParse(programName);
 
-  return ownName.success && !takenNames.has(ownName.data) && !windowsDeviceNameExpression.test(ownName.data)
+  return ownName.success && !takenNames.has(ownName.data) && !isWindowsDeviceName(ownName.data)
     ? ownName.data
     : packageNameSchema.parse(findFreeCrateName(PROGRAM_CRATE_NAME_BASE, takenNames));
 };
