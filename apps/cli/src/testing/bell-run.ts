@@ -1,3 +1,7 @@
+import type { BellError } from '@rattlebell/contract/errors';
+
+import { expect } from 'vitest';
+
 import { runBell } from '../main.ts';
 import { buildRecordedTerminalOutput } from './terminal-output.ts';
 import { buildFakeUpdateNoticeSources } from './update-notice-sources.ts';
@@ -39,4 +43,18 @@ export const runSpecBell = async (params: Omit<SpecBellParams, 'output'>): Promi
   const exitStatus = await startSpecBell({ ...params, output: recorded.output });
 
   return { exitStatus: exitStatus, stdout: recorded.stdout.join(''), stderr: recorded.stderr.join('') };
+};
+
+export const getSpecRunResult = <TResult>(run: SpecBellRun): TResult =>
+{
+  // The text is what bell writes under --json for a run of the command whose result the caller names.
+  return (JSON.parse(run.stdout) as { result: TResult; }).result;
+};
+
+export const getSpecRunError = (run: SpecBellRun): BellError =>
+{
+  expect(run.exitStatus).toBe(1);
+
+  // The text is what bell writes under --json for an error.
+  return (JSON.parse(run.stdout) as { error: BellError; }).error;
 };

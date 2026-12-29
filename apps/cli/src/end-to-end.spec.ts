@@ -1,18 +1,15 @@
-import type { RequestListener } from 'node:http';
-
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
-import { startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 
-import type { SpecBellEnd } from './testing/bell-process.ts';
+import type { SpecBellProject } from './testing/bell-process.ts';
 
-import { runSpecBellProcess } from './testing/bell-process.ts';
+import { openSpecBellProject } from './testing/bell-process.ts';
 import { specListedRelease } from './testing/compiler-release.ts';
 import { buildSpecCrateManifest } from './testing/project-crates.ts';
 import { answerBytes, answerSpecReleases } from './testing/published-programs.ts';
@@ -21,29 +18,11 @@ import { createTemporaryFolder } from './testing/temporary-folder.ts';
 // Each case starts several processes, and a runner of Windows takes a while for each.
 const CASE_TIMEOUT_MS = 120_000;
 
-type SpecProject = {
-  folderPath: string;
-  requestPaths: () => string[];
-  // Adds the answers to those of the registry, in the place of one it had for a path.
-  publish: (answers: Record<string, RequestListener>) => void;
-  runBell: (argv: string[]) => Promise<SpecBellEnd>;
-};
-
 // A project in a folder with a space, and a registry with geometry, which depends on algebra.
 const setUpSpecProject = async (
   manifest: Omit<Parameters<typeof buildSpecCrateManifest>[0], 'name'> = {},
-): Promise<SpecProject> =>
+): Promise<SpecBellProject> =>
 {
-  const answers = {
-    ...answerSpecReleases('algebra', [{ version: '1.0.0' }]),
-    ...answerSpecReleases('geometry', [
-      { version: '1.0.0', dependencies: { algebra: '^1.0.0' } },
-      { version: '1.2.0', dependencies: { algebra: '^1.0.0' } },
-      { version: '2.0.0' },
-    ]),
-  };
-  const registry = await startSpecRegistry(answers);
-  const homeFolderPath = await createTemporaryFolder();
   const folderPath = join(await createTemporaryFolder(), 'my app');
 
   await writeFolderFiles(folderPath, {
@@ -51,36 +30,31 @@ const setUpSpecProject = async (
     'src/lib.rt': '// app\n',
   });
 
-  return {
+  return openSpecBellProject({
     folderPath: folderPath,
-    requestPaths: () => registry.requests.map((request) => request.path),
-    publish: (added) =>
-    {
-      Object.assign(answers, added);
+    homeFolderPath: await createTemporaryFolder(),
+    answers: {
+      ...answerSpecReleases('algebra', [{ version: '1.0.0' }]),
+      ...answerSpecReleases('geometry', [
+        { version: '1.0.0', dependencies: { algebra: '^1.0.0' } },
+        { version: '1.2.0', dependencies: { algebra: '^1.0.0' } },
+        { version: '2.0.0' },
+      ]),
     },
-    runBell: (argv) =>
-    {
-      return runSpecBellProcess({
-        folderPath: folderPath,
-        argv: argv,
-        registryUrl: registry.url,
-        homeFolderPath: homeFolderPath,
-      });
-    },
-  };
+  });
 };
 
-const loadInstalledSource = (project: SpecProject, name: string): Promise<string> =>
+const loadInstalledSource = (project: SpecBellProject, name: string): Promise<string> =>
 {
   return readFile(join(project.folderPath, '.rattlebell/crates', name, 'src/lib.rt'), 'utf8');
 };
 
-const listInstalledNames = async (project: SpecProject): Promise<string[]> =>
+const listInstalledNames = async (project: SpecBellProject): Promise<string[]> =>
 {
   return (await readdir(join(project.folderPath, '.rattlebell/crates'))).toSorted();
 };
 
-const loadWrittenManifest = async (project: SpecProject): Promise<unknown> =>
+const loadWrittenManifest = async (project: SpecBellProject): Promise<unknown> =>
 {
   return JSON.parse(await readFile(join(project.folderPath, MANIFEST_FILE_NAME), 'utf8'));
 };

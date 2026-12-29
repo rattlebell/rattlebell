@@ -46,6 +46,7 @@ import {
   serveSpecToolchainList,
   serveSpecVersions,
 } from '../testing/served-answers.ts';
+import { specEmptyContracts } from '../testing/version-prover.ts';
 import { loadContractsComparison, loadProjectContracts, loadVersionContracts } from './contracts-documents.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -56,8 +57,6 @@ const newerListedRelease: ImportedToolchain = {
   compiler: specLockedTestingRelease.compiler,
   compilerIntegrity: specLockedTestingRelease.compilerIntegrity,
 };
-
-const emptyContracts: ContractsOutcome = { kind: 'loaded', functions: [], types: [] };
 
 const answerContracts = (outcome: ContractsOutcome): SpecProofSystem =>
 {
@@ -113,7 +112,7 @@ const createSpecContractsMachine = async (params: {
     cwd: '/nowhere',
     host: params.host,
     env: params.env,
-    proofSystem: params.proofSystem ?? answerContracts(emptyContracts),
+    proofSystem: params.proofSystem ?? answerContracts(specEmptyContracts),
   });
 
   return { context: buildContext({ isOffline: false }), proofSystem: proofSystem };
@@ -456,7 +455,7 @@ describe('loadProjectContracts', () =>
 {
   it('builds the document of the project in its kept work folder, with the toolchain it pins', async () =>
   {
-    const proofSystem = answerContracts(emptyContracts);
+    const proofSystem = answerContracts(specEmptyContracts);
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
 
     const loaded = getSpecValue(await loadProjectContracts({ context: project.context, commandText: 'bell diff' }));
@@ -473,7 +472,7 @@ describe('loadProjectContracts', () =>
   it('refuses a project without a pin', async () =>
   {
     const project = await setUpSpecCompilerProject({
-      proofSystem: answerContracts(emptyContracts),
+      proofSystem: answerContracts(specEmptyContracts),
       projectManifest: { ...specAppManifest, rattle: null },
     });
 
@@ -536,7 +535,7 @@ describe('loadProjectContracts', () =>
 
         const second = await loadProjectContracts({ context: context, commandText: 'bell diff' });
 
-        return second.success ? { success: true, value: emptyContracts } : second;
+        return second.success ? { success: true, value: specEmptyContracts } : second;
       },
     });
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });

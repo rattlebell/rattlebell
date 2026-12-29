@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
-import type { BellError } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
 
@@ -18,6 +17,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 
 import { buildSpecClause, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecRunError, getSpecRunResult } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
@@ -106,19 +106,6 @@ const createSpecDiffMachine = async (contracts: SpecContracts, cwd: string): Pro
   };
 };
 
-const parseResult = (run: SpecBellRun): unknown =>
-{
-  return (JSON.parse(run.stdout) as { result: unknown; }).result;
-};
-
-const parseError = (run: SpecBellRun): BellError =>
-{
-  expect(run.exitStatus).toBe(1);
-
-  // What bell writes under --json for an error.
-  return (JSON.parse(run.stdout) as { error: BellError; }).error;
-};
-
 beforeEach(() =>
 {
   fakeRegistry.reset();
@@ -145,7 +132,7 @@ describe('bell diff of two published versions', () =>
     const failingRun = await machine.runDiff([...argv, '--fail-on-weaker']);
 
     expect(run.exitStatus).toBe(0);
-    expect(parseResult(run)).toMatchObject({
+    expect(getSpecRunResult<DiffResult>(run)).toMatchObject({
       kind: 'compared',
       name: 'acme__shapes',
       before: { version: '1.0.0', compiler: specCompiler, origin: 'version-build' },
@@ -155,7 +142,7 @@ describe('bell diff of two published versions', () =>
       failsOnWeaker: false,
     });
     expect(failingRun.exitStatus).toBe(testCase.exitStatus);
-    expect(parseResult(failingRun)).toMatchObject({ failsOnWeaker: true });
+    expect(getSpecRunResult<DiffResult>(failingRun)).toMatchObject({ failsOnWeaker: true });
   });
 
   it('takes the newest version that is not yanked for the later one', async () =>
@@ -165,7 +152,10 @@ describe('bell diff of two published versions', () =>
 
     const run = await machine.runDiff(['@acme/shapes@1.0.0', '--json']);
 
-    expect(parseResult(run)).toMatchObject({ before: { version: '1.0.0' }, after: { version: '1.1.0' } });
+    expect(getSpecRunResult<DiffResult>(run)).toMatchObject({
+      before: { version: '1.0.0' },
+      after: { version: '1.1.0' },
+    });
   });
 
   it('asks for the later version where none counts as the newest, and still compares a yanked one', async () =>
@@ -204,7 +194,7 @@ describe('bell diff of two published versions', () =>
     serveSpecShapes({ '1.0.0': {}, '1.1.0': {}, [testCase.pending]: { platform: 'pending' } });
     const machine = await createSpecDiffMachine({ '1.0.0': [scale], '1.1.0': [scale] }, '/nowhere');
 
-    expect(parseError(await machine.runDiff(['@acme/shapes@1.0.0', '--json'])))
+    expect(getSpecRunError(await machine.runDiff(['@acme/shapes@1.0.0', '--json'])))
       .toMatchObject({ code: 'version-not-accepted', fix: testCase.fix });
   });
 
@@ -225,7 +215,7 @@ describe('bell diff of two published versions', () =>
     const contracts: SpecContracts = { '1.0.0': [scale], '1.1.0': [scale], [testCase.rejected]: 'rejected' };
     const machine = await createSpecDiffMachine(contracts, '/nowhere');
 
-    const error = parseError(await machine.runDiff(['@acme/shapes@1.0.0', '--json']));
+    const error = getSpecRunError(await machine.runDiff(['@acme/shapes@1.0.0', '--json']));
 
     expect(error.code).toBe('build-failed');
     expect(error.fix).toContain(`${testCase.way}, or read the contracts in the source of this one`);
@@ -264,7 +254,7 @@ describe('bell diff of a project', () =>
     const run = await runInstalledDiff({ projectVersion: '1.1.1', contracts: { '1.1.0': [scale], '1.1.1': [] } });
 
     expect(run.exitStatus).toBe(0);
-    expect(parseResult(run)).toMatchObject({
+    expect(getSpecRunResult<DiffResult>(run)).toMatchObject({
       kind: 'compared',
       before: { version: '1.1.0', origin: 'version-build' },
       after: { version: '1.1.1', origin: 'project-build' },
@@ -280,7 +270,7 @@ describe('bell diff of a project', () =>
   {
     serveSpecShapes({ '1.0.0': {}, '1.1.0': { platform: 'pending' } });
 
-    const error = parseError(await runInstalledDiff({ projectVersion: '1.1.1', contracts: { '1.1.1': [scale] } }));
+    const error = getSpecRunError(await runInstalledDiff({ projectVersion: '1.1.1', contracts: { '1.1.1': [scale] } }));
 
     expect(error.code).toBe('version-not-accepted');
     expect(error.fix).not.toContain('Name another version');
@@ -293,7 +283,7 @@ describe('bell diff of a project', () =>
   {
     serveSpecShapes({ '1.1.0': {} });
 
-    const error = parseError(
+    const error = getSpecRunError(
       await runInstalledDiff({ projectVersion: '1.1.1', contracts: { '1.1.0': 'rejected', '1.1.1': [scale] } }),
     );
 
@@ -341,7 +331,11 @@ describe('bell diff of a project', () =>
     const run = await machine.runDiff(['--json', '--fail-on-weaker']);
 
     expect(run.exitStatus).toBe(0);
-    expect(parseResult(run)).toEqual({ kind: 'no-published-version', name: 'acme__shapes', version: '1.0.0' });
+    expect(getSpecRunResult<DiffResult>(run)).toEqual({
+      kind: 'no-published-version',
+      name: 'acme__shapes',
+      version: '1.0.0',
+    });
     expect(fakeRegistry.requests).toHaveLength(testCase.requestCount);
     expect(machine.proofSystem.starts).toEqual([]);
   });

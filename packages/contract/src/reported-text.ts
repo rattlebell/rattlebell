@@ -64,3 +64,6 @@ export const buildTimedOutAnswer = (timeoutSeconds: number): CheckAnswer =>
 {
   return { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: timeoutSeconds } };
 };
+
+// Of a package the run ended before.
+export const notReachedAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };

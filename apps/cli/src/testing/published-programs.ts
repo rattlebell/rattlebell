@@ -2,11 +2,7 @@ import type { SpecRegistry, SpecRequest } from '@rattlebell/child-process/spec-r
 import type { CommandOptions } from '@rattlebell/contract/commands';
 import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { PackageVersion } from '@rattlebell/contract/package-document';
-import type {
-  SpecPackageVersionParams,
-  SpecPlatform,
-  SpecProgramSet,
-} from '@rattlebell/contract/package-document.fixtures';
+import type { SpecPackageVersionParams, SpecProgramSet } from '@rattlebell/contract/package-document.fixtures';
 import type { Integrity } from '@rattlebell/contract/versions';
 import type { RequestListener } from 'node:http';
 
@@ -26,14 +22,14 @@ import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { SpecDocker } from './docker.ts';
+import type { SpecRelease } from './tarballs.ts';
 
 import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
 import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from '../lib/program-approvals.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
 import { createSpecDocker } from './docker.ts';
-import { buildSpecCrateManifest } from './project-crates.ts';
-import { buildSpecTarball } from './tarballs.ts';
+import { buildSpecReleaseTarball } from './tarballs.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
 
 export const answerBytes = (bytes: Buffer): RequestListener =>
@@ -113,28 +109,12 @@ export const answerSpecPackage = (name: string, versions: SpecOtherVersion[]): R
   return { [`/api/v1/packages/${name}/document`]: answerDocument(name, packageVersions) };
 };
 
-export type SpecRelease = {
-  version: string;
-  dependencies?: Record<string, string>;
-  // Beside the manifest; left out, a library whose source names its version.
-  files?: Record<string, string>;
-  platform?: SpecPlatform;
-};
-
 // The answers of the registry for a library with these releases: its document, and the tarball of each.
 export const answerSpecReleases = (name: string, releases: SpecRelease[]): Record<string, RequestListener> =>
 {
-  const published = releases.map(({ files, ...release }) =>
+  const published = releases.map((release) =>
   {
-    const tarball = buildSpecTarball({
-      manifest: buildSpecCrateManifest({
-        name: name,
-        version: release.version,
-        root: 'src/lib.rt',
-        dependencies: release.dependencies ?? {},
-      }),
-      files: files ?? { 'src/lib.rt': `// ${name} ${release.version}\n` },
-    });
+    const tarball = buildSpecReleaseTarball(name, release);
 
     return {
       version: { ...release, integrity: tarball.version.integrity },

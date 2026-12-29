@@ -14,12 +14,14 @@ import type { BisectOutcome, BisectResult } from '../resolve/bisect/bisect-resul
 import type { BisectInputs } from '../resolve/bisect/changes.ts';
 import type { SpecMachine } from '../testing/locked-project.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
+import type { SpecRelease } from '../testing/tarballs.ts';
 import type { SpecVersions } from '../testing/version-prover.ts';
 
 import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
+import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import {
   buildContradictingDependencies,
@@ -36,31 +38,21 @@ import { loadSpecFolderContents } from '../testing/folder-contents.ts';
 import { createSpecMachine } from '../testing/locked-project.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { buildSpecAppLockfile, buildSpecCrateManifest } from '../testing/project-crates.ts';
-import { specAcceptedAnswer } from '../testing/proof-system.ts';
+import { specAcceptedAnswer, specRefusedAnswer } from '../testing/proof-system.ts';
 import { listLeftWorkFolders } from '../testing/resolved-packages.ts';
-import { serveSpecArchives, serveSpecToolchainList, serveSpecVersions } from '../testing/served-answers.ts';
-import { serveSpecTarball } from '../testing/tarballs.ts';
+import { serveSpecArchives, serveSpecReleases, serveSpecToolchainList } from '../testing/served-answers.ts';
 import { createTemporaryFolderOfFiles } from '../testing/temporary-folder.ts';
 import {
   createSpecVersionProver,
   isSpecVersionAtLeast,
   specEmptyContracts,
-  specRefusedAnswer,
   specUndecidedAnswer,
 } from '../testing/version-prover.ts';
 import { bisectProject } from './bisect-run.ts';
 
-type SpecServedVersion = {
-  version: string;
-  dependencies?: Record<string, string>;
-  // Those its crate names and the registry does not list.
-  unlistedDependencies?: Record<string, string>;
-  state?: 'unpublished';
-};
-
 type SpecMoves = {
   // The versions the registry lists of each package.
-  packages: Record<string, SpecServedVersion[]>;
+  packages: Record<string, SpecRelease[]>;
   // The version of each lockfile, by name.
   earlier: Record<string, string>;
   current: Record<string, string>;
@@ -70,13 +62,15 @@ type SpecMoves = {
   locals?: Record<string, { path: string; dependencies: Record<string, string>; }>;
 };
 
-const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 90 } };
-
 const machineError: BellError = { code: 'docker-run-failed', message: 'Docker refused.', fix: 'Start Docker.' };
 
 const INTERRUPTED_REASON = 'The run was interrupted before this was known.';
 
-const listServed = (...versions: string[]): SpecServedVersion[] =>
+// A search gives up only after 20,000 versions, which takes seconds. Thirteen contradicting packages are the fewest that
+// reach that bound; the search settles twelve before it.
+const GIVE_UP_TIMEOUT_MS = 30_000;
+
+const listServed = (...versions: string[]): SpecRelease[] =>
 {
   return versions.map((version) => ({ version: version }));
 };
@@ -95,27 +89,7 @@ const proveBroken = (isBroken: (versions: SpecVersions) => boolean): SpecProofSy
 
 const serveSpecMoves = (packages: SpecMoves['packages']): LockedRegistryVersion[] =>
 {
-  return Object.entries(packages).flatMap(([name, versions]) =>
-  {
-    const served = versions.map(({ unlistedDependencies = {}, ...fields }) =>
-    {
-      const locked = serveSpecTarball({
-        manifest: buildSpecCrateManifest({
-          name: name,
-          version: fields.version,
-          root: 'src/lib.rt',
-          dependencies: { ...fields.dependencies, ...unlistedDependencies },
-        }),
-        files: { 'src/lib.rt': `// ${name} ${fields.version}\n` },
-      });
-
-      return { ...fields, ...locked };
-    });
-
-    serveSpecVersions(served);
-
-    return served;
-  });
+  return Object.entries(packages).flatMap(([name, releases]) => serveSpecReleases(name, releases));
 };
 
 const buildSpecMovesLockfile = (params: {
@@ -492,7 +466,7 @@ describe('bisectProject', () =>
     },
     {
       title: 'a timeout',
-      answer: timedOutAnswer,
+      answer: buildTimedOutAnswer(90),
       text: 'app 1.0.0 is undecided, since the timeout of 90 seconds stopped the proof.',
     },
   ])('steps over $title between, and names it beside the finding', async (testCase) =>
@@ -590,7 +564,7 @@ describe('bisectProject', () =>
       reason:
         'The search for versions of the other packages that fit together with these gave up, so nobody knows whether there are any.',
     },
-  ])('records why no proof was possible where $title', async ({ moves, reason }) =>
+  ])('records why no proof was possible where $title', { timeout: GIVE_UP_TIMEOUT_MS }, async ({ moves, reason }) =>
   {
     const project = await createSpecBisectProject(proveBroken(() => true));
 
@@ -666,7 +640,7 @@ describe('bisectProject', () =>
   ])('ends with the way on where such a crate is that of the $title end', async (testCase) =>
   {
     const project = await createSpecBisectProject(proveBroken(isGeometryBroken));
-    const versions = listServed('1.0.0', '2.0.0', '2.1.0', '3.0.0').map((served): SpecServedVersion =>
+    const versions = listServed('1.0.0', '2.0.0', '2.1.0', '3.0.0').map((served): SpecRelease =>
     {
       return served.version === testCase.version ? { ...served, unlistedDependencies: { json: '*' } } : served;
     });
@@ -851,7 +825,7 @@ describe('bisectProject', () =>
       {
         interruptProcess();
 
-        return specEmptyContracts;
+        return { success: true, value: specEmptyContracts };
       },
     });
     const project = await createSpecBisectProject(proofSystem);
