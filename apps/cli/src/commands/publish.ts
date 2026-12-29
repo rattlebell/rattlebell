@@ -15,16 +15,19 @@ import {
   listPackageEntries,
   listPackageNames,
 } from '@rattlebell/contract/names';
+import { packedRules } from '@rattlebell/proof-system/package-rules';
 
 import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { fetchActionsOidcToken, findActionsEnvironment } from '../lib/github-actions.ts';
+import { loadPackageCrate, loadPackagePrograms } from '../lib/installed-crates.ts';
 import { buildNetworkRequiredError } from '../lib/offline.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { buildRegistryClient } from '../lib/registry.ts';
 import { buildNext, buildNote, buildStatus } from '../output/blocks.ts';
 import { listArchiveLines } from '../output/packed-archive.ts';
+import { findCrateFaultsRefusal, findMissingRootFilesRefusal } from '../resolve/package-folder.ts';
 
 type PublishResultDryRun = {
   isDryRun: true;
@@ -266,11 +269,47 @@ export const packPublishableProject = async (params: {
     return localPackages;
   }
 
+  const crate = await loadPackageCrate({
+    manifest: project.value.manifest,
+    folderPath: project.value.folderPath,
+    rules: packedRules,
+  });
+
+  if (!crate.success)
+  {
+    return crate;
+  }
+
+  const programs = await loadPackagePrograms(crate.value, packedRules);
+
+  if (!programs.success)
+  {
+    return programs;
+  }
+
+  const crateFaultsRefusal = findCrateFaultsRefusal({ crate: crate.value, programs: programs.value });
+
+  if (crateFaultsRefusal !== null)
+  {
+    return { success: false, error: crateFaultsRefusal };
+  }
+
   const packed = await packPackageFolder(project.value.folderPath);
 
   if (!packed.success)
   {
     return packed;
+  }
+
+  const missingRootFilesRefusal = findMissingRootFilesRefusal({
+    crate: crate.value,
+    programs: programs.value,
+    archive: packed.value,
+  });
+
+  if (missingRootFilesRefusal !== null)
+  {
+    return { success: false, error: missingRootFilesRefusal };
   }
 
   const overriddenNames = listPackageNames(project.value.manifest.overrides);

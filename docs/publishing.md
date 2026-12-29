@@ -55,9 +55,9 @@ A published package carries only the files the allowlist takes:
 - license and notice files;
 - `rattlebell.json`, `antt-project.json`, and `BUILD.bazel`.
 
-Its [programs](/docs/manifest#programs) below `bins/` travel as sources, like the rest. It carries no binary, no script, and no symlink, and no `Rattle.json`.
+Its [programs](/docs/manifest#programs) below `bins/` and its internal crates below `crates/` travel as sources, like the rest. It carries no binary, no script, and no symlink, and no `Rattle.json`.
 
-A folder with a `rattlebell.json` of its own is another package, at any depth. The package carries nothing of it, and `bell pack` and `bell publish` name each such folder they left out. Publish it from its own folder. A build and a proof on your machine still read one below `src/`, `specs/`, `lemmas/`, or `proofs/`, so keep it out of these folders: the published version lacks its files.
+A folder with a `rattlebell.json` of its own is another package, at any depth. The package carries nothing of it, and `bell pack` and `bell publish` name each such folder they left out. Publish it from its own folder. A build and a proof on your machine still read one below `src/`, `specs/`, `lemmas/`, or `proofs/`, so keep it out of these folders: the published version lacks its files. Where one of these files is the root file of the package, of a program, or of an internal crate, both commands refuse the package. A folder right below `bins/` or `crates/` with a `rattlebell.json` of its own is no program and no internal crate of this package.
 
 `rattlebell.json` is packed without `overrides`, which only your project reads: a project that depends on the package resolves the ranges the package declares. See [Dependencies](/docs/dependencies). It is packed without the pin [rattle](/docs/manifest#rattle) too, since the project that installs the package picks the compiler, and without the [scripts](/docs/manifest#scripts), which only your project runs.
 
@@ -73,5 +73,19 @@ A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at mos
 - A manifest with `"private": true` is refused: a private package is never published. One with `"private": false` publishes, and the packed `rattlebell.json` leaves the key out. See [Manifest](/docs/manifest#private).
 - A `readme` that names a file the package does not carry, or one that is no Markdown file, is refused with `invalid-manifest`. See [Manifest](/docs/manifest#readme).
 - A path dependency without a range is refused. One that names a range, such as `{ "path": "../strings", "version": "^2.1.0" }`, is published as that range, once its folder holds a version the range takes; see [Dependencies](/docs/dependencies). `--dry-run` packs the same bytes a publish sends.
+- A fault in the folder of the package is refused with `invalid-package-folder`; see [The folder of the package](#the-folder-of-the-package).
 - Each dependency must have a published version that satisfies its range and is not [yanked](/docs/unpublishing#yanking).
 - A version number is never used again, even after the version was [unpublished](/docs/unpublishing). To publish a change, raise `version` in [rattlebell.json](/docs/manifest) with `bell version`.
+
+### The folder of the package
+
+`bell pack` and `bell publish` read `crates/` and `bins/` before they pack, without a compiler, and refuse with `invalid-package-folder` what the platform would refuse, before a version number is spent:
+
+- a folder in `crates/` or `bins/` without a root file or with two, or with a name no internal crate and no [program](/docs/manifest#programs) can have;
+- a link in one of them, or a source file right in it;
+- an internal crate whose whole name, such as `acme__http___codec` for `crates/codec` of `@acme/http`, has more than 64 characters;
+- more than 32 internal crates, or more than 32 programs;
+- internal crates that use each other in a circle;
+- a package that would lack the root file of the package itself, of a program, or of an internal crate.
+
+The message names every fault found. These checks prove nothing: run [bell prove](/docs/proving) before you publish.

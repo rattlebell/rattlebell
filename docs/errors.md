@@ -46,6 +46,12 @@ These codes come from `bell new` and `bell init`, which [start a project](/docs/
 - `folder-exists`: a folder, a file, or a link stands where `bell new` would make the folder of the project. The command changed nothing. The fix is another name, or `bell init` in that folder.
 - `manifest-exists`: the folder holds a `rattlebell.json` already, whatever stands in it, and no command overwrites one. The fix is to edit that file.
 
+## Package folder errors
+
+This code comes from `bell pack` and `bell publish`, with `--dry-run` too, which [check the folder of the package](/docs/publishing#the-folder-of-the-package) before anything is written or sent:
+
+- `invalid-package-folder`: the platform would refuse the package for what stands in its folder, so no version number is spent on it. Something in `crates/` is no internal crate or something in `bins/` is no program, such as a folder without a root file, the internal crates use each other in a circle, there are too many of either, or the package would lack the root file of one of its crates, such as where a folder with a `rattlebell.json` of its own holds that file. The message names every fault it found. The fix is to mend each one, then to run the command again.
+
 ## Confirmation errors
 
 This code comes from a command that shows what a step does, and may ask a person, before it goes on:

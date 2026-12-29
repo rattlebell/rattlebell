@@ -79,6 +79,7 @@ export const bellErrorStatus = {
   'command-taken': null,
   'registry-mismatch': null,
   'kept-programs-busy': null,
+  'invalid-package-folder': null,
   'tarball-exists': null,
   'not-in-graph': null,
   'confirmation-required': null,
