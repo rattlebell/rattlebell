@@ -261,7 +261,7 @@ export const addPackageTool = defineTool({
 
     const packageText = formatPackageDisplayName(name.value);
     const added = await addCommand.run({
-      options: { 'allow-young': false, 'unsafe': false, 'allow-failed-proof': false },
+      options: { 'path': null, 'allow-young': false, 'unsafe': false, 'allow-failed-proof': false },
       positionals: [input.range === undefined ? packageText : `${packageText}@${input.range}`],
     }, context);
 

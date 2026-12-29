@@ -132,7 +132,15 @@ For a program you run without a project, [bell x --allow-young](/docs/published-
 
 ## Path dependencies
 
-For local work, a dependency can point to the folder of another package on this machine, and name the range of the registry it stands for:
+For local work, point a dependency at another package on this machine.
+
+```sh
+bell add --path ../strings
+```
+
+Give the folder relative to your current directory or as an absolute path. bell reads the name from the `rattlebell.json` in that folder, writes a path relative to your project's manifest, and installs the dependencies of both packages. Use a separate call for each folder.
+
+For a new dependency, bell writes the path alone. If the project already declares a range for that name, bell keeps it as `version` and checks it against the local package. A dependency moves from `unsafeDependencies` or `failedProofDependencies` to `dependencies` and loses its waiver. For example, switching `acme__strings` from the registry range `^2.1.0` to the folder above gives this entry.
 
 ```json
 {
