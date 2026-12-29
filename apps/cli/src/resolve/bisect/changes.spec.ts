@@ -14,6 +14,7 @@ import {
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
 
 import { getSpecError, getSpecValue } from '../../testing/bell-result.ts';
+import { listSpecPackagesAtVersions } from '../../testing/dependency-commands.ts';
 import { buildSpecIntegrity } from '../../testing/package-documents.ts';
 import { getSpecLockedVersions, listSpecVersions, specDocumentError } from '../../testing/resolver-world.ts';
 import { buildSpecLeftOut } from './bisect-result.fixtures.ts';
@@ -630,18 +631,48 @@ describe('listStateVersions', () =>
   {
     const { inputs, plan } = await loadPlan(jsonAndYaml);
 
-    expect(listStateVersions({ plan: plan, state: [3, 1], lockfile: inputs.current }))
-      .toEqual([{ name: 'json', version: '2.0.0' }, { name: 'yaml', version: '1.1.0' }]);
+    expect(listStateVersions({ inputs: inputs, plan: plan, state: [3, 1], lockfile: inputs.current }))
+      .toEqual(listSpecPackagesAtVersions({ json: '2.0.0', yaml: '1.1.0' }));
   });
 
   it('lists the versions of the plan for a state without a graph', async () =>
   {
-    const { plan } = await loadPlan(jsonAndYaml);
+    const single = await loadPlan(jsonAndYaml);
     const joined = await loadPlan(httpWithJson);
 
-    expect(listStateVersions({ plan: plan, state: [1, 0], lockfile: null }))
-      .toEqual([{ name: 'json', version: '1.1.0' }, { name: 'yaml', version: '1.0.0' }]);
-    expect(listStateVersions({ plan: joined.plan, state: [1], lockfile: null }))
-      .toEqual([{ name: 'http', version: '1.0.0' }, { name: 'json', version: '1.1.0' }]);
+    expect(listStateVersions({ ...single, state: [1, 0], lockfile: null }))
+      .toEqual(listSpecPackagesAtVersions({ json: '1.1.0', yaml: '1.0.0' }));
+    expect(listStateVersions({ ...joined, state: [1], lockfile: null }))
+      .toEqual(listSpecPackagesAtVersions({ http: '1.0.0', json: '1.1.0' }));
+  });
+
+  // yaml moves, bytes stands in the current lockfile alone, and text in both at one version.
+  const bytesComingIn: SpecBisect = {
+    project: { dependencies: { text: '*', yaml: '*' } },
+    packages: {
+      bytes: listSpecVersions('1.0.0'),
+      text: listSpecVersions('1.0.0'),
+      yaml: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { bytes: '*' } }],
+    },
+    earlier: { text: '1.0.0', yaml: '1.0.0' },
+    current: { bytes: '1.0.0', text: '1.0.0', yaml: '2.0.0' },
+  };
+
+  it('lists a package of one lockfile alone behind those of the plan, and none that both hold at one version', async () =>
+  {
+    const { inputs, plan } = await loadPlan(bytesComingIn);
+
+    expect(listStateVersions({ inputs: inputs, plan: plan, state: [1], lockfile: inputs.current }))
+      .toEqual(listSpecPackagesAtVersions({ yaml: '2.0.0', bytes: '1.0.0' }));
+    expect(listStateVersions({ inputs: inputs, plan: plan, state: [0], lockfile: inputs.earlier }))
+      .toEqual(listSpecPackagesAtVersions({ yaml: '1.0.0' }));
+  });
+
+  it('lists nothing for a plan without a change, also where a package is new', async () =>
+  {
+    const { inputs, plan } = await loadPlan({ ...bytesComingIn, earlier: { text: '1.0.0' } });
+
+    expect(plan.changes).toEqual([]);
+    expect(listStateVersions({ inputs: inputs, plan: plan, state: [], lockfile: inputs.current })).toEqual([]);
   });
 });

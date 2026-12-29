@@ -2,7 +2,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageAtVersion, PackageName } from '@rattlebell/contract/names';
 import type {
   PackageDocument,
   PackageVersion,
@@ -232,6 +232,15 @@ export const toSpecName = (text: string): PackageName =>
 export const toSpecVersion = (text: string): Version =>
 {
   return versionSchema.parse(text);
+};
+
+// Of the version of each package, by name.
+export const listSpecPackagesAtVersions = (versions: Record<string, string>): PackageAtVersion[] =>
+{
+  return Object.entries(versions).map(([name, version]) =>
+  {
+    return { name: toSpecName(name), version: toSpecVersion(version) };
+  });
 };
 
 const toPackageKey = (name: string, version: string): string =>

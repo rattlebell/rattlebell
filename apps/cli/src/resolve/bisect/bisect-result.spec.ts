@@ -4,6 +4,7 @@ import type { BisectPlan } from './bisect-plan.ts';
 import type { BisectOutcome, Culprit } from './bisect-result.ts';
 import type { BisectEndWithoutFind } from './search.ts';
 
+import { listSpecPackagesAtVersions } from '../../testing/dependency-commands.ts';
 import {
   buildSpecBisectResult,
   buildSpecCulprit,
@@ -12,7 +13,7 @@ import {
   buildSpecReplacedStart,
 } from './bisect-result.fixtures.ts';
 import { bisectEndToOutcome, getBisectExitStatus, listChangeNames, listOpenPartnerNames } from './bisect-result.ts';
-import { listSpecBisectedVersions, specBisectPlan } from './bisect.fixtures.ts';
+import { specBisectPlan } from './bisect.fixtures.ts';
 
 const planWithReplacedStart: BisectPlan = {
   ...specBisectPlan,
@@ -49,7 +50,7 @@ describe('listOpenPartnerNames', () =>
     };
 
     expect(listNames(buildSpecCulprit([yaml]))).toEqual(['http', 'json']);
-    expect(listNames(buildSpecCulprit([yaml], { broughtAlong: listSpecBisectedVersions({ json: '2.0.0' }) })))
+    expect(listNames(buildSpecCulprit([yaml], { broughtAlong: listSpecPackagesAtVersions({ json: '2.0.0' }) })))
       .toEqual(['http']);
     expect(listNames(buildSpecCulprit([
       yaml,

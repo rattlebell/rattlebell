@@ -7,14 +7,16 @@ import type { SpecBisect } from './bisect.fixtures.ts';
 import type { Restore } from './restore.ts';
 
 import { getSpecError, getSpecValue } from '../../testing/bell-result.ts';
+import { listSpecPackagesAtVersions } from '../../testing/dependency-commands.ts';
 import { listSpecVersions, specDocumentError } from '../../testing/resolver-world.ts';
 import {
   buildSpecApiBringingJson,
   buildSpecBisectInputs,
-  listSpecBisectedVersions,
   refuseSpecNewestJson,
+  refuseSpecNewestZlib,
   searchSpecBisect,
   specJsonComingBack,
+  specZlibComingIn,
 } from './bisect.fixtures.ts';
 import { listRestoredChanges } from './found-culprits.ts';
 import { loadRestore } from './restore.ts';
@@ -38,9 +40,9 @@ const loadSpecRestore = (fixture: RestoreFixture, changes: SpecRestoredChange[])
     changes: changes.map(({ culprits, others = {}, broughtAlong = {} }) =>
     {
       return {
-        culprits: listSpecBisectedVersions(culprits),
-        packages: listSpecBisectedVersions({ ...culprits, ...others }),
-        broughtAlong: listSpecBisectedVersions(broughtAlong),
+        culprits: listSpecPackagesAtVersions(culprits),
+        packages: listSpecPackagesAtVersions({ ...culprits, ...others }),
+        broughtAlong: listSpecPackagesAtVersions(broughtAlong),
       };
     }),
     registry: fixture.registry ?? null,
@@ -258,6 +260,33 @@ describe('loadRestore', () =>
       movesAlong: [{ kind: 'removed', name: 'json' }],
     });
     expect(getSpecValue(held)).toEqual({ kind: 'none', refusal: { kind: 'no-graph' } });
+  });
+
+  it('offers no call that leaves a package that is new in the project', async () =>
+  {
+    const loadFoundRestore = async (fixture: SpecBisect): Promise<Restore> =>
+    {
+      const { inputs, search } = await searchSpecBisect(fixture, refuseSpecNewestZlib);
+
+      return getSpecValue(
+        await loadRestore({ inputs: inputs, changes: listRestoredChanges(search), registry: null }),
+      );
+    };
+    const webAlone: SpecBisect = {
+      ...specZlibComingIn,
+      project: { dependencies: { web: '*' } },
+      earlier: { web: '1.0.0' },
+      current: { web: '2.0.0', zlib: '1.0.0' },
+    };
+
+    // Beside web 1.0.0, zip 2.0.0 would keep zlib 1.0.0.
+    expect(await loadFoundRestore(specZlibComingIn)).toEqual({ kind: 'none', refusal: { kind: 'no-graph' } });
+    expect(await loadFoundRestore(webAlone)).toEqual({
+      kind: 'command',
+      command: 'bell add web@1.0.0',
+      addsDependencies: [],
+      movesAlong: [{ kind: 'removed', name: 'zlib', leftVersion: '1.0.0' }],
+    });
   });
 
   it.each<{ title: string; fixture: RestoreFixture; culprits: Record<string, string>; refusal: object; }>([

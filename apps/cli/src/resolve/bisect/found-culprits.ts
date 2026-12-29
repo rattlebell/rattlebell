@@ -14,7 +14,8 @@ import { isSameState } from './search.ts';
 
 type BisectStateRecordProved = {
   kind: 'proved';
-  // Of each package of a change that the graph of the state holds.
+  // Of each package that the graph of the state holds, less those that both lockfiles hold at one version; empty where
+  // the plan has no change.
   versions: PackageAtVersion[];
   // refused where a package is, else undecided or uncheckable where one is, else accepted.
   answer: CrateAnswer['answer']['state'];
@@ -24,7 +25,7 @@ type BisectStateRecordProved = {
 
 type BisectStateRecordNotProved = {
   kind: 'not-proved';
-  // As for a proved one, and of each package of a change for a state without a graph.
+  // As for a proved one, and of each package of a change alone for a state without a graph.
   versions: PackageAtVersion[];
   // Why no proof ran to an answer, as a sentence.
   reason: string;
@@ -46,14 +47,17 @@ export type FoundPackage = {
 
 // A change that turns the answer.
 export type FoundCulprit = {
-  // Those of the change that differ between its last good and its first bad step, then each further moved package that
-  // came back into the graph with them. No proof told them apart.
+  // Those of the change that differ between its last good and its first bad step, then each further package, moved or new
+  // in the project, that took its version in the graph with them, and that accepted graphs held at other versions alone.
+  // No proof told them apart.
   packages: [FoundPackage, ...FoundPackage[]];
-  // Each further moved package that came into the graph with them, and that no accepted graph held at any version.
+  // Each further package, moved or new in the project, that came into the graph with them, and that no accepted graph
+  // held at any version.
   broughtAlong: PackageAtVersion[];
   // Of the first state that is refused.
   unproved: CrateAnswer[];
-  // The versions between the last good one and the first bad one, any of which can be the first bad one.
+  // The versions between the last good one and the first bad one, any of which can be the first bad one. Of moved packages
+  // alone, since the plan knows no versions of a new one.
   leftOut: LeftOutVersion[];
 };
 
@@ -61,10 +65,10 @@ export type FoundCulprit = {
 export type RestoredChange = {
   // The packages of the culprit, each at its last good version.
   culprits: PackageAtVersion[];
-  // Every package of the change that stands at another version today, and each further one that came back into the graph
-  // with it, each at its last good version.
+  // Every package of the change that stands at another version today, and each further one that took its version in the
+  // graph with it, moved or new in the project, each at its last good version.
   packages: PackageAtVersion[];
-  // Those without a good version to go back to, each at the version it must not keep.
+  // Those without a good version to go back to, moved or new in the project, each at the version it must not keep.
   broughtAlong: PackageAtVersion[];
 };
 
@@ -174,27 +178,44 @@ const getStep = (state: BisectState, index: number): number =>
   return state[index] ?? 0;
 };
 
-// Of the accepted states before the bad step of the found change, the version in the one nearest to the first bad state
-// by the steps of the package; null where the graph of none holds it.
-const findAcceptedVersion = (params: {
+// The accepted states before the bad step of the found change, the nearest to its first bad state first.
+const listAcceptedStates = (params: {
   search: FoundSearch;
   foundChange: FoundChange;
   name: PackageName;
-}): Version | null =>
+}): RecordedState[] =>
 {
-  const { index, badState } = params.foundChange;
+  const { index, goodState, badState } = params.foundChange;
   const ownIndex = params.search.plan.changes.findIndex((change) => getStepVersions(change, 0).has(params.name));
-  const [nearestVersion] = params.search.recorded
-    .filter(({ state, record }) =>
-    {
-      return recordToAnswer(record) === 'accepted'
-        && getStep(state, index) < getStep(badState, index)
-        && getStep(state, ownIndex) <= getStep(badState, ownIndex);
-    })
-    .toSorted((left, right) => getStep(right.state, ownIndex) - getStep(left.state, ownIndex))
-    .flatMap(({ record }) => record.versions.filter(({ name }) => name === params.name));
+  const accepted = params.search.recorded.filter(({ state, record }) =>
+  {
+    return recordToAnswer(record) === 'accepted' && getStep(state, index) < getStep(badState, index);
+  });
 
-  return nearestVersion?.version ?? null;
+  // A package outside the plan has no step of its own to measure by, so the last good state is the nearest.
+  if (ownIndex === -1)
+  {
+    return [
+      ...accepted.filter(({ state }) => isSameState(state, goodState)),
+      ...accepted.filter(({ state }) => !isSameState(state, goodState)),
+    ];
+  }
+
+  return accepted
+    .filter(({ state }) => getStep(state, ownIndex) <= getStep(badState, ownIndex))
+    .toSorted((left, right) => getStep(right.state, ownIndex) - getStep(left.state, ownIndex));
+};
+
+// Those of the package in the graphs of listAcceptedStates, in its order; empty where none holds it.
+const listAcceptedVersions = (params: {
+  search: FoundSearch;
+  foundChange: FoundChange;
+  name: PackageName;
+}): Version[] =>
+{
+  return listAcceptedStates(params)
+    .flatMap(({ record }) => record.versions.filter(({ name }) => name === params.name))
+    .map(({ version }) => version);
 };
 
 const findFoundPackages = (search: FoundSearch, foundChange: FoundChange): FoundPackages =>
@@ -202,10 +223,12 @@ const findFoundPackages = (search: FoundSearch, foundChange: FoundChange): Found
   const { good, bad } = getFoundSteps(search.plan, foundChange);
   const [firstMoved, ...furtherMoved] = listMovedVersions(good, bad).map(({ name, version }): FoundPackage =>
   {
+    const [nearestVersion] = listAcceptedVersions({ search: search, foundChange: foundChange, name: name });
+
     return {
       name: name,
       // The search stood at the version of the step also where the graph did not hold the package.
-      lastGoodVersion: findAcceptedVersion({ search: search, foundChange: foundChange, name: name }) ?? version,
+      lastGoodVersion: nearestVersion ?? version,
       firstBadVersion: bad.get(name) ?? version,
     };
   });
@@ -215,33 +238,31 @@ const findFoundPackages = (search: FoundSearch, foundChange: FoundChange): Found
     throw new Error('Two steps of a change of the bisect hold the same versions.');
   }
 
-  const namesBefore = new Set(
-    [
-      ...getStateRecord(search.recorded, foundChange.goodState).versions,
-      firstMoved,
-      ...furtherMoved,
-    ].map(({ name }) => name),
+  const movedNames = new Set([firstMoved, ...furtherMoved].map(({ name }) => name));
+  const goodVersions = new Map(
+    getStateRecord(search.recorded, foundChange.goodState).versions.map(({ name, version }) => [name, version]),
   );
   const cameBack: FoundPackage[] = [];
   const broughtAlong: PackageAtVersion[] = [];
 
   for (const { name, version } of getStateRecord(search.recorded, foundChange.badState).versions)
   {
-    if (namesBefore.has(name))
+    if (movedNames.has(name) || goodVersions.get(name) === version)
     {
       continue;
     }
 
-    const lastGoodVersion = findAcceptedVersion({ search: search, foundChange: foundChange, name: name });
+    const acceptedVersions = listAcceptedVersions({ search: search, foundChange: foundChange, name: name });
+    const [nearestVersion] = acceptedVersions;
 
-    if (lastGoodVersion === null)
+    if (nearestVersion === undefined)
     {
       broughtAlong.push({ name: name, version: version });
     }
-    // A proof accepted a package that comes back at the same version, so it told the two apart.
-    else if (lastGoodVersion !== version)
+    // A proof that accepted the package at this version told it and the change apart.
+    else if (!acceptedVersions.includes(version))
     {
-      cameBack.push({ name: name, lastGoodVersion: lastGoodVersion, firstBadVersion: version });
+      cameBack.push({ name: name, lastGoodVersion: nearestVersion, firstBadVersion: version });
     }
   }
 

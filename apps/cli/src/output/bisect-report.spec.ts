@@ -16,8 +16,7 @@ import {
   buildSpecUnprovedState,
   specWideRestore,
 } from '../resolve/bisect/bisect-result.fixtures.ts';
-import { listSpecBisectedVersions } from '../resolve/bisect/bisect.fixtures.ts';
-import { toSpecName } from '../testing/dependency-commands.ts';
+import { listSpecPackagesAtVersions, toSpecName } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { specAcceptedAnswer, specRefusedAnswer } from '../testing/proof-system.ts';
 import { listBisectBlocks } from './bisect-report.ts';
@@ -240,10 +239,10 @@ ${NEXT_PERSON}
     });
   });
 
-  it('stands with each package that came into the project only with it', () =>
+  it('stands with each package that came into the project with it', () =>
   {
     const bringing = buildSpecCulprit([uncomparedGeometry], {
-      broughtAlong: listSpecBisectedVersions({ yaml: '1.4.0' }),
+      broughtAlong: listSpecPackagesAtVersions({ yaml: '1.4.0' }),
     });
     const single = buildSpecBisectResult(buildSpecFoundOutcome([bringing]));
     const several = buildSpecBisectResult(
@@ -252,11 +251,11 @@ ${NEXT_PERSON}
 
     expect(drawSpecBisect(single).plain).toContain(`geometry 2.1.0 breaks the proof
   The last version that proves is geometry 2.0.0
-  yaml 1.4.0 came into the project only with geometry 2.1.0, so it can be at fault as well
+  yaml 1.4.0 came into the project with geometry 2.1.0, so it can be at fault as well
 `);
     expect(drawSpecBisect(several).plain).toContain(`geometry and @acme/http break the proof only together
   First without a proof: geometry 2.1.0, last with one: geometry 2.0.0
-  yaml 1.4.0 came into the project only with geometry 2.1.0, so it can be at fault as well
+  yaml 1.4.0 came into the project with geometry 2.1.0, so it can be at fault as well
   First without a proof: @acme/http 3.0.0, last with one: @acme/http 2.0.0
 `);
   });

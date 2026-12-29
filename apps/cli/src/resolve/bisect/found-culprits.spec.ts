@@ -2,25 +2,30 @@ import { describe, expect, it } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 
+import type { SpecBisect } from './bisect.fixtures.ts';
 import type { BisectStateRecord, RecordedState } from './found-culprits.ts';
 import type { BisectEndFound } from './search.ts';
 
 import { buildTimedOutAnswer, notReachedAnswer } from '@rattlebell/contract/reported-text';
 
+import { listSpecPackagesAtVersions } from '../../testing/dependency-commands.ts';
 import {
   buildSpecCrateAnswer,
   specAcceptedAnswer,
   specDependencyRefusedAnswer,
   specRefusedAnswer,
 } from '../../testing/proof-system.ts';
+import { listSpecVersions } from '../../testing/resolver-world.ts';
 import {
   buildSpecApiBringingJson,
-  listSpecBisectedVersions,
+  buildSpecBisectInputs,
   refuseSpecNewestJson,
+  refuseSpecNewestZlib,
   searchSpecBisect,
   specBisectPlan,
   specHttpBeforeJson,
   specJsonComingBack,
+  specZlibComingIn,
 } from './bisect.fixtures.ts';
 import { listStateVersions } from './changes.ts';
 import { buildProvedRecord, listFoundCulprits, listRestoredChanges, recordToAnswer } from './found-culprits.ts';
@@ -34,10 +39,12 @@ const uncheckableAnswer: CheckAnswer = {
 const refusedCrate = buildSpecCrateAnswer('app', specRefusedAnswer);
 const acceptedCrate = buildSpecCrateAnswer('geometry', specAcceptedAnswer);
 
+const emptyInputs = buildSpecBisectInputs({ project: {}, packages: {}, earlier: {}, current: {} });
+
 // Of specBisectPlan, whose every graph holds all of its packages.
 const listPlannedVersions = (state: number[]): RecordedState['record']['versions'] =>
 {
-  return listStateVersions({ plan: specBisectPlan, state: state, lockfile: null });
+  return listStateVersions({ inputs: emptyInputs, plan: specBisectPlan, state: state, lockfile: null });
 };
 
 const buildAcceptedState = (state: number[]): RecordedState =>
@@ -55,6 +62,24 @@ const searchSpecCulprits = async (
 ): Promise<ReturnType<typeof listFoundCulprits>> =>
 {
   return listFoundCulprits((await searchSpecBisect(...params)).search);
+};
+
+// json leaves the graph with kit 2.0.0, after a proof accepted json 2.0.0, and comes back with web 2.0.0.
+const jsonLeavingWithKit: SpecBisect = {
+  project: { dependencies: { bytes: '*', kit: '*', web: '*' } },
+  packages: {
+    bytes: listSpecVersions('1.0.0', '2.0.0'),
+    json: listSpecVersions('1.0.0', '2.0.0'),
+    kit: [{ version: '1.0.0', dependencies: { json: '*' } }, { version: '2.0.0' }],
+    web: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { json: '^2.0.0' } }],
+  },
+  earlier: { bytes: '1.0.0', json: '1.0.0', kit: '1.0.0', web: '1.0.0' },
+  current: { bytes: '2.0.0', json: '2.0.0', kit: '2.0.0', web: '2.0.0' },
+};
+
+const refuseNewestWeb = (versions: Record<string, string>): CheckAnswer =>
+{
+  return versions['web'] === '2.0.0' ? specRefusedAnswer : specAcceptedAnswer;
 };
 
 describe('buildProvedRecord', () =>
@@ -76,7 +101,7 @@ describe('buildProvedRecord', () =>
     { title: 'an uncheckable package', answers: [uncheckableAnswer], answer: 'uncheckable', unprovedCount: 1 },
   ])('answers $answer for $title', ({ answers, answer, unprovedCount }) =>
   {
-    const versions = listSpecBisectedVersions({ json: '1.0.0' });
+    const versions = listSpecPackagesAtVersions({ json: '1.0.0' });
     const record = buildProvedRecord(versions, answers.map((crateAnswer) => buildSpecCrateAnswer('app', crateAnswer)));
 
     expect(record).toMatchObject({ kind: 'proved', versions: versions, answer: answer });
@@ -303,17 +328,7 @@ describe('listFoundCulprits', () =>
 
   it('does not name a package that came back at a version a proof accepted without the change', async () =>
   {
-    const culprits = await searchSpecCulprits({
-      project: { dependencies: { bytes: '*', kit: '*', web: '*' } },
-      packages: {
-        bytes: [{ version: '1.0.0' }, { version: '2.0.0' }],
-        json: [{ version: '1.0.0' }, { version: '2.0.0' }],
-        kit: [{ version: '1.0.0', dependencies: { json: '*' } }, { version: '2.0.0' }],
-        web: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { json: '^2.0.0' } }],
-      },
-      earlier: { bytes: '1.0.0', json: '1.0.0', kit: '1.0.0', web: '1.0.0' },
-      current: { bytes: '2.0.0', json: '2.0.0', kit: '2.0.0', web: '2.0.0' },
-    }, (versions) => versions['web'] === '2.0.0' ? specRefusedAnswer : specAcceptedAnswer);
+    const culprits = await searchSpecCulprits(jsonLeavingWithKit, refuseNewestWeb);
 
     expect(culprits.map(({ packages }) => packages.map(({ name }) => name))).toEqual([['web']]);
     expect(culprits).toMatchObject([{ broughtAlong: [] }]);
@@ -331,6 +346,67 @@ describe('listFoundCulprits', () =>
 
     expect(culprits).toMatchObject([{ broughtAlong: [{ name: 'json', version: version }] }]);
     expect(culprits[0].packages.map(({ name }) => name)).toEqual(['api']);
+  });
+
+  it('names a package that is new in the project beside the one that brings it', async () =>
+  {
+    const culprits = await searchSpecCulprits(specZlibComingIn, refuseSpecNewestZlib);
+
+    expect(culprits).toMatchObject([{
+      packages: [{ name: 'web', lastGoodVersion: '1.0.0', firstBadVersion: '2.0.0' }],
+      broughtAlong: [{ name: 'zlib', version: '1.0.0' }],
+    }]);
+  });
+
+  it('names a new package with the other version of it that the last good graph holds', async () =>
+  {
+    const culprits = await searchSpecCulprits({
+      project: { dependencies: { web: '*' } },
+      packages: {
+        web: [
+          { version: '1.0.0' },
+          { version: '1.5.0', dependencies: { zlib: '^0.9.0' } },
+          { version: '2.0.0', dependencies: { zlib: '^1.0.0' } },
+        ],
+        zlib: listSpecVersions('0.9.0', '1.0.0'),
+      },
+      earlier: { web: '1.0.0' },
+      current: { web: '2.0.0', zlib: '1.0.0' },
+    }, refuseSpecNewestZlib);
+
+    expect(culprits).toMatchObject([{
+      packages: [
+        { name: 'web', lastGoodVersion: '1.5.0', firstBadVersion: '2.0.0' },
+        { name: 'zlib', lastGoodVersion: '0.9.0', firstBadVersion: '1.0.0' },
+      ],
+      broughtAlong: [],
+    }]);
+  });
+
+  it('does not name a new package that an accepted graph other than the last good one held', async () =>
+  {
+    const { search } = await searchSpecBisect({
+      ...jsonLeavingWithKit,
+      packages: {
+        ...jsonLeavingWithKit.packages,
+        json: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { zlib: '*' } }],
+        zlib: listSpecVersions('1.0.0'),
+      },
+      current: { ...jsonLeavingWithKit.current, zlib: '1.0.0' },
+    }, refuseNewestWeb);
+    const acceptedNames = search.recorded
+      .filter(({ record }) => recordToAnswer(record) === 'accepted')
+      .map(({ record }) => record.versions.map(({ name }) => name));
+    const culprits = listFoundCulprits(search);
+
+    // The last one is the last good graph.
+    expect(acceptedNames).toEqual([
+      ['bytes', 'json', 'kit', 'web'],
+      ['bytes', 'json', 'kit', 'web', 'zlib'],
+      ['bytes', 'kit', 'web'],
+    ]);
+    expect(culprits).toMatchObject([{ broughtAlong: [] }]);
+    expect(culprits[0].packages.map(({ name }) => name)).toEqual(['web']);
   });
 
   it('names both packages of a pair, and lists a version of either that a step without an answer held once', async () =>
@@ -374,13 +450,13 @@ describe('listRestoredChanges', () =>
 
     expect(changes).toEqual([
       {
-        culprits: listSpecBisectedVersions({ yaml: '2.0.0' }),
-        packages: listSpecBisectedVersions({ yaml: '2.0.0' }),
+        culprits: listSpecPackagesAtVersions({ yaml: '2.0.0' }),
+        packages: listSpecPackagesAtVersions({ yaml: '2.0.0' }),
         broughtAlong: [],
       },
       {
-        culprits: listSpecBisectedVersions({ json: '1.2.0' }),
-        packages: listSpecBisectedVersions({ http: '1.0.0', json: '1.2.0' }),
+        culprits: listSpecPackagesAtVersions({ json: '1.2.0' }),
+        packages: listSpecPackagesAtVersions({ http: '1.0.0', json: '1.2.0' }),
         broughtAlong: [],
       },
     ]);
@@ -389,7 +465,7 @@ describe('listRestoredChanges', () =>
   it('sends a package that came back to the last version a proof accepted', async () =>
   {
     const { search } = await searchSpecBisect(specJsonComingBack, refuseSpecNewestJson);
-    const goodVersions = listSpecBisectedVersions({ web: '1.0.0', json: '1.0.0' });
+    const goodVersions = listSpecPackagesAtVersions({ web: '1.0.0', json: '1.0.0' });
 
     expect(listRestoredChanges(search)).toEqual([
       { culprits: goodVersions, packages: goodVersions, broughtAlong: [] },
@@ -400,12 +476,12 @@ describe('listRestoredChanges', () =>
   {
     const { search } = await searchSpecBisect(buildSpecApiBringingJson('*'), refuseSpecNewestJson);
 
-    const json = listSpecBisectedVersions({ json: '1.0.0' });
-    const api = listSpecBisectedVersions({ api: '1.0.0' });
+    const json = listSpecPackagesAtVersions({ json: '1.0.0' });
+    const api = listSpecPackagesAtVersions({ api: '1.0.0' });
 
     expect(listRestoredChanges(search)).toEqual([
       { culprits: json, packages: json, broughtAlong: [] },
-      { culprits: api, packages: api, broughtAlong: listSpecBisectedVersions({ json: '2.0.0' }) },
+      { culprits: api, packages: api, broughtAlong: listSpecPackagesAtVersions({ json: '2.0.0' }) },
     ]);
   });
 });

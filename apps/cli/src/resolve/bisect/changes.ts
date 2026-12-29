@@ -594,8 +594,19 @@ export const loadStateGraph = async (params: {
   }
 };
 
-// Of each package of a change, less those the graph of the state does not hold.
+const isHeldAtOneVersion = (inputs: BisectInputs, name: PackageName): boolean =>
+{
+  const earlierPackage = findLockedRegistryPackage(inputs.earlier, name);
+  const currentPackage = findLockedRegistryPackage(inputs.current, name);
+
+  return earlierPackage !== null && currentPackage !== null && earlierPackage.version === currentPackage.version;
+};
+
+// The packages of the changes that the graph holds, in the order of the plan, then each further one of the registry that
+// it holds, by name, less those that both lockfiles hold at one version, which stand there in every state. Without a
+// graph the packages of the changes alone, and none for a plan without a change, whose only state is the project itself.
 export const listStateVersions = (params: {
+  inputs: BisectInputs;
   plan: BisectPlan;
   state: BisectState;
   // null for a state without a graph.
@@ -603,12 +614,24 @@ export const listStateVersions = (params: {
 }): PackageAtVersion[] =>
 {
   const { lockfile } = params;
-  const versions = params.plan.changes.flatMap((change, i) =>
+  const plannedVersions = params.plan.changes.flatMap((change, i) =>
   {
     return [...getStepVersions(change, params.state[i])].map(([name, version]) => ({ name: name, version: version }));
   });
 
-  return lockfile === null
-    ? versions
-    : versions.filter(({ name }) => findLockedRegistryPackage(lockfile, name) !== null);
+  if (lockfile === null || plannedVersions.length === 0)
+  {
+    return plannedVersions;
+  }
+
+  const plannedNames = new Set(plannedVersions.map(({ name }) => name));
+  const furtherVersions = listLockedRegistryVersions(lockfile)
+    .filter(({ name }) => !plannedNames.has(name) && !isHeldAtOneVersion(params.inputs, name))
+    .map(({ name, version }) => ({ name: name, version: version }))
+    .toSorted((left, right) => compareCodeUnits(left.name, right.name));
+
+  return [
+    ...plannedVersions.filter(({ name }) => findLockedRegistryPackage(lockfile, name) !== null),
+    ...furtherVersions,
+  ];
 };

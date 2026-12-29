@@ -15,9 +15,8 @@ import type { BisectStateRecord } from './found-culprits.ts';
 import type { Restore } from './restore.ts';
 
 import { gitObjectIdSchema } from '../../lib/committed-file.ts';
-import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
+import { listSpecPackagesAtVersions, toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
 import { buildSpecCrateAnswer, specRefusedAnswer } from '../../testing/proof-system.ts';
-import { listSpecBisectedVersions } from './bisect.fixtures.ts';
 import { buildProvedRecord } from './found-culprits.ts';
 
 const specRefusedCrate = buildSpecCrateAnswer('app', specRefusedAnswer);
@@ -25,12 +24,12 @@ const specRefusedCrate = buildSpecCrateAnswer('app', specRefusedAnswer);
 // The answer is that of app, the project itself.
 export const buildSpecProvedState = (versions: Record<string, string>, answer: CheckAnswer): BisectStateRecord =>
 {
-  return buildProvedRecord(listSpecBisectedVersions(versions), [buildSpecCrateAnswer('app', answer)]);
+  return buildProvedRecord(listSpecPackagesAtVersions(versions), [buildSpecCrateAnswer('app', answer)]);
 };
 
 export const buildSpecUnprovedState = (versions: Record<string, string>, reason: string): BisectStateRecord =>
 {
-  return { kind: 'not-proved', versions: listSpecBisectedVersions(versions), reason: reason };
+  return { kind: 'not-proved', versions: listSpecPackagesAtVersions(versions), reason: reason };
 };
 
 const buildComparison = (before: string, after: string): CulpritComparison =>

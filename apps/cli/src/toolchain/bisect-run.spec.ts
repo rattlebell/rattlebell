@@ -33,7 +33,7 @@ import { buildSpecClause, buildSpecFunction } from '../resolve/contracts/contrac
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specListedRelease, specLockedRelease } from '../testing/compiler-release.ts';
-import { toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
+import { listSpecPackagesAtVersions, toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
 import { loadSpecFolderContents } from '../testing/folder-contents.ts';
 import { createSpecMachine } from '../testing/locked-project.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
@@ -402,6 +402,36 @@ describe('bisectProject', () =>
     expect(listProvedGraphs(project.proofSystem)).toHaveLength(4);
     expect(new Set(listProvedGraphs(project.proofSystem)).size).toBe(4);
     expect(result.states).toHaveLength(4);
+  });
+
+  it('names a new package in the states and the finding, and in no progress text', async () =>
+  {
+    const project = await createSpecBisectProject(proveBroken((versions) => versions['zlib'] === '1.0.0'));
+
+    const result = getSpecValue(
+      await project.run({
+        packages: {
+          geometry: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { zlib: '*' } }],
+          zlib: listSpecVersions('1.0.0'),
+        },
+        earlier: { geometry: '1.0.0' },
+        current: { geometry: '2.0.0', zlib: '1.0.0' },
+        dependencies: { geometry: '*' },
+      }),
+    );
+
+    expect(result.states.map((record) => record.versions)).toEqual([
+      listSpecPackagesAtVersions({ geometry: '2.0.0', zlib: '1.0.0' }),
+      listSpecPackagesAtVersions({ geometry: '1.0.0' }),
+    ]);
+    expect(getFoundOutcome(result).culprits).toMatchObject([{
+      packages: [{ name: 'geometry' }],
+      broughtAlong: [{ name: 'zlib', version: '1.0.0' }],
+    }]);
+    expect(listProofLabels(project.events)).toEqual([
+      'Proof 1 of at most 2: geometry 2.0.0',
+      'Proof 2 of at most 2: every package at its start',
+    ]);
   });
 
   it('starts no second proof of a graph whose proof failed, where another state leads to it', async () =>

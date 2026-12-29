@@ -1,7 +1,6 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { SpecProjectManifestFields } from '@rattlebell/contract/manifest.fixtures';
-import type { PackageAtVersion } from '@rattlebell/contract/names';
 
 import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures';
 import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
@@ -13,7 +12,7 @@ import type { BisectInputs } from './changes.ts';
 import type { FoundSearch, RecordedState } from './found-culprits.ts';
 
 import { getSpecValue } from '../../testing/bell-result.ts';
-import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
+import { listSpecPackagesAtVersions, toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
 import { buildSpecCrateAnswer, specAcceptedAnswer, specRefusedAnswer } from '../../testing/proof-system.ts';
 import {
   buildSpecDocumentLoader,
@@ -87,19 +86,10 @@ export const buildSpecBisectInputs = (fixture: SpecBisect): BisectInputs =>
   });
 };
 
-// Of the version of each package, by name.
-export const listSpecBisectedVersions = (versions: Record<string, string>): PackageAtVersion[] =>
-{
-  return Object.entries(versions).map(([name, version]) =>
-  {
-    return { name: toSpecName(name), version: toSpecVersion(version) };
-  });
-};
-
-// As listSpecBisectedVersions.
+// As listSpecPackagesAtVersions.
 export const buildSpecStep = (versions: Record<string, string>): StepVersions =>
 {
-  return new Map(listSpecBisectedVersions(versions).map(({ name, version }) => [name, version]));
+  return new Map(listSpecPackagesAtVersions(versions).map(({ name, version }) => [name, version]));
 };
 
 // http and json only fit together, and yaml stands behind them.
@@ -172,6 +162,18 @@ export const buildSpecApiBringingJson = (jsonRange: string): SpecBisect =>
   };
 };
 
+// zlib is new in the project, and comes with web 2.0.0 or zip 2.0.0.
+export const specZlibComingIn: SpecBisect = {
+  project: { dependencies: { web: '*', zip: '*' } },
+  packages: {
+    web: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { zlib: '*' } }],
+    zip: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { zlib: '*' } }],
+    zlib: listSpecVersions('1.0.0'),
+  },
+  earlier: { web: '1.0.0', zip: '1.0.0' },
+  current: { web: '2.0.0', zip: '2.0.0', zlib: '1.0.0' },
+};
+
 // The whole search without a proof system: the project gets its answer from the versions of each state.
 export const searchSpecBisect = async (
   fixture: SpecBisect,
@@ -204,7 +206,7 @@ export const searchSpecBisect = async (
       throw new Error(`Expected a graph for the state ${move.state.join(', ')}.`);
     }
 
-    const versions = listStateVersions({ plan: plan, state: move.state, lockfile: search.lockfile });
+    const versions = listStateVersions({ inputs: inputs, plan: plan, state: move.state, lockfile: search.lockfile });
     const answer = answerProject(Object.fromEntries(versions.map(({ name, version }) => [name, version])));
 
     recorded.push({ state: move.state, record: buildProvedRecord(versions, [buildSpecCrateAnswer('app', answer)]) });
@@ -214,4 +216,9 @@ export const searchSpecBisect = async (
 export const refuseSpecNewestJson = (versions: Record<string, string>): CheckAnswer =>
 {
   return versions['json'] === '2.0.0' ? specRefusedAnswer : specAcceptedAnswer;
+};
+
+export const refuseSpecNewestZlib = (versions: Record<string, string>): CheckAnswer =>
+{
+  return versions['zlib'] === '1.0.0' ? specRefusedAnswer : specAcceptedAnswer;
 };

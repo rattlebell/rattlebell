@@ -64,7 +64,7 @@ const listBroughtAlongLines = (culprit: Culprit): string[] =>
 {
   return culprit.broughtAlong.map(({ name, version }) =>
   {
-    return `${formatPackageVersionDisplayName(name, version)} came into the project only with ${
+    return `${formatPackageVersionDisplayName(name, version)} came into the project with ${
       formatBadVersions(culprit)
     }, so it can be at fault as well`;
   });

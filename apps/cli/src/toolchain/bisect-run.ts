@@ -213,7 +213,7 @@ const copyOwnPackages = async (
     : ownPackages;
 };
 
-// The packages that stand past their start, in the order of the plan.
+// The packages of the plan that stand past their start, in its order.
 const formatMovedPackages = (plan: BisectPlan, versions: PackageAtVersion[]): string =>
 {
   if (plan.changes.length === 0)
@@ -223,7 +223,7 @@ const formatMovedPackages = (plan: BisectPlan, versions: PackageAtVersion[]): st
 
   const startVersions = new Map(plan.changes.flatMap((change) => [...getStepVersions(change, 0)]));
   const movedTexts = versions
-    .filter(({ name, version }) => startVersions.get(name) !== version)
+    .filter(({ name, version }) => startVersions.has(name) && startVersions.get(name) !== version)
     .map(({ name, version }) => formatPackageVersionDisplayName(name, version));
 
   return movedTexts.length === 0
@@ -364,7 +364,12 @@ const loadStateRecord = async (params: {
     state: params.state,
   });
   const lockfile = search.success && search.value.kind === 'found' ? search.value.lockfile : null;
-  const versions = listStateVersions({ plan: params.run.plan, state: params.state, lockfile: lockfile });
+  const versions = listStateVersions({
+    inputs: params.run.params.inputs,
+    plan: params.run.plan,
+    state: params.state,
+    lockfile: lockfile,
+  });
   const settleError = (error: BellError): BellResult<BisectStateRecord> =>
   {
     return settleFailedState({ run: params.run, state: params.state, versions: versions, error: error });
