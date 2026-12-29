@@ -49,7 +49,7 @@ export type ContainerFolders = {
   workFolderPath: string;
 };
 
-export type ToolPlaces = {
+type ToolPlaces = {
   toolchainFolderPath: ToolPath;
   folders: ToolFolders<ToolPath>;
 };

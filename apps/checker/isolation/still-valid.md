@@ -22,4 +22,5 @@ apps/checker/src/run-platform-check.fixtures.ts: the image holds no fixture, and
 apps/checker/isolation/tool-starts.ts: a start now names the folders of the toolchain and of the work beside its command, which holds both paths already, and the checker reads neither.
 apps/checker/src/prove-package.ts: only the type of a parameter names less of the proof system, so a check runs the same code as before.
 packages/child-process/src/child-process.ts: the change starts, signals, and stops a child in another way on Windows alone, and the checker runs on Linux, where each of them stays as it was.
+apps/checker/src/prove-package.ts: it names no folder of a container, so the tool starts with the same command, the same paths, and the same variables as before.
 ```
