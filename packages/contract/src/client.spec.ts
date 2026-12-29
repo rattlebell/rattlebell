@@ -20,11 +20,8 @@ type SeenRequest = {
   init: RequestInit;
 };
 
-// null stands for a request that failed with no known cause, an error for one that failed with it.
-type SpecAnswer = Response | Error | null;
-
-// A fetch that records each request and answers with the next answer of the list.
-const createRecordingFetch = (answers: SpecAnswer[]): { fetch: typeof fetch; seen: SeenRequest[]; } =>
+// A fetch that records each request and answers with the next answer of the list, or fails with it when it is an error.
+const createRecordingFetch = (answers: (Response | Error)[]): { fetch: typeof fetch; seen: SeenRequest[]; } =>
 {
   const seen: SeenRequest[] = [];
   const queue = [...answers];
@@ -42,7 +39,7 @@ const createRecordingFetch = (answers: SpecAnswer[]): { fetch: typeof fetch; see
 };
 
 const createSpecClient = (
-  answers: SpecAnswer[],
+  answers: (Response | Error)[],
   token: string | null = null,
 ): { client: RegistryClient; seen: SeenRequest[]; } =>
 {
@@ -154,7 +151,7 @@ describe('createRegistryClient', () =>
   it('answers registry-unreachable when the request fails, and internal for a body it does not read', async () =>
   {
     const { client } = createSpecClient([
-      null,
+      new Error('network down'),
       Response.json({ ok: 'yes' }),
       new Response('oops'),
       new Response('oops', { status: 502 }),
@@ -473,7 +470,7 @@ describe('createRegistryClient', () =>
     },
   ])('names the registry and any host behind it where the $download got no answer', async (testCase) =>
   {
-    const { client } = createSpecClient([null]);
+    const { client } = createSpecClient([new Error('network down')]);
 
     expect(await testCase.fetchFile(client)).toEqual({
       success: false,
@@ -489,7 +486,7 @@ describe('createRegistryClient', () =>
 
   it('names the registry alone where a toolchain got no answer', async () =>
   {
-    const { client } = createSpecClient([null]);
+    const { client } = createSpecClient([new Error('network down')]);
 
     const unanswered = await client.fetchToolchainArchive(proofKit);
 
