@@ -271,20 +271,20 @@ describe('addCommand with --allow-young', () =>
       title: 'refused',
       newest: { platform: 'refused' },
       code: 'version-not-accepted',
-      text: 'bell add --allow-young --registry https://r.test json@1.0.0 --allow-failed-proof.',
+      text: '`bell add --allow-young --registry https://r.test json@1.0.0 --allow-failed-proof`.',
     },
     {
       title: 'pending',
       newest: { platform: 'pending' },
       code: 'version-not-accepted',
-      text: 'bell add --allow-young --registry https://r.test json --unsafe.',
+      text: '`bell add --allow-young --registry https://r.test json --unsafe`.',
     },
     {
       title: 'refused, also beside --unsafe,',
       newest: { platform: 'refused' },
       isUnsafe: true,
       code: 'version-not-accepted',
-      text: 'bell add --allow-young --registry https://r.test json@1.0.0 --allow-failed-proof.',
+      text: '`bell add --allow-young --registry https://r.test json@1.0.0 --allow-failed-proof`.',
     },
   ])('leaves out a young version that is $title and names no wait', async ({ newest, isUnsafe, code, text }) =>
   {
@@ -305,7 +305,7 @@ describe('addCommand with --allow-young', () =>
 
     const error = getSpecError(await runAdd(['http']));
 
-    expect(error.message).toContain('bell add --allow-young --registry https://r.test http --unsafe.');
+    expect(error.message).toContain('`bell add --allow-young --registry https://r.test http --unsafe`.');
   });
 
   it('takes a young version whose check still runs with --unsafe, and writes its entry', async () =>
