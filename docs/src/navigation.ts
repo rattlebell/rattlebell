@@ -29,6 +29,7 @@ export const docNavigation: DocNavigationGroup[] = [
       'installing',
       'capabilities',
       'comparing-contracts',
+      'finding-a-broken-update',
       'building',
       'running',
       'testing',

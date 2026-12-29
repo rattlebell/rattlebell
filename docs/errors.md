@@ -186,7 +186,7 @@ A change that survives, or that the proof cannot decide, is a result of `bell mu
 
 ## Bisect errors
 
-This code comes from `bell bisect`, which compares the project with an earlier `rattlebell.lock`:
+This code comes from [bell bisect](/docs/finding-a-broken-update), which compares the project with an earlier `rattlebell.lock`:
 
 - `earlier-lockfile-not-found`: `--good` leads to no earlier lockfile. Neither a file nor a commit has the name, the machine has no `git` on the `PATH`, the project is in no git repository, the commit holds no `rattlebell.lock` in the folder of the project, or `git` ended with a fault of its own, which the message quotes. The fix is to name another commit, or the path of a lockfile, which `--good` takes too and which needs no `git`.
 

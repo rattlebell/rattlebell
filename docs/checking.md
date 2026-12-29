@@ -69,6 +69,8 @@ Otherwise it counts the packages by their answer and names each one that is not 
 
 What an accepted package takes on trust stands below, in both cases. `--verbose` names the accepted packages too, and the [plain form](/docs/commands#output) has a line for every package. A goal starts with its name, here `overflow_add-result`; see [Read the output](/docs/proving#read-the-output).
 
+When a project that was accepted is refused after an update of its dependencies, [bell bisect](/docs/finding-a-broken-update) finds the package and the version that broke it.
+
 ## A rejected source
 
 A misspelled name in `specs/`, a syntax error in `proofs/`, or a type error in `src/` is a mistake the compiler finds at a place in the package, and finds again on each run. `bell check` refuses the package for it, and each package above it, which builds on it:
