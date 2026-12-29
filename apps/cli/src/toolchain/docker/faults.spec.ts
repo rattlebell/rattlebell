@@ -6,7 +6,6 @@ import type { BellError } from '@rattlebell/contract/errors';
 import type { CompilerCommandText } from '../host.ts';
 
 import {
-  buildImageMissingError,
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
   dockerTaskOutcomeToError,
@@ -135,19 +134,6 @@ describe('imageProbeOutcomeToState', () =>
     })).toMatchObject({
       kind: 'unavailable',
       error: { code: 'docker-not-running', message: '`docker image inspect` was stopped by its timeout' },
-    });
-  });
-});
-
-describe('buildImageMissingError', () =>
-{
-  it('sends a person to the build that downloads the image, then to the whole call', () =>
-  {
-    expect(buildImageMissingError('bell run --release serve')).toEqual({
-      code: 'docker-run-failed',
-      message:
-        'This machine does not hold the Docker image the Rattle compiler runs in, and `bell run --release serve` downloads nothing.',
-      fix: 'Run `bell build`, which downloads the image, then run `bell run --release serve` again.',
     });
   });
 });

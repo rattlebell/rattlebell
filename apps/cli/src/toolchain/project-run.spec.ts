@@ -5,6 +5,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProofOutcome } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
+import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 import type { PythonProbe } from './host.ts';
 
@@ -36,7 +37,7 @@ import {
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
 import { SPEC_TOOLCHAIN_LIST_ROUTE } from '../testing/served-answers.ts';
 import { buildToolchainVolumeNames } from './docker/toolchain-volume.ts';
-import { openBuildRun, openFormatRun, openProofRun, openStoredBuildRun } from './project-run.ts';
+import { openBuildRun, openFormatRun, openProofRun, openStoredBuildRun, openStoredToolchain } from './project-run.ts';
 
 type SpecBuildRun = ReturnType<typeof openBuildRun>;
 
@@ -540,8 +541,12 @@ describe('openStoredBuildRun', () =>
 
     const error = getSpecError(await openSpecStoredRun(project));
 
-    expect(error.code).toBe('docker-run-failed');
-    expect(error.fix).toBe('Run `bell build`, which downloads the image, then run `bell run serve` again.');
+    expect(error).toEqual({
+      code: 'docker-run-failed',
+      message:
+        'This machine does not hold the Docker image the Rattle compiler runs in, and `bell run serve` downloads nothing.',
+      fix: 'Run `bell build`, which downloads the image, then run `bell run serve` again.',
+    });
     expect(project.proofSystem.starts).toEqual([]);
   });
 
@@ -553,6 +558,105 @@ describe('openStoredBuildRun', () =>
 
     expect(error.code).toBe('host-unsupported');
     expect(error.message).toContain('bell run --target aarch64-darwin serve runs on a Mac');
+  });
+});
+
+describe('openStoredToolchain', () =>
+{
+  const openSpecToolchain = (
+    project: SpecCompilerProject,
+    files: Partial<InstalledProjectFiles> = {},
+  ): ReturnType<typeof openStoredToolchain> =>
+  {
+    return openStoredToolchain({
+      context: project.context,
+      commandText: 'bell update',
+      files: {
+        project: { folderPath: project.projectFolderPath, manifest: specAppManifest },
+        lockfile: specAppLockfile,
+        ...files,
+      },
+    });
+  };
+
+  it('opens the toolchain of the files it is given, whatever the project holds', async () =>
+  {
+    const project = await setUp({ lockfile: { formatVersion: 2, packages: {} } });
+
+    const opened = getSpecValue(await openSpecToolchain(project));
+
+    expect(opened.run.toolchain).toMatchObject({
+      folderPath: project.compilers.getFolderPath(toLockedBuild(specLockedRelease)),
+    });
+    expect(project.proofSystem.starts).toMatchObject([{ commandText: 'bell capabilities' }]);
+  });
+
+  it('shows neither a notice nor a line of the compiler, also where routine lines count', async () =>
+  {
+    const docker = await createSpecDocker('[ "$1" = image ]');
+    const project = await setUp({ host: hostWithOldPython, env: { PATH: `${docker.folderPath}:/usr/bin:/bin` } });
+
+    const opened = getSpecValue(
+      await openSpecToolchain({ ...project, context: { ...project.context, reportsRoutineLines: true } }),
+    );
+    opened.run.reportLine('a line of the compiler', false);
+    opened.run.reportLine('a routine line', true);
+
+    expect(project.reportedEvents).toEqual([]);
+  });
+
+  it('names what is absent for a store without the toolchain, and sends no request', async () =>
+  {
+    fakeRegistry.reset();
+    const project = await setUp({ fetch: fakeRegistry.fetch });
+
+    expect(getSpecError(await openSpecToolchain(project))).toEqual({
+      code: 'toolchain-not-installed',
+      message:
+        `The store does not hold the toolchain of ${SPEC_COMPILER_TEXT}, and \`bell update\` downloads nothing for this.`,
+      fix: `Run \`bell capabilities\` in ${project.projectFolderPath}, which downloads it.`,
+    });
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('names the image where the machine lacks it', async () =>
+  {
+    const project = await setUp({ host: SPEC_CONTAINER_HOST, env: await createDockerEnv() });
+
+    expect(getSpecError(await openSpecToolchain(project))).toEqual({
+      code: 'docker-run-failed',
+      message:
+        'This machine does not hold the Docker image the Rattle compiler runs in, and `bell update` downloads nothing for this.',
+      fix: `Run \`bell capabilities\` in ${project.projectFolderPath}, which downloads it.`,
+    });
+  });
+
+  it('asks nobody to open Docker', async () =>
+  {
+    const person = buildSpecPerson('');
+    const project = await setUp({ host: SPEC_CONTAINER_HOST, ...await createStoppedDocker() });
+
+    const error = getSpecError(
+      await openSpecToolchain({ ...project, context: { ...project.context, askPerson: person.askPerson } }),
+    );
+
+    expect(error.code).toBe('docker-not-running');
+    expect(error.fix).toContain('Then run `bell capabilities` again.');
+    expect(person.questions).toEqual([]);
+  });
+
+  it('leads to bell capabilities for a project without a pin', async () =>
+  {
+    const project = await setUp();
+    const manifest = { ...specAppManifest, rattle: null };
+
+    const error = getSpecError(
+      await openSpecToolchain(project, { project: { folderPath: '/work/app', manifest: manifest } }),
+    );
+
+    expect(error.code).toBe('toolchain-not-pinned');
+    expect(error.message).toContain('bell capabilities needs one');
+    expect(error.fix).toContain('then run `bell capabilities` again');
   });
 });
 

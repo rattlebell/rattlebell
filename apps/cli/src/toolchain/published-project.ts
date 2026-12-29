@@ -1,11 +1,10 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
-import type { ProofPackage, ProofProjectResult } from '@rattlebell/proof-system/proof-project';
+import type { ProofPackage } from '@rattlebell/proof-system/proof-project';
 import type { ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import { collectEachResult } from '@rattlebell/contract/errors';
-import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import type { CommandContext } from '../command.ts';
@@ -17,7 +16,8 @@ import { toLockedBuild } from '../lib/compiler-store.ts';
 import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { nameEachMissingDocument, TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import { downloadMissingTarballs, findMissingTarballTexts } from '../lib/package-downloads.ts';
-import { loadInstalledManifest } from '../lib/project.ts';
+import { loadStoredPackage } from '../lib/stored-package.ts';
+import { formatProjectFault } from '../resolve/proof-project.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
 import { findMissingArchiveTexts } from './project-toolchain.ts';
 
@@ -64,53 +64,32 @@ const buildSourceMismatchError = (params: PublishedProjectParams, fault: string)
   };
 };
 
-const formatProjectFault = (fault: Exclude<ProofProjectResult, { kind: 'built'; }>): string =>
-{
-  switch (fault.kind)
-  {
-    case 'package-missing':
-      return `${formatPackageDisplayName(fault.dependentName)} depends on ${
-        formatPackageDisplayName(fault.name)
-      }, which the registry does not list`;
-    case 'cycle':
-      return `packages depend on each other in a cycle, ${fault.names.map(formatPackageDisplayName).join(' → ')}`;
-    case 'package-unreached':
-      return `no package depends on ${formatPackageDisplayName(fault.name)}, which the registry lists`;
-  }
-};
-
-const loadStoredPackage = async (
+const loadPublishedPackage = async (
   params: PublishedProjectParams,
   version: LockedRegistryVersion,
 ): Promise<BellResult<ProofPackage>> =>
 {
-  const folderPath = params.context.store.getPackageFolderPath(version);
-  const manifest = await loadInstalledManifest(folderPath);
+  const { store } = params.context;
+  const stored = await loadStoredPackage(store, version);
 
-  if (!manifest.success)
+  switch (stored.kind)
   {
-    // The archive was whole when it came, so a new download mends the folder.
-    return {
-      success: false,
-      error: {
-        ...manifest.error,
-        fix: `Delete ${folderPath}, then run \`${params.commandText}\` again, which downloads the package anew.`,
-      },
-    };
+    case 'loaded':
+      return { success: true, value: stored.proofPackage };
+    case 'unreadable':
+      // The archive was whole when it came, so a new download mends the folder.
+      return {
+        success: false,
+        error: {
+          ...stored.error,
+          fix: `Delete ${
+            store.getPackageFolderPath(version)
+          }, then run \`${params.commandText}\` again, which downloads the package anew.`,
+        },
+      };
+    case 'mismatched':
+      return { success: false, error: buildSourceMismatchError(params, stored.fault) };
   }
-
-  const { name: foundName, version: foundVersion } = manifest.value;
-
-  if (foundName !== version.name || foundVersion !== version.version)
-  {
-    const fault = `${MANIFEST_FILE_NAME} of ${formatPackageVersionDisplayName(version.name, version.version)} names ${
-      formatPackageVersionDisplayName(foundName, foundVersion)
-    }`;
-
-    return { success: false, error: buildSourceMismatchError(params, fault) };
-  }
-
-  return { success: true, value: { manifest: manifest.value, folderPath: folderPath } };
 };
 
 const getRootVersion = (resolved: ResolvedPackage): LockedRegistryVersion =>
@@ -156,7 +135,7 @@ export const loadPublishedProject = async (params: PublishedProjectParams): Prom
   const root = getRootVersion(params.resolved);
   const packages = await collectEachResult([...params.resolved.dependencies, root], (version) =>
   {
-    return loadStoredPackage(params, version);
+    return loadPublishedPackage(params, version);
   });
 
   if (!packages.success)
@@ -175,5 +154,5 @@ export const loadPublishedProject = async (params: PublishedProjectParams): Prom
 
   return built.kind === 'built'
     ? { success: true, value: built.project }
-    : { success: false, error: buildSourceMismatchError(params, formatProjectFault(built)) };
+    : { success: false, error: buildSourceMismatchError(params, formatProjectFault(built, 'the registry')) };
 };
