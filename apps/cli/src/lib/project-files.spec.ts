@@ -22,7 +22,7 @@ import {
   findNearestProjectFiles,
   loadInstalledProjectFiles,
   loadProjectFiles,
-  loadProjectFilesToMove,
+  loadProjectFilesForInstall,
   updateProjectFiles,
   updateProjectFilesAndThen,
 } from './project-files.ts';
@@ -130,7 +130,7 @@ describe('loadProjectFiles', () =>
   });
 });
 
-describe('loadProjectFilesToMove', () =>
+describe('loadProjectFilesForInstall', () =>
 {
   const oldManifestText = JSON.stringify({ ...manifest, rattle: SPEC_ANTHROPIC_COMMIT });
   const oldLockfileText = JSON.stringify({ formatVersion: 1, packages: {} });
@@ -178,7 +178,7 @@ describe('loadProjectFilesToMove', () =>
   {
     const folderPath = await createSpecFolder(testCase.manifestText, testCase.lockfileText);
 
-    expect(await loadProjectFilesToMove(folderPath)).toEqual({
+    expect(await loadProjectFilesForInstall(folderPath, { mayMove: true, mayMerge: true })).toEqual({
       success: true,
       value: {
         project: { folderPath: folderPath, manifest: manifest },
@@ -215,7 +215,7 @@ describe('loadProjectFilesToMove', () =>
   ])('refuses $title', async (testCase) =>
   {
     const folderPath = await createSpecFolder(testCase.manifestText, testCase.lockfileText);
-    const error = getSpecError(await loadProjectFilesToMove(folderPath));
+    const error = getSpecError(await loadProjectFilesForInstall(folderPath, { mayMove: true, mayMerge: true }));
 
     expect(error.code).toBe(testCase.code);
     expect(error.message).toContain(testCase.messagePart);

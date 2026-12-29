@@ -2,6 +2,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
+import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
@@ -12,6 +13,7 @@ import type { Project } from './project.ts';
 
 import { buildNotInstalledError } from '../resolve/installed-packages.ts';
 import { planProjectMove } from '../resolve/project-move.ts';
+import { mergeLockfileConflict } from './lockfile-conflict.ts';
 import { loadLockfile, loadLockfileOutcome, lockfileOutcomeToResult, saveLockfile } from './lockfile.ts';
 import {
   loadManifest,
@@ -26,6 +28,8 @@ export type ProjectFiles = {
   project: Project;
   // null when the project holds none.
   lockfile: LockfileFormat2 | null;
+  // A non-frozen install compares the original conflict again under the project claim before writing.
+  conflictText?: string;
 };
 
 export type InstalledProjectFiles = ProjectFiles & {
@@ -109,14 +113,19 @@ export const loadProjectFiles = async (folderPath: string): Promise<BellResult<P
     : manifest;
 };
 
-// As loadProjectFiles, for the one command that moves a project of bell before 0.9.0 over: a pin of its form counts as
-// no pin and a lockfile of its format as none, and move says which of both the files hold.
-export const loadProjectFilesToMove = async (folderPath: string): Promise<BellResult<MovedProjectFiles>> =>
+// Only bell install can resolve a merge or move the files of a project from before bell 0.9.0.
+export const loadProjectFilesForInstall = async (
+  folderPath: string,
+  options: { mayMove: boolean; mayMerge: boolean; },
+): Promise<BellResult<MovedProjectFiles>> =>
 {
-  const files = planProjectMove({
+  const original = {
     manifest: await loadManifestOutcome(folderPath, projectManifestSchema),
     lockfile: await loadLockfileOutcome(folderPath),
-  });
+  };
+  const files = options.mayMove
+    ? planProjectMove(original)
+    : { ...original, move: { oldPin: null, hasOldLockfile: false } };
   const manifest = projectOutcomeToResult(folderPath, files.manifest);
 
   if (!manifest.success)
@@ -124,7 +133,10 @@ export const loadProjectFilesToMove = async (folderPath: string): Promise<BellRe
     return manifest;
   }
 
-  const lockfile = lockfileOutcomeToResult(folderPath, files.lockfile);
+  const conflictText = options.mayMerge ? original.lockfile.conflictText : undefined;
+  const lockfile = conflictText === undefined
+    ? lockfileOutcomeToResult(folderPath, files.lockfile)
+    : mergeLockfileConflict(join(folderPath, LOCKFILE_FILE_NAME), conflictText);
 
   if (!lockfile.success)
   {
@@ -136,6 +148,7 @@ export const loadProjectFilesToMove = async (folderPath: string): Promise<BellRe
     value: {
       project: { folderPath: folderPath, manifest: manifest.value },
       lockfile: lockfile.value,
+      ...(conflictText === undefined ? {} : { conflictText: conflictText }),
       move: files.move,
     },
   };
@@ -168,7 +181,7 @@ const saveProjectFiles = async (previous: ProjectFiles, plan: ProjectFilesPlan):
     }
   }
 
-  const lockfileChanged = !isDeepStrictEqual(plan.lockfile, lockfile);
+  const lockfileChanged = previous.conflictText !== undefined || !isDeepStrictEqual(plan.lockfile, lockfile);
 
   if (lockfileChanged)
   {

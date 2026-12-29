@@ -70,6 +70,16 @@ The key `formatVersion` names the format of the file: `2`, or `3` for a file wit
 - Format `1` is the one `bell` wrote before version 0.9.0. See [Moving a project](/docs/installing#moving-a-project-of-bell-before-090).
 - A higher format comes from a newer `bell`. Update yours; see [Install the CLI](/docs/install-the-cli).
 
+## Merge conflicts
+
+When two branches add different dependencies, resolve any conflict in `rattlebell.json` first. Leave Git's conflict markers in `rattlebell.lock` and run `bell install` outside CI. Review the resulting lockfile before staging it.
+
+`bell` reads each side as a complete lockfile. It uses both sets of locked versions as the starting point for the usual install. A dependency that still fits stays locked even if a newer version is available. The install drops packages the merged project no longer needs.
+
+If both sides lock a package differently, resolve that entry by hand. With Git's `diff3` or `zdiff3` markers, `bell` can take a change of registry version when it can read the common base and one side still matches it. Different hashes for one version, different sources, toolchains or overrides, and incomplete markers all need a decision by hand.
+
+A frozen install leaves conflicts in place. To resolve one explicitly, run `bell install --no-frozen-lockfile`. Other commands that read the lockfile ask you to finish the merge first.
+
 ## Frozen lockfile
 
 A frozen lockfile is used as it stands: the install fails instead of changing it. In CI, that is when the environment sets `CI`, the lockfile is frozen unless an explicit flag lifts that:

@@ -11,7 +11,7 @@ import type { AskPerson, PersonQuestion } from '../command.ts';
 import type { ProjectMove } from '../resolve/project-move.ts';
 import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 
-import { loadProjectFilesToMove } from '../lib/project-files.ts';
+import { loadProjectFilesForInstall } from '../lib/project-files.ts';
 import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
 import { hasOldProjectFile } from '../resolve/project-move.ts';
 import { loadNewestPin } from './toolchain-entry.ts';
@@ -82,7 +82,7 @@ export const confirmProjectMove = async (params: {
   loadToolchains: LoadToolchains;
 }): Promise<BellResult<ProjectMove | null>> =>
 {
-  const files = await loadProjectFilesToMove(params.projectFolderPath);
+  const files = await loadProjectFilesForInstall(params.projectFolderPath, { mayMove: true, mayMerge: true });
 
   if (!files.success)
   {
