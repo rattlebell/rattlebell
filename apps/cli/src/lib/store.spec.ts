@@ -455,6 +455,70 @@ const addGoodVersion = async (store: ReturnType<typeof createPackageStore>, vers
   expect(outcome.success).toBe(true);
 };
 
+describe('restorePackage', () =>
+{
+  const key = { name: filePathName, version: firstVersion, integrity: goodIntegrity };
+
+  const setUpRepair = async () =>
+  {
+    const store = createPackageStore(testFolderPath);
+    const checked = createPackageStore(join(testFolderPath, '.temporary'));
+    await addGoodVersion(checked, key.version);
+    const target = store.getPackageFolderPath(key);
+    const source = checked.getPackageFolderPath(key);
+    await writeFolderFiles(target, { 'old.md': 'changed content' });
+    await actualFileSystem.chmod(target, 0o555);
+
+    return { store: store, target: target, source: source };
+  };
+
+  it('moves whole folders even where a rename needs a writable folder', async () =>
+  {
+    const { store, target, source } = await setUpRepair();
+    vi.mocked(rename).mockImplementation(renameAsApfs);
+
+    getSpecValue(await store.restorePackage(key, source));
+
+    expect(await readFile(join(target, 'src/lib.rt'), 'utf8')).toBe('pub fn join() {}');
+    expect((await lstat(target)).mode & 0o222).toBe(0);
+    expect(await readdir(dirname(target))).toEqual([basename(target)]);
+  });
+
+  it.each(['first', 'second'])('preserves the prior tree and mode if the %s move fails', async (step) =>
+  {
+    const { store, target, source } = await setUpRepair();
+    const mode = (await lstat(target)).mode;
+    vi.mocked(rename).mockImplementation(async (from, to) =>
+    {
+      if (from === (step === 'first' ? target : source))
+      {
+        throw Object.assign(new Error('rename failed'), { code: 'EACCES' });
+      }
+
+      await renameAsApfs(from, to);
+    });
+
+    expect(getSpecError(await store.restorePackage(key, source)).code).toBe('file-system-failed');
+    expect(await readFile(join(target, 'old.md'), 'utf8')).toBe('changed content');
+    expect((await lstat(target)).mode).toBe(mode);
+    expect(await readdir(dirname(target))).toEqual([basename(target)]);
+  });
+
+  it('leaves a link at the version folder and what it reaches alone', async () =>
+  {
+    const { store, target, source } = await setUpRepair();
+    const outside = await createTemporaryFolder();
+    await writeFile(join(outside, 'saved'), 'original');
+    await actualFileSystem.chmod(target, 0o755);
+    await rm(target, { recursive: true });
+    await symlink(outside, target, 'junction');
+
+    expect(getSpecError(await store.restorePackage(key, source)).code).toBe('file-system-failed');
+    expect((await lstat(target)).isSymbolicLink()).toBe(true);
+    expect(await readFile(join(outside, 'saved'), 'utf8')).toBe('original');
+  });
+});
+
 describe('the record of linked projects', () =>
 {
   it('loads a saved project as present with its realpath, once for two spellings of one folder', async () =>
@@ -982,6 +1046,22 @@ describe('the capability readings of a version', () =>
     isComplete: true,
   });
   const laterReading: CapabilityReading = { uses: [], isComplete: false };
+
+  it('drops the capability readings of a replaced version alone', async () =>
+  {
+    const store = createPackageStore(testFolderPath);
+    const checked = createPackageStore(join(testFolderPath, '.temporary'));
+    await addGoodVersion(store, key.version);
+    await addGoodVersion(checked, key.version);
+    getSpecValue(await store.saveCapabilityReading(key, reading));
+    getSpecValue(await store.saveCapabilityReading({ ...key, version: firstVersion }, laterReading));
+
+    getSpecValue(await store.restorePackage(key, checked.getPackageFolderPath(key)));
+
+    expect(await store.loadCapabilityReading(key)).toBeNull();
+    expect(await store.loadCapabilityReading({ ...key, version: firstVersion })).toEqual(laterReading);
+  });
+
   const entry: StoredEntry = {
     kind: 'version',
     name: key.name,

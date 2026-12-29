@@ -216,6 +216,25 @@ The store also keeps what the registry last said about each package, in `<RATTLE
 
 `bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So does each command that keeps a [work folder](/docs/building#where-it-keeps-its-files) for the project in the store, such as `bell build`. So does `bell check`, which keeps [its answers](/docs/testing#read-the-output) there and works in a folder of the store that is new on each run and removed after it.
 
+### Check and repair stored packages
+
+An ordinary install reuses a stored package when its folder exists. If a file in that folder has changed or gone missing, check the package from a project that locks it.
+
+```sh
+bell store verify @acme/file_path
+bell store verify @acme/file_path --repair
+```
+
+Without a name, `bell store verify` checks all the registry packages in `rattlebell.lock`, including indirect dependencies. A name selects just one. It leaves out path dependencies, toolchains and kept programs. The check needs the network. It downloads each tarball, checks it against the integrity in the lockfile, then compares the unpacked names, file types and contents with the store. File rights and times do not enter the comparison.
+
+The check names the first difference in each affected package and exits with 1 if any remain. With `--verbose` it lists matching packages too. A missing package folder counts as a difference. A failed download or integrity check leaves that package in place.
+
+**A repair affects every project that uses the same stored copy.** Close other commands using it before running `--repair`. Save any edits you want to keep outside the store. The repair replaces the whole folder of each affected package with the checked copy, including when a file was added. It leaves matching packages alone. If a later package fails, earlier repairs stand.
+
+Neither command changes the project, chooses versions or creates links. If a project link itself is missing, run `bell install --frozen-lockfile` to restore it.
+
+### Prune unused packages
+
 ```sh
 bell store prune [--dry-run]
 ```

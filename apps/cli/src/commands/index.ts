@@ -77,6 +77,10 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   'update -g': bindCatalogueCommand('update -g', async () => (await import('./update-global.ts')).updateGlobalCommand),
   'remove -g': bindCatalogueCommand('remove -g', async () => (await import('./remove-global.ts')).removeGlobalCommand),
   'store prune': bindCatalogueCommand('store prune', async () => (await import('./store.ts')).storePruneCommand),
+  'store verify': bindCatalogueCommand(
+    'store verify',
+    async () => (await import('./store-verify.ts')).storeVerifyCommand,
+  ),
   login: bindCatalogueCommand('login', async () => (await import('./login.ts')).loginCommand),
   logout: bindCatalogueCommand('logout', async () => (await import('./logout.ts')).logoutCommand),
   whoami: bindCatalogueCommand('whoami', async () => (await import('./whoami.ts')).whoamiCommand),

@@ -827,6 +827,15 @@ The export holds `formatVersion` 1 and `packages` in name order. Each package ho
 - `added`, `repaired` and `unchanged` hold the `commands` as for `bell add -g`. The boolean `dependenciesChanged` compares the versions below the package with the export. `changedProvedFiles` lists command names whose files are proved on both machines and have different hashes.
 - `failed` holds the `error` for that package. One such failure sets the exit status to 1 with `ok` still true. A failure to read the export ends the whole call with `ok` false.
 
+## The result of bell store verify
+
+[bell store verify](/docs/installing#check-and-repair-stored-packages) returns `packages`, one entry per registry package checked. Each holds its locked `name`, `version` and `integrity`, along with two fields.
+
+- `difference` is `null` for a match. Otherwise, `kind` is `missing`, `extra` or `changed` and `path` names the first difference relative to the package folder. A `null` path means the folder itself.
+- `repaired` is `true` only if `--repair` replaced the stored copy. The difference describes what the check found before the repair.
+
+An unrepaired difference gives exit status 1 with `ok: true`. A failure to download, check the integrity of a tarball or read the files gives `ok: false` with an error.
+
 ## The result of bell doctor
 
 The result of [bell doctor](/docs/install-the-cli#look-for-problems-with-bell-doctor) holds `isHealthy`, the `bellVersion`, the `machine` with its `platform` and `arch` as Node.js names them, and three parts. `isHealthy` is `false` when the `state` of a part is `problem`. A part that could not be used or read then holds the `error`, in the shape of [every error](/docs/errors#the-shape-of-an-error).
@@ -1200,5 +1209,7 @@ Some commands have statuses of their own: [bell test](/docs/testing#exit-status)
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. With `--dry-run` it does so when a package would fail, and `bell outdated -g` does the same. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 
 `bell doctor` exits with 1 when it finds a problem, and prints `ok: true` and its result.
+
+`bell store verify` does the same for [differences left unrepaired](#the-result-of-bell-store-verify).
 
 `bell run` and `bell x` exit with the status of the program or the script they started, and print `ok: true` whatever that status is; see [Running](/docs/running#streams-signals-and-the-exit-status).

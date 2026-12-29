@@ -1276,6 +1276,23 @@ export const commandCatalogue = {
     guide: installingGuide,
     note: null,
   },
+  'store verify': {
+    group: 'machine',
+    alias: null,
+    summary: 'Compare stored packages with the tarballs the project locks.',
+    usage: 'bell store verify [<name>] [--repair]',
+    options: {
+      repair: {
+        type: 'boolean',
+        default: false,
+        description: 'Replace missing or changed packages in the shared store with checked copies.',
+      },
+    },
+    allowPositionals: true,
+    guide: installingGuide,
+    note:
+      'Downloads the locked registry packages, or only the one named. It skips path dependencies and exits with 1 for differences left unrepaired.',
+  },
   doctor: {
     group: 'machine',
     alias: null,

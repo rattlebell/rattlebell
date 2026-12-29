@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream';
 
-import { chmod, constants, open, rename } from 'node:fs/promises';
+import { chmod, rename } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import type { CheckedProgram } from '@rattlebell/contract/checks';
@@ -8,10 +8,10 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import { buildStreamIntegrityHasher } from '@rattlebell/archive/integrity';
 import { spoolVerifiedFile } from '@rattlebell/archive/served-file';
 import { integrityToHexDigest, sha256HexDigestExpression } from '@rattlebell/contract/versions';
 
+import { loadFileIntegrity } from './file-integrity.ts';
 import {
   attemptFileSystemCall,
   createFolder,
@@ -61,36 +61,6 @@ const buildChangedProgramError = (filePath: string, fault: string): BellError =>
   };
 };
 
-// Refuses to open a link that took the place of the file since the caller looked.
-const loadFileIntegrity = async (filePath: string): Promise<BellResult<Integrity>> =>
-{
-  return attemptFileSystemCall({
-    action: 'read the program',
-    path: filePath,
-    call: async () =>
-    {
-      const file = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW);
-
-      try
-      {
-        const hasher = buildStreamIntegrityHasher();
-
-        // A read stream without an encoding yields Buffers, which its type does not say.
-        for await (const chunk of file.createReadStream({ autoClose: false }) as AsyncIterable<Buffer>)
-        {
-          hasher.update(chunk);
-        }
-
-        return hasher.finish().integrity;
-      }
-      finally
-      {
-        await file.close();
-      }
-    },
-  });
-};
-
 const loadVerifiedProgram = async (filePath: string, integrity: Integrity): Promise<BellResult<string | null>> =>
 {
   const stats = await loadEntryStats(filePath);
@@ -110,7 +80,7 @@ const loadVerifiedProgram = async (filePath: string, integrity: Integrity): Prom
     return { success: false, error: buildChangedProgramError(filePath, 'it is no regular file') };
   }
 
-  const actualIntegrity = await loadFileIntegrity(filePath);
+  const actualIntegrity = await loadFileIntegrity(filePath, 'read the program');
 
   if (!actualIntegrity.success)
   {
