@@ -54,6 +54,22 @@ const runPack = async (params: {
 
 describe('bell pack', () =>
 {
+  it('explains that a second root file travels in the archive and stays out of the build', async () =>
+  {
+    const folderPath = await createProjectFolder(manifestFields);
+
+    await writeFile(join(folderPath, 'src', 'main.rt'), 'fn main() {}');
+
+    const run = await runPack({ cwd: folderPath, overwrite: false });
+
+    expect(getSpecValue(run.outcome).entryPaths).toContain('src/main.rt');
+    expect(run.reportedEvents).toContainEqual({
+      kind: 'notice',
+      text:
+        'The root in rattlebell.json is src/lib.rt. Builds and proofs skip src/main.rt. To use a different root, change the root field. For a separate program, use a path such as bins/serve/src/main.rt.',
+    });
+  });
+
   it('writes the bytes of the pack to <name>-<version>.tgz in the folder and sends no request', async () =>
   {
     const folderPath = await createProjectFolder(manifestFields);

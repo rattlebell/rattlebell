@@ -104,6 +104,8 @@ The root file of the crate. Defaults to `src/lib.rt`. One package is one crate, 
 - `src/lib.rt` and `src/lib.rs` make a library;
 - `src/main.rt` and `src/main.rs` make a program.
 
+Only the selected root goes into a build or a proof. If you also have one of the other three files, `bell` names it in a notice. The archive still includes it. To turn a library into a program, set `"root": "src/main.rt"`. To keep the library and add a program, put the program in a folder such as `bins/serve/src/main.rt`.
+
 The manifest takes any other path inside the package too, but such a package does not build: `bell build` ends with `build-failed`, and the package and each one above it are [uncheckable](/docs/checking#the-four-answers).
 
 ### targets

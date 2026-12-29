@@ -393,7 +393,7 @@ echo "${run.mode} $1"`,
       options: { release: true, bin: null, target: 'aarch64-darwin' },
       message: 'app is a library, so there is no program to run.',
       fix:
-        'Run `bell build --release --target aarch64-darwin` to compile the library, or `bell run --release --target aarch64-darwin` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.',
+        'Run `bell build --release --target aarch64-darwin` to compile the library, or `bell run --release --target aarch64-darwin` in a project that names src/main.rt as its root in rattlebell.json or has a program such as bins/serve/src/main.rt.',
     },
   ])('names the command as it was called in the fix for $title', async (testCase) =>
   {
@@ -437,7 +437,7 @@ echo "${run.mode} $1"`,
       code: 'invalid-request',
       message: 'app is a library, so there is no program to run.',
       fix:
-        'Run `bell build` to compile the library, or `bell run` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.',
+        'Run `bell build` to compile the library, or `bell run` in a project that names src/main.rt as its root in rattlebell.json or has a program such as bins/serve/src/main.rt.',
     });
     expect(proofSystem.buildRuns).toEqual([]);
     expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);

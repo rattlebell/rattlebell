@@ -23,6 +23,7 @@ import type { PublishCheckResult } from './publish-check.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { fetchActionsOidcToken, findActionsEnvironment } from '../lib/github-actions.ts';
 import { buildNetworkRequiredError } from '../lib/offline.ts';
+import { reportOtherRoots } from '../lib/package-sources.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { buildRegistryClient } from '../lib/registry.ts';
 import { buildNext, buildNote, buildStatus } from '../output/blocks.ts';
@@ -273,6 +274,8 @@ export const packPublishableProject = async (params: {
   {
     return packed;
   }
+
+  reportOtherRoots(packed.value.manifest.root, packed.value.entryPaths, params.report);
 
   const overriddenNames = listPackageNames(project.value.manifest.overrides);
 

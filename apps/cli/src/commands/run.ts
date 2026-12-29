@@ -100,7 +100,7 @@ const buildNoProgramError = (packageText: string, variant: BuildVariant): BellEr
     message: `${packageText} is a library, so there is no program to run.`,
     fix: `Run \`bell ${toBuildCall('build', variant)}\` to compile the library, or \`bell ${
       toBuildCall('run', variant)
-    }\` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.`,
+    }\` in a project that names src/main.rt as its root in rattlebell.json or has a program such as bins/serve/src/main.rt.`,
   };
 };
 
