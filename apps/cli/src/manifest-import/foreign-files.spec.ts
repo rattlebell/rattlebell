@@ -40,6 +40,19 @@ describe('loadForeignFiles', () =>
     expect(loaded.unreadManifests).toEqual([]);
   });
 
+  it('reads no BUILD beside a BUILD.bazel and names it as not read', async () =>
+  {
+    const cwd = await createTemporaryFolderOfFiles({
+      'rattlery.json': '{}',
+      'BUILD.bazel': 'rattle_library(name = "new")',
+      'BUILD': 'rattle_library(name = "old", deps = ["//x"])',
+    });
+    const loaded = getSpecValue(await loadForeignFiles({ cwd: cwd, from: null }));
+
+    expect(loaded.files.map((file) => file.path)).toEqual(['rattlery.json', 'BUILD.bazel']);
+    expect(loaded.unreadManifests).toEqual(['BUILD']);
+  });
+
   it('loads a file of another folder with the nearest file above it, each path relative to the current folder', async () =>
   {
     const root = await createTemporaryFolderOfFiles({
@@ -78,13 +91,19 @@ describe('loadForeignFiles', () =>
 describe('probeForeignFolder', () =>
 {
   it.each([
-    { path: 'bits', probed: { path: '../bits', pathPackage: { kind: 'found', name: 'acme__demo', version: '1.0.0' } } },
+    {
+      path: 'bits',
+      probed: { path: '../bits', manifest: { success: true, value: { name: 'acme__demo', version: '1.0.0' } } },
+    },
     {
       path: 'broken',
-      probed: { path: '../broken', pathPackage: { kind: 'invalid', error: { code: 'invalid-manifest' } } },
+      probed: { path: '../broken', manifest: { success: false, error: { code: 'invalid-manifest' } } },
     },
-    { path: 'missing', probed: { path: '../missing', pathPackage: { kind: 'absent' } } },
-    { path: 'app', probed: { path: '', pathPackage: { kind: 'absent' } } },
+    {
+      path: 'missing',
+      probed: { path: '../missing', manifest: { success: false, error: { code: 'manifest-not-found' } } },
+    },
+    { path: 'app', probed: { path: '', manifest: { success: false, error: { code: 'manifest-not-found' } } } },
   ])('reads the folder $path from the folder of the file that names it', async ({ path, probed }) =>
   {
     const root = await createTemporaryFolderOfFiles({

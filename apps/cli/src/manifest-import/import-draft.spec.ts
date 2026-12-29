@@ -13,11 +13,24 @@ import { draftImport, parseImportedName, validateDependencyCount } from './impor
 
 const caretRange = rangeSchema.parse('^1.0.0');
 
-const settleByPath = (fields: Partial<ForeignDependency>, folder: ProbedFolder): SettledDependency =>
-{
-  const source = { kind: 'path' as const, folder: { file: 'maraca.toml', path: folder.path } };
+const absentManifest: ProbedFolder['manifest'] = {
+  success: false,
+  error: { code: 'manifest-not-found', message: 'No rattlebell.json stands there.', fix: 'Create it.' },
+};
 
-  return { kind: 'path', dependency: buildForeignDependency({ source: source, ...fields }), folder: folder };
+const settleByPath = (
+  fields: Partial<Omit<ForeignDependency, 'source'>>,
+  folder: ProbedFolder,
+): SettledDependency =>
+{
+  return {
+    kind: 'path',
+    dependency: {
+      ...buildForeignDependency(fields),
+      source: { kind: 'path', folder: { file: 'maraca.toml', path: folder.path } },
+    },
+    folder: folder,
+  };
 };
 
 const settleByRegistry = (fields: Partial<RegistryDependency>, match: DependencyMatch): SettledDependency =>
@@ -213,19 +226,18 @@ describe('draftImport', () =>
       dependencies: [
         settleByPath({ range: rangeSchema.parse('^3.0.0') }, {
           path: '../bits',
-          pathPackage: {
-            kind: 'found',
-            name: packageNameSchema.parse('acme__bits'),
-            version: versionSchema.parse('1.0.0'),
+          manifest: {
+            success: true,
+            value: { name: packageNameSchema.parse('acme__bits'), version: versionSchema.parse('1.0.0') },
           },
         }),
         settleByPath({ crateName: 'text', requirement: 'odd', range: null }, {
           path: '../text',
-          pathPackage: { kind: 'absent' },
+          manifest: absentManifest,
         }),
         settleByPath({ crateName: 'paths' }, {
           path: '../paths',
-          pathPackage: { kind: 'invalid', error: invalidError },
+          manifest: { success: false, error: invalidError },
         }),
       ],
     });
@@ -252,8 +264,8 @@ describe('draftImport', () =>
           { source: { kind: 'other', origin: 'x.test/bits.tgz' } },
           { kind: 'undecided', reason: 'no-owner-named' },
         ),
-        settleByPath({ crateName: 'demo_macros' }, { path: '', pathPackage: { kind: 'absent' } }),
-        settleByPath({ crateName: 'my-bits' }, { path: '../b', pathPackage: { kind: 'absent' } }),
+        settleByPath({ crateName: 'demo_macros' }, { path: '', manifest: absentManifest }),
+        settleByPath({ crateName: 'my-bits' }, { path: '../b', manifest: absentManifest }),
       ],
     });
 

@@ -38,7 +38,7 @@ It reads some files beside the one you name: `rattle.toml` for `Rattle.json`, an
 
 A range keeps its meaning. A bare version such as `1.2.0` becomes `^1.2.0`. Of cargo-rattle, `0.0.3` becomes `~0.0.3`, since that tool also takes `0.0.4` for it.
 
-`rattlebell.json` describes one crate. Where the other file holds several, `bell` takes the one of the current folder and lists the others. One with a folder of its own needs a `bell init --from` there. One in the same folder, such as a program beside the library, [moves by hand](#after-the-import), so `bell` also lists its settings and each dependency it has and the package lacks.
+`rattlebell.json` describes one crate. Where the other file holds several, `bell` takes the one of the current folder and lists the others. One with a folder of its own needs a call there that names the file, such as `bell init --from ../../Rattle.json` in `crates/util`. One in the same folder, such as a program beside the library, [moves by hand](#after-the-import), so `bell` also lists its settings and each dependency it has and the package lacks.
 
 A value the file lacks gets a default you should look at: the version `0.1.0`, a description made from the name, and the license `LicenseRef-undecided`. `bell` never fills in a license nobody gave.
 
@@ -52,7 +52,7 @@ A package can have another name on rattlebell than elsewhere, and a name alone p
 
 Every other dependency stays out of `rattlebell.json` and is listed as undecided, with the reason and with the packages that may be meant. Look at each one, then run the `bell add` it names. What the package page says of its repository never decides, because its publisher writes that text.
 
-A dependency on a folder, such as `{ path = "../strings" }`, becomes a [path dependency](/docs/manifest#dependencies). Where that folder has no `rattlebell.json` yet, `bell` says so: run `bell init --from` there too.
+A dependency on a folder, such as `{ path = "../strings" }`, becomes a [path dependency](/docs/manifest#dependencies). Where that folder has no `rattlebell.json` yet, `bell` says so and names the call to run there: `bell init --from` for a folder with a project file of its own, and the same call with the path of the file for another crate of the file it read.
 
 The crates of the toolchain, such as `std` and `alloc`, need no entry.
 

@@ -59,7 +59,11 @@ const probeDependencies = async (cwd: string, dependencies: ForeignDependency[])
     {
       const folder = await probeForeignFolder(cwd, dependency.source.folder);
 
-      probedDependencies.push({ kind: 'path', dependency: dependency, folder: folder });
+      probedDependencies.push({
+        kind: 'path',
+        dependency: { ...dependency, source: dependency.source },
+        folder: folder,
+      });
     }
     else
     {

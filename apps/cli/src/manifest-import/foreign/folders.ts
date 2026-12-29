@@ -3,7 +3,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import { getFileName } from '@rattlebell/contract/file-name';
 import { posix } from 'node:path';
 
-import type { ForeignFile } from './package.ts';
+import type { ForeignFile, ForeignFolder } from './package.ts';
 
 import { formatShortList } from '../../lib/format-limited-list.ts';
 import { quoteShortLine } from '../../resolve/foreign-text.ts';
@@ -40,10 +40,18 @@ export type CrateFolder = {
   folderPath: string;
 };
 
+// The call that imports the crate of the folder from the file that names it. It holds no text of the file, and the folder
+// is one in or below that of the file, so the way up is one step for each of its parts.
+export const formatImportCall = (folder: ForeignFolder): string =>
+{
+  const depth = folder.path === '' ? 0 : folder.path.split('/').length;
+
+  return `bell init --from ${'../'.repeat(depth)}${getFileName(folder.file)}`;
+};
+
 export const refuseNoCrateHere = (file: ForeignFile, crates: [CrateFolder, ...CrateFolder[]]): BellResult<never> =>
 {
-  const fileName = getFileName(file.path);
-  const fileFolderPath = file.path.slice(0, -fileName.length);
+  const fileFolderPath = file.path.slice(0, -getFileName(file.path).length);
   const formatFolder = (crate: CrateFolder): string =>
   {
     return quoteShortLine(joinFolderPaths(fileFolderPath, crate.folderPath) || '.');
@@ -53,13 +61,13 @@ export const refuseNoCrateHere = (file: ForeignFile, crates: [CrateFolder, ...Cr
     return `${quoteShortLine(crate.crateName)} in ${formatFolder(crate)}`;
   }));
   const [firstCrate] = crates;
-  const firstDepth = firstCrate.folderPath === '' ? 0 : firstCrate.folderPath.split('/').length;
+  const firstCall = formatImportCall({ file: file.path, path: firstCrate.folderPath });
 
   return refuseForeignManifest({
     file: file.path,
     problem: `the current folder holds none of its crates, which are ${crateList}`,
-    fix: `Run the command in the folder of the crate to import, such as \`bell init --from ${
-      '../'.repeat(firstDepth)
-    }${fileName}\` in ${formatFolder(firstCrate)}.`,
+    fix: `Run the command in the folder of the crate to import, such as \`${firstCall}\` in ${
+      formatFolder(firstCrate)
+    }.`,
   });
 };
