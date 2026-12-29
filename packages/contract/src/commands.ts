@@ -256,6 +256,7 @@ const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies Co
 const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
 const mutatingGuide = { title: 'Mutating', slug: 'mutating' } as const satisfies CommandGuide;
 const lintingGuide = { title: 'Linting', slug: 'linting' } as const satisfies CommandGuide;
+const mcpGuide = { title: 'MCP server', slug: 'mcp' } as const satisfies CommandGuide;
 const comparingContractsGuide = {
   title: 'Comparing contracts',
   slug: 'comparing-contracts',
@@ -747,6 +748,25 @@ export const commandCatalogue = {
     guide: lintingGuide,
     note:
       'It lints the project and its programs, never a dependency, and needs the proof kit of the toolchain. It exits with 0 when there is no lint, 2 when there is one on a contract or one the project denies, 3 when there are only warnings on the code, and 1 when the command failed, such as for a mistake in the sources.',
+  },
+  mcp: {
+    group: 'project',
+    alias: null,
+    summary: 'Let an AI agent work on the project through MCP: its contracts, its proofs, and its packages.',
+    usage: 'bell mcp [--folder <path>]',
+    options: {
+      folder: {
+        type: 'string',
+        default: null,
+        valueName: 'path',
+        description:
+          'The folder the server works in, by default the current one. A call may name a folder in it, and none outside it.',
+      },
+    },
+    allowPositionals: false,
+    guide: mcpGuide,
+    note:
+      'A client such as Claude Code starts it and speaks MCP with it over stdin and stdout, so it takes no --json and ends when its input ends. Its tools can add a package by the rules of bell add. None can publish, log in, or lower a check.',
   },
   'toolchain install': {
     group: 'toolchain',

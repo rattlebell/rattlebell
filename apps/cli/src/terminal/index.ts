@@ -14,6 +14,7 @@ import { readPersonLine } from './person-question.ts';
 import { buildPersonView, createJsonRenderer, createTextRenderer, formatEventText } from './render.ts';
 
 export { drawPlainBlocks } from './draw-plain.ts';
+export { toDocumentedEvent } from './render.ts';
 export type { PersonScreens, ProgramCall, TerminalOutput, TerminalScreen } from './render.ts';
 
 // The terminal a person types at.
