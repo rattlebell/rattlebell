@@ -115,7 +115,7 @@ A folder appears whole or not at all, and is read-only. An interrupted install l
 
 An install needs room for an archive and its unpacked files at once. It checks the room for the archive before it downloads, and the room for the files before it writes the first one; without the room, it ends with `disk-space-insufficient`.
 
-No command removes a toolchain, and `bell store prune` touches none. To remove one by hand, give its folders their write rights back with `find <folder> -type d -exec chmod u+w {} +`, then delete the folder. Leave the files read-only: another folder may share them.
+No command removes a toolchain, and `bell store prune` touches none. To remove one by hand, give its folders their write rights back with `find <folder> -type d -exec chmod u+w {} +`, then delete the folder. Leave the files read-only: another folder may share them. On Windows, Docker holds a copy of each folder a command used, which [a command of its own](/docs/building#on-windows) removes.
 
 ## Nothing runs
 

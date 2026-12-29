@@ -6,11 +6,11 @@ rattlebell is a security-first package manager and registry for the language Rat
 
 ## What you need
 
-The commands that manage packages run wherever `bell` does, on Windows too. Those that run the toolchain of a project, such as `bell build`, need x86-64 Linux with AVX2 and Python 3.11 or later, or else Docker; [Where the compiler runs](/docs/building#where-the-compiler-runs) lists them. On a Mac with Apple silicon, `bell build` and `bell run` can also do without Docker; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac). On Windows itself the compiler does not run.
+The commands that manage packages run wherever `bell` does, on Windows too. Those that run the toolchain of a project, such as `bell build`, need x86-64 Linux with AVX2 and Python 3.11 or later, or else Docker; [Where the compiler runs](/docs/building#where-the-compiler-runs) lists them. On a Mac with Apple silicon, `bell build` and `bell run` can also do without Docker; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac). On Windows on x86-64, Docker needs [its WSL2 engine and Linux containers](/docs/building#on-windows); on Windows on ARM, the compiler does not run.
 
 You install no compiler yourself: `bell` downloads the release your project pins when a command such as `bell build` first needs it.
 
-To run a program someone published, such as `ratwc`, you need neither a project nor a compiler: `bell x ratwc notes.txt` downloads the file the platform proved and starts it, on a Mac in Docker, and `bell add -g ratwc` keeps it as the command `ratwc`. See [Published programs](/docs/published-programs).
+To run a program someone published, such as `ratwc`, you need neither a project nor a compiler: `bell x ratwc notes.txt` downloads the file the platform proved and starts it, on a Mac and on Windows in Docker. On x86-64 Linux and on a Mac with Apple silicon, `bell add -g ratwc` keeps it as the command `ratwc`. See [Published programs](/docs/published-programs).
 
 ## A first project
 
