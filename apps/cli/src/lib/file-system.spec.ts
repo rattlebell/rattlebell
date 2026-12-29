@@ -13,7 +13,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { toSystemFileMode } from '@rattlebell/archive/archive.fixtures';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -153,7 +153,8 @@ describe('findInNearestFolder', () =>
     });
 
     expect(found).toBeNull();
-    expect(askedFolderPaths).toEqual(['/one/two', '/one', '/']);
+    // On Windows the root is that of the current drive.
+    expect(askedFolderPaths).toEqual([resolve('/one/two'), resolve('/one'), resolve('/')]);
   });
 });
 
