@@ -29,6 +29,7 @@ import {
   buildLockedVersionReport,
   listDeprecatedVersions,
   listLockedVersionFindings,
+  listProvedLockedVersions,
   listUnansweredPackages,
   listUnprovedLockedVersions,
 } from './locked-versions.ts';
@@ -112,6 +113,51 @@ describe('listUnprovedLockedVersions', () =>
       ],
       unchecked: [{ name: toSpecName('csv'), error: notFound }],
     });
+  });
+});
+
+describe('listProvedLockedVersions', () =>
+{
+  const json = buildAnsweredVersion('json', '1.0.0', specJsonDocument);
+  const http = buildAnsweredVersion('http', '1.0.0', buildSpecHttpDocument([{ json: '1.0.0' }]));
+
+  it('names each version accepted for the compiler with the versions locked below it, an unpublished one too', () =>
+  {
+    const unpublished = buildSpecPackageDocument('text', ['2.0.0'], { states: { '2.0.0': 'unpublished' } });
+    const elsewhere = buildSpecPackageDocument('yaml', ['0.3.0'], { platforms: { '0.3.0': specAcceptedElsewhere } });
+    const listed = listProvedLockedVersions({
+      locked: [
+        http,
+        json,
+        buildAnsweredVersion('text', '2.0.0', unpublished),
+        buildAnsweredVersion('yaml', '0.3.0', elsewhere),
+        buildAnsweredVersion('csv', '3.0.0', notFound),
+        buildAnsweredVersion('toml', '9.0.0', buildSpecPackageDocument('toml', ['2.0.0'])),
+      ],
+      compiler: specCompiler,
+    });
+
+    expect(listed).toEqual({ proved: ['http', 'json', 'text'], unchecked: [{ name: 'csv', error: notFound }] });
+  });
+
+  it.each([
+    { title: 'another version below it', below: [buildAnsweredVersion('json', '1.1.0', specJsonDocument)] },
+    { title: 'a package of a path below it', below: [] },
+  ])('names no version locked with $title than the platform checked', ({ below }) =>
+  {
+    expect(listProvedLockedVersions({ locked: [http, ...below], compiler: specCompiler }).proved).not.toContain('http');
+  });
+
+  it('names no version whose locked archive is another one than the platform checked', () =>
+  {
+    const mirrored = { ...json, integrity: buildSpecIntegrity('json', 'of another registry') };
+
+    expect(listProvedLockedVersions({ locked: [mirrored], compiler: specCompiler }).proved).toEqual([]);
+  });
+
+  it('names none without a compiler', () =>
+  {
+    expect(listProvedLockedVersions({ locked: [http, json], compiler: null }).proved).toEqual([]);
   });
 });
 

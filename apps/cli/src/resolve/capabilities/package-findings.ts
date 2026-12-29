@@ -1,13 +1,47 @@
 import type { CapabilityFinding } from '@rattlebell/contract/capabilities';
 import type { PackageName } from '@rattlebell/contract/names';
 
+import type { UncheckedPackage } from '../locked-versions.ts';
 import type { PackageReadings } from './package-reads.ts';
 
+import { computePackageCapabilities } from '@rattlebell/contract/capabilities';
+
+export type PackageFindings = Map<PackageName, CapabilityFinding[]>;
+
 // Of each package of the readings, an unread one included.
-export const listPackageFindings = (
-  _readings: PackageReadings,
-  _provedNames: Set<PackageName>,
-): Map<PackageName, CapabilityFinding[]> =>
+export const listPackageFindings = (readings: PackageReadings, provedNames: Set<PackageName>): PackageFindings =>
 {
-  throw new Error('Not built yet.');
+  return new Map([...readings].map(([name, reading]) =>
+  {
+    const findings = computePackageCapabilities({
+      reading: reading.success ? reading.value : null,
+      isProved: provedNames.has(name),
+    });
+
+    return [name, findings] as const;
+  }));
+};
+
+// Of a package the readings were asked for.
+export const getPackageFindings = (findings: PackageFindings, name: PackageName): CapabilityFinding[] =>
+{
+  const packageFindings = findings.get(name);
+
+  if (packageFindings === undefined)
+  {
+    throw new Error(`Nobody asked for the capabilities of ${name}.`);
+  }
+
+  return packageFindings;
+};
+
+// In the order of the names.
+export const listUnreadPackages = (readings: PackageReadings, names: PackageName[]): UncheckedPackage[] =>
+{
+  return names.flatMap((name): UncheckedPackage[] =>
+  {
+    const reading = readings.get(name);
+
+    return reading === undefined || reading.success ? [] : [{ name: name, error: reading.error }];
+  });
 };
