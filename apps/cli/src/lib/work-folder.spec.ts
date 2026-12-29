@@ -144,6 +144,7 @@ describe('runInStoreWorkFolder', () =>
     { jobName: 'format', prefix: '.format-' },
     { jobName: 'program-build', prefix: '.program-build-' },
     { jobName: 'contracts-build', prefix: '.contracts-build-' },
+    { jobName: 'bisect', prefix: '.bisect-' },
   ])('runs the job $jobName in a folder of the store named $prefix…, and leaves none', async (testCase) =>
   {
     const storeFolderPath = await createTemporaryFolder();
