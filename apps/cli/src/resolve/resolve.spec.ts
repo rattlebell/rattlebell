@@ -40,7 +40,12 @@ import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refus
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecAgedPackageDocument, buildSpecIntegrity, SPEC_OLD_HOURS_AGO } from '../testing/package-documents.ts';
-import { loadNeededReleaseAgeExclusions, resolveDependencies, searchProjectGraph } from './resolve.ts';
+import {
+  loadNeededReleaseAgeExclusions,
+  resolveDependencies,
+  searchNeededReleaseAgeExclusions,
+  searchProjectGraph,
+} from './resolve.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 
@@ -2004,6 +2009,43 @@ describe('resolveDependencies on versions an advisory reaches', () =>
   });
 });
 
+describe('searchNeededReleaseAgeExclusions', () =>
+{
+  const loadExclusions = async (
+    documents: PackageDocument[],
+    budget: SearchBudget,
+  ): Promise<NeededReleaseAgeExclusions | null> =>
+  {
+    return await searchNeededReleaseAgeExclusions({
+      registry: null,
+      root: buildManifest({ dependencies: { json: '^1.0.0' } }),
+      compiler: null,
+      locals: {},
+      loadDocument: buildRegistry(documents).loadDocument,
+      now: NOW,
+      locked: null,
+      released: new Set([packageNameSchema.parse('json')]),
+      budget: budget,
+    });
+  };
+
+  it('counts the budget of the caller down over all of its searches, and finds nothing once it is spent', async () =>
+  {
+    const documents = [buildPackageDocument('json', [{ version: '1.0.0' }])];
+    // One try for the search with json released, and one for the search with json at its lock.
+    const budget: SearchBudget = { versionTriesLeft: 2 };
+
+    expect(await loadExclusions(documents, budget)).toEqual({ entries: [], releasedNames: new Set() });
+    expect(budget.versionTriesLeft).toBe(0);
+    expect(await loadExclusions(documents, budget)).toBeNull();
+  });
+
+  it('finds nothing where a document does not load', async () =>
+  {
+    expect(await loadExclusions([], { versionTriesLeft: 1000 })).toBeNull();
+  });
+});
+
 describe('searchProjectGraph', () =>
 {
   type GraphFixture = {
@@ -2063,7 +2105,6 @@ describe('searchProjectGraph', () =>
     expect(graph.lockfile.packages).toMatchObject({ json: { version: '1.1.0' }, yaml: { version: '1.0.0' } });
     expect(graph.requirements).toMatchObject([{ name: 'json', range: '^1.0.0' }, { name: 'yaml', range: '^1.0.0' }]);
     expect(graph).toMatchObject({ rangeChanges: [], youngVersions: [] });
-    expect(graph.namesNeedingYoungVersion).toEqual(new Set());
   });
 
   it('tries the versions as the caller arranges them, and none it drops', async () =>
@@ -2143,7 +2184,7 @@ describe('searchProjectGraph', () =>
     expect(graph.rangeChanges).toEqual([]);
   });
 
-  it('takes a young version only where the graph needs it, and names who needs it', async () =>
+  it('takes a young version only where the graph needs it', async () =>
   {
     const fixture: GraphFixture = {
       root: { dependencies: { http: '^1.0.0', yaml: '^1.0.0' } },
@@ -2158,7 +2199,6 @@ describe('searchProjectGraph', () =>
     expect(getSpecValue(await loadGraph(fixture))).toBeNull();
     expect(graph.lockfile.packages).toMatchObject({ json: { version: '1.0.0' }, yaml: { version: '1.0.0' } });
     expect(graph.youngVersions).toMatchObject([{ name: 'json', version: '1.0.0', reason: { kind: 'too-young' } }]);
-    expect(graph.namesNeedingYoungVersion).toEqual(new Set(['http']));
   });
 
   it('counts the budget of the caller down, and finds nothing once it is spent', async () =>

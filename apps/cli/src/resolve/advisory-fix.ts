@@ -10,12 +10,14 @@ import type {
   AcceptanceRefusal,
   CandidateContext,
   RefusedVersion,
+  ReleaseAgeSettings,
   YoungVersion,
   YoungVersionSearchRule,
 } from '@rattlebell/resolver/version-refusals';
 
 import { compareSeverities } from '@rattlebell/contract/advisories';
 import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
+import { setManifestDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, listPackageNames } from '@rattlebell/contract/names';
 import {
   anyVersionRange,
@@ -40,12 +42,13 @@ import {
 
 import type { HeldFix, HeldFixAge, HeldFixReason } from './held-fix.ts';
 import type { AffectedVersion } from './locked-versions.ts';
+import type { TakingCall } from './release-age-exclusion.ts';
 import type { ProjectGraph, ResolutionInputs } from './resolve.ts';
 
 import { collectNamesLeadingTo } from '../lib/locked-packages.ts';
-import { listFixSteps } from './held-fix.ts';
+import { findYoungCall, listFixSteps } from './held-fix.ts';
 import { buildHeldBackWaiver, listExcludingRequirements } from './resolution-errors.ts';
-import { searchProjectGraph } from './resolve.ts';
+import { searchNeededReleaseAgeExclusions, searchProjectGraph } from './resolve.ts';
 import { lockToolchains } from './toolchain-lock.ts';
 
 export type AdvisoryFix = {
@@ -122,7 +125,8 @@ type TargetsSearch = TargetsSearchFound | TargetsSearchNone;
 
 type FoundReason = {
   reason: HeldFixReason;
-  needsYoungVersion: boolean;
+  // Of listFixSteps.
+  youngCall: TakingCall | null;
 };
 
 const targetsAloneReach: SearchReach = { mayOthersMove: false, namesAllowedBack: new Set() };
@@ -133,6 +137,9 @@ const reasonSearches: { young: FixSearch['young']; areRangesLifted: boolean; }[]
   { young: { kind: 'wait' }, areRangesLifted: true },
   { young: { kind: 'take' }, areRangesLifted: true },
 ];
+
+// Those of loadYoungCall where the call names one package: with it released, and with it at its lock.
+const YOUNG_CALL_SEARCH_COUNT = 2;
 
 // A search without any conflict takes one try for each package of the graph, so this leaves room for a few conflicts.
 const PACKAGE_TRY_MIN_COUNT = 4;
@@ -608,6 +615,56 @@ const buildGraphReason = (graph: ProjectGraph, version: Version): HeldFixReason 
     : { kind: 'too-young', version: version, releaseAge: releaseAge };
 };
 
+// The call of bell add --allow-young after which bell audit --fix takes the graph of the reason: its entries, beside
+// those of the project, admit every young version of that graph. null where the call fails or takes something else.
+const loadYoungCall = async (params: {
+  fix: AdvisoryFixParams;
+  lockfile: LockfileFormat2;
+  name: PackageName;
+  reason: HeldFixReason;
+  // Those of the graph of the reason.
+  youngVersions: YoungVersion[];
+  budget: SearchBudget;
+}): Promise<TakingCall | null> =>
+{
+  const call = findYoungCall({ manifest: params.fix.root, name: params.name, reason: params.reason });
+
+  if (call === null)
+  {
+    return null;
+  }
+
+  const root = setManifestDependencies(params.fix.root, call);
+  const needed = await searchNeededReleaseAgeExclusions({
+    ...params.fix,
+    root: root,
+    locked: params.lockfile,
+    released: new Set(call.entries.map(([name]) => name)),
+    budget: params.budget,
+  });
+
+  if (needed === null)
+  {
+    return null;
+  }
+
+  const settings: ReleaseAgeSettings = {
+    minimumReleaseAgeHours: root.minimumReleaseAgeHours,
+    minimumReleaseAgeExclude: [...root.minimumReleaseAgeExclude, ...needed.entries],
+  };
+  const areAllAdmitted = params.youngVersions.every(({ name, publishedAt }) =>
+  {
+    return findReleaseAgeWait({
+      settings: settings,
+      now: params.fix.now,
+      name: name,
+      publishedAt: publishedAt,
+    }) === null;
+  });
+
+  return areAllAdmitted ? call : null;
+};
+
 // null where no graph stands without the age and the ranges either, or where it lacks the package altogether.
 const searchReason = async (params: {
   fix: AdvisoryFixParams;
@@ -642,13 +699,17 @@ const searchReason = async (params: {
 
     if (graph.value !== null && version !== null)
     {
-      return {
-        success: true,
-        value: {
-          reason: buildGraphReason(graph.value, version),
-          needsYoungVersion: graph.value.namesNeedingYoungVersion.has(params.target.name),
-        },
-      };
+      const reason = buildGraphReason(graph.value, version);
+      const youngCall = await loadYoungCall({
+        fix: params.fix,
+        lockfile: params.fixed.lockfile,
+        name: params.target.name,
+        reason: reason,
+        youngVersions: graph.value.youngVersions,
+        budget: params.budget,
+      });
+
+      return { success: true, value: { reason: reason, youngCall: youngCall } };
     }
   }
 
@@ -829,7 +890,7 @@ const loadHeldFix = async (params: {
       requirements: params.fixed.requirements,
       hasGivenUp: params.hasGivenUp || hasRunOut(params.budget),
     }),
-    needsYoungVersion: false,
+    youngCall: null,
   };
 
   return {
@@ -844,7 +905,7 @@ const loadHeldFix = async (params: {
         registry: params.fix.registry,
         name: params.target.name,
         reason: found.reason,
-        needsYoungVersion: found.needsYoungVersion,
+        youngCall: found.youngCall,
       }),
     },
   };
@@ -901,7 +962,7 @@ const loadHeldFixes = async (params: {
       budget: budget,
       partsLeft: params.heldTargets.length - i,
       lockfile: params.lockfile,
-      searchCount: reasonSearches.length,
+      searchCount: reasonSearches.length + YOUNG_CALL_SEARCH_COUNT,
     });
     const heldFix = await loadHeldFix({
       fix: params.fix,

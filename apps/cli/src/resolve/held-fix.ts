@@ -14,10 +14,11 @@ import {
   formatVersionList,
 } from '@rattlebell/resolver/version-refusals';
 
+import type { TakingCall } from './release-age-exclusion.ts';
 import type { HeldBackWaiver, ProjectRangeChange } from './resolution-errors.ts';
 
 import { formatAdvisoryFixCommand } from '../lib/dependency-lists.ts';
-import { listTakingCommands } from './release-age-exclusion.ts';
+import { formatTakingCall, listTakingCalls } from './release-age-exclusion.ts';
 import { formatKeepingOut, formatRangeChange, formatWaiverCommand } from './resolution-errors.ts';
 
 export type HeldFixAge = {
@@ -113,8 +114,8 @@ type FixStepParams = {
   registry: string | null;
   name: PackageName;
   reason: HeldFixReason;
-  // Whether the graph of the reason gives the package a young version, its own or one below it.
-  needsYoungVersion: boolean;
+  // The one of findYoungCall where it lets the graph of the reason stand, else null.
+  youngCall: TakingCall | null;
 };
 
 const isRootRangeChange = (change: ProjectRangeChange): boolean =>
@@ -140,21 +141,44 @@ const formatProjectRangeChange = (manifest: ProjectManifest, change: ProjectRang
 
 // The call that takes the versions, null where the project does not list one of them itself. Also null where they stand
 // in several lists: each call resolves the project before the next one ran, so none stands by itself.
-const findTakingCommand = (params: {
-  manifest: ProjectManifest;
-  registry: string | null;
-  versions: { name: PackageName; version: Version; }[];
-  isYoungTaken: boolean;
-}): string | null =>
+const findTakingCall = (
+  manifest: ProjectManifest,
+  versions: { name: PackageName; version: Version; }[],
+): TakingCall | null =>
 {
-  const [command, ...furtherCommands] = listTakingCommands({
-    manifest: params.manifest,
-    versions: params.versions,
-    options: params.isYoungTaken ? { 'allow-young': true } : {},
-    registry: params.registry,
-  }) ?? [];
+  const [call, ...furtherCalls] = listTakingCalls(manifest, versions) ?? [];
 
-  return command === undefined || furtherCommands.length > 0 ? null : command;
+  return call === undefined || furtherCalls.length > 0 ? null : call;
+};
+
+const listRootVersions = (rangeChanges: ProjectRangeChange[]): ProjectRangeChange['accepted'][] =>
+{
+  return rangeChanges.filter(isRootRangeChange).map((change) => change.accepted);
+};
+
+// The call of bell add --allow-young that may take the version of the reason now. Only a resolution tells whether it
+// does, since the call takes the newest versions, also one an advisory reaches. null also where the project has to
+// change by hand first, since nothing can resolve that project yet.
+export const findYoungCall = (params: Pick<FixStepParams, 'manifest' | 'name' | 'reason'>): TakingCall | null =>
+{
+  switch (params.reason.kind)
+  {
+    case 'too-young':
+      return findTakingCall(params.manifest, [{ name: params.name, version: params.reason.version }]);
+    case 'out-of-range':
+      return params.reason.releaseAge === null || !params.reason.rangeChanges.every(isRootRangeChange)
+        ? null
+        : findTakingCall(params.manifest, [
+          ...listRootVersions(params.reason.rangeChanges).filter((accepted) => accepted.name !== params.name),
+          { name: params.name, version: params.reason.version },
+        ]);
+    case 'kept-out':
+    case 'yanked':
+    case 'not-accepted':
+    case 'none-published':
+    case 'no-graph':
+      return null;
+  }
 };
 
 // The edits first, so the call after them resolves a project that holds all of them.
@@ -163,25 +187,8 @@ const listProjectChangeSteps = (
   changes: Omit<HeldFixReasonOutOfRange, 'kind'>,
 ): FixStep[] =>
 {
-  const rootVersions = changes.rangeChanges.filter(isRootRangeChange).map((change) => change.accepted);
-  const youngCommand = changes.releaseAge !== null && params.needsYoungVersion
-    ? findTakingCommand({
-      manifest: params.manifest,
-      registry: params.registry,
-      versions: [
-        ...rootVersions.filter((accepted) => accepted.name !== params.name),
-        { name: params.name, version: changes.version },
-      ],
-      isYoungTaken: true,
-    })
-    : null;
-  const command = youngCommand ?? findTakingCommand({
-    manifest: params.manifest,
-    registry: params.registry,
-    versions: rootVersions,
-    isYoungTaken: false,
-  });
-  const editedChanges = command === null
+  const call = params.youngCall ?? findTakingCall(params.manifest, listRootVersions(changes.rangeChanges));
+  const editedChanges = call === null
     ? changes.rangeChanges
     : changes.rangeChanges.filter((change) => !isRootRangeChange(change));
   const steps = editedChanges.map((change): FixStep =>
@@ -189,14 +196,21 @@ const listProjectChangeSteps = (
     return { kind: 'edit', text: formatProjectRangeChange(params.manifest, change) };
   });
 
-  if (changes.releaseAge !== null && youngCommand === null)
+  if (changes.releaseAge !== null && params.youngCall === null)
   {
     steps.push({ kind: 'edit', text: `Add ${formatReleaseAgeExclusions(changes.releaseAge.entries)}.` });
   }
 
-  if (command !== null)
+  if (call !== null)
   {
-    steps.push({ kind: 'command', command: command });
+    steps.push({
+      kind: 'command',
+      command: formatTakingCall({
+        call: call,
+        options: params.youngCall === null ? {} : { 'allow-young': true },
+        registry: params.registry,
+      }),
+    });
   }
 
   return steps;

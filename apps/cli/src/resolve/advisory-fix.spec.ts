@@ -566,7 +566,86 @@ describe('planAdvisoryFix on a package it holds', () =>
     }]);
   });
 
-  it('names the entry of another package whose lock is too young and has no older version', async () =>
+  it.each<{ title: string; packages: FixFixture['packages']; failingName?: string; entry: string; }>([
+    {
+      title: 'takes a newer version that is old enough and affected',
+      packages: {
+        json: [buildAffected('1.2.0'), { version: '1.4.2', hoursAgo: 30 }, buildAffected('1.5.0')],
+      },
+      entry: 'json',
+    },
+    {
+      title: 'keeps the locked version, above the older one without an advisory',
+      packages: { json: [{ version: '1.1.5', hoursAgo: 30 }, buildAffected('1.2.0')] },
+      entry: 'json',
+    },
+    {
+      title: 'takes an affected version of the package below in place of the young one',
+      packages: {
+        json: [buildAffected('1.2.0'), { version: '1.4.2', dependencies: { text: '^2.0.0' } }],
+        text: [buildAffected('2.0.0'), { version: '2.1.0', hoursAgo: 30 }],
+      },
+      entry: 'text',
+    },
+    {
+      title: 'fails on a document the fix does not need',
+      packages: {
+        json: [
+          buildAffected('1.2.0'),
+          { version: '1.4.2', hoursAgo: 30 },
+          buildAffected('1.5.0', { dependencies: { yaml: '^1.0.0' } }),
+        ],
+      },
+      failingName: 'yaml',
+      entry: 'json',
+    },
+  ])('names the entries for a listed package where bell add --allow-young $title', async (example) =>
+  {
+    const fixture: FixFixture = {
+      project: { dependencies: { json: '^1.0.0' } },
+      packages: example.packages,
+      locked: { json: '1.2.0' },
+    };
+
+    if (example.failingName !== undefined)
+    {
+      fixture.failingName = example.failingName;
+    }
+
+    const fix = await plan(fixture);
+
+    expect(fix.held).toMatchObject([{
+      name: 'json',
+      reason: { kind: 'too-young', releaseAge: { entries: [example.entry] } },
+      steps: [
+        { kind: 'edit', text: `Add "${example.entry}" to minimumReleaseAgeExclude in rattlebell.json.` },
+        auditCommand,
+      ],
+    }]);
+  });
+
+  it('names the call whose entry covers the scope of the young version, also where it takes another one', async () =>
+  {
+    const fix = await plan({
+      project: { dependencies: { acme__json: '^1.0.0' } },
+      packages: {
+        acme__json: [
+          buildAffected('1.0.0'),
+          { version: '1.1.0', hoursAgo: 48 },
+          buildAffected('1.2.0', { hoursAgo: 24, dependencies: { acme__bytes: '^1.0.0' } }),
+        ],
+        acme__bytes: [{ version: '1.0.0', hoursAgo: 24 }],
+      },
+      locked: { acme__json: '1.0.0' },
+    });
+
+    expect(fix.held).toMatchObject([{
+      reason: { kind: 'too-young', version: '1.1.0', releaseAge: { entries: ['acme__json'] } },
+      steps: [{ kind: 'command', command: 'bell add --allow-young @acme/json@^1.0.0' }, auditCommand],
+    }]);
+  });
+
+  it('names the call that writes the entry of another package whose lock is too young and has no older version', async () =>
   {
     const fix = await plan({
       project: { dependencies: { json: '^1.0.0', text: '^1.0.0' } },
@@ -581,10 +660,7 @@ describe('planAdvisoryFix on a package it holds', () =>
     expect(fix.held).toMatchObject([{
       name: 'json',
       reason: { kind: 'too-young', version: '1.1.0', releaseAge: { entries: ['text'] } },
-      steps: [
-        { kind: 'edit', text: 'Add "text" to minimumReleaseAgeExclude in rattlebell.json.' },
-        auditCommand,
-      ],
+      steps: [{ kind: 'command', command: 'bell add --allow-young json@^1.0.0' }, auditCommand],
     }]);
   });
 
@@ -599,6 +675,46 @@ describe('planAdvisoryFix on a package it holds', () =>
     expect(fix.held).toMatchObject([{
       reason: { kind: 'out-of-range', version: '2.0.0', releaseAge: { entries: ['json'] } },
       steps: [{ kind: 'command', command: 'bell add --allow-young json@^2.0.0' }, auditCommand],
+    }]);
+  });
+
+  it('names the entries before the call for a range whose newest version is old enough and affected', async () =>
+  {
+    const fix = await plan({
+      project: { dependencies: { json: '^1.0.0' } },
+      packages: { json: [buildAffected('1.0.0'), { version: '2.0.0', hoursAgo: 1 }, buildAffected('2.1.0')] },
+      locked: { json: '1.0.0' },
+    });
+
+    expect(fix.held).toMatchObject([{
+      reason: { kind: 'out-of-range', version: '2.0.0', releaseAge: { entries: ['json'] } },
+      steps: [
+        { kind: 'edit', text: 'Add "json" to minimumReleaseAgeExclude in rattlebell.json.' },
+        { kind: 'command', command: 'bell add json@^2.0.0' },
+        auditCommand,
+      ],
+    }]);
+  });
+
+  it('names the entries beside an override the project has to change by hand', async () =>
+  {
+    const fix = await plan({
+      project: { dependencies: { json: '^1.0.0' }, overrides: { json: '1.0.0' } },
+      packages: { json: [buildAffected('1.0.0'), { version: '1.1.0', hoursAgo: 1 }] },
+      locked: { json: '1.0.0' },
+    });
+
+    expect(fix.held).toMatchObject([{
+      reason: { kind: 'out-of-range', version: '1.1.0', rangeChanges: [{ kind: 'override' }] },
+      steps: [
+        {
+          kind: 'edit',
+          text:
+            'Change the override of json in rattlebell.json to a range that the accepted version 1.1.0 satisfies; `bell info json` lists its versions.',
+        },
+        { kind: 'edit', text: 'Add "json" to minimumReleaseAgeExclude in rattlebell.json.' },
+        auditCommand,
+      ],
     }]);
   });
 

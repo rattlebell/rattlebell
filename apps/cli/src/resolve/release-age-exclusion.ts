@@ -1,12 +1,11 @@
-import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
+import type { DependencyListName, ManifestAddition, ProjectManifest } from '@rattlebell/contract/manifest';
 
-import { dependencyListNames, findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
+import { findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildCaretRange, isVersionSatisfying } from '@rattlebell/contract/versions';
 import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 import { buildReleaseAgeExclusions, formatReleaseAgeExclusions } from '@rattlebell/resolver/version-refusals';
 
-import type { AddedPackage } from '../lib/dependency-lists.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ReleaseAgeHold } from './resolve.ts';
 
@@ -31,10 +30,17 @@ export type ReleaseAgeExclusion = {
   commandsAfterEntries: string[];
 };
 
-type ListedPackage = AddedPackage & {
-  // The list a call of bell add writes it to.
-  list: DependencyListName;
+// What a call of bell add writes to take proved versions. --allow-failed-proof refuses a version that is proved, so no
+// such call writes to its list.
+export type TakingCall = Exclude<ManifestAddition, { list: 'failedProofDependencies'; }>;
+
+type ListedPackage = {
+  // The list the call writes it to.
+  list: TakingCall['list'];
+  entry: TakingCall['entries'][number];
 };
+
+const takingListNames: TakingCall['list'][] = ['dependencies', 'unsafeDependencies'];
 
 // So the line stays readable for a project of many young packages.
 const NAMED_VERSION_MAX_COUNT = 5;
@@ -64,21 +70,52 @@ const findListedPackage = (manifest: ProjectManifest, taken: TakenVersion): List
     return null;
   }
 
-  // --allow-failed-proof refuses a version that is proved, as each of these is.
   if (list === 'failedProofDependencies')
   {
-    return { name: taken.name, range: buildCaretRange(taken.version), list: 'dependencies' };
+    return { list: 'dependencies', entry: [taken.name, buildCaretRange(taken.version)] };
   }
 
   return {
-    name: taken.name,
-    range: findOutgrownList(manifest, taken) === null ? range : buildCaretRange(taken.version),
     list: list,
+    entry: [taken.name, findOutgrownList(manifest, taken) === null ? range : buildCaretRange(taken.version)],
   };
 };
 
 // The calls of bell add that together let the project take the proved versions, one per list of the manifest. null where
 // the project does not list one of them itself.
+export const listTakingCalls = (manifest: ProjectManifest, versions: TakenVersion[]): TakingCall[] | null =>
+{
+  const packages = versions.flatMap((taken) => findListedPackage(manifest, taken) ?? []);
+
+  if (packages.length < versions.length)
+  {
+    return null;
+  }
+
+  return takingListNames.flatMap((list): TakingCall[] =>
+  {
+    const entries = packages.filter((listed) => listed.list === list).map((listed) => listed.entry);
+
+    return entries.length === 0 ? [] : [{ list: list, entries: entries }];
+  });
+};
+
+export const formatTakingCall = (params: {
+  call: TakingCall;
+  options: Omit<CallOptions, 'registry'>;
+  // The value of --registry the call needs, null for none.
+  registry: string | null;
+}): string =>
+{
+  return formatAddCommand({
+    options: params.options,
+    registry: params.registry,
+    packages: params.call.entries.map(([name, range]) => ({ name: name, range: range })),
+    list: params.call.list,
+  });
+};
+
+// The commands of listTakingCalls.
 export const listTakingCommands = (params: {
   manifest: ProjectManifest;
   versions: TakenVersion[];
@@ -87,26 +124,11 @@ export const listTakingCommands = (params: {
   registry: string | null;
 }): string[] | null =>
 {
-  const packages = params.versions.flatMap((taken) => findListedPackage(params.manifest, taken) ?? []);
+  const calls = listTakingCalls(params.manifest, params.versions);
 
-  if (packages.length < params.versions.length)
-  {
-    return null;
-  }
-
-  return dependencyListNames.flatMap((list) =>
-  {
-    const packagesOfList = packages.filter((listed) => listed.list === list);
-
-    return packagesOfList.length === 0
-      ? []
-      : [formatAddCommand({
-        options: params.options,
-        registry: params.registry,
-        packages: packagesOfList,
-        list: list,
-      })];
-  });
+  return calls === null
+    ? null
+    : calls.map((call) => formatTakingCall({ call: call, options: params.options, registry: params.registry }));
 };
 
 // bell add --allow-young moves a package off its lock only where the package needs a young version, its own or one below
