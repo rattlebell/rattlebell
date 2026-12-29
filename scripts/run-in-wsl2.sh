@@ -4,7 +4,8 @@
 #
 #   bash --login scripts/run-in-wsl2.sh install
 #   bash --login scripts/run-in-wsl2.sh project <folder>
-#   bash --login scripts/run-in-wsl2.sh clones <folder>
+#   bash --login scripts/run-in-wsl2.sh lf-clone <folder>
+#   bash --login scripts/run-in-wsl2.sh crlf-clone <folder>
 #   bash --login scripts/run-in-wsl2.sh wrong-clock
 #   bash --login scripts/run-in-wsl2.sh right-clock
 #
@@ -29,13 +30,15 @@ require_text() {
   [[ "$1" == *"$2"* ]] || fail "Expected \"$2\" in: $1"
 }
 
-# Runs a command and adds a row with its time to the table of the summary.
+# Runs a command, prints its time, since the log of a run does not hold its summary, and adds a row to the table there.
 measure() {
   printf '\n$ %s\n' "$*"
   local started="${EPOCHREALTIME/[.,]/}"
   "$@"
   local tenths=$(((${EPOCHREALTIME/[.,]/} - started) / 100000))
-  printf '| `%s` | %d.%d s |\n' "$*" $((tenths / 10)) $((tenths % 10)) >>"$summary_file"
+  local time_text="$((tenths / 10)).$((tenths % 10)) s"
+  printf 'took %s\n' "$time_text"
+  printf '| `%s` | %s |\n' "$*" "$time_text" >>"$summary_file"
 }
 
 install_bell() {
@@ -101,29 +104,42 @@ EOF
   ls -l --all . .rattlebell/crates .rattlebell/build
 }
 
-# The clones of one project that Git for Windows made with core.autocrlf=true: with the .gitattributes of bell new, and
-# without it, as in a project older than that file.
-check_clones() {
-  local output status=0
-  cd "$1/with_attributes"
-  ! grep --quiet $'\r' proofs/Lib.antt || fail 'The clone with .gitattributes holds CRLF.'
+# A clone Git for Windows made of a project whose .gitattributes keeps LF.
+check_lf_clone() {
+  cd "$1"
+  ! grep --quiet $'\r' proofs/Lib.antt || fail 'The clone holds CRLF.'
   bell install
   bell check
+}
 
-  cd "$1/without_attributes"
-  grep --quiet $'\r' proofs/Lib.antt || fail 'The clone without .gitattributes holds no CRLF.'
+# One it made of a project without that file.
+check_crlf_clone() {
+  local output status=0
+  cd "$1"
+  grep --quiet $'\r' proofs/Lib.antt || fail 'The clone holds no CRLF.'
   bell install
   bell run
   output="$(bell check)" || status=$?
   printf '%s\nexit status %d\n' "$output" "$status"
-  [ "$status" -eq 2 ] || fail 'The clone with CRLF is not refused.'
+  [ "$status" -eq 2 ] || fail 'The clone is not refused.'
   require_text "$output" 'use LF line endings'
 }
 
-# As after a sleep of the machine, only longer. The clock stays wrong until WSL2 starts anew.
+# A clock that is behind, as after a sleep of the machine, WSL2 sets right by itself. One that is ahead stays wrong until
+# WSL2 starts anew.
 check_wrong_clock() {
-  local output
+  local output seconds=0 started
+  started="$(date +%s)"
   sudo date --set='400 days ago'
+
+  until [ "$(date +%s)" -ge "$started" ]; do
+    [ "$seconds" -lt 60 ] || fail 'The clock that is behind stays wrong.'
+    sleep 1
+    seconds=$((seconds + 1))
+  done
+
+  printf 'The clock is right again after %d s.\n' "$seconds"
+  sudo date --set='400 days'
   output="$(bell toolchain ls 2>&1 || true)"
   printf '%s\n' "$output"
   require_text "$output" 'by the clock of this machine'
@@ -139,8 +155,9 @@ cd "$HOME"
 case "${1:-}" in
   install) install_bell ;;
   project) run_project "$2" ;;
-  clones) check_clones "$2" ;;
+  lf-clone) check_lf_clone "$2" ;;
+  crlf-clone) check_crlf_clone "$2" ;;
   wrong-clock) check_wrong_clock ;;
   right-clock) check_right_clock ;;
-  *) fail 'Name a stage: install, project <folder>, clones <folder>, wrong-clock, or right-clock.' ;;
+  *) fail 'Name a stage as the head of this script lists them.' ;;
 esac
