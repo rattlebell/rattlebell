@@ -1,5 +1,5 @@
-import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -13,7 +13,7 @@ import type { ToolchainRegistry } from './project-toolchain.ts';
 import { buildSpecFoundationCompiler, SPEC_FOUNDATION_COMMIT } from '@rattlebell/contract/compilers.fixtures';
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 
-import { toLockedBuild } from '../lib/compiler-store.ts';
+import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -195,6 +195,31 @@ const interruptedBody = (prefix: Uint8Array, error = new TypeError('terminated')
   }, { highWaterMark: 0 });
 };
 
+// Each of the three connections of one command brings five bytes.
+const breakDownload = (bytes: Buffer, offsets: number[]): ToolchainRegistry['fetchCompilerArchive'] =>
+{
+  return (_archive, offset = 0) =>
+  {
+    offsets.push(offset);
+    const body = interruptedBody(bytes.subarray(offset, offset + 5));
+
+    return Promise.resolve({
+      success: true,
+      value: offset === 0 ? new Response(body) : partialAnswer(bytes, offset, body),
+    });
+  };
+};
+
+const finishBuild = (offsets: number[]): ToolchainRegistry['fetchCompilerArchive'] =>
+{
+  return (_archive, offset = 0) =>
+  {
+    offsets.push(offset);
+
+    return Promise.resolve({ success: true, value: partialAnswer(specBuildBytes, offset) });
+  };
+};
+
 describe('an interrupted compiler download', () =>
 {
   it('continues a build from the number of bytes read across two interruptions', async () =>
@@ -339,6 +364,10 @@ describe('an interrupted compiler download', () =>
     expect((await installBuildToolchain({ ...world, key: lockedBuild })).success).toBe(false);
     expect(requests).toBe(1);
     expect(await world.compilers.has(lockedBuild)).toBe(false);
+    const offsets: number[] = [];
+    world.registry.fetchCompilerArchive = finishBuild(offsets);
+    getSpecValue(await installBuildToolchain({ ...world, key: lockedBuild }));
+    expect(offsets).toEqual([0]);
   });
 
   it('does not keep asking for the same range after a second connection without progress', async () =>
@@ -391,24 +420,148 @@ describe('an interrupted compiler download', () =>
 
     expect(getSpecError(await installBuildToolchain({ ...world, key: lockedBuild }))).toEqual(refusal);
     expect(await world.compilers.has(lockedBuild)).toBe(false);
+    const offsets: number[] = [];
+    world.registry.fetchCompilerArchive = finishBuild(offsets);
+    getSpecValue(await installBuildToolchain({ ...world, key: lockedBuild }));
+    expect(offsets).toEqual([9]);
   });
 
   it('makes at most two further requests, even when each one brings more of the file', async () =>
   {
     const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
     const offsets: number[] = [];
-    world.registry.fetchCompilerArchive = (_archive, offset = 0) =>
-    {
-      offsets.push(offset);
-      const body = interruptedBody(specBuildBytes.subarray(offset, offset + 5));
-      const answer = offset === 0 ? new Response(body) : partialAnswer(specBuildBytes, offset, body);
-
-      return Promise.resolve({ success: true, value: answer });
-    };
+    world.registry.fetchCompilerArchive = breakDownload(specBuildBytes, offsets);
 
     expect(getSpecError(await installBuildToolchain({ ...world, key: lockedBuild })).code).toBe('registry-unreachable');
     expect(offsets).toEqual([0, 5, 10]);
     expect(await world.compilers.has(lockedBuild)).toBe(false);
+  });
+});
+
+const reopenStore = (world: SpecWorld): void =>
+{
+  world.compilers = createCompilerStore(world.compilers.rootFolderPath);
+};
+
+describe('continuing an interrupted download with another command', () =>
+{
+  it('keeps new progress across two failed commands and removes it once the build is whole', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    const offsets: number[] = [];
+    world.registry.fetchCompilerArchive = breakDownload(specBuildBytes, offsets);
+
+    for (let attempt = 0; attempt < 2; attempt += 1)
+    {
+      expect(getSpecError(await installBuildToolchain({ ...world, key: lockedBuild })).code).toBe(
+        'registry-unreachable',
+      );
+      expect(await world.compilers.has(lockedBuild)).toBe(false);
+      reopenStore(world);
+    }
+
+    world.registry.fetchCompilerArchive = finishBuild(offsets);
+    const installed = getSpecValue(await installBuildToolchain({ ...world, key: lockedBuild }));
+
+    expect(offsets).toEqual([0, 5, 10, 15, 20, 25, 30]);
+    expect(world.log.some((line) => line.startsWith('activity Resuming') && line.endsWith(formatByteSize(30)))).toBe(
+      true,
+    );
+    expect(installed.isBuildDownloaded).toBe(true);
+    expect(await world.compilers.has(lockedBuild)).toBe(true);
+    expect(await readdir(dirname(installed.toolchain.folderPath))).toHaveLength(1);
+  });
+
+  it('resumes the proof kit without asking for the build again', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    getSpecValue(await installBuildToolchain({ ...world, key: lockedBuild }));
+    const offsets: number[] = [];
+    world.registry.fetchCompilerArchive = breakDownload(specProofKitBytes, offsets);
+
+    expect(getSpecError(await installProofToolchain({ ...world, key: specLockedRelease })).code)
+      .toBe('registry-unreachable');
+    expect(await world.compilers.has(specLockedRelease)).toBe(false);
+    reopenStore(world);
+    world.registry.fetchCompilerArchive = (archive, offset = 0) =>
+    {
+      expect(archive.kind).toBe('proof-kit');
+      offsets.push(offset);
+
+      return Promise.resolve({ success: true, value: partialAnswer(specProofKitBytes, offset) });
+    };
+
+    const installed = getSpecValue(await installProofToolchain({ ...world, key: specLockedRelease }));
+
+    expect(offsets).toEqual([0, 5, 10, 15]);
+    expect(installed).toMatchObject({ isBuildDownloaded: false, isProofKitDownloaded: true });
+    expect(await readdir(dirname(installed.toolchain.folderPath))).toHaveLength(2);
+  });
+
+  it('checks the saved bytes too and starts from zero after a mismatch', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    const offsets: number[] = [];
+    const wrong = Buffer.from(specBuildBytes);
+    wrong[1] = (wrong[1] ?? 0) ^ 1;
+    world.registry.fetchCompilerArchive = breakDownload(wrong, offsets);
+    getSpecError(await installBuildToolchain({ ...world, key: lockedBuild }));
+    reopenStore(world);
+    world.registry.fetchCompilerArchive = finishBuild(offsets);
+
+    expect(getSpecError(await installBuildToolchain({ ...world, key: lockedBuild })).code).toBe('integrity-mismatch');
+    expect(await world.compilers.has(lockedBuild)).toBe(false);
+    reopenStore(world);
+    getSpecValue(await installBuildToolchain({ ...world, key: lockedBuild }));
+    expect(offsets).toEqual([0, 5, 10, 15, 0]);
+  });
+
+  it('discards a rejected range without throwing away progress another command made in the meantime', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    const offsets: number[] = [];
+    world.registry.fetchCompilerArchive = breakDownload(specBuildBytes, offsets);
+    getSpecError(await installBuildToolchain({ ...world, key: lockedBuild }));
+
+    const other = { ...world };
+    reopenStore(other);
+    const failed = await installBuildToolchain({
+      ...world,
+      key: lockedBuild,
+      registry: {
+        ...world.registry,
+        fetchCompilerArchive: async (_archive, offset = 0) =>
+        {
+          expect(offset).toBe(15);
+          getSpecError(await installBuildToolchain({ ...other, key: lockedBuild }));
+
+          return { success: true, value: partialAnswer(specBuildBytes, offset - 1) };
+        },
+      },
+    });
+
+    expect(getSpecError(failed).code).toBe('toolchain-unavailable');
+    world.registry.fetchCompilerArchive = finishBuild(offsets);
+    getSpecValue(await installBuildToolchain({ ...world, key: lockedBuild }));
+    expect(offsets).toEqual([0, 5, 10, 15, 20, 25, 30]);
+  });
+
+  it('uses the entire fresh answer where the server ignores the range', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    const offsets: number[] = [];
+    world.registry.fetchCompilerArchive = breakDownload(Buffer.alloc(specBuildBytes.length), offsets);
+    getSpecError(await installBuildToolchain({ ...world, key: lockedBuild }));
+    reopenStore(world);
+    world.registry.fetchCompilerArchive = (_archive, offset = 0) =>
+    {
+      offsets.push(offset);
+
+      return Promise.resolve({ success: true, value: new Response(specBuildBytes) });
+    };
+
+    getSpecValue(await installBuildToolchain({ ...world, key: lockedBuild }));
+    expect(offsets).toEqual([0, 5, 10, 15]);
   });
 });
 

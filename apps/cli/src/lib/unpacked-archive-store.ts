@@ -30,18 +30,25 @@ export type StoreFolders<TKey> = {
 // Completes the unpacked tree while it is still writable and outside the store; a failure places nothing.
 type PrepareTree = (treeFolderPath: string) => Promise<BellResult<null>>;
 
+export type ArchiveSource = {
+  archive: Readable;
+  // After the file is closed and before the work folder goes. A failed download can keep its prefix.
+  onUnpackFailure?: (archiveFilePath: string) => Promise<void>;
+};
+
 // A global store of unpacked archives.
 export type UnpackedArchiveStore<TKey> = StoreFolders<TKey> & {
   // Unpacks the archive into the store after its integrity holds; the folder of the key appears whole or not at all.
   // Consumes the archive stream whatever it answers: a stream it does not read, it destroys.
-  add: (params: {
-    key: TKey;
-    archive: Readable;
-    expectedIntegrity: Integrity;
-    // The size of the archive the registry lists; null where the caller knows none, such as from a lockfile.
-    expectedSizeBytes: number | null;
-    prepareTree?: PrepareTree;
-  }) => Promise<BellResult<{ folderPath: string; }>>;
+  add: (
+    params: ArchiveSource & {
+      key: TKey;
+      expectedIntegrity: Integrity;
+      // The size of the archive the registry lists; null where the caller knows none, such as from a lockfile.
+      expectedSizeBytes: number | null;
+      prepareTree?: PrepareTree;
+    },
+  ) => Promise<BellResult<{ folderPath: string; }>>;
 };
 
 type UnpackedArchiveStoreSettings<TKey> = {
@@ -238,10 +245,9 @@ const placeTree = async (params: {
   return { success: true, value: { folderPath: params.folderPath } };
 };
 
-type WorkFolderAddition<TKey> = {
+type WorkFolderAddition<TKey> = ArchiveSource & {
   settings: UnpackedArchiveStoreSettings<TKey>;
   folderPath: string;
-  archive: Readable;
   expectedIntegrity: Integrity;
   expectedSizeBytes: number | null;
   // null for a tree that is whole as its archive unpacks.
@@ -293,6 +299,7 @@ const unpackAndPlace = async <TKey>(
 
   if (!unpacked.success)
   {
+    await params.onUnpackFailure?.(archiveFilePath);
     return unpacked;
   }
 
@@ -361,11 +368,9 @@ export const createUnpackedArchiveStore = <TKey>(
       }
 
       return addThroughWorkFolder({
+        ...addition,
         settings: settings,
         folderPath: folderPath,
-        archive: addition.archive,
-        expectedIntegrity: addition.expectedIntegrity,
-        expectedSizeBytes: addition.expectedSizeBytes,
         prepareTree: addition.prepareTree ?? null,
       });
     },

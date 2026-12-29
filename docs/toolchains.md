@@ -55,7 +55,9 @@ You need it to pin a toolchain or to change the pin. The [commands that run the 
 
 A toolchain the store holds under the hashes of the lockfile is taken as it stands, without asking the registry. Before a download, the command compares the lockfile with the registry, and ends with `integrity-mismatch` where the two hold different hashes for the same release. It does so too, download or not, while the lockfile locks no proof kit, since it then asks the registry for one. It checks the SHA-256 of each archive it downloads, and only then unpacks it. It works on every machine, also where the compiler cannot run.
 
-If the connection breaks while an archive is coming in, `bell` asks for the remaining bytes up to twice in the same run. It stops if a retry brings no new bytes. A server that sends the whole archive again works too. The check of the size and SHA-256 covers the whole file, including the bytes received before the break.
+If the connection breaks while an archive is coming in, `bell` asks for the remaining bytes up to twice in the same run. It stops if a retry brings no new bytes.
+
+If the network still fails, run the command again. Where `bell` could save part of the archive, the next download of the same archive asks for the rest. A server that sends the whole archive again works too. The check of the size and SHA-256 covers the whole file, including the saved bytes. If that check fails, the next download starts from the beginning. An unfinished download cannot serve an offline command.
 
 With `--proof-kit` it installs the proof kit too. For a toolchain the registry lists without one, it ends with `proof-kit-not-found` before it downloads or writes anything.
 
@@ -120,7 +122,7 @@ bell toolchain remove rattle-foundation@0.1.0-preview.3 --proof-kit --dry-run
 bell toolchain remove rattle-foundation@0.1.0-preview.3 --proof-kit
 ```
 
-Without `--proof-kit` the build goes too. The default target is `x86_64-linux`. Use `--target aarch64-darwin` to remove only the build [for a Mac](#toolchains-for-a-mac). That target has no proof kit. When the registry has packed the same release more than once, the command includes every stored copy for the chosen target.
+Without `--proof-kit` the build goes too. The default target is `x86_64-linux`. Use `--target aarch64-darwin` to remove only the build [for a Mac](#toolchains-for-a-mac). That target has no proof kit. When the registry has packed the same release more than once, the command includes every stored copy for the chosen target. The preview and the removal include any unfinished downloads of those archives.
 
 The command works offline and changes no project file. A project that pins the release still pins it. Before you next need that toolchain offline, run [bell toolchain install](#bell-toolchain-install) in the project again, with `--proof-kit` if you need to prove. Removing a toolchain that is already absent succeeds.
 
@@ -132,7 +134,9 @@ An installed toolchain lives in `<RATTLEBELL_HOME>/compilers/`, by default `~/.r
 
 The folder with the proof kit is a whole release. It shares the files of the build by hard links, so they take no second room. A toolchain with its proof kit takes about 3.3 GB. A release holds some files under two names, by symbolic links. On Windows these are hard links, since most users there may make no symbolic link.
 
-A folder appears whole or not at all, and is read-only. An interrupted install leaves a hidden work folder `.unpack-...` beside it. The next install of the same compiler deletes it once the process that left it is gone, or, for a folder another machine or another container left, after 7 days.
+An installed folder appears whole or not at all, and is read-only. A stopped process can leave a hidden work folder `.unpack-...` beside it. The next install of the same compiler deletes it once the process that left it is gone, or, for a folder another machine or another container left, after 7 days.
+
+After a network failure, the bytes already downloaded can stay in a separate `.partial-...` folder beside the installation. Allow room for that part as well as the full archive on the next attempt. A successful install clears the saved part. To give up the download and reclaim that space use [bell toolchain remove](#bell-toolchain-remove).
 
 An install needs room for an archive and its unpacked files at once. It checks the room for the archive before it downloads, and the room for the files before it writes the first one; without the room, it ends with `disk-space-insufficient`.
 
