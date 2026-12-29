@@ -56,11 +56,36 @@ The checker prints its log to stdout, one JSON object per line, each with its `t
 }
 ```
 
+The log of a [private package](#private-packages) says less.
+
+## Private packages
+
+The registry offers private packages in a later release. The checker can check one already: the registry then gives it a read token of the scope of the package, in the variable `PLATFORM_CHECK_READ_TOKEN`. The token alone makes a check private. An empty or malformed one, and one beside a name without a scope, ends the check before it starts, with the name of the variable in the log and never its value.
+
+**What it reads, and where.** For the check and every package of that scope, the checker asks the routes for members first, with the token. Only where they answer `not-found` does it ask the public routes, and it takes no package there that another scope owns. It never asks the routes for members about a package outside the scope. The tarball of a private package comes from a signed URL, which the checker asks the registry for and loads without the token. Where the storage refuses that URL, it asks for one more, once. It follows no redirect with the token or with a signed URL. The proof and the form of the answer are those of a public package.
+
+**What it logs.** The log names no package and quotes no line of source:
+
+- `run-started` stands without the package, the compiler, and the timeout.
+- `step-ended` names the step and its `durationMs`, as for a public package.
+- `check-answered` and `result-saved` name the state alone.
+- `toolchain-not-listed`, `result-not-saved`, `checker-user-invalid`, and `storage-unavailable` keep their reason, since such a check stores no answer that could say it.
+- `prover-stderr`, `check-undecided`, and `program-not-saved` are left out.
+
+**What it records nowhere.** The reason of an answer without a verdict stands in the answer. These causes stand neither there nor in the log:
+
+- What a process of `checker` printed to stderr: which package below the version stopped the run, and why; why such a process did not start; and the error by which the process of the proof failed. The answer says only how that process ended.
+- What was under way when the time ran out. The answer says that it ran out, and the log shows the steps that ended.
+- The cause and the reason of a check whose answer could not be stored. The log says why the answer was not stored.
+- Why the file of a proved program was not stored. The answer names the program.
+
+**What the proof never sees.** The process that reads the packages gets neither the token nor a signed URL: not in its environment, its arguments, its input, or a file of its home.
+
 ## The isolation
 
 Two boundaries stand between the checker and the package: the user ID and a network filter. The checker runs as root and reaches the network; what unpacks a tarball, `cargo-rattle`, the compiler, and the prover run as `checker`, with the user ID 10001, and reach none. The user ID holds four things:
 
-- **The credentials of the task.** They live in the environment of the checker alone. The kernel lets no other user read the environment of a root process, and `checker` starts with a short list of variables: `PATH`, `HOME`, `USER`, `TMPDIR`, and `LANG`. No credential is written to a file or passed as an argument.
+- **The credentials of the task.** They live in the environment of the checker alone, and so does the read token of a [private package](#private-packages). The kernel lets no other user read the environment of a root process, and `checker` starts with a short list of variables: `PATH`, `HOME`, `USER`, `TMPDIR`, and `LANG`. No credential is written to a file or passed as an argument.
 - **The place of the answer and of the programs.** Only root writes them, and only after every process of `checker` is dead.
 - **What root runs, and the toolchain.** The checker, Node.js, Python, and the toolchain belong to root, so nothing a check starts can change the compiler or the prover that judges it. In the image, `checker` can write to its home and the folders for temporary files alone.
 - **The other checks.** Each check has a container of its own, so nothing one check leaves behind reaches another.
