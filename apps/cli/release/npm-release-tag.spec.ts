@@ -1,3 +1,4 @@
+import { versionSchema } from '@rattlebell/contract/versions';
 import { releaseTagToVersion } from '@rattlebell/release/release-tag';
 import { describe, expect, it } from 'vitest';
 
@@ -10,6 +11,7 @@ const validateSpecReleaseTag = (params: {
   manifestVersion?: string;
   isOnMain?: boolean;
   registryStatus?: number | null;
+  latest?: string | null;
   changelog?: string;
 }): NpmReleaseTagValidation =>
 {
@@ -20,6 +22,7 @@ const validateSpecReleaseTag = (params: {
     manifestVersion: params.manifestVersion ?? '0.2.0',
     isOnMain: params.isOnMain ?? true,
     registryStatus: params.registryStatus === undefined ? 404 : params.registryStatus,
+    latest: params.latest === null ? null : versionSchema.parse(params.latest ?? '0.1.9'),
     changelog: params.changelog ?? `## ${releaseTagToVersion(tag, CLI_RELEASE_TAG_PREFIX)}`,
   });
 };
@@ -33,8 +36,26 @@ describe('validateNpmReleaseTag', () =>
 
   it('releases a prerelease under next', () =>
   {
-    expect(validateSpecReleaseTag({ tag: 'cli-v0.2.0-beta.1', manifestVersion: '0.2.0-beta.1' }))
+    expect(validateSpecReleaseTag({ tag: 'cli-v0.2.0-beta.1', manifestVersion: '0.2.0-beta.1', latest: null }))
       .toEqual({ isReleasable: true, version: '0.2.0-beta.1', distTag: 'next' });
+  });
+
+  it('lets 0.10.0 follow 0.9.9 on latest', () =>
+  {
+    expect(validateSpecReleaseTag({ tag: 'cli-v0.10.0', manifestVersion: '0.10.0', latest: '0.9.9' }))
+      .toEqual({ isReleasable: true, version: '0.10.0', distTag: 'latest' });
+  });
+
+  it.each(['0.12.2', '0.12.3', '0.100.0'])('refuses to publish a cancelled 0.12.2 after latest reached %s', (latest) =>
+  {
+    expect(validateSpecReleaseTag({ tag: 'cli-v0.12.2', manifestVersion: '0.12.2', latest: latest }))
+      .toEqual({ isReleasable: false, failures: [{ reason: 'latest-not-older', version: '0.12.2', latest: latest }] });
+  });
+
+  it('holds a stable release back where npm does not give a usable latest', () =>
+  {
+    expect(validateSpecReleaseTag({ latest: null }))
+      .toEqual({ isReleasable: false, failures: [{ reason: 'latest-unknown' }] });
   });
 
   it('refuses build metadata, which npm drops, though the read of the registry misses the version without it', () =>
@@ -122,6 +143,14 @@ describe('formatNpmReleaseTagFailure', () =>
     {
       failure: { reason: 'already-published', version: '0.2.0' },
       line: 'npm already holds rattlebell@0.2.0.',
+    },
+    {
+      failure: { reason: 'latest-not-older', version: '0.12.2', latest: '0.12.3' },
+      line: 'Cannot publish 0.12.2 as latest. npm already points to 0.12.3.',
+    },
+    {
+      failure: { reason: 'latest-unknown' },
+      line: 'Could not read the latest version of rattlebell from npm. Try again when the registry answers.',
     },
     {
       failure: { reason: 'registry-status', version: '0.2.0', status: 500 },

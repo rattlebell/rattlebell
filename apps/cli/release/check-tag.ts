@@ -1,3 +1,4 @@
+import type { Version } from '@rattlebell/contract/versions';
 import type { ReleaseTagCheckReport } from '@rattlebell/release/check-tag-script';
 
 import { join } from 'node:path';
@@ -8,6 +9,8 @@ import { isHeadOnMain } from '@rattlebell/release/main-branch';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 import { releaseTagToVersion } from '@rattlebell/release/release-tag';
 
+import { NPM_DIST_TAGS_URL } from '../src/update-notice/notice.ts';
+import { npmDistTagsSchema } from '../src/update-notice/rules.ts';
 import { loadChangelog } from './checkout.ts';
 import { CLI_RELEASE_TAG_PREFIX, formatNpmReleaseTagFailure, validateNpmReleaseTag } from './npm-release-tag.ts';
 
@@ -16,7 +19,9 @@ const fetchRegistryStatus = async (version: string): Promise<number | null> =>
 {
   try
   {
-    const response = await fetch(`https://registry.npmjs.org/rattlebell/${encodeURIComponent(version)}`);
+    const response = await fetch(`https://registry.npmjs.org/rattlebell/${encodeURIComponent(version)}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
     await response.body?.cancel();
 
     return response.status;
@@ -27,18 +32,46 @@ const fetchRegistryStatus = async (version: string): Promise<number | null> =>
   }
 };
 
+const fetchLatest = async (): Promise<Version | null> =>
+{
+  try
+  {
+    const response = await fetch(NPM_DIST_TAGS_URL, { signal: AbortSignal.timeout(10_000) });
+
+    if (!response.ok)
+    {
+      await response.body?.cancel();
+
+      return null;
+    }
+
+    return npmDistTagsSchema.parse(await response.json()).latest;
+  }
+  catch
+  {
+    return null;
+  }
+};
+
 const [tag] = readScriptArguments('apps/cli/release/check-tag.ts', ['tag']);
+const version = releaseTagToVersion(tag, CLI_RELEASE_TAG_PREFIX);
+const registryStatus = await fetchRegistryStatus(version);
+const latest = registryStatus === 404 && !version.includes('-') ? await fetchLatest() : null;
 
 const validation = validateNpmReleaseTag({
   tag: tag,
   manifestVersion: await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')),
   isOnMain: isHeadOnMain(),
-  registryStatus: await fetchRegistryStatus(releaseTagToVersion(tag, CLI_RELEASE_TAG_PREFIX)),
+  registryStatus: registryStatus,
+  latest: latest,
   changelog: await loadChangelog(),
 });
 
 const report: ReleaseTagCheckReport = validation.isReleasable
-  ? { isReleasable: true, stepOutputs: { 'version': validation.version, 'dist-tag': validation.distTag } }
+  ? {
+    isReleasable: true,
+    stepOutputs: { 'version': validation.version, 'dist-tag': validation.distTag, 'previous-latest': latest ?? '' },
+  }
   : { isReleasable: false, failureLines: validation.failures.map(formatNpmReleaseTagFailure) };
 
 await reportReleaseTagCheck(report);
