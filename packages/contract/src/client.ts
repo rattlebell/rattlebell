@@ -21,6 +21,7 @@ import {
 import { API_BASE_PATH } from './routes/entry.ts';
 import { routeGroups } from './routes/groups.ts';
 import { UPDATE_FIX } from './site.ts';
+import { isSystemError } from './system-call.ts';
 
 // A json route is a call that answers with its response or a BellError; a navigation route is the URL to navigate to.
 type RouteCall<TEntry extends RouteEntry> = TEntry extends JsonRouteEntry
@@ -70,6 +71,52 @@ const buildUnreachableError = (url: string): BellError =>
     message: `The registry did not answer at ${url}.`,
     fix: 'Check the network connection and the registry URL, then run the command again.',
   };
+};
+
+const certificateDateCodes = ['CERT_NOT_YET_VALID', 'CERT_HAS_EXPIRED'];
+
+const isCertificateDateFault = (fetchError: unknown): boolean =>
+{
+  return fetchError instanceof Error
+    && isSystemError(fetchError.cause)
+    && certificateDateCodes.includes(fetchError.cause.code);
+};
+
+const buildCertificateDateError = (address: string): BellError =>
+{
+  return {
+    code: 'registry-unreachable',
+    message:
+      `The connection to ${address} failed: by the clock of this machine, a certificate on the way is not valid.`,
+    fix:
+      'Set the clock of this machine to the right time, then run the command again. If the clock is right already, report this message to the maintainers of rattlebell.',
+  };
+};
+
+// The answer of a server, whatever its status. A wrong clock fails every connection, which reads like a lost network
+// unless the error names it.
+export const fetchAnswer = async (params: {
+  fetch: typeof fetch;
+  url: string;
+  init?: RequestInit;
+  // The URL as an error may name it, since a query can hold a signature.
+  address: string;
+  buildUnansweredError: (address: string) => BellError;
+}): Promise<BellResult<Response>> =>
+{
+  try
+  {
+    return { success: true, value: await params.fetch(params.url, params.init) };
+  }
+  catch (e)
+  {
+    return {
+      success: false,
+      error: isCertificateDateFault(e)
+        ? buildCertificateDateError(params.address)
+        : params.buildUnansweredError(params.address),
+    };
+  }
 };
 
 const buildUnreadableError = (url: string, status: number): BellError =>
@@ -184,14 +231,20 @@ const callJsonRoute = async (params: {
     init.body = JSON.stringify(filled.rest);
   }
 
-  const answer = await params.client.fetch(url, init).catch(() => null);
+  const answer = await fetchAnswer({
+    fetch: params.client.fetch,
+    url: url,
+    init: init,
+    address: url,
+    buildUnansweredError: buildUnreachableError,
+  });
 
-  if (answer === null)
+  if (!answer.success)
   {
-    return { success: false, error: buildUnreachableError(url) };
+    return answer;
   }
 
-  return readAnswer({ url: url, answer: answer, schema: params.entry.response });
+  return readAnswer({ url: url, answer: answer.value, schema: params.entry.response });
 };
 
 const buildRouteGroupClient = <TGroup extends RouteGroup>(
@@ -353,10 +406,8 @@ const buildFileUnavailableError = (params: {
 };
 
 // A failed fetch does not say whether the registry or the host behind its redirect gave no answer.
-const buildFileUnreachableError = (file: RedirectedFile, url: string): BellError =>
+const buildFileUnreachableError = (file: RedirectedFile, address: string): BellError =>
 {
-  const address = removeUrlQuery(url);
-
   return {
     code: 'registry-unreachable',
     message:
@@ -370,31 +421,36 @@ const buildFileUnreachableError = (file: RedirectedFile, url: string): BellError
 const fetchRegistryFile = async (params: {
   client: RegistryClientParams;
   path: string;
-  buildUnansweredError: (url: string) => BellError;
+  buildUnansweredError: (address: string) => BellError;
   readRefusedError: (url: string, answer: Response) => BellError | Promise<BellError>;
 }): Promise<BellResult<Response>> =>
 {
   const url = `${params.client.baseUrl}${params.path}`;
-  const answer = await params.client.fetch(url).catch(() => null);
+  const answer = await fetchAnswer({
+    fetch: params.client.fetch,
+    url: url,
+    address: removeUrlQuery(url),
+    buildUnansweredError: params.buildUnansweredError,
+  });
 
-  if (answer === null)
+  if (!answer.success)
   {
-    return { success: false, error: params.buildUnansweredError(url) };
+    return answer;
   }
 
-  if (!answer.ok)
+  if (!answer.value.ok)
   {
-    const error = await params.readRefusedError(url, answer);
+    const error = await params.readRefusedError(url, answer.value);
 
-    if (answer.body !== null)
+    if (answer.value.body !== null)
     {
-      cancelBody(answer.body);
+      cancelBody(answer.value.body);
     }
 
     return { success: false, error: error };
   }
 
-  return { success: true, value: answer };
+  return answer;
 };
 
 const fetchRedirectedFile = (
@@ -405,9 +461,9 @@ const fetchRedirectedFile = (
   return fetchRegistryFile({
     client: client,
     path: file.path,
-    buildUnansweredError: (url) =>
+    buildUnansweredError: (address) =>
     {
-      return buildFileUnreachableError(file, url);
+      return buildFileUnreachableError(file, address);
     },
     readRefusedError: async (url, answer) =>
     {

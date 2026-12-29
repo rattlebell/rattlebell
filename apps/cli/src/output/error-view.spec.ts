@@ -97,6 +97,20 @@ describe('buildErrorBlocks', () =>
     expect(drawn).toContain('Next   b install\n');
   });
 
+  it('shows the own fix of a registry it cannot reach, such as the one for a wrong clock', () =>
+  {
+    const drawn = drawSpecError({
+      code: 'registry-unreachable',
+      message: 'By the clock of this machine, a certificate on the way is not valid.',
+      fix: 'Set the clock of this machine to the right time, then run the command again.',
+    }, { command: 'install' });
+
+    expect(drawn).toContain('✗ The registry cannot be reached\n');
+    expect(drawn.replaceAll(/\s+/gu, ' ')).toContain(
+      'By the clock of this machine, a certificate on the way is not valid. Set the clock of this machine to the right time, then run the command again. With --offline',
+    );
+  });
+
   it.each<BellError>([
     {
       code: 'docker-run-failed',

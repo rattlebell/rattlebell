@@ -53,7 +53,7 @@ What came after that time, `bell` cannot see offline: a new version, a later yan
 
 ## bell never goes offline by itself
 
-When the registry does not answer, a command without `--offline` ends with `registry-unreachable`, also where the store holds everything. Otherwise somebody who blocks your network could hide from you that a version was refused or yanked. Whether an older answer will do is your decision, and `--offline` is how you make it.
+When the registry does not answer, a command without `--offline` ends with `registry-unreachable`, also where the store holds everything. Otherwise somebody who blocks your network could hide from you that a version was refused or yanked. Whether an older answer will do is your decision, and `--offline` is how you make it. Where the message names the clock of your machine, the network is fine: set the clock right and run the command again.
 
 ## When something is missing
 
