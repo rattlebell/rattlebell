@@ -78,7 +78,13 @@ import {
 import { EXAMPLE_CRATE_NAME_TAKEN_REASON } from './test-report.ts';
 import { buildProofToolProject, buildTestToolProject } from './tool-project.ts';
 
-export type SampleOutcome = ProofOutcome | BuildOutcome | TestOutcome | DetailedProofOutcome | ContractsOutcome | LintOutcome;
+export type SampleOutcome =
+  | ProofOutcome
+  | BuildOutcome
+  | TestOutcome
+  | DetailedProofOutcome
+  | ContractsOutcome
+  | LintOutcome;
 
 type TestChoice = Pick<TestRun, 'target' | 'nameFilter' | 'includesIgnored'>;
 
@@ -93,8 +99,8 @@ type SampleRunFacts = {
   proofInputDigest: Integrity;
 };
 
-// Those that run on a project, as a formatter does not.
-type SampleMethod = Exclude<keyof ProofSystem, 'identity' | 'formatSources'>;
+// Those that run on a project, as a formatter does not, and that a sample calls.
+type SampleMethod = Exclude<keyof ProofSystem, 'identity' | 'formatSources' | 'loadFunctions'>;
 
 // One run of the adapter with the answer it gives. The spec of the adapter replays what the tool wrote for it, and the
 // conformance spec runs it against a release.

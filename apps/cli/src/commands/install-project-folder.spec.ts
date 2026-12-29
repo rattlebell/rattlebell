@@ -6,10 +6,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
-import {
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
-} from '@rattlebell/contract/package-document.fixtures';
 
 import { saveManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';

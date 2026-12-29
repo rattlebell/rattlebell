@@ -4,6 +4,7 @@ import type { TestAnswer, TestAnswerTarget, TestFailure } from '@rattlebell/proo
 import type { TestResult } from '../commands/test.ts';
 import type { Block, OutputReader, RichText } from './blocks.ts';
 
+import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { cutMessage, cutToMessageEnd } from '@rattlebell/contract/reported-text';
 
@@ -11,7 +12,6 @@ import { formatCount } from '../lib/format-count.ts';
 import { formatDuration } from '../lib/format-duration.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { formatSourceMessage, formatSourcePlace, formatTrust, splitForeignLines } from '../resolve/answer-text.ts';
-import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
 import { buildAside, buildNote, buildStatus, parseAsideProse, parseProse } from './blocks.ts';
 import { countAnswers } from './proof-report.ts';
 

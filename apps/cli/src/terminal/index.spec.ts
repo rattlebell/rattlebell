@@ -87,6 +87,7 @@ describe('createTerminalRenderer', () =>
         exitStatus: 3,
         annotations: [{ level: 'warning', message: 'Never used' }],
       },
+      offlineAge: null,
     });
 
     expect(recorded.stderr).toEqual(example.stderr);

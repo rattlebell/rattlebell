@@ -2,6 +2,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { findWaivingList } from '@rattlebell/resolver/version-refusals';
 
 import type { Command } from '../command.ts';
 import type { Block, StatusRow } from '../output/blocks.ts';
@@ -16,7 +17,6 @@ import { findProjectFolderPath } from '../lib/project.ts';
 import { buildStatus, buildStatusRow, parseProse } from '../output/blocks.ts';
 import { buildPackagesRow, listInstallAttentionBlocks } from '../output/install-report.ts';
 import { listToolchainRows } from '../output/toolchain-rows.ts';
-import { findWaivingList } from '@rattlebell/resolver/version-refusals';
 import { fetchProjectToolchain } from '../toolchain/project-fetch.ts';
 import { loadFrozenInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';

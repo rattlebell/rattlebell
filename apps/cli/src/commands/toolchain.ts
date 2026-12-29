@@ -46,7 +46,6 @@ import {
   NO_TOOLCHAIN_LISTED_TEXT,
   toLockedToolchain,
 } from '../resolve/toolchain-lock.ts';
-import { formatUnprovedVersion } from '@rattlebell/resolver/version-refusals';
 import {
   buildProofKitNotLockedError,
   findLockedRelease,

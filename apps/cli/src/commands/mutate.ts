@@ -4,12 +4,12 @@ import type { MutantOutcome, MutateResult, ReportedMutant, UnmutatedFunction } f
 
 import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/child-process';
 import { DEFAULT_MUTATE_TIMEOUT_SECONDS } from '@rattlebell/contract/commands';
+import { toOneLine } from '@rattlebell/contract/foreign-text';
 
 import { formatCount } from '../lib/format-count.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { buildAside, buildNote, buildStatus, listBarParts, parseAsideProse } from '../output/blocks.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
-import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { getMutateExitStatus } from '../resolve/mutation/mutate-result.ts';
 import { MUTATE_COMMAND_TEXT, mutateProject } from '../toolchain/mutation-run.ts';
 import { openProofRun } from '../toolchain/project-run.ts';

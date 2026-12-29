@@ -6,8 +6,8 @@ import type { CheckRun } from './cargo-rattle/check-report.ts';
 import type { ToolRunEnd, ToolRunEndFinished } from './cargo-rattle/diagnostic-lines.ts';
 import type { CrateRootFile } from './cargo-rattle/lint-steps.ts';
 import type { ToolFolders } from './cargo-rattle/project-folder.ts';
-import type { ToolTestTarget } from './cargo-rattle/test-report.ts';
 import type { CheckedLogic } from './cargo-rattle/proof-kit.ts';
+import type { ToolTestTarget } from './cargo-rattle/test-report.ts';
 import type { ToolProject } from './cargo-rattle/tool-project.ts';
 import type { RunBound, ToolHost, ToolRun } from './cargo-rattle/tool-run.ts';
 import type {
@@ -18,6 +18,7 @@ import type {
   ContractsOutcome,
   CrateAnswer,
   DetailedProofOutcome,
+  FunctionsOutcome,
   InstalledProofToolchain,
   InstalledToolchain,
   LintOutcome,
@@ -35,7 +36,6 @@ import type {
   TestAnswer,
   TestOutcome,
   TestRun,
-  FunctionsOutcome,
 } from './proof-system.ts';
 
 import { lstat } from 'node:fs/promises';
@@ -61,6 +61,7 @@ import {
 import { listCrateInterfaces } from './cargo-rattle/crate-interfaces.ts';
 import { NO_MORE_TEXT } from './cargo-rattle/diagnostic-lines.ts';
 import { formatSources } from './cargo-rattle/format-sources.ts';
+import { buildFunctionsReportReader, readFunctionsOutcome } from './cargo-rattle/function-report.ts';
 import { buildLintReportReader, lintSteps, readStepLints } from './cargo-rattle/lint-steps.ts';
 import { buildOutsideCauseError } from './cargo-rattle/outside-cause-error.ts';
 import { findFunctionCounts, isRoutineLine } from './cargo-rattle/printed-lines.ts';
@@ -279,7 +280,7 @@ const checkIncludedFiles = async (params: {
   });
 };
 
-type ProofRunOutcome = Pick<ProofOutcome, 'programs'> & DetailedProofOutcome;
+type ProofRunOutcome = Pick<ProofOutcome, 'programs' | 'findings'> & DetailedProofOutcome;
 
 const runProof = async (params: {
   host: ToolHost;
@@ -411,7 +412,10 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
 
   const { programs, findings, proofInputDigest } = outcome.value;
 
-  return { success: true, value: { crates, programs, findings, proofInputDigest } };
+  return {
+    success: true,
+    value: { crates: crates, programs: programs, findings: findings, proofInputDigest: proofInputDigest },
+  };
 };
 
 const proveProjectInDetail = async (host: ToolHost, run: ProofRun): Promise<BellResult<DetailedProofOutcome>> =>

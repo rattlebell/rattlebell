@@ -25,12 +25,19 @@ describe('buildRefusedFindings', () =>
 {
   it.each<{ finding: CrateFinding; proofName: string | null; isRefusal: boolean; }>([
     {
-      finding: { kind: 'goal', message: 'open', place: place, declaration: 'volume', isTimedOut: false },
+      finding: { kind: 'goal', message: 'open', place: place, declaration: 'volume', isTimedOut: false, details: {} },
       proofName: 'volume',
       isRefusal: true,
     },
     {
-      finding: { kind: 'goal', message: 'given up', place: place, declaration: 'volume', isTimedOut: true },
+      finding: {
+        kind: 'goal',
+        message: 'given up',
+        place: place,
+        declaration: 'volume',
+        isTimedOut: true,
+        details: {},
+      },
       proofName: 'volume',
       isRefusal: false,
     },

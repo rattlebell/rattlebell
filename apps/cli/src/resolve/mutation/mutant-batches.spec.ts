@@ -142,6 +142,7 @@ const judge = (
       { name: specRootName, version: version, answer: answer },
     ],
     findings: findings,
+    proofInputDigest: null,
   };
 
   return judgeProof({

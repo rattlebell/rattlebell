@@ -4,12 +4,12 @@ import { PassThrough } from 'node:stream';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { buildSpecPackageDocumentFromVersions } from '@rattlebell/contract/package-document.fixtures';
 import type { CommandDescription } from '@rattlebell/contract/commands';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { buildSpecPackageDocumentFromVersions } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 

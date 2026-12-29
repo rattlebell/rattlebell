@@ -126,6 +126,7 @@ const specGoal: CrateFindingGoal = {
   place: { path: 'src/lib.rt', line: 4, column: 5 },
   declaration: 'volume',
   isTimedOut: false,
+  details: {},
 };
 
 const buildRejection = (message: string): CrateFinding =>
