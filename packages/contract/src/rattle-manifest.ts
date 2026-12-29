@@ -15,11 +15,20 @@ const rattleManifestCrateSchema = z.strictObject({
   deps: z.array(z.union([packageNameSchema, libraryCrateNameSchema])),
 });
 
+const rattleManifestPackageSchema = z.strictObject({
+  version: versionSchema,
+  // The folder that holds its own manifest, relative to the folder of this file.
+  path: z.string().min(1),
+});
+
 // The fields rattlebell generates, not every one the tools of the Foundation take.
 export const rattleManifestSchema = z.strictObject({
   name: packageNameSchema,
   version: versionSchema,
   crates: z.record(packageNameSchema, rattleManifestCrateSchema),
+  // Every other package a crate of this one links, directly or through another. The tools compile them, and count them
+  // as no part of this package, so a test run leaves their tests out.
+  packages: z.record(packageNameSchema, rattleManifestPackageSchema).optional(),
 });
 
 export type RattleManifest = z.infer<typeof rattleManifestSchema>;

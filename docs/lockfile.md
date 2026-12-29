@@ -44,7 +44,7 @@ A project that pins a release of the Rattle compiler with the key [rattle](/docs
 - `compiler.target`: the machine the compiler runs on, `x86_64-linux`.
 - `compilerIntegrity`: the SHA-256 of the executable of the compiler.
 - `buildIntegrity`: the SHA-256 of the build archive, which `bell build` needs.
-- `proofKitIntegrity`: the SHA-256 of the [proof kit](/docs/toolchains#proof-kits), which the commands that prove need too, or `null` when the registry listed none.
+- `proofKitIntegrity`: the SHA-256 of the [proof kit](/docs/toolchains#proof-kits), which some commands need too, or `null` when the registry listed none.
 
 Each hash has the form of the integrity of a tarball. An archive that does not match its hash is refused.
 
@@ -78,6 +78,6 @@ bell install --no-frozen-lockfile
 
 Outside CI, `bell install --frozen-lockfile` freezes it. See [Installing](/docs/installing), and [CI](/docs/ci) for a whole run in CI.
 
-A frozen install still asks the registry about each locked package, also when the store holds it already, and fails before it writes anything when one does not pass the platform checks. See [Platform checks](/docs/platform-checks#what-an-install-takes).
+A frozen install still asks the registry about each locked package, also when the store holds it already, and fails before it writes anything when one does not pass the platform checks. See [Platform checks](/docs/platform-checks#what-an-install-takes). Only with [--offline](/docs/offline) does it go by what the registry said when the store last loaded each document.
 
 The freeze binds `bell install` alone. `bell add`, `bell remove`, and `bell update` exist to change the lockfile, so they write it in CI too.

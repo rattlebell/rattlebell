@@ -79,6 +79,16 @@ describe('isRoutineLine', () =>
     "note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them.",
     "note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (`requires`, `ensures`, and specs/ if there is one), and nothing about whether they say enough: read them.",
     'note: proved up to assumptions: 1 foreign function (acme__shout::getpid) is taken on trust, as the contract that is stated for it says; `cargo rattle status` lists them',
+    'note: `prove` ran no tests, and this package has 3 `#[test]` functions: a test that fails need not stop a proof. Run them with `cargo rattle test`.',
+    'note: `prove` ran no tests, and this package has 1 `#[test]` function, and may have more that the source does not show (a macro may make them): a test that fails need not stop a proof. Run them with `cargo rattle test`.',
+    '     Running unittests src/lib.rt (/work/target/debug/test/harness_lib_acme__shout)',
+    '     Running tests/volume.rt',
+    'note: tests ran, and nothing was proved. A test tries the inputs that it names; `cargo rattle prove` proves the contracts for all of them.',
+    'error: test failed, to rerun pass `--lib`',
+    'error: test failed, to rerun pass `--test Upper-Case.1`',
+    'error: 2 targets failed:',
+    '    `--lib`',
+    '    `--bin acme__app`',
   ];
 
   it.each(routineLines)('counts "%s"', (line) =>
@@ -105,7 +115,9 @@ describe('isRoutineLine', () =>
     "note: O3 declined 6 of 27781 functions, which aren't optimized",
     "note: `acme__shout::finish` is left to the baseline generator (lowering: shared code doesn't cover this use of a generic type or of a witness)",
     'note: proved up to assumptions: 1 axiom is taken on trust; `cargo rattle status` lists them',
-    'note: `prove` ran no tests, and this package has 1 `#[test]` function: a test that fails need not stop a proof. Run them with `cargo-rattle test`.',
+    'note: the doc tests were not run: they take no --list, --exact, --skip, --ignored or --json (`cargo rattle test --doc` runs them)',
+    'error: test failed',
+    '    `--lib` is what this line of a warning quotes',
     'note: a file in specs/, lemmas/ or proofs/ is no .antt file, so it is left out and nothing in it is checked: "proofs/notes.md"',
     '',
   ])('does not count "%s"', (line) =>

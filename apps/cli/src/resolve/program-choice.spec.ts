@@ -40,6 +40,7 @@ describe('chooseProgram', () =>
       wantedName: wantedName,
       packageText: '@acme/http 1.2.0',
       formatCall: (programName) => `bell spec ${programName}`,
+      keptArgumentsClause: ', with the same arguments',
       unknownNameCode: 'program-not-found',
     });
   };
@@ -63,6 +64,14 @@ describe('chooseProgram', () =>
         message: '@acme/http 1.2.0 has no program "server". It has http.',
         fix: 'Name one of them, such as `bell spec http`.',
       },
+    });
+  });
+
+  it('leads to the closest program, and says that the arguments stay', () =>
+  {
+    expect(choose(['http', 'serve'], 'server')).toMatchObject({
+      success: false,
+      error: { fix: 'Run `bell spec serve`, the closest name, with the same arguments.' },
     });
   });
 

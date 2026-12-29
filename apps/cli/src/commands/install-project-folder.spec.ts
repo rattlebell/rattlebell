@@ -5,38 +5,19 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
 
-import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import {
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+} from '@rattlebell/contract/package-document.fixtures';
 
 import { saveManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, listSpecNoticeTexts } from '../testing/command-context.ts';
 import { installingCommands, specTwoDependenciesManifest } from '../testing/installing-commands.ts';
-import { buildSpecPackageDocumentFromVersions, buildSpecPackageVersion } from '../testing/package-documents.ts';
-import { buildSpecCrateManifest } from '../testing/project-crates.ts';
-import { serveSpecTarball } from '../testing/tarballs.ts';
+import { serveSpecPackage } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-
-const answerPackage = (name: string, version: string): void =>
-{
-  const { integrity } = serveSpecTarball({
-    manifest: buildSpecCrateManifest({ name: name, version: version }),
-    files: { 'src/lib.rt': 'pub fn read() {}\n' },
-  });
-  const document = buildSpecPackageDocumentFromVersions({
-    name: name,
-    versions: [
-      buildSpecPackageVersion({
-        name: name,
-        version: version,
-        integrity: integrity,
-        publishedAt: '2025-01-01T00:00:00.000Z',
-      }),
-    ],
-  });
-
-  fakeRegistry.answerRoute(`GET /api/v1/packages/${name}/document`, [buildJsonAnswer(200, document)]);
-};
 
 type SpecProject = FakeRegistrySpecContext & {
   folderPath: string;
@@ -89,8 +70,8 @@ describe('the folder of a project after a command that installs', () =>
   beforeEach(() =>
   {
     fakeRegistry.reset();
-    answerPackage('json', '1.2.0');
-    answerPackage('acme__file_path', '2.1.0');
+    serveSpecPackage('json', { version: '1.2.0' });
+    serveSpecPackage('acme__file_path', { version: '2.1.0' });
   });
 
   it.each(installingCommands)('holds the two project files and the links alone after $title', async (command) =>

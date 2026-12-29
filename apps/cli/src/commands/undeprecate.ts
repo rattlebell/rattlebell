@@ -5,9 +5,11 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 
 import type { Command } from '../command.ts';
 
-import { callDeprecationRoute, formatReachedVersions } from '../lib/deprecation-command.ts';
+import { callDeprecationRoute } from '../lib/deprecation-command.ts';
+import { runLoggedInCommand } from '../lib/logged-in-command.ts';
+import { REGISTRY_UPDATE_FIX } from '../lib/missing-route.ts';
 import { formatPackageArgument, parsePackageRangeArgument } from '../lib/package-arguments.ts';
-import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
+import { formatReachedVersions } from '../lib/reached-versions.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { buildStatus } from '../output/blocks.ts';
 
@@ -16,7 +18,7 @@ export type UndeprecateResult = z.output<typeof publishRoutes.undeprecateVersion
 export const undeprecateCommand: Command<'undeprecate', UndeprecateResult> = {
   run: (input, context) =>
   {
-    return runPublishedVersionCommand({
+    return runLoggedInCommand({
       request: parsePackageRangeArgument(input.positionals, commandCatalogue.undeprecate.usage),
       formatCommandLine: (request) =>
       {
@@ -29,7 +31,7 @@ export const undeprecateCommand: Command<'undeprecate', UndeprecateResult> = {
           context: context,
           request: request,
           callRoute: context.registry.publish.undeprecateVersions,
-          unsupportedFix: 'It holds no deprecation to take back either. Try again after an update of the registry.',
+          unsupportedFix: `It holds no deprecation to take back either. ${REGISTRY_UPDATE_FIX}`,
         });
       },
     });

@@ -4,11 +4,13 @@ import type { CommandCatalogue } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
+import type { YoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectResults } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { compareVersions } from '@rattlebell/contract/versions';
+import { buildYoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext, CommandOptionValues } from '../command.ts';
 import type { KeptCommand, KeptPackage, KeptPackageChanges, RequestedPrograms } from '../lib/kept-programs.ts';
@@ -16,7 +18,6 @@ import type { PackageArgument } from '../lib/package-arguments.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { YoungVersionRule } from '../resolve/version-refusals.ts';
 import type { TakenYoungVersion } from './published-program.ts';
 
 import { isCommandFolderOnPath } from '../lib/command-links.ts';
@@ -27,7 +28,6 @@ import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatKeptUpdateCall } from '../resolve/kept-programs.ts';
 import { resolvePublishedPackage } from '../resolve/published-package.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
-import { buildYoungVersionRule } from '../resolve/version-refusals.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { buildKeptPackageContext, keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import { buildCommandTable, listRemovedLines } from './kept-command-blocks.ts';
@@ -140,7 +140,7 @@ const settleRequestedPrograms = (params: {
     return { success: true, value: { kind: 'every' } };
   }
 
-  const chosen = choosePublishedProgram(params);
+  const chosen = choosePublishedProgram({ ...params, keptArgumentsClause: '' });
 
   if (!chosen.success)
   {

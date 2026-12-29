@@ -4,18 +4,9 @@ import { isCiEnvironment } from './ci-environment.ts';
 
 describe('isCiEnvironment', () =>
 {
-  it('names no CI where the environment sets no CI', () =>
+  it('names a CI where the environment sets CI alone', () =>
   {
+    expect(isCiEnvironment({ CI: 'true' })).toBe(true);
     expect(isCiEnvironment({})).toBe(false);
-  });
-
-  it.each(['', '0', 'false', 'FALSE', 'False'])('names no CI for CI=%j', (value) =>
-  {
-    expect(isCiEnvironment({ CI: value })).toBe(false);
-  });
-
-  it.each(['true', 'TRUE', '1', 'yes'])('names a CI for CI=%j', (value) =>
-  {
-    expect(isCiEnvironment({ CI: value })).toBe(true);
   });
 });

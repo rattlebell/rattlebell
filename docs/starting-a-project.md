@@ -43,7 +43,7 @@ Both hold a function with a contract, which the first `bell check` proves. The f
 | `README.md`                     | What the package is and how to work on it. The page of a published package shows it                                                                   |
 | `AGENTS.md`                     | How an AI agent works with `bell` in the project                                                                                                      |
 | `.gitignore`                    | Leaves out `.rattlebell/`, where `bell` keeps its own files, and the tarballs of `bell pack`                                                          |
-| `.github/workflows/package.yml` | The [workflow of GitHub Actions](/docs/ci#a-workflow-of-github-actions) that builds and proves on every push and publishes for a tag                  |
+| `.github/workflows/package.yml` | The [workflow of GitHub Actions](/docs/ci#a-workflow-of-github-actions) that builds, tests, and proves on every push and publishes for a tag          |
 
 `bell new` makes no Git repository. A published package carries `README.md` and `AGENTS.md`, and neither `.gitignore` nor `.github/`; see [What a package carries](/docs/publishing#what-a-package-carries).
 
@@ -76,7 +76,7 @@ The install also makes the folder `.rattlebell/`, so add that line to your `.git
 
 ## Without the registry
 
-When the registry does not answer or lists no release, `bell new` and `bell init` write the project without a pin and say why, and `bell toolchain install` sets the pin later. When the install fails, the files of the project stay, and the output says why. Mend that, then run `bell install`.
+When the registry does not answer or lists no release, `bell new` and `bell init` write the project without a pin and say why, and `bell toolchain install` sets the pin later. With [--offline](/docs/offline), they take the pin from the list of the toolchains your machine holds, and write the project without one where it holds none. When the install fails, the files of the project stay, and the output says why. Mend that, then run `bell install`.
 
 ## The JSON result
 

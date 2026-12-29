@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
+import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
@@ -23,7 +25,6 @@ import {
 } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
-import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   answerSpecPackage,
@@ -89,6 +90,8 @@ describe('bell x', () =>
 {
   it('runs the only program in the folder the person stands in, and answers its exit status', async () =>
   {
+    skipWithoutPosixShell();
+
     const file = buildScriptFile('serve', 'pwd; exit 3');
     const published = await setUpSpecPublishedPackage({ files: [file] });
 
@@ -115,6 +118,8 @@ describe('bell x', () =>
 
   it('hands the program every argument behind the package unread', async () =>
   {
+    skipWithoutPosixShell();
+
     const published = await setUpSpecPublishedPackage({ files: [buildScriptFile('http', 'printf "%s\\n" "$@"')] });
     const programArguments = ['--help', '--', '--yes', '--json', 'a b', '', '--bin=other', '--'];
 
@@ -126,6 +131,8 @@ describe('bell x', () =>
 
   it('runs the program --bin names, and without it the one named like the package', async () =>
   {
+    skipWithoutPosixShell();
+
     const published = await setUpSpecPublishedPackage({
       files: [buildScriptFile('http', 'echo http'), buildScriptFile('migrate', 'echo migrate')],
     });
@@ -153,6 +160,15 @@ describe('bell x', () =>
         message: '@acme/http 1.2.0 has several programs, and none is named like it: migrate, serve.',
         fix:
           'Name the one to run, such as `bell x --allow-young --bin migrate --target x86_64-linux @acme/http@1.2.0`.',
+      },
+    },
+    {
+      title: 'a mistyped program, whose arguments it keeps to itself',
+      xArguments: ['--yes', '--bin', 'serv', 'acme__http', '--password', 'spec-secret'],
+      error: {
+        code: 'program-not-found',
+        message: '@acme/http 1.2.0 has no program "serv". It has migrate, serve.',
+        fix: 'Run `bell x --bin serve --yes @acme/http`, the closest name, with the same arguments.',
       },
     },
     {
@@ -259,6 +275,8 @@ describe('bell x', () =>
 
   it('answers 128 plus the signal that ended the program', async () =>
   {
+    skipWithoutPosixShell();
+
     const published = await setUpSpecPublishedPackage({ files: [buildScriptFile('http', 'kill -TERM $$')] });
 
     expect((await runJsonX(published.context, ['--yes', 'acme__http'])).exitStatus).toBe(143);
@@ -280,6 +298,8 @@ describe('bell x', () =>
 
   it('writes nothing of its own to stdout without --json, and hands the program no variable of bell', async () =>
   {
+    skipWithoutPosixShell();
+
     const published = await setUpSpecPublishedPackage({
       files: [buildScriptFile('http', 'env > seen')],
       env: { PATH: '/usr/bin:/bin', PORT: '8000', RATTLEBELL_TOKEN: 'bell_ci_spec' },
@@ -402,6 +422,8 @@ describe('bell x of a young version', () =>
 
   it('runs the newest accepted one with the option, with the young package below it, and writes no file', async () =>
   {
+    skipWithoutPosixShell();
+
     const oldFile = buildScriptFile('old', 'echo old');
     const published = await setUpSpecPublishedPackage({
       files: [httpFile, oldFile],
@@ -466,6 +488,8 @@ describe('bell x of a young version', () =>
 
   it('asks nothing again after a yes, and still wants the option', async () =>
   {
+    skipWithoutPosixShell();
+
     const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: SPEC_YOUNG_FIELDS });
     const person = buildSpecPerson('y');
 

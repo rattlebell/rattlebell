@@ -1,4 +1,7 @@
 import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
+import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
+
+import { formatWorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 
 import type { CommandEvent, CommandEventActivity, CommandOutcome } from '../command.ts';
 import type { Block, OutputReader } from '../output/blocks.ts';
@@ -148,12 +151,19 @@ const createEventFormat = (screen: TerminalScreen | null, programName: string): 
   return screen === null ? formatPlainEvent : createPersonEventFormat(screen, programName);
 };
 
-// The text of a run for a person or, stream by stream, as plain lines. Events go to stderr, so stdout holds the outcome
-// alone.
+const formatAnnotationLine = (annotation: WorkflowAnnotation): string =>
+{
+  return `${stripTerminalControls(formatWorkflowAnnotation(annotation))}\n`;
+};
+
+// The text of a run for a person or, stream by stream, as plain lines. Events and annotations go to stderr, so stdout
+// holds the outcome alone.
 export const createTextRenderer = (params: {
   output: TerminalOutput;
   screens: PersonScreens;
   call: ProgramCall;
+  // Whether a job of GitHub Actions reads the streams, which takes annotations.
+  isActionsJob: boolean;
 }): TerminalRenderer =>
 {
   const formatEvent = createEventFormat(params.screens.stderr, params.call.programName);
@@ -174,44 +184,61 @@ export const createTextRenderer = (params: {
       : drawPersonBlocks(blocks, buildPersonView(screen, params.call.programName));
   };
 
-  return {
-    renderEvent: (event) =>
+  const renderEvent = (event: CommandEvent): void =>
+  {
+    params.output.writeStderr(formatEvent(event));
+  };
+
+  const renderResultOrError = (outcome: CommandOutcome): void =>
+  {
+    if (outcome.success)
     {
-      params.output.writeStderr(formatEvent(event));
-    },
+      const screen = params.screens.stdout;
+      const text = drawBlocks(outcome.value.blocks(buildReader(screen)), screen);
+
+      if (text !== '')
+      {
+        params.output.writeStdout(text);
+      }
+
+      if (params.isActionsJob)
+      {
+        outcome.value.annotations.map(formatAnnotationLine).forEach(params.output.writeStderr);
+      }
+
+      return;
+    }
+
+    const screen = params.screens.stderr;
+
+    if (screen === null)
+    {
+      params.output.writeStderr(drawPlainError(outcome.error));
+
+      return;
+    }
+
+    const blocks = buildErrorBlocks({
+      error: outcome.error,
+      view: outcome.view,
+      command: params.call.command,
+      reader: buildReader(screen),
+    });
+
+    params.output.writeStderr(drawBlocks(blocks, screen));
+  };
+
+  return {
+    renderEvent: renderEvent,
     close: () => undefined,
     renderOutcome: (outcome) =>
     {
-      if (outcome.success)
+      renderResultOrError(outcome);
+
+      if (outcome.offlineAge !== null)
       {
-        const screen = params.screens.stdout;
-        const text = drawBlocks(outcome.value.blocks(buildReader(screen)), screen);
-
-        if (text !== '')
-        {
-          params.output.writeStdout(text);
-        }
-
-        return;
+        renderEvent({ kind: 'notice', text: outcome.offlineAge.text });
       }
-
-      const screen = params.screens.stderr;
-
-      if (screen === null)
-      {
-        params.output.writeStderr(drawPlainError(outcome.error));
-
-        return;
-      }
-
-      const blocks = buildErrorBlocks({
-        error: outcome.error,
-        view: outcome.view,
-        command: params.call.command,
-        reader: buildReader(screen),
-      });
-
-      params.output.writeStderr(drawBlocks(blocks, screen));
     },
   };
 };
@@ -231,6 +258,11 @@ export const createJsonRenderer = (output: TerminalOutput): TerminalRenderer =>
       const document: CommandJsonDocument = outcome.success
         ? { ok: true, result: outcome.value.result }
         : { ok: false, error: outcome.error };
+
+      if (outcome.offlineAge !== null)
+      {
+        document.asOf = outcome.offlineAge.asOf.toISOString();
+      }
 
       output.writeStdout(`${JSON.stringify(document)}\n`);
     },

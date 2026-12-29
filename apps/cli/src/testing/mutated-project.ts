@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type {
@@ -126,7 +126,7 @@ export const createSpecMutationProver = (
 ): SpecProofSystem =>
 {
   return createSpecProofSystem({
-    loadContracts: () =>
+    loadFunctions: () =>
     {
       return Promise.resolve({ success: true, value: { kind: 'loaded', functions: specMutatedFunctions } });
     },

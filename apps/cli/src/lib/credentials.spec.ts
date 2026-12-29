@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CredentialsStore } from './credentials.ts';
 
+import { getSpecError } from '../testing/bell-result.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './credentials.ts';
@@ -137,7 +138,7 @@ describe('createCredentialsStore', () =>
     expect(loaded).toMatchObject({ success: false, error: { code: 'invalid-credentials' } });
     expect(saved).toMatchObject({ success: false, error: { code: 'invalid-credentials' } });
     expect(deleted).toMatchObject({ success: false, error: { code: 'invalid-credentials' } });
-    expect(JSON.stringify(loaded)).toContain(fixture.filePath);
+    expect(getSpecError(loaded).message).toContain(fixture.filePath);
     expect(JSON.stringify(loaded)).not.toContain(SECRET_TOKEN);
     expect(await readFile(fixture.filePath, 'utf8')).toBe(text);
   });

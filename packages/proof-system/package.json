@@ -7,9 +7,11 @@
   "exports": {
     "./accepted-runs.fixtures": "./src/accepted-runs.fixtures.ts",
     "./cargo-rattle": "./src/cargo-rattle.ts",
+    "./contracts-document": "./src/contracts-document.ts",
     "./function-contract.fixtures": "./src/function-contract.fixtures.ts",
     "./package-programs": "./src/package-programs.ts",
     "./package-sources": "./src/package-sources.ts",
+    "./package-tests": "./src/package-tests.ts",
     "./proof-crate.fixtures": "./src/proof-crate.fixtures.ts",
     "./proof-names": "./src/proof-names.ts",
     "./proof-project": "./src/proof-project.ts",

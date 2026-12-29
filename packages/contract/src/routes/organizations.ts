@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { githubAccountSchema } from '../account.ts';
 import { buildPositiveIntegerTextSchema } from '../integer-text.ts';
 import { scopeSchema } from '../names.ts';
 import { buildAccountBatchResultsSchema, buildAccountBatchSchema } from './account-batch.ts';
@@ -13,9 +14,7 @@ const organizationSchema = z.object({
   login: z.string(),
 });
 
-const scopeOwnerSchema = z.object({
-  githubId: z.number().int().positive(),
-  githubLogin: z.string(),
+const scopeOwnerSchema = githubAccountSchema.extend({
   // true for the account that asks, which removes every other owner but never itself.
   isCaller: z.boolean(),
 });

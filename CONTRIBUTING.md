@@ -38,23 +38,37 @@ pnpm --filter rattlebell run check:binary
 
 The archive lands in `apps/cli/dist-binary`. The executable holds the Node.js that runs the build, which has to come from nodejs.org or be built like it: one that loads Node.js as a shared library, as Homebrew ships it, cannot carry the program. On Windows, `signtool` of the Windows SDK has to be in the `PATH`.
 
+To build the extension for VS Code and start a window of VS Code with it:
+
+```sh
+pnpm --filter rattlebell-vscode run build
+code --extensionDevelopmentPath="$PWD/apps/vscode"
+```
+
+`pnpm --filter rattlebell-vscode run package` packs it into `apps/vscode/dist/rattlebell-vscode.vsix`, and `pnpm --filter rattlebell-vscode run test:start` then tests that file in a real VS Code, which it downloads.
+
 ## What is where
 
 The repository is a pnpm workspace.
 
-| Folder                   | What it holds                                                     |
+| Path                     | What it holds                                                     |
 | ------------------------ | ----------------------------------------------------------------- |
 | `apps/cli`               | the command `bell`, published to npm as `rattlebell`              |
 | `apps/checker`           | the platform checker: proves one published version                |
 | `apps/kit-publisher`     | the hourly job that publishes the proof kits as GitHub releases   |
+| `apps/vscode`            | the extension for VS Code: helps to edit `rattlebell.json`        |
 | `packages/contract`      | the formats that cross a boundary, and the client of the registry |
-| `packages/resolver`      | the search for dependency versions, for `bell` and the registry   |
-| `packages/proof-system`  | the interface to what proves, builds, formats, or reads a project |
+| `packages/resolver`      | the search for dependency versions, and what a range takes        |
+| `packages/proof-system`  | the way to prove, build, test, format, and read a project         |
 | `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
 | `packages/child-process` | the runner of a child process, for every app                      |
 | `packages/release`       | the release of an app: bundle, executable, notices, release tag   |
 | `examples`               | three small packages of Rattle source                             |
 | `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
+| `packaging`              | the manifests a release writes, and `package.nix`, kept by hand   |
+| `flake.nix`              | `bell` as a package of Nix                                        |
+| `plugins/rattlebell`     | the plugin for Claude Code: a skill and the MCP server            |
+| `.claude-plugin`         | the marketplace that offers this plugin                           |
 | `scripts`                | the check of the spelling of the name, a part of `lint`           |
 | `.github`                | the workflows, the forms of issues, and the labels                |
 
@@ -67,6 +81,7 @@ flowchart LR
   cli["apps/cli<br>the command bell"]
   checker["apps/checker"]
   kitPublisher["apps/kit-publisher"]
+  vscode["apps/vscode"]
   resolver["packages/resolver"]
   proofSystem["packages/proof-system"]
   registry(["the registry"])
@@ -75,14 +90,17 @@ flowchart LR
   cli --> resolver
   cli --> proofSystem
   checker --> proofSystem
+  vscode --> resolver
+  vscode -- starts --> cli
   proofSystem -- starts --> cargoRattle
   cli -- HTTP --> registry
   checker -- HTTP --> registry
   kitPublisher -- HTTP --> registry
+  vscode -- HTTP --> registry
 ```
 
 - **`packages/contract` is the ground.** Every app and every package but `child-process` imports it: the schema of `rattlebell.json` and `rattlebell.lock`, the routes of the registry with their client, the error codes, and the catalogue of the commands. What two programs have to agree on stands there once.
-- **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, format, and read a project. Only the adapter beside it, `src/cargo-rattle.ts` with its folder `src/cargo-rattle`, knows how `cargo-rattle` and the two formatters, `rattle_format` and `antt fmt`, are called and what they print.
+- **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, test, format, and read a project. Only the adapter beside it, `src/cargo-rattle.ts` with its folder `src/cargo-rattle`, knows how `cargo-rattle` and the two formatters, `rattle_format` and `antt fmt`, are called and what they print.
 - **A `package.json` names every edge.** A part imports only the parts its own `package.json` lists, by their package name. The lint refuses the rest, and its message says why; `eslint.config.ts` also holds the finer rules, such as which files are pure. The `devDependencies` of a package serve its specs and fixtures alone.
 
 Within `apps/cli/src`, a command in `commands` builds on `lib`, `resolve`, and `toolchain`, which import nothing of `commands`. It returns data, and describes the text of it in the blocks of `output/blocks.ts`. The folder `terminal` alone draws them on the screen.
@@ -98,6 +116,8 @@ Within `apps/cli/src`, a command in `commands` builds on `lib`, `resolve`, and `
 5. **Keep the JSON stable.** `--json` prints the result of `run`, and scripts rely on it: a result may gain a field and never loses or renames one. `docs/json-output.md` describes the fields that need words.
 6. **Write the docs**, as a section of the page the entry names. A new page also needs its slug in `docs/src/navigation.ts`, whose spec fails without it.
 7. **Write the spec** beside the command, `apps/cli/src/commands/<name>.spec.ts`: each result, each error, and both forms of the text. The helpers stand in `apps/cli/src/testing`.
+
+When you rename a command or an option, the old name keeps working beside the new one, because scripts and [the plugin for Claude Code](#changing-the-plugin-for-claude-code) rely on it. The old name of a command stays as the `alias` of its entry in `commandCatalogue`, or, where that entry has an alias already, as a second entry with the same implementation. The old name of an option stays as a second key in the `options` of its command.
 
 A new key of `rattlebell.json` is more than a command: every `bell` that is out already refuses a key it does not know. Open an issue before you build on one.
 
@@ -117,11 +137,19 @@ RATTLE_RELEASE_PATH=<folder> pnpm --filter @rattlebell/proof-system exec vitest 
 
 It takes some minutes and needs Python 3.11 or later; `RATTLE_PYTHON_PATH` names one other than `/usr/bin/python3`. The spec tells the release by the SHA-256 of its compiler. The same command runs the two formatters of the release over a few short sources, a case that has no recording.
 
-A case is an entry in `src/cargo-rattle/sample-runs.fixtures.ts`: the packages it runs on, and the answer it expects, which is the same for each release. A new or changed case needs a new recording of each release, in its folder below `src/cargo-rattle/recorded-output`. With `RATTLE_RECORD_OUTPUT=1`, each case that passes against the real tool writes its own. `--testNamePattern` takes one case alone, and the `$` keeps out a longer title that starts the same:
+A case is an entry in `src/cargo-rattle/sample-runs.fixtures.ts`: the packages it runs on, and the answer it expects, which is the same for each release. A new or changed case needs a new recording of each release whose tool has its command, in its folder below `src/cargo-rattle/recorded-output`. The first release that can run tests is the one `cargoRattleFirstTestingVersion` names, so a case that runs tests has no recording of an earlier one, and the specs skip it there. With `RATTLE_RECORD_OUTPUT=1`, each case that passes against the real tool writes its own. A recording names its work folder as `<work folder>`, which a replay turns into the folder of its own run. `--testNamePattern` takes one case alone, and the `$` keeps out a longer title that starts the same:
 
 ```sh
 RATTLE_RELEASE_PATH=<folder> RATTLE_RECORD_OUTPUT=1 pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/conformance.spec.ts --testNamePattern '<title of the case>$'
 ```
+
+A case that lists contracts is an entry in `src/cargo-rattle/contracts-samples.fixtures.ts` instead: a title, the name of its recording, and its packages, which it can read from `examples/` or from `src/cargo-rattle/published-packages`. The answer it expects is a file, the contracts document in `src/cargo-rattle/recorded-documents` with the name of the recording. A run writes the document of a new case by itself. To renew the one of a changed case together with its recording, add `--update` to the command above. After a change of the adapter alone, renew the documents from the recordings, without a toolchain:
+
+```sh
+pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle.spec.ts --update
+```
+
+Then run the specs again without `--update`, since one document has to hold for each release, and read the changed documents against the sources before you commit them.
 
 To add a release, first give it an entry on top of the table `recordedCompilerIntegrities` in `src/cargo-rattle/recorded-runs.fixtures.ts`, then record every case against it. The run without an entry fails, and its message names the hash.
 
@@ -162,6 +190,26 @@ A case that promises something else than before takes a new name. The cases of t
 ```sh
 docker build --platform linux/amd64 --file apps/checker/Dockerfile --tag rattlebell-checker:ci .
 docker run --rm --network none --volume "$PWD:/workspace:ro" --entrypoint /usr/bin/tini rattlebell-checker:ci -- node /workspace/apps/checker/isolation/run-image-cases.ts
+```
+
+## Changing the plugin for Claude Code
+
+`plugins/rattlebell` is what a user of [the plugin](docs/getting-started.md#the-plugin-for-claude-code) installs, the whole folder and nothing else. `.claude-plugin/marketplace.json` offers it.
+
+**A merge to `main` is the release.** The manifest holds no `version`, so Claude Code takes the commit for it, and each user gets the change with the next update of the marketplace. There is no number to raise.
+
+`bell` and the website reach their users later than that, with a release of their own. So the skill keeps to what is out:
+
+- It names only commands and options that the newest release of `bell` has. `apps/cli/src/claude-plugin.spec.ts` holds it to the commands on `main`, which can be ahead. When that spec fails after a rename, give the old name back to `bell`, as [Add a command](#add-a-command) says; the skill takes the new name once the release is out.
+- It links only to pages that [rattlebell.com](https://rattlebell.com) serves already. `docs/src/navigation.spec.ts` holds the links to the pages on `main`, which can be ahead too.
+
+The skill copies nothing of the docs and links to them. The one that rattlebell.com serves at `/skills/rattlebell/SKILL.md` is another text, which comes from the website and not from this repository. The job `claude-plugin` of the CI validates both files with Claude Code itself and refuses anything that would run on its own, such as a hook.
+
+To try a change, add your checkout as a marketplace in Claude Code and install the plugin from it. The checkout is named `rattlebell` too, so it replaces the marketplace from GitHub until you run `/plugin marketplace add rattlebell/rattlebell` again:
+
+```text
+/plugin marketplace add ./
+/plugin install rattlebell@rattlebell
 ```
 
 ## Pull requests

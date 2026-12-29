@@ -1,0 +1,317 @@
+import type { CodeAction, CompletionItem, CompletionList, Hover, TextDocument } from 'vscode';
+
+import { readdirSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { setTimeout } from 'node:timers/promises';
+
+import { commands, extensions, languages, Position, Range, tasks, Uri, window, workspace, WorkspaceEdit } from 'vscode';
+
+const WAIT_MS = 15_000;
+const POLL_MS = 100;
+// Long enough for a program or a load that must not start.
+const NO_START_WAIT_MS = 3000;
+
+type SuiteMark = {
+  message: string;
+  severity: number;
+  tags: number[];
+  // The text it stands under.
+  text: string;
+};
+
+type SuiteCompletion = {
+  label: string;
+  insertedText: string;
+  replacedText: string;
+  detail: string | null;
+};
+
+export type SuiteReport = {
+  isTrusted: boolean;
+  // At another open JSON file. VS Code raises onLanguage:json at its own start too, so no field says inactive.
+  isActiveAtOtherFile: boolean;
+  isLoadedAtOtherFile: boolean;
+  isLoadedAtManifest: boolean;
+  marks: SuiteMark[];
+  hoverTexts: string[];
+  nameCompletions: SuiteCompletion[];
+  rangeCompletions: SuiteCompletion[];
+  quickFixTitles: string[];
+  fixedText: string;
+  // One for each program that ended.
+  installExitCodes: (number | null)[];
+  // Of the same command in two folders of the workspace, the second started while the first runs.
+  pairedExitCodes: (number | null)[];
+  // What broke a step, whose field then keeps its empty value.
+  failures: string[];
+};
+
+const getRequiredVariable = (name: string): string =>
+{
+  const value = process.env[name];
+
+  if (value === undefined)
+  {
+    throw new Error(`The start spec sets no ${name}.`);
+  }
+
+  return value;
+};
+
+// The last answer of read once isReady takes it, or once WAIT_MS passed.
+const waitFor = async <TValue>(read: () => TValue, isReady: (value: TValue) => boolean): Promise<TValue> =>
+{
+  const deadline = Date.now() + WAIT_MS;
+
+  while (!isReady(read()) && Date.now() < deadline)
+  {
+    await setTimeout(POLL_MS);
+  }
+
+  return read();
+};
+
+// The features create the output channel rattlebell, for which VS Code writes a file such as 1-rattlebell.log.
+const hasLoadedFeatures = (): boolean =>
+{
+  return readdirSync(getRequiredVariable('RATTLEBELL_LOGS_PATH'), { encoding: 'utf8', recursive: true })
+    .some((path) => path.endsWith('-rattlebell.log'));
+};
+
+const findPosition = (document: TextDocument, text: string): Position =>
+{
+  const offset = document.getText().indexOf(text);
+
+  if (offset === -1)
+  {
+    throw new Error(`The document holds no ${text}.`);
+  }
+
+  return document.positionAt(offset + text.length);
+};
+
+const listMarks = (document: TextDocument): SuiteMark[] =>
+{
+  return languages.getDiagnostics(document.uri)
+    .filter((diagnostic) => diagnostic.source === 'rattlebell')
+    .map((diagnostic) =>
+    {
+      return {
+        message: diagnostic.message,
+        severity: diagnostic.severity,
+        tags: [...diagnostic.tags ?? []],
+        text: document.getText(diagnostic.range),
+      };
+    });
+};
+
+// Those of the extension alone, whose sort text is a place of six digits.
+const loadCompletions = async (document: TextDocument, position: Position): Promise<SuiteCompletion[]> =>
+{
+  const list = await commands.executeCommand<CompletionList>(
+    'vscode.executeCompletionItemProvider',
+    document.uri,
+    position,
+  );
+
+  return list.items.filter((item) => /^\d{6}$/u.test(item.sortText ?? '')).map((item: CompletionItem) =>
+  {
+    const range = item.range instanceof Range ? item.range : item.range?.replacing;
+    const inserted = item.insertText ?? '';
+
+    return {
+      label: typeof item.label === 'string' ? item.label : item.label.label,
+      insertedText: typeof inserted === 'string' ? inserted : inserted.value,
+      replacedText: range === undefined ? '' : document.getText(range),
+      detail: item.detail ?? null,
+    };
+  });
+};
+
+const replaceText = async (document: TextDocument, range: Range, text: string): Promise<void> =>
+{
+  const edit = new WorkspaceEdit();
+
+  edit.replace(document.uri, range, text);
+  await workspace.applyEdit(edit);
+};
+
+const completeTypedName = async (document: TextDocument): Promise<SuiteCompletion[]> =>
+{
+  const listStart = findPosition(document, '"dependencies": {');
+
+  await replaceText(document, new Range(listStart, listStart), '"acme__js"');
+
+  const typedEnd = listStart.translate(0, '"acme__js"'.length);
+  const completions = await loadCompletions(document, typedEnd.translate(0, -1));
+
+  await replaceText(document, new Range(listStart, typedEnd), '');
+
+  return completions;
+};
+
+// The exit code of each program that ended once start ran.
+const collectExitCodes = async (params: {
+  start: () => Promise<void>;
+  // 0 where no program may start.
+  expectedCount: number;
+}): Promise<(number | null)[]> =>
+{
+  const exitCodes: (number | null)[] = [];
+  const listener = tasks.onDidEndTaskProcess((event) =>
+  {
+    exitCodes.push(event.exitCode ?? null);
+  });
+
+  await params.start();
+
+  if (params.expectedCount === 0)
+  {
+    await setTimeout(NO_START_WAIT_MS);
+  }
+  else
+  {
+    await waitFor(() => exitCodes.length, (count) => count >= params.expectedCount);
+  }
+
+  listener.dispose();
+
+  return exitCodes;
+};
+
+const installInFolder = async (folder: Uri): Promise<void> =>
+{
+  await window.showTextDocument(await workspace.openTextDocument(Uri.joinPath(folder, 'rattlebell.json')));
+  await commands.executeCommand('rattlebell.install');
+};
+
+const fillReport = async (report: SuiteReport): Promise<void> =>
+{
+  const attempt = async (step: string, runStep: () => Promise<void>): Promise<void> =>
+  {
+    try
+    {
+      await runStep();
+    }
+    catch (error)
+    {
+      report.failures.push(`${step}: ${String(error)}`);
+    }
+  };
+
+  const extension = extensions.getExtension(getRequiredVariable('RATTLEBELL_EXTENSION_ID'));
+  const folder = workspace.workspaceFolders?.[0];
+
+  if (extension === undefined || folder === undefined)
+  {
+    throw new Error('VS Code holds no extension or no folder.');
+  }
+
+  report.isTrusted = workspace.isTrusted;
+
+  await workspace.openTextDocument(Uri.joinPath(folder.uri, '.vscode/settings.json'));
+  report.isActiveAtOtherFile = await waitFor(() => extension.isActive, (active) => active);
+  await setTimeout(NO_START_WAIT_MS);
+  report.isLoadedAtOtherFile = hasLoadedFeatures();
+
+  const document = await workspace.openTextDocument(Uri.joinPath(folder.uri, 'rattlebell.json'));
+
+  await window.showTextDocument(document);
+  report.isLoadedAtManifest = await waitFor(hasLoadedFeatures, (loaded) => loaded);
+
+  await attempt('marks', async () =>
+  {
+    report.marks = await waitFor(() => listMarks(document), (marks) => marks.length > 0);
+  });
+  await attempt('hover', async () =>
+  {
+    const hovers = await commands.executeCommand<Hover[]>(
+      'vscode.executeHoverProvider',
+      document.uri,
+      findPosition(document, '"acme__ht'),
+    );
+
+    report.hoverTexts = hovers.flatMap((hover) => hover.contents).map((content) =>
+    {
+      return typeof content === 'string' ? content : content.value;
+    });
+  });
+  await attempt('completion of a name', async () =>
+  {
+    report.nameCompletions = await completeTypedName(document);
+  });
+  await attempt('completion of a range', async () =>
+  {
+    report.rangeCompletions = await loadCompletions(document, findPosition(document, '"acme__http": "'));
+  });
+  await attempt('quick fix', async () =>
+  {
+    const position = findPosition(document, '"acme__http": "^');
+    const actions = await commands.executeCommand<CodeAction[]>(
+      'vscode.executeCodeActionProvider',
+      document.uri,
+      new Range(position, position),
+    );
+    const fixes = actions.filter((action) => action.title.startsWith('Use '));
+
+    report.quickFixTitles = fixes.map((action) => action.title);
+
+    const edit = fixes[0]?.edit;
+
+    if (edit !== undefined)
+    {
+      await workspace.applyEdit(edit);
+    }
+
+    report.fixedText = document.getText();
+  });
+  await attempt('install', async () =>
+  {
+    report.installExitCodes = await collectExitCodes({
+      start: () => installInFolder(folder.uri),
+      expectedCount: workspace.isTrusted ? 1 : 0,
+    });
+  });
+  await attempt('install in two folders at once', async () =>
+  {
+    report.pairedExitCodes = await collectExitCodes({
+      start: async () =>
+      {
+        await installInFolder(Uri.joinPath(folder.uri, 'paired/first'));
+        await installInFolder(Uri.joinPath(folder.uri, 'paired/second'));
+      },
+      expectedCount: workspace.isTrusted ? 2 : 0,
+    });
+  });
+};
+
+// VS Code calls it by this name.
+export const run = async (): Promise<void> =>
+{
+  const report: SuiteReport = {
+    isTrusted: false,
+    isActiveAtOtherFile: false,
+    isLoadedAtOtherFile: false,
+    isLoadedAtManifest: false,
+    marks: [],
+    hoverTexts: [],
+    nameCompletions: [],
+    rangeCompletions: [],
+    quickFixTitles: [],
+    fixedText: '',
+    installExitCodes: [],
+    pairedExitCodes: [],
+    failures: [],
+  };
+
+  try
+  {
+    await fillReport(report);
+  }
+  catch (error)
+  {
+    report.failures.push(String(error));
+  }
+
+  await writeFile(getRequiredVariable('RATTLEBELL_SUITE_REPORT'), JSON.stringify(report));
+};

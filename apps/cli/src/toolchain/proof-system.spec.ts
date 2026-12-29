@@ -13,7 +13,7 @@ import { buildSpecCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
-import { createSpecDocker } from '../testing/docker.ts';
+import { createSpecDocker, loadSpecDockerCalls } from '../testing/docker.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { compilerImage } from './compiler-image.ts';
 import { createRouteProofSystem } from './proof-system.ts';
@@ -365,9 +365,7 @@ describe('createRouteProofSystem on the container route', () =>
       }),
       loadRunCalls: async () =>
       {
-        const calls = (await readFile(docker.callsPath, 'utf8')).trimEnd().split('\n');
-
-        return calls.filter((call) => call.startsWith('run '));
+        return (await loadSpecDockerCalls(docker.callsPath)).filter((call) => call.startsWith('run '));
       },
     };
   };

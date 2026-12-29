@@ -1,3 +1,4 @@
+import type { OpenGoal } from '../proof-system.ts';
 import type { ProveReport } from './prove-report.ts';
 import type { SpecLine } from './spec-project.fixtures.ts';
 
@@ -11,6 +12,7 @@ import {
   readSpecLines,
   specErrorLine,
   specProject,
+  specProjectWithPrograms,
 } from './spec-project.fixtures.ts';
 import { buildProofToolProject } from './tool-project.ts';
 
@@ -43,6 +45,37 @@ const finishedLine = {
 const readSpecReport = (lines: SpecLine[]): ProveReport =>
 {
   return readSpecLines(buildProveReportReader(buildProofToolProject(specProject)), lines);
+};
+
+const detailedGoalLine = {
+  ...goalLine,
+  broken_by: { how: 'fits', values: [{ name: 'balance.old', value: '7', group: 'arg' }], caveat: 'it left out a fact' },
+  facts: [
+    { name: 'loop-step', text: 'volume-loop-step → Type κ', given: true },
+    { name: 'args', text: '{ limit : ℕ; }', given: false },
+  ],
+  notes: ['does not hold'],
+  paste: [{ purpose: 'answer', file: 'proofs/', text: 'an answer\n' }],
+};
+
+const specGoal: OpenGoal = {
+  place: { path: 'src/lib.rt', line: 4, column: 5 },
+  functionName: 'volume',
+  message: 'returns : ⟦result ≡ 2⟧ where result = 1',
+};
+
+// The one goal of the line, in a project whose root has programs beside it.
+const readSpecGoal = (line: SpecLine): OpenGoal =>
+{
+  const report = readSpecLines(buildProveReportReader(buildProofToolProject(specProjectWithPrograms)), [line]);
+  const goal = [...report.findings.crates.values()][0]?.goals[0];
+
+  if (goal === undefined)
+  {
+    throw new Error(`The line holds no goal: ${report.unreadableCause}`);
+  }
+
+  return goal;
 };
 
 describe('buildProveReportReader', () =>
@@ -107,6 +140,107 @@ describe('buildProveReportReader', () =>
       }],
       goalCount: 1,
     });
+  });
+
+  it('keeps what the tool says of a goal, and the facts it gives apart from what the author has to write', () =>
+  {
+    expect(readSpecGoal(detailedGoalLine)).toEqual({
+      ...specGoal,
+      brokenBy: { values: [{ name: 'balance.old', value: '7' }], caveat: 'it left out a fact' },
+      facts: [{ name: 'args', text: '{ limit : ℕ; }' }],
+      givens: [{ name: 'loop-step', type: 'volume-loop-step → Type κ' }],
+      notes: ['does not hold'],
+      pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
+    });
+  });
+
+  it('tells that the tool names nothing from a goal it says nothing of', () =>
+  {
+    const emptyDetails = { broken_by: null, facts: [], notes: [], paste: [] };
+
+    expect(readSpecGoal({ ...goalLine, ...emptyDetails })).toStrictEqual({
+      ...specGoal,
+      brokenBy: null,
+      facts: [],
+      givens: [],
+      notes: [],
+      pastes: [],
+    });
+    expect(readSpecGoal(goalLine)).toStrictEqual(specGoal);
+  });
+
+  it.each([
+    { title: 'values without an entry', change: { broken_by: { values: [], caveat: null } }, absent: ['brokenBy'] },
+    {
+      title: 'a value that is no text',
+      change: { broken_by: { values: [{ name: 'a', value: 7 }], caveat: null } },
+      absent: ['brokenBy'],
+    },
+    {
+      title: 'values without a caveat',
+      change: { broken_by: { values: [{ name: 'a', value: '7' }] } },
+      absent: ['brokenBy'],
+    },
+    { title: 'a fact without its mark', change: { facts: [{ name: 'a', text: 'b' }] }, absent: ['facts', 'givens'] },
+    { title: 'a note that is no text', change: { notes: [{ text: 'a' }] }, absent: ['notes'] },
+    {
+      title: 'a paste without a text',
+      change: { paste: [{ purpose: 'answer', file: 'proofs/' }] },
+      absent: ['pastes'],
+    },
+    {
+      title: 'a paste outside the package',
+      change: { paste: [{ purpose: 'answer', file: '../proofs/', text: '' }] },
+      absent: ['pastes'],
+    },
+  ])('leaves out $title alone, and keeps the goal with the rest', (testCase) =>
+  {
+    const wholeGoal = readSpecGoal(detailedGoalLine);
+    const expectedEntries = Object.entries(wholeGoal).filter(([name]) => !testCase.absent.includes(name));
+
+    expect(readSpecGoal({ ...detailedGoalLine, ...testCase.change })).toStrictEqual(
+      Object.fromEntries(expectedEntries),
+    );
+  });
+
+  it.each([
+    { toolPurpose: 'answer', purpose: 'answer' },
+    { toolPurpose: 'default_tactic', purpose: 'default-tactic' },
+    { toolPurpose: 'invariants', purpose: 'invariants' },
+    { toolPurpose: 'other', purpose: 'other' },
+    { toolPurpose: 'lemma', purpose: 'other' },
+  ])('calls the purpose $toolPurpose of a paste $purpose', (testCase) =>
+  {
+    const paste = { purpose: testCase.toolPurpose, file: 'proofs/Lib.antt', text: '' };
+
+    expect(readSpecGoal({ ...goalLine, paste: [paste] }).pastes).toEqual([
+      { purpose: testCase.purpose, destination: { kind: 'file', path: 'proofs/Lib.antt' }, text: '' },
+    ]);
+  });
+
+  it('names the place of a paste for a program below bins/ in its package', () =>
+  {
+    const goal = readSpecGoal({
+      ...goalLine,
+      crate: 'serve',
+      file: 'serve/src/main.rt',
+      paste: [
+        { purpose: 'answer', file: 'proofs/', text: '' },
+        { purpose: 'invariants', file: 'proofs/Invariants.antt', text: '' },
+      ],
+    });
+
+    expect(goal.pastes?.map((paste) => paste.destination)).toEqual([
+      { kind: 'folder', path: 'bins/serve/proofs' },
+      { kind: 'file', path: 'bins/serve/proofs/Invariants.antt' },
+    ]);
+  });
+
+  it('names no paste for the program above a library, which stands in no package', () =>
+  {
+    const report = readSpecReport([{ ...detailedGoalLine, crate: 'proof_root', file: 'acme__top/src/lib.rt' }]);
+
+    expect(report.findings.crates.get(topName)?.goals[0]?.pastes).toEqual([]);
   });
 
   it('counts a warning and holds it against no crate', () =>

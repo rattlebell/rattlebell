@@ -220,6 +220,7 @@ export const chooseDependencyProgram = (
     wantedName: params.wantedName,
     packageText: formatPackageVersionDisplayName(dependency.name, dependency.version),
     formatCall: (name) => formatDependencyCall({ call: params.call, packageName: dependency.name, programName: name }),
+    keptArgumentsClause: formatKeptArgumentsClause(params.call, 1),
     unknownNameCode: 'program-not-found',
   });
 

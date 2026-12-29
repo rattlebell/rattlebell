@@ -11,6 +11,13 @@ import type {
 } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 import type { MissingCombination, VersionGraph } from '@rattlebell/resolver/search';
+import type {
+  AcceptanceRefusal,
+  CombinationRefusal,
+  RefusedVersion,
+  UnavailableVersionRefusal,
+  VersionRefusalNotAccepted,
+} from '@rattlebell/resolver/version-refusals';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import {
@@ -21,17 +28,6 @@ import {
 } from '@rattlebell/contract/names';
 import { findPublishedDeprecation, listCountingCombinations } from '@rattlebell/contract/package-document';
 import { findContradictedCombinations } from '@rattlebell/resolver/search';
-
-import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type {
-  AcceptanceRefusal,
-  CombinationRefusal,
-  RefusedVersion,
-  UnavailableVersionRefusal,
-  VersionRefusalNotAccepted,
-} from './version-refusals.ts';
-
-import { formatAddCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
 import {
   findAcceptanceRefusal,
   findListedVersion,
@@ -41,7 +37,11 @@ import {
   getHelpingList,
   isCombinationRefusal,
   isVersionWaived,
-} from './version-refusals.ts';
+} from '@rattlebell/resolver/version-refusals';
+
+import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
+
+import { formatAddCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
 
 export type AnsweredLockedVersion = LockedRegistryVersion & {
   document: BellResult<PackageDocument>;
@@ -376,7 +376,22 @@ export const listDeprecatedVersions = (locked: AnsweredLockedVersion[]): Depreca
   });
 };
 
-// For a name the root does not waive, the first document that did not load fails the report before any refused version.
+// The packages whose missing document ends an install: the root waives the platform rule for none of them.
+export const listUnansweredPackages = (params: {
+  // The root manifest, whose entries alone waive the platform rule.
+  root: ManifestDependencyLists;
+  locked: AnsweredLockedVersion[];
+}): UncheckedPackage[] =>
+{
+  return params.locked.flatMap((locked): UncheckedPackage[] =>
+  {
+    return locked.document.success || findWaivingList(params.root, locked.name) !== null
+      ? []
+      : [{ name: locked.name, error: locked.document.error }];
+  });
+};
+
+// The first unanswered package fails the report before any refused version.
 export const buildLockedVersionReport = (params: {
   locked: AnsweredLockedVersion[];
   // The root manifest, whose entries alone waive the platform rule.
@@ -385,14 +400,14 @@ export const buildLockedVersionReport = (params: {
   compiler: CompilerIdentity | null;
 }): BellResult<LockedVersionReport> =>
 {
-  const versions = judgeLockedVersions({ locked: params.locked, compiler: params.compiler });
-  const unanswered = versions.unchecked.find((unchecked) => findWaivingList(params.root, unchecked.name) === null);
+  const [unanswered] = listUnansweredPackages({ root: params.root, locked: params.locked });
 
   if (unanswered !== undefined)
   {
     return { success: false, error: unanswered.error };
   }
 
+  const versions = judgeLockedVersions({ locked: params.locked, compiler: params.compiler });
   const refused = listBindingRefusals({ root: params.root, compiler: params.compiler, judged: versions.judged });
 
   if (refused.length > 0)

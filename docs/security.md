@@ -42,15 +42,15 @@ A script you call runs with the rights of your user, and everything it starts ca
 
 It protects against a clone that leads `bell` out of its own folder, or that brings along what a build or a proof takes as its own work.
 
-A project you cloned is someone else's folder. `bell` creates `.rattlebell/` and each folder below it step by step, and ends with `project-folder-linked` when a link stands in the place of one, so no command writes or deletes outside the project through it. The [folders some commands keep between their runs](/docs/building#where-it-keeps-its-files) stand under `RATTLEBELL_HOME`, for your user alone, and `bell check` works in a new folder on each run.
+A project you cloned is someone else's folder. `bell` creates `.rattlebell/` and each folder below it step by step, and ends with `project-folder-linked` when a link stands in the place of one, so no command writes or deletes outside the project through it. The folders that commands such as `bell build` keep between their runs stand under `RATTLEBELL_HOME`, for your user alone, and `bell check` works in a new folder on each run. See [Building](/docs/building#where-it-keeps-its-files).
 
 The packages are taken as they are linked in `.rattlebell/crates/`, and `bell` does not check their files again before a build. So run `bell install` first in a project you cloned: it points each link at the package `rattlebell.lock` names, also a link that came with the clone.
 
 ## Building and proving a package
 
-Here the protection ends where the trust in a package does: each command that builds or proves a project hands the sources of every package to the compiler, and each one that needs the [proof kit](/docs/toolchains#proof-kits) hands them to the prover as well.
+Here the protection ends where the trust in a package does: each command that builds, proves, or lints hands the sources of every package to the compiler, and `bell check`, `bell prove`, and `bell mutate` hand them to the prover as well.
 
-To build or to prove, none of these commands starts a program of a package. They run the tool, the compiler, and the prover of the pinned toolchain alone, whose archives `bell` checked against the integrities of the lockfile. But these programs read whatever a package holds, and the publisher of Rattle calls the release an early preview that nobody audited, to be used only on code you trust. A source written to exploit a fault in them can make them do what its author wants.
+None of these commands starts a program of a package. They run the tool, the compiler, and the prover of the pinned toolchain alone, whose archives `bell` checked against the integrities of the lockfile. But these programs read whatever a package holds, and the publisher of Rattle calls the release an early preview that nobody audited, to be used only on code you trust. A source written to exploit a fault in them can make them do what its author wants.
 
 What such a source could reach depends on [where the compiler runs](/docs/building#where-the-compiler-runs):
 
@@ -59,12 +59,14 @@ What such a source could reach depends on [where the compiler runs](/docs/buildi
 
 For a program of the project, [bell run](/docs/running) builds as `bell build` does and then starts the program, which holds the code of its packages. Directly on x86-64 Linux, and natively on a Mac, that program runs with the rights of your user. In Docker it can change the folder of the project and use the network, and it reaches nothing else of your files. Everywhere it gets the variables of your shell, without those of `bell`.
 
+[bell test](/docs/testing) builds the project too and then runs its tests, which call the code of its packages. The tests of a package you depend on never run, but its code does, wherever a test of yours reaches it. Directly on x86-64 Linux, a test runs with the rights of your user. `bell` hands it no variable of your shell but `PATH`, which is no barrier, as for the compiler above. In Docker, a test runs in the container of the compiler, without a network, and reaches nothing of your machine but the [work folder of the command](/docs/building#where-it-keeps-its-files).
+
 `bell run <name>` can also start a [program of a direct dependency](/docs/running#a-program-of-a-dependency), which `bell` builds from the installed source. That is code of the package itself, and it can reach what a program of the project can. `bell` asks no question before it, unlike `bell x`, since the project names the package itself. The source was checked when `bell install` fetched it, [against the integrity in `rattlebell.lock`](#the-integrity-of-a-tarball), and is not checked again; a [path dependency](#what-rattlebell-does-not-check) has no integrity. In a project you cloned, [run `bell install` first](#the-project-folder). The program built from it is not the file the platform proved. That it gets no variable of `bell` is [no barrier](/docs/running#variables-of-the-program) to code that looks for your token.
 
 So for a package you do not trust:
 
 - Read what the platform says of it before you build it: it proves published versions on machines of its own; see [What the platform checks](/docs/platform-checks#what-the-platform-checks) for which and when.
-- Build and prove it in Docker or on a machine you can throw away, with nothing on it you would miss. On x86-64 Linux with Python 3.11 or later, `bell` never chooses Docker by itself: run `bell` itself in a container you start, or in a virtual machine. On a Mac, leave out `--target`.
+- Build, test, and prove it in Docker or on a machine you can throw away, with nothing on it you would miss. On x86-64 Linux with Python 3.11 or later, `bell` never chooses Docker by itself: run `bell` itself in a container you start, or in a virtual machine. On a Mac, leave out `--target`.
 - Take the answer of `bell check` as what the proof says of honest sources, not as a judgment on a package written to deceive.
 
 ## Running a published program
@@ -105,6 +107,14 @@ The owner of a package yanks such a version with `bell yank` and a message, such
 
 A yank removes no tarball and changes no lockfile. A project that already locked the version keeps installing it, and `bell install`, `bell add`, and `bell remove` report it there with the message of its yank; moving off it is up to the project. [bell audit](/docs/installing#bell-audit) lists every such version of the lockfile and fails a job of CI on one. See [Unpublishing](/docs/unpublishing#yanking).
 
+## Advisories
+
+They protect against a known weakness that the users of a package never hear of.
+
+The owner of a package files an advisory with `bell advisory file`. It says which versions have the weakness, how bad it is, and which version fixes it. Everyone can read it with `bell advisory ls` and `bell advisory info`, and it can be withdrawn but never deleted.
+
+An advisory keeps no version from being installed, and `bell audit` and the installs do not read advisories yet. To keep new installs off the affected versions, the owner yanks them too. The registry at rattlebell.com does not take advisories yet. See [Security advisories](/docs/advisories), also for how to report a weakness that is not public yet.
+
 ## Who owns a name
 
 It protects against someone else publishing under your name, and against whoever registers the login of a renamed or deleted GitHub organization taking over its scope.
@@ -128,6 +138,12 @@ See [Logging in](/docs/logging-in) and [CI](/docs/ci).
 They protect against building with a package whose proofs do not hold.
 
 The platform proves published versions itself, [each right after its publish](/docs/platform-checks#what-the-platform-checks), and accepts a version, refuses it, or answers that it cannot check it, which is `uncheckable` and no fault found in it. `bell install` takes only versions the platform accepted, with the pinned Rattle where the project [pins one](/docs/installing#the-rattle-that-counts), and fails with `version-not-accepted` when a range holds none, also while the check of a version has no answer yet. It puts together only versions the platform accepted with each other, since a proof holds for the versions of the dependencies it was proved with. Only your project decides to build with a package the platform has not accepted, by naming it in `unsafeDependencies`, which alone takes an `uncheckable` version and never takes one the platform refused. A refused version needs an entry of its own in `failedProofDependencies`, which `bell add` writes only after it showed what failed and a person typed the name of the package. Each install names the packages of both lists with their state. See [Platform checks](/docs/platform-checks).
+
+## No silent step offline
+
+It protects against somebody who blocks your network to hide that a version was refused or yanked.
+
+An install asks the registry about every locked package, and one it cannot ask about ends it, unless your project waives the check of that package. `bell` saves each answer, but never goes back to an older one by itself: only `--offline`, or `RATTLEBELL_OFFLINE`, takes what the store remembers. Such a run says how old its oldest answer is, and a version the store knows as refused stays refused. What the registry learned since, it cannot see. See [Offline](/docs/offline).
 
 ## What rattlebell does not check
 

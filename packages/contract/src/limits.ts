@@ -27,6 +27,7 @@ export const MANIFEST_DESCRIPTION_MAX_LENGTH = 300;
 
 export const PACKAGE_LOCAL_NAME_MAX_LENGTH = 64;
 export const SCRIPT_NAME_MAX_LENGTH = 64;
+export const TEST_FILE_NAME_MAX_LENGTH = 128;
 // The longest login GitHub issues.
 export const GITHUB_LOGIN_MAX_LENGTH = 39;
 // A scope is a login.
@@ -45,6 +46,13 @@ export const UNPUBLISH_WINDOW_HOURS = 72;
 export const VERSION_NOTICE_MESSAGE_MAX_LENGTH = 300;
 /** @deprecated Replaced by VERSION_NOTICE_MESSAGE_MAX_LENGTH. */
 export const YANK_MESSAGE_MAX_LENGTH = VERSION_NOTICE_MESSAGE_MAX_LENGTH;
+// Of one advisory, which its routes hold a filing and a change to. The lengths count UTF-16 code units.
+export const ADVISORY_DETAILS_MAX_LENGTH = 10_000;
+export const ADVISORY_AFFECTED_RANGE_MAX_COUNT = 20;
+export const ADVISORY_ALIAS_MAX_COUNT = 20;
+export const ADVISORY_ALIAS_MAX_LENGTH = 64;
+export const ADVISORY_REFERENCE_MAX_COUNT = 20;
+export const ADVISORY_REFERENCE_URL_MAX_LENGTH = 2048;
 export const MINIMUM_RELEASE_AGE_DEFAULT_HOURS = 72;
 // The latest publishedAt z.iso.datetime() accepts is 9999-12-31T23:59:59.999Z, and adding this many hours is the last
 // valid millisecond a Date holds; adding one more hour overflows new Date(...).toISOString().
@@ -67,6 +75,14 @@ export const CHECK_SOURCE_MESSAGE_MAX_LENGTH = 4096;
 // The result document of a platform check in UTF-8 bytes: the checker writes no larger one, and the registry reads no
 // more.
 export const PLATFORM_CHECK_RESULT_MAX_BYTES = 65_536;
+// A contracts document as a builder hands it in, measured by getJsonByteCount. A function takes 1.1 to 1.5 kB in the
+// packages of December 2026, so it holds about 3000. The builder makes no larger one and cuts none. The registry reads no
+// more bytes than this, and measures the document again after its parse, which can lengthen a text it cleans.
+export const BUILT_CONTRACTS_DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
+// The contracts document as the registry serves it, with its findings; a reader reads no more. Above the bound of the
+// built one by the room for every claim of every function, so the registry leaves out no finding: where a counterexample
+// would pass this bound, it writes null in its place.
+export const CONTRACTS_DOCUMENT_MAX_BYTES = 16 * 1024 * 1024;
 // The combinations the registry lists per version and toolchain, the ones accepted last. A document of 20 versions with
 // 10 packages below each then takes 92 kB, 2.8 kB as gzip, against 16 kB and 1.7 kB without them. No schema enforces
 // the bound, since a released bell would refuse the whole document once it rises.
@@ -79,12 +95,21 @@ export const OIDC_TOKEN_LIFETIME_MINUTES = 15;
 // An OIDC token of GitHub Actions is about 1.5 KB; the bound caps the work of the public exchange route.
 export const OIDC_TOKEN_MAX_LENGTH = 16_384;
 
+// Of one scope. No schema enforces a count, since a released reader would refuse a whole list once it rises. The registry
+// refuses a version over the daily count with rate-limited, and anything over one of the other counts with invalid-request.
+export const PRIVATE_PACKAGE_MAX_COUNT = 50;
+export const PRIVATE_VERSION_DAILY_MAX_COUNT = 30;
+export const SCOPE_READER_MAX_COUNT = 50;
+export const READ_TOKEN_MAX_COUNT = 20;
+export const READ_TOKEN_MIN_LIFETIME_DAYS = 1;
+export const READ_TOKEN_MAX_LIFETIME_DAYS = 365;
+
 export const DEVICE_CODE_LIFETIME_SECONDS = 900;
 export const DEVICE_CODE_POLL_INTERVAL_SECONDS = 5;
 export const UPLOAD_URL_LIFETIME_SECONDS = 900;
 
-// How long the organizations GitHub named at the last check of an account stand for a change that gives or takes a
-// right: the add of a trusted publisher or of an organization, and the removal of another owner of a scope.
+// How long the organizations GitHub named at the last check of an account stand. A route that needs a check no older than
+// this says so and refuses with organization-check-due.
 export const ORGANIZATION_CHECK_LIFETIME_HOURS = 24;
 // The packages of one addTrustedPublisherToPackages and the scopes of one addOrganizations.
 export const ACCOUNT_BATCH_MAX_COUNT = 100;

@@ -7,6 +7,15 @@ import type { SpecPackageDocumentDetails, SpecWaivingLists } from '../testing/de
 import type { AnsweredLockedVersion, LockedVersionFindings, LockedVersionReport } from './locked-versions.ts';
 
 import {
+  buildSpecAcceptedCheck,
+  specAcceptedElsewhere,
+  specCompiler,
+  specDeprecation,
+  specOtherCompiler,
+} from '@rattlebell/contract/package-document.fixtures';
+import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refusals.fixtures';
+
+import {
   buildSpecHttpDocument,
   buildSpecManifest,
   buildSpecPackageDocument,
@@ -15,19 +24,12 @@ import {
   toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
-import {
-  buildSpecAcceptedCheck,
-  buildSpecIntegrity,
-  specAcceptedElsewhere,
-  specAcceptedElsewhereRefusal,
-  specCompiler,
-  specDeprecation,
-  specOtherCompiler,
-} from '../testing/package-documents.ts';
+import { buildSpecIntegrity } from '../testing/package-documents.ts';
 import {
   buildLockedVersionReport,
   listDeprecatedVersions,
   listLockedVersionFindings,
+  listUnansweredPackages,
   listUnprovedLockedVersions,
 } from './locked-versions.ts';
 
@@ -375,6 +377,27 @@ describe('listDeprecatedVersions', () =>
     });
 
     expect(listDeprecatedVersions([buildAnsweredVersion('json', '1.0.0', document)])).toEqual([]);
+  });
+});
+
+describe('listUnansweredPackages', () =>
+{
+  it('lists each package whose document did not load, but none the root waives', () =>
+  {
+    const unanswered = listUnansweredPackages({
+      root: buildSpecManifest({ json: '^1.0.0' }, { unsafeDependencies: { yaml: '^0.3.0' } }),
+      locked: [
+        buildAnsweredVersion('csv', '3.0.0', notFound),
+        buildAnsweredVersion('json', '1.2.0', specJsonDocument),
+        buildAnsweredVersion('toml', '2.0.0', registryFailed),
+        buildAnsweredVersion('yaml', '0.3.0', registryFailed),
+      ],
+    });
+
+    expect(unanswered).toEqual([
+      { name: 'csv', error: notFound },
+      { name: 'toml', error: registryFailed },
+    ]);
   });
 });
 

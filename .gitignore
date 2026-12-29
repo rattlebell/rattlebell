@@ -9,8 +9,13 @@ coverage
 .DS_Store
 # Each worktree below it is a checkout of its own.
 /.claude/worktrees/
-# The build of apps/cli copies the root LICENSE and NOTICE into the package and writes the notices of the bundled
-# packages there, so npm ships them beside the bundle.
+# The builds of apps/cli and apps/vscode copy the root LICENSE and NOTICE into the package and write the notices of the
+# bundled packages there, so npm and vsce ship them beside the bundle.
 /apps/cli/LICENSE
 /apps/cli/NOTICE
 /apps/cli/THIRD-PARTY-NOTICES
+/apps/vscode/LICENSE
+/apps/vscode/NOTICE
+/apps/vscode/THIRD-PARTY-NOTICES
+# The VS Code that the script test:start of apps/vscode downloads.
+/apps/vscode/.vscode-test/

@@ -3,6 +3,7 @@ import { readdir, rm, writeFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
+import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
 
 import type { CommandContext } from '../command.ts';
 import type { UpdateGlobalResult } from './update-global.ts';
@@ -22,7 +23,6 @@ import {
   updateSpecPrograms,
 } from '../testing/kept-programs.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
-import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import {
   answerBytes,
   answerRedirect,
@@ -398,7 +398,7 @@ describe('bell update -g', () =>
     const run = await runSpecBellInContext(published.context, ['update', '-g', '--yes']);
 
     expect(run.exitStatus).toBe(1);
-    expect(run.stdout.replaceAll(published.context.commandFolderPath, '/bin')).toMatch(
+    expect(run.stdout.replaceAll(getSpecCommandPath(published.context, 'io'), '/bin/io')).toMatch(
       /^Could not update @acme\/http\n {2}The record of .+ is broken: it is not JSON\.\n {2}Delete .+\n@acme\/io 1\.0\.0 is up to date\n {2}io {2}proved {2}\/bin\/io\n$/u,
     );
     expect((await runSpecBellInContext(published.context, ['update', '-g', '@acme/io'])).exitStatus).toBe(0);

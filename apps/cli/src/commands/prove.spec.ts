@@ -10,6 +10,7 @@ import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { ProveResult } from './prove.ts';
 
+import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { getSpecValue } from '../testing/bell-result.ts';
@@ -18,11 +19,14 @@ import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   buildSpecCrateAnswer,
+  buildSpecGoalsAnswer,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specAcceptedAnswer,
   specDependencyRefusedAnswer,
+  specDetailedGoal,
   specOpenGoal,
+  specTrustingAnswer,
 } from '../testing/proof-system.ts';
 import { proveCommand } from './prove.ts';
 
@@ -35,6 +39,8 @@ const PROVE_WITH_DEFAULT_TACTIC = { options: { 'default-tactic': true }, positio
 const PROOFS_ROOT_PATH = 'proofs/Lib.antt';
 const NO_PROOFS_NOTICE =
   'The project has no proofs/Lib.antt. Run `bell prove --default-tactic` to write it, so that a tactic tries every goal.';
+
+const proofInputDigest = buildSpecIntegrity('s');
 
 const goalsOpenAnswer: CheckAnswer = {
   state: 'refused',
@@ -62,6 +68,8 @@ const uncheckableAnswer: CheckAnswer = {
   cause: { kind: 'setting-unsupported', settings: ['root'] },
 };
 
+const detailedAnswer = buildSpecGoalsAnswer([specDetailedGoal, specOpenGoal]);
+
 const buildCrateAnswers = (geometry: CheckAnswer, app: CheckAnswer): CrateAnswer[] =>
 {
   return [buildSpecCrateAnswer('geometry', geometry), buildSpecCrateAnswer('app', app)];
@@ -69,7 +77,9 @@ const buildCrateAnswers = (geometry: CheckAnswer, app: CheckAnswer): CrateAnswer
 
 const createAnsweringProofSystem = (crates: CrateAnswer[]): SpecProofSystem =>
 {
-  return createSpecProofSystem({ proveProject: () => Promise.resolve({ success: true, value: { crates: crates } }) });
+  return createSpecProofSystem({
+    proveProjectInDetail: () => Promise.resolve({ success: true, value: { crates: crates } }),
+  });
 };
 
 const createProofsRoot = async (projectFolderPath: string): Promise<void> =>
@@ -88,7 +98,7 @@ describe('proveCommand', () =>
 
     expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
     expect(proofSystem.proofRuns).toMatchObject([{
-      workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/prove$/u) as unknown,
+      workFolderPath: expect.stringMatching(/[/\\]\.work[/\\][0-9a-f]{64}[/\\]prove$/u) as unknown,
       timeoutSeconds: null,
     }]);
     expect(await readdir(project.projectFolderPath)).toEqual(['.rattlebell']);
@@ -98,13 +108,34 @@ describe('proveCommand', () =>
     ]);
   });
 
+  it('remembers the proof of the sources as one of bell prove', async () =>
+  {
+    const crates = buildCrateAnswers(specAcceptedAnswer, goalsOpenAnswer);
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        proveProject: () =>
+        {
+          return Promise.resolve({ success: true, value: { crates: crates, proofInputDigest: proofInputDigest } });
+        },
+      }),
+    });
+
+    getSpecValue(await proveCommand.run(PROVE, project.context));
+
+    expect(await project.context.store.loadKnownProof(project.projectFolderPath)).toEqual({
+      proofInputDigest: proofInputDigest,
+      provedBy: 'bell prove',
+      packages: crates,
+    });
+  });
+
   it('refuses a second run of the project while the first one proves, and leaves its folder and the project alone', async () =>
   {
     const crates = buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer);
     const outcomesMeanwhile: BellResult<ProveResult>[] = [];
     const recordTexts: string[] = [];
     const proofSystem: SpecProofSystem = createSpecProofSystem({
-      proveProject: async (run) =>
+      proveProjectInDetail: async (run) =>
       {
         const recordPath = join(run.workFolderPath, 'record');
         await writeFile(recordPath, `of run ${proofSystem.proofRuns.length}`);
@@ -143,7 +174,7 @@ describe('proveCommand', () =>
   {
     const writtenTexts: string[] = [];
     const proofSystem = createSpecProofSystem({
-      proveProject: async (run) =>
+      proveProjectInDetail: async (run) =>
       {
         writtenTexts.push(await readFile(join(getRootCrate(run.project).folderPath, PROOFS_ROOT_PATH), 'utf8'));
 
@@ -269,7 +300,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
         where a = args.a
   ✗ app 1.0.0        refused, since its dependency geometry 1.0.0 is refused
 
-  Only b check gives the verdict
+  Only b check gives the verdict, and b test runs the tests
 `,
       plain: `2 of 2 packages are not proved
   2 open goals
@@ -277,11 +308,53 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 geometry 1.0.0: 2 open goals:
   src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
   src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
-    where a = args.a
+      where a = args.a
 app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
-Only \`bell check\` gives the verdict
+Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 `,
     });
+  });
+
+  it('hands on what the proof system says of each open goal', async () =>
+  {
+    const crates = buildCrateAnswers(specAcceptedAnswer, detailedAnswer);
+    const project = await setUpSpecCompilerProject({ proofSystem: createAnsweringProofSystem(crates) });
+
+    expect(getSpecValue(await proveCommand.run(PROVE, project.context))).toEqual({ packages: crates });
+  });
+
+  it('puts what breaks a goal and what is known at it below the goal, whole with --verbose', () =>
+  {
+    const result: ProveResult = { packages: buildCrateAnswers(specAcceptedAnswer, detailedAnswer) };
+    const drawn = drawSpecResult(proveCommand, result);
+    const drawnWhole = drawSpecResult(proveCommand, result, { isVerbose: true });
+
+    expect(drawn.person).toContain(`
+    src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)
+      fails at a = 2147483648, b = 2147483648
+      known: this-call, requires
+    src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
+`);
+    expect(drawn.plain).toContain(`app 1.0.0: 2 open goals:
+  src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)
+    fails at a = 2147483648, b = 2147483648
+    known: this-call, requires
+  src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
+`);
+    expect(drawnWhole.person).toContain(`
+      fails at a = 2147483648, b = 2147483648
+      known: this-call : ThisCall
+      known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b
+      known: requires : { a : ℕ;
+            b : ℕ; }
+`);
+    expect(drawnWhole.plain).toContain(`
+    fails at a = 2147483648, b = 2147483648
+    known: this-call : ThisCall
+    known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b
+    known: requires : { a : ℕ;
+          b : ℕ; }
+`);
   });
 
   it('says without a ring that no goal is open, and nothing of an accepted package', () =>
@@ -295,13 +368,13 @@ Only \`bell check\` gives the verdict
     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     2 of 2 packages proved
 
-  Only b check gives the verdict
+  Only b check gives the verdict, and b test runs the tests
 
   Next   b check   get the verdict
 `,
       plain: `No goal open
   2 of 2 packages proved
-Only \`bell check\` gives the verdict
+Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 `,
     });
     expect(drawSpecResult(proveCommand, result, { isVerbose: true }).plain).toContain('geometry 1.0.0: accepted\n');
@@ -309,11 +382,7 @@ Only \`bell check\` gives the verdict
 
   it('keeps what an accepted package takes on trust in both forms', () =>
   {
-    const trustingAnswer: CheckAnswer = {
-      state: 'accepted',
-      cause: { kind: 'proved', assumed: { functionNames: ['clock::now'], isComplete: true } },
-    };
-    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(trustingAnswer, specAcceptedAnswer) });
+    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(specTrustingAnswer, specAcceptedAnswer) });
 
     expect(drawn.person).toContain(`
   Not proved, but taken on trust
@@ -353,7 +422,7 @@ Only \`bell check\` gives the verdict
 
   The proof ended there, before it decided 1 package
 
-  Only b check gives the verdict
+  Only b check gives the verdict, and b test runs the tests
 `,
       plain: `2 of 2 packages are not proved
   2 open goals
@@ -362,9 +431,9 @@ Only \`bell check\` gives the verdict
 app 1.0.0: 2 open goals:
   src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
   src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
-    where a = args.a
+      where a = args.a
 The proof ended there, before it decided 1 package: geometry 1.0.0
-Only \`bell check\` gives the verdict
+Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 `,
     });
     expect(drawSpecResult(proveCommand, result, { isVerbose: true }).person).toContain(

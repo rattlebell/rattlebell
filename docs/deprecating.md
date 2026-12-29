@@ -8,7 +8,7 @@ A deprecation tells everyone who uses a version that its owner advises against i
 
 It only informs:
 
-- A deprecated version still installs, and a new resolution still takes it. To keep new installs off a broken version, [yank](/docs/unpublishing#yanking) it.
+- A deprecated version still installs, and a new resolution still takes it. To keep new installs off a broken version, [yank](/docs/unpublishing#yanking) it. To tell of a security weakness and the version that fixes it, file an [advisory](/docs/advisories).
 - No command fails because of a deprecation, and none ends with another exit status.
 - It has no window, and the owner can take it back at any time.
 - A version can be deprecated and yanked at once, each with a message of its own.
@@ -48,7 +48,7 @@ bell undeprecate "@acme/http@<2"
 
 ## Where it is shown
 
-`bell install`, `bell add`, `bell remove`, `bell update`, and `bell outdated` name each package whose locked version is deprecated once, below their other lines:
+`bell install`, `bell fetch`, `bell add`, `bell remove`, `bell update`, and `bell outdated` name each package whose locked version is deprecated once, below their other lines:
 
 ```text
 ▲ Deprecated: 1 package

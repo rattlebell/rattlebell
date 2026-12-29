@@ -1,25 +1,16 @@
 import { z } from 'zod';
 
-import { ARCHIVE_COMPRESSED_MAX_BYTES, VERSION_NOTICE_MESSAGE_MAX_LENGTH } from '../limits.ts';
-import { packageNameSchema } from '../names.ts';
-import { versionDeprecationSchema, versionNoticeRefusedCharacters, yankedVersionSchema } from '../package-document.ts';
+import type { PackageName } from '../names.ts';
+
+import { ARCHIVE_COMPRESSED_MAX_BYTES } from '../limits.ts';
+import { getPackageScope, packageNameSchema } from '../names.ts';
+import { versionDeprecationSchema, yankedVersionSchema } from '../package-document.ts';
 import { integritySchema, rangeSchema, versionSchema } from '../versions.ts';
+import { versionNoticeMessageSchema } from './notice-text.ts';
 
 import type { RouteGroup } from './entry.ts';
 
 const uploadIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/u);
-
-// The message of a yank or a deprecation, one line of visible text. Each refusal ends a sentence that starts with what
-// was refused, such as `The option --message`. The joiners and the variation selectors a message may hold show nothing on
-// their own.
-const versionNoticeMessageSchema = z.string()
-  .trim()
-  .max(VERSION_NOTICE_MESSAGE_MAX_LENGTH, `is longer than ${VERSION_NOTICE_MESSAGE_MAX_LENGTH} characters`)
-  .refine(
-    (message) => message.search(versionNoticeRefusedCharacters) === -1,
-    { error: 'holds a line break, a control character, or a character that shows nothing', abort: true },
-  )
-  .regex(/[^\s\p{Default_Ignorable_Code_Point}]/u, 'holds no visible character');
 
 // The published versions a deprecation reaches: with null every one, prereleases included, and with a range each that
 // isVersionSatisfying of versions.ts admits. Every other version stays as it is, one published later included.
@@ -28,9 +19,33 @@ const deprecatedRangeSchema = rangeSchema.nullable();
 // The versions the call reached. Empty when the range holds no published version, so nothing changed.
 const reachedVersionsSchema = z.array(versionSchema);
 
+export const packageVisibilities = ['public', 'private'] as const;
+
+export const packageVisibilitySchema = z.enum(packageVisibilities);
+
+export type PackageVisibility = z.infer<typeof packageVisibilitySchema>;
+
+// null where a bell or a registry that knows public packages alone sends none.
+const publishVisibilitySchema = packageVisibilitySchema.nullable().default(null);
+
+const isVisibilityOfName = (request: { name: PackageName; visibility: PackageVisibility | null; }): boolean =>
+{
+  return request.visibility !== 'private' || getPackageScope(request.name) !== null;
+};
+
+const unscopedPrivateRefusal = {
+  path: ['visibility'],
+  message: 'private takes a name with a scope, such as @acme/billing',
+  // zod refines an object whose fields it refused too, and a refused name is no PackageName.
+  when: (payload: z.core.ParsePayload): boolean =>
+  {
+    return payload.issues.length === 0;
+  },
+};
+
 export const publishRoutes = {
   // Checks name, owner, version, and size, and answers with where to PUT the tarball: exactly these bytes, or the
-  // bucket refuses them.
+  // bucket refuses them. It also fixes the visibility of the version.
   startPublish: {
     kind: 'json',
     method: 'POST',
@@ -41,19 +56,33 @@ export const publishRoutes = {
       version: versionSchema,
       sizeBytes: z.number().int().positive().max(ARCHIVE_COMPRESSED_MAX_BYTES),
       integrity: integritySchema,
-    }),
+      // null takes the one the package has, and public for a new name. invalid-request refuses another one than the
+      // package has, but only to a caller who may publish it: everybody else is refused for the missing right, so the
+      // answer does not tell them the visibility.
+      visibility: publishVisibilitySchema,
+    }).refine(isVisibilityOfName, unscopedPrivateRefusal),
     response: z.object({
       uploadId: uploadIdSchema,
       upload: z.object({ url: z.url(), headers: z.record(z.string(), z.string()) }),
+      // The visibility the version gets, never an echo of the request. null says that the registry would publish it for
+      // everyone, so whoever means private uploads nothing.
+      visibility: publishVisibilitySchema,
     }),
   },
-  // Inspects the uploaded tarball and, when it holds, publishes the version.
+  // Inspects the uploaded tarball and, when it holds, publishes the version with the visibility startPublish fixed for the
+  // upload: null stands for that one too, never for public. invalid-request refuses another one, and an upload whose
+  // package got the other visibility since its start.
   finalizePublish: {
     kind: 'json',
     method: 'POST',
     path: '/packages/:name/versions/:version/finalize',
     accepts: ['cli', 'ci', 'oidc'],
-    request: z.object({ name: packageNameSchema, version: versionSchema, uploadId: uploadIdSchema }),
+    request: z.object({
+      name: packageNameSchema,
+      version: versionSchema,
+      uploadId: uploadIdSchema,
+      visibility: publishVisibilitySchema,
+    }).refine(isVisibilityOfName, unscopedPrivateRefusal),
     response: z.object({
       name: packageNameSchema,
       version: versionSchema,

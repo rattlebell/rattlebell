@@ -1,9 +1,10 @@
+import type { VersionRefusalTooYoung } from '@rattlebell/resolver/version-refusals';
+
 import { describe, expect, it } from 'vitest';
 
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import type { ReleaseAgeHold } from './resolve.ts';
-import type { VersionRefusalTooYoung } from './version-refusals.ts';
 
 import { overridesSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';

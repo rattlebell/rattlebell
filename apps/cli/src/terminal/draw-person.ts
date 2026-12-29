@@ -3,6 +3,7 @@ import { styleText } from 'node:util';
 import type {
   BarPart,
   Block,
+  DetailedLine,
   NextStep,
   RichText,
   SpanRole,
@@ -15,6 +16,7 @@ import type { TerminalColor } from './colors.ts';
 import { joinNeighbors } from '../lib/join-neighbors.ts';
 import { formatBarLegend, sumBarCounts } from './bar-legend.ts';
 import { stripTerminalControls } from './terminal-controls.ts';
+import { measureTextColumns, takeFittingStart } from './text-columns.ts';
 
 // What the drawing needs of the terminal and of the person before it.
 export type PersonView = {
@@ -44,6 +46,8 @@ const NEXT_LABEL = 'Next';
 const LINE_MAX_WIDTH = 100;
 const LINE_MIN_WIDTH = 20;
 
+const TAB_BLANKS = '    ';
+
 const TERMINAL_BELL = '\x07';
 
 const roleColors = {
@@ -65,7 +69,7 @@ const stateSigns = {
 
 const measureLine = (line: Line): number =>
 {
-  return line.reduce((width, span) => width + span.text.length, 0);
+  return line.reduce((width, span) => width + measureTextColumns(span.text), 0);
 };
 
 const padLine = (line: Line, width: number): Line =>
@@ -213,6 +217,16 @@ const layOutTable = (rows: RichText[][], width: number, view: PersonView): Line[
   });
 };
 
+const drawDetailedLine = (line: DetailedLine, width: number, view: PersonView): Line[] =>
+{
+  const detailLines = line.details.flatMap((detail) =>
+  {
+    return wrapRichText({ text: detail, width: width - INDENT.length, view: view });
+  });
+
+  return [...wrapRichText({ text: line.text, width: width, view: view }), ...indentLines(detailLines)];
+};
+
 const drawStatusRows = (rows: StatusRow[], width: number, view: PersonView): Line[] =>
 {
   const innerWidth = width - INDENT.length;
@@ -236,7 +250,7 @@ const drawStatusRows = (rows: StatusRow[], width: number, view: PersonView): Lin
           view: view,
         }),
       );
-    const furtherLines = row.lines.flatMap((text) => wrapRichText({ text: text, width: innerWidth, view: view }));
+    const furtherLines = row.lines.flatMap((line) => drawDetailedLine(line, innerWidth, view));
     const signedLines = titleLines.map((line, index): Line =>
     {
       return index === 0
@@ -334,6 +348,40 @@ const drawNextSteps = (steps: NextStep[], view: PersonView): Line[] =>
   });
 };
 
+// Breaks at a blank, and within a word that alone is wider than the line, which the terminal would go on with at its
+// left edge.
+const wrapQuotedWords = (text: string, width: number): string[] =>
+{
+  const lines: string[] = [];
+  let rest = text;
+  let start = takeFittingStart(rest, width);
+
+  while (start.length < rest.length)
+  {
+    const lastBlankIndex = rest.lastIndexOf(' ', start.length);
+    const line = lastBlankIndex > 0 ? rest.slice(0, lastBlankIndex) : start;
+
+    lines.push(line.trimEnd());
+    rest = rest.slice(line.length).trimStart();
+    start = takeFittingStart(rest, width);
+  }
+
+  return [...lines, rest];
+};
+
+// Every white space becomes blanks, since a tab or a wide one takes more columns than it has characters.
+const drawQuoteLine = (text: string, width: number): Line[] =>
+{
+  const blankText = text.replaceAll('\t', TAB_BLANKS).replaceAll(/\s/gu, ' ').trimEnd();
+  const words = blankText.trimStart();
+  const indentWidth = Math.min(blankText.length - words.length, Math.max(0, width - LINE_MIN_WIDTH));
+
+  return wrapQuotedWords(words, width - indentWidth).map((line) =>
+  {
+    return indentLine([{ role: 'content', text: line }], ' '.repeat(indentWidth));
+  });
+};
+
 const drawBlock = (block: Block, width: number, view: PersonView): Line[] =>
 {
   switch (block.kind)
@@ -366,6 +414,8 @@ const drawBlock = (block: Block, width: number, view: PersonView): Line[] =>
       return drawNextSteps(block.steps, view);
     case 'verbatim':
       return toLines(block.text, view);
+    case 'quote':
+      return stripTerminalControls(block.text).split('\n').flatMap((text) => drawQuoteLine(text, width));
   }
 };
 

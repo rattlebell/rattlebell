@@ -90,6 +90,7 @@ const buildSpecRun = (params: {
       },
       end: end,
       unreadableCause: params.unreadableCause ?? null,
+      strayLine: null,
     },
     check: params.check ?? null,
     record: params.record ?? wholeRecord,

@@ -2,26 +2,29 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command } from '../command.ts';
 import type { DependencyChainLink } from '../lib/dependency-chains.ts';
-import type { Block, RichText, Span } from '../output/blocks.ts';
+import type { Span } from '../output/blocks.ts';
+import type { FindingGroup, GroupedFindings } from '../output/finding-blocks.ts';
 import type { LockedVersionFinding, UncheckedPackage } from '../resolve/locked-versions.ts';
 
 import { collectShortestChains } from '../lib/dependency-chains.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
+import { nameEachMissingDocument } from '../lib/offline.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildAside, buildStatus, parseAsideProse } from '../output/blocks.ts';
+import { getGroupedFindingsExitStatus, groupFindings, listGroupedFindingBlocks } from '../output/finding-blocks.ts';
 import {
+  formatPackageCount,
   formatWaivedLine,
   formatYankedLine,
-  listPackageBlocks,
   listUncheckedBlocks,
 } from '../output/install-report.ts';
 import { buildPackageText } from '../output/locked-package.ts';
 import { listLockedVersionFindings } from '../resolve/locked-versions.ts';
-import { formatVersionRefusal } from '../resolve/version-refusals.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
 
 type AuditFinding = LockedVersionFinding & {
@@ -36,15 +39,8 @@ export type AuditResult = {
   unchecked: UncheckedPackage[];
 };
 
-type FindingGroup = {
-  // broken ends the audit with 2, attention with 3.
-  state: 'broken' | 'attention';
-  title: string;
-  note: string | null;
-};
-
 // In the order the groups are shown.
-const findingGroups: Record<LockedVersionFinding['kind'], FindingGroup> = {
+const auditGroups: Record<LockedVersionFinding['kind'], FindingGroup> = {
   'yanked': {
     state: 'broken',
     title: 'Yanked',
@@ -95,25 +91,9 @@ const formatFixLine = (finding: AuditFinding): string =>
   return `Fix: ${finding.fixCommands.map((command) => `\`${command}\``).join(', then ')}`;
 };
 
-const listFindingBlocks = (result: AuditResult): Block[] =>
+const groupAuditFindings = (findings: AuditFinding[]): GroupedFindings<AuditFinding>[] =>
 {
-  return Object.entries(findingGroups).flatMap(([kind, group]) =>
-  {
-    return listPackageBlocks({
-      state: group.state,
-      items: result.findings.filter((finding) => finding.kind === kind),
-      formatTitle: (packages) => `${group.title}: ${packages}`,
-      buildLines: (finding): RichText[] =>
-      {
-        return [
-          formatFindingLine(finding),
-          buildPathLine(finding, result.projectName),
-          parseAsideProse(formatFixLine(finding)),
-        ];
-      },
-      note: group.note === null ? null : parseAsideProse(group.note),
-    });
-  });
+  return groupFindings({ groups: auditGroups, items: findings, getGroupName: (finding) => finding.kind });
 };
 
 export const auditCommand: Command<'audit', AuditResult> = {
@@ -130,22 +110,29 @@ export const auditCommand: Command<'audit', AuditResult> = {
 
     context.report({ kind: 'activity', label: 'Checking the locked versions', progress: null });
 
-    const locked = await loadAnsweredLockedVersions({
-      loadDocument: buildRunDocumentLoader(context),
-      versions: listLockedRegistryVersions(lockfile),
-    });
-    const { findings, unchecked } = listLockedVersionFindings({
-      locked: locked,
-      root: project.manifest,
-      compiler: lockfile.toolchain?.compiler ?? null,
-      registry: findRegistryOption(context),
-    });
-    const [firstUnchecked] = unchecked;
-
-    // Without a single document the audit has no answer to give.
-    if (firstUnchecked !== undefined && unchecked.length === locked.length)
+    const checked = await nameEachMissingDocument(buildRunDocumentLoader(context), async (loadDocument) =>
     {
-      return { success: false, error: firstUnchecked.error };
+      const locked = await loadAnsweredLockedVersions({
+        loadDocument: loadDocument,
+        versions: listLockedRegistryVersions(lockfile),
+      });
+      const found = listLockedVersionFindings({
+        locked: locked,
+        root: project.manifest,
+        compiler: lockfile.toolchain?.compiler ?? null,
+        registry: findRegistryOption(context),
+      });
+      const [firstUnchecked] = found.unchecked;
+
+      // Without a single document the audit has no answer to give.
+      return firstUnchecked !== undefined && found.unchecked.length === locked.length
+        ? { success: false, error: firstUnchecked.error }
+        : { success: true, value: found };
+    });
+
+    if (!checked.success)
+    {
+      return checked;
     }
 
     const chains = collectShortestChains(project.manifest, lockfile.packages);
@@ -154,11 +141,11 @@ export const auditCommand: Command<'audit', AuditResult> = {
       success: true,
       value: {
         projectName: project.manifest.name,
-        findings: findings.map((finding): AuditFinding =>
+        findings: checked.value.findings.map((finding): AuditFinding =>
         {
           return { ...finding, chain: chains.get(finding.name) ?? [] };
         }),
-        unchecked: unchecked,
+        unchecked: checked.value.unchecked,
       },
     };
   },
@@ -169,20 +156,26 @@ export const auditCommand: Command<'audit', AuditResult> = {
       return [buildStatus({ state: 'done', title: 'Nothing in the locked graph is known to be bad' })];
     }
 
-    return [...listFindingBlocks(result), ...listUncheckedBlocks(result.unchecked)];
+    const findingBlocks = listGroupedFindingBlocks({
+      groupedFindings: groupAuditFindings(result.findings),
+      formatItemCount: formatPackageCount,
+      buildLines: (finding) =>
+      {
+        return [
+          formatFindingLine(finding),
+          buildPathLine(finding, result.projectName),
+          parseAsideProse(formatFixLine(finding)),
+        ];
+      },
+    });
+
+    return [...findingBlocks, ...listUncheckedBlocks(result.unchecked)];
   },
   exitStatus: (result) =>
   {
-    if (result.findings.some((finding) => findingGroups[finding.kind].state === 'broken'))
-    {
-      return 2;
-    }
+    const findingsStatus = getGroupedFindingsExitStatus(groupAuditFindings(result.findings));
 
-    if (result.unchecked.length > 0)
-    {
-      return 1;
-    }
-
-    return result.findings.length === 0 ? 0 : 3;
+    // A package without an answer may hide a finding that is broken, so it outweighs one that needs attention.
+    return findingsStatus !== 2 && result.unchecked.length > 0 ? 1 : findingsStatus;
   },
 };

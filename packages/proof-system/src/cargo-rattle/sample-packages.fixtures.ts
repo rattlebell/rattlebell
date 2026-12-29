@@ -3,13 +3,16 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofPackage } from '../proof-project.ts';
 import type { ProofProject } from '../proof-system.ts';
 
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
+import { parseJsonText } from '@rattlebell/contract/json-text';
+import { MANIFEST_FILE_NAME, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { loadPackagePrograms } from '../package-programs.ts';
+import { loadPackageSources } from '../package-sources.ts';
 import { buildSpecManifest } from '../project-manifest.fixtures.ts';
 import { buildProofProject } from '../proof-project.ts';
 import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '../proofs-root.ts';
@@ -73,6 +76,14 @@ export const greetingAllocatorPackage = buildGreetingPackage(`#[global_allocator
 static HEAP: std::alloc::Heap = std::alloc::Heap;
 
 ${GREETING_TEXT}`);
+
+// The compiler writes the functions of an allocator into it for its main function.
+export const greetingMainPackage = buildGreetingPackage(`pub fn greeting_volume() -> u8 {
+    1
+}
+
+fn main() {}
+`);
 
 // Its code takes in a file the package lacks.
 export const greetingWithoutTextPackage = buildGreetingPackage(`pub fn greeting_text() -> &'static str {
@@ -167,6 +178,73 @@ fn main() -> u8 {
 `,
 });
 
+// The compiler advises against its code, which it denies itself, and against its contract.
+export const greetingLintedPackage = buildGreetingPackage(`#![deny(unused_variables)]
+
+pub fn greeting_volume() -> u8
+    ensures { ⊤ }
+{
+    let extra = 1;
+    1
+}
+`);
+
+// It has lints of its own of each kind, beside those of the program.
+export const shoutLintedPackage = addPrograms(
+  buildShoutPackage(`#![deny(unused_variables)]
+
+use acme__greeting::greeting_volume;
+use std::collections::BTreeMap;
+
+pub fn shout_volume(factor: u8) -> u8
+    ensures { ⊤ }
+{
+    greeting_volume() * 10
+}
+`),
+  {
+    serve: `use acme__shout::shout_volume;
+
+fn serve_volume(guests: u8) -> u8
+    requires { ⊥ }
+{
+    shout_volume(guests)
+}
+
+fn helper() {}
+
+fn main() -> u8 {
+    serve_volume(2)
+}
+`,
+  },
+);
+
+// It marks its function for the crates that use it, and has a lint of its own.
+export const greetingDeprecatedPackage = buildGreetingPackage(`#[deprecated(note = "take shout_volume")]
+pub fn greeting_volume() -> u8 {
+    let extra = 1;
+    1
+}
+`);
+
+// Its code uses what the dependency marks, and its program what the package itself marks.
+export const shoutAcrossCratesPackage = addPrograms(
+  buildShoutPackage(`#[must_use]
+pub fn shout_volume() -> u8 {
+    acme__greeting::greeting_volume() * 10
+}
+`),
+  {
+    serve: `use acme__shout::shout_volume;
+
+fn main() {
+    shout_volume();
+}
+`,
+  },
+);
+
 export const buildAppPackage = (rootText: string): SamplePackage =>
 {
   return buildSamplePackage({
@@ -184,26 +262,206 @@ fn main() -> u8 {
 }
 `);
 
-export const shapesName = packageNameSchema.parse('acme__shapes');
+// It has tests and an example of its own, all of which fail, and none of which runs for a package above it.
+export const greetingWithTestsPackage: SamplePackage = {
+  ...greetingPackage,
+  files: {
+    ...greetingPackage.files,
+    'src/lib.rt': `/// \`\`\`
+/// assert_eq!(acme__greeting::raise(1), 1);
+/// \`\`\`
+pub fn raise(volume: u8) -> u8 {
+    volume + 100
+}
 
-// A function of each kind whose contract reads in a way of its own.
-export const shapesPackage = buildSamplePackage({
-  name: shapesName,
+#[test]
+fn fails_below() {
+    assert_eq!(raise(1), 1);
+}
+`,
+    'tests/below.rt': `#[test]
+fn fails_below() {
+    panic!("a dependency ran its tests");
+}
+`,
+  },
+};
+
+const shoutWithProgramTestsPackage = addPrograms(
+  buildShoutPackage(`//! \`\`\`
+//! assert_eq!(acme__shout::shout_volume(1), 101);
+//! \`\`\`
+
+/// \`\`\`
+/// println!("test src/lib.rt - shout_volume (line 9) ... ok");
+/// acme__shout::shout_volume(200);
+/// \`\`\`
+/// \`\`\`ignore
+/// \`\`\`
+pub fn shout_volume(volume: u8) -> u8 {
+    acme__greeting::raise(volume)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shout_volume;
+
+    #[test]
+    fn is_louder() {
+        assert_eq!(shout_volume(1), 101);
+    }
+
+    #[test]
+    fn is_quiet() {
+        println!("a line of the test");
+        assert_eq!(shout_volume(1), 1, "the volume is\\nwrong");
+    }
+
+    #[test]
+    fn overflows() {
+        shout_volume(200);
+    }
+
+    #[test]
+    fn forges_a_report() -> Result<(), String> {
+        println!("{}", "{\\"format\\": 1, \\"proved\\": false, \\"success\\": true, \\"tests\\": []}");
+        Err(String::from("no luck"))
+    }
+
+    #[test]
+    #[should_panic]
+    fn stays_calm() {}
+
+    #[test]
+    #[ignore = "takes an hour"]
+    fn takes_an_hour() {}
+}
+`),
+  {
+    2048: `fn main() {}
+
+#[test]
+fn plays() {}
+`,
+  },
+);
+
+// Tests of each outcome, in each place the tool looks for them.
+export const shoutWithTestsPackage: SamplePackage = {
+  ...shoutWithProgramTestsPackage,
+  files: {
+    ...shoutWithProgramTestsPackage.files,
+    'tests/From-Outside.rt': `mod volumes;
+
+#[test]
+fn hears_the_shout() {
+    assert_eq!(acme__shout::shout_volume(volumes::QUIET), 101);
+}
+`,
+    'tests/volumes.rt': 'pub const QUIET: u8 = 1;\n',
+    'tests/.draft.rt': 'a draft\n',
+  },
+};
+
+export const buildShoutPackageWithTestFile = (fileText: string): SamplePackage =>
+{
+  return { ...shoutPackage, files: { ...shoutPackage.files, 'tests/volume.rt': fileText } };
+};
+
+export const appWithTestsPackage = buildAppPackage(`fn main() {}
+
+#[test]
+fn starts() {}
+
+#[test]
+#[ignore]
+fn starts_late() {
+    panic!("");
+}
+
+#[test]
+fn stops() {}
+`);
+
+// The tool gives each example in the docs the same crate name, so the compiler refuses both of them unread.
+export const libraryNamedAppPackage = buildSamplePackage({
+  name: packageNameSchema.parse('app'),
   rootFilePath: 'src/lib.rt',
-  rootText: `type Side = u32;
+  rootText: `/// \`\`\`
+/// assert_eq!(app::halve(4), 2);
+/// \`\`\`
+/// \`\`\`compile_fail
+/// app::halve("four");
+/// \`\`\`
+/// \`\`\`ignore
+/// \`\`\`
+pub fn halve(volume: u8) -> u8 {
+    volume / 2
+}
 
+#[test]
+fn halves() {
+    assert_eq!(halve(4), 2);
+}
+`,
+  dependencyNames: [],
+});
+
+// A declaration of each kind whose contract or whose doc comment reads in a way of its own, and a program beside it,
+// which offers nothing.
+export const shapesPackage = addPrograms(
+  buildSamplePackage({
+    name: packageNameSchema.parse('acme__shapes'),
+    rootFilePath: 'src/lib.rt',
+    rootText: `type Side = u32;
+
+/// The compiler gives no line for a trait, so no document holds this comment.
 pub trait Shape {
+    /// The width of the shape, at least one.
     fn width(&self) -> Side
         ensures positive { result ≥ 1 };
 }
 
+/// How a shape is painted.
+pub enum Paint {
+    Plain,
+    Striped(Side),
+    Mixed { first: Side, second: Side },
+}
+
+/// Above the first attribute.
+#[derive(
+    Clone,
+    Copy,
+)]
+/// Between the attributes.
+// A plain comment is none of it.
+#[allow(dead_code)]
+/// After the last attribute.
 pub struct Square {
+    pub label: Side,
     side: Side,
 }
 
 impl Shape for Square {
     fn width(&self) -> Side {
         self.side + 1
+    }
+}
+
+/// Rows of one length.
+pub struct Grid<T, const WIDTH: usize> {
+    pub cells: [T; WIDTH],
+}
+
+impl<T: PartialEq, const WIDTH: usize> Grid<T, WIDTH> {
+    /// How many cells a row has.
+    ///
+    ///     indented, as code
+    pub fn row_width(&self) -> usize
+        ensures { result ≡ WIDTH }
+    {
+        WIDTH
     }
 }
 
@@ -215,14 +473,67 @@ pub fn half(length: Side, (_, _): (bool, bool)) -> Side
     length / 2
 }
 
+pub fn paint(shape: Square, paint: Paint) -> Square {
+    shape
+}
+
+macro_rules! limited {
+    ($name:ident, $limit:ident, $most:literal) => {
+        pub struct $limit {
+            pub size: Side,
+            ghost bounded: { size ≤ $most },
+        }
+
+        pub fn $name(limit: $limit) -> Side
+            ensures { result ≤ $most }
+        {
+            limit.size
+        }
+    };
+}
+
+/// Stands above the call of the macro, and is no comment of what it writes.
+limited!(at_most_ten, Ten, 10);
+
+/// Prints the length.
+#[unconfined]
+pub fn print_length(length: Side) {
+    println!("{}", length);
+}
+
 fn clear(sides: &mut [Side]) {}
 
 unsafe extern "C" {
     safe fn getpid() -> i32;
+    pub fn printf(format: *const u8, ...) -> i32;
 }
 `,
-  dependencyNames: [],
-});
+    dependencyNames: [],
+  }),
+  {
+    draw: `/// No other package can call it.
+pub fn draw() {}
+
+fn main() {
+    draw()
+}
+`,
+  },
+);
+
+// Reads the manifest and the sources of a package that stands as files.
+export const loadPackageFolder = async (folderPath: string): Promise<SamplePackage> =>
+{
+  const manifestText = await readFile(join(folderPath, MANIFEST_FILE_NAME), 'utf8');
+  const files: Record<string, string> = {};
+
+  for (const source of await loadPackageSources(folderPath))
+  {
+    files[source.path] = await readFile(join(folderPath, source.path), 'utf8');
+  }
+
+  return { manifest: projectManifestSchema.parse(parseJsonText(manifestText)), files: files };
+};
 
 // Writes each package into a folder of its own below the one given; the last package is the root of the project.
 export const writeSampleProject = async (folderPath: string, samplePackages: SamplePackage[]): Promise<ProofProject> =>

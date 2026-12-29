@@ -17,9 +17,9 @@ The page [Toolchains](/toolchains) lists every toolchain with its integrities an
 
 ## Proof kits
 
-The proof kit holds the prover and the recorded proofs of the library of Rattle, so a proof of your project does not begin with that of the library. [bell check](/docs/checking), [bell prove](/docs/proving), and [bell mutate](/docs/mutating) need it and download it when the store lacks it, and `bell build` does not need it. [bell fmt](/docs/formatting#antt-files-it-skips) formats more files with it, but never downloads it.
+The proof kit holds the prover and the recorded proofs of the library of Rattle, so a proof of your project does not begin with that of the library. [bell check](/docs/checking), [bell prove](/docs/proving), [bell mutate](/docs/mutating), and [bell lint](/docs/linting) need it, `bell lint` since the compiler reads the logic of the kit before it looks at a contract. `bell build` and [bell test](/docs/testing) do not. [bell fmt](/docs/formatting#antt-files-it-skips) formats more files with it, but never downloads it.
 
-A release can stand in the registry without a proof kit for a while. It builds projects then, and proves none.
+A release can stand in the registry without a proof kit for a while. It builds projects then, and proves and lints none.
 
 The registry may send the download of an archive on to another host. `bell` checks the bytes against the integrity either way.
 
@@ -27,7 +27,7 @@ The registry may send the download of an archive on to another host. `bell` chec
 
 Where a release of the Rattle Foundation has a compiler for macOS on Apple silicon, the registry can list a second toolchain of that release, for the target `aarch64-darwin`. With it, `bell build` and `bell run` work natively on such a Mac; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac). No release up to 0.1.0-preview.3 has one. [bell toolchain ls](#bell-toolchain-ls) shows which do.
 
-Such a toolchain proves nothing, so it has no proof kit, and what it builds is tested, not proved. It stands beside the toolchain for x86-64 Linux and never in its place: `bell check`, `bell prove`, and the platform take that one on every machine.
+Such a toolchain proves nothing, so it has no proof kit, and what it builds is tested, not proved. It stands beside the toolchain for x86-64 Linux and never in its place: the platform and each command that needs a proof kit take that one on every machine.
 
 A project pins one release for both. It uses the toolchain for a Mac once somebody [installs it](#install-one-for-a-mac) in the project.
 
@@ -51,7 +51,7 @@ bell toolchain install [<pin>] [--target <target>] [--proof-kit]
 
 `bell toolchain install` installs a toolchain into the store and pins it in the project. It takes the pin you name; without one, the pin of `rattlebell.json`; without that, the newest release the registry lists. Outside a project it only fills the store.
 
-You need it to pin a toolchain or to change the pin. The [commands that run the toolchain](/docs/building#where-the-compiler-runs) download by themselves what they need of the one the lockfile names, but for `bell run` with [the name of a program](/docs/running#a-program-by-its-name), which downloads nothing. Run `bell toolchain install --proof-kit` to have all of it before you go offline.
+You need it to pin a toolchain or to change the pin. The [commands that run the toolchain](/docs/building#where-the-compiler-runs) download by themselves what they need of the one the lockfile names, but for `bell run` with [the name of a program](/docs/running#a-program-by-its-name), which downloads nothing. Run [bell fetch](/docs/offline) to have all of it, and the packages, before you go offline.
 
 A toolchain the store holds under the hashes of the lockfile is taken as it stands, without asking the registry. Before a download, the command compares the lockfile with the registry, and ends with `integrity-mismatch` where the two hold different hashes for the same release. It does so too, download or not, while the lockfile locks no proof kit, since it then asks the registry for one. It checks the SHA-256 of each archive it downloads, and only then unpacks it. It works on every machine, also where the compiler cannot run.
 
@@ -109,7 +109,7 @@ Once the registry lists a toolchain [for a Mac](#toolchains-for-a-mac), a column
 
 An installed toolchain lives in `<RATTLEBELL_HOME>/compilers/`, by default `~/.rattlebell/compilers/`, once for every project on the machine that pins it. Below a folder for the compiler stands one folder per archive, named by the SHA-256 of the build archive, and for a toolchain with its proof kit by those of both. So two archives never share a folder.
 
-The folder with the proof kit is a whole release. It shares the files of the build by hard links, so they take no second room. A toolchain with its proof kit takes about 3.3 GB.
+The folder with the proof kit is a whole release. It shares the files of the build by hard links, so they take no second room. A toolchain with its proof kit takes about 3.3 GB. A release holds some files under two names, by symbolic links. On Windows these are hard links, since most users there may make no symbolic link.
 
 A folder appears whole or not at all, and is read-only. An interrupted install leaves a hidden work folder `.unpack-...` beside it. The next install of the same compiler deletes it once the process that left it is gone, or, for a folder another machine or another container left, after 7 days.
 

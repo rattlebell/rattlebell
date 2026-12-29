@@ -15,7 +15,7 @@ What `bell` prints has two forms with the same facts:
 
 Each stream takes its own form, so `bell info file_path | less` still shows you an error in the form for a person. `NO_COLOR` takes the colors and keeps the signs.
 
-`--verbose` shows every line of the compiler and the name of every package a command else counts, and below an error its whole message and fix.
+`--verbose` shows every line of the compiler and the name of every package a command else counts, below an open goal of [bell prove](/docs/proving#read-the-output) each known fact whole, and below an error its whole message and fix.
 
 ### What a command does now
 

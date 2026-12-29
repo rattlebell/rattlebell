@@ -8,9 +8,9 @@ import {
   PLATFORM_CHECK_GOAL_MAX_LENGTH,
 } from './limits.ts';
 
-// Brings what a tool says into the bounds of a check answer, and builds the answers that hold no verdict.
+// Brings what a tool says into the bounds of a check answer, and builds the answers that hold no verdict. Every cut is
+// between two characters, never inside one.
 
-// Cuts between two characters, never inside one.
 const cutText = (text: string, maxLength: number): string =>
 {
   if (text.length <= maxLength)
@@ -26,6 +26,14 @@ const cutText = (text: string, maxLength: number): string =>
 export const cutMessage = (message: string): string =>
 {
   return cutText(message, CHECK_SOURCE_MESSAGE_MAX_LENGTH);
+};
+
+// Keeps the end of a text, for one whose last words say the most, within the bound of a message.
+export const cutToMessageEnd = (text: string): string =>
+{
+  const end = text.slice(-CHECK_SOURCE_MESSAGE_MAX_LENGTH);
+
+  return end.isWellFormed() ? end : end.slice(1);
 };
 
 export const cutGoalMessage = (message: string): string =>

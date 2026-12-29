@@ -10,13 +10,15 @@ import type {
 } from '@rattlebell/contract/commands';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
+import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
-import { machineFormOptions } from '@rattlebell/contract/commands';
+import { commandCatalogue, machineFormOptions } from '@rattlebell/contract/commands';
 
 import type { CompilerStore } from './lib/compiler-store.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { KeptPrograms } from './lib/kept-programs.ts';
+import type { OfflineRun } from './lib/offline.ts';
 import type { ProgramApprovals } from './lib/program-approvals.ts';
 import type { ProgramStore } from './lib/program-store.ts';
 import type { PackageStore } from './lib/store.ts';
@@ -104,6 +106,11 @@ export type CommandContext = {
   token: string | null;
   // For a request outside the registry client, such as the PUT of an upload.
   fetch: typeof fetch;
+  // null for a run that may use the network. In a run offline, registry answers a package document and the list of the
+  // toolchains from the store, and it and fetch refuse every other request without sending it.
+  offline: OfflineRun | null;
+  // Why a later run offline would not take an answer the registry gave this run, for the first such answer.
+  findRecordFault: () => BellError | null;
   credentials: CredentialsStore;
   store: PackageStore;
   compilers: CompilerStore;
@@ -167,6 +174,8 @@ export type CommandImplementation<TDescription extends CommandDescription, TResu
   blocks: (result: TResult, reader: OutputReader) => Block[];
   // The status bell exits with for the result; a command without it exits with 0 on a success.
   exitStatus?: (result: TResult) => number;
+  // What a job of GitHub Actions shows at the lines of the sources; left out by a command that finds nothing there.
+  annotations?: (result: TResult) => WorkflowAnnotation[];
 };
 
 // The implementation of the command the catalogue describes under TName.
@@ -176,11 +185,22 @@ export type CommandOutput = {
   result: unknown;
   blocks: (reader: OutputReader) => Block[];
   exitStatus: number;
+  annotations: WorkflowAnnotation[];
+};
+
+// How old what a run offline took from the store is.
+export type OfflineAge = {
+  // When the oldest saved answer it took was loaded.
+  asOf: Date;
+  // The sentence for a reader of the text.
+  text: string;
 };
 
 type CommandOutcomeSuccess = {
   success: true;
   value: CommandOutput;
+  // null for a run that took no saved answer.
+  offlineAge: OfflineAge | null;
 };
 
 type CommandOutcomeFailure = {
@@ -188,6 +208,7 @@ type CommandOutcomeFailure = {
   error: BellError;
   // Set where the code alone does not say how a person reads the error.
   view: ErrorView | null;
+  offlineAge: OfflineAge | null;
 };
 
 // How a run of bell ended, whether a command ran or not.
@@ -265,6 +286,15 @@ export const buildInvalidArgumentsError = (
   };
 };
 
+// The same answer from a command of the catalogue, as its failed result.
+export const refuseArguments = (commandName: CommandName, message: string): BellResult<never> =>
+{
+  return {
+    success: false,
+    error: buildInvalidArgumentsError({ name: commandName, description: commandCatalogue[commandName] }, message),
+  };
+};
+
 export const toCommandEntry = <TName extends string, TDescription extends CommandDescription, TResult>(params: {
   name: TName;
   description: TDescription;
@@ -288,6 +318,9 @@ export const toCommandEntry = <TName extends string, TDescription extends Comman
     const exitStatus = params.implementation.exitStatus === undefined
       ? 0
       : params.implementation.exitStatus(outcome.value);
+    const annotations = params.implementation.annotations === undefined
+      ? []
+      : params.implementation.annotations(outcome.value);
 
     return {
       success: true,
@@ -295,6 +328,7 @@ export const toCommandEntry = <TName extends string, TDescription extends Comman
         result: outcome.value,
         blocks: (reader) => params.implementation.blocks(outcome.value, reader),
         exitStatus: exitStatus,
+        annotations: annotations,
       },
     };
   };

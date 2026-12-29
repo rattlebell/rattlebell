@@ -125,6 +125,20 @@ describe('drawPersonBlocks', () =>
 `);
   });
 
+  it('wraps the details of a line one step deeper, and leaves a line of source among them as it is', () =>
+  {
+    const lines = [{ text: 'a goal', details: ['known: one, two, three, four', 'a\n    b is a long line of source'] }];
+
+    expect(drawBlocks([buildStatus({ state: 'broken', title: 'app', lines: lines })], 27)).toBe(`
+  ✗ app
+    a goal
+      known: one, two,
+      three, four
+      a
+          b is a long line of source
+`);
+  });
+
   it('leaves a line that starts with an indent of its own as it is, and every line where no width is known', () =>
   {
     const long = 'word '.repeat(40).trimEnd();
@@ -176,6 +190,57 @@ describe('drawPersonBlocks', () =>
   {
     expect(drawBlocks([{ kind: 'verbatim', text: '_bell()\n{\n\n  true\x1b[2J\n}\n' }])).toBe(
       '_bell()\n{\n\n  true\n}\n',
+    );
+  });
+
+  it('wraps each line of a quote under its own indent, with a tab as blanks', () =>
+  {
+    const text = 'Call:\n\n\tjoin(a,  b) with a path you checked\n  and no other\x1b[2J';
+
+    expect(drawBlocks([{ kind: 'quote', text: text }], 36)).toBe(`
+  Call:
+
+      join(a,  b) with a path you
+      checked
+    and no other
+`);
+  });
+
+  it.each([
+    {
+      title: 'an indent wider than the line',
+      text: `${' '.repeat(90)}one two three four five six`,
+      start: ' '.repeat(19),
+    },
+    { title: 'a word wider than the line', text: `  ${'x'.repeat(100)}`, start: '    x' },
+    { title: 'words between wide blanks', text: 'word\u00a0'.repeat(30), start: '  word' },
+  ])('starts no part of a quote with $title at the left edge', ({ text, start }) =>
+  {
+    const lines = drawBlocks([{ kind: 'quote', text: text }], 40).split('\n').slice(1, -1);
+
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.filter((line) => !line.startsWith(start) || line.length > 39)).toEqual([]);
+  });
+
+  it.each([
+    { title: 'a character of an East Asian script', character: '漢' },
+    { title: 'a circled number of these scripts', character: '\u3248' },
+    { title: 'a sign drawn as an emoji', character: '\u26a0\ufe0f' },
+    { title: 'a keycap', character: '1\ufe0f\u20e3' },
+  ])('cuts a quote by two columns for $title, and never within it', ({ character }) =>
+  {
+    expect(drawBlocks([{ kind: 'quote', text: character.repeat(20) }], 33)).toBe(
+      `\n  ${character.repeat(15)}\n  ${character.repeat(5)}\n`,
+    );
+  });
+
+  it('counts two columns for a character a terminal draws so wide', () =>
+  {
+    expect(drawBlocks([buildNote(`${'漢'.repeat(10)} fits no more`)], 33)).toBe(
+      `\n  ${'漢'.repeat(10)} fits no\n  more\n`,
+    );
+    expect(drawBlocks([{ kind: 'table', header: null, rows: [['漢字', 'one'], ['json', 'two']] }])).toBe(
+      '\n  漢字   one\n  json   two\n',
     );
   });
 

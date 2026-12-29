@@ -2,7 +2,7 @@
 
 This page explains how `bell check` proves the project and its dependencies, what it answers for each package, and what it needs on the machine.
 
-`bell build` compiles. `bell check` proves: that each function keeps its contract, for the project and for every package it depends on. It is the one command that gives a verdict.
+`bell build` compiles. `bell check` proves: that each function keeps its contract, for the project and for every package it depends on. It is the one command that gives a verdict. The verdict is about the contracts as they stand, so a contract that promises nothing is accepted too; [bell lint](/docs/linting) finds such a contract. It runs no test; [bell test](/docs/testing) does, and says beside its count what an earlier proof of the same sources showed.
 
 ## bell check
 
@@ -14,7 +14,7 @@ Run it in a project after `bell install`. `bell check`:
 
 1. Loads the project, its `rattlebell.lock`, and the manifest of each installed package, as `bell build` does.
 2. Finds [where the compiler runs](/docs/building#where-the-compiler-runs) on this machine.
-3. Takes the pinned toolchain and its [proof kit](/docs/toolchains#proof-kits) from the store, and downloads first what the store lacks.
+3. Takes the pinned toolchain and its [proof kit](/docs/toolchains#proof-kits) from the store, and downloads first what the store lacks. With [--offline](/docs/offline) it ends with `not-stored` instead.
 4. Copies the sources of each package into a new, empty folder below `.rattlebell/` of the project, and runs the proof there.
 5. Answers for each package, and removes the folder.
 
@@ -22,7 +22,7 @@ When the project holds other packages than `rattlebell.lock` locks, `bell check`
 
 The folder is new on each run, so nothing an earlier run left can change an answer, and every check does the whole work. A `bell check` that something killed can leave its folder behind, `.rattlebell/check-` and more characters; the next `bell check` removes it, or, where the killed one ran on another machine or in another container, the first `bell check` after 7 days.
 
-Any number of checks of one project can run side by side, also beside a `bell build` and a `bell prove`, and you can go on to edit while one runs: it judges the sources it copied.
+Any number of checks of one project can run side by side, also beside another command that runs the compiler, and you can go on to edit while one runs: it judges the sources it copied.
 
 ## The four answers
 
@@ -43,6 +43,8 @@ When every package is accepted, `bell check` says so, and on a terminal rings it
 
     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     36 of 36 packages proved
+
+  bell check runs no test, bell test does
 ```
 
 Otherwise it counts the packages by their answer and names each one that is not accepted, with its cause and a line for each goal:
@@ -59,6 +61,8 @@ Otherwise it counts the packages by their answer and names each one that is not 
     src/main.rt:4:5 in add_one: overflow_add-result : (args.count + 1) < (2 ^ 8)
 
   The proof ended there, before it decided 1 package
+
+  bell check runs no test, bell test does
 
   Next   bell prove   work on the open goals
 ```

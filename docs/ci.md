@@ -84,7 +84,7 @@ jobs:
 
 ## The frozen lockfile
 
-In CI, `bell install` uses `rattlebell.lock` as it stands. It is frozen when the environment sets `CI` to any value but an empty one, `0`, or `false`; GitHub Actions sets `CI=true`. A frozen install fails with `lockfile-frozen` when `rattlebell.lock` is missing or no longer fits `rattlebell.json`, instead of changing it, and with `version-not-accepted` when a locked version does not pass the [platform checks](/docs/platform-checks#what-an-install-takes). Run `bell install` on your machine and commit the new lockfile. The install asks the registry about each locked package, also when a cache restored the store, so a run in CI needs the registry.
+In CI, `bell install` uses `rattlebell.lock` as it stands. It is frozen when the environment sets `CI` to any value but an empty one, `0`, or `false`; GitHub Actions sets `CI=true`. A frozen install fails with `lockfile-frozen` when `rattlebell.lock` is missing or no longer fits `rattlebell.json`, instead of changing it, and with `version-not-accepted` when a locked version does not pass the [platform checks](/docs/platform-checks#what-an-install-takes). Run `bell install` on your machine and commit the new lockfile. The install asks the registry about each locked package, also when a cache restored the store, so a run in CI needs the registry. For a job without a network, see [Offline](/docs/offline#in-ci).
 
 To let a run in CI change the lockfile, lift the freeze:
 
@@ -114,13 +114,13 @@ An owner can yank a version at any time, so run the step on a schedule too, not 
 
 ## Caching the store
 
-The store is the folder `store` in `RATTLEBELL_HOME`, by default `~/.rattlebell/store`. A run that restores it from a cache downloads only the packages the cache lacks. The folder also holds what `bell build` [keeps for its next run](/docs/building#where-it-keeps-its-files), so the cache carries that too; `bell check` reads none of it.
+The store is the folder `store` in `RATTLEBELL_HOME`, by default `~/.rattlebell/store`. A run that restores it from a cache downloads only the packages the cache lacks. The folder also holds what `bell build` [keeps for its next run](/docs/building#where-it-keeps-its-files), so the cache carries that too; `bell check` reads none of it. And it holds the last answers of the registry, which only a run with [--offline](/docs/offline) reads.
 
 Cache the folder `store` alone, not all of `RATTLEBELL_HOME`: the folder also holds `credentials.json`, the token of a `bell login`. `RATTLEBELL_TOKEN` writes nothing there.
 
 `bell` checks each tarball against the integrity of the lockfile when it adds the package to the store, and takes a package that is already in the store as it stands. A restored cache is therefore trusted as it is. Key it by the hash of `rattlebell.lock`, as the example below does.
 
-Toolchains live outside that folder, in `~/.rattlebell/compilers`. The cache of the example does not hold them, so each run downloads what its commands need: the toolchain for `bell build`, and its proof kit too for `bell check`. To cache them as well, add a second step with a key of its own, which you change with the pin:
+Toolchains live outside that folder, in `~/.rattlebell/compilers`. The cache of the example does not hold them, so each run downloads what its commands need: the toolchain for `bell build`, and its proof kit too for a command that [needs it](/docs/toolchains#proof-kits), such as `bell check`. To cache them as well, add a second step with a key of its own, which you change with the pin:
 
 ```yaml
 - uses: actions/cache@v4
@@ -141,21 +141,36 @@ Each run then restores that cache in place of the download. With the proof kit i
 
 `bell fmt --check` fails the job when a source is not formatted, and changes nothing. It downloads the pinned toolchain when the machine lacks it, and needs no `bell install` before it. See [Formatting](/docs/formatting#check-in-ci).
 
+## Running the tests
+
+`bell test` runs the tests of the package and fails the job when one failed. It downloads the pinned toolchain when the machine lacks it, and never its proof kit. A test tries some inputs, so it takes the place of no proof; see [Testing](/docs/testing).
+
 ## Checking the proofs
 
 To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is for the person who writes the proofs: it shows the open goals and gives no verdict. `bell check` downloads the proof kit of the pinned toolchain when the machine lacks it. The toolchain with its proof kit takes about 3.3 GB on the disk of the runner; see [Caching the store](#caching-the-store). See [Checking](/docs/checking) and [Proving](/docs/proving).
 
 To find what the contracts leave open, a job of its own can run `bell mutate --fail-on-survivors`; see [Mutating](/docs/mutating#use-in-ci).
 
-Building and proving hand the source of every package to the compiler, with the rights of the job. So give a job that runs on a pull request from a fork no secret and no `id-token: write`; see [Security](/docs/security#building-and-proving-a-package).
+Building, proving, and linting hand the source of every package to the compiler, with the rights of the job, and a test runs code of those packages. So give a job that runs on a pull request from a fork no secret and no `id-token: write`; see [Security](/docs/security#building-and-proving-a-package).
+
+## Linting
+
+`bell check` accepts a contract that promises nothing, since it holds. [bell lint](/docs/linting) finds such a contract, and shows it at its line in a pull request:
+
+```yaml
+- name: Lint
+  run: bell lint || test $? -eq 3
+```
+
+The step fails for a lint of a contract and for one the project denies. The other lints of the code, for which `bell lint` exits with 3, stay warnings.
 
 ## Exit status
 
-Every status other than 0 fails the job. `bell` exits with 0 when a command succeeds and 1 when it fails, and [some commands have statuses of their own](/docs/json-output#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
+Every status other than 0 fails the job. `bell` exits with 0 when a command succeeds and 1 when it fails; some commands have [statuses of their own](/docs/json-output#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
 
 ## A workflow of GitHub Actions
 
-This workflow installs, builds, and proves on every push and pull request, checks the package with `bell publish --dry-run`, and publishes for a tag such as `v1.2.0`. A version number is published once, so raise `version` in `rattlebell.json` with `bell version` before you push the tag; see [Publishing](/docs/publishing).
+This workflow installs, builds, tests, and proves on every push and pull request, checks the package with `bell publish --dry-run`, and publishes for a tag such as `v1.2.0`. A version number is published once, so raise `version` in `rattlebell.json` with `bell version` before you push the tag; see [Publishing](/docs/publishing).
 
 A project from `bell new`, or from `bell init` in a folder without sources, holds it already, as `.github/workflows/package.yml`; see [Starting a project](/docs/starting-a-project#the-files). In any other project, write it there yourself.
 
@@ -194,6 +209,9 @@ jobs:
 
       - name: Build
         run: bell build
+
+      - name: Test
+        run: bell test
 
       - name: Prove
         run: bell check

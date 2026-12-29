@@ -172,7 +172,7 @@ const loadFunctions = async (run: MutationRun): Promise<BellResult<FunctionContr
 {
   run.params.context.report({ kind: 'activity', label: 'Reading the contracts of the project', progress: null });
 
-  const outcome = await run.params.opened.proofSystem.loadContracts({
+  const outcome = await run.params.opened.proofSystem.loadFunctions({
     ...buildCopyRun(run),
     workFolderPath: run.copy.buildFolderPath,
     timeoutSeconds: getWholeLeftSeconds(run),

@@ -1,0 +1,39 @@
+{
+  "commands": [
+    {
+      "name": "test",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "",
+        "running 0 tests",
+        "",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+        "",
+        "{\"format\": 1, \"proved\": false, \"success\": true, \"tests\": []}"
+      ],
+      "stderr": [
+        "   Compiling acme__greeting v1.2.0 (dependencies/acme__greeting)",
+        "   Compiling acme__shout v1.2.0 (<work folder>/project)",
+        "    Finished `test` profile [unoptimized] target(s) in 0.23s",
+        "note: tests ran, and nothing was proved. A test tries the inputs that it names; `cargo-rattle prove` proves the contracts for all of them.",
+        "     Running unittests src/lib.rt"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "test",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "cargo-rattle: no doc tests in <work folder>/project"
+      ],
+      "stderr": [],
+      "proofRecord": null
+    }
+  ]
+}

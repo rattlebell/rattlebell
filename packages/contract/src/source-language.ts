@@ -1,3 +1,5 @@
+import { formatChoices } from './format-choices.ts';
+
 // The languages a package is written in, by the extension of the file: Rattle for its code, AnTT for its logic.
 const sourceLanguagesByExtension = {
   '.rt': 'rattle',
@@ -10,9 +12,7 @@ export type SourceLanguage = (typeof sourceLanguagesByExtension)[keyof typeof so
 export const sourceExtensions = Object.keys(sourceLanguagesByExtension);
 
 // Such as ".rt, .rs, or .antt".
-export const sourceExtensionChoices = new Intl.ListFormat('en', { style: 'long', type: 'disjunction' }).format(
-  sourceExtensions,
-);
+export const sourceExtensionChoices = formatChoices(sourceExtensions);
 
 // Null for a file of another kind, such as a text for a person.
 export const findSourceLanguage = (path: string): SourceLanguage | null =>

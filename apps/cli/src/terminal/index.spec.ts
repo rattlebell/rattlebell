@@ -56,6 +56,43 @@ describe('canRedrawLine', () =>
   });
 });
 
+describe('createTerminalRenderer', () =>
+{
+  it.each<{ title: string; isJson: boolean; env: Record<string, string>; stderr: string[]; }>([
+    {
+      title: 'a job of GitHub Actions',
+      isJson: false,
+      env: { CI: 'true', GITHUB_ACTIONS: 'true' },
+      stderr: ['::warning::Never used\n'],
+    },
+    { title: 'another CI', isJson: false, env: { CI: 'true' }, stderr: [] },
+    { title: '--json in a job of GitHub Actions', isJson: true, env: { GITHUB_ACTIONS: 'true' }, stderr: [] },
+  ])('writes the annotations of an outcome only where GitHub Actions reads them: $title', (example) =>
+  {
+    const recorded = buildRecordedTerminalOutput();
+    const renderer = createTerminalRenderer({
+      isJson: example.isJson,
+      screens: { stdout: null, stderr: null },
+      env: example.env,
+      output: recorded.output,
+      call: { programName: 'bell', command: 'lint', isVerbose: false, platform: 'linux' },
+      seed: 0,
+    });
+
+    renderer.renderOutcome({
+      success: true,
+      value: {
+        result: null,
+        blocks: () => [],
+        exitStatus: 3,
+        annotations: [{ level: 'warning', message: 'Never used' }],
+      },
+    });
+
+    expect(recorded.stderr).toEqual(example.stderr);
+  });
+});
+
 type SpecQuestion = {
   askPerson: AskPerson | null;
   renderer: TerminalRenderer;

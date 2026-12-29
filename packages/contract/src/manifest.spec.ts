@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { DependencyListName } from './manifest.ts';
+import type { DependencyListName, ManifestAddition } from './manifest.ts';
 
 import { SPEC_PIN } from './compilers.fixtures.ts';
 import { COMPILER_PIN_FIX } from './compilers.ts';
@@ -17,9 +17,10 @@ import {
   projectManifestSchema,
   publishedManifestSchema,
   removeManifestDependencies,
+  setManifestDependencies,
 } from './manifest.ts';
 import { packageNameSchema } from './names.ts';
-import { rangeSchema } from './versions.ts';
+import { rangeSchema, versionSchema } from './versions.ts';
 
 const RATTLE_REVISION = '0123456789abcdef0123456789abcdef01234567';
 
@@ -361,6 +362,65 @@ describe('removeManifestDependencies', () =>
     expect(removed.dependencies).toEqual({ file_path: '^1.0.0' });
     expect(removed.unsafeDependencies).toEqual({ json: '^3.0.0' });
     expect(removed.failedProofDependencies).toEqual({ beasync: '0.2.0' });
+  });
+});
+
+describe('setManifestDependencies', () =>
+{
+  const manifest = projectManifestSchema.parse({
+    ...specManifestFields,
+    dependencies: { file_path: '^1.0.0', text_case: { path: '../text_case' } },
+    unsafeDependencies: { text_utf8: '^2.0.0' },
+    failedProofDependencies: { json: '3.1.0' },
+  });
+  const listsBefore = {
+    dependencies: manifest.dependencies,
+    unsafeDependencies: manifest.unsafeDependencies,
+    failedProofDependencies: manifest.failedProofDependencies,
+  };
+  const range = rangeSchema.parse('^4.0.0');
+
+  it.each<{ title: string; addition: ManifestAddition; changedLists: object; }>([
+    {
+      title: 'adds a new name and moves one of another list into dependencies',
+      addition: {
+        list: 'dependencies',
+        entries: [[packageNameSchema.parse('sha2'), range], [packageNameSchema.parse('text_utf8'), range]],
+      },
+      changedLists: {
+        dependencies: {
+          file_path: '^1.0.0',
+          text_case: { path: '../text_case' },
+          sha2: '^4.0.0',
+          text_utf8: '^4.0.0',
+        },
+        unsafeDependencies: {},
+      },
+    },
+    {
+      title: 'replaces a path dependency',
+      addition: { list: 'dependencies', entries: [[packageNameSchema.parse('text_case'), range]] },
+      changedLists: { dependencies: { file_path: '^1.0.0', text_case: '^4.0.0' } },
+    },
+    {
+      title: 'moves a name into unsafeDependencies',
+      addition: { list: 'unsafeDependencies', entries: [[packageNameSchema.parse('json'), range]] },
+      changedLists: { unsafeDependencies: { text_utf8: '^2.0.0', json: '^4.0.0' }, failedProofDependencies: {} },
+    },
+    {
+      title: 'moves a name into failedProofDependencies with its version',
+      addition: {
+        list: 'failedProofDependencies',
+        entries: [[packageNameSchema.parse('file_path'), versionSchema.parse('1.2.0')]],
+      },
+      changedLists: {
+        dependencies: { text_case: { path: '../text_case' } },
+        failedProofDependencies: { json: '3.1.0', file_path: '1.2.0' },
+      },
+    },
+  ])('$title and keeps the rest', ({ addition, changedLists }) =>
+  {
+    expect(setManifestDependencies(manifest, addition)).toEqual({ ...manifest, ...listsBefore, ...changedLists });
   });
 });
 

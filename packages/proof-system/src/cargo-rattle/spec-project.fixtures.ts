@@ -63,6 +63,7 @@ export const compilerBugMessages = [
   'the MIR of `acme__base` fails its type check with `--max-type-depth 128`',
   'internal: an item of the crate mentions something that is missing; please report it',
   "internal: the interface of `acme__base` doesn't read back as it was written",
+  "this couldn't be checked, which is a bug in the compiler: it broke its rule `Moves`",
 ];
 
 // The words of a compiler whose disk ran full while it wrote the proof of acme__base.

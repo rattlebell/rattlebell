@@ -10,8 +10,9 @@ export const versionPattern =
   `${VERSION_NUMBER_PATTERN}\\.${VERSION_NUMBER_PATTERN}\\.${VERSION_NUMBER_PATTERN}(?:-${PRERELEASE_PART_PATTERN}(?:\\.${PRERELEASE_PART_PATTERN})*)?`;
 
 // Exactly as semver prints it, so one version has one spelling: no leading v and no build metadata, which semver ignores when it compares.
+// It aborts, so no refinement of a schema around it hands semver a text that is no version, which semver throws on.
 export const versionSchema = z.string()
-  .refine((text) => valid(text) === text, 'not a semantic version')
+  .refine((text) => valid(text) === text, { error: 'not a semantic version', abort: true })
   .meta({ pattern: `^${versionPattern}$` })
   .brand<'Version'>();
 
@@ -32,10 +33,23 @@ export const buildExactRange = (version: Version): Range =>
   return rangeSchema.parse(version);
 };
 
+export const RANGE_OPERATORS = ['^', '~', '>='] as const;
+
+type RangeOperator = (typeof RANGE_OPERATORS)[number];
+
+// semver reads no range of an operator whose upper bound would pass the largest number a part holds, so the version
+// alone stands in for it.
+export const buildOperatorRange = (operator: RangeOperator, version: Version): Range =>
+{
+  const operatorRange = rangeSchema.safeParse(`${operator}${version}`);
+
+  return operatorRange.success ? operatorRange.data : buildExactRange(version);
+};
+
 // The range a manifest declares for a version bell picked. Below 1.0.0 it admits no other minor version.
 export const buildCaretRange = (version: Version): Range =>
 {
-  return rangeSchema.parse(`^${version}`);
+  return buildOperatorRange('^', version);
 };
 
 // The one rule of which version a range picks: the resolver of the CLI and the witness of a publish both ask here,

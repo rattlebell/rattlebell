@@ -19,10 +19,11 @@ import {
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
   imageProbeOutcomeToState,
+  imagePullOutcomeToError,
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
-import { planDockerRun } from './run.ts';
+import { DOCKER_PLATFORM, planDockerRun } from './run.ts';
 
 // An engine that starts answers within seconds; one that hangs must not hold the command.
 export const DOCKER_PROBE_TIMEOUT_MS = 30_000;
@@ -34,33 +35,63 @@ const dockerOpeningTimeout: ChildProcessTimeout = { afterMs: 30_000, graceMs: 10
 // of the run it follows by much.
 const containerRemovalTimeout: ChildProcessTimeout = { afterMs: 20_000, graceMs: 1000 };
 
-type DockerProbe = {
+// A command of bell that calls docker, and where.
+export type DockerCall = {
   commandText: CompilerCommandText;
   platform: string;
   folderPath: string;
   env: Record<string, string>;
+};
+
+type DockerProbe = DockerCall & {
   timeoutMs: number;
 };
 
-const probeDocker = (probe: DockerProbe, dockerArguments: string[]): Promise<ChildProcessOutcome> =>
+type DockerCommandEnd = {
+  outcome: ChildProcessOutcome;
+  // What the docker client wrote on stderr.
+  errorLines: string[];
+};
+
+// For a command of docker whose stdout tells nothing.
+const runDockerCommand = async (
+  params: { folderPath: string; env: Record<string, string>; timeout: ChildProcessTimeout | null; },
+  dockerArguments: string[],
+): Promise<DockerCommandEnd> =>
 {
-  return runChildProcess({
+  const errorLines: string[] = [];
+  const outcome = await runChildProcess({
     command: ['docker', ...dockerArguments],
-    folderPath: probe.folderPath,
-    env: probe.env,
-    onLine: () =>
+    folderPath: params.folderPath,
+    env: params.env,
+    onLine: (stream, line) =>
     {
-      // The probe answers only through its exit code.
+      if (stream === 'stderr')
+      {
+        errorLines.push(line);
+      }
     },
-    timeout: { afterMs: probe.timeoutMs, graceMs: 1000 },
+    timeout: params.timeout,
   });
+
+  return { outcome: outcome, errorLines: errorLines };
+};
+
+const toProbeTimeout = (timeoutMs: number): ChildProcessTimeout =>
+{
+  return { afterMs: timeoutMs, graceMs: 1000 };
 };
 
 // Null when `docker` is on the PATH and its engine answers.
 export const findDockerFault = async (params: DockerProbe): Promise<BellError | null> =>
 {
+  const probe = await runDockerCommand(
+    { folderPath: params.folderPath, env: params.env, timeout: toProbeTimeout(params.timeoutMs) },
+    ['version', '--format', '{{.Server.Version}}'],
+  );
+
   return dockerProbeOutcomeToError({
-    outcome: await probeDocker(params, ['version', '--format', '{{.Server.Version}}']),
+    outcome: probe.outcome,
     commandText: params.commandText,
     platform: params.platform,
   });
@@ -69,8 +100,28 @@ export const findDockerFault = async (params: DockerProbe): Promise<BellError | 
 // It asks an engine that answered findDockerFault before.
 export const probeDockerImage = async (params: DockerProbe & { image: string; }): Promise<DockerImageState> =>
 {
+  const probe = await runDockerCommand(
+    { folderPath: params.folderPath, env: params.env, timeout: toProbeTimeout(params.timeoutMs) },
+    ['image', 'inspect', '--format', '{{.Id}}', params.image],
+  );
+
   return imageProbeOutcomeToState({
-    outcome: await probeDocker(params, ['image', 'inspect', '--format', '{{.Id}}', params.image]),
+    outcome: probe.outcome,
+    commandText: params.commandText,
+    platform: params.platform,
+  });
+};
+
+// Null once the image is on the machine. It has no timeout, since only the network says how long the download takes.
+export const pullDockerImage = async (params: DockerCall & { image: string; }): Promise<BellError | null> =>
+{
+  const pull = await runDockerCommand(
+    { folderPath: params.folderPath, env: params.env, timeout: null },
+    ['pull', '--platform', DOCKER_PLATFORM, params.image],
+  );
+
+  return imagePullOutcomeToError({
+    ...pull,
     commandText: params.commandText,
     platform: params.platform,
   });
@@ -130,24 +181,14 @@ export const removeDockerContainer = (params: {
   // The docker client may catch the SIGINT and exit with a code of its own, so its outcome does not show it.
   return runNotingInterrupt(async (isInterrupted) =>
   {
-    const errorLines: string[] = [];
-    const outcome = await runChildProcess({
-      command: ['docker', 'rm', '--force', params.run.containerName],
-      folderPath: params.run.folderPath,
-      env: params.env,
-      onLine: (stream, line) =>
-      {
-        if (stream === 'stderr')
-        {
-          errorLines.push(line);
-        }
-      },
-      timeout: containerRemovalTimeout,
-    });
+    const removal = await runDockerCommand(
+      { folderPath: params.run.folderPath, env: params.env, timeout: containerRemovalTimeout },
+      ['rm', '--force', params.run.containerName],
+    );
 
-    if (!hasSucceeded(outcome))
+    if (!hasSucceeded(removal.outcome))
     {
-      for (const line of errorLines)
+      for (const line of removal.errorLines)
       {
         params.onLine('stderr', line);
       }

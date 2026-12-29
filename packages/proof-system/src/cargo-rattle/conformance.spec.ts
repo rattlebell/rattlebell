@@ -14,13 +14,14 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { createCargoRattle, startNativeTool } from '../cargo-rattle.ts';
+import { contractsSamples, expectRecordedDocument } from './contracts-samples.fixtures.ts';
 import {
   createRunRecorder,
   recordedCompilerIntegrities,
   recordedVersions,
   replayRecordedRun,
 } from './recorded-runs.fixtures.ts';
-import { buildSampleToolchain, runSample, sampleRuns } from './sample-runs.fixtures.ts';
+import { buildSampleToolchain, isSampleRunOfVersion, runSample, sampleRuns } from './sample-runs.fixtures.ts';
 
 // Holds the adapter, and each recorded output, against a release the recordings were made with. It takes minutes and
 // 3.5 GB of toolchain, so it runs only where RATTLE_RELEASE_PATH names an unpacked release; CONTRIBUTING.md says how.
@@ -48,7 +49,7 @@ const loadReleaseVersion = async (folderPath: string): Promise<RecordedVersion> 
 
 const listProvedPrograms = (result: BellResult<SampleOutcome>): ProvedProgram[] =>
 {
-  return result.success && 'crates' in result.value ? result.value.programs : [];
+  return result.success && 'crates' in result.value && 'programs' in result.value ? result.value.programs : [];
 };
 
 const loadIntegrities = (programs: ProvedProgram[]): Promise<Integrity[]> =>
@@ -71,8 +72,10 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
 
   for (const sampleRun of sampleRuns)
   {
-    it(sampleRun.title, { timeout: SAMPLE_RUN_TIMEOUT_MS }, async () =>
+    it(sampleRun.title, { timeout: SAMPLE_RUN_TIMEOUT_MS }, async (context) =>
     {
+      context.skip(!isSampleRunOfVersion(sampleRun, version), 'The tool of the release has no such command.');
+
       const recorder = createRunRecorder();
       const { result, expected } = await runSample({
         sampleRun: sampleRun,
@@ -96,6 +99,26 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
       const recorded = await replayRecordedRun(sampleRun.recordingName, version);
 
       expect(recorder.getProgramIntegrities()).toEqual(recorded.getProgramIntegrities());
+    });
+  }
+
+  for (const sample of contractsSamples)
+  {
+    it(sample.title, { timeout: SAMPLE_RUN_TIMEOUT_MS }, async () =>
+    {
+      const recorder = createRunRecorder();
+
+      await expectRecordedDocument({
+        sample: sample,
+        toolchain: toolchain,
+        pythonPath: pythonPath,
+        startTool: recorder.startTool,
+      });
+
+      if (shouldRecord)
+      {
+        await recorder.saveRun(sample.recordingName, version);
+      }
     });
   }
 

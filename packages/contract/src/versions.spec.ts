@@ -4,6 +4,7 @@ import { rangeTexts, versionTexts } from './manifest.fixtures.ts';
 import {
   buildCaretRange,
   buildExactRange,
+  buildOperatorRange,
   compareVersions,
   findNewestSatisfyingVersion,
   findNewestVersion,
@@ -152,6 +153,17 @@ describe('buildCaretRange', () =>
   it.each([
     { text: '1.2.3', admitted: ['1.2.3', '1.9.0'], left: ['1.2.2', '2.0.0'] },
     { text: '0.2.3', admitted: ['0.2.3', '0.2.9'], left: ['0.2.2', '0.3.0'] },
+    { text: '1.2.3-rc.1', admitted: ['1.2.3-rc.1', '1.2.3', '1.9.0'], left: ['1.2.2', '1.3.0-rc.1', '2.0.0'] },
+    {
+      text: '1.9007199254740991.9007199254740991',
+      admitted: ['1.9007199254740991.9007199254740991'],
+      left: ['1.9007199254740991.9007199254740990', '2.0.0'],
+    },
+    {
+      text: '9007199254740990.0.0',
+      admitted: ['9007199254740990.0.0', '9007199254740990.9.0'],
+      left: ['9007199254740989.0.0', '9007199254740991.0.0'],
+    },
   ])('admits from $text on what keeps its first part that is not zero', ({ text, admitted, left }) =>
   {
     const range = buildCaretRange(versionSchema.parse(text));
@@ -159,6 +171,35 @@ describe('buildCaretRange', () =>
 
     expect(range).toBe(`^${text}`);
     expect(satisfying).toEqual(admitted);
+  });
+
+  it.each(['9007199254740991.0.0', '0.9007199254740991.0', '0.0.9007199254740991', '9007199254740991.0.0-rc.1'])(
+    'spells %s as its exact range, which admits it, since semver reads no caret range of it',
+    (text) =>
+    {
+      const version = versionSchema.parse(text);
+      const range = buildCaretRange(version);
+
+      expect(range).toBe(text);
+      expect(isVersionSatisfying(version, range)).toBe(true);
+    },
+  );
+});
+
+describe('buildOperatorRange', () =>
+{
+  it.each(
+    [
+      { operator: '~', text: '1.2.3', range: '~1.2.3' },
+      { operator: '>=', text: '1.2.3', range: '>=1.2.3' },
+      { operator: '~', text: '0.9007199254740991.0', range: '0.9007199254740991.0' },
+    ] as const,
+  )('spells $operator with $text as $range', ({ operator, text, range }) =>
+  {
+    const version = versionSchema.parse(text);
+
+    expect(buildOperatorRange(operator, version)).toBe(range);
+    expect(isVersionSatisfying(version, buildOperatorRange(operator, version))).toBe(true);
   });
 });
 

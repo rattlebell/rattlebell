@@ -1,0 +1,311 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
+
+import type { CommandContext } from '../command.ts';
+import type { SpecMachine } from '../testing/locked-project.ts';
+import type { FetchResult } from './fetch.ts';
+
+import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
+import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
+import { buildCompilerArchivePath } from '@rattlebell/contract/registry-layout';
+
+import { saveManifest } from '../lib/project.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { SPEC_CONTAINER_HOST, SPEC_MAC_HOST } from '../testing/command-context.ts';
+import {
+  SPEC_COMPILER_TEXT,
+  specListedMacBuild,
+  specListedRelease,
+  specLockedMacBuild,
+  specLockedRelease,
+} from '../testing/compiler-release.ts';
+import { createSpecDocker, loadSpecDockerCalls } from '../testing/docker.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
+import {
+  createSpecCheckout,
+  createSpecMachine,
+  serveSpecLockedApp,
+  specLockedAppManifest,
+} from '../testing/locked-project.ts';
+import { buildSpecCrateManifest } from '../testing/project-crates.ts';
+import {
+  buildSpecDocumentRoute,
+  serveSpecToolchainList,
+  SPEC_TOOLCHAIN_LIST_ROUTE,
+} from '../testing/served-answers.ts';
+import { compilerImage } from '../toolchain/compiler-image.ts';
+import { fetchCommand } from './fetch.ts';
+import { toolchainInstallCommand } from './toolchain.ts';
+
+const NOT_FOUND: BellError = { code: 'not-found', message: 'There is no package geometry.', fix: 'Check the name.' };
+
+const waivingManifest = buildSpecCrateManifest({
+  name: 'app',
+  root: 'src/main.rt',
+  unsafeDependencies: { geometry: '^1.0.0' },
+  rattle: SPEC_PIN,
+});
+
+const runFetch = (context: CommandContext): Promise<BellResult<FetchResult>> =>
+{
+  return fetchCommand.run({ options: {}, positionals: [] }, context);
+};
+
+const runFetchOn = (machine: SpecMachine): Promise<BellResult<FetchResult>> =>
+{
+  return runFetch(machine.buildContext({ isOffline: false }));
+};
+
+// Locks the toolchain for a Mac beside the one of the pin, as another machine did.
+const lockMacToolchain = async (folderPath: string): Promise<void> =>
+{
+  const otherMachine = await createSpecMachine({ cwd: folderPath });
+
+  getSpecValue(
+    await toolchainInstallCommand.run(
+      { options: { 'target': 'aarch64-darwin', 'proof-kit': false, 'frozen-lockfile': null }, positionals: [] },
+      otherMachine.buildContext({ isOffline: false }),
+    ),
+  );
+  fakeRegistry.requests.splice(0);
+};
+
+const archivePaths = [specListedRelease, specListedMacBuild].flatMap((toolchain) =>
+{
+  const { build, proofKit } = getCompilerArchives(toolchain);
+
+  return [build, ...(proofKit === null ? [] : [proofKit])].map(buildCompilerArchivePath);
+});
+
+const listArchiveRequests = (): string[] =>
+{
+  return fakeRegistry.requests.map((request) => request.path).filter((path) => archivePaths.includes(path));
+};
+
+const pullsImageScript = '[ "$1" = pull ]';
+
+describe('fetchCommand', () =>
+{
+  beforeEach(() =>
+  {
+    serveSpecLockedApp();
+  });
+
+  it('brings the packages and the whole release, and changes no file of the project', async () =>
+  {
+    const { folderPath, machine } = await createSpecCheckout();
+    const lockfileText = await readFile(join(folderPath, 'rattlebell.lock'), 'utf8');
+
+    const fetched = getSpecValue(await runFetchOn(machine));
+
+    expect(fetched).toMatchObject({
+      packages: { geometry: { version: '1.0.0' }, shapes: { version: '1.0.0' } },
+      downloaded: ['geometry', 'shapes'],
+      yanks: { yanked: [], unchecked: [] },
+      deprecated: [],
+      platform: { unsafe: [] },
+      toolchain: { toolchain: specLockedRelease, installed: true, proofKit: { installed: true } },
+      macToolchain: null,
+      image: null,
+    });
+    expect(drawSpecResult(fetchCommand, fetched).plain).toBe(`2 packages                         2 downloaded
+${SPEC_COMPILER_TEXT}  downloaded
+Proof kit                          downloaded
+`);
+    expect((await readdir(folderPath)).toSorted()).toEqual(['rattlebell.json', 'rattlebell.lock', 'src']);
+    expect(await readFile(join(folderPath, 'rattlebell.lock'), 'utf8')).toBe(lockfileText);
+  });
+
+  it('loads the documents and the list alone again, since what they say can change', async () =>
+  {
+    const { machine } = await createSpecCheckout();
+
+    getSpecValue(await runFetchOn(machine));
+    fakeRegistry.requests.splice(0);
+
+    expect(getSpecValue(await runFetchOn(machine))).toMatchObject({
+      downloaded: [],
+      toolchain: { installed: false, proofKit: { installed: false } },
+    });
+    expect(fakeRegistry.requests.map((request) => `${request.method} ${request.path}`).toSorted()).toEqual([
+      buildSpecDocumentRoute('geometry'),
+      buildSpecDocumentRoute('shapes'),
+      SPEC_TOOLCHAIN_LIST_ROUTE,
+    ]);
+  });
+
+  it('ends with lockfile-frozen for a stale lockfile, without a request', async () =>
+  {
+    const { folderPath, machine } = await createSpecCheckout();
+    getSpecValue(
+      await saveManifest({
+        folderPath: folderPath,
+        manifest: buildSpecCrateManifest({ name: 'app', dependencies: { geometry: '^2.0.0' }, rattle: SPEC_PIN }),
+      }),
+    );
+
+    expect(getSpecError(await runFetchOn(machine)).code).toBe('lockfile-frozen');
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('ends with network-required in a run offline, without a look at the project', async () =>
+  {
+    const machine = await createSpecMachine({ cwd: '/nowhere' });
+
+    expect(getSpecError(await runFetch(machine.buildContext({ isOffline: true }))).code).toBe('network-required');
+  });
+
+  it('ends with the error of a document that did not load, also of a package the project waives', async () =>
+  {
+    const { machine } = await createSpecCheckout({ manifest: waivingManifest });
+    fakeRegistry.answerRoute(buildSpecDocumentRoute('geometry'), [UNREACHABLE_ANSWER]);
+
+    expect(getSpecError(await runFetchOn(machine)).code).toBe('registry-unreachable');
+    expect(fakeRegistry.requests).toHaveLength(1);
+  });
+
+  it('takes it as an answer that the registry does not know a package the project waives', async () =>
+  {
+    const { machine } = await createSpecCheckout({ manifest: waivingManifest });
+    fakeRegistry.answerRoute(buildSpecDocumentRoute('geometry'), [buildJsonAnswer(404, NOT_FOUND)]);
+
+    expect(getSpecValue(await runFetchOn(machine)).yanks.unchecked).toMatchObject([
+      { name: 'geometry', error: { code: 'not-found' } },
+    ]);
+  });
+
+  it('succeeds without a pin, and says what a run offline cannot do', async () =>
+  {
+    const { machine } = await createSpecCheckout({ manifest: { ...specLockedAppManifest, rattle: null } });
+
+    const fetched = getSpecValue(await runFetchOn(machine));
+
+    expect(fetched).toMatchObject({ toolchain: null, macToolchain: null, image: null });
+    expect(listArchiveRequests()).toEqual([]);
+    expect(drawSpecResult(fetchCommand, fetched).plain).toContain(
+      'rattlebell.json pins no toolchain, so none was loaded',
+    );
+  });
+
+  it('succeeds without a locked proof kit, and says what a run offline cannot do', async () =>
+  {
+    serveSpecToolchainList([
+      { ...specListedRelease, archives: { ...specListedRelease.archives, proofKit: null } },
+    ]);
+    const { machine } = await createSpecCheckout();
+
+    const fetched = getSpecValue(await runFetchOn(machine));
+
+    expect(fetched.toolchain).toMatchObject({ installed: true, proofKit: null });
+    expect(drawSpecResult(fetchCommand, fetched).plain).toContain(
+      'rattlebell.lock locks no proof kit, so none was loaded',
+    );
+  });
+
+  it('ends with the reason why an answer of the registry could not be saved', async () =>
+  {
+    const { machine } = await createSpecCheckout();
+    const recordFault: BellError = { code: 'file-system-failed', message: 'The disk is full.', fix: 'Free some.' };
+
+    expect(
+      getSpecError(
+        await runFetch({ ...machine.buildContext({ isOffline: false }), findRecordFault: () => recordFault }),
+      ),
+    ).toEqual(recordFault);
+  });
+});
+
+describe('fetchCommand on a machine that runs the compiler in Docker', () =>
+{
+  beforeEach(() =>
+  {
+    serveSpecLockedApp();
+  });
+
+  it('brings the image and, on a Mac, the toolchain for it that the project locks', async () =>
+  {
+    const docker = await createSpecDocker(pullsImageScript);
+    const { folderPath, machine } = await createSpecCheckout({
+      host: SPEC_MAC_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+    });
+    await lockMacToolchain(folderPath);
+
+    const fetched = getSpecValue(await runFetchOn(machine));
+
+    expect(fetched).toMatchObject({
+      toolchain: { toolchain: specLockedRelease, installed: true, proofKit: { installed: true } },
+      macToolchain: { toolchain: specLockedMacBuild, installed: true, proofKit: null },
+      image: { reference: compilerImage.reference, isPulled: true },
+    });
+    expect(await loadSpecDockerCalls(docker.callsPath)).toContain(
+      `pull --platform linux/amd64 ${compilerImage.reference}`,
+    );
+    expect(drawSpecResult(fetchCommand, fetched).plain).toBe(
+      `2 packages                                                    2 downloaded
+${SPEC_COMPILER_TEXT}                             downloaded
+Proof kit                                                     downloaded
+${SPEC_COMPILER_TEXT} for macOS on Apple silicon  downloaded
+Docker image of the compiler                                  pulled
+`,
+    );
+  });
+
+  it('pulls no image the machine holds', async () =>
+  {
+    const docker = await createSpecDocker('[ "$1" = image ]');
+    const { machine } = await createSpecCheckout({
+      host: SPEC_CONTAINER_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+    });
+
+    const fetched = getSpecValue(await runFetchOn(machine));
+
+    expect(fetched).toMatchObject({ macToolchain: null, image: { isPulled: false } });
+    expect((await loadSpecDockerCalls(docker.callsPath)).map((call) => call.split(' ')[0])).toEqual([
+      'version',
+      'image',
+    ]);
+  });
+
+  it.each([
+    { title: 'without Docker', loadPath: () => Promise.resolve('/nowhere'), code: 'docker-not-found' },
+    {
+      title: 'where Docker cannot pull the image',
+      loadPath: async () => `${(await createSpecDocker('exit 1')).folderPath}:/usr/bin:/bin`,
+      code: 'docker-run-failed',
+    },
+  ])('ends $title before it downloads the toolchain', async (testCase) =>
+  {
+    const { machine } = await createSpecCheckout({
+      host: SPEC_CONTAINER_HOST,
+      env: { PATH: await testCase.loadPath() },
+    });
+
+    expect(getSpecError(await runFetchOn(machine)).code).toBe(testCase.code);
+    expect(listArchiveRequests()).toEqual([]);
+  });
+
+  it('brings a Mac without Docker the toolchain for it, which needs no Docker', async () =>
+  {
+    const { folderPath, machine } = await createSpecCheckout({ host: SPEC_MAC_HOST, env: { PATH: '/nowhere' } });
+    await lockMacToolchain(folderPath);
+
+    expect(getSpecError(await runFetchOn(machine)).code).toBe('docker-not-found');
+    expect(listArchiveRequests()).toEqual([buildCompilerArchivePath(getCompilerArchives(specListedMacBuild).build)]);
+  });
+
+  it('brings no toolchain for a Mac to another machine', async () =>
+  {
+    const { folderPath, machine } = await createSpecCheckout();
+    await lockMacToolchain(folderPath);
+
+    expect(getSpecValue(await runFetchOn(machine)).macToolchain).toBeNull();
+    expect(listArchiveRequests()).toHaveLength(2);
+  });
+});

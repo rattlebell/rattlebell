@@ -6,7 +6,9 @@ import { promisify } from 'node:util';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { buildSpecProgramCheck } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandContext } from '../command.ts';
@@ -18,7 +20,6 @@ import type { SpecProgramFile, SpecPublishedPackage } from './published-programs
 import { addGlobalCommand } from '../commands/add-global.ts';
 import { updateGlobalCommand } from '../commands/update-global.ts';
 import { KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
-import { buildSpecProgramCheck } from './package-documents.ts';
 import { buildSpecProgramFile } from './published-programs.ts';
 
 // A program that says its name and its version, at a path of its version alone.
@@ -118,6 +119,8 @@ export const breakSpecRecord = async (published: SpecRecordHome, name: string): 
 // What a shell prints that has the command folder in its PATH; it fails for a command it does not find.
 export const runSpecShell = async (context: CommandContext, commandText: string): Promise<string> =>
 {
+  skipWithoutPosixShell();
+
   const { stdout } = await promisify(execFile)('/bin/sh', ['-c', commandText], {
     env: { PATH: `${context.commandFolderPath}:/usr/bin:/bin` },
   });

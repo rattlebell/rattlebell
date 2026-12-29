@@ -3,10 +3,12 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
 import type { Command, CommandContext, PersonQuestion } from '../command.ts';
+import type { LockedArchives } from '../lib/compiler-store.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { RichText, StatusRow } from '../output/blocks.ts';
 import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import type { PinnableToolchain } from '../resolve/toolchain-lock.ts';
+import type { StoreInstallResult } from '../toolchain/project-toolchain.ts';
 import type { LoadToolchains } from './toolchain-entry.ts';
 
 import { isDeepStrictEqual } from 'node:util';
@@ -20,15 +22,18 @@ import {
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { formatUnprovedVersion } from '@rattlebell/resolver/version-refusals';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { loadLockfile } from '../lib/lockfile.ts';
+import { findNotStoredError } from '../lib/offline.ts';
 import { loadNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadManifest } from '../lib/project.ts';
 import { buildNote, buildStatus, buildStatusRow, parseAsideProse } from '../output/blocks.ts';
+import { listToolchainRows } from '../output/toolchain-rows.ts';
 import { formatTargetOption, parseTargetOption } from '../resolve/build-target.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import {
@@ -36,14 +41,18 @@ import {
   findLockedMacToolchain,
   findLockedToolchain,
   formatLostMacToolchain,
-  formatToolchainText,
   listPinnableToolchains,
   lockToolchains,
   NO_TOOLCHAIN_LISTED_TEXT,
   toLockedToolchain,
 } from '../resolve/toolchain-lock.ts';
-import { formatUnprovedVersion } from '../resolve/version-refusals.ts';
-import { installBuildToolchain, installProofToolchain } from '../toolchain/project-toolchain.ts';
+import { formatUnprovedVersion } from '@rattlebell/resolver/version-refusals';
+import {
+  buildProofKitNotLockedError,
+  findLockedRelease,
+  findMissingArchiveTexts,
+  installIntoStore,
+} from '../toolchain/project-toolchain.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
 import {
   buildRunToolchainLoader,
@@ -59,15 +68,6 @@ const INSTALL_USAGE = 'bell toolchain install [<pin>]';
 
 // What a run reports that leaves the pin as it is, so it leaves no locked package without a known proof.
 const emptyPinChangeReport: UnprovedLockedVersions = { unproved: [], unchecked: [] };
-
-type StoreInstallResult = {
-  // As the lockfile of a project holds it, for the target the command names.
-  toolchain: LockedCompilerToolchain;
-  // false when the store already held the toolchain.
-  installed: boolean;
-  // null without --proof-kit; installed as for the toolchain.
-  proofKit: { installed: boolean; } | null;
-};
 
 // The lists hold the locked packages a change of the pin leaves without a known proof.
 export type ToolchainInstallResult = StoreInstallResult & UnprovedLockedVersions & {
@@ -242,13 +242,11 @@ const loadWantedToolchain = async (params: {
   };
 };
 
-const findProofKitFault = (wanted: WantedToolchain): BellError | null =>
-{
-  if (wanted.toolchain.proofKitIntegrity !== null)
-  {
-    return null;
-  }
+// What the command puts into the store of a toolchain; null where it asks for a proof kit the toolchain has not.
+type FindWantedArchives = (toolchain: LockedCompilerToolchain) => LockedArchives | null;
 
+const buildProofKitNotListedError = (wanted: WantedToolchain): BellError =>
+{
   return {
     code: 'proof-kit-not-found',
     message: `The registry lists no proof kit for ${formatCompilerText(wanted.toolchain.compiler)} yet.`,
@@ -257,49 +255,12 @@ const findProofKitFault = (wanted: WantedToolchain): BellError | null =>
   };
 };
 
-const installIntoStore = async (params: {
-  context: CommandContext;
-  toolchain: LockedCompilerToolchain;
-  isProofKitWanted: boolean;
-}): Promise<BellResult<StoreInstallResult>> =>
+// null in a run that may download, and in one offline whose store holds each archive the command asks for.
+const findOfflineFault = async (context: CommandContext, key: LockedArchives): Promise<BellError | null> =>
 {
-  const source = {
-    compilers: params.context.compilers,
-    registry: params.context.registry,
-    report: params.context.report,
-    toolchain: params.toolchain,
-  };
-
-  if (!params.isProofKitWanted)
-  {
-    const build = await installBuildToolchain(source);
-
-    if (!build.success)
-    {
-      return build;
-    }
-
-    return {
-      success: true,
-      value: { toolchain: params.toolchain, installed: build.value.isBuildDownloaded, proofKit: null },
-    };
-  }
-
-  const release = await installProofToolchain(source);
-
-  if (!release.success)
-  {
-    return release;
-  }
-
-  return {
-    success: true,
-    value: {
-      toolchain: params.toolchain,
-      installed: release.value.isBuildDownloaded,
-      proofKit: { installed: release.value.isProofKitDownloaded },
-    },
-  };
+  return context.offline === null
+    ? null
+    : findNotStoredError(await findMissingArchiveTexts(context.compilers, key));
 };
 
 const isPinChanged = (files: ProjectFiles, pin: CompilerPin): boolean =>
@@ -571,7 +532,7 @@ const installFrozenToolchain = async (params: {
   files: ProjectFiles;
   pin: CompilerPin | null;
   target: CompilerTarget;
-  isProofKitWanted: boolean;
+  findWantedArchives: FindWantedArchives;
 }): Promise<BellResult<ToolchainInstallResult>> =>
 {
   const frozen = findFrozenToolchain(params);
@@ -581,14 +542,27 @@ const installFrozenToolchain = async (params: {
     return frozen;
   }
 
-  const installed = await installIntoStore({
-    context: params.context,
-    toolchain: frozen.value,
-    isProofKitWanted: params.isProofKitWanted,
-  });
+  const key = params.findWantedArchives(frozen.value);
+
+  if (key === null)
+  {
+    return { success: false, error: buildProofKitNotLockedError(frozen.value.compiler) };
+  }
+
+  const offlineFault = await findOfflineFault(params.context, key);
+
+  if (offlineFault !== null)
+  {
+    return { success: false, error: offlineFault };
+  }
+
+  const installed = await installIntoStore(params.context, key);
 
   return installed.success
-    ? { success: true, value: { ...installed.value, ...emptyPinChangeReport, writtenFileNames: [] } }
+    ? {
+      success: true,
+      value: { toolchain: frozen.value, ...installed.value, ...emptyPinChangeReport, writtenFileNames: [] },
+    }
     : installed;
 };
 
@@ -641,11 +615,6 @@ const buildMacProofKitError = (): BellError =>
   };
 };
 
-const formatInstallState = (installed: boolean): string =>
-{
-  return installed ? 'downloaded' : 'in the store already';
-};
-
 const listWrittenFileRows = (fileNames: string[]): StatusRow[] =>
 {
   return fileNames.length === 0
@@ -670,13 +639,12 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return target;
     }
 
-    const isProofKitWanted = input.options['proof-kit'];
-
-    if (isProofKitWanted && target.value === 'aarch64-darwin')
+    if (input.options['proof-kit'] && target.value === 'aarch64-darwin')
     {
       return { success: false, error: buildMacProofKitError() };
     }
 
+    const findWantedArchives: FindWantedArchives = input.options['proof-kit'] ? findLockedRelease : toLockedBuild;
     const files = await findNearestProjectFiles(context.cwd);
 
     if (!files.success)
@@ -693,7 +661,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
         files: reviewed,
         pin: pin.value,
         target: target.value,
-        isProofKitWanted: isProofKitWanted,
+        findWantedArchives: findWantedArchives,
       });
     }
 
@@ -709,11 +677,18 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return wanted;
     }
 
-    const proofKitFault = isProofKitWanted ? findProofKitFault(wanted.value) : null;
+    const key = findWantedArchives(wanted.value.installed);
 
-    if (proofKitFault !== null)
+    if (key === null)
     {
-      return { success: false, error: proofKitFault };
+      return { success: false, error: buildProofKitNotListedError(wanted.value) };
+    }
+
+    const offlineFault = await findOfflineFault(context, key);
+
+    if (offlineFault !== null)
+    {
+      return { success: false, error: offlineFault };
     }
 
     const pinChange = await reviewPinChange({ context: context, files: reviewed, wanted: wanted.value });
@@ -723,11 +698,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return pinChange;
     }
 
-    const installed = await installIntoStore({
-      context: context,
-      toolchain: wanted.value.installed,
-      isProofKitWanted: isProofKitWanted,
-    });
+    const installed = await installIntoStore(context, key);
 
     if (!installed.success)
     {
@@ -743,26 +714,22 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return written;
     }
 
-    return { success: true, value: { ...installed.value, ...pinChange.value, writtenFileNames: written.value } };
+    return {
+      success: true,
+      value: {
+        toolchain: wanted.value.installed,
+        ...installed.value,
+        ...pinChange.value,
+        writtenFileNames: written.value,
+      },
+    };
   },
   blocks: (result) =>
   {
-    const proofKitRows = result.proofKit === null
-      ? []
-      : [buildStatusRow({ state: 'done', title: 'Proof kit', detail: formatInstallState(result.proofKit.installed) })];
-
     return [
       {
         kind: 'status',
-        rows: [
-          buildStatusRow({
-            state: 'done',
-            title: formatToolchainText(result.toolchain.compiler),
-            detail: formatInstallState(result.installed),
-          }),
-          ...proofKitRows,
-          ...listWrittenFileRows(result.writtenFileNames),
-        ],
+        rows: [...listToolchainRows(result), ...listWrittenFileRows(result.writtenFileNames)],
         body: [],
       },
       ...(result.toolchain.compiler.target === 'aarch64-darwin'

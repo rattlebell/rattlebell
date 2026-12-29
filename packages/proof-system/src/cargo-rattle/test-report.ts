@@ -1,0 +1,574 @@
+import type { Result } from '@rattlebell/contract/errors';
+import type { Version } from '@rattlebell/contract/versions';
+
+import type { SourceError, TestAnswer, TestAnswerTarget, TestFailure, TestTarget } from '../proof-system.ts';
+import type { ToolRunEndFinished } from './diagnostic-lines.ts';
+import type { ToolPlace, ToolProject } from './tool-project.ts';
+
+import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { parseJsonText } from '@rattlebell/contract/json-text';
+import { versionSchema } from '@rattlebell/contract/versions';
+import { z } from 'zod';
+
+import { buildUnreadableCause, locateSourceError, NO_MORE_TEXT, removeProjectFolderPath } from './diagnostic-lines.ts';
+import { listLinkedPrograms } from './tool-project.ts';
+
+const toolTestKindSchema = z.enum(['lib', 'bin', 'test']);
+
+// A target as the tool names it, in its options and in its answer.
+export type ToolTestTarget = {
+  kind: z.output<typeof toolTestKindSchema>;
+  // The crate of a library or of a program, and the name of a test file as it is written.
+  name: string;
+  target: TestTarget;
+};
+
+const listEveryTestTarget = (toolProject: ToolProject): ToolTestTarget[] =>
+{
+  const { rootCrate, testFiles } = toolProject;
+  const libraries: ToolTestTarget[] = rootCrate.kind === 'library'
+    ? [{ kind: 'lib', name: rootCrate.name, target: { kind: 'library' } }]
+    : [];
+  // A run of tests puts no program above a library, so each has a name.
+  const programs = listLinkedPrograms(toolProject).flatMap(({ crateName, name }): ToolTestTarget[] =>
+  {
+    return name === null ? [] : [{ kind: 'bin', name: crateName, target: { kind: 'program', name: name } }];
+  });
+  const files = (testFiles?.found ?? []).map((name): ToolTestTarget =>
+  {
+    return { kind: 'test', name: name, target: { kind: 'test-file', name: name } };
+  });
+
+  return [...libraries, ...programs, ...files];
+};
+
+const getTargetName = (target: TestTarget): string | null =>
+{
+  return target.kind === 'library' ? null : target.name;
+};
+
+// The targets whose tests a run asks for: the one it names, or every one of the root for null. Throws for one the
+// project lacks, which only a caller at fault hands in.
+export const listToolTestTargets = (toolProject: ToolProject, target: TestTarget | null): ToolTestTarget[] =>
+{
+  const targets = listEveryTestTarget(toolProject);
+
+  if (target === null)
+  {
+    return targets;
+  }
+
+  const namedTarget = targets.find((entry) =>
+  {
+    return entry.target.kind === target.kind && getTargetName(entry.target) === getTargetName(target);
+  });
+
+  if (namedTarget === undefined)
+  {
+    throw new Error(`The project has no target ${target.kind} ${getTargetName(target) ?? ''} with tests.`);
+  }
+
+  return [namedTarget];
+};
+
+const NOTE_PREFIX = 'note: ';
+const RETURNED_ERROR_PREFIX = 'Error: ';
+
+// The notes that say no more than that the program panicked.
+const panickedNotePattern = /^the (?:example|test) panicked/u;
+
+// The note that says itself why a panic, which stands in the output, is not the expected one.
+const otherPanicNotePattern = /^panic did not contain expected string/u;
+
+const LINE_NUMBER_PATTERN = '([1-9]\\d{0,8})';
+
+const PANIC_START_PATTERN = "^(?:thread '.*?' )?panicked";
+
+const placedPanicLineExpression = new RegExp(
+  `${PANIC_START_PATTERN} at (.+):${LINE_NUMBER_PATTERN}:${LINE_NUMBER_PATTERN}:$`,
+  'u',
+);
+
+// How a program words a panic whose place it does not know, such as an overflow in 128-bit arithmetic.
+const placelessPanicLineExpression = new RegExp(`${PANIC_START_PATTERN}: (.*)$`, 'su');
+
+// Why a test failed, with what it printed beside that.
+type FailureText = Pick<TestFailure, 'message' | 'printedText'>;
+
+// Its message is empty for a panic without a text.
+type Panic = FailureText & {
+  // null where the program names none.
+  place: ToolPlace | null;
+  // The line that names the place.
+  placeLine: string | null;
+};
+
+type PanicStart = Pick<Panic, 'place' | 'placeLine'> & {
+  // What the line itself says of the reason; null where that starts below it.
+  text: string | null;
+};
+
+const readPanicLine = (panicLine: string): PanicStart | null =>
+{
+  const [, file, line, column] = placedPanicLineExpression.exec(panicLine) ?? [];
+
+  if (file !== undefined)
+  {
+    return {
+      place: { file: file, line: Number(line), column: Number(column) },
+      placeLine: panicLine,
+      text: null,
+    };
+  }
+
+  const text = placelessPanicLineExpression.exec(panicLine)?.[1];
+
+  return text === undefined ? null : { place: null, placeLine: null, text: text };
+};
+
+// The last panic a program printed; null for a program that printed none.
+const findLastPanic = (printedText: string): Panic | null =>
+{
+  const lines = printedText.split(/\r?\n/u);
+
+  for (const [i, line] of [...lines.entries()].toReversed())
+  {
+    const panicStart = readPanicLine(line);
+    // A test can print the start of a line that names a place itself, which then ends the text.
+    const isCutOff = panicStart?.text === null && i === lines.length - 1;
+
+    if (panicStart !== null && !isCutOff)
+    {
+      const messageLines = [...(panicStart.text === null ? [] : [panicStart.text]), ...lines.slice(i + 1)];
+
+      return {
+        place: panicStart.place,
+        placeLine: panicStart.placeLine,
+        message: messageLines.join('\n').trim(),
+        printedText: lines.slice(0, i).join('\n'),
+      };
+    }
+  }
+
+  return null;
+};
+
+const findReturnedError = (printedText: string): FailureText | null =>
+{
+  const lines = printedText.split(/\r?\n/u);
+  const errorIndex = lines.findLastIndex((line) => line.startsWith(RETURNED_ERROR_PREFIX));
+
+  return errorIndex === -1
+    ? null
+    : {
+      message: lines.slice(errorIndex).join('\n').trim(),
+      printedText: lines.slice(0, errorIndex).join('\n'),
+    };
+};
+
+type FailedRun = {
+  printedText: string;
+  // What the tool adds to it; empty for nothing.
+  note: string;
+};
+
+// The panic for which a test failed. Under any other note the output can hold one that is not the reason, such as that of
+// a child the test started.
+const findReasonPanic = (failedRun: FailedRun): Panic | null =>
+{
+  const { note, printedText } = failedRun;
+  const isPanicReason = note === '' || panickedNotePattern.test(note) || otherPanicNotePattern.test(note);
+
+  return isPanicReason ? findLastPanic(printedText) : null;
+};
+
+const chooseFailureText = (failedRun: FailedRun, panic: Panic | null): FailureText | Panic =>
+{
+  const { note, printedText } = failedRun;
+
+  if (panic !== null && panic.message !== '' && !otherPanicNotePattern.test(note))
+  {
+    return panic;
+  }
+
+  if (note !== '')
+  {
+    return { message: note, printedText: printedText };
+  }
+
+  return findReturnedError(printedText) ?? { message: NO_MORE_TEXT, printedText: printedText };
+};
+
+// The file the tool makes of an example, which is gone after the run.
+const exampleFilePattern = /\/cargo-rattle-doc-[^/]+\/example\d+\.r[ts]$/u;
+
+const buildTestFailure = (params: {
+  toolProject: ToolProject;
+  failedRun: FailedRun;
+  // Of an example in the docs, for a failure that names no place in the project; null for a test.
+  examplePlace: ToolPlace | null;
+}): TestFailure =>
+{
+  const panic = findReasonPanic(params.failedRun);
+  const failureText = chooseFailureText(params.failedRun, panic);
+  const locateFailure = (place: ToolPlace | null): SourceError =>
+  {
+    const knownPlace = place ?? { file: null, line: null, column: null };
+
+    return locateSourceError(params.toolProject, { message: failureText.message, ...knownPlace }).error;
+  };
+  const panicError = locateFailure(panic?.place ?? null);
+  const placeLine = 'placeLine' in failureText ? failureText.placeLine : null;
+  const isInExampleFile = exampleFilePattern.test(panic?.place?.file ?? '');
+  // Of a panic outside the project, such as in the standard library, nothing but its line says where it was.
+  const placeLines = panicError.place === null && placeLine !== null && !isInExampleFile ? [placeLine] : [];
+
+  return {
+    ...(panicError.place === null ? locateFailure(params.examplePlace) : panicError),
+    printedText: [failureText.printedText, ...placeLines].filter((text) => text !== '').join('\n'),
+  };
+};
+
+const TEST_REPORT_FORMAT = 1;
+
+const toolTestSchema = z.object({
+  target: z.string(),
+  kind: toolTestKindSchema,
+  name: z.string().min(1),
+  outcome: z.enum(['ok', 'failed', 'ignored']),
+  // Of a failed test alone.
+  output: z.string(),
+  note: z.string(),
+});
+
+const testReportSchema = z.object({
+  format: z.literal(TEST_REPORT_FORMAT),
+  success: z.boolean(),
+  tests: z.array(toolTestSchema),
+});
+
+type ToolTest = z.output<typeof toolTestSchema>;
+
+const buildTestAnswer = (toolProject: ToolProject, target: TestAnswerTarget, test: ToolTest): TestAnswer =>
+{
+  switch (test.outcome)
+  {
+    case 'ok':
+      return { target: target, name: test.name, outcome: 'passed' };
+    case 'ignored':
+      return { target: target, name: test.name, outcome: 'left-out', reason: null };
+    case 'failed':
+    {
+      const note = test.note.startsWith(NOTE_PREFIX) ? test.note.slice(NOTE_PREFIX.length) : test.note;
+      const failure = buildTestFailure({
+        toolProject: toolProject,
+        failedRun: { printedText: test.output, note: note.trim() },
+        examplePlace: null,
+      });
+
+      return { target: target, name: test.name, outcome: 'failed', failure: failure };
+    }
+  }
+};
+
+// The statuses with which the tool ends once it ran every test.
+const TESTS_PASSED_EXIT_CODE = 0;
+const TEST_FAILED_EXIT_CODE = 101;
+
+// Fails where the status is not the one of what the output says, so the one or the other is not of these tests.
+const findEndFault = (end: ToolRunEndFinished, hasFailedTest: boolean): string | null =>
+{
+  const exitCode = hasFailedTest ? TEST_FAILED_EXIT_CODE : TESTS_PASSED_EXIT_CODE;
+
+  return end.kind === 'exited' && end.exitCode === exitCode
+    ? null
+    : `cargo-rattle ${formatChildProcessOutcome(end)}, but its output says that ${
+      hasFailedTest ? 'a test failed' : 'no test failed'
+    }`;
+};
+
+const buildUnreadable = (cause: string): { success: false; error: string; } =>
+{
+  return { success: false, error: buildUnreadableCause(cause) };
+};
+
+// The answers of a run of `test --json`; null where it ended without them, as at an error of the sources. Fails with the
+// cause for which its output does not count. What a test prints stands above the last line, so none can forge it.
+export const readTestReport = (params: {
+  toolProject: ToolProject;
+  // Those the run asked for.
+  targets: ToolTestTarget[];
+  end: ToolRunEndFinished;
+  // Of stdout; null where the tool wrote nothing there.
+  lastOutputLine: string | null;
+}): Result<TestAnswer[] | null, string> =>
+{
+  const json = params.lastOutputLine === null ? undefined : parseJsonText(params.lastOutputLine);
+
+  if (json === undefined)
+  {
+    return params.end.kind === 'exited' && params.end.exitCode === TESTS_PASSED_EXIT_CODE
+      ? buildUnreadable('it does not end with the line that names the tests')
+      : { success: true, value: null };
+  }
+
+  const report = testReportSchema.safeParse(json);
+
+  if (!report.success)
+  {
+    return buildUnreadable('the line that ends it has a form that is not known');
+  }
+
+  const hasFailedTest = report.data.tests.some((test) => test.outcome === 'failed');
+
+  if (report.data.success === hasFailedTest)
+  {
+    return buildUnreadable('the line that ends it contradicts itself');
+  }
+
+  const endFault = findEndFault(params.end, hasFailedTest);
+
+  if (endFault !== null)
+  {
+    return { success: false, error: endFault };
+  }
+
+  const answers: TestAnswer[] = [];
+
+  for (const test of report.data.tests)
+  {
+    const target = params.targets.find((entry) => entry.kind === test.kind && entry.name === test.target);
+
+    if (target === undefined)
+    {
+      return buildUnreadable(`it names the target ${test.kind} ${test.target}, whose tests the run did not ask for`);
+    }
+
+    answers.push(buildTestAnswer(params.toolProject, target.target, test));
+  }
+
+  return { success: true, value: answers };
+};
+
+const docTestCountPattern = /^running (\d+) doc tests?$/u;
+const noDocTestsPattern = /^cargo[ -]rattle: no doc tests in /u;
+
+// Such as `src/lib.rt - volume (line 10)`, or without the item for an example of the whole module.
+const docTestNameExpression = new RegExp(`^(.+) - (?:.* )?\\(line ${LINE_NUMBER_PATTERN}\\)$`, 'u');
+
+const docTestOutcomeSchema = z.enum(['ok', 'FAILED', 'ignored']);
+
+const docTestLineExpression = new RegExp(`^test (.+) \\.\\.\\. (${docTestOutcomeSchema.options.join('|')})$`, 'u');
+
+type DocTestCount = {
+  count: number;
+  // Of the line that says it.
+  lineIndex: number;
+};
+
+const findDocTestCount = (outputLines: string[]): DocTestCount | null =>
+{
+  for (const [i, line] of outputLines.entries())
+  {
+    const countText = docTestCountPattern.exec(line)?.[1];
+
+    if (countText !== undefined)
+    {
+      return { count: Number(countText), lineIndex: i };
+    }
+  }
+
+  return null;
+};
+
+type DocTest = {
+  name: string;
+  outcome: z.output<typeof docTestOutcomeSchema>;
+};
+
+const readDocTestLine = (line: string): DocTest | null =>
+{
+  const [, name, outcomeText] = docTestLineExpression.exec(line) ?? [];
+
+  return name === undefined ? null : { name: name, outcome: docTestOutcomeSchema.parse(outcomeText) };
+};
+
+const readDocTestPlace = (name: string): ToolPlace | null =>
+{
+  const [, file, line] = docTestNameExpression.exec(name) ?? [];
+
+  return file === undefined ? null : { file: file, line: Number(line), column: null };
+};
+
+// How the first line of the tool below the name of a failed example starts.
+const docTestNotePattern =
+  /^(?:the example |the build took more than |test did not panic as expected |this example is marked )/u;
+
+// Where the text of the example starts below its name. An example can print the name of a later one, so a name counts
+// first where the tool goes on in its own words.
+const findDocTestTextIndex = (lines: string[], name: string, searchedFromIndex: number): number | null =>
+{
+  const textIndexes = lines.flatMap((line, i) =>
+  {
+    return i >= searchedFromIndex && line === `---- ${name} stdout ----` && lines[i - 1] === '' ? [i + 1] : [];
+  });
+
+  return textIndexes.find((i) => docTestNotePattern.test(lines[i] ?? '')) ?? textIndexes[0] ?? null;
+};
+
+// What the tool says of each failed example, in the order of their names; null where it lacks one.
+const readFailedDocTests = (failedNames: string[], lines: string[]): FailedRun[] | null =>
+{
+  const textIndexes: number[] = [];
+
+  for (const name of failedNames)
+  {
+    const textIndex = findDocTestTextIndex(lines, name, textIndexes.at(-1) ?? 0);
+
+    if (textIndex === null)
+    {
+      return null;
+    }
+
+    textIndexes.push(textIndex);
+  }
+
+  // The list of the failed names, which holds no such line, follows the last text.
+  const listIndex = lines.lastIndexOf('failures:');
+
+  return textIndexes.map((textIndex, i) =>
+  {
+    const nextTextIndex = textIndexes[i + 1];
+    // An empty line stands above the name of the next one, and above the list.
+    const endIndex = nextTextIndex === undefined ? listIndex - 1 : nextTextIndex - 2;
+    const [note = '', ...printedLines] = lines.slice(textIndex, endIndex);
+
+    return { printedText: printedLines.join('\n'), note: note.replace(/:$/u, '') };
+  });
+};
+
+export const EXAMPLE_CRATE_NAME_TAKEN_REASON =
+  'the compiler builds each example in the docs as a crate named `app`, and the project or a package it depends on has that name';
+
+const EXAMPLE_NOT_COMPILED_NOTE = 'the example did not compile';
+
+const exampleCrateNameTakenPattern = /^error: two crates are named `app`$/mu;
+
+// The compilers known to build each example as a crate named `app`.
+const appExampleCompilerVersions = [versionSchema.parse('0.1.0-preview.4')];
+
+// Every example of a run is built beside the same crates, so one refusal holds for all of them. An example marked
+// `compile_fail` passes for it, though nobody compiled it, so of a compiler known to refuse, the names of the crates
+// decide; of any other, what a failed example says.
+const isExampleCrateNameTaken = (params: {
+  toolProject: ToolProject;
+  compilerVersion: Version | null;
+  failedRuns: FailedRun[];
+}): boolean =>
+{
+  if (appExampleCompilerVersions.some((version) => version === params.compilerVersion))
+  {
+    return params.toolProject.crates.some((crate) => crate.name === 'app');
+  }
+
+  return params.failedRuns.some(({ note, printedText }) =>
+  {
+    return note === EXAMPLE_NOT_COMPILED_NOTE && exampleCrateNameTakenPattern.test(printedText);
+  });
+};
+
+// The answers of a run of `test --doc`, which says them in text alone; null where it ended without them. Fails with the
+// cause for which its output does not count.
+export const readDocTestReport = (params: {
+  toolProject: ToolProject;
+  projectFolderPath: string;
+  compilerVersion: Version | null;
+  end: ToolRunEndFinished;
+  // What it wrote to stdout.
+  outputLines: string[];
+}): Result<TestAnswer[] | null, string> =>
+{
+  const docTestCount = findDocTestCount(params.outputLines);
+
+  if (docTestCount === null)
+  {
+    const isWithoutDocTests = params.outputLines.some((line) => noDocTestsPattern.test(line));
+
+    return { success: true, value: isWithoutDocTests && findEndFault(params.end, false) === null ? [] : null };
+  }
+
+  const { count, lineIndex } = docTestCount;
+  // Every answer stands above the first line an example printed.
+  const answersEndIndex = lineIndex + 1 + count;
+  const docTests = params.outputLines
+    .slice(lineIndex + 1, answersEndIndex)
+    .map(readDocTestLine)
+    .filter((docTest) => docTest !== null);
+
+  if (docTests.length !== count)
+  {
+    return buildUnreadable(`it names ${docTests.length} of the ${count} doc tests it ran`);
+  }
+
+  const failedNames = docTests.filter((docTest) => docTest.outcome === 'FAILED').map((docTest) => docTest.name);
+  const endFault = findEndFault(params.end, failedNames.length > 0);
+
+  if (endFault !== null)
+  {
+    return { success: false, error: endFault };
+  }
+
+  const failureLines = params.outputLines
+    .slice(answersEndIndex)
+    .map((line) => removeProjectFolderPath(line, params.projectFolderPath));
+  const failedRuns = readFailedDocTests(failedNames, failureLines);
+
+  if (failedRuns === null)
+  {
+    return buildUnreadable('it does not say why each failed doc test failed');
+  }
+
+  const failedRunsByName = new Map(failedNames.map((name, i) => [name, failedRuns[i]]));
+  const target: TestAnswerTarget = { kind: 'documentation' };
+  const exampleCrateNameTaken = isExampleCrateNameTaken({
+    toolProject: params.toolProject,
+    compilerVersion: params.compilerVersion,
+    failedRuns: failedRuns,
+  });
+
+  return {
+    success: true,
+    value: docTests.map((docTest): TestAnswer =>
+    {
+      if (docTest.outcome === 'ignored')
+      {
+        return { target: target, name: docTest.name, outcome: 'left-out', reason: null };
+      }
+
+      if (exampleCrateNameTaken)
+      {
+        return {
+          target: target,
+          name: docTest.name,
+          outcome: 'left-out',
+          reason: EXAMPLE_CRATE_NAME_TAKEN_REASON,
+        };
+      }
+
+      const failedRun = failedRunsByName.get(docTest.name);
+
+      if (failedRun === undefined)
+      {
+        return { target: target, name: docTest.name, outcome: 'passed' };
+      }
+
+      const failure = buildTestFailure({
+        toolProject: params.toolProject,
+        failedRun: failedRun,
+        examplePlace: readDocTestPlace(docTest.name),
+      });
+
+      return { target: target, name: docTest.name, outcome: 'failed', failure: failure };
+    }),
+  };
+};

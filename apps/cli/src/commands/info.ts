@@ -1,7 +1,9 @@
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
+import type { ReleaseAgeSettings, ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import {
@@ -10,18 +12,21 @@ import {
   getVersionCheckState,
   isVersionResolvable,
 } from '@rattlebell/contract/package-document';
+import { formatDeprecationLine } from '@rattlebell/contract/version-notice-text';
+import {
+  defaultReleaseAgeSettings,
+  findReleaseAgeWait,
+  formatReleaseAgeWait,
+} from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Block, OutputReader, RichText } from '../output/blocks.ts';
-import type { ReleaseAgeSettings, ReleaseAgeWait } from '../resolve/version-refusals.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
-import { formatDeprecationLine } from '../output/version-notice-text.ts';
-import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
-import { defaultReleaseAgeSettings, findReleaseAgeWait, formatReleaseAgeWait } from '../resolve/version-refusals.ts';
+import { formatIsoTime } from '../output/format-iso-time.ts';
 
 export type InfoResult = {
   document: PackageDocument;
@@ -56,7 +61,7 @@ const listCurrentVersionRows = (versions: PackageVersion[]): string[][] =>
   ];
 };
 
-const buildFactTable = (result: InfoResult): Block =>
+const buildPackageTable = (result: InfoResult): Block =>
 {
   const downloadRows = result.weeklyDownloads === null
     ? []
@@ -71,14 +76,6 @@ const buildFactTable = (result: InfoResult): Block =>
       ...downloadRows,
     ],
   };
-};
-
-const ISO_DAY_LENGTH = '2026-01-01'.length;
-
-// The day alone for a person, the exact time for everyone else.
-const formatIsoTime = (isoTime: string, reader: OutputReader): string =>
-{
-  return reader.form === 'person' ? isoTime.slice(0, ISO_DAY_LENGTH) : isoTime;
 };
 
 // One deprecation often marks many versions, so its message stands here once and not in their rows.
@@ -138,7 +135,7 @@ const formatVersionNote = (params: {
   return notes.length === 0 ? null : notes.join(', ');
 };
 
-const VERSION_COLUMNS = ['Version', 'State', 'Published', 'Publisher', 'Platform check'];
+const versionColumns = ['Version', 'State', 'Published', 'Publisher', 'Platform check'];
 
 const buildVersionTable = (result: InfoResult, reader: OutputReader): Block =>
 {
@@ -160,7 +157,7 @@ const buildVersionTable = (result: InfoResult, reader: OutputReader): Block =>
     return note === null ? cells : [...cells, [{ role: 'attention', text: note }]];
   });
 
-  return { kind: 'table', header: VERSION_COLUMNS, rows: rows };
+  return { kind: 'table', header: versionColumns, rows: rows };
 };
 
 // Those of the project around the command. bell info answers outside a project too, and says when it cannot read one.
@@ -241,7 +238,7 @@ export const infoCommand: Command<'info', InfoResult> = {
   {
     return [
       buildNote(formatPackageDisplayName(result.document.name)),
-      buildFactTable(result),
+      buildPackageTable(result),
       ...listDeprecationBlocks(result.document.versions, reader),
       buildVersionTable(result, reader),
     ];

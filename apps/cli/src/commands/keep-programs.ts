@@ -5,10 +5,12 @@ import type { DependencyCombination } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
+import type { CandidateContext, YoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
 import type { KeptPackage, KeptPackageChanges, KeptPackageRecord, RequestedPrograms } from '../lib/kept-programs.ts';
@@ -22,7 +24,6 @@ import type {
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { FindOtherWay, ProgramSupply } from '../resolve/published-program.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { CandidateContext, YoungVersionRule } from '../resolve/version-refusals.ts';
 import type { LoadedPackage } from './published-program.ts';
 
 import { findCommandPath, loadCommandPlaceState, placeCommandLink } from '../lib/command-links.ts';
@@ -42,7 +43,6 @@ import {
 } from '../resolve/kept-programs.ts';
 import { formatResolvedPackage, isSameCombination } from '../resolve/published-package.ts';
 import { createOtherWaySearch, findProgramSupply, listPublishedProgramNames } from '../resolve/published-program.ts';
-import { buildProjectlessContext } from '../resolve/version-refusals.ts';
 import { findNativeProgramMachine } from '../toolchain/host.ts';
 import { deleteCommandLinks, getCommandPlace } from './kept-command-links.ts';
 import { bringPublishedPrograms, loadPublishedPackage, loadRunMachine } from './published-program.ts';
@@ -56,7 +56,7 @@ export const buildKeptPackageContext = (params: {
   young: YoungVersionRule;
 }): CandidateContext =>
 {
-  return buildProjectlessContext({
+  return buildCandidateContext({
     now: params.context.now(),
     young: params.young,
     ageMetVersions: params.keptPackage === null

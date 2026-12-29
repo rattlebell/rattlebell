@@ -1,3 +1,5 @@
+import { advisorySeverityChoices } from './advisories.ts';
+import { formatChoices } from './format-choices.ts';
 import { PRODUCTION_ORIGIN } from './site.ts';
 import { sourceExtensionChoices } from './source-language.ts';
 
@@ -28,6 +30,9 @@ export type CommandOptionValue = {
   type: 'string';
   default: null;
   valueName: string;
+  // Set for an option whose one value holds a whole list. The command line refuses a second one, which would otherwise
+  // take the place of the first without a word.
+  holdsList?: true;
   description: string;
 };
 
@@ -93,6 +98,51 @@ const youngProgramOptions = {
   },
 } as const satisfies CommandOptions;
 
+// What the author of an advisory writes, which filing one and changing one take alike.
+export const advisoryFieldOptions = {
+  summary: {
+    type: 'string',
+    default: null,
+    valueName: 'text',
+    description: 'What the weakness is and what it does to a project that uses the package, in one line.',
+  },
+  affected: {
+    type: 'string',
+    default: null,
+    valueName: 'ranges',
+    holdsList: true,
+    description:
+      'The versions that hold the weakness, such as ">=1.0.0 <1.4.2": >= names the first affected version, and < the first fixed one. Leave out >= when the first version of the package is affected already, and < while no version is fixed. * stands for every version, and || joins several ranges in ascending order.',
+  },
+  severity: {
+    type: 'string',
+    default: null,
+    valueName: 'severity',
+    description: `How bad the weakness is: ${advisorySeverityChoices}.`,
+  },
+  details: {
+    type: 'string',
+    default: null,
+    valueName: 'text',
+    description:
+      'What else a reader should know, such as how to avoid the weakness without an update. It may have several lines.',
+  },
+  aliases: {
+    type: 'string',
+    default: null,
+    valueName: 'ids',
+    holdsList: true,
+    description: 'The ids of the same weakness elsewhere, such as CVE-2026-12345, separated by blanks.',
+  },
+  references: {
+    type: 'string',
+    default: null,
+    valueName: 'urls',
+    holdsList: true,
+    description: 'The https URLs of pages about the weakness, such as the fix, separated by blanks.',
+  },
+} as const satisfies CommandOptions;
+
 export const DEFAULT_REGISTRY_URL = PRODUCTION_ORIGIN;
 
 // Of a whole run of bell mutate: about 400 changes take less on a machine with four CPUs, and a large project can take
@@ -104,9 +154,7 @@ export const COMPLETION_SHELLS = ['bash', 'zsh', 'fish'] as const;
 export type CompletionShell = (typeof COMPLETION_SHELLS)[number];
 
 // Such as "bash, zsh, or fish".
-export const completionShellChoices = new Intl.ListFormat('en', { style: 'long', type: 'disjunction' }).format(
-  COMPLETION_SHELLS,
-);
+export const completionShellChoices = formatChoices(COMPLETION_SHELLS);
 
 // One form of an option as the help and the reference list it, such as `--registry <url>` with what it does.
 export type CommandOptionRow = {
@@ -156,13 +204,20 @@ export const globalCommandOptions = {
   verbose: {
     type: 'boolean',
     default: false,
-    description: 'Print every line of the compiler and every package, where a count stands otherwise.',
+    description:
+      'Print every line of the compiler and every package, where a count stands otherwise, and each known fact of an open goal whole.',
   },
   registry: {
     type: 'string',
     default: null,
     valueName: 'url',
     description: `The registry, by default RATTLEBELL_REGISTRY or ${DEFAULT_REGISTRY_URL}.`,
+  },
+  offline: {
+    type: 'boolean',
+    default: null,
+    description: 'Send no request and take everything from this machine, by default when RATTLEBELL_OFFLINE is set.',
+    negatedDescription: 'Use the network, also when RATTLEBELL_OFFLINE is set.',
   },
   help: {
     type: 'boolean',
@@ -182,8 +237,10 @@ const startingAProjectGuide = {
 } as const satisfies CommandGuide;
 const dependenciesGuide = { title: 'Dependencies', slug: 'dependencies' } as const satisfies CommandGuide;
 const installingGuide = { title: 'Installing', slug: 'installing' } as const satisfies CommandGuide;
+const offlineGuide = { title: 'Offline', slug: 'offline' } as const satisfies CommandGuide;
 const buildingGuide = { title: 'Building', slug: 'building' } as const satisfies CommandGuide;
 const runningGuide = { title: 'Running', slug: 'running' } as const satisfies CommandGuide;
+const testingGuide = { title: 'Testing', slug: 'testing' } as const satisfies CommandGuide;
 const publishedProgramsGuide = {
   title: 'Published programs',
   slug: 'published-programs',
@@ -192,10 +249,12 @@ const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies
 const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
 const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
 const mutatingGuide = { title: 'Mutating', slug: 'mutating' } as const satisfies CommandGuide;
+const lintingGuide = { title: 'Linting', slug: 'linting' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
 const deprecatingGuide = { title: 'Deprecating', slug: 'deprecating' } as const satisfies CommandGuide;
+const advisoriesGuide = { title: 'Security advisories', slug: 'advisories' } as const satisfies CommandGuide;
 const findingPackagesGuide = { title: 'Finding packages', slug: 'finding-packages' } as const satisfies CommandGuide;
 const installTheCliGuide = { title: 'Install the CLI', slug: 'install-the-cli' } as const satisfies CommandGuide;
 
@@ -285,6 +344,18 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: installingGuide,
     note: 'The option has no default: left out, the lockfile is frozen when the environment sets CI.',
+  },
+  fetch: {
+    group: 'packages',
+    alias: null,
+    summary:
+      'Load all that a later run with --offline needs: packages, their documents, the toolchain, and the proof kit.',
+    usage: 'bell fetch',
+    options: {},
+    allowPositionals: false,
+    guide: offlineGuide,
+    note:
+      'It takes rattlebell.lock as it stands and changes no file of the project. The toolchain and its proof kit take several gigabytes. On a machine that runs the compiler in Docker, it also pulls the image. What this machine holds already is not loaded again, except the documents and the list of the toolchains, which can change.',
   },
   update: {
     group: 'packages',
@@ -455,6 +526,40 @@ export const commandCatalogue = {
     note:
       'The name is a script of rattlebell.json, a program of the project, or a program of a direct dependency, and the first of them that has it wins. A script takes neither --release nor --target. A program of a dependency is built on this machine from its installed source, and is not the file the registry proved. Everything after the name, or after a -- in its place, reaches the script or the program unread, also --help and --json. With a name, bell run downloads nothing, so a toolchain that is not installed ends it. It exits with the status of what it started, 128 plus the number of the signal where one ended it, and with 1 when nothing started.',
   },
+  test: {
+    group: 'project',
+    alias: null,
+    summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
+    usage: 'bell test [--lib | --bin <program> | --test <file>] [--include-ignored] [<name>]',
+    options: {
+      'lib': {
+        type: 'boolean',
+        default: false,
+        description: 'Run the tests in the library of the project alone, without the examples in its docs.',
+      },
+      'bin': {
+        type: 'string',
+        default: null,
+        valueName: 'program',
+        description: 'Run the tests in this program of the project alone, by the name bell run --bin knows it by.',
+      },
+      'test': {
+        type: 'string',
+        default: null,
+        valueName: 'file',
+        description: 'Run this file of tests/ alone, named without its ending, such as volume for tests/volume.rt.',
+      },
+      'include-ignored': {
+        type: 'boolean',
+        default: false,
+        description: 'Run the tests marked with #[ignore] too, which are left out otherwise.',
+      },
+    },
+    allowPositionals: true,
+    guide: testingGuide,
+    note:
+      'With a name, it runs the tests whose name holds that text. It runs the #[test] functions in src/, in the programs below bins/, and in tests/, and the examples in the docs of a library, never those of a dependency. It exits with 0 when no test failed, also when there is none, 2 when one failed, and 1 for anything else, such as a mistake in the sources. Beside the count it says what a bell check or a bell prove of the same sources proved before. It needs the toolchain 0.1.0-preview.4 or a newer one.',
+  },
   check: {
     group: 'project',
     alias: null,
@@ -546,6 +651,17 @@ export const commandCatalogue = {
     note:
       'It touches the files of the project alone, never a dependency. With --check it exits with 0 when every file is formatted, 2 when some are not and nothing else is wrong, and 1 for anything else, such as a file with a syntax error.',
   },
+  lint: {
+    group: 'project',
+    alias: null,
+    summary: 'Show the lints of the compiler for the project, first the contracts that say less than they seem to.',
+    usage: 'bell lint',
+    options: {},
+    allowPositionals: false,
+    guide: lintingGuide,
+    note:
+      'It lints the project and its programs, never a dependency, and needs the proof kit of the toolchain. It exits with 0 when there is no lint, 2 when there is one on a contract or one the project denies, 3 when there are only warnings on the code, and 1 when the command failed, such as for a mistake in the sources.',
+  },
   'toolchain install': {
     group: 'toolchain',
     alias: null,
@@ -564,7 +680,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Install the proof kit of the toolchain too, which the commands that prove need; it takes several gigabytes.',
+          'Install the proof kit of the toolchain too, which bell check, bell prove, bell lint, and bell mutate need; it takes several gigabytes.',
       },
       'frozen-lockfile': {
         type: 'boolean',
@@ -701,6 +817,68 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: deprecatingGuide,
     note: 'Without a range, it takes back the deprecation of every version.',
+  },
+  'advisory file': {
+    group: 'publish',
+    alias: null,
+    summary: 'File a security advisory for a package, which names the versions that hold a weakness.',
+    usage:
+      'bell advisory file <name> --summary <text> --affected <ranges> --severity <severity> [--details <text>] [--aliases <ids>] [--references <urls>] [--yes]',
+    options: {
+      ...advisoryFieldOptions,
+      yes: {
+        type: 'boolean',
+        default: false,
+        description: 'File the advisory without the question, such as in a script.',
+      },
+    },
+    allowPositionals: true,
+    guide: advisoriesGuide,
+    note:
+      'The advisory is public at once. It can be changed and withdrawn, but not deleted. Report a weakness nobody knows yet to the owner of the package in private first.',
+  },
+  'advisory change': {
+    group: 'publish',
+    alias: null,
+    summary: 'Change what a security advisory says, and leave the rest of it as it is.',
+    usage:
+      'bell advisory change <id> [--summary <text>] [--affected <ranges>] [--severity <severity>] [--details <text>] [--aliases <ids>] [--references <urls>]',
+    options: advisoryFieldOptions,
+    allowPositionals: true,
+    guide: advisoriesGuide,
+    note:
+      'It takes at least one option, and each replaces the whole field. An empty value, such as --details "", clears the details, the aliases, or the references. A withdrawn advisory can be changed too, for instance to say why it was withdrawn.',
+  },
+  'advisory withdraw': {
+    group: 'publish',
+    alias: null,
+    summary: 'Withdraw a security advisory for good, such as one filed by mistake.',
+    usage: 'bell advisory withdraw <id>',
+    options: {},
+    allowPositionals: true,
+    guide: advisoriesGuide,
+    note:
+      'The advisory stays readable, marked as withdrawn, and reaches no version any more. Nothing takes a withdrawal back.',
+  },
+  'advisory ls': {
+    group: 'publish',
+    alias: null,
+    summary: 'List the security advisories of a package, the withdrawn ones too.',
+    usage: 'bell advisory ls <name>',
+    options: {},
+    allowPositionals: true,
+    guide: advisoriesGuide,
+    note: null,
+  },
+  'advisory info': {
+    group: 'publish',
+    alias: null,
+    summary: 'Show everything a security advisory says.',
+    usage: 'bell advisory info <id>',
+    options: {},
+    allowPositionals: true,
+    guide: advisoriesGuide,
+    note: null,
   },
   search: {
     group: 'registry',

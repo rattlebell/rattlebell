@@ -21,11 +21,11 @@ import type { OpenedFormatRun } from '../toolchain/project-run.ts';
 import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectEachResult } from '@rattlebell/contract/errors';
+import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
 import { findSourceLanguage, sourceExtensionChoices } from '@rattlebell/contract/source-language';
 
-import { buildInvalidArgumentsError } from '../command.ts';
+import { refuseArguments } from '../command.ts';
 import {
   ABSENT_SYSTEM_CODES,
   attemptFileSystemCallTolerating,
@@ -37,7 +37,6 @@ import { loadSourceFiles } from '../lib/source-files.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
 import { buildAside, buildNext, buildStatus, parseAsideProse } from '../output/blocks.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
-import { quoteForeignText, toOneLine } from '../resolve/foreign-text.ts';
 import {
   buildProjectFormatResult,
   getFormatExitStatus,
@@ -66,14 +65,6 @@ const WORK_FOLDER_PREFIX = '.format-';
 
 const PROOF_KIT_COMMAND_TEXT = 'bell toolchain install --proof-kit';
 
-const refuseArguments = (message: string): BellResult<never> =>
-{
-  return {
-    success: false,
-    error: buildInvalidArgumentsError({ name: 'fmt', description: commandCatalogue.fmt }, message),
-  };
-};
-
 const parseFormatRequest = (isStdin: boolean, positionals: string[]): BellResult<FormatRequest> =>
 {
   const [fileName, ...others] = positionals;
@@ -83,6 +74,7 @@ const parseFormatRequest = (isStdin: boolean, positionals: string[]): BellResult
     return fileName === undefined
       ? { success: true, value: { source: 'project' } }
       : refuseArguments(
+        'fmt',
         `${COMMAND_TEXT} formats every source of the project and takes a file name only with --stdin, but got ${
           quoteForeignText(positionals.join(' '))
         }.`,
@@ -97,6 +89,7 @@ const parseFormatRequest = (isStdin: boolean, positionals: string[]): BellResult
   if (others.length > 0)
   {
     return refuseArguments(
+      'fmt',
       `${COMMAND_TEXT} --stdin takes one file name at most, but got ${quoteForeignText(positionals.join(' '))}.`,
     );
   }
@@ -105,6 +98,7 @@ const parseFormatRequest = (isStdin: boolean, positionals: string[]): BellResult
 
   return language === null
     ? refuseArguments(
+      'fmt',
       `${COMMAND_TEXT} --stdin takes the name of a file that ends with ${sourceExtensionChoices}, but got ${
         quoteForeignText(fileName)
       }.`,

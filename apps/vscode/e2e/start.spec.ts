@@ -1,0 +1,370 @@
+import type { SpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
+import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
+
+import { execFile } from 'node:child_process';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Writable } from 'node:stream';
+import { promisify } from 'node:util';
+
+import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
+import { answerJson, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
+import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
+import {
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+  specCompiler,
+  specDeprecation,
+} from '@rattlebell/contract/package-document.fixtures';
+import { runTests } from '@vscode/test-electron';
+import { build } from 'esbuild';
+import { expect, it } from 'vitest';
+
+import type { SuiteReport } from './suite.ts';
+
+const APP_FOLDER = join(import.meta.dirname, '..');
+const LIST_PATH = '/api/v1/toolchain-list';
+const SEARCH_PATH = '/api/v1/package-search?query=acme__js';
+
+const buildDocumentPath = (name: string): string =>
+{
+  return `/api/v1/packages/${name}/document`;
+};
+
+const manifestText = `{
+  "name": "acme__app",
+  "version": "0.1.0",
+  "description": "An app.",
+  "license": "MIT",
+  "rattle": "${SPEC_PIN}",
+  "dependencies": {
+    "acme__http": "^1.0.0",
+    "acme__old": "^1.0.0",
+    "acme__strings": "^9.0.0",
+    "acme__local": { "path": "../local" }
+  }
+}
+`;
+
+const buildDocumentText = (params: {
+  name: string;
+  versions: Record<string, SpecPlatform>;
+  isDeprecated?: boolean;
+}): string =>
+{
+  const versions = Object.entries(params.versions).map(([version, platform]) =>
+  {
+    return buildSpecPackageVersion({
+      name: params.name,
+      version: version,
+      platform: platform,
+      deprecation: params.isDeprecated === true ? specDeprecation : null,
+    });
+  });
+
+  return JSON.stringify(buildSpecPackageDocumentFromVersions({ name: params.name, versions: versions }));
+};
+
+const startPackageRegistry = (): Promise<SpecRegistry> =>
+{
+  const toolchain = buildSpecImportedToolchain({
+    compiler: specCompiler,
+    importedAt: '2026-01-01T00:00:00.000Z',
+    proofKit: null,
+  });
+  const listing = {
+    name: 'acme__json',
+    owner: 'acme',
+    description: 'A JSON parser.',
+    latestVersion: '1.0.0',
+    latestVersionCheckState: 'accepted',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    weeklyDownloads: 1,
+  };
+
+  return startSpecRegistry({
+    [buildDocumentPath('acme__http')]: answerJson(
+      200,
+      buildDocumentText({
+        name: 'acme__http',
+        versions: { '1.0.0': 'accepted', '1.2.0': 'accepted', '2.0.0': 'accepted', '3.0.0': 'refused' },
+      }),
+    ),
+    [buildDocumentPath('acme__old')]: answerJson(
+      200,
+      buildDocumentText({ name: 'acme__old', versions: { '1.0.0': 'accepted' }, isDeprecated: true }),
+    ),
+    [buildDocumentPath('acme__strings')]: answerJson(
+      200,
+      buildDocumentText({ name: 'acme__strings', versions: { '1.0.0': 'accepted' } }),
+    ),
+    [LIST_PATH]: answerJson(200, JSON.stringify({ toolchains: [toolchain] })),
+    [SEARCH_PATH]: answerJson(
+      200,
+      JSON.stringify({ packages: [listing], similarPackages: [], nextCursor: null }),
+    ),
+  });
+};
+
+type PackedExtension = {
+  folderPath: string;
+  id: string;
+  lowestEditorVersion: string;
+};
+
+const unpackExtension = async (): Promise<PackedExtension> =>
+{
+  const unpackedPath = await createTemporaryFolder();
+
+  await promisify(execFile)('unzip', [
+    '-q',
+    join(APP_FOLDER, 'dist/rattlebell-vscode.vsix'),
+    '-d',
+    unpackedPath,
+  ]);
+
+  const folderPath = join(unpackedPath, 'extension');
+  // JSON.parse returns any; vsce packs no manifest without these fields.
+  const manifest = JSON.parse(await readFile(join(folderPath, 'package.json'), 'utf8')) as {
+    publisher: string;
+    name: string;
+    engines: { vscode: string; };
+  };
+  const lowestEditorVersion = /\d+\.\d+\.\d+/u.exec(manifest.engines.vscode)?.[0];
+
+  if (lowestEditorVersion === undefined)
+  {
+    throw new Error(`engines.vscode names no version: ${manifest.engines.vscode}`);
+  }
+
+  return {
+    folderPath: folderPath,
+    id: `${manifest.publisher}.${manifest.name}`,
+    lowestEditorVersion: lowestEditorVersion,
+  };
+};
+
+// The suite as CommonJS, since the Node.js of the lowest VS Code runs no TypeScript.
+const bundleSuite = async (): Promise<string> =>
+{
+  const suitePath = join(await createTemporaryFolder(), 'suite.cjs');
+
+  await build({
+    entryPoints: [join(import.meta.dirname, 'suite.ts')],
+    outfile: suitePath,
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    external: ['vscode'],
+    logLevel: 'silent',
+  });
+
+  return suitePath;
+};
+
+// null where nobody wrote the file.
+const readFileText = (path: string): Promise<string | null> =>
+{
+  return readFile(path, 'utf8').catch(() => null);
+};
+
+type EditorRun = {
+  report: SuiteReport;
+  workspacePath: string;
+  // The folder, the arguments, and the rattlebell.json the program of the user settings found, null where it never ran.
+  bellRecord: string | null;
+  // Of the program the workspace names.
+  workspaceBellRecord: string | null;
+  registry: SpecRegistry;
+  workspaceRegistry: SpecRegistry;
+};
+
+const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
+{
+  const extension = await unpackExtension();
+  const suitePath = await bundleSuite();
+  const registry = await startPackageRegistry();
+  const workspaceRegistry = await startSpecRegistry({});
+  const recordFolder = await createTemporaryFolder();
+  const workspacePath = await createTemporaryFolder();
+  const userDataPath = await createTemporaryFolder();
+  const reportPath = join(recordFolder, 'report.json');
+  const bellRecordPath = join(recordFolder, 'bell.txt');
+  const workspaceBellRecordPath = join(recordFolder, 'workspace-bell.txt');
+  // In a folder below paired it succeeds only while the one beside it runs too.
+  const bellFolder = await createSpecProgram(
+    'bell',
+    `case "$PWD" in
+*/paired/*)
+  touch started
+  for _ in $(seq 100); do
+    [ -e ../first/started ] && [ -e ../second/started ] && exit 0
+    sleep 0.1
+  done
+  exit 1;;
+esac
+{ pwd;printf '%s\\n' "$@"; cat rattlebell.json; } > '${bellRecordPath}'
+`,
+  );
+  const workspaceBellFolder = await createSpecProgram(
+    'bell',
+    `echo started > '${workspaceBellRecordPath}'
+`,
+  );
+  const userSettings = {
+    'rattlebell.registry': registry.url,
+    'rattlebell.bellPath': join(bellFolder, 'bell'),
+    'security.workspace.trust.startupPrompt': 'never',
+    'security.workspace.trust.banner': 'never',
+  };
+  const workspaceSettings = {
+    'rattlebell.registry': workspaceRegistry.url,
+    'rattlebell.registryLookups': false,
+    'rattlebell.bellPath': join(workspaceBellFolder, 'bell'),
+  };
+
+  await mkdir(join(userDataPath, 'User'));
+  await writeFile(join(userDataPath, 'User/settings.json'), JSON.stringify(userSettings));
+  await mkdir(join(workspacePath, '.vscode'));
+  await writeFile(join(workspacePath, '.vscode/settings.json'), JSON.stringify(workspaceSettings));
+  await writeFile(join(workspacePath, 'rattlebell.json'), manifestText);
+
+  for (const name of ['first', 'second'])
+  {
+    await mkdir(join(workspacePath, 'paired', name), { recursive: true });
+    await writeFile(join(workspacePath, 'paired', name, 'rattlebell.json'), '{}');
+  }
+
+  const outputChunks: string[] = [];
+  const output = new Writable({
+    write: (chunk, _, onWritten) =>
+    {
+      outputChunks.push(String(chunk));
+      onWritten();
+    },
+  });
+  const failure = await runTests({
+    version: extension.lowestEditorVersion,
+    cachePath: join(APP_FOLDER, '.vscode-test'),
+    extensionDevelopmentPath: extension.folderPath,
+    extensionTestsPath: suitePath,
+    extensionTestsEnv: {
+      RATTLEBELL_EXTENSION_ID: extension.id,
+      RATTLEBELL_LOGS_PATH: join(userDataPath, 'logs'),
+      RATTLEBELL_SUITE_REPORT: reportPath,
+    },
+    // Off, VS Code trusts every workspace.
+    enableWorkspaceTrust: !isTrusted,
+    launchArgs: [
+      workspacePath,
+      '--disable-extensions',
+      '--user-data-dir',
+      userDataPath,
+      '--extensions-dir',
+      join(userDataPath, 'extensions'),
+    ],
+    stdout: output,
+    stderr: output,
+  }).then(() => null, String);
+  const reportText = await readFileText(reportPath);
+
+  if (failure !== null || reportText === null)
+  {
+    throw new Error(`VS Code ran no suite to its end: ${failure ?? 'no report'}
+${outputChunks.join('')}`);
+  }
+
+  return {
+    // The suite writes its report by this type.
+    report: JSON.parse(reportText) as SuiteReport,
+    workspacePath: workspacePath,
+    bellRecord: await readFileText(bellRecordPath),
+    workspaceBellRecord: await readFileText(workspaceBellRecordPath),
+    registry: registry,
+    workspaceRegistry: workspaceRegistry,
+  };
+};
+
+const fixedManifestText = manifestText.replace('"acme__http": "^1.0.0"', '"acme__http": "^2.0.0"');
+
+const expectEditorHelp = (run: EditorRun): void =>
+{
+  expect(run.report.failures).toEqual([]);
+  expect(run.report.isActiveAtOtherFile).toBe(true);
+  expect(run.report.isLoadedAtOtherFile).toBe(false);
+  expect(run.report.isLoadedAtManifest).toBe(true);
+
+  // 2 is Information, 3 is Hint, and the tag 2 is Deprecated.
+  expect(run.report.marks).toMatchObject([
+    { severity: 3, tags: [], text: '"^1.0.0"' },
+    { severity: 2, tags: [2], text: '"^1.0.0"' },
+    { severity: 2, tags: [], text: '"^9.0.0"' },
+  ]);
+  expect(run.report.marks[0]?.message).toContain('2.0.0');
+  expect(run.report.marks[1]?.message).toContain('No longer maintained.');
+  expect(run.report.hoverTexts.join('\n')).toContain(run.registry.url);
+  expect(run.report.nameCompletions).toEqual([{
+    label: 'acme__json',
+    insertedText: '"acme__json": "$0"',
+    replacedText: '"acme__js"',
+    detail: '@acme/json',
+  }]);
+  expect(run.report.rangeCompletions).toMatchObject([
+    { label: '^2.0.0', insertedText: '"^2.0.0"', replacedText: '"^1.0.0"', detail: null },
+    { label: '^1.2.0', insertedText: '"^1.2.0"', replacedText: '"^1.0.0"', detail: null },
+    { label: '^1.0.0', insertedText: '"^1.0.0"', replacedText: '"^1.0.0"', detail: null },
+    { label: '^3.0.0', insertedText: '"^3.0.0"', replacedText: '"^1.0.0"' },
+  ]);
+  expect(run.report.rangeCompletions[3]?.detail).not.toBeNull();
+  expect(run.report.quickFixTitles).toEqual(['Use ^2.0.0']);
+  expect(run.report.fixedText).toBe(fixedManifestText);
+};
+
+// Names alone: no range, no path dependency, no token, and each question once.
+const expectNamesAlone = (run: EditorRun): void =>
+{
+  expect(run.registry.requests.toSorted((left, right) => left.path.localeCompare(right.path))).toEqual(
+    [
+      SEARCH_PATH,
+      buildDocumentPath('acme__http'),
+      buildDocumentPath('acme__old'),
+      buildDocumentPath('acme__strings'),
+      LIST_PATH,
+    ]
+      .toSorted((left, right) => left.localeCompare(right))
+      .map((path) => ({ path: path, authorization: null })),
+  );
+  expect(run.workspaceRegistry.requests).toEqual([]);
+};
+
+it('helps in a trusted workspace and starts bell on the saved file', async () =>
+{
+  const run = await runEditor(true);
+
+  expect(run.report.isTrusted).toBe(true);
+  expect(run.report.installExitCodes).toEqual([0]);
+  expect(run.report.pairedExitCodes).toEqual([0, 0]);
+  expect(run.workspaceBellRecord).toBeNull();
+  expectEditorHelp(run);
+  expect(run.bellRecord).toBe(`${run.workspacePath}
+install
+--registry
+${run.registry.url}
+${fixedManifestText}`);
+  expectNamesAlone(run);
+});
+
+it('helps in a workspace that is not trusted and starts no program', async () =>
+{
+  const run = await runEditor(false);
+
+  expect(run.report.isTrusted).toBe(false);
+  expect(run.report.installExitCodes).toEqual([]);
+  expect(run.report.pairedExitCodes).toEqual([]);
+  expect(run.bellRecord).toBeNull();
+  expect(run.workspaceBellRecord).toBeNull();
+  expectEditorHelp(run);
+  expectNamesAlone(run);
+});

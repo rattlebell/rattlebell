@@ -5,18 +5,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
 import { integrityToHexDigest, versionSchema } from '@rattlebell/contract/versions';
+import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 import type { SpecPerson } from '../testing/command-context.ts';
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
 
+import { createCompilerStore } from '../lib/compiler-store.ts';
+import { buildNotStoredError, TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import { createProgramApprovals } from '../lib/program-approvals.ts';
+import { createPackageStore } from '../lib/store.ts';
 import { createOtherWaySearch } from '../resolve/published-program.ts';
-import { buildProjectlessContext } from '../resolve/version-refusals.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecPerson,
@@ -26,7 +31,7 @@ import {
   SPEC_SUPPORTED_HOST,
 } from '../testing/command-context.ts';
 import { specListedMacBuild, specLockedMacBuild } from '../testing/compiler-release.ts';
-import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
+import { specOfflineRun } from '../testing/offline-run.ts';
 import {
   answerBytes,
   answerRedirect,
@@ -37,13 +42,16 @@ import {
   setUpSpecPublishedPackage,
   SPEC_DOCUMENT_PATH,
   SPEC_YOUNG_FIELDS,
-  startSpecRegistry,
 } from '../testing/published-programs.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { bringPublishedPrograms, loadPublishedPackage, loadRunMachine } from './published-program.ts';
 
-vi.mock('../toolchain/published-build.ts', () => ({ buildPublishedPrograms: vi.fn() }));
+vi.mock('../toolchain/published-build.ts', async (importOriginal) =>
+{
+  return { ...await importOriginal<object>(), buildPublishedPrograms: vi.fn() };
+});
 
 const TOKEN = 'bell_cli_spec';
 const CONFIRMED_CALL = 'bell x --bin http --yes @acme/http@1.2.0';
@@ -76,10 +84,9 @@ const bring = async (context: CommandContext, options: BringOptions = {}): Promi
   const loaded = await loadPublishedPackage({
     context: context,
     machine: machine,
-    candidateContext: buildProjectlessContext({
+    candidateContext: buildCandidateContext({
       now: context.now(),
       young: { kind: options.isYoungTaken === true ? 'take' : 'wait' },
-      ageMetVersions: {},
     }),
     loadDocument: buildRunDocumentLoader(context),
     name: packageNameSchema.parse('acme__http'),
@@ -551,6 +558,112 @@ Allow it to run? [y/N]`);
     expect(notice).toContain('bell could not keep your answer, so it asks again next time.');
     expect(notice).toContain(filePath);
     expect(furtherNotices).toEqual([]);
+  });
+});
+
+describe('published programs offline', () =>
+{
+  const toOfflineContext = async (published: SpecPublishedPackage, person: SpecPerson): Promise<CommandContext> =>
+  {
+    return {
+      ...published.context,
+      store: createPackageStore(await createTemporaryFolder()),
+      compilers: createCompilerStore(await createTemporaryFolder()),
+      offline: specOfflineRun,
+      askPerson: person.askPerson,
+    };
+  };
+
+  it('names each program the store lacks before the question, and asks once nothing is absent', async () =>
+  {
+    const published = await setUpHttp({ files: [httpFile, migrateFile] });
+    const person = buildSpecPerson('y');
+    const context = await toOfflineContext(published, person);
+
+    const error = getSpecError(await bring(context, { names: ['http', 'migrate'] }));
+
+    expect(error.code).toBe('not-stored');
+    expect(error.message).toContain(
+      'does not hold the program http of @acme/http 1.2.0 and the program migrate of @acme/http 1.2.0.',
+    );
+    expect(person.questions).toEqual([]);
+    await expectNothingDownloaded(published);
+
+    getSpecValue(await bring(published.context, { isConfirmed: true }));
+
+    expect(getSpecValue(await bring(context))).toMatchObject([{ name: 'http', path: getHttpPath(published) }]);
+    expect(person.questions).toHaveLength(1);
+    expect(listSpecFileRequests(published.registry)).toHaveLength(1);
+  });
+
+  it('names the image a program in Docker needs beside the program, before the question', async () =>
+  {
+    const published = await setUpSpecDockerPackage({ ...dockerHttp, dockerScript: 'exit 1' });
+    const person = buildSpecPerson('y');
+
+    const error = getSpecError(await bring(await toOfflineContext(published, person)));
+
+    expect(error.code).toBe('not-stored');
+    expect(error.message).toContain(
+      'does not hold the Docker image the Rattle compiler runs in and the program http of @acme/http 1.2.0.',
+    );
+    expect(person.questions).toEqual([]);
+    expect(listSpecNoticeTexts(published.reportedEvents)).toEqual([]);
+    await expectNothingDownloaded(published);
+  });
+
+  it('names the source and the toolchain a Mac builds with', async () =>
+  {
+    const published = await setUpHttp({ host: SPEC_MAC_HOST, toolchains: [specListedMacBuild] });
+    const person = buildSpecPerson('y');
+
+    const error = getSpecError(await bring(await toOfflineContext(published, person), MAC_TARGET));
+
+    expect(error.message).toContain(
+      'does not hold the tarball of @acme/http@1.2.0 and the toolchain of Rattle Foundation 0.1.0-preview.3 for macOS on Apple silicon.',
+    );
+    expect(person.questions).toEqual([]);
+    expect(buildPublishedPrograms).not.toHaveBeenCalled();
+  });
+
+  it('names the list of the toolchains beside the source where the list is not stored either', async () =>
+  {
+    const published = await setUpHttp({ host: SPEC_MAC_HOST });
+    const person = buildSpecPerson('y');
+    const context = await toOfflineContext(published, person);
+
+    const error = getSpecError(
+      await bring({
+        ...context,
+        registry: {
+          ...context.registry,
+          toolchains: {
+            ...context.registry.toolchains,
+            getToolchainList: () =>
+            {
+              return Promise.resolve({ success: false, error: buildNotStoredError([TOOLCHAIN_LIST_TEXT]) });
+            },
+          },
+        },
+      }, MAC_TARGET),
+    );
+
+    expect(error.message).toContain(
+      'does not hold the tarball of @acme/http@1.2.0 and the list of the toolchains.',
+    );
+    expect(person.questions).toEqual([]);
+  });
+
+  it('names a fault of the machine first, which no network mends', async () =>
+  {
+    const published = await setUpHttp({
+      host: { ...SPEC_MAC_HOST, loadPythonProbe: () => Promise.resolve({ kind: 'missing' as const }) },
+      toolchains: [specListedMacBuild],
+    });
+
+    const error = getSpecError(await bring(await toOfflineContext(published, buildSpecPerson('y')), MAC_TARGET));
+
+    expect(error.code).toBe('host-unsupported');
   });
 });
 

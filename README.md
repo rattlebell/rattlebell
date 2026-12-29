@@ -55,7 +55,7 @@ On macOS and Linux, with nothing else on the machine:
 curl -fsSL https://rattlebell.com/install | sh
 ```
 
-Or with the package manager you use:
+Or with the package manager you use, on Windows with npm:
 
 ```sh
 brew install rattlebell/rattlebell/rattlebell
@@ -65,6 +65,8 @@ bun add --global rattlebell
 ```
 
 Each gives the commands `bell`, `b`, and `rattlebell`, which are the same. From npm, the package needs Node.js 22.15 or newer, but does not run on Node.js 23. [Install the CLI](https://rattlebell.com/docs/install-the-cli) has the updates and the shell completion.
+
+An extension for VS Code helps to edit `rattlebell.json`. It is in no store yet; [VS Code](https://rattlebell.com/docs/vscode) says how to try it.
 
 ## Quickstart
 
@@ -113,6 +115,8 @@ $ bell check
 
 The output is shortened to its results. The compiler runs on x86-64 Linux with AVX2 and Python 3.11 or later, and in Docker elsewhere; [Where the compiler runs](https://rattlebell.com/docs/building#where-the-compiler-runs) names the limits. `bell` downloads it by itself, and it takes about 3.5 GB. [Getting started](https://rattlebell.com/docs/getting-started) goes on to the first publish, and an AI agent reads [llms.txt](https://rattlebell.com/llms.txt).
 
+For Claude Code, `/plugin marketplace add rattlebell/rattlebell` and then `/plugin install rattlebell@rattlebell` bring the skill that drives `bell` and the MCP server of the registry; see [For AI agents](https://rattlebell.com/docs/getting-started#for-ai-agents).
+
 ## How a version earns its proof
 
 ```mermaid
@@ -134,27 +138,25 @@ Proved means that the code keeps the contracts it states. Whether they are the o
 
 As of 28 December 2026, with the rows where rattlebell is behind. Something here is wrong or out of date? [Tell us](https://github.com/rattlebell/rattlebell/issues/new/choose).
 
-|                                            | rattlebell | Rattlery | Maraca  | Rattle Registry | RattleRack |
-| ------------------------------------------ | ---------- | -------- | ------- | --------------- | ---------- |
-| Registry proves packages itself            | Perfect    | Good     | Good    | Weak            | Perfect    |
-| Refuses unproved versions by default       | Yes        | Partial  | Partial | No              | Yes        |
-| Waiting time for new versions              | Yes        | No       | Partial | No              | No         |
-| Runs published programs without a compiler | Yes        | No       | No      | No              | No         |
-| Packages listed                            | 94         | 191      | 3,461   | 144             | 34         |
-| Works in a Bazel project                   | No         | Yes      | Yes     | Yes             | Partial    |
-| Security advisories                        | No         | Yes      | No      | No              | Partial    |
+✅ yes · 🟡 partial · ❌ no, and for the proofs 💯 perfect · 👍 good · 👎 weak
+
+|                                            | rattlebell | Rattlery | Maraca | Rattle Registry | RattleRack |
+| ------------------------------------------ | :--------: | :------: | :----: | :-------------: | :--------: |
+| Registry proves packages itself            |     💯     |    👍    |   👍   |       👎        |     💯     |
+| Refuses unproved versions by default       |     ✅     |    🟡    |   🟡   |       ❌        |     ✅     |
+| Waiting time for new versions              |     ✅     |    ❌    |   🟡   |       ❌        |     ❌     |
+| Runs published programs without a compiler |     ✅     |    ❌    |   ❌   |       ❌        |     ❌     |
+| Packages listed                            |     94     |   191    | 3,461  |       144       |     34     |
+| Works in a Bazel project                   |     ❌     |    ✅    |   ✅   |       ✅        |     🟡     |
+| Security advisories                        |     ❌     |    ✅    |   ❌   |       ❌        |     🟡     |
 
 <!--
 The packages listed, as read on 28 December 2026: the package pages in https://rattlebell.com/sitemap.xml, the home pages of https://rattlery.dev and https://maraca.dev, and the entries of https://rattlerack.com/cans. The count of Rattle Registry has no source here yet.
 -->
 
-## An honest note
-
-rattlebell is in beta. Feature releases can break things, bugs happen, and security, the reason this project exists, is not yet proven in the wild. Try it, break it, tell us.
-
 ## What this repository is
 
-The source of `bell`, the command line of rattlebell, and of what stands around it: the packages it is built from, the platform checker, the job that publishes the proof kits, the examples, and the docs. All of it is open source under the Apache License 2.0. This is also the one public spot for issues, questions, and ideas.
+The source of `bell`, the command line of rattlebell, and of what stands around it: the packages it is built from, the platform checker, the job that publishes the proof kits, the extension for VS Code, the examples, and the docs. All of it is open source under the Apache License 2.0. This is also the one public spot for issues, questions, and ideas.
 
 The registry behind [rattlebell.com](https://rattlebell.com), its API and its website, is not open source.
 

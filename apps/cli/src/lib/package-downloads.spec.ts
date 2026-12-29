@@ -11,7 +11,7 @@ import { buildFakeRegistrySpecContext } from '../testing/command-context.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { downloadMissingTarballs } from './package-downloads.ts';
+import { downloadMissingTarballs, findMissingTarballTexts } from './package-downloads.ts';
 import { createPackageStore } from './store.ts';
 
 // Serves a tarball whose bytes depend on the source, and answers its version as a caller asks for it.
@@ -24,6 +24,25 @@ const createSpecRun = async (): Promise<FakeRegistrySpecContext> =>
 {
   return buildFakeRegistrySpecContext({ store: createPackageStore(await createTemporaryFolder()) });
 };
+
+describe('findMissingTarballTexts', () =>
+{
+  it('names the versions the store lacks alone, in their order', async () =>
+  {
+    fakeRegistry.reset();
+    const { context } = await createSpecRun();
+    const json = serveSpecLibrary('json', 'pub fn read() {}\n');
+    const http = serveSpecLibrary('acme__http', 'pub fn get() {}\n');
+    const yaml = serveSpecLibrary('yaml', 'pub fn load() {}\n');
+    getSpecValue(await downloadMissingTarballs({ context: context, versions: [json] }));
+
+    expect(await findMissingTarballTexts(context.store, [yaml, json, http])).toEqual([
+      'the tarball of yaml@1.0.0',
+      'the tarball of @acme/http@1.0.0',
+    ]);
+    expect(await findMissingTarballTexts(context.store, [json])).toEqual([]);
+  });
+});
 
 describe('downloadMissingTarballs', () =>
 {

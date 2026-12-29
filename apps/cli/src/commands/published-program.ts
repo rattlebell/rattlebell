@@ -1,34 +1,38 @@
 import type { ServedProgram } from '@rattlebell/contract/checks';
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
+import type { CandidateContext, YoungVersion } from '@rattlebell/resolver/version-refusals';
 
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
+import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildWebVersionFolderPath } from '@rattlebell/contract/web-paths';
+import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
+import { formatRefusedVersion, formatVersionList, projectlessRoot } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
-import type { RichText } from '../output/blocks.ts';
+import type { Fact } from '../output/blocks.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { FindOtherWay, ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { CandidateContext, YoungVersion } from '../resolve/version-refusals.ts';
 import type { CompilerCommandText, ProgramRouteKind } from '../toolchain/host.ts';
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
-import { formatRelativeTime } from '../lib/format-relative-time.ts';
-import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
-import { toOneLine } from '../resolve/foreign-text.ts';
+import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
+import { findNotStoredError, nameEachMissingDocument } from '../lib/offline.ts';
+import { buildAside, buildFactTable, buildNote, buildStatus } from '../output/blocks.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
 import { findProgramSupply, getSupplyTarget } from '../resolve/published-program.ts';
 import { buildMacToolchainNotListedError, findMacBuildToolchain } from '../resolve/toolchain-lock.ts';
-import { formatRefusedVersion, formatVersionList, projectlessRoot } from '../resolve/version-refusals.ts';
+import { formatRefusedVersion, formatVersionList, projectlessRoot } from '@rattlebell/resolver/version-refusals';
+import { COMPILER_IMAGE_TEXT } from '../toolchain/docker/faults.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
 import { prepareProgramRoute } from '../toolchain/program-run.ts';
-import { buildPublishedPrograms } from '../toolchain/published-build.ts';
+import { buildPublishedPrograms, findMissingBuildTexts } from '../toolchain/published-build.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { confirmStep, isYesAnswer } from './unconfirmed-step.ts';
 
@@ -78,12 +82,15 @@ export const loadPublishedPackage = async (params: {
     progress: null,
   });
 
-  const resolved = await resolvePublishedPackage({
-    name: params.name,
-    version: params.version,
-    otherVersionFix: params.otherVersionFix,
-    loadDocument: params.loadDocument,
-    context: params.candidateContext,
+  const resolved = await nameEachMissingDocument(params.loadDocument, (loadDocument) =>
+  {
+    return resolvePublishedPackage({
+      name: params.name,
+      version: params.version,
+      otherVersionFix: params.otherVersionFix,
+      loadDocument: loadDocument,
+      context: params.candidateContext,
+    });
   });
 
   if (!resolved.success)
@@ -209,9 +216,7 @@ const formatVersionAge = (publishedAt: string, now: Date): string =>
   return formatRelativeTime(Math.min(-1, Date.parse(publishedAt) - now.getTime()));
 };
 
-type VersionFact = [label: string, text: string];
-
-const listAgeFacts = (resolved: ResolvedPackage, now: Date): VersionFact[] =>
+const listAgeFacts = (resolved: ResolvedPackage, now: Date): Fact[] =>
 {
   const isYoung = resolved.youngVersions.some((young) => young.name === resolved.name);
   const youngBelow = resolved.youngVersions.filter((young) => young.name !== resolved.name);
@@ -230,11 +235,11 @@ const listAgeFacts = (resolved: ResolvedPackage, now: Date): VersionFact[] =>
         ? `${ageText}, less than the ${projectlessRoot.minimumReleaseAgeHours} hours bell waits for by default`
         : ageText,
     ],
-    ...(youngTexts.length === 0 ? [] : [['Young below', formatVersionList(youngTexts)] satisfies VersionFact]),
+    ...(youngTexts.length === 0 ? [] : [['Young below', formatVersionList(youngTexts)] satisfies Fact]),
   ];
 };
 
-const listVersionFacts = (params: VersionToConfirm): VersionFact[] =>
+const listVersionFacts = (params: VersionToConfirm): Fact[] =>
 {
   const { resolved, sourceUrl } = params.loaded;
   const { registryUrl } = params.context;
@@ -242,19 +247,19 @@ const listVersionFacts = (params: VersionToConfirm): VersionFact[] =>
   const newestPassedOver = resolved.passedOver[0];
 
   return [
-    ...params.supplies.map((supply): VersionFact => ['Program', formatSupply(supply)]),
+    ...params.supplies.map((supply): Fact => ['Program', formatSupply(supply)]),
     ...listAgeFacts(resolved, params.context.now()),
     ['Owner', resolved.owner],
     ['License', toOneLine(resolved.version.license)],
-    ...[...licensesPaths].flatMap((path): VersionFact[] =>
+    ...[...licensesPaths].flatMap((path): Fact[] =>
     {
       return path === null ? [] : [['License texts', `${registryUrl}${path}`]];
     }),
     ['Source', sourceUrl],
-    ...(registryUrl === DEFAULT_REGISTRY_URL ? [] : [['Registry', registryUrl] satisfies VersionFact]),
+    ...(registryUrl === DEFAULT_REGISTRY_URL ? [] : [['Registry', registryUrl] satisfies Fact]),
     ...(newestPassedOver === undefined
       ? []
-      : [['Not taken', toOneLine(formatRefusedVersion(newestPassedOver))] satisfies VersionFact]),
+      : [['Not taken', toOneLine(formatRefusedVersion(newestPassedOver))] satisfies Fact]),
   ];
 };
 
@@ -292,11 +297,7 @@ const buildVersionQuestion = (params: VersionToConfirm): PersonQuestion =>
         state: 'attention',
         title: `Code of ${formatResolvedPackage(params.loaded.resolved)} will run ${texts.title}`,
         body: [
-          {
-            kind: 'table',
-            header: null,
-            rows: listVersionFacts(params).map(([label, text]): RichText[] => [buildAside(label), text]),
-          },
+          buildFactTable(listVersionFacts(params)),
           buildNote(...supplyKinds.map((kind) => proofTexts[kind].meaning)),
           ...(texts.reach === null ? [] : [buildNote(texts.reach)]),
           buildNote(buildAside(texts.approval)),
@@ -350,13 +351,18 @@ const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null
   return confirmed;
 };
 
+const formatProgramText = (resolved: ResolvedPackage, program: ServedProgram): string =>
+{
+  return `${program.name} of ${formatResolvedPackage(resolved)}`;
+};
+
 const downloadProgram = async (params: {
   context: CommandContext;
   resolved: ResolvedPackage;
   program: ServedProgram;
 }): Promise<BellResult<string>> =>
 {
-  const programText = `${params.program.name} of ${formatResolvedPackage(params.resolved)}`;
+  const programText = formatProgramText(params.resolved, params.program);
 
   params.context.report({
     kind: 'activity',
@@ -415,6 +421,62 @@ const loadProvedProgram = async (params: {
   };
 };
 
+// null in a run that may download, and in one offline that holds every program, every piece of the build, and the image
+// the programs run in.
+const findOfflineFault = async (params: {
+  context: CommandContext;
+  resolved: ResolvedPackage;
+  isImageAbsent: boolean;
+  servedPrograms: ServedProgram[];
+  // null where nothing is built from the source.
+  prepared: BellResult<PreparedBuild> | null;
+}): Promise<BellError | null> =>
+{
+  if (params.context.offline === null)
+  {
+    return null;
+  }
+
+  // What no download mends comes first. The one thing prepareBuild takes from the store is the list of the toolchains,
+  // which the error below names beside everything else.
+  if (params.prepared?.success === false && params.prepared.error.code !== 'not-stored')
+  {
+    return params.prepared.error;
+  }
+
+  const programTexts = await collectEachResult(params.servedPrograms, async (program): Promise<BellResult<string[]>> =>
+  {
+    const stored = await params.context.programs.loadProgram(program);
+
+    if (!stored.success)
+    {
+      return stored;
+    }
+
+    return {
+      success: true,
+      value: stored.value === null ? [`the program ${formatProgramText(params.resolved, program)}`] : [],
+    };
+  });
+
+  if (!programTexts.success)
+  {
+    return programTexts.error;
+  }
+
+  const buildTexts = params.prepared === null ? [] : await findMissingBuildTexts({
+    context: params.context,
+    resolved: params.resolved,
+    toolchain: params.prepared.success ? params.prepared.value.toolchain : null,
+  });
+
+  return findNotStoredError([
+    ...(params.isImageAbsent ? [COMPILER_IMAGE_TEXT] : []),
+    ...programTexts.value.flat(),
+    ...buildTexts,
+  ]);
+};
+
 // Brings the programs into the store of this machine, in no order. What can refuse them without a download of a file,
 // Docker included, does so before the question, and no byte of a program or of its source comes before the answer.
 export const bringPublishedPrograms = async (params: {
@@ -459,17 +521,19 @@ export const bringPublishedPrograms = async (params: {
   }
 
   // The machine and the wanted target alone decide the target, so every program of the call has this one.
-  const route = await prepareProgramRoute({
+  const preparedRoute = await prepareProgramRoute({
     context: params.context,
     commandText: params.commandText,
     target: getSupplyTarget(firstSupply),
     folderPath: params.context.cwd,
   });
 
-  if (!route.success)
+  if (!preparedRoute.success)
   {
-    return route;
+    return preparedRoute;
   }
+
+  const { route, isImageAbsent } = preparedRoute.value;
 
   const builtNames = supplies.value.flatMap((supply) => supply.kind === 'built' ? [supply.name] : []);
   const prepared = builtNames.length === 0
@@ -482,6 +546,20 @@ export const bringPublishedPrograms = async (params: {
       findOtherWay: params.findOtherWay,
     });
 
+  const servedPrograms = supplies.value.flatMap((supply) => supply.kind === 'proved' ? [supply.program] : []);
+  const offlineFault = await findOfflineFault({
+    context: params.context,
+    resolved: resolved,
+    isImageAbsent: isImageAbsent,
+    servedPrograms: servedPrograms,
+    prepared: prepared,
+  });
+
+  if (offlineFault !== null)
+  {
+    return { success: false, error: offlineFault };
+  }
+
   if (prepared !== null && !prepared.success)
   {
     return prepared;
@@ -493,7 +571,7 @@ export const bringPublishedPrograms = async (params: {
       context: params.context,
       loaded: params.loaded,
       supplies: supplies.value,
-      routeKind: route.value.kind,
+      routeKind: route.kind,
       confirmedCallText: params.confirmedCallText,
     });
 
@@ -502,7 +580,6 @@ export const bringPublishedPrograms = async (params: {
     return confirmed;
   }
 
-  const servedPrograms = supplies.value.flatMap((supply) => supply.kind === 'proved' ? [supply.program] : []);
   const provedPrograms = await collectEachResult(servedPrograms, (program) =>
   {
     return loadProvedProgram({ context: params.context, resolved: resolved, program: program });

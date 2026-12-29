@@ -14,6 +14,8 @@ It takes no name of a package: [bell add](/docs/dependencies) adds one to the pr
 
 When the lockfile holds a version that its owner [yanked](/docs/unpublishing#yanking), `bell install` still installs it and reports the package with the message of its yank, in the text and as `yanks` in the `--json` result. A locked version the platform does not accept, or its registry does not list, is different: a frozen install fails on it with `version-not-accepted`, and an install that is not frozen moves off it. The same holds for one the platform accepted only [together with other versions](/docs/platform-checks#versions-accepted-together) than the locked ones. See [Platform checks](/docs/platform-checks#what-an-install-takes).
 
+An install asks the registry about each package, also when the store holds them all, since a yank or a refusal can come at any time. To install without a network, run [bell fetch](/docs/offline) while you have one, then `bell install --offline`.
+
 ### The toolchain in the lockfile
 
 For a project that pins a compiler with the key [rattle](/docs/manifest#rattle), `bell install`, `bell add`, `bell update`, and `bell remove` write the toolchain of the pin into `rattlebell.lock`. They keep the entry the lockfile holds while the pin names its release, and take it from the list of the registry otherwise. A pin the registry does not list ends the command with `toolchain-not-found`, and nothing is written. None of these commands downloads the toolchain itself; [bell toolchain install](/docs/toolchains) does. A project without a pin has no such entry.
@@ -120,7 +122,9 @@ See [CI](/docs/ci#auditing-the-locked-packages) for a step of a workflow, and [J
 
 Fetched packages live in a global store under `RATTLEBELL_HOME`, by default `~/.rattlebell`. The store holds one read-only folder per package name, version, and tarball integrity, `<RATTLEBELL_HOME>/store/<name>/<version>+<sha256>/`, with `<sha256>` the SHA-256 of the tarball in hex, so a package is fetched once for every project on the machine. A lockfile reaches only the folder of the integrity it pins: a version the store holds from a tarball with another integrity, such as one of another registry, is never taken for it. Each package is linked from the store into `.rattlebell/crates/` of the project.
 
-`bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So does each command that [keeps a work folder](/docs/building#where-it-keeps-its-files), which stands in the store as well.
+The store also keeps what the registry last said about each package, in `<RATTLEBELL_HOME>/store/.registry/`. Only a run with [--offline](/docs/offline) reads it.
+
+`bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So does each command whose [work folder](/docs/building#where-it-keeps-its-files) stands in the store as well, such as `bell build`. So does `bell check`, which only keeps [its answers](/docs/testing#read-the-output) there.
 
 ```sh
 bell store prune [--dry-run]

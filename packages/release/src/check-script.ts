@@ -1,22 +1,35 @@
 import { formatWorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 
-export const readScriptArgument = (scriptPath: string, argumentName: string): string =>
-{
-  const argument = process.argv[2];
+type ScriptArguments<TNames extends readonly string[]> = { [TIndex in keyof TNames]: string; };
 
-  if (argument === undefined || process.argv.length !== 3)
+const hasArgumentPerName = <TNames extends readonly string[]>(
+  scriptArguments: readonly string[],
+  argumentNames: TNames,
+): scriptArguments is ScriptArguments<TNames> =>
+{
+  return scriptArguments.length === argumentNames.length;
+};
+
+export const readScriptArguments = <const TNames extends readonly string[]>(
+  scriptPath: string,
+  argumentNames: TNames,
+): ScriptArguments<TNames> =>
+{
+  const scriptArguments: readonly string[] = process.argv.slice(2);
+
+  if (!hasArgumentPerName(scriptArguments, argumentNames))
   {
-    throw new Error(`Run it as node ${scriptPath} <${argumentName}>.`);
+    throw new Error(`Run it as node ${scriptPath} ${argumentNames.map((name) => `<${name}>`).join(' ')}.`);
   }
 
-  return argument;
+  return scriptArguments;
 };
 
 export const reportScriptFailures = (failureLines: string[]): void =>
 {
   for (const failureLine of failureLines)
   {
-    console.log(formatWorkflowAnnotation('error', failureLine));
+    console.log(formatWorkflowAnnotation({ level: 'error', message: failureLine }));
   }
 
   process.exitCode = 1;

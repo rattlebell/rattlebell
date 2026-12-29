@@ -2,13 +2,16 @@ import type { LockedPackage } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { YankedVersion } from '@rattlebell/contract/package-document';
 
+import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import {
   formatPackageDisplayName,
   formatPackageVersionDisplayName,
   listPackageEntries,
 } from '@rattlebell/contract/names';
+import { DEPRECATED_VERSION_INSTALLS_TEXT, formatDeprecationLine } from '@rattlebell/contract/version-notice-text';
+import { formatRefusedVersions, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
-import type { InstallReport, InstallResult } from '../commands/install.ts';
+import type { BroughtPackages, InstallReport, InstallResult } from '../commands/install.ts';
 import type { DeprecatedVersion, UncheckedPackage, WaivedLockedVersion } from '../resolve/locked-versions.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import type { PassedOverPackage } from '../resolve/resolve.ts';
@@ -18,11 +21,10 @@ import { formatWaivingListNote } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
-import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 import { formatReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
-import { formatRefusedVersions, formatVersionRefusal } from '../resolve/version-refusals.ts';
 import { buildAside, buildStatus, buildStatusRow, parseProse, shouldShowDetail } from './blocks.ts';
-import { DEPRECATED_VERSION_INSTALLS_TEXT, formatDeprecationLine } from './version-notice-text.ts';
+import { listFindingBlocks } from './finding-blocks.ts';
+import { DEPRECATED_VERSION_INSTALLS_TEXT, formatDeprecationLine } from '@rattlebell/contract/version-notice-text';
 
 type CountedText = {
   count: number;
@@ -42,29 +44,9 @@ const isPathPackage = ([, entry]: [PackageName, LockedPackage]): boolean =>
   return entry.source === 'path';
 };
 
-// One block for each kind of what a command found, with the lines of each package; none for a kind without a package.
-export const listPackageBlocks = <TItem>(params: {
-  state: 'attention' | 'broken';
-  items: TItem[];
-  formatTitle: (packages: string) => string;
-  buildLines: (item: TItem) => RichText[];
-  note: RichText | null;
-}): Block[] =>
+export const formatPackageCount = (count: number): string =>
 {
-  if (params.items.length === 0)
-  {
-    return [];
-  }
-
-  const lines = params.items.flatMap(params.buildLines);
-
-  return [
-    buildStatus({
-      state: params.state,
-      title: params.formatTitle(formatCount(params.items.length, 'package', 'packages')),
-      lines: params.note === null ? lines : [...lines, params.note],
-    }),
-  ];
+  return formatCount(count, 'package', 'packages');
 };
 
 export const formatYankedLine = (yanked: YankedVersion): string =>
@@ -82,10 +64,10 @@ const formatDeprecatedLine = (deprecated: DeprecatedVersion): string =>
 
 export const listDeprecatedBlocks = (deprecated: DeprecatedVersion[]): Block[] =>
 {
-  return listPackageBlocks({
+  return listFindingBlocks({
     state: 'attention',
     items: deprecated,
-    formatTitle: (packages) => `Deprecated: ${packages}`,
+    formatTitle: (count) => `Deprecated: ${formatPackageCount(count)}`,
     buildLines: (item) => [formatDeprecatedLine(item)],
     note: buildAside(DEPRECATED_VERSION_INSTALLS_TEXT),
   });
@@ -98,10 +80,10 @@ const formatUncheckedLine = (unchecked: UncheckedPackage): string =>
 
 export const listUncheckedBlocks = (unchecked: UncheckedPackage[]): Block[] =>
 {
-  return listPackageBlocks({
+  return listFindingBlocks({
     state: 'attention',
     items: unchecked,
-    formatTitle: (packages) => `Could not check ${packages} for a yank or the platform checks`,
+    formatTitle: (count) => `Could not check ${formatPackageCount(count)} for a yank or the platform checks`,
     buildLines: (item) => [formatUncheckedLine(item)],
     note: null,
   });
@@ -153,33 +135,33 @@ export const listInstallAttentionBlocks = (report: InstallReport): Block[] =>
   const waived = report.platform.unsafe;
 
   return [
-    ...listPackageBlocks({
+    ...listFindingBlocks({
       state: 'attention',
       items: report.yanks.yanked,
-      formatTitle: (packages) => `Yanked, but still locked: ${packages}`,
+      formatTitle: (count) => `Yanked, but still locked: ${formatPackageCount(count)}`,
       buildLines: (yanked) => [formatYankedLine(yanked)],
       note: buildAside('A locked version stays installed, but a new resolution does not take it'),
     }),
     ...listDeprecatedBlocks(report.deprecated),
     ...listUncheckedBlocks(report.yanks.unchecked),
-    ...listPackageBlocks({
+    ...listFindingBlocks({
       state: 'attention',
       items: waived.filter(isWaiverNeeded),
-      formatTitle: (packages) => `The project waives the platform check of ${packages}`,
+      formatTitle: (count) => `The project waives the platform check of ${formatPackageCount(count)}`,
       buildLines: (entry) => [formatWaivedLine(entry)],
       note: null,
     }),
-    ...listPackageBlocks({
+    ...listFindingBlocks({
       state: 'attention',
       items: waived.filter((entry) => !isWaiverNeeded(entry)),
-      formatTitle: (packages) => `No longer in need of a waiver: ${packages}`,
+      formatTitle: (count) => `No longer in need of a waiver: ${formatPackageCount(count)}`,
       buildLines: (entry) => [formatWaivedLine(entry)],
       note: null,
     }),
-    ...listPackageBlocks({
+    ...listFindingBlocks({
       state: 'attention',
       items: report.passedOver,
-      formatTitle: (packages) => `Passed over versions of ${packages}`,
+      formatTitle: (count) => `Passed over versions of ${formatPackageCount(count)}`,
       buildLines: (passed) => [formatPassedOverLine(passed)],
       note: null,
     }),
@@ -197,14 +179,14 @@ export const formatLockfileState = (lockfileChanged: boolean): string =>
   return lockfileChanged ? 'written' : 'unchanged';
 };
 
-const buildPackagesRow = (result: InstallResult): StatusRow =>
+export const buildPackagesRow = (result: BroughtPackages): StatusRow =>
 {
   const lockedPackages = listPackageEntries(result.packages);
   const pathCount = lockedPackages.filter(isPathPackage).length;
 
   return buildStatusRow({
     state: 'done',
-    title: formatCount(lockedPackages.length, 'package', 'packages'),
+    title: formatPackageCount(lockedPackages.length),
     detail: formatNonzeroCounts([
       { count: result.downloaded.length, text: 'downloaded' },
       { count: lockedPackages.length - pathCount - result.downloaded.length, text: 'cached' },

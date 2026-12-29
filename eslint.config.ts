@@ -113,14 +113,15 @@ const proofSystemPortPatterns: ImportPattern[] = [
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-system.ts'),
 ];
 
-// What makes a project out of packages serves every proof system, so it knows the interface, the names of the folders of
-// a package, and no adapter.
-const proofProjectPatterns: ImportPattern[] = [
+// What makes a project out of packages, or a document out of an answer, serves every proof system, so it knows the
+// interface, the names of the folders of a package, and no adapter.
+const proofSystemNeutralPatterns: ImportPattern[] = [
   {
     regex: '^\\.(?!/(?:proof-system|source-folders)\\.ts$)',
-    message: 'proof-project.ts imports of its package only ./proof-system.ts and ./source-folders.ts.',
+    message:
+      'This file serves every proof system: it imports of its package only ./proof-system.ts and ./source-folders.ts.',
   },
-  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-project.ts'),
+  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'A file of packages/proof-system that knows no adapter'),
 ];
 
 // The workflow Pull request title runs its script on a checkout without an install, so the script loads
@@ -230,6 +231,32 @@ const checkerIsolationPattern: ImportPattern = {
   message: 'The folder isolation holds what the image runs to its promises, so src imports nothing of it.',
 };
 
+const editorApiPattern: ImportPattern = {
+  regex: '^vscode$',
+  message: 'Of apps/vscode/src, the folder editor and extension.ts alone know VS Code.',
+};
+
+const editorCorePattern: ImportPattern = {
+  regex: '^(\\.\\./)+(registry|editor|extension\\.ts$)',
+  message: 'The folder core decides over values, so it imports nothing of the folders registry and editor.',
+};
+
+const editorRegistryPattern: ImportPattern = {
+  regex: '^(\\.\\./)+(editor|extension\\.ts$)',
+  message: 'The folder editor builds on the folder registry, so registry imports nothing of it.',
+};
+
+const BELL_COMMAND_FILE = 'apps/vscode/src/core/bell-command.ts';
+
+// What VS Code loads for each JSON file a user opens, before a rattlebell.json is among them.
+const editorEntryPattern: ImportPattern = {
+  regex:
+    '^(?!(?:vscode|\\./core/bell-command\\.ts|\\./editor/manifest-document\\.ts|@rattlebell/contract/manifest-file-name)$)',
+  message:
+    'The entry of the extension loads no schema: it and what it imports take values only of vscode, core/bell-command.ts, editor/manifest-document.ts, and @rattlebell/contract/manifest-file-name; the rest comes by import() of editor/manifest-features.ts.',
+  allowTypeImports: true,
+};
+
 type RestrictedFolder = {
   // Ends in a slash.
   path: string;
@@ -246,6 +273,8 @@ const restrictedFolders: RestrictedFolder[] = [
   { path: 'apps/cli/src/toolchain/', patterns: [belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/docker/', patterns: [dockerUserPattern] },
   { path: 'apps/cli/terminal-picture/', patterns: [terminalPicturePattern] },
+  { path: 'apps/vscode/src/core/', patterns: [editorApiPattern, editorCorePattern] },
+  { path: 'apps/vscode/src/registry/', patterns: [editorApiPattern, editorRegistryPattern] },
 ];
 
 const getFolderPatterns = (file: string): ImportPattern[] =>
@@ -293,7 +322,8 @@ const pureFiles: PureFile[] = [
   { file: 'packages/release/src/third-party-notices.ts' },
   { file: 'packages/resolver/src/**' },
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
-  { file: 'packages/proof-system/src/proof-project.ts', patterns: proofProjectPatterns },
+  { file: 'packages/proof-system/src/proof-project.ts', patterns: proofSystemNeutralPatterns },
+  { file: 'packages/proof-system/src/contracts-document.ts', patterns: proofSystemNeutralPatterns },
   { file: 'packages/proof-system/src/proof-names.ts' },
   { file: 'packages/proof-system/src/source-folders.ts' },
   { file: 'packages/proof-system/src/tool-python.ts' },
@@ -305,11 +335,14 @@ const pureFiles: PureFile[] = [
     nodeImports: { moduleName: 'node:util', importNames: ['parseArgs'] },
   },
   { file: 'apps/cli/src/lib/bell-install.ts' },
+  { file: 'apps/cli/src/lib/package-manager-ids.ts' },
   { file: 'apps/cli/src/resolve/**' },
   // A spec holds the workflow against the docs, which it reads from the disk.
   { file: 'apps/cli/src/scaffold/!(*.spec).ts' },
   { file: 'apps/cli/src/update-notice/rules.ts' },
   { file: 'apps/cli/release/npm-release-tag.ts' },
+  { file: 'apps/cli/release/binary-names.ts' },
+  { file: 'apps/cli/release/package-managers/**' },
   { file: 'apps/cli/release/changelog.ts', patterns: [installFreeReleaseNotesPattern] },
   { file: 'apps/cli/release/pull-request-title.ts', patterns: [installFreeTitleCheckPattern] },
   { file: 'apps/cli/terminal-picture/environment.ts' },
@@ -332,6 +365,7 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/src/terminal/bar-legend.ts' },
   { file: 'apps/cli/src/terminal/colors.ts' },
   { file: 'apps/cli/src/terminal/draw-plain.ts' },
+  { file: 'apps/cli/src/terminal/text-columns.ts' },
   {
     file: 'apps/cli/src/terminal/draw-person.ts',
     // As for frame.ts below.
@@ -346,6 +380,8 @@ const pureFiles: PureFile[] = [
     // rule of the pure files holds that option.
     nodeImports: { moduleName: 'node:util', importNames: ['styleText'] },
   },
+  { file: 'apps/vscode/src/core/**' },
+  { file: BELL_COMMAND_FILE, patterns: [...getFilePatterns(BELL_COMMAND_FILE), editorEntryPattern] },
 ];
 
 const terminalWriteMessage =
@@ -392,6 +428,10 @@ export default defineConfig(
     ...getPartPatterns('apps/cli/src/**'),
     terminalEntryPattern,
     proofSystemAdapterPattern,
+  ]),
+  restrictImports(['apps/vscode/src/extension.ts', 'apps/vscode/src/editor/manifest-document.ts'], [
+    ...getPartPatterns('apps/vscode/src/**'),
+    editorEntryPattern,
   ]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   restrictImports(['apps/cli/release/print-changelog-section.ts', 'apps/cli/release/checkout.ts'], [

@@ -1,14 +1,98 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ListedCheckAnswer } from '@rattlebell/contract/checks';
+import type { OpenGoal } from '@rattlebell/proof-system/proof-system';
+
+import type { GoalLine } from './answer-text.ts';
 
 import { checkAnswerSchema } from '@rattlebell/contract/checks';
 
-import { formatCheckAnswer, formatSourceMessage, formatSourcePlace } from './answer-text.ts';
+import { buildSpecGoalsAnswer, specDetailedGoal } from '../testing/proof-system.ts';
+import { describeProofAnswer, formatCheckAnswer, formatSourceMessage, formatSourcePlace } from './answer-text.ts';
 
 const place = { path: 'src/lib.rt', line: 12, column: 5 };
 const areaGoal = { place: place, functionName: 'geometry::area', message: 'postcondition not satisfied' };
 const packageBelow = { name: 'acme__geometry', version: '1.2.0' };
+
+const DETAILED_GOAL_TEXT = 'src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)';
+const BREAKING_VALUES_TEXT = 'fails at a = 2147483648, b = 2147483648';
+
+const listProofGoalLines = (goal: OpenGoal, isVerbose = false): GoalLine[] =>
+{
+  return describeProofAnswer(buildSpecGoalsAnswer([goal]), isVerbose).goalLines;
+};
+
+describe('describeProofAnswer', () =>
+{
+  it('puts the values that break a goal below it, then each known fact once by its name', () =>
+  {
+    expect(describeProofAnswer(buildSpecGoalsAnswer([specDetailedGoal]), false)).toEqual({
+      clause: '1 open goal',
+      goalLines: [{ text: DETAILED_GOAL_TEXT, details: [BREAKING_VALUES_TEXT, 'known: this-call, requires'] }],
+    });
+  });
+
+  it('gives each fact whole where the reader asks for all, with its line breaks', () =>
+  {
+    expect(listProofGoalLines(specDetailedGoal, true)).toEqual([{
+      text: DETAILED_GOAL_TEXT,
+      details: [
+        BREAKING_VALUES_TEXT,
+        'known: this-call : ThisCall',
+        'known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b',
+        'known: requires : { a : ℕ;\n      b : ℕ; }',
+      ],
+    }]);
+  });
+
+  it('says why the values say less, in brackets', () =>
+  {
+    const brokenBy = { values: [{ name: 'a', value: '7' }], caveat: 'the tactic left out\nfacts' };
+
+    expect(listProofGoalLines({ ...specDetailedGoal, brokenBy: brokenBy, facts: [] })).toEqual([
+      { text: DETAILED_GOAL_TEXT, details: ['fails at a = 7 (the tactic left out facts)'] },
+    ]);
+  });
+
+  it('shows no character nobody sees, and no line break of a value or a name', () =>
+  {
+    const brokenBy = { values: [{ name: 'a\u202E', value: '7\n8' }], caveat: null };
+
+    const facts = [{ name: 'b\nc', text: 'd\u202E' }];
+    const goal: OpenGoal = { ...specDetailedGoal, brokenBy: brokenBy, facts: facts };
+
+    expect(listProofGoalLines(goal)).toEqual([
+      { text: DETAILED_GOAL_TEXT, details: ['fails at a = 7 8', 'known: b c'] },
+    ]);
+    expect(listProofGoalLines(goal, true)).toEqual([
+      { text: DETAILED_GOAL_TEXT, details: ['fails at a = 7 8', 'known: b c : d'] },
+    ]);
+  });
+
+  it.each([false, true])('has no line for what the proof system does not say, with isVerbose %s', (isVerbose) =>
+  {
+    expect(listProofGoalLines({ ...specDetailedGoal, brokenBy: null, facts: [] }, isVerbose)).toEqual([
+      { text: DETAILED_GOAL_TEXT, details: [] },
+    ]);
+    expect(listProofGoalLines(areaGoal, isVerbose)).toEqual([
+      { text: 'src/lib.rt:12:5 in geometry::area: postcondition not satisfied', details: [] },
+    ]);
+  });
+
+  it('counts at the end the goals not listed', () =>
+  {
+    expect(describeProofAnswer(buildSpecGoalsAnswer([specDetailedGoal, areaGoal], 5), true).goalLines.at(-1))
+      .toEqual({ text: 'and 3 more goals not listed', details: [] });
+  });
+
+  it('describes an answer without an open goal as a check does', () =>
+  {
+    expect(describeProofAnswer({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 1 } }, true)).toEqual({
+      clause: 'undecided, since the timeout of 1 second stopped the proof',
+      goalLines: [],
+    });
+  });
+});
 
 describe('formatSourcePlace', () =>
 {
@@ -151,6 +235,12 @@ describe('formatCheckAnswer', () =>
       expect(formatCheckAnswer({ state: state, cause: null })).toBe(`${state}, for a cause this bell cannot show`);
     },
   );
+
+  it('says nothing of a goal beyond its message', () =>
+  {
+    expect(formatCheckAnswer(buildSpecGoalsAnswer([specDetailedGoal]))).toBe(`refused, with 1 unproved goal:
+  src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)`);
+  });
 
   it('counts the goals it lists where the platform counts fewer', () =>
   {

@@ -19,6 +19,7 @@ export const bellErrorStatus = {
   'proof-kit-not-found': 404,
   'toolchain-not-found': 404,
   'program-not-found': 404,
+  'advisory-not-found': 404,
   'name-taken': 409,
   'version-exists': 409,
   'unpublish-window-closed': 409,
@@ -32,6 +33,7 @@ export const bellErrorStatus = {
   'path-dependency-refused': 422,
   'private-package-refused': 422,
   'dependency-unsatisfied': 422,
+  'version-unsatisfied': 422,
   'rate-limited': 429,
   'internal': 500,
   'not-implemented': 501,
@@ -43,12 +45,12 @@ export const bellErrorStatus = {
   'lockfile-frozen': null,
   'resolution-conflict': null,
   'resolution-gave-up': null,
-  'version-unsatisfied': null,
   'release-age-unmet': null,
   'version-yanked': null,
   'version-not-accepted': null,
   'toolchain-not-pinned': null,
   'toolchain-not-installed': null,
+  'toolchain-too-old': null,
   'host-unsupported': null,
   'docker-not-found': null,
   'docker-not-running': null,
@@ -57,6 +59,8 @@ export const bellErrorStatus = {
   'disk-space-insufficient': null,
   'not-logged-in': null,
   'registry-unreachable': null,
+  'network-required': null,
+  'not-stored': null,
   'oidc-token-unavailable': null,
   'manifest-exists': null,
   'folder-exists': null,
@@ -78,6 +82,8 @@ export const bellErrorStatus = {
   'tarball-exists': null,
   'not-in-graph': null,
   'confirmation-required': null,
+  // For a request that must not simply run again, unlike one that ends with registry-unreachable.
+  'outcome-unknown': null,
 } as const satisfies Record<string, number | null>;
 
 export type BellErrorCode = keyof typeof bellErrorStatus;

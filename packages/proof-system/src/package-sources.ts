@@ -7,8 +7,9 @@ import { dirname, join, posix } from 'node:path';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { loadProgramEntries } from './package-programs.ts';
-import { PROGRAMS_FOLDER_NAME, sourceFolderNames } from './source-folders.ts';
+import { loadFolderEntries } from './package-entries.ts';
+import { PROGRAMS_FOLDER_NAME } from './package-programs.ts';
+import { sourceFolderNames } from './source-folders.ts';
 
 // Every function here reads an entry as it stands, so a link is neither a file nor a folder and never followed, and
 // throws an error of the file system as it is.
@@ -20,45 +21,92 @@ const listFolderNames = async (folderPath: string): Promise<string[]> =>
   return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
 };
 
-// The paths of the files below the folder, each relative to rootFolderPath, with forward slashes. A folder whose name
-// starts with a dot holds no source and is not even listed, because another command can write to it meanwhile, as to the
-// .rattlebell of a project.
-const findFilePaths = async (rootFolderPath: string, relativeFolderPath: string): Promise<string[]> =>
+type EntryPredicate = (entry: Dirent) => boolean;
+
+// The paths of the searched entries below the folder, each relative to rootFolderPath, with forward slashes. A folder
+// whose name starts with a dot holds no source and is not even listed, because another command can write to it meanwhile,
+// as to the .rattlebell of a project.
+const findEntryPaths = async (params: {
+  rootFolderPath: string;
+  relativeFolderPath: string;
+  isSearchedEntry: EntryPredicate;
+}): Promise<string[]> =>
 {
-  const entries = await readdir(join(rootFolderPath, relativeFolderPath), { withFileTypes: true });
-  const filePaths: string[] = [];
+  const entries = await readdir(join(params.rootFolderPath, params.relativeFolderPath), { withFileTypes: true });
+  const entryPaths: string[] = [];
 
   for (const entry of entries)
   {
-    const relativePath = `${relativeFolderPath}/${entry.name}`;
+    const relativePath = `${params.relativeFolderPath}/${entry.name}`;
 
-    if (entry.isFile())
+    if (params.isSearchedEntry(entry))
     {
-      filePaths.push(relativePath);
+      entryPaths.push(relativePath);
     }
 
     if (entry.isDirectory() && !entry.name.startsWith('.'))
     {
-      filePaths.push(...await findFilePaths(rootFolderPath, relativePath));
+      const nestedEntryPaths = await findEntryPaths({
+        rootFolderPath: params.rootFolderPath,
+        relativeFolderPath: relativePath,
+        isSearchedEntry: params.isSearchedEntry,
+      });
+
+      entryPaths.push(...nestedEntryPaths);
     }
   }
 
-  return filePaths;
+  return entryPaths;
+};
+
+// The searched entries at any depth below the named folders that folderPath holds, each relative to it.
+const findFolderEntryPaths = async (params: {
+  folderPath: string;
+  folderNames: string[];
+  isSearchedEntry: EntryPredicate;
+}): Promise<string[]> =>
+{
+  const heldFolderNames = await listFolderNames(params.folderPath);
+  const entryPaths: string[] = [];
+
+  for (const folderName of heldFolderNames.filter((name) => params.folderNames.includes(name)))
+  {
+    const folderEntryPaths = await findEntryPaths({
+      rootFolderPath: params.folderPath,
+      relativeFolderPath: folderName,
+      isSearchedEntry: params.isSearchedEntry,
+    });
+
+    entryPaths.push(...folderEntryPaths);
+  }
+
+  return entryPaths;
+};
+
+export const findFolderFilePaths = async (folderPath: string, folderNames: string[]): Promise<string[]> =>
+{
+  return findFolderEntryPaths({
+    folderPath: folderPath,
+    folderNames: folderNames,
+    isSearchedEntry: (entry) => entry.isFile(),
+  });
+};
+
+// Without a link whose own name starts with a dot.
+export const findFolderLinkPaths = async (folderPath: string, folderNames: string[]): Promise<string[]> =>
+{
+  return findFolderEntryPaths({
+    folderPath: folderPath,
+    folderNames: folderNames,
+    isSearchedEntry: (entry) => entry.isSymbolicLink() && !entry.name.startsWith('.'),
+  });
 };
 
 // The files of any kind in the folders of one package, or of one program below bins/, that hold its sources, each
 // relative to that package or program.
 export const findSourceFolderFilePaths = async (folderPath: string): Promise<string[]> =>
 {
-  const folderNames = await listFolderNames(folderPath);
-  const filePaths: string[] = [];
-
-  for (const folderName of folderNames.filter((name) => sourceFolderNames.includes(name)))
-  {
-    filePaths.push(...await findFilePaths(folderPath, folderName));
-  }
-
-  return filePaths;
+  return findFolderFilePaths(folderPath, sourceFolderNames);
 };
 
 export type PackageSource = {
@@ -84,7 +132,7 @@ const findPackageSource = (filePath: string): PackageSource | null =>
 export const findPackageFilePaths = async (packageFolderPath: string): Promise<string[]> =>
 {
   const filePaths = await findSourceFolderFilePaths(packageFolderPath);
-  const programEntries = await loadProgramEntries(packageFolderPath);
+  const programEntries = await loadFolderEntries(packageFolderPath, PROGRAMS_FOLDER_NAME);
   // Each folder counts, also one no build takes as a program.
   const programFolders = programEntries === 'linked' ? [] : programEntries.filter((entry) => entry.isDirectory());
 

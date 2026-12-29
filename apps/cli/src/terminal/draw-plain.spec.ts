@@ -39,6 +39,19 @@ no contract  1,999  >99 %
 `);
   });
 
+  it('writes the details of a line one step deeper, each line of them', () =>
+  {
+    const lines = ['a line', { text: 'a goal', details: ['one\ntwo', 'three'] }];
+
+    expect(drawPlainBlocks([buildStatus({ state: 'broken', title: 'app', lines: lines })])).toBe(`app
+  a line
+  a goal
+    one
+    two
+    three
+`);
+  });
+
   it('names a command by the full name of bell, in backticks within a sentence', () =>
   {
     expect(drawPlainBlocks([buildNote(parseProse('Run `bell build` or `make`.'))])).toBe(
@@ -78,6 +91,15 @@ app → json
     {
       expect(drawPlainBlocks([{ kind: 'verbatim', text: text }])).toBe(text);
     }
+  });
+
+  it('writes each line of a quote as it is, but for its control characters', () =>
+  {
+    const quote: Block = { kind: 'quote', text: `Call:\n\n\tjoin(a,  b)\n    ${'word '.repeat(40)}end\x1b[2J` };
+
+    expect(drawPlainBlocks([{ kind: 'section', title: 'Details', body: [quote] }])).toBe(
+      `Details:\n  Call:\n\n  \tjoin(a,  b)\n      ${'word '.repeat(40)}end\n`,
+    );
   });
 
   it('writes nothing for no block', () =>

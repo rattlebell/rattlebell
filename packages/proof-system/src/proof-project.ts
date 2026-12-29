@@ -1,7 +1,7 @@
 import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 
-import type { PackagePrograms, ProofCrate, ProofProject, SourceError } from './proof-system.ts';
+import type { PackageEntries, PackagePrograms, ProofCrate, ProofProject, SourceError } from './proof-system.ts';
 
 import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
@@ -148,12 +148,12 @@ export const namePackagePrograms = (params: {
   return { programNames: joinProgramNames(rootProgramName, programs), programs: programs };
 };
 
-// The faults of the programs below bins/ as errors of the root, which name no place in a file.
-export const listProgramErrors = (rootName: PackageName, programs: PackagePrograms): SourceError[] =>
+// The faults of a folder of the package, such as bins/, as errors of its crate, which name no place in a file.
+export const listEntryErrors = (packageName: PackageName, entries: PackageEntries<unknown>): SourceError[] =>
 {
-  return programs.faults.map((fault) =>
+  return entries.faults.map((fault) =>
   {
-    return { crateName: rootName, message: fault, place: null };
+    return { crateName: packageName, message: fault, place: null };
   });
 };
 

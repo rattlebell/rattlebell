@@ -10,14 +10,17 @@ import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/chi
 
 import { createProjectFolder } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { rememberProof } from '../lib/known-proof.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
-import { buildNext } from '../output/blocks.ts';
+import { buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
+import { getFindingsExitStatus } from '../output/finding-blocks.ts';
 import {
   buildProvedBlock,
   buildUnprovedBlock,
   countAnswers,
   listPackageLines,
+  listPackageRowStates,
   listPersonPackageBlocks,
 } from '../output/proof-report.ts';
 import { countUnprovedGoals, describeCheckAnswer } from '../resolve/answer-text.ts';
@@ -100,6 +103,14 @@ export const checkCommand: Command<'check', CheckResult> = {
       return outcome;
     }
 
+    await rememberProof({
+      store: context.store,
+      projectFolderPath: project.folderPath,
+      provedBy: COMMAND_TEXT,
+      outcome: outcome.value,
+      report: context.report,
+    });
+
     return {
       success: true,
       value: {
@@ -120,9 +131,11 @@ export const checkCommand: Command<'check', CheckResult> = {
       ? buildProvedBlock({ packages: packages, state: 'verdict', title: 'Every contract holds' })
       : buildUnprovedBlock(packages, []);
 
+    const testNote = buildNote(parseAsideProse('`bell check` runs no test, `bell test` does'));
+
     if (reader.form === 'plain')
     {
-      return [summary, ...listPackageLines(packages, describeCheckAnswer)];
+      return [summary, ...listPackageLines(packages, describeCheckAnswer), testNote];
     }
 
     const hasOpenGoal = packages.some((crate) => countUnprovedGoals(crate.answer) > 0);
@@ -134,16 +147,12 @@ export const checkCommand: Command<'check', CheckResult> = {
         describeAnswer: describeCheckAnswer,
         isVerbose: reader.isVerbose,
       }),
+      testNote,
       ...(hasOpenGoal ? [buildNext({ command: 'prove', text: 'work on the open goals' })] : []),
     ];
   },
   exitStatus: (result) =>
   {
-    if (countAnswers(result.packages, 'refused') > 0)
-    {
-      return 2;
-    }
-
-    return isEveryPackageAccepted(result.packages) ? 0 : 3;
+    return getFindingsExitStatus(listPackageRowStates(result.packages));
   },
 };

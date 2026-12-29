@@ -3,13 +3,22 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageVersion } from '@rattlebell/contract/package-document';
 
+import {
+  buildSpecAcceptedCheck,
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+  specAcceptedElsewhere,
+  specDeprecation,
+  specOtherCompiler,
+} from '@rattlebell/contract/package-document.fixtures';
 import { rangeSchema } from '@rattlebell/contract/versions';
+import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refusals.fixtures';
 
 import '../testing/dependency-command-mocks.ts';
 
 import type { OutdatedResult } from './outdated.ts';
 
-import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import {
@@ -18,6 +27,7 @@ import {
   buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
+  buildSpecOfflineCommandContext,
   buildSpecPinnedManifest,
   publishSpecPackage,
   resetSpecWorld,
@@ -25,16 +35,7 @@ import {
   toSpecName,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import {
-  buildSpecAcceptedCheck,
-  buildSpecIntegrity,
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
-  specAcceptedElsewhere,
-  specAcceptedElsewhereRefusal,
-  specDeprecation,
-  specOtherCompiler,
-} from '../testing/package-documents.ts';
+import { buildSpecIntegrity } from '../testing/package-documents.ts';
 import { outdatedCommand } from './outdated.ts';
 import { updateCommand } from './update.ts';
 
@@ -596,6 +597,24 @@ warning  Deprecated: 1 package
         'yaml     indirect    0.3.0   removed  0.4.0',
       ].join('\n'),
     );
+  });
+
+  it('names in one error each document a run offline lacks, also of packages the update would drop', async () =>
+  {
+    publishSpecPackage('http', ['1.0.0']);
+    specWorld.manifest = buildSpecManifest({ http: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      http: buildLockedRegistryPackage('http', '1.0.0'),
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+      yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
+    });
+
+    const error = getSpecError(
+      await outdatedCommand.run({ options: {}, positionals: [] }, buildSpecOfflineCommandContext()),
+    );
+
+    expect(error.code).toBe('not-stored');
+    expect(error.message).toContain('does not hold the document of json and the document of yaml.');
   });
 
   it('passes on a resolution that fails', async () =>
