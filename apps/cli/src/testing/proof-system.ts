@@ -33,6 +33,7 @@ import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecProofOutcome } from '@rattlebell/proof-system/proof-outcome.fixtures';
 
 import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from '../lib/store.ts';
@@ -184,15 +185,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
 
       // No command reads the proved programs.
       return outcome.success
-        ? {
-          success: true,
-          value: {
-            proofInputDigest: null,
-            findings: { entries: [], isComplete: true },
-            ...outcome.value,
-            programs: [],
-          },
-        }
+        ? { success: true, value: buildSpecProofOutcome({ ...outcome.value, programs: [] }) }
         : outcome;
     },
     proveProjectInDetail: async (run) =>

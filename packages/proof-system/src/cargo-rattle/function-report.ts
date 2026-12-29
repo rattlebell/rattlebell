@@ -17,6 +17,7 @@ import {
   takeSourceError,
   toolErrorLineSchema,
   toolPlaceShape,
+  variadicTypeSchema,
 } from './diagnostic-lines.ts';
 import { findSourcePlace } from './tool-project.ts';
 
@@ -66,7 +67,7 @@ const functionLineSchema = z.object({
   parameters: z.array(z.object({
     name: z.string().nullable(),
     mode: z.enum(['value', 'shared', 'mutable', 'pinned', 'variadic']),
-    type: typeSchema,
+    type: z.union([typeSchema, variadicTypeSchema]),
   })),
   result: typeSchema,
   clauses: z.array(clauseSchema),

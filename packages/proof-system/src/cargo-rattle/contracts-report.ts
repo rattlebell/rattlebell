@@ -2,7 +2,7 @@ import type { OfferedClause, OfferedFunction, OfferedType } from '@rattlebell/co
 import type { Result } from '@rattlebell/contract/errors';
 import type { ForeignLine, ForeignText } from '@rattlebell/contract/foreign-text';
 
-import type { ContractsOutcomeLoaded, ProjectRunTimedOut, SourcesRejected } from '../proof-system.ts';
+import type { ContractsOutcomeLoaded, ProjectRunUnanswered } from '../proof-system.ts';
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
@@ -28,6 +28,7 @@ import {
   takeSourceError,
   toolErrorLineSchema,
   toolPlaceShape,
+  variadicTypeSchema,
 } from './diagnostic-lines.ts';
 import { findDocComment, indexSourceText } from './doc-comments.ts';
 import { findSourcePlace } from './tool-project.ts';
@@ -41,12 +42,6 @@ type LinePlace = z.output<typeof placeSchema>;
 
 // What each `$name` of a text that a macro wrote stands for, by that name.
 const macroValuesSchema = z.record(z.string(), z.string());
-
-// The tool writes a variadic parameter with a type of two nulls.
-const parameterTypeSchema = z.union([
-  typeUseSchema,
-  z.object({ written: z.null(), resolved: z.null() }).transform(() => null),
-]);
 
 const clauseSchema = z.object({
   kind: foreignLineSchema,
@@ -93,7 +88,7 @@ const offeredFunctionLineSchema = z.object({
   parameters: z.array(z.object({
     name: foreignLineSchema.nullable(),
     mode: passingSchema,
-    type: parameterTypeSchema,
+    type: z.union([typeUseSchema, variadicTypeSchema]),
   })),
   result: typeUseSchema,
   clauses: z.array(clauseSchema),
@@ -470,7 +465,7 @@ const LIST_CUT_OFF_TEXT = 'the list of contracts was cut off';
 // Fails with the fault of the machine or of the tool.
 export const readContractsOutcome = (
   run: ContractsRun,
-): Result<ContractsOutcomeListed | SourcesRejected | ProjectRunTimedOut, string> =>
+): Result<ContractsOutcomeListed | ProjectRunUnanswered, string> =>
 {
   if (run.end.kind === 'timed-out')
   {

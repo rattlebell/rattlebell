@@ -387,7 +387,8 @@ export type ContractParameter = {
   name: string | null;
   // A clause reads a shared one as it is now, and a mutable one before and after the call.
   passing: 'value' | 'shared' | 'mutable' | 'pinned' | 'variadic';
-  type: ContractType;
+  // null for a variadic one.
+  type: ContractType | null;
 };
 
 export type ContractClause = {
@@ -453,7 +454,7 @@ type FunctionsOutcomeLoaded = {
   functions: FunctionContract[];
 };
 
-export type FunctionsOutcome = FunctionsOutcomeLoaded | SourcesRejected | ProjectRunTimedOut;
+export type FunctionsOutcome = FunctionsOutcomeLoaded | ProjectRunUnanswered;
 
 export type SourceText = {
   language: SourceLanguage;

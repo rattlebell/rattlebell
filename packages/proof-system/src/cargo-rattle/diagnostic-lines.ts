@@ -22,6 +22,9 @@ const lineNumberSchema = z.number().int().positive().nullable();
 
 export const toolPlaceShape = { line: lineNumberSchema, column: lineNumberSchema };
 
+// The tool writes a variadic parameter with a type of two nulls.
+export const variadicTypeSchema = z.object({ written: z.null(), resolved: z.null() }).transform(() => null);
+
 export const toolErrorLineSchema = z.object({
   reason: z.literal('error'),
   severity: z.enum(['error', 'warning']),

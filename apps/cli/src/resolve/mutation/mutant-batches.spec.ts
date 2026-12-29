@@ -6,10 +6,12 @@ import type { BuildOutcome, ProofFinding, ProofFindings, ProofOutcome } from '@r
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecProofOutcome } from '@rattlebell/proof-system/proof-outcome.fixtures';
 
 import type { BatchJudgement, MutantBatch } from './mutant-batches.ts';
 import type { Mutant } from './mutant.ts';
 
+import { specAcceptedAnswer } from '../../testing/proof-system.ts';
 import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from './mutant-batches.ts';
 import { buildSpecMutant, specRootName } from './mutant.fixtures.ts';
 
@@ -106,10 +108,6 @@ describe('judgeBuildError', () =>
   });
 });
 
-const accepted: CheckAnswer = {
-  state: 'accepted',
-  cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
-};
 const notReached: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
 const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 60 } };
 
@@ -135,15 +133,13 @@ const judge = (
 ): BatchJudgement =>
 {
   const findings: ProofFindings = { entries: entries, isComplete: options.isComplete ?? true };
-  const outcome: ProofOutcome = {
-    programs: [],
+  const outcome: ProofOutcome = buildSpecProofOutcome({
     crates: [
-      { name: otherName, version: version, answer: accepted },
+      { name: otherName, version: version, answer: specAcceptedAnswer },
       { name: specRootName, version: version, answer: answer },
     ],
     findings: findings,
-    proofInputDigest: null,
-  };
+  });
 
   return judgeProof({
     batch: batch,
@@ -165,7 +161,12 @@ describe('judgeProof', () =>
   const proofError = buildFinding(null, { place: { path: 'proofs/Lib.antt', line: 2, column: 3 } });
 
   it.each<{ title: string; judgement: BatchJudgement; states: string[]; open: MutantBatch[]; }>([
-    { title: 'accepts all', judgement: judge([a, b], accepted), states: ['a survived', 'b survived'], open: [] },
+    {
+      title: 'accepts all',
+      judgement: judge([a, b], specAcceptedAnswer),
+      states: ['a survived', 'b survived'],
+      open: [],
+    },
     {
       title: 'refuses one and leaves one undecided',
       judgement: judge([a, b, c], notReached, [
@@ -237,7 +238,7 @@ describe('judgeProof', () =>
       const entries = names
         .filter((_, index) => (seed >> index) % 2 === 1)
         .map((name, index) => buildFinding(name, { isRefusal: (seed >> (index + 3)) % 2 === 0 }));
-      const answer = [accepted, notReached, timedOutAnswer][seed % 3] ?? accepted;
+      const answer = [specAcceptedAnswer, notReached, timedOutAnswer][seed % 3] ?? specAcceptedAnswer;
       const judgement = judge(batch, answer, entries, { isComplete: seed % 7 < 4 });
       const mutantsAfter = [...judgement.settled.map((settled) => settled.mutant), ...judgement.open.flat()];
 

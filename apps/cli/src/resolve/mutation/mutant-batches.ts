@@ -8,7 +8,7 @@ import { canShareSubject, findFindingSubject, isSubjectOf } from '@rattlebell/pr
 import type { Mutant, MutantOutcome, MutationKind, SettledMutant } from './mutant.ts';
 
 import { formatCount } from '../../lib/format-count.ts';
-import { describeProofAnswer } from '../answer-text.ts';
+import { formatProofClause } from '../answer-text.ts';
 import { isEveryPackageAccepted, isTimedOutPackage } from '../package-answers.ts';
 import { areOverlapping } from './mutants.ts';
 
@@ -184,9 +184,7 @@ const getSingleOutcome = (mutant: Mutant, input: ProofJudgementInput): MutantOut
   }
 
   const rootAnswer = input.outcome.crates.find((crate) => crate.name === input.rootName)?.answer;
-  const answerText = rootAnswer === undefined
-    ? 'the proof gave no answer'
-    : describeProofAnswer(rootAnswer, false).clause;
+  const answerText = rootAnswer === undefined ? 'the proof gave no answer' : formatProofClause(rootAnswer);
 
   return { state: 'undecided', message: findings[0]?.message ?? answerText };
 };

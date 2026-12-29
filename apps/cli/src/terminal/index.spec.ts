@@ -8,6 +8,7 @@ import type { TerminalInput, TerminalScreen } from './index.ts';
 import type { TerminalRenderer } from './render.ts';
 
 import { buildStatus } from '../output/blocks.ts';
+import { buildSpecOutcome } from '../testing/command-outcome.ts';
 import { buildRecordedTerminalOutput } from '../testing/terminal-output.ts';
 import { canRedrawLine, createAskPerson, createTerminalRenderer, findPersonScreens } from './index.ts';
 
@@ -79,16 +80,9 @@ describe('createTerminalRenderer', () =>
       seed: 0,
     });
 
-    renderer.renderOutcome({
-      success: true,
-      value: {
-        result: null,
-        blocks: () => [],
-        exitStatus: 3,
-        annotations: [{ level: 'warning', message: 'Never used' }],
-      },
-      offlineAge: null,
-    });
+    renderer.renderOutcome(
+      buildSpecOutcome({ exitStatus: 3, annotations: [{ level: 'warning', message: 'Never used' }] }),
+    );
 
     expect(recorded.stderr).toEqual(example.stderr);
   });

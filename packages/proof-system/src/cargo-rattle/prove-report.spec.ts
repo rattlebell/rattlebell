@@ -10,6 +10,7 @@ import {
   machineFaultMessages,
   readSpecLines,
   specErrorLine,
+  specGoal,
   specProject,
   specProjectWithPrograms,
 } from './spec-project.fixtures.ts';
@@ -55,15 +56,6 @@ const detailedGoalLine = {
   ],
   notes: ['does not hold'],
   paste: [{ purpose: 'answer', file: 'proofs/', text: 'an answer\n' }],
-};
-
-const specGoal: CrateFindingGoal = {
-  kind: 'goal',
-  message: 'returns : ⟦result ≡ 2⟧ where result = 1',
-  place: { path: 'src/lib.rt', line: 4, column: 5 },
-  declaration: 'volume',
-  isTimedOut: false,
-  details: {},
 };
 
 const listSpecGoals = (report: ProveReport): CrateFindingGoal[] =>

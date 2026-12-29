@@ -3,7 +3,7 @@ import type { ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { FinishedProof } from './crate-answers.ts';
 import type { ToolRunEnd } from './diagnostic-lines.ts';
-import type { CrateFinding, CrateFindingGoal, CrateFindings, ProveEnd } from './prove-report.ts';
+import type { CrateFinding, CrateFindings, ProveEnd } from './prove-report.ts';
 import type { SpecLine } from './spec-project.fixtures.ts';
 import type { UnsupportedSettingName } from './tool-project.ts';
 
@@ -23,6 +23,7 @@ import {
   fullDiskMessage,
   machineFaultMessages,
   specErrorLine,
+  specGoal,
   specProgramProject,
   specProject,
   specProjectWithPrograms,
@@ -119,15 +120,6 @@ const programsRecord = buildSpecRecord({
 });
 
 const refusedEnd: Partial<ProveEnd> = { verdict: 'refused', exit_status: 101 };
-
-const specGoal: CrateFindingGoal = {
-  kind: 'goal',
-  message: 'returns : ⟦result ≡ 2⟧',
-  place: { path: 'src/lib.rt', line: 4, column: 5 },
-  declaration: 'volume',
-  isTimedOut: false,
-  details: {},
-};
 
 const buildRejection = (message: string): CrateFinding =>
 {
@@ -299,7 +291,7 @@ describe('readProofAnswers', () =>
         state: 'refused',
         cause: {
           kind: 'goals-unproved',
-          goals: [{ place: specGoal.place, functionName: 'volume', message: 'returns : ⟦result ≡ 2⟧' }],
+          goals: [{ place: specGoal.place, functionName: 'volume', message: specGoal.message }],
           goalCount: 3,
         },
       },

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildRefusedFindings } from './proof-findings.ts';
 import { KEPT_GOAL_MAX_COUNT } from './prove-report.ts';
-import { specProvedEnd } from './spec-project.fixtures.ts';
+import { specGoal, specProvedEnd } from './spec-project.fixtures.ts';
 
 const baseName = packageNameSchema.parse('acme__base');
 
@@ -24,23 +24,8 @@ const buildFindings = (entries: CrateFinding[], goalCount: number): ProveFinding
 describe('buildRefusedFindings', () =>
 {
   it.each<{ finding: CrateFinding; proofName: string | null; isRefusal: boolean; }>([
-    {
-      finding: { kind: 'goal', message: 'open', place: place, declaration: 'volume', isTimedOut: false, details: {} },
-      proofName: 'volume',
-      isRefusal: true,
-    },
-    {
-      finding: {
-        kind: 'goal',
-        message: 'given up',
-        place: place,
-        declaration: 'volume',
-        isTimedOut: true,
-        details: {},
-      },
-      proofName: 'volume',
-      isRefusal: false,
-    },
+    { finding: specGoal, proofName: 'volume', isRefusal: true },
+    { finding: { ...specGoal, isTimedOut: true }, proofName: 'volume', isRefusal: false },
     { finding: { kind: 'rejection', message: 'no such name', place: place }, proofName: null, isRefusal: true },
     { finding: { kind: 'unread-include', message: 'no file', place: place }, proofName: null, isRefusal: false },
     {

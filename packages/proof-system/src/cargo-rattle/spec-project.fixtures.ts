@@ -1,7 +1,7 @@
 import type { ProofProgram, ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolReport, ToolReportReader, ToolReportRun, ToolRunEnd } from './diagnostic-lines.ts';
-import type { ProveEnd } from './prove-report.ts';
+import type { CrateFindingGoal, ProveEnd } from './prove-report.ts';
 
 import { programNameSchema } from '@rattlebell/contract/names';
 
@@ -122,6 +122,15 @@ export const specProvedEnd: ProveEnd = {
   assumed: [],
   assumed_may_lack: false,
   alone: [],
+};
+
+export const specGoal: CrateFindingGoal = {
+  kind: 'goal',
+  message: 'returns : ⟦result ≡ 2⟧ where result = 1',
+  place: { path: 'src/lib.rt', line: 4, column: 5 },
+  declaration: 'volume',
+  isTimedOut: false,
+  details: {},
 };
 
 export const checkRefusedLine = { reason: 'check-finished', verdict: 'refused', exit_status: 101 };

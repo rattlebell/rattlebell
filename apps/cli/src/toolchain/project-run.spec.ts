@@ -10,6 +10,7 @@ import type { PythonProbe } from './host.ts';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+import { buildSpecProofOutcome } from '@rattlebell/proof-system/proof-outcome.fixtures';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { buildNamedRunCommand } from '../resolve/build-command.ts';
@@ -134,10 +135,7 @@ describe('openProofRun', () =>
   it.each<{ title: string; answer: BellResult<ProofOutcome>; lines: string[]; }>([
     {
       title: 'holds a routine line back when the run answers',
-      answer: {
-        success: true,
-        value: { programs: [], crates: [], findings: { entries: [], isComplete: true }, proofInputDigest: null },
-      },
+      answer: { success: true, value: buildSpecProofOutcome() },
       lines: ['warning: unused'],
     },
     {

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { programNameSchema } from '@rattlebell/contract/names';
+import { buildSpecProofOutcome } from '@rattlebell/proof-system/proof-outcome.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -73,12 +74,7 @@ const proveSpecPackages = async (params: {
 
         return params.outcome ?? {
           success: true,
-          value: {
-            crates: crates,
-            programs: programs,
-            findings: { entries: [], isComplete: true },
-            proofInputDigest: null,
-          },
+          value: buildSpecProofOutcome({ crates: crates, programs: programs }),
         };
       },
     },

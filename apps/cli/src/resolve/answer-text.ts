@@ -214,18 +214,19 @@ export const describeCheckAnswer = (answer: ListedCheckAnswer): AnswerDescriptio
   };
 };
 
-// The same for the author of the proofs, to whom an unproved goal is work that is open, with what helps to close it.
-export const describeProofAnswer = (answer: DetailedAnswer, isVerbose: boolean): AnswerDescription =>
+// For the author of the proofs, to whom an unproved goal is work that is open.
+export const formatProofClause = (answer: DetailedAnswer): string =>
 {
   const goalCount = countUnprovedGoals(answer);
 
-  if (goalCount === 0)
-  {
-    return describeCheckAnswer(answer);
-  }
+  return goalCount === 0 ? formatAnswerClause(answer) : formatCount(goalCount, 'open goal', 'open goals');
+};
 
+// Each goal comes with what helps to close it.
+export const describeProofAnswer = (answer: DetailedAnswer, isVerbose: boolean): AnswerDescription =>
+{
   return {
-    clause: formatCount(goalCount, 'open goal', 'open goals'),
+    clause: formatProofClause(answer),
     goalLines: listGoalLines(answer, (goal) => listGoalDetails(goal, isVerbose)),
   };
 };

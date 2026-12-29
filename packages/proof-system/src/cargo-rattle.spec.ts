@@ -24,6 +24,7 @@ import {
   greetingMainPackage,
   greetingPackage,
   greetingWithTestsPackage,
+  shapesPackage,
   shoutLintedPackage,
   shoutPackage,
   shoutWithProgramsPackage,
@@ -876,6 +877,33 @@ describe('loadContracts', () =>
     expect(result).toMatchObject({
       success: true,
       value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__greeting' }] },
+    });
+  });
+});
+
+describe('loadFunctions', () =>
+{
+  it.each(recordedVersions)('lists a function of another language with variadic parameters under %s', async (version) =>
+  {
+    const run = await createSpecRun([shapesPackage]);
+    const replayed = await replayRecordedRun('contracts-loaded', version);
+
+    const result = await createSpecProofSystem(replayed.startTool).loadFunctions(run);
+
+    expect(result).toMatchObject({
+      success: true,
+      value: {
+        kind: 'loaded',
+        functions: expect.arrayContaining([
+          expect.objectContaining({
+            path: 'acme__shapes::printf',
+            parameters: [
+              expect.objectContaining({ name: 'format', passing: 'value' }),
+              { name: null, passing: 'variadic', type: null },
+            ],
+          }),
+        ]) as unknown,
+      },
     });
   });
 });
