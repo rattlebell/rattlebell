@@ -105,7 +105,7 @@ A version can stand in two groups, such as one that is yanked and waived. Each f
   Fix: bell audit --fix
 ```
 
-Where the [minimum release age](/docs/dependencies#minimum-release-age) alone keeps [--fix](#bell-audit---fix) from a version no advisory reaches, one more line says from when that version installs and how to take it now: with a call of `bell add --allow-young`, or, for a package `rattlebell.json` does not list, with an entry in `minimumReleaseAgeExclude`.
+Where the [minimum release age](/docs/dependencies#minimum-release-age) alone keeps [--fix](#bell-audit---fix) from a version no advisory reaches, one more line says from when that version installs and how to take it now: with a call of `bell add --allow-young`, or, where that call would not take the version, as for a package `rattlebell.json` does not list, with an entry in `minimumReleaseAgeExclude`.
 
 A registry can send [no word on advisories](/docs/advisories#a-registry-without-advisories). The audit then names the packages it heard nothing about, and its exit status stays as it is.
 
@@ -121,7 +121,7 @@ A registry can send [no word on advisories](/docs/advisories#a-registry-without-
 
 A `bell update` that keeps a yanked version still exits with 0, so run `bell audit` again to see whether the version moved. The form of `bell add` that changes a range is `bell add <name>@<range>`.
 
-Without `--fix`, the command changes nothing and needs only `rattlebell.json` and `rattlebell.lock`, so it also answers for a lockfile that a frozen install refuses. Only the line about a version that is too young needs what a fix needs, such as the manifests of the path dependencies, and is left out without them. Its exit status tells a script what it found:
+Without `--fix`, the command changes nothing and needs only `rattlebell.json` and `rattlebell.lock`, so it also answers for a lockfile that a frozen install refuses. Only the line about a version that is too young needs what a fix needs, such as the manifests of the path dependencies; without them it is left out, and a notice says so. Its exit status tells a script what it found:
 
 | Status | Meaning                                                                                                                           |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -179,7 +179,7 @@ What it does not do:
 
 A package it cannot fix is listed under `Not fixed`, in the plan and in the result, with the reason and, where you can do something about it, the steps in their order. One it took to an older version is listed under `Moved to an older version`, with the reason why no newer one came. The reasons are:
 
-- The newer version is too young: the step is the call of `bell add --allow-young`, or the entry for `minimumReleaseAgeExclude`. Or wait, and run `bell audit --fix` again.
+- The newer version is too young: the step is the call of `bell add --allow-young`, or, where that call would not take the version, the entry for `minimumReleaseAgeExclude`. Or wait, and run `bell audit --fix` again.
 - A range or an override of your project keeps it out: the step is the call of `bell add` that changes the range, or the line to edit.
 - The range of another package of the registry keeps it out: depend on another version of that package, or ask its maintainers to publish one that takes the fixed version.
 - Every version without an advisory is yanked: only the owner can help.
