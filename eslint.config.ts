@@ -115,21 +115,21 @@ const proofSystemPortPatterns: ImportPattern[] = [
 
 const fileNameListFormat = new Intl.ListFormat('en');
 
-// A file outside a folder imports of it only its surface files.
-const forbidPastSurface = (params: {
-  // The folder as the file imports it. Every import that starts with it is refused but one of a surface file, so it ends
-  // in (?=/) where a sibling whose name starts the same is no part of the folder.
-  folderExpression: string;
-  surfaceFiles: string[];
-  // Who may import the surface files alone, up to the word only.
+// Of one place, a file imports only some files.
+const forbidAllBut = (params: {
+  // How every import of the place starts.
+  placeExpression: string;
+  // Behind that start.
+  allowedImports: string[];
+  // Who may import them alone, up to the word only.
   messageLead: string;
 }): ImportPattern =>
 {
-  const surfaceExpression = params.surfaceFiles.map((fileName) => fileName.replaceAll('.', '\\.')).join('|');
+  const allowedExpression = params.allowedImports.map((file) => file.replaceAll('.', '\\.')).join('|');
 
   return {
-    regex: `^${params.folderExpression}(?!/(?:${surfaceExpression})$)`,
-    message: `${params.messageLead} ${fileNameListFormat.format(params.surfaceFiles)}.`,
+    regex: `^${params.placeExpression}(?!(?:${allowedExpression})$)`,
+    message: `${params.messageLead} ${fileNameListFormat.format(params.allowedImports)}.`,
   };
 };
 
@@ -150,15 +150,13 @@ const buildProofSystemNeutralPatterns = (file: string): ImportPattern[] =>
     .filter((allowedFile) => allowedFile !== file)
     .map((allowedFile) => path.posix.relative(path.posix.dirname(file), allowedFile))
     .map((relativePath) => relativePath.startsWith('.') ? relativePath : `./${relativePath}`);
-  const allowedExpression = allowedImports.map((allowedImport) => allowedImport.replaceAll('.', '\\.')).join('|');
 
   return [
-    {
-      regex: `^(?!(?:${allowedExpression})$)\\.`,
-      message: `This file serves every proof system: it imports of its package only ${
-        fileNameListFormat.format(allowedImports)
-      }.`,
-    },
+    forbidAllBut({
+      placeExpression: '(?=\\.)',
+      allowedImports: allowedImports,
+      messageLead: 'This file serves every proof system: it imports of its package only',
+    }),
     forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'A file of packages/proof-system that knows no adapter'),
   ];
 };
@@ -184,15 +182,15 @@ const terminalFolderPattern: ImportPattern = {
     'A command reports events and returns data; the folder terminal alone renders them, and of apps/cli/src, bell.ts and main.ts alone call it.',
 };
 
-const terminalEntryPattern = forbidPastSurface({
-  folderExpression: '\\./terminal(?=/)',
-  surfaceFiles: ['index.ts', 'process-terminal.ts'],
+const terminalEntryPattern = forbidAllBut({
+  placeExpression: '\\./terminal/',
+  allowedImports: ['index.ts', 'process-terminal.ts'],
   messageLead: 'bell.ts and main.ts import of the folder terminal only',
 });
 
-const terminalPicturePattern = forbidPastSurface({
-  folderExpression: '(\\.\\./)+src/terminal(?=/)',
-  surfaceFiles: ['index.ts', 'process-terminal.ts', 'colors.ts', 'terminal-controls.ts'],
+const terminalPicturePattern = forbidAllBut({
+  placeExpression: '(\\.\\./)+src/terminal/',
+  allowedImports: ['index.ts', 'process-terminal.ts', 'colors.ts', 'terminal-controls.ts'],
   messageLead: 'The terminal picture imports of src/terminal only',
 });
 

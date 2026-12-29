@@ -78,7 +78,7 @@ export const listDirectDependencyCrates = (project: ProofProject): ProofCrate[] 
 
 export const nameDependencyPrograms = (
   crate: ProofCrate,
-  // As loadPackagePrograms of lib/installed-crates.ts reads them.
+  // As loadDependencyPrograms of lib/installed-crates.ts reads them.
   loadedPrograms: PackagePrograms,
 ): DependencyPrograms =>
 {

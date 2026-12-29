@@ -1,6 +1,5 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
-import type { PackageRules } from '@rattlebell/proof-system/package-rules';
 import type { ProofCrateSource } from '@rattlebell/proof-system/proof-crate';
 import type { CrateFolder, PackageEntries, PackagePrograms, ProofCrate } from '@rattlebell/proof-system/proof-system';
 
@@ -34,15 +33,12 @@ export type InstalledPackages = InstalledProjectFiles & {
   lockedPackages: LockedPackageSource[];
 };
 
-export const loadPackagePrograms = (
-  crate: ProofCrate,
-  rules: PackageRules,
-): Promise<BellResult<PackagePrograms>> =>
+export const loadDependencyPrograms = (crate: ProofCrate): Promise<BellResult<PackagePrograms>> =>
 {
   return attemptFileSystemCall({
     action: packageReadActions.programs,
     path: crate.folderPath,
-    call: () => loadProofPrograms(crate, rules),
+    call: () => loadProofPrograms(crate, dependencyRules),
   });
 };
 

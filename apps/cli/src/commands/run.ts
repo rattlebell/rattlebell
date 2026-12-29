@@ -17,7 +17,6 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, listPackageNames, scriptNameSchema } from '@rattlebell/contract/names';
-import { dependencyRules } from '@rattlebell/proof-system/package-rules';
 import {
   getRootCrate,
   listEntryErrors,
@@ -25,7 +24,7 @@ import {
   namePackagePrograms,
 } from '@rattlebell/proof-system/proof-project';
 
-import { loadFolderPrograms, loadPackagePrograms } from '../lib/installed-crates.ts';
+import { loadDependencyPrograms, loadFolderPrograms } from '../lib/installed-crates.ts';
 import { formatPackageCall, parsePackageArgument, parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
@@ -399,7 +398,7 @@ const loadInstalledDependencies = async (namedRun: NamedRun): Promise<BellResult
     listDirectDependencyCrates(runProject.value.proofProject),
     async (crate): Promise<BellResult<DependencyPrograms>> =>
     {
-      const programs = await loadPackagePrograms(crate, dependencyRules);
+      const programs = await loadDependencyPrograms(crate);
 
       return programs.success
         ? { success: true, value: nameDependencyPrograms(crate, programs.value) }

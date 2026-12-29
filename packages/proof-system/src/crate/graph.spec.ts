@@ -13,7 +13,10 @@ const orderSpecCrates = (
   startNames: string[],
 ): Result<string[], CrateCycle<string> | string> =>
 {
-  const getSpecCrate = (name: string): SpecCrate => ({ name: name, usedNames: usedNamesByName[name] ?? [] });
+  const getSpecCrate = (name: string): SpecCrate =>
+  {
+    return { name: name, usedNames: usedNamesByName[name] ?? [] };
+  };
   const ordered = orderByUses({
     startCrates: startNames.map(getSpecCrate),
     listUsedNames: (crate) => crate.usedNames,

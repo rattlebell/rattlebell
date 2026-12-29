@@ -55,25 +55,30 @@ type FolderEntryNestedPackage = FolderEntryBase & { kind: 'nested-package'; };
 
 type FolderEntry = FolderEntryFile | FolderEntryFolder | FolderEntryLink | FolderEntryNestedPackage;
 
-const loadFolderEntry = async (packageFolderPath: string, path: string, entry: Dirent): Promise<FolderEntry | null> =>
+const loadFolderEntry = async (params: {
+  packageFolderPath: string;
+  // Relative to the package.
+  path: string;
+  entry: Dirent;
+}): Promise<FolderEntry | null> =>
 {
-  const base: FolderEntryBase = { name: entry.name, path: path };
+  const base: FolderEntryBase = { name: params.entry.name, path: params.path };
 
-  if (entry.isSymbolicLink())
+  if (params.entry.isSymbolicLink())
   {
     return { ...base, kind: 'link' };
   }
 
-  if (entry.isDirectory())
+  if (params.entry.isDirectory())
   {
-    const entries = await listEntries(join(packageFolderPath, path));
+    const entries = await listEntries(join(params.packageFolderPath, params.path));
 
     return holdsPackageManifest(entries)
       ? { ...base, kind: 'nested-package' }
       : { ...base, kind: 'folder', entries: entries };
   }
 
-  return entry.isFile() ? { ...base, kind: 'file' } : null;
+  return params.entry.isFile() ? { ...base, kind: 'file' } : null;
 };
 
 // What stands directly below a folder of the package, in the order of the names and without one that starts with a dot.
@@ -83,7 +88,7 @@ export const loadFolderEntries = async (packageFolderPath: string, folderName: s
   const packageEntry = (await listEntries(packageFolderPath)).find((entry) => entry.name === folderName);
   const folder = packageEntry === undefined
     ? null
-    : await loadFolderEntry(packageFolderPath, folderName, packageEntry);
+    : await loadFolderEntry({ packageFolderPath: packageFolderPath, path: folderName, entry: packageEntry });
 
   if (folder === null || folder.kind === 'file')
   {
@@ -102,7 +107,11 @@ export const loadFolderEntries = async (packageFolderPath: string, folderName: s
 
   for (const entry of shownEntries)
   {
-    const folderEntry = await loadFolderEntry(packageFolderPath, `${folderName}/${entry.name}`, entry);
+    const folderEntry = await loadFolderEntry({
+      packageFolderPath: packageFolderPath,
+      path: `${folderName}/${entry.name}`,
+      entry: entry,
+    });
 
     if (folderEntry !== null)
     {
