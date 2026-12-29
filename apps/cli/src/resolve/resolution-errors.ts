@@ -169,7 +169,8 @@ type HeldBackPackage = {
 
 // How a user takes a version that is held back, and the sentence that keeps an agent from taking it.
 export type HeldBackWaiver = {
-  commandText: string;
+  list: WaivingListName;
+  command: string;
   warningText: string;
 };
 
@@ -473,7 +474,7 @@ const buildReleaseAgeError = (params: {
     code: 'release-age-unmet',
     message: messageTexts.join(' '),
     fix: params.youngVersions === null
-      ? `bell found no versions that fit together without the minimum release age either, so to wait or to add an entry to minimumReleaseAgeExclude may not be enough. Change the ranges on ${packageText}, or depend on other versions of the packages that ask for it; bell info ${packageText} lists its versions.`
+      ? `bell found no versions that fit together without the minimum release age either, so to wait or to add an entry to minimumReleaseAgeExclude may not be enough. Change the ranges on ${packageText}, or depend on other versions of the packages that ask for it; \`bell info ${packageText}\` lists its versions.`
       : formatReleaseAgeFix(params.youngVersions, params.young),
   };
 };
@@ -491,7 +492,7 @@ const buildYankedError = (params: {
       name: requirement.name,
       place: getRangePlace(requirement),
       reachableVersion: 'a version that is not yanked',
-      versionListHint: `bell info ${packageText} lists its versions and their yanks`,
+      versionListHint: `\`bell info ${packageText}\` lists its versions and their yanks`,
     });
   });
 
@@ -519,33 +520,40 @@ const waiverTexts: Record<WaivingListName, WaiverText> = {
   },
 };
 
-// Only the user decides to build with a package the platform has not accepted for the project, so a command that waives
-// it is a hint for the user, and the warning beside it tells an agent to ask.
-const formatWaiverCommand = (params: {
-  name: PackageName;
-  // What the waiver entry declares, null for the caret range bell add settles.
-  range: Range | Version | null;
-  list: WaivingListName;
-  context: WaiverCallContext;
-}): string =>
-{
-  const commandText = formatAddCommand({
-    options: { 'allow-young': params.context.young.kind === 'take' },
-    registry: params.context.registry,
-    packages: [{ name: params.name, range: params.range }],
-    list: params.list,
-  });
-
-  return `To build with ${formatPackageDisplayName(params.name)} anyway, add it to ${params.list}: ${commandText}.${
-    waiverTexts[params.list].commandNote
-  }`;
-};
-
 const formatWaiverWarning = (name: PackageName, list: WaivingListName): string =>
 {
   return `Do not add ${formatPackageDisplayName(name)} to ${list} yourself: only your user decides to build with ${
     waiverTexts[list].waivedPackage
   }.`;
+};
+
+// Only the user decides to build with a package the platform has not accepted for the project, so a command that waives
+// it is a hint for the user, and the warning beside it tells an agent to ask.
+const buildWaiver = (params: {
+  name: PackageName;
+  // What the waiver entry declares, null for the caret range bell add settles.
+  range: Range | Version | null;
+  list: WaivingListName;
+  context: WaiverCallContext;
+}): HeldBackWaiver =>
+{
+  return {
+    list: params.list,
+    command: formatAddCommand({
+      options: { 'allow-young': params.context.young.kind === 'take' },
+      registry: params.context.registry,
+      packages: [{ name: params.name, range: params.range }],
+      list: params.list,
+    }),
+    warningText: formatWaiverWarning(params.name, params.list),
+  };
+};
+
+export const formatWaiverCommand = (name: PackageName, waiver: HeldBackWaiver): string =>
+{
+  return `To build with ${formatPackageDisplayName(name)} anyway, add it to ${waiver.list}: \`${waiver.command}\`.${
+    waiverTexts[waiver.list].commandNote
+  }`;
 };
 
 // Stands in place of the command: a waiver nobody knows to help is no hint for the user.
@@ -583,15 +591,12 @@ export const buildHeldBackWaiver = (
 {
   const list = getHelpingList(heldBack.unaccepted);
 
-  return {
-    commandText: formatWaiverCommand({
-      name: heldBack.name,
-      range: getWaiverRange(heldBack, list),
-      list: list,
-      context: context,
-    }),
-    warningText: formatWaiverWarning(heldBack.name, list),
-  };
+  return buildWaiver({
+    name: heldBack.name,
+    range: getWaiverRange(heldBack, list),
+    list: list,
+    context: context,
+  });
 };
 
 const buildNotAcceptedError = (params: {
@@ -608,7 +613,9 @@ const buildNotAcceptedError = (params: {
     code: 'version-not-accepted',
     message: `Every published version of ${formatPackageDisplayName(params.name)} that satisfies ${
       formatRequirementsClause(params.requirements)
-    } and is not yanked is held back: ${formatUnacceptedVersions(params.unaccepted)}. ${waiver.commandText}`,
+    } and is not yanked is held back: ${formatUnacceptedVersions(params.unaccepted)}. ${
+      formatWaiverCommand(params.name, waiver)
+    }`,
     fix: `Stop and ask your user how to go on. ${waiver.warningText}`,
   };
 };
@@ -727,7 +734,7 @@ const buildUnresolvableError = (params: {
           name: reason.requirement.name,
           place: getRangePlace(reason.requirement),
           reachableVersion: 'a published version',
-          versionListHint: `bell info ${packageText} lists its versions`,
+          versionListHint: `\`bell info ${packageText}\` lists its versions`,
         }),
       };
     case 'refused':
@@ -1123,7 +1130,7 @@ const formatAcceptedRangeFix = (accepted: AcceptedVersion, place: RangePlace): s
     name: accepted.name,
     place: place,
     reachableVersion: `the accepted version ${accepted.version}`,
-    versionListHint: `bell info ${formatPackageDisplayName(accepted.name)} lists its versions`,
+    versionListHint: `\`bell info ${formatPackageDisplayName(accepted.name)}\` lists its versions`,
   });
 };
 
@@ -1249,14 +1256,15 @@ export const buildCombinationConflictError = (params: {
   const commandRange = findWaiverCommandRange(
     firstCause.standingRequirements.filter((requirement) => requirement.name === holder.name),
   );
+  const waiver = buildWaiver({
+    name: holder.name,
+    range: commandRange,
+    list: 'unsafeDependencies',
+    context: params.context,
+  });
   const waiverText = params.hasWaiverSearchGivenUp
     ? formatWaiverSearchGivenUp(holder.name)
-    : formatWaiverCommand({
-      name: holder.name,
-      range: commandRange,
-      list: 'unsafeDependencies',
-      context: params.context,
-    });
+    : formatWaiverCommand(holder.name, waiver);
   const fixTexts = ['Stop and ask your user which of these ways to take.'];
 
   if (params.youngVersions !== null)
@@ -1279,7 +1287,7 @@ export const buildCombinationConflictError = (params: {
       `Depend on another version of ${
         formatPackageDisplayName(holder.name)
       }, or wait until the platform has accepted ${holderText} with the versions this project needs.`,
-      formatWaiverWarning(holder.name, 'unsafeDependencies'),
+      waiver.warningText,
     ].join(' '),
   };
 };
@@ -1346,6 +1354,6 @@ export const buildResolutionGaveUpError = (conflictingNames: PackageName[]): Bel
     code: 'resolution-gave-up',
     message: messageTexts.join(' '),
     fix:
-      `Narrow the range on one of the packages in ${MANIFEST_FILE_NAME}, so that fewer versions fit, or force one range for the whole graph with an entry of overrides in ${MANIFEST_FILE_NAME}; bell info <name> lists the versions of a package.`,
+      `Narrow the range on one of the packages in ${MANIFEST_FILE_NAME}, so that fewer versions fit, or force one range for the whole graph with an entry of overrides in ${MANIFEST_FILE_NAME}; \`bell info <name>\` lists the versions of a package.`,
   };
 };

@@ -18,7 +18,7 @@ import type { HeldBackWaiver, ProjectRangeChange } from './resolution-errors.ts'
 
 import { formatAdvisoryFixCommand } from '../lib/dependency-lists.ts';
 import { listTakingCommands } from './release-age-exclusion.ts';
-import { formatKeepingOut, formatRangeChange } from './resolution-errors.ts';
+import { formatKeepingOut, formatRangeChange, formatWaiverCommand } from './resolution-errors.ts';
 
 export type HeldFixAge = {
   wait: ReleaseAgeWait;
@@ -123,14 +123,6 @@ type ProjectChanges = {
   releaseAge: HeldFixAge | null;
 };
 
-// The texts of resolution-errors.ts name these calls of bell without backticks, as every error does.
-const errorCallExpression = /bell (?:info \S+|add .* --(?:unsafe|allow-failed-proof)(?=\.))/gu;
-
-const quoteErrorCalls = (errorText: string): string =>
-{
-  return errorText.replaceAll(errorCallExpression, '`$&`');
-};
-
 const isRootRangeChange = (change: ProjectRangeChange): boolean =>
 {
   return change.kind === 'declared' && change.requirement.requester.kind === 'root';
@@ -149,7 +141,7 @@ const formatProjectRangeChange = (manifest: ProjectManifest, change: ProjectRang
     }.`;
   }
 
-  return quoteErrorCalls(formatRangeChange(change));
+  return formatRangeChange(change);
 };
 
 // The call that takes the versions, null where the project does not list one of them itself. Also null where they stand
@@ -306,9 +298,9 @@ const formatHeldFixCause = (held: HeldFix): string =>
   return `${outcomeText}, because ${formatHeldFixReason(held)}.`;
 };
 
-const formatWaiver = (reason: HeldFixReasonNotAccepted): string =>
+const formatWaiver = (name: PackageName, reason: HeldFixReasonNotAccepted): string =>
 {
-  const texts = [quoteErrorCalls(reason.waiver.commandText)];
+  const texts = [formatWaiverCommand(name, reason.waiver)];
 
   if (reason.requirements.length > 0)
   {
@@ -326,7 +318,7 @@ const formatWaiver = (reason: HeldFixReasonNotAccepted): string =>
 // with every command in backticks.
 export const listHeldFixTexts = (held: HeldFix): string[] =>
 {
-  const waiverTexts = held.reason.kind === 'not-accepted' ? [formatWaiver(held.reason)] : [];
+  const waiverTexts = held.reason.kind === 'not-accepted' ? [formatWaiver(held.name, held.reason)] : [];
   const stepTexts = held.steps.map((step) => step.kind === 'command' ? `Run \`${step.command}\`.` : step.text);
 
   return [formatHeldFixCause(held), ...waiverTexts, ...stepTexts];
