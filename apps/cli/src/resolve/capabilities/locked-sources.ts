@@ -1,8 +1,13 @@
-import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { CapabilityReadingKey } from '../../lib/store.ts';
+
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
+
+import { collectReachableNames, listLockedRegistryVersions } from '../../lib/locked-packages.ts';
 
 // From which sources the compiler reads a package of a lockfile.
 export type LockedSources = {
@@ -12,21 +17,83 @@ export type LockedSources = {
   key: CapabilityReadingKey | null;
 };
 
+// Raise it with each change after which the same sources give another reading, so no kept one answers any more.
+const READING_RULE_VERSION = 1;
+
+const toSourceEntry = (name: PackageName, entry: LockedPackage | null): string[] =>
+{
+  if (entry === null)
+  {
+    return [name];
+  }
+
+  switch (entry.source)
+  {
+    case 'registry':
+      return [name, entry.version, entry.integrity];
+    case 'path':
+      return [name, entry.path];
+  }
+};
+
 export const listLockedSources = (
-  _lockfile: LockfileFormat2,
+  lockfile: LockfileFormat2,
   // null for a project without a pin, whose packages still have a sourcesText.
-  _compilerIntegrity: Integrity | null,
+  compilerIntegrity: Integrity | null,
 ): Map<PackageName, LockedSources> =>
 {
-  throw new Error('Not built yet.');
+  const buildLockedSources = (name: PackageName, lockedPackage: LockedPackage): LockedSources =>
+  {
+    const reachedNames = collectReachableNames({
+      startNames: [name],
+      getNextNames: (reachedName) => findOwnEntry(lockfile.packages, reachedName)?.dependencies ?? [],
+    });
+    const reachedEntries = [...reachedNames.keys()]
+      .toSorted(compareCodeUnits)
+      .map((reachedName) => [reachedName, findOwnEntry(lockfile.packages, reachedName)] as const);
+    // JSON, so no two lists of sources share one text.
+    const sourcesText = JSON.stringify({
+      readingRule: READING_RULE_VERSION,
+      compilerIntegrity: compilerIntegrity,
+      packages: reachedEntries.map(([reachedName, entry]) => toSourceEntry(reachedName, entry)),
+    });
+
+    if (
+      compilerIntegrity === null
+      || lockedPackage.source !== 'registry'
+      || reachedEntries.some(([, entry]) => entry?.source !== 'registry')
+    )
+    {
+      return { sourcesText: sourcesText, key: null };
+    }
+
+    return {
+      sourcesText: sourcesText,
+      key: {
+        name: name,
+        version: lockedPackage.version,
+        integrity: lockedPackage.integrity,
+        sourcesText: sourcesText,
+      },
+    };
+  };
+
+  return new Map(
+    listPackageEntries(lockfile.packages).map(([name, lockedPackage]) =>
+    {
+      return [name, buildLockedSources(name, lockedPackage)];
+    }),
+  );
 };
 
 // The registry packages of the new lockfile whose sources are new or other ones. A package of a path is code of the
 // person, which no registry accepts, so the review leaves it out; it can still stand below one of these.
 export const listNamesToRead = (
-  _previous: Map<PackageName, LockedSources>,
-  _next: { lockfile: LockfileFormat2; sources: Map<PackageName, LockedSources>; },
+  previous: Map<PackageName, LockedSources>,
+  next: { lockfile: LockfileFormat2; sources: Map<PackageName, LockedSources>; },
 ): PackageName[] =>
 {
-  throw new Error('Not built yet.');
+  return listLockedRegistryVersions(next.lockfile)
+    .map((lockedVersion) => lockedVersion.name)
+    .filter((name) => next.sources.get(name)?.sourcesText !== previous.get(name)?.sourcesText);
 };

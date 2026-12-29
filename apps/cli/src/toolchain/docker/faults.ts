@@ -133,16 +133,6 @@ export const imageProbeOutcomeToState = (params: {
 // What an error calls the image.
 export const COMPILER_IMAGE_TEXT = 'the Docker image the Rattle compiler runs in';
 
-// For a command that downloads no image.
-export const buildImageMissingError = (commandText: CompilerCommandText): BellError =>
-{
-  return {
-    code: 'docker-run-failed',
-    message: `This machine does not hold ${COMPILER_IMAGE_TEXT}, and \`${commandText}\` downloads nothing.`,
-    fix: `Run \`bell build\`, which downloads the image, then run \`${commandText}\` again.`,
-  };
-};
-
 // What bell has Docker do beside its runs.
 type DockerTask = 'image-pull' | 'toolchain-copy';
 
