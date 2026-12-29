@@ -47,7 +47,7 @@ For a script, `--json` prints the document itself; see [What a package offers](/
 
 The first lines of the output say which of the two it is:
 
-- **From the registry.** `bell docs` asks it first for each published version. Its document also says what Rattle proved or refuted of each function. A claim without a finding is open: Rattle proved neither the claim nor its opposite.
+- **From the registry.** `bell docs` asks it first for each published version. Its [contracts document](/docs/contracts-document) also says what Rattle proved or refuted of each function. A claim without a finding is open: Rattle proved neither the claim nor its opposite.
 - **Built on this machine**, for the project, for a path dependency, and for a version the registry holds no document of. Nobody was asked then what Rattle proved, so a missing finding means "not asked", not "not proved".
 
 A build needs a machine that [runs the compiler](/docs/building#where-the-compiler-runs). It downloads the toolchain when the store lacks it, but no [proof kit](/docs/toolchains#proof-kits). The compiler then reads the sources of the package and of those below it, without a question before; [Security](/docs/security#building-and-proving-a-package) says what that means for a package you do not trust. A source the compiler rejects ends the command with [build-failed](/docs/errors#toolchain-errors).
