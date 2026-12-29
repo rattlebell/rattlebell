@@ -19,7 +19,7 @@ import { ERROR_LINE_PREFIX } from './diagnostic-lines.ts';
 // of that way, such as a container engine that does not answer, and ends the run as it is.
 export type StartTool = (
   params: Omit<Parameters<typeof runChildProcess>[0], 'user'> & {
-    // Both absolute, and holding every path of the command.
+    // Both absolute, and holding every path of the command but that of Python.
     toolchainFolderPath: string;
     workFolderPath: string;
   },

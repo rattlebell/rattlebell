@@ -6,7 +6,7 @@ import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@ratt
 import type { Command } from '../command.ts';
 import type { DependencyChainLink } from '../lib/dependency-chains.ts';
 import type { Span } from '../output/blocks.ts';
-import type { FindingGroup, GroupedFindings } from '../output/finding-blocks.ts';
+import type { FindingGroup, FindingGroupItems } from '../output/finding-blocks.ts';
 import type { LockedVersionFinding, UncheckedPackage } from '../resolve/locked-versions.ts';
 
 import { collectShortestChains } from '../lib/dependency-chains.ts';
@@ -90,7 +90,7 @@ const formatFixLine = (finding: AuditFinding): string =>
   return `Fix: ${finding.fixCommands.map((command) => `\`${command}\``).join(', then ')}`;
 };
 
-const groupAuditFindings = (findings: AuditFinding[]): GroupedFindings<AuditFinding>[] =>
+const groupAuditFindings = (findings: AuditFinding[]): FindingGroupItems<AuditFinding>[] =>
 {
   return groupFindings({ groups: auditGroups, items: findings, getGroupName: (finding) => finding.kind });
 };

@@ -4,7 +4,7 @@ import type { SourceLint } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
 import type { RichText } from '../output/blocks.ts';
-import type { FindingGroup, GroupedFindings } from '../output/finding-blocks.ts';
+import type { FindingGroup, FindingGroupItems } from '../output/finding-blocks.ts';
 
 import { join } from 'node:path';
 
@@ -49,7 +49,7 @@ const getLintGroupName = (lint: SourceLint): LintGroupName =>
   return lint.level === 'error' ? 'denied' : 'code';
 };
 
-const groupLints = (lints: SourceLint[]): GroupedFindings<SourceLint>[] =>
+const groupLints = (lints: SourceLint[]): FindingGroupItems<SourceLint>[] =>
 {
   return groupFindings({ groups: lintGroups, items: lints, getGroupName: getLintGroupName });
 };

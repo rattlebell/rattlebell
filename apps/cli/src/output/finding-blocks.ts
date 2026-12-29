@@ -9,7 +9,7 @@ export type FindingGroup = {
   note: string | null;
 };
 
-export type GroupedFindings<TItem> = {
+export type FindingGroupItems<TItem> = {
   group: FindingGroup;
   // Empty where the command found nothing of the group.
   items: TItem[];
@@ -20,7 +20,7 @@ export const groupFindings = <TName extends string, TItem>(params: {
   groups: Record<TName, FindingGroup>;
   items: TItem[];
   getGroupName: (item: TItem) => TName;
-}): GroupedFindings<TItem>[] =>
+}): FindingGroupItems<TItem>[] =>
 {
   return Object.entries<FindingGroup>(params.groups).map(([name, group]) =>
   {
@@ -54,7 +54,7 @@ export const listFindingBlocks = <TItem>(params: {
 };
 
 export const listGroupedFindingBlocks = <TItem>(params: {
-  groupedFindings: GroupedFindings<TItem>[];
+  groupedFindings: FindingGroupItems<TItem>[];
   formatItemCount: (count: number) => string;
   buildLines: (item: TItem) => RichText[];
 }): Block[] =>
@@ -83,7 +83,7 @@ export const getFindingsExitStatus = (states: StatusState[]): 0 | 2 | 3 =>
   return states.includes('attention') ? 3 : 0;
 };
 
-export const getGroupedFindingsExitStatus = <TItem>(groupedFindings: GroupedFindings<TItem>[]): 0 | 2 | 3 =>
+export const getGroupedFindingsExitStatus = <TItem>(groupedFindings: FindingGroupItems<TItem>[]): 0 | 2 | 3 =>
 {
   return getFindingsExitStatus(
     groupedFindings.filter(({ items }) => items.length > 0).map(({ group }) => group.state),

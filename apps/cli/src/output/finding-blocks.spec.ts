@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { StatusState } from './blocks.ts';
-import type { FindingGroup, GroupedFindings } from './finding-blocks.ts';
+import type { FindingGroup, FindingGroupItems } from './finding-blocks.ts';
 
 import { buildStatus, parseAsideProse } from './blocks.ts';
 import {
@@ -23,7 +23,7 @@ const specGroups: Record<SpecFinding['kind'], FindingGroup> = {
   loose: { state: 'attention', title: 'Loose', note: null },
 };
 
-const groupSpecFindings = (items: SpecFinding[]): GroupedFindings<SpecFinding>[] =>
+const groupSpecFindings = (items: SpecFinding[]): FindingGroupItems<SpecFinding>[] =>
 {
   return groupFindings({ groups: specGroups, items: items, getGroupName: (finding) => finding.kind });
 };

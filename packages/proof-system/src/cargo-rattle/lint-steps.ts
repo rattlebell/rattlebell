@@ -29,8 +29,9 @@ export type CrateRootFile = {
 };
 
 export type LintedCrate = CrateRootFile & {
-  // Of every other package of the project. The step says nothing of what a crate marks with #[must_use] or #[deprecated]
-  // unless it reads the source of that crate, and code reaches such an item through a crate between them too.
+  // Of every other package of the project, for a program also of the root. The step says nothing of what a crate marks
+  // with #[must_use] or #[deprecated] unless it reads the source of that crate, and code reaches such an item through a
+  // crate between them too.
   otherCrates: CrateRootFile[];
   // Where the step writes what it makes, which nothing reads.
   outputPath: string;
