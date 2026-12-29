@@ -1,12 +1,22 @@
+import type { CheckRun, PackageCheck } from '@rattlebell/contract/checks';
+import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 import type { ReleaseAgeSettings, ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import {
+  DEFAULT_COMPILER_DISTRIBUTION,
+  formatCompilerKey,
+  formatCompilerText,
+  isSameCompiler,
+  sortCompilersNewestFirst,
+} from '@rattlebell/contract/compilers';
 import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import {
+  findCountingCheck,
   findNewestResolvableVersion,
   findPublishedDeprecation,
   getVersionCheckState,
@@ -15,6 +25,7 @@ import {
 import { formatDeprecationLine } from '@rattlebell/contract/version-notice-text';
 import {
   defaultReleaseAgeSettings,
+  findListedVersion,
   findReleaseAgeWait,
   formatReleaseAgeWait,
 } from '@rattlebell/resolver/version-refusals';
@@ -23,10 +34,11 @@ import type { Command, CommandContext } from '../command.ts';
 import type { Block, OutputReader, RichText } from '../output/blocks.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
-import { parsePackageNameArgument } from '../lib/package-arguments.ts';
+import { formatPackageArgument, formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatIsoTime } from '../output/format-iso-time.ts';
+import { describeCheckAnswer } from '../resolve/answer-text.ts';
 
 // Every version holds a list of advisories, as scripts read it since bell 0.14.0, also where the registry sent none.
 type InfoDocument = Omit<PackageDocument, 'versions'> & {
@@ -42,6 +54,8 @@ export type InfoResult = {
   // The published versions the minimum release age still holds back, by their order in the document, none of them
   // yanked. Whether an install takes one after its wait is a matter of its platform check too.
   tooYoung: YoungInfoVersion[];
+  // Only for a call naming an exact version. A later run can still be in the queue while the version has a verdict.
+  versionDetail?: { version: Version; latestCheck: CheckRun | null; };
 };
 
 type YoungInfoVersion = ReleaseAgeWait & {
@@ -50,11 +64,11 @@ type YoungInfoVersion = ReleaseAgeWait & {
 
 const NO_VALUE_TEXT = 'none';
 
-// The repository and the keywords of the version the package page details; none without a version that is
-// published and not yanked.
-const listCurrentVersionRows = (versions: PackageVersion[]): string[][] =>
+// The repository and keywords of the version named, or of the newest published version that is not yanked.
+const listCurrentVersionRows = (result: InfoResult): string[][] =>
 {
-  const current = findNewestResolvableVersion(versions);
+  const { versions } = result.document;
+  const current = result.versionDetail === undefined ? findNewestResolvableVersion(versions) : versions[0] ?? null;
 
   if (current === null)
   {
@@ -62,7 +76,7 @@ const listCurrentVersionRows = (versions: PackageVersion[]): string[][] =>
   }
 
   return [
-    ['Newest', current.version],
+    [result.versionDetail === undefined ? 'Newest' : 'Version', current.version],
     ['Repository', current.repository ?? NO_VALUE_TEXT],
     ['Keywords', current.keywords.length === 0 ? NO_VALUE_TEXT : current.keywords.join(', ')],
   ];
@@ -72,14 +86,17 @@ const buildPackageTable = (result: InfoResult): Block =>
 {
   const downloadRows = result.weeklyDownloads === null
     ? []
-    : [['Weekly downloads', formatNumber(result.weeklyDownloads)]];
+    : [[
+      result.versionDetail === undefined ? 'Weekly downloads' : 'Weekly package downloads',
+      formatNumber(result.weeklyDownloads),
+    ]];
 
   return {
     kind: 'table',
     header: null,
     rows: [
       ['Owner', result.document.owner],
-      ...listCurrentVersionRows(result.document.versions),
+      ...listCurrentVersionRows(result),
       ...downloadRows,
     ],
   };
@@ -219,19 +236,98 @@ const fillAdvisories = (document: PackageDocument): InfoDocument =>
   };
 };
 
+// Match the verdict of the table. With no verdict, ask about the newest check in the state the table shows.
+const findListedCheck = (version: PackageVersion): PackageCheck | null =>
+{
+  const check = findCountingCheck(version, null);
+
+  if (check !== null)
+  {
+    return check;
+  }
+
+  const state = getVersionCheckState(version);
+
+  return sortCompilersNewestFirst(version.checks).find((candidate) =>
+  {
+    return candidate.compiler.distribution === DEFAULT_COMPILER_DISTRIBUTION && candidate.state === state;
+  }) ?? null;
+};
+
+const loadLatestCheck = async (
+  context: CommandContext,
+  name: PackageName,
+  version: PackageVersion,
+): Promise<CheckRun | null> =>
+{
+  const check = findListedCheck(version);
+
+  if (context.offline !== null || check === null)
+  {
+    return null;
+  }
+
+  const run = await context.registry.packages.getCheckRun({
+    name: name,
+    version: version.version,
+    compiler: formatCompilerKey(check.compiler),
+  });
+
+  if (
+    run.success && run.value.name === name && run.value.version === version.version
+    && isSameCompiler(run.value.compiler, check.compiler)
+  )
+  {
+    return run.value;
+  }
+
+  const reason = run.success ? 'The registry answered for a different check.' : run.error.message;
+
+  context.report({
+    kind: 'notice',
+    text: `The latest check of ${formatPackageVersionDisplayName(name, version.version)} is unavailable. ${reason}`,
+  });
+
+  return null;
+};
+
+const listLatestCheckBlocks = (run: CheckRun | null): Block[] =>
+{
+  if (run === null)
+  {
+    return [];
+  }
+
+  const title = `Latest check with ${formatCompilerText(run.compiler)}`;
+
+  if (run.progress !== 'finished')
+  {
+    return [buildStatus({ state: 'attention', title: title, detail: run.progress })];
+  }
+
+  const description = describeCheckAnswer(run.answer);
+
+  return [buildStatus({
+    state: run.answer.state === 'accepted' ? 'done' : 'attention',
+    title: title,
+    lines: [description.clause, ...description.goalLines.map((goal) => goal.text)],
+  })];
+};
+
 export const infoCommand: Command<'info', InfoResult> = {
   run: async (input, context) =>
   {
-    const name = parsePackageNameArgument(input.positionals, commandCatalogue.info.usage);
+    const argument = parsePackageArgument(input.positionals, commandCatalogue.info.usage);
 
-    if (!name.success)
+    if (!argument.success)
     {
-      return name;
+      return argument;
     }
 
+    const { name, version } = argument.value;
     const [document, downloads] = await Promise.all([
-      context.registry.packages.getPackageDocument({ name: name.value }),
-      context.registry.downloads.getPackageDownloads({ name: name.value }),
+      context.registry.packages.getPackageDocument({ name: name }),
+      context.registry.downloads.getPackageDownloads({ name: name }),
     ]);
 
     if (!document.success)
@@ -239,14 +335,42 @@ export const infoCommand: Command<'info', InfoResult> = {
       return document;
     }
 
+    const selected = version === null ? null : findListedVersion(document.value, version);
+
+    if (version !== null && selected === null)
+    {
+      const list = formatPackageCall({
+        context: context,
+        commandText: 'bell info',
+        options: {},
+        name: name,
+        version: null,
+      });
+
+      return {
+        success: false,
+        error: {
+          code: 'version-unsatisfied',
+          message: `The registry does not list ${formatPackageArgument(name, version)}.`,
+          fix: `Run \`${list}\` to see the versions it lists.`,
+        },
+      };
+    }
+
+    const shown = selected === null ? document.value : { ...document.value, versions: [selected] };
+    const detail = selected === null ? {} : {
+      versionDetail: { version: selected.version, latestCheck: await loadLatestCheck(context, name, selected) },
+    };
+
     return {
       success: true,
       value: {
-        document: fillAdvisories(document.value),
-        servesAdvisories: document.value.versions.every((version) => version.advisories !== undefined),
+        ...detail,
+        document: fillAdvisories(shown),
+        servesAdvisories: shown.versions.every((entry) => entry.advisories !== undefined),
         weeklyDownloads: downloads.success ? downloads.value.weeklyDownloads : null,
         tooYoung: listYoungVersions({
-          document: document.value,
+          document: shown,
           settings: await loadReleaseAgeSettings(context),
           now: context.now(),
         }),
@@ -260,6 +384,7 @@ export const infoCommand: Command<'info', InfoResult> = {
       buildPackageTable(result),
       ...listDeprecationBlocks(result.document.versions, reader),
       buildVersionTable(result, reader),
+      ...listLatestCheckBlocks(result.versionDetail?.latestCheck ?? null),
     ];
   },
 };

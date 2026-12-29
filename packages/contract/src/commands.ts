@@ -1056,11 +1056,12 @@ export const commandCatalogue = {
     group: 'registry',
     alias: null,
     summary: 'Show a package of the registry with its versions.',
-    usage: 'bell info <name>',
+    usage: 'bell info <name>[@<version>]',
     options: {},
     allowPositionals: true,
     guide: findingPackagesGuide,
-    note: null,
+    note:
+      'With an exact version, show that version and the latest run of its platform check, including any unproved goals.',
   },
   login: {
     group: 'registry',
