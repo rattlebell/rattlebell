@@ -213,7 +213,9 @@ winget install --manifest manifests/r/rattlebell/rattlebell/<version>
 
 ## The changelog
 
-`CHANGELOG.md` lists what a user of `bell` notices, release by release, and ships in the package. Its lines are the titles of the merged pull requests, which every merge commit on main carries, so nobody writes a line per pull request.
+`CHANGELOG.md` lists what a user of `bell` notices, release by release, and ships in the package. The script follows the first parents of `origin/main`. It reads the title from a GitHub merge commit or from a commit whose subject ends in `(#123)`. Where several commits name the same pull request, it takes the newest title that belongs in the changelog.
+
+Where a rebase left no number, add the full id on main of the commit that carries the title and the pull request number to `rebasedPullRequestNumbers` in [changelog.ts](release/changelog.ts). The id before the rebase may differ. The script can then find it offline, including when a release left the change for a later one.
 
 A title has the form `<type>(<scope>): <summary>` with exactly one scope, and the workflow `Pull request title`, `.github/workflows/pull-request-title.yml`, refuses any other; `release/pull-request-title.ts` holds the form and its types. The scope `cli` says that a user of `bell` notices the change, wherever its code lies: a fix in `packages/archive` that a user notices is `fix(cli): ...`. Work on the CLI that no user notices takes a type the changelog does not read, such as `refactor(cli): ...`; `release/changelog.ts` holds which types it reads and the heading of each. A `!` before the colon puts a title of the scope `cli` under the breaking changes, whatever its type.
 

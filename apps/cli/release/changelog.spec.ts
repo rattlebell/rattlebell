@@ -18,10 +18,10 @@ type SpecPullRequest = {
   title: string;
 };
 
-// A merge commit as git prints it with mergeLogArguments: the subject, the body from the next line on, and a NUL.
-const buildMergeCommit = (subject: string, bodyLines: string[]): string =>
+// The commit id, subject and body as git prints them with mergeLogArguments.
+const buildMergeCommit = (subject: string, bodyLines: string[], commitId = 'a'.repeat(40)): string =>
 {
-  return `${[subject, ...bodyLines].join('\n')}\0`;
+  return `${[commitId, subject, ...bodyLines].join('\n')}\0`;
 };
 
 const buildPullRequestMerge = (pullRequest: SpecPullRequest): string =>
@@ -50,7 +50,7 @@ describe('mergeLogArguments', () =>
     runSpecGit(repositoryFolder, ['commit', '--quiet', '--allow-empty', '--message', 'chore(repo): start']);
     runSpecGit(repositoryFolder, ['branch', 'release/next']);
     runSpecGit(repositoryFolder, ['checkout', '--quiet', '-b', 'feat/bell-check']);
-    runSpecGit(repositoryFolder, ['commit', '--quiet', '--allow-empty', '--message', 'feat(cli): plan the check']);
+    runSpecGit(repositoryFolder, ['commit', '--quiet', '--allow-empty', '--message', 'feat(cli): plan the check (#7)']);
     runSpecGit(repositoryFolder, ['checkout', '--quiet', 'main']);
     runSpecGit(repositoryFolder, [
       'merge',
@@ -62,10 +62,13 @@ describe('mergeLogArguments', () =>
       'feat(cli): add bell check',
       'feat/bell-check',
     ]);
+    runSpecGit(repositoryFolder, ['commit', '--quiet', '--allow-empty', '--message', 'fix(cli): read a lock (#10)']);
+    runSpecGit(repositoryFolder, ['commit', '--quiet', '--allow-empty', '--message', 'fix(cli): change #3 directly']);
     runSpecGit(repositoryFolder, ['update-ref', 'refs/remotes/origin/main', 'main']);
     runSpecGit(repositoryFolder, ['checkout', '--quiet', 'release/next']);
 
     expect(parseMergeLog(runSpecGit(repositoryFolder, mergeLogArguments))).toEqual([
+      { number: 10, title: 'fix(cli): read a lock' },
       { number: 9, title: 'feat(cli): add bell check' },
     ]);
   });
@@ -73,6 +76,29 @@ describe('mergeLogArguments', () =>
 
 describe('parseMergeLog', () =>
 {
+  it('finds the unnumbered title commit of a rebased pull request on main by its id alone', () =>
+  {
+    const title = 'feat(cli): build and run programs natively on a Mac with --target aarch64-darwin';
+    const log = buildMergeCommit(title, ['A body.'], '6490f2cacac60c2d61cf052e6517db5f4ad52816')
+      + buildMergeCommit(title, ['Related to #104.']);
+    const requests = parseMergeLog(log);
+
+    expect(requests).toEqual([{ number: 104, title: title }]);
+    expect(findUnreleasedEntries({ changelog: '- native Mac builds (#104)', mergedPullRequests: requests })).toEqual(
+      [],
+    );
+  });
+
+  it('lists a change only once when two rebased commits name the same pull request', () =>
+  {
+    const log = buildMergeCommit('fix(cli): read a lock (#7)', [])
+      + buildMergeCommit('fix(cli): parse a lock (#7)', []);
+
+    expect(findUnreleasedEntries({ changelog: '', mergedPullRequests: parseMergeLog(log) })).toEqual([
+      { group: 'fixes', summary: 'read a lock', pullRequestNumber: 7 },
+    ]);
+  });
+
   it('reads the number and the title of each merged pull request, in the order of the log', () =>
   {
     const mergeLog = [
@@ -98,6 +124,7 @@ describe('parseMergeLog', () =>
   });
 
   it.each<{ name: string; mergeLog: string; }>([
+    { name: 'a number in the body alone', mergeLog: buildMergeCommit('fix(cli): read a lock', ['Some text (#9)']) },
     { name: 'a merge of a branch by hand', mergeLog: buildMergeCommit("Merge branch 'main' into feat/bell-check", []) },
     {
       name: 'a merge of a pull request without a body',

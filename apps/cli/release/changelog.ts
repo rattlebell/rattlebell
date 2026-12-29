@@ -49,12 +49,17 @@ const SECTION_HEADING_PREFIX = '## ';
 
 const EMPTY_SECTION_TEXT = 'No change that a user of `bell` notices.';
 
-// The merges of main as the checkout last fetched it, not those of HEAD: a release branch may stand behind main, and
-// a pull request that merged since is part of the release all the same. -z ends each commit with a NUL, and %s%n%b
-// prints its subject and, from the next line on, its body.
-export const mergeLogArguments = ['log', '-z', '--first-parent', '--merges', '--format=%s%n%b', 'origin/main'];
+// A release branch may stand behind origin/main. Follow its first parents to include squashes and rebases without
+// reading the commits within a merged branch too. -z ends each id, subject and body together with a NUL.
+export const mergeLogArguments = ['log', '-z', '--first-parent', '--format=%H%n%s%n%b', 'origin/main'];
 
 const mergeSubjectPattern = /^Merge pull request #(?<number>[0-9]+) from \S+$/u;
+const numberedSubjectPattern = /^(?<title>.+) \(#(?<number>[0-9]+)\)$/u;
+
+// A rebase may leave no pull request number in git. Record the id on main of the commit that carries the title.
+const rebasedPullRequestNumbers = new Map([
+  ['6490f2cacac60c2d61cf052e6517db5f4ad52816', '104'],
+]);
 
 // How a line of a section names its pull requests, as the parenthesis that ends it: formatNamedNumber writes the one
 // of an entry, and the pattern reads it, and the list a releaser writes where one line takes up several pull
@@ -72,19 +77,22 @@ const toPullRequestNumber = (digits: string): PullRequestNumber =>
   return Number(digits) as PullRequestNumber;
 };
 
-// GitHub writes the title of a pull request as the first line of the body of its merge commit.
 const parseMergeCommit = (commit: string): MergedPullRequest | null =>
 {
-  const lines = commit.split('\n');
-  const numberText = mergeSubjectPattern.exec(lines[0] ?? '')?.groups?.['number'];
-  const title = lines[1];
+  const [id = '', subject = '', firstBodyLine = ''] = commit.split('\n', 3);
+  const mergeNumber = mergeSubjectPattern.exec(subject)?.groups?.['number'];
 
-  if (numberText === undefined || title === undefined || title === '')
+  // GitHub writes the title into the first line of the body of a merge commit.
+  if (mergeNumber !== undefined)
   {
-    return null;
+    return firstBodyLine === '' ? null : { number: toPullRequestNumber(mergeNumber), title: firstBodyLine };
   }
 
-  return { number: toPullRequestNumber(numberText), title: title };
+  const numberedSubject = numberedSubjectPattern.exec(subject)?.groups;
+  const number = numberedSubject?.['number'] ?? rebasedPullRequestNumbers.get(id);
+  const title = numberedSubject?.['title'] ?? subject;
+
+  return number === undefined || title === '' ? null : { number: toPullRequestNumber(number), title: title };
 };
 
 // mergeLog is the output of git with mergeLogArguments.
@@ -148,7 +156,15 @@ export const findUnreleasedEntries = (params: {
   {
     const entry = namedNumbers.has(mergedPullRequest.number) ? null : toChangelogEntry(mergedPullRequest);
 
-    return entry === null ? [] : [entry];
+    if (entry === null)
+    {
+      return [];
+    }
+
+    // Several commits of a rebase may name the same pull request. Take its newest eligible title.
+    namedNumbers.add(entry.pullRequestNumber);
+
+    return [entry];
   });
 };
 
