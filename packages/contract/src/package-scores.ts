@@ -7,6 +7,9 @@ import { versionSchema } from './versions.ts';
 
 export const packageScoreSchema = z.number().int().min(0).max(100);
 
+// In tenths of a point, so 874 is a score of 87.4. The score beside it is its whole part, for a bell that reads no tenths.
+export const packageScoreTenthsSchema = z.number().int().min(0).max(1000);
+
 // What a function can prove about itself in its contract. Each list of this file is closed: a client refuses a value it
 // does not know. Only a contracts document as the registry serves it leaves out a finding with an unknown claim instead.
 export const scoredDimensions = [
@@ -60,6 +63,7 @@ export const packageScoreReadingSchema = z.discriminatedUnion('state', [
     // The newest version the platform accepted, which can be older than the latestVersion of the package.
     version: versionSchema,
     score: packageScoreSchema,
+    scoreTenths: packageScoreTenthsSchema,
     measuredAt: z.iso.datetime(),
     // Without a dimension that asks of no function of the package, such as errors-determined where none can fail.
     dimensions: z.array(z.object({ dimension: scoredDimensionSchema, level: scoreLevelSchema })),

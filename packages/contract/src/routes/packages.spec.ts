@@ -18,8 +18,8 @@ describe.each([
     generation: 'new',
     page: packagesRoutes.searchPackages.response,
     trending: packagesRoutes.getTrendingPackageList.response,
-    state: { latestVersionCheckState: 'not-checked', score: 87, keywords: ['path'], starCount: 12 },
-    nullState: { latestVersionCheckState: null, score: null, keywords: [], starCount: null },
+    state: { latestVersionCheckState: 'not-checked', score: 87, scoreTenths: 874, keywords: ['path'], starCount: 12 },
+    nullState: { latestVersionCheckState: null, score: null, scoreTenths: null, keywords: [], starCount: null },
     otherState: { latestVersionPlatformCheckState: 'accepted' },
   },
   {
@@ -28,7 +28,13 @@ describe.each([
     trending: packagesRoutes.getTrendingPackages.response,
     state: { latestVersionPlatformCheckState: 'accepted' },
     nullState: { latestVersionPlatformCheckState: null },
-    otherState: { latestVersionCheckState: 'not-checked', score: 87, keywords: ['path'], starCount: 12 },
+    otherState: {
+      latestVersionCheckState: 'not-checked',
+      score: 87,
+      scoreTenths: 874,
+      keywords: ['path'],
+      starCount: 12,
+    },
   },
 ])('the $generation package lists', (lists) =>
 {
@@ -71,6 +77,7 @@ describe('packageListingSchema', () =>
     expect(packageListingSchema.parse(olderListing)).toEqual({
       ...olderListing,
       score: null,
+      scoreTenths: null,
       keywords: [],
       starCount: null,
     });

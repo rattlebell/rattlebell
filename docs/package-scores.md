@@ -2,13 +2,13 @@
 
 This page explains what the score of a package says, what each level behind it means, and how you raise the score of your own package.
 
-[Accepted](/docs/platform-checks#the-states) says that the proofs of a package hold. It does not say how much they prove: a package whose contracts promise next to nothing is accepted as well. The score says how much its contracts tell you, as one number from 0 to 100.
+[Accepted](/docs/platform-checks#the-states) says that the proofs of a package hold. It does not say how much they prove: a package whose contracts promise next to nothing is accepted as well. The score says how much its contracts tell you, as one number from 0 to 100, with one decimal place.
 
 ## What is scored
 
 The registry scores the newest version the platform accepted. While a newer version waits for its check, or when the platform did not accept it, the score stays that of the older one.
 
-Only the public functions count, since they are what another package calls. Two kinds of packages have no score, which is not the same as the score 0:
+The public functions count, since they are what another package calls. The methods you write by hand for a trait, such as `add` in `impl Add for Money`, count in four of [the dimensions](#the-dimensions), where they can lower the score and never raise it; what a derive writes does not count. Two kinds of packages have no score, which is not the same as the score 0:
 
 - a package without a public function, such as a program, since it has nothing to describe;
 - a package without an accepted version, or whose accepted version the registry has not measured yet.
@@ -33,7 +33,7 @@ Undecided is no fault in the proofs: the package is still proved, and everything
 
 ## The metrics
 
-Four metrics count in the score, and each has a badge of its own on the page of the package.
+Four metrics count in the score, and each has a badge of its own on the page of the package. The levels Undecided, First version, and Not compared take nothing off, but the score then ends at 99.9: 100 says that nothing is left open.
 
 ### Contract coverage
 
@@ -77,7 +77,7 @@ To get better, keep each promise you published. Add a new function beside an old
 
 ## The dimensions
 
-A dimension asks one question of each public function. One that asks of no function of the package is left out, such as the one on errors when no function can fail.
+A dimension asks one question of each public function. Never panics, Terminates, Result described, and Result determined also ask it of each method you write for a trait. One that asks of no function of the package is left out, such as the one on errors when no function can fail.
 
 ### How a function behaves
 
@@ -101,7 +101,7 @@ A dimension says what Rattle could prove from your contract, not what the code h
 1. Give every public function a contract.
 2. Look for the dimensions that are missing or weak on the page of your package, and take the one that says most to your callers.
 3. State the claim in the contract, and work with [bell prove](/docs/proving) until no goal is open.
-4. Publish a new version. Its score shows once the platform accepted the version and the registry measured it.
+4. Publish a new version. Its score shows once the platform accepted the version and the registry measured it. A first version has nothing to compare with, so the second one is the first that can reach 100.
 
 A higher score is no proof that a package does what you need: it says how much the contracts tell, not whether they tell what you want. Read the contracts of a package before you rely on them.
 

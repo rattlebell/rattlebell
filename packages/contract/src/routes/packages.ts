@@ -8,7 +8,7 @@ import { keywordQuerySchema, keywordSchema } from '../keywords.ts';
 import { ARCHIVE_FILE_MAX_COUNT } from '../limits.ts';
 import { packageNameSchema, scopeSchema } from '../names.ts';
 import { packageDocumentSchema } from '../package-document.ts';
-import { packageScoreReadingSchema, packageScoreSchema } from '../package-scores.ts';
+import { packageScoreReadingSchema, packageScoreSchema, packageScoreTenthsSchema } from '../package-scores.ts';
 import {
   latestPlatformChecksSchema,
   platformCheckIdentitySchema,
@@ -87,6 +87,8 @@ const packageListSchemas = buildPackageListSchemas({
     // The score of the newest version the platform accepted, which can be older than latestVersion; null without one,
     // and from a registry that sends no score.
     score: packageScoreSchema.nullable().default(null),
+    // The same score in tenths; null too from a registry that sends none.
+    scoreTenths: packageScoreTenthsSchema.nullable().default(null),
     // The keywords the registry indexes the package under, in the order of its manifest; empty from a registry that
     // sends none.
     keywords: z.array(keywordSchema).default([]),

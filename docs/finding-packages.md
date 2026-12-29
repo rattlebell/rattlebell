@@ -113,7 +113,7 @@ The page of a package shows the README of its newest published version that is n
 
 ### The score of a package
 
-The score says how much the contracts of a package tell you, from 0 to 100; [Package scores](/docs/package-scores) explains it. The website shows it:
+The score says how much the contracts of a package tell you, from 0 to 100 with one decimal place; [Package scores](/docs/package-scores) explains it. The website shows it:
 
 - on the home page, whose card "Highest score" names the packages with the highest ones;
 - on [/trending](/trending), beside the packages with the most weekly downloads and the newest ones;
@@ -121,7 +121,7 @@ The score says how much the contracts of a package tell you, from 0 to 100; [Pac
 - on the page of a package;
 - in the suggestions of the search.
 
-`bell` shows no score in its text yet; `bell search --json` holds it.
+`bell` shows no score in its text yet; `bell search --json` holds it as `score`, without its decimal place, and as `scoreTenths`, in tenths of a point.
 
 ### The stars of a package
 
