@@ -842,8 +842,10 @@ describe('planAdvisoryFix on a package it holds', () =>
   {
     const fix = await plan({ project: project, packages: { json: versions }, locked: { json: '1.0.0' } });
 
-    expect(fix.held).toMatchObject([{ reason: { kind: 'not-accepted', requirements: [] }, steps: [] }]);
-    expect(JSON.stringify(fix.held)).toContain(`: ${command}.`);
+    expect(fix.held).toMatchObject([{
+      reason: { kind: 'not-accepted', waiver: { command: command }, requirements: [] },
+      steps: [],
+    }]);
   });
 
   it('names what keeps a version out beside the platform: the range of another package, and an override', async () =>
