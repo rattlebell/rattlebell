@@ -75,7 +75,7 @@ The order of the parts of a clause that `×` joins, their layout, and a comment 
 
 A premise more, as in `P → A` after `A`, weakens an `ensures` and eases a `requires`. A premise that names a value the clause uses, such as `(n : ℕ) → P n`, makes it a claim about every such value. Where one comes or goes, the change counts as unknown.
 
-A `requires io` is a demand on the caller, and is compared like any other `requires`. A function that has no other `io` clause promises nothing about its IO, so it counts as one that can do any.
+A `requires io` is a demand on the caller, and is compared like any other `requires`. A function that has no other `io` clause promises nothing about its IO, so it counts as one that can do any. Where a function no longer does IO, the `ensures io` or `always io` that went counts as unknown, since a caller can have relied on a call it named.
 
 For a function a trait declares, a change that suits a caller can burden whoever implements the trait. So it counts as unknown, and so does a new function of a trait.
 

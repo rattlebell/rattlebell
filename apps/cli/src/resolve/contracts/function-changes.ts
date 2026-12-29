@@ -116,10 +116,19 @@ export const compareFunctions = (params: {
     after: params.after,
     canStemFromCompilers: params.haveCompilersChanged && !hasWrittenSignatureChanged && allClauseChanges.length === 0,
   });
+  const ioPromiseChange = promiseChanges.find((change) => change.detail.promise === 'io');
+  const isIoPromiseGone = hasIoPromise(params.before) && !hasIoPromise(params.after);
   // A step of the promise tells already that the clauses came or went that promise which IO the function does.
-  const doesPromiseTellIo = promiseChanges.some((change) => change.detail.promise === 'io')
+  const doesPromiseTellIo = ioPromiseChange !== undefined
     && hasIoPromise(params.before) !== hasIoPromise(params.after);
-  const clauseChanges = doesPromiseTellIo ? compareClausesOf((clause) => !isIoPromise(clause)) : allClauseChanges;
+  // Where the promise on IO rose as its clauses went, a caller can have relied on a call one of them named, so each
+  // stays, unknown.
+  const goneIoClauseChanges: FunctionChange[] = isIoPromiseGone && ioPromiseChange?.tier === 'added'
+    ? compareClausesOf(isIoPromise).map((change): FunctionChange => ({ ...change, tier: 'unknown' }))
+    : [];
+  const clauseChanges: FunctionChange[] = doesPromiseTellIo
+    ? [...compareClausesOf((clause) => !isIoPromise(clause)), ...goneIoClauseChanges]
+    : allClauseChanges;
   const contractUnread: FunctionChange = {
     tier: 'unknown',
     detail: { kind: 'contract-unread' },
