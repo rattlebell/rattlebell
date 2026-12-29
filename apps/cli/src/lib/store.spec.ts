@@ -598,12 +598,24 @@ describe('the work folders of a project', () =>
 
     await writeFile(join(buildFolderPath, 'record'), 'of the first run');
 
-    expect(buildFolderPath.startsWith(join(testFolderPath, 'store', '.work'))).toBe(true);
+    expect(buildFolderPath.startsWith(join(await realpath(testFolderPath), 'store', '.work'))).toBe(true);
     expect(await createWorkFolder(otherSpellingPath, buildFolder)).toBe(buildFolderPath);
     expect(await readdir(buildFolderPath)).toEqual(['record']);
     expect(await createWorkFolder(projectFolderPath, proveFolder)).not.toBe(buildFolderPath);
     expect(await createWorkFolder(await createProjectFolder('other'), buildFolder)).not.toBe(buildFolderPath);
     expect(await readdir(projectFolderPath)).toEqual([]);
+  });
+
+  it('hands the run a path without links where one leads to the store', async () =>
+  {
+    const diskFolderPath = join(testFolderPath, 'disk');
+
+    await mkdir(diskFolderPath);
+    await symlink(diskFolderPath, join(testFolderPath, 'store'));
+
+    const workFolderPath = await createWorkFolder(await createProjectFolder('project'), buildFolder);
+
+    expect(workFolderPath.startsWith(join(await realpath(diskFolderPath), '.work'))).toBe(true);
   });
 
   it.skipIf(process.platform === 'win32')('opens them to the user alone', async () =>

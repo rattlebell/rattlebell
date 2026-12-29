@@ -461,14 +461,21 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       return created;
     }
 
+    const realWorkFolderPath = await loadRealPath(workFolderPath);
+
+    if (!realWorkFolderPath.success)
+    {
+      return realWorkFolderPath;
+    }
+
     return runInClaimedFolder({
-      folderPath: workFolderPath,
+      folderPath: realWorkFolderPath.value,
       held: {
         code: 'project-busy',
         holderClause: `Another \`${params.workFolder.holderText}\` works on this project`,
         rerunText: `\`${params.commandText}\``,
       },
-      run: () => params.run(workFolderPath),
+      run: () => params.run(realWorkFolderPath.value),
     });
   };
 

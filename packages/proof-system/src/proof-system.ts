@@ -77,7 +77,8 @@ export type ProjectRun = {
   project: ProofProject;
   toolchain: InstalledToolchain;
   // Absolute. The proof system alone writes there, and a later run with the same folder may be faster by what it finds.
-  // Whoever can write there can change an answer, so a program others rely on passes a new folder.
+  // Whoever can write there can change an answer, so a program others rely on passes a new folder. A run of tests takes its
+  // realpath, by which the tool names the files below it.
   workFolderPath: string;
   // null for a run without a bound.
   timeoutSeconds: number | null;
