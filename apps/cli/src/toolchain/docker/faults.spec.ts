@@ -12,6 +12,7 @@ import {
   findIllegalInstructionError,
   findUnansweredRunError,
   imageProbeOutcomeToState,
+  imagePullOutcomeToError,
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
@@ -109,9 +110,57 @@ describe('buildImageMissingError', () =>
     expect(buildImageMissingError('bell run --release serve')).toEqual({
       code: 'docker-run-failed',
       message:
-        'The Docker image the Rattle compiler runs in is not on this machine, and `bell run --release serve` downloads nothing.',
+        'This machine does not hold the Docker image the Rattle compiler runs in, and `bell run --release serve` downloads nothing.',
       fix: 'Run `bell build`, which downloads the image, then run `bell run --release serve` again.',
     });
+  });
+});
+
+describe('imagePullOutcomeToError', () =>
+{
+  it('returns null when docker pull exits with 0, whatever it wrote', () =>
+  {
+    expect(imagePullOutcomeToError({
+      outcome: { kind: 'exited', exitCode: 0 },
+      errorLines: ['a warning'],
+      commandText: 'bell fetch',
+      platform: 'linux',
+    })).toBeNull();
+  });
+
+  it.each([
+    {
+      title: 'with the words of Docker',
+      errorLines: ['', ' no route to host '],
+      end: ' Docker says: no route to host',
+    },
+    { title: 'alone where Docker wrote none', errorLines: [], end: '' },
+  ])('names the failed download $title', ({ errorLines, end }) =>
+  {
+    expect(imagePullOutcomeToError({
+      outcome: { kind: 'exited', exitCode: 1 },
+      errorLines: errorLines,
+      commandText: 'bell fetch',
+      platform: 'linux',
+    })).toEqual({
+      code: 'docker-run-failed',
+      message:
+        `Docker could not download the image the Rattle compiler runs in: \`docker pull\` exited with the code 1.${end}`,
+      fix:
+        'Mend what Docker names, such as the network, a proxy Docker does not know, or a full disk, then run `bell fetch` again.',
+    });
+  });
+
+  it('answers docker-not-found where no docker is on the PATH', () =>
+  {
+    expect(
+      imagePullOutcomeToError({
+        outcome: { kind: 'not-started', errorCode: 'ENOENT' },
+        errorLines: [],
+        commandText: 'bell fetch',
+        platform: 'linux',
+      })?.code,
+    ).toBe('docker-not-found');
   });
 });
 

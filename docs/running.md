@@ -59,7 +59,7 @@ A script gets all variables of your shell, those of `bell` included, so that a `
 
 A program started through `bell run` never gets the variables of `bell`, also from inside a script; see [Variables of the program](#variables-of-the-program).
 
-A `--registry` of the call reaches the script as [RATTLEBELL_REGISTRY](/docs/environment-variables#rattlebell_registry).
+A `--registry` of the call reaches the script as [RATTLEBELL_REGISTRY](/docs/environment-variables#rattlebell_registry), and an `--offline` as [RATTLEBELL_OFFLINE](/docs/environment-variables#rattlebell_offline).
 
 ## A program by its name
 
@@ -74,7 +74,7 @@ A call by name downloads nothing:
 - Where the store lacks the toolchain, it ends with `toolchain-not-installed` and names `bell toolchain install`.
 - Where the compiler runs in Docker and its image is not on the machine, it ends with `docker-run-failed` and names `bell build`, which brings the image.
 
-`bell run` without a name downloads both when they are missing.
+`bell run` without a name downloads both when they are missing. With [--offline](/docs/offline), both forms end with `not-stored` instead, which names what is missing.
 
 A name that nothing has ends with `program-not-found` and the exit status 1. The error lists the scripts and the programs there are, those of a dependency with their package, and names `bell x <name>` as the way to run a [published program](/docs/published-programs). `bell` does not ask the registry whether such a package exists. Where something below `bins/` of the project is broken, the command ends with that fault instead and looks into no dependency, since the broken folder may be the program you meant.
 

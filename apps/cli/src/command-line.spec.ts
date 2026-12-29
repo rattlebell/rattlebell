@@ -23,7 +23,13 @@ const specEntries = [
 // The commands of bell with one that hands a program everything behind its first argument.
 const entriesWithLaunch = [...commands, launchEntry];
 
-const noGlobals: CommandLine['globals'] = { json: false, verbose: false, help: false, version: false };
+const noGlobals: CommandLine['globals'] = {
+  json: false,
+  verbose: false,
+  help: false,
+  version: false,
+  offline: null,
+};
 
 describe('readCommandLine', () =>
 {
@@ -96,6 +102,18 @@ describe('readCommandLine', () =>
       own: ['help', 'play', 'serve'],
       program: ['--json'],
       globals: { help: true },
+    },
+    {
+      argv: ['--offline', 'launch', 'ratwc', '--no-offline'],
+      own: ['--offline', 'launch', 'ratwc'],
+      program: ['--no-offline'],
+      globals: { offline: true },
+    },
+    {
+      argv: ['play', '--no-offline', '--', '--offline'],
+      own: ['play', '--no-offline'],
+      program: ['--offline'],
+      globals: { offline: false },
     },
     { argv: ['play', '--'], own: ['play'], program: [], globals: {} },
     { argv: ['play'], own: ['play'], program: [], globals: {} },

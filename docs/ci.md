@@ -84,7 +84,7 @@ jobs:
 
 ## The frozen lockfile
 
-In CI, `bell install` uses `rattlebell.lock` as it stands. It is frozen when the environment sets `CI` to any value but an empty one, `0`, or `false`; GitHub Actions sets `CI=true`. A frozen install fails with `lockfile-frozen` when `rattlebell.lock` is missing or no longer fits `rattlebell.json`, instead of changing it, and with `version-not-accepted` when a locked version does not pass the [platform checks](/docs/platform-checks#what-an-install-takes). Run `bell install` on your machine and commit the new lockfile. The install asks the registry about each locked package, also when a cache restored the store, so a run in CI needs the registry.
+In CI, `bell install` uses `rattlebell.lock` as it stands. It is frozen when the environment sets `CI` to any value but an empty one, `0`, or `false`; GitHub Actions sets `CI=true`. A frozen install fails with `lockfile-frozen` when `rattlebell.lock` is missing or no longer fits `rattlebell.json`, instead of changing it, and with `version-not-accepted` when a locked version does not pass the [platform checks](/docs/platform-checks#what-an-install-takes). Run `bell install` on your machine and commit the new lockfile. The install asks the registry about each locked package, also when a cache restored the store, so a run in CI needs the registry. For a job without a network, see [Offline](/docs/offline#in-ci).
 
 To let a run in CI change the lockfile, lift the freeze:
 
@@ -114,7 +114,7 @@ An owner can yank a version at any time, so run the step on a schedule too, not 
 
 ## Caching the store
 
-The store is the folder `store` in `RATTLEBELL_HOME`, by default `~/.rattlebell/store`. A run that restores it from a cache downloads only the packages the cache lacks. The folder also holds what `bell build` [keeps for its next run](/docs/building#where-it-keeps-its-files), so the cache carries that too; `bell check` reads none of it.
+The store is the folder `store` in `RATTLEBELL_HOME`, by default `~/.rattlebell/store`. A run that restores it from a cache downloads only the packages the cache lacks. The folder also holds what `bell build` [keeps for its next run](/docs/building#where-it-keeps-its-files), so the cache carries that too; `bell check` reads none of it. And it holds the last answers of the registry, which only a run with [--offline](/docs/offline) reads.
 
 Cache the folder `store` alone, not all of `RATTLEBELL_HOME`: the folder also holds `credentials.json`, the token of a `bell login`. `RATTLEBELL_TOKEN` writes nothing there.
 

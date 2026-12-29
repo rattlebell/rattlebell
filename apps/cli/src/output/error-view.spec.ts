@@ -85,6 +85,20 @@ describe('buildErrorBlocks', () =>
 `);
   });
 
+  it('names --offline to a person without a network, and what a run offline cannot see', () =>
+  {
+    const drawn = drawSpecError({
+      code: 'registry-unreachable',
+      message: 'The registry did not answer at https://r.test.',
+      fix: 'Check the network connection, then run the command again.',
+    }, { command: 'install' });
+
+    expect(drawn.replaceAll(/\s+/gu, ' ')).toContain(
+      'With --offline bell takes what this machine holds, but cannot see a refusal or a yank that came after the last load',
+    );
+    expect(drawn).toContain('Next   b install\n');
+  });
+
   it.each<BellError>([
     {
       code: 'docker-run-failed',

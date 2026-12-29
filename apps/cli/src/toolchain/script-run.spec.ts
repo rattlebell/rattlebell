@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { UnboundedProcessEnd } from '@rattlebell/child-process/foreground-process';
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import type { OfflineRun } from '../lib/offline.ts';
 import type { RunningScript } from '../resolve/running-scripts.ts';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
@@ -14,6 +15,7 @@ import { scriptNameSchema } from '@rattlebell/contract/names';
 import { readProcessEnvironment } from '../lib/process-environment.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, listSpecProgramLines, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
+import { specOfflineRun } from '../testing/offline-run.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { runScript } from './script-run.ts';
 
@@ -62,6 +64,7 @@ const runSpecScript = async (params: {
   programArguments?: string[];
   env?: Record<string, string>;
   registryUrl?: string;
+  offline?: OfflineRun;
   projectFolderPath?: string;
 }): Promise<SpecScriptRun> =>
 {
@@ -75,7 +78,7 @@ const runSpecScript = async (params: {
     registryUrl: params.registryUrl ?? DEFAULT_REGISTRY_URL,
   });
   const end = await runScript({
-    context: context,
+    context: { ...context, offline: params.offline ?? null },
     projectFolderPath: projectFolderPath,
     commandText: 'bell run dev',
     command: params.command,
@@ -189,6 +192,26 @@ describe.each(shellWays)('runScript in $title', (shellWay) =>
     });
 
     expect(lines).toContain(`RATTLEBELL_REGISTRY=${registryUrl}`);
+  });
+
+  it('hands on a run offline, over a variable that says otherwise', async () =>
+  {
+    const { lines } = await runSpecScript({
+      shellWay: shellWay,
+      command: 'env',
+      offline: specOfflineRun,
+      env: { RATTLEBELL_OFFLINE: '0' },
+    });
+
+    expect(lines).toContain('RATTLEBELL_OFFLINE=1');
+  });
+
+  it('hands on no RATTLEBELL_OFFLINE of the shell in a run with the network', async () =>
+  {
+    const { lines } = await runSpecScript({ shellWay: shellWay,
+      command: 'env', env: { RATTLEBELL_OFFLINE: '1' } });
+
+    expect(lines.filter((line) => line.startsWith('RATTLEBELL_OFFLINE'))).toEqual([]);
   });
 });
 

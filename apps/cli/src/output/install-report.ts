@@ -8,7 +8,7 @@ import {
   listPackageEntries,
 } from '@rattlebell/contract/names';
 
-import type { InstallReport, InstallResult } from '../commands/install.ts';
+import type { BroughtPackages, InstallReport, InstallResult } from '../commands/install.ts';
 import type { DeprecatedVersion, UncheckedPackage, WaivedLockedVersion } from '../resolve/locked-versions.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import type { PassedOverPackage } from '../resolve/resolve.ts';
@@ -197,7 +197,7 @@ export const formatLockfileState = (lockfileChanged: boolean): string =>
   return lockfileChanged ? 'written' : 'unchanged';
 };
 
-const buildPackagesRow = (result: InstallResult): StatusRow =>
+export const buildPackagesRow = (result: BroughtPackages): StatusRow =>
 {
   const lockedPackages = listPackageEntries(result.packages);
   const pathCount = lockedPackages.filter(isPathPackage).length;

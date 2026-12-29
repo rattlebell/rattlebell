@@ -123,6 +123,24 @@ Every error code is listed in [Errors](/docs/errors).
 
 These examples are spread over several lines to be read; `bell` prints each object on one line.
 
+## The age of an answer
+
+With [--offline](/docs/offline), a command takes what the registry said from the store. The outcome then holds `asOf` beside `ok`, the time at which the oldest answer it took was loaded, for a success and for an error alike:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "not-stored",
+    "message": "This run is offline, and this machine does not hold the document of file_path.",
+    "fix": "Once the network is there, run `bell fetch --no-offline` in the project, which loads everything rattlebell.lock names, then run the command again. For what no lockfile names, run the command itself once with --no-offline in place of --offline."
+  },
+  "asOf": "2026-12-20T14:03:12.418Z"
+}
+```
+
+The field is absent where the command took no answer from the store, as on every run online.
+
 ## A new project
 
 The results of `bell new` and of `bell init` name the project, the `files` the command wrote and those it kept, and in `pinError` and `installError` why the project has no pin or no finished install, each `null` where nothing went wrong. The fields stand in [The JSON result](/docs/starting-a-project#the-json-result) of a new project.
@@ -224,7 +242,7 @@ The result of [bell outdated](/docs/installing#bell-outdated) holds every outdat
 
 ## Deprecated versions
 
-The result of `bell install`, of `bell update`, and of `bell outdated` lists in `deprecated` each package whose locked version its owner [deprecated](/docs/deprecating), with its `name`, its `version`, and the `deprecation`: the `message`, the `successor`, which is `null` when the owner named none, and `deprecatedAt`. The result of `bell add` and of `bell remove` holds the same under `install`.
+The result of `bell install`, of `bell fetch`, of `bell update`, and of `bell outdated` lists in `deprecated` each package whose locked version its owner [deprecated](/docs/deprecating), with its `name`, its `version`, and the `deprecation`: the `message`, the `successor`, which is `null` when the owner named none, and `deprecatedAt`. The result of `bell add` and of `bell remove` holds the same under `install`.
 
 ```json
 {
@@ -412,6 +430,17 @@ More kinds can join, so let a script pass over a `kind` it does not know. Every 
 ```
 
 The command has [exit statuses of its own](/docs/installing#bell-audit).
+
+## What a fetch loaded
+
+The result of [bell fetch](/docs/offline#bell-fetch) holds:
+
+- `packages`: each package as the lockfile locks it, by its name.
+- `downloaded`: the names of the packages this run downloaded; the store held the others.
+- `yanks`, `deprecated`, and `platform`: what the result of `bell install` holds under the same names.
+- `toolchain`: the toolchain of the pin, with the fields `toolchain`, `installed`, and `proofKit` of `bell toolchain install`; `null` for a project without a pin. `proofKit` is `null` where the lockfile locks none.
+- `macToolchain`: the same for the toolchain [for a Mac](/docs/lockfile#mactoolchain); `null` where the lockfile locks none, and on every other machine.
+- `image`: the Docker image of the compiler, with its `reference` and whether this run pulled it as `isPulled`; `null` on a machine that runs the compiler without Docker, and for a project without a pin.
 
 ## What a build leaves
 

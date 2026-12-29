@@ -8,6 +8,7 @@ This page lists the environment variables `bell` reads: the ones you set, in the
 | `RATTLEBELL_REGISTRY`      | The registry, when `--registry` is left out.                                              |
 | `RATTLEBELL_HOME`          | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. |
 | `RATTLEBELL_BIN_DIR`       | The folder of the commands `bell add -g` keeps, by default `~/.local/bin`.                |
+| `RATTLEBELL_OFFLINE`       | Set to `1` to send no request, as with `--offline`.                                       |
 | `RATTLEBELL_ANIMATION`     | Set to `off` for plain lines on a terminal, in place of the animated line.                |
 | `RATTLEBELL_UPDATE_NOTICE` | Set to `off` to stop the check for a newer `bell` and its notice.                         |
 
@@ -29,6 +30,10 @@ The folder in which [bell add -g](/docs/published-programs#keep-a-program-as-a-c
 
 A change of the variable moves no command that is kept already: `bell update -g` and `bell remove -g` find each one where it was made. To move the commands of a package, run `bell remove -g <name>`, then `bell add -g <name>` with the new value.
 
+## RATTLEBELL_OFFLINE
+
+Set to `1`, every command works as with `--offline`: `bell` sends no request and takes everything from your machine; see [Offline](/docs/offline). An empty value, `0`, `false`, and `off` count as not set, and every other value counts as `1`. `--no-offline` uses the network for one call all the same. `bell run --offline <name>` sets the variable for the [script](/docs/running#variables-of-a-script) it starts, and `--no-offline` takes it away from the script.
+
 ## RATTLEBELL_ANIMATION
 
 Set to `off` for plain lines on a terminal, in place of the animated line that shows what a command does now. Every other value leaves the line animated. See [Commands](/docs/commands#output).
@@ -39,7 +44,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 
 `bell --version` keeps to no such limit: it asks on every call, waits up to 2 seconds for the answer once the version is printed, and names a newer version each time.
 
-`bell` never asks in CI, under `--json`, when stderr is no terminal, or for `bell completion`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`. Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the line, for `bell --version` too.
+`bell` never asks in CI, [offline](/docs/offline), under `--json`, when stderr is no terminal, or for `bell completion`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`. Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the line, for `bell --version` too.
 
 ## RATTLEBELL_RUNNING_SCRIPTS
 
