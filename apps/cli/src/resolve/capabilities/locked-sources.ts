@@ -5,6 +5,7 @@ import type { Integrity } from '@rattlebell/contract/versions';
 import type { LockedRegistryVersion } from '../../lib/locked-packages.ts';
 import type { CapabilityReadingKey } from '../../lib/store.ts';
 
+import { CAPABILITY_READING_RULE_VERSION } from '@rattlebell/contract/capabilities';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
 
@@ -17,9 +18,6 @@ export type LockedSources = {
   // null where a path package stands at or below, whose files can change under the same text, and without a compiler.
   key: CapabilityReadingKey | null;
 };
-
-// Raise it with each change after which the same sources give another reading, so no kept one answers any more.
-const READING_RULE_VERSION = 1;
 
 const toSourceEntry = (name: PackageName, entry: LockedPackage | null): string[] =>
 {
@@ -54,7 +52,7 @@ export const listLockedSources = (
       .map((reachedName) => [reachedName, findOwnEntry(lockfile.packages, reachedName)] as const);
     // JSON, so no two lists of sources share one text.
     const sourcesText = JSON.stringify({
-      readingRule: READING_RULE_VERSION,
+      readingRule: CAPABILITY_READING_RULE_VERSION,
       compilerIntegrity: compilerIntegrity,
       packages: reachedEntries.map(([reachedName, entry]) => toSourceEntry(reachedName, entry)),
     });

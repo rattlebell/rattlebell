@@ -111,6 +111,10 @@ const hasCapability = (readableFunction: ReadableFunction, capability: Capabilit
   }
 };
 
+// Raise it with each change after which the same sources give another reading, here or in what an adapter reads into a
+// ReadableFunction, so no kept one answers any more.
+export const CAPABILITY_READING_RULE_VERSION = 1;
+
 // From every function of one package.
 export const buildCapabilityReading = (functions: ReadableFunction[]): CapabilityReading =>
 {
