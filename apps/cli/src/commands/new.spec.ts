@@ -108,6 +108,8 @@ describe('bell new', () =>
     { positionals: [], code: 'invalid-request' },
     { positionals: ['one', 'two'], code: 'invalid-request' },
     { positionals: ['my-thing'], code: 'invalid-package-name' },
+    { positionals: ['con'], code: 'invalid-package-name' },
+    { positionals: ['lpt9'], code: 'invalid-package-name' },
   ])('answers $code for the names $positionals and makes no folder', async (names) =>
   {
     const cwd = await createTemporaryFolder();

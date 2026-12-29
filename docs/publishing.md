@@ -113,6 +113,7 @@ A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at mos
 
 ## Checks
 
+- Choose a [crate name the compiler takes](/docs/package-names#reserved-names). In `specs/`, `lemmas/` and `proofs/`, no part of the path of an `.antt` file may start with `-` or `@`. This applies to programs below `bins/` too.
 - A project with an entry in `failedProofDependencies` is refused with `version-not-accepted`; see [Platform checks](/docs/platform-checks#publishing-with-unsafe-dependencies).
 - A manifest with `"private": true` is refused: a private package is never published. One with `"private": false` publishes, and the packed `rattlebell.json` leaves the key out. See [Manifest](/docs/manifest#private).
 - A `readme` that names a file the package does not carry, or one that is no Markdown file, is refused with `invalid-manifest`. See [Manifest](/docs/manifest#readme).

@@ -7,6 +7,8 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PublishedManifest } from '@rattlebell/contract/manifest';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import { logicFolderNames, PROGRAMS_FOLDER_NAME } from '@rattlebell/contract/source-folders';
+import { findSourceLanguage } from '@rattlebell/contract/source-language';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 import type { WriteEntry } from 'tar';
@@ -16,6 +18,7 @@ import { computeIntegrity } from './integrity.ts';
 import type { ArchiveLedger, PackedManifest } from './rules.ts';
 import {
   admitArchiveEntry,
+  buildArchiveRefusalError,
   checkCompressedArchiveSize,
   checkReadmeFile,
   createArchiveLedger,
@@ -89,6 +92,30 @@ const loadPackedManifest = async (folderPath: string): Promise<BellResult<Packed
   return parsePackedManifestText(text);
 };
 
+// The compiler takes each AnTT file by its name below the logic folder. A segment that looks like an option
+// or a response file makes it refuse the whole crate. Check new packs without changing the reading of old ones.
+const findProofPathError = (entryPath: string): BellError | null =>
+{
+  if (findSourceLanguage(entryPath) !== 'antt')
+  {
+    return null;
+  }
+
+  const parts = entryPath.split('/');
+  const [folder = '', ...names] = parts[0] === PROGRAMS_FOLDER_NAME ? parts.slice(2) : parts;
+
+  if (!logicFolderNames.includes(folder) || !names.some((name) => name.startsWith('-') || name.startsWith('@')))
+  {
+    return null;
+  }
+
+  return buildArchiveRefusalError({
+    kind: 'entry-refused',
+    entryPath: entryPath,
+    cause: 'the compiler refuses a proof file or folder whose name starts with - or @',
+  }, packageArchiveRules);
+};
+
 // Walks below the folder without following a link, children in code-unit order, and admits each packable file to the
 // ledger. Answers the first refusal or failed read.
 const admitPackableFiles = async (params: {
@@ -143,6 +170,13 @@ const admitPackableFiles = async (params: {
     if (!isPackableFileName(entry.name))
     {
       continue;
+    }
+
+    const proofPathError = findProofPathError(entryPath);
+
+    if (proofPathError !== null)
+    {
+      return proofPathError;
     }
 
     const stats = await attemptPackageRead(params.folderPath, () => lstat(path.join(params.folderPath, entryPath)));
