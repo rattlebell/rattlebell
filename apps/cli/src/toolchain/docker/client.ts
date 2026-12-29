@@ -204,8 +204,8 @@ export const loadMounts = (entries: (DockerMountPath | DockerMountVolume)[]): Pr
   });
 };
 
-// Ends the container of the name, if one does run. A removal that fails is reported and stops nothing: a run that
-// follows it ends with the refusal of Docker, which names the container. Answers whether a SIGINT reached bell
+// Removes the container of the name, if one stands, running or not. A removal that fails is reported and stops nothing: a
+// run that follows it ends with the refusal of Docker, which names the container. Answers whether a SIGINT reached bell
 // meanwhile.
 export const removeDockerContainer = (
   params: DockerClientPlace & { containerName: string; onLine: ChildProcessLineReporter; },
