@@ -4,7 +4,13 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { rangeSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { formatAddCommand, formatUpdateCommand, formatWaivingListNote, isUnsafeList } from './dependency-lists.ts';
+import {
+  formatAddCommand,
+  formatAdvisoryFixCommand,
+  formatUpdateCommand,
+  formatWaivingListNote,
+  isUnsafeList,
+} from './dependency-lists.ts';
 
 describe('formatAddCommand', () =>
 {
@@ -67,6 +73,20 @@ describe('formatUpdateCommand', () =>
     const names = example.names.map((name) => packageNameSchema.parse(name));
 
     expect(formatUpdateCommand(names, example.registry)).toBe(example.command);
+  });
+});
+
+describe('formatAdvisoryFixCommand', () =>
+{
+  it.each([
+    { registry: null, command: 'bell audit --fix' },
+    {
+      registry: 'https://registry.example.com',
+      command: 'bell audit --fix --registry https://registry.example.com',
+    },
+  ])('writes $command', (example) =>
+  {
+    expect(formatAdvisoryFixCommand(example.registry)).toBe(example.command);
   });
 });
 

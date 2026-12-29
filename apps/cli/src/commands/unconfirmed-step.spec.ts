@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { AskPerson } from '../command.ts';
+import type { AskPerson, CommandEvent } from '../command.ts';
 
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { getSpecError } from '../testing/bell-result.ts';
 import { buildSpecPerson } from '../testing/command-context.ts';
-import { confirmStep, isYesAnswer } from './unconfirmed-step.ts';
+import { confirmStep, isYesAnswer, reviewStep } from './unconfirmed-step.ts';
 
 const confirmSpecStep = (askPerson: AskPerson | null): Promise<BellResult<null>> =>
 {
@@ -50,6 +50,52 @@ describe('confirmStep', () =>
       code: 'confirmation-required',
       message: `Nobody confirmed the run of serve, because ${testCase.cause}. Nothing was changed.`,
       fix: 'Run the command again with --yes. An AI agent stops here and leaves the answer to its user.',
+    });
+  });
+});
+
+const reviewSpecStep = async (askPerson: AskPerson | null): Promise<{
+  reviewed: BellResult<null>;
+  events: CommandEvent[];
+}> =>
+{
+  const events: CommandEvent[] = [];
+  const reviewed = await reviewStep({
+    context: { askPerson: askPerson, report: (event) => events.push(event) },
+    noticeText: 'json moves to 1.2.0.',
+    question: { blocks: [buildNote('json moves to 1.2.0')], question: 'Install it? [y/N]' },
+    step: 'the move of json',
+    confirmation: 'Run the command again at a terminal.',
+  });
+
+  return { reviewed: reviewed, events: events };
+};
+
+describe('reviewStep', () =>
+{
+  it('goes on without a person, and says what the step does', async () =>
+  {
+    expect(await reviewSpecStep(null)).toEqual({
+      reviewed: { success: true, value: null },
+      events: [{ kind: 'notice', text: 'json moves to 1.2.0.' }],
+    });
+  });
+
+  it('asks a person, and gives no notice beside the question', async () =>
+  {
+    const person = buildSpecPerson('y');
+
+    expect(await reviewSpecStep(person.askPerson)).toEqual({ reviewed: { success: true, value: null }, events: [] });
+    expect(person.questions).toHaveLength(1);
+  });
+
+  it('ends the step on another answer than yes', async () =>
+  {
+    const { reviewed } = await reviewSpecStep(buildSpecPerson('n').askPerson);
+
+    expect(getSpecError(reviewed)).toMatchObject({
+      code: 'confirmation-required',
+      message: 'Nobody confirmed the move of json, because the answer was not yes. Nothing was changed.',
     });
   });
 });

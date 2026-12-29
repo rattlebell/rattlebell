@@ -1,6 +1,4 @@
 import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
-import type { PackageName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
 
 import { dependencyListNames, findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
@@ -9,13 +7,14 @@ import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 import { buildReleaseAgeExclusions, formatReleaseAgeExclusions } from '@rattlebell/resolver/version-refusals';
 
 import type { AddedPackage } from '../lib/dependency-lists.ts';
+import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ReleaseAgeHold } from './resolve.ts';
 
 import { formatAddCommand, formatUpdateCommand } from '../lib/dependency-lists.ts';
 
-type ExcludableVersion = {
-  name: PackageName;
-  version: Version;
+type TakenVersion = ReleaseAgeHold['versions'][number];
+
+type ExcludableVersion = TakenVersion & {
   // The list whose range has to admit the version first, null when bell update takes it as the project stands.
   outgrownList: DependencyListName | null;
 };
@@ -42,26 +41,23 @@ const NAMED_VERSION_MAX_COUNT = 5;
 
 // bell add settles a caret range on the version it took, which a newer one can stand outside of. An override holds in
 // place of the range.
-const findOutgrownList = (
-  manifest: ProjectManifest,
-  held: ReleaseAgeHold['versions'][number],
-): DependencyListName | null =>
+const findOutgrownList = (manifest: ProjectManifest, taken: TakenVersion): DependencyListName | null =>
 {
-  const range = findOwnEntry(getDirectDependencies(manifest), held.name);
+  const range = findOwnEntry(getDirectDependencies(manifest), taken.name);
 
-  if (typeof range !== 'string' || findOwnEntry(manifest.overrides, held.name) !== null)
+  if (typeof range !== 'string' || findOwnEntry(manifest.overrides, taken.name) !== null)
   {
     return null;
   }
 
-  return isVersionSatisfying(held.version, range) ? null : findDependencyList(manifest, held.name);
+  return isVersionSatisfying(taken.version, range) ? null : findDependencyList(manifest, taken.name);
 };
 
 // null for a package the project takes from no registry by itself, which bell add would make a new dependency.
-const findListedPackage = (manifest: ProjectManifest, excludable: ExcludableVersion): ListedPackage | null =>
+const findListedPackage = (manifest: ProjectManifest, taken: TakenVersion): ListedPackage | null =>
 {
-  const list = findDependencyList(manifest, excludable.name);
-  const range = findOwnEntry(getDirectDependencies(manifest), excludable.name);
+  const list = findDependencyList(manifest, taken.name);
+  const range = findOwnEntry(getDirectDependencies(manifest), taken.name);
 
   if (list === null || typeof range !== 'string')
   {
@@ -71,64 +67,73 @@ const findListedPackage = (manifest: ProjectManifest, excludable: ExcludableVers
   // --allow-failed-proof refuses a version that is proved, as each of these is.
   if (list === 'failedProofDependencies')
   {
-    return { name: excludable.name, range: buildCaretRange(excludable.version), list: 'dependencies' };
+    return { name: taken.name, range: buildCaretRange(taken.version), list: 'dependencies' };
   }
 
   return {
-    name: excludable.name,
-    range: excludable.outgrownList === null ? range : buildCaretRange(excludable.version),
+    name: taken.name,
+    range: findOutgrownList(manifest, taken) === null ? range : buildCaretRange(taken.version),
     list: list,
   };
 };
 
-// bell add --allow-young moves a package off its lock only where the package needs a young version, its own or one below
-// it. The call of one list can leave out the young one below that the call of another list takes, so of several calls
-// each may name only packages that are too young themselves.
-const isEachPackageReleased = (packages: ListedPackage[], hold: ReleaseAgeHold): boolean =>
-{
-  const isOneCall = new Set(packages.map(({ list }) => list)).size <= 1;
-  const releasedNames = isOneCall
-    ? hold.namesNeedingYoungVersion
-    : new Set(hold.youngVersions.map((young) => young.name));
-
-  return packages.every(({ name }) => releasedNames.has(name));
-};
-
-const listAddCommands = (params: {
-  packages: ListedPackage[];
+// The calls of bell add that together let the project take the proved versions, one per list of the manifest. null where
+// the project does not list one of them itself.
+export const listTakingCommands = (params: {
+  manifest: ProjectManifest;
+  versions: TakenVersion[];
+  options: Omit<CallOptions, 'registry'>;
   // The value of --registry the calls need, null for none.
   registry: string | null;
-}): string[] =>
+}): string[] | null =>
 {
+  const packages = params.versions.flatMap((taken) => findListedPackage(params.manifest, taken) ?? []);
+
+  if (packages.length < params.versions.length)
+  {
+    return null;
+  }
+
   return dependencyListNames.flatMap((list) =>
   {
-    const packages = params.packages.filter((listed) => listed.list === list);
+    const packagesOfList = packages.filter((listed) => listed.list === list);
 
-    return packages.length === 0
+    return packagesOfList.length === 0
       ? []
       : [formatAddCommand({
-        options: { 'allow-young': true },
+        options: params.options,
         registry: params.registry,
-        packages: packages,
+        packages: packagesOfList,
         list: list,
       })];
   });
 };
 
-const listCommandsAfterEntries = (versions: ExcludableVersion[], registry: string | null): string[] =>
+// bell add --allow-young moves a package off its lock only where the package needs a young version, its own or one below
+// it. The call of one list can leave out the young one below that the call of another list takes, so of several calls
+// each may name only packages that are too young themselves.
+const isEachVersionReleased = (hold: ReleaseAgeHold, callCount: number): boolean =>
 {
-  const addCommands = versions.flatMap(({ name, version, outgrownList }) =>
-  {
-    return outgrownList === null
-      ? []
-      : [formatAddCommand({
-        options: {},
-        registry: registry,
-        packages: [{ name: name, range: buildCaretRange(version) }],
-        list: outgrownList,
-      })];
-  });
-  const updateNames = versions.filter(({ outgrownList }) => outgrownList === null)
+  const releasedNames = callCount === 1
+    ? hold.namesNeedingYoungVersion
+    : new Set(hold.youngVersions.map((young) => young.name));
+
+  return hold.versions.every(({ name }) => releasedNames.has(name));
+};
+
+const listCommandsAfterEntries = (params: {
+  manifest: ProjectManifest;
+  versions: ExcludableVersion[];
+  registry: string | null;
+}): string[] =>
+{
+  const addCommands = listTakingCommands({
+    manifest: params.manifest,
+    versions: params.versions.filter(({ outgrownList }) => outgrownList !== null),
+    options: {},
+    registry: params.registry,
+  }) ?? [];
+  const updateNames = params.versions.filter(({ outgrownList }) => outgrownList === null)
     .map(({ name }) => name);
 
   if (updateNames.length === 0)
@@ -138,7 +143,7 @@ const listCommandsAfterEntries = (versions: ExcludableVersion[], registry: strin
 
   const namedNames = updateNames.length > NAMED_VERSION_MAX_COUNT ? [] : updateNames;
 
-  return [...addCommands, formatUpdateCommand(namedNames, registry)];
+  return [...addCommands, formatUpdateCommand(namedNames, params.registry)];
 };
 
 export const buildReleaseAgeExclusion = (params: {
@@ -153,14 +158,22 @@ export const buildReleaseAgeExclusion = (params: {
   {
     return { ...held, outgrownList: findOutgrownList(params.manifest, held) };
   });
-  const packages = versions.flatMap((excludable) => findListedPackage(params.manifest, excludable) ?? []);
-  const isTakenByCalls = packages.length === versions.length && isEachPackageReleased(packages, params.hold);
+  const addCommands = listTakingCommands({
+    manifest: params.manifest,
+    versions: params.hold.versions,
+    options: { 'allow-young': true },
+    registry: params.registry,
+  });
 
   return {
     versions: versions,
     entries: buildReleaseAgeExclusions(params.hold.youngVersions.map((young) => young.name)),
-    addCommands: isTakenByCalls ? listAddCommands({ packages: packages, registry: params.registry }) : [],
-    commandsAfterEntries: listCommandsAfterEntries(versions, params.registry),
+    addCommands: addCommands !== null && isEachVersionReleased(params.hold, addCommands.length) ? addCommands : [],
+    commandsAfterEntries: listCommandsAfterEntries({
+      manifest: params.manifest,
+      versions: versions,
+      registry: params.registry,
+    }),
   };
 };
 

@@ -33,6 +33,9 @@ import {
   listUnprovedLockedVersions,
 } from './locked-versions.ts';
 
+// Older than the minimum release age of every version buildSpecPackageDocument publishes.
+const NOW = new Date('2026-06-01T00:00:00.000Z');
+
 const yank: VersionYank = {
   message: 'Corrupts the cache on Windows; use 1.2.1.',
   yankedAt: '2026-12-01T00:00:00.000Z',
@@ -328,6 +331,7 @@ describe('listLockedVersionFindings', () =>
       locked: example.locked,
       root: buildSpecManifest({}, example.waivingLists),
       compiler: null,
+      now: NOW,
       registry: null,
     });
 
@@ -340,6 +344,7 @@ describe('listLockedVersionFindings', () =>
       locked: [buildLockedJson({ yanks: { '1.2.0': yank } })],
       root: buildSpecManifest({}, { failedProofDependencies: { json: '1.2.0' } }),
       compiler: null,
+      now: NOW,
       registry: 'https://registry.example.com',
     });
 

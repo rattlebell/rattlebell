@@ -4,11 +4,10 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { formatPackageDisplayName, formatPackageDisplayNames } from '@rattlebell/contract/names';
+import { formatPackageDisplayNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
-import type { Block } from '../output/blocks.ts';
 import type { InstallReport } from './install.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
@@ -17,6 +16,7 @@ import { findAbsentPackagesError, parsePackageNameArguments } from '../lib/packa
 import { loadProject } from '../lib/project.ts';
 import { buildStatusRow } from '../output/blocks.ts';
 import { buildLockfileRow, formatLockfileState, listInstallAttentionBlocks } from '../output/install-report.ts';
+import { buildChangeTable } from '../output/package-changes.ts';
 import { installProject } from './install.ts';
 
 export type UpdateResult = InstallReport & {
@@ -79,26 +79,6 @@ export const findReleasedNames = (params: {
   return absentError === null
     ? { success: true, value: new Set(params.names) }
     : { success: false, error: absentError };
-};
-
-const formatPackageChange = (change: PackageChange): string =>
-{
-  switch (change.kind)
-  {
-    case 'moved':
-      return `${change.leftVersion} → ${change.tookVersion}`;
-    case 'added':
-      return `added ${change.tookVersion}, a new dependency`;
-    case 'removed':
-      return `removed ${change.leftVersion}, which no package needs any more`;
-  }
-};
-
-const buildChangeTable = (changes: PackageChange[]): Block =>
-{
-  const rows = changes.map((change) => [formatPackageDisplayName(change.name), formatPackageChange(change)]);
-
-  return { kind: 'table', header: null, rows: rows };
 };
 
 export const updateCommand: Command<'update', UpdateResult> = {

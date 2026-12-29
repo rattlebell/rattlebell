@@ -41,6 +41,7 @@ export type AuditResult = {
 
 // In the order the groups are shown.
 const auditGroups: Record<LockedVersionFinding['kind'], FindingGroup> = {
+  'advisory': { state: 'broken', title: 'Reached by a security advisory', note: null },
   'yanked': {
     state: 'broken',
     title: 'Yanked',
@@ -59,6 +60,8 @@ const formatFindingLine = (finding: AuditFinding): string =>
 
   switch (finding.kind)
   {
+    case 'advisory':
+      return `${versionText}: ${finding.advisory.id}`;
     case 'yanked':
       return formatYankedLine(finding);
     case 'unpublished':
@@ -120,6 +123,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
         locked: locked,
         root: project.manifest,
         compiler: lockfile.toolchain?.compiler ?? null,
+        now: context.now(),
         registry: findRegistryOption(context),
       });
       const [firstUnchecked] = found.unchecked;
@@ -158,7 +162,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
 
     const findingBlocks = listGroupedFindingBlocks({
       groupedFindings: groupAuditFindings(result.findings),
-      formatItemCount: formatPackageCount,
+      formatItemCount: (findings) => formatPackageCount(new Set(findings.map((finding) => finding.name)).size),
       buildLines: (finding) =>
       {
         return [

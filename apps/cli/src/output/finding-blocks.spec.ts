@@ -13,7 +13,7 @@ import {
 } from './finding-blocks.ts';
 
 type SpecFinding = {
-  kind: 'cracked' | 'dull' | 'loose';
+  kind: 'cracked' | 'dull' | 'loose' | 'scratched';
   name: string;
 };
 
@@ -21,6 +21,7 @@ const specGroups: Record<SpecFinding['kind'], FindingGroup> = {
   cracked: { state: 'broken', title: 'Cracked', note: 'Replace it with `bell add`' },
   dull: { state: 'broken', title: 'Dull', note: null },
   loose: { state: 'attention', title: 'Loose', note: null },
+  scratched: { state: 'noted', title: 'Scratched', note: null },
 };
 
 const groupSpecFindings = (items: SpecFinding[]): GroupedFindings<SpecFinding>[] =>
@@ -40,6 +41,7 @@ describe('groupFindings', () =>
       { group: specGroups.cracked, items: [cracked] },
       { group: specGroups.dull, items: [] },
       { group: specGroups.loose, items: [looseFirst, looseLast] },
+      { group: specGroups.scratched, items: [] },
     ]);
   });
 });
@@ -51,12 +53,13 @@ describe('listGroupedFindingBlocks', () =>
     const groupedFindings = groupSpecFindings([
       { kind: 'loose', name: 'first' },
       { kind: 'cracked', name: 'second' },
+      { kind: 'scratched', name: 'fourth' },
       { kind: 'loose', name: 'third' },
     ]);
 
     expect(listGroupedFindingBlocks({
       groupedFindings: groupedFindings,
-      formatItemCount: (count) => `${count} found`,
+      formatItemCount: (items) => `${items.length} found`,
       buildLines: (finding) => [finding.name],
     })).toEqual([
       buildStatus({
@@ -65,6 +68,7 @@ describe('listGroupedFindingBlocks', () =>
         lines: ['second', parseAsideProse('Replace it with `bell add`')],
       }),
       buildStatus({ state: 'attention', title: 'Loose: 2 found', lines: ['first', 'third'] }),
+      buildStatus({ state: 'attention', title: 'Scratched: 1 found', lines: ['fourth'] }),
     ]);
   });
 });
@@ -73,6 +77,7 @@ describe('getGroupedFindingsExitStatus', () =>
 {
   it.each<{ title: string; items: SpecFinding[]; status: number; }>([
     { title: 'no finding', items: [], status: 0 },
+    { title: 'a finding that is only noted', items: [{ kind: 'scratched', name: 'first' }], status: 0 },
     { title: 'a finding that needs attention', items: [{ kind: 'loose', name: 'first' }], status: 3 },
     {
       title: 'a broken finding beside it',

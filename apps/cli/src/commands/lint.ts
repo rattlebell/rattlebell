@@ -140,7 +140,7 @@ export const lintCommand: Command<'lint', LintResult> = {
 
     return listGroupedFindingBlocks({
       groupedFindings: groupLints(result.lints),
-      formatItemCount: (count) => formatCount(count, 'lint', 'lints'),
+      formatItemCount: (lints) => formatCount(lints.length, 'lint', 'lints'),
       buildLines: listLintLines,
     });
   },

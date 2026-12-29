@@ -502,7 +502,8 @@ export const installProject = async (params: {
   projectFolderPath: string;
   // Left out, the files count as they stand, and one from before bell 0.9.0 ends the install.
   loadFiles?: LoadInstallFiles;
-  // Of the run, for a command that read the toolchains before.
+  // Each of the run, for a command that read documents or the toolchains before.
+  loadDocument?: LoadDocument;
   loadToolchains?: LoadToolchains;
   // Both run again for an edit of the project made meanwhile, so neither holds on to a manifest or a lockfile.
   buildDraft: (manifest: ProjectManifest) => ProjectManifest;
@@ -512,7 +513,7 @@ export const installProject = async (params: {
   ) => Promise<BellResult<InstallPlan>>;
 }): Promise<BellResult<ProjectInstall>> =>
 {
-  const loadDocument = buildRunDocumentLoader(params.context);
+  const loadDocument = params.loadDocument ?? buildRunDocumentLoader(params.context);
   const loadToolchains = params.loadToolchains ?? buildRunToolchainLoader(params.context);
   // Over every preparation, since a later one finds in the store what an earlier one brought there.
   const downloadedVersions: LockedRegistryVersion[] = [];
