@@ -116,7 +116,7 @@ const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
   'registry-unreachable': (error, call) =>
   {
     return {
-      headline: 'The registry cannot be reached',
+      headline: 'A connection failed',
       sentence:
         `${error.message} ${error.fix} With \`--offline\` bell takes what this machine holds, but cannot see a refusal or a yank that came after the last load`,
       next: call.command,
