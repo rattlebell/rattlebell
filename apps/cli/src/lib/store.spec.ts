@@ -716,9 +716,10 @@ describe('the work folders of a project', () =>
         return { success: true, value: folderPath };
       }),
     );
-    const [recordName] = await readdir(join(testFolderPath, 'store', '.work'));
+    const workFoldersPath = join(await realpath(testFolderPath), 'store', '.work');
+    const [recordName] = await readdir(workFoldersPath);
 
-    expect(workFolderPath).toBe(join(testFolderPath, 'store', '.work', recordName ?? '', 'dependency-build', 'http'));
+    expect(workFolderPath).toBe(join(workFoldersPath, recordName ?? '', 'dependency-build', 'http'));
     expect(await readdir(dirname(workFolderPath))).toEqual(['http', 'http_2']);
   });
 
