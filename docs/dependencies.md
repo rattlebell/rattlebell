@@ -88,7 +88,17 @@ my_app → serde 1.2.3 (2 dependencies not shown)
 my_app → text 2.0.3 (in unsafeDependencies)
 ```
 
-Like `bell why`, it reads only `rattlebell.json` and `rattlebell.lock` and sends no request to the registry, so run `bell install` first. With `--json`, the result holds the whole graph, also with `--depth`: every package once, with its locked entry and the list of your project it stands in; see [The graph of a project](/docs/json-output#the-graph-of-a-project).
+To see what one package brings in, give its name, even for an indirect dependency. The tree starts at that package. `--depth` counts the levels below it.
+
+```sh
+$ bell tree serde --depth 1
+serde 1.2.3 → itoa 0.4.0
+serde 1.2.3 → text 2.0.3 (in unsafeDependencies)
+```
+
+The list beside `text` still says which check **your project** waives. To see how `serde` itself came in, use `bell why serde`.
+
+Like `bell why`, `bell tree` reads only `rattlebell.json` and `rattlebell.lock` and sends no request to the registry, so run `bell install` first. With `--json`, the result holds the whole selected graph even with `--depth`. See [The graph of a project](/docs/json-output#the-graph-of-a-project).
 
 ## Minimum release age
 
