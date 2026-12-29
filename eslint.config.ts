@@ -367,6 +367,10 @@ const pureFiles: PureFile[] = [
     return { file: `${PROOF_SYSTEM_SOURCE_FOLDER}/${file}`, patterns: buildProofSystemNeutralPatterns(file) };
   }),
   {
+    file: `${PROOF_SYSTEM_SOURCE_FOLDER}/cargo-rattle/tool-project.ts`,
+    nodeImports: { moduleName: 'node:path', importNames: ['posix'] },
+  },
+  {
     file: 'apps/cli/src/command-line.ts',
     // Called with args, parseArgs reads the line it is given and not process.argv.
     nodeImports: { moduleName: 'node:util', importNames: ['parseArgs'] },

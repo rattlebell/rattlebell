@@ -6,6 +6,8 @@ import type { PackageCrate, PackageCrateRole, PackageCrateRoleMain } from '../pr
 import type { PackageTestFiles, ProofCrate, ProofProject, SourceError } from '../proof-system.ts';
 import type { SourcePathPredicate } from '../source-folders.ts';
 
+import { posix } from 'node:path';
+
 import { getFileName } from '@rattlebell/contract/file-name';
 import {
   findFreeCrateName,
@@ -95,17 +97,6 @@ const GENERATED_PROGRAM_SOURCE = 'fn main() {}\n';
 
 const standardLibraryName = libraryCrateNameSchema.parse('std');
 
-// In place of posix.join, since this file is pure and imports nothing of node:.
-const joinPaths = (folderPath: string, path: string): string =>
-{
-  if (folderPath === SAME_FOLDER_PATH)
-  {
-    return path;
-  }
-
-  return path === SAME_FOLDER_PATH ? folderPath : `${folderPath}/${path}`;
-};
-
 type ManifestCrate = Pick<ToolCrate, 'name' | 'dependencyNames'> & {
   // Relative to the folder of the manifest.
   path: string;
@@ -124,7 +115,7 @@ const buildManifest = (manifestPackage: ProofCrate, crates: ManifestCrate[]): Ra
 const buildManifestFile = (folderPath: string, manifest: RattleManifest): ToolProjectFile =>
 {
   return {
-    relativePath: joinPaths(folderPath, RATTLE_MANIFEST_FILE_NAME),
+    relativePath: posix.join(folderPath, RATTLE_MANIFEST_FILE_NAME),
     text: `${JSON.stringify(manifest, null, 2)}\n`,
   };
 };
@@ -264,7 +255,7 @@ export const buildTestToolProject = (project: ProofProject, testFiles: PackageTe
       ? SAME_FOLDER_PATH
       : getDependencyFolderPath(crate.package);
 
-    return { ...crate, toolFolderPath: joinPaths(packageFolderPath, crate.sourceFolderPath) };
+    return { ...crate, toolFolderPath: posix.join(packageFolderPath, crate.sourceFolderPath) };
   });
   const buildPackageManifest = (manifestPackage: ProofCrate): RattleManifest =>
   {
@@ -354,7 +345,7 @@ export const buildProofToolProject = (project: ProofProject): ToolProject =>
     crates: crates,
     generatedFiles: [
       buildWholeManifestFile(toolProject.rootPackage, crates),
-      { relativePath: joinPaths(programName, GENERATED_PROGRAM_ROOT_FILE_PATH), text: GENERATED_PROGRAM_SOURCE },
+      { relativePath: posix.join(programName, GENERATED_PROGRAM_ROOT_FILE_PATH), text: GENERATED_PROGRAM_SOURCE },
     ],
   };
 };
@@ -544,7 +535,7 @@ export const findPackagePath = (
     return null;
   }
 
-  return joinPaths(crateFile.crate.sourceFolderPath, crateFile.path);
+  return posix.join(crateFile.crate.sourceFolderPath, crateFile.path);
 };
 
 // The place within the package that answers for it; null where the tool names none, or one outside its sources.
