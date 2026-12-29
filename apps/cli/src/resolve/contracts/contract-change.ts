@@ -2,6 +2,8 @@ import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BuiltContractsDocument } from '@rattlebell/contract/contracts-document';
 import type { Version } from '@rattlebell/contract/versions';
 
+import type { ContractsOrigin } from '../loaded-contracts.ts';
+
 // What changed in the contracts of a package from one version to another, by their texts alone. Whether a new text
 // implies the old one is a proof nobody made, so such a change is unknown.
 
@@ -143,8 +145,7 @@ export type ComparedVersion = {
   version: Version;
   // The one that read the version.
   compiler: CompilerIdentity;
-  // Read on this machine, from the source of a published version or of the project at hand.
-  origin: 'version-build' | 'project-build';
+  origin: ContractsOrigin;
 };
 
 // The comparison with the two versions it is about.

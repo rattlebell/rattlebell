@@ -444,18 +444,19 @@ const loadInstallInputs = async (params: {
   return { success: true, value: { ...files.value, draft: draft, locals: locals.value } };
 };
 
-export type FrozenInstall = CheckedLockedVersions & {
+export type FrozenInstall = CheckedLockedVersions & Pick<InstallInputs, 'locals'> & {
   plan: ProjectFilesPlan;
 };
 
 // What a frozen install takes and judges, for a command that writes no file of the project.
-export const loadFrozenInstall = async (
-  context: CommandContext,
-  projectFolderPath: string,
-): Promise<BellResult<FrozenInstall>> =>
+export const loadFrozenInstall = async (params: {
+  context: CommandContext;
+  projectFolderPath: string;
+  loadDocument: LoadDocument;
+}): Promise<BellResult<FrozenInstall>> =>
 {
   const inputs = await loadInstallInputs({
-    projectFolderPath: projectFolderPath,
+    projectFolderPath: params.projectFolderPath,
     loadFiles: loadProjectFiles,
     buildDraft: (manifest) => manifest,
   });
@@ -473,12 +474,12 @@ export const loadFrozenInstall = async (
   }
 
   const checked = await loadCheckedLockedVersions({
-    context: context,
-    loadDocument: buildRunDocumentLoader(context),
+    context: params.context,
+    loadDocument: params.loadDocument,
     plan: plan.value,
   });
 
-  return { success: true, value: { ...checked, plan: plan.value } };
+  return { success: true, value: { ...checked, plan: plan.value, locals: inputs.value.locals } };
 };
 
 type CheckedInstallPlan = InstallPlan & {

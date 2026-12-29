@@ -13,6 +13,7 @@ import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
+import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { buildNamedRunCommand } from '../resolve/build-command.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -37,7 +38,14 @@ import {
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
 import { SPEC_TOOLCHAIN_LIST_ROUTE } from '../testing/served-answers.ts';
 import { buildToolchainVolumeNames } from './docker/toolchain-volume.ts';
-import { openBuildRun, openFormatRun, openProofRun, openStoredBuildRun, openStoredToolchain } from './project-run.ts';
+import {
+  openBuildRun,
+  openFormatRun,
+  openLockedProofRun,
+  openProofRun,
+  openStoredBuildRun,
+  openStoredToolchain,
+} from './project-run.ts';
 
 type SpecBuildRun = ReturnType<typeof openBuildRun>;
 
@@ -739,6 +747,55 @@ describe('openFormatRun', () =>
 
     expect(opened.run.toolchain.folderPath).toBe(project.compilers.getFolderPath(specLockedRelease));
     expect(project.proofSystem.starts).toMatchObject([{ route: { kind: 'container', imagePull: 'never' } }]);
+  });
+});
+
+describe('openLockedProofRun', () =>
+{
+  // The project asks for geometry 1.2.0, and its last install left 1.0.0.
+  const setUpStale = (params: Parameters<typeof setUp>[0] = {}): ReturnType<typeof setUp> =>
+  {
+    return setUp({ ...params, lockfile: specPulledAppLockfile, installedLockfile: specAppLockfile });
+  };
+
+  const openSpecLockedRun = (project: SpecCompilerProject): ReturnType<typeof openLockedProofRun> =>
+  {
+    return openLockedProofRun({
+      context: project.context,
+      commandText: 'bell x',
+      files: {
+        project: { folderPath: project.projectFolderPath, manifest: specAppManifest },
+        lockfile: specPulledAppLockfile,
+      },
+      versions: listLockedRegistryVersions(specPulledAppLockfile),
+    });
+  };
+
+  it('opens the run of a project whose install is stale, with the release of the store', async () =>
+  {
+    const project = await setUpStale();
+
+    const opened = getSpecValue(await openSpecLockedRun(project));
+
+    expect(project.proofSystem.starts).toEqual([
+      { route: { kind: 'native', pythonPath: '/usr/bin/python3' }, commandText: 'bell x' },
+    ]);
+    expect(opened.run.toolchain.folderPath).toBe(project.compilers.getFolderPath(specLockedRelease));
+  });
+
+  it('names each missing package and archive in one error offline, before it sends or starts anything', async () =>
+  {
+    fakeRegistry.reset();
+    const project = toOfflineProject(await setUpStale({ fetch: fakeRegistry.fetch }));
+
+    const error = getSpecError(await openSpecLockedRun(project));
+
+    expect(error.code).toBe('not-stored');
+    expect(error.message).toContain(
+      `does not hold the tarball of geometry@1.2.0, the toolchain of ${SPEC_COMPILER_TEXT}, and the proof kit of ${SPEC_COMPILER_TEXT}.`,
+    );
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(project.proofSystem.starts).toEqual([]);
   });
 });
 

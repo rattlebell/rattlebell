@@ -16,6 +16,7 @@ import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
+import type { ComparedVersion, VersionsComparison } from '../resolve/contracts/contract-change.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
@@ -29,6 +30,7 @@ import { createFolder } from '../lib/file-system.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
+import { compareContracts } from '../resolve/contracts/compare-contracts.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildNoToolchainListedError, findVersionToolchain } from '../resolve/toolchain-lock.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
@@ -36,6 +38,8 @@ import { buildUnansweredRunError, deriveSourcesTexts } from './project-build.ts'
 import { openBuildRun, openLockedToolchain, rootRunAtCrate, runProjectCommand, toBuildKey } from './project-run.ts';
 import { installBuildToolchain } from './project-toolchain.ts';
 import { findMissingBuildTexts, loadPublishedProject, resolveReportedPackage } from './published-project.ts';
+
+export const DIFF_COMMAND_TEXT = 'bell diff';
 
 type PublishedVersion = {
   name: PackageName;
@@ -371,4 +375,40 @@ export const loadProjectContracts = async (
   return document.success
     ? { success: true, value: { origin: 'project-build', document: document.value } }
     : document;
+};
+
+const toComparedVersion = ({ document, origin }: LoadedContracts): ComparedVersion =>
+{
+  return { version: document.version, compiler: document.compiler, origin: origin };
+};
+
+// One after the other, since the second one finds the toolchain and the packages the first one downloaded. The later one
+// comes first, since it can be the project at hand, whose faults are the ones its author can mend.
+export const loadContractsComparison = async (params: {
+  loadBefore: () => Promise<BellResult<LoadedContracts>>;
+  loadAfter: () => Promise<BellResult<LoadedContracts>>;
+}): Promise<BellResult<VersionsComparison>> =>
+{
+  const after = await params.loadAfter();
+
+  if (!after.success)
+  {
+    return after;
+  }
+
+  const before = await params.loadBefore();
+
+  if (!before.success)
+  {
+    return before;
+  }
+
+  return {
+    success: true,
+    value: {
+      before: toComparedVersion(before.value),
+      after: toComparedVersion(after.value),
+      ...compareContracts(before.value.document, after.value.document),
+    },
+  };
 };

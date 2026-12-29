@@ -101,7 +101,7 @@ export const runInNewWorkFolder = async <T>(params: {
 // Runs a job in a new work folder of the package store.
 export const runInStoreWorkFolder = async <T>(params: {
   store: Pick<PackageStore, 'rootFolderPath'>;
-  jobName: 'check' | 'format' | 'program-build' | 'contracts-build' | 'capability-run';
+  jobName: 'check' | 'format' | 'program-build' | 'contracts-build' | 'capability-run' | 'bisect';
   run: (workFolderPath: string) => Promise<BellResult<T>>;
 }): Promise<BellResult<T>> =>
 {
