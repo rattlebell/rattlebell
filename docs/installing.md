@@ -45,16 +45,29 @@ A change of the pin can hold back a version the lockfile holds. The next install
 ## bell update
 
 ```sh
-bell update [<name>...]
+bell update [--latest] [<name>...]
 ```
 
-`bell update` moves the named packages, or every package when you name none, to the newest version their ranges admit, writes [rattlebell.lock](/docs/lockfile), and links the project. It stays inside the ranges of `rattlebell.json`, its [overrides](/docs/dependencies) included, and never edits that file, and it skips yanked versions, versions younger than the minimum release age, and versions the platform has not accepted for [the Rattle that counts](#the-rattle-that-counts) unless the project lists the package in `unsafeDependencies`, as an install does; see [Platform checks](/docs/platform-checks#what-an-install-takes). It skips a version the platform refused for a package of `unsafeDependencies` too, and a package of `failedProofDependencies` stays at its one version. It takes the newest graph whose versions the platform accepted together, so a package can stay below its newest version; see [Why an install takes an older version](/docs/platform-checks#why-an-install-takes-an-older-version). To move past a range, change it with `bell add <name>@<range>`. What a newer version no longer promises, [bell diff](/docs/comparing-contracts) shows. When `bell check` refuses the project after an update, [bell bisect](/docs/finding-a-broken-update) finds the package that broke it.
+`bell update` moves the named packages, or every package when you name none, to the newest version their ranges admit, writes [rattlebell.lock](/docs/lockfile), and links the project. Without `--latest` it stays inside the ranges of `rattlebell.json`, its [overrides](/docs/dependencies) included, and never edits that file, and it skips yanked versions, versions younger than the minimum release age, and versions the platform has not accepted for [the Rattle that counts](#the-rattle-that-counts) unless the project lists the package in `unsafeDependencies`, as an install does; see [Platform checks](/docs/platform-checks#what-an-install-takes). It skips a version the platform refused for a package of `unsafeDependencies` too, and a package of `failedProofDependencies` stays at its one version. It takes the newest graph whose versions the platform accepted together, so a package can stay below its newest version; see [Why an install takes an older version](/docs/platform-checks#why-an-install-takes-an-older-version). What a newer version no longer promises, [bell diff](/docs/comparing-contracts) shows. When `bell check` refuses the project after an update, [bell bisect](/docs/finding-a-broken-update) finds the package that broke it.
 
 The dependencies a newer version needs move with it. Where the locked range of another package is in the way, that package can move too, to a newer or an older version. The command lists every package that moved, with the version it left and the one it took, and says so when nothing moved. It also names a package it was asked to update that did not move, when a newer version of it was held back only because the platform did not accept it together with the rest of the graph. A package locked at a yanked version moves to the newest version that is not yanked, an older one too, and stays where its ranges admit no other; each package that stays locked at a yanked version is reported as `bell install` reports it.
 
 `bell update` takes the newest versions, whether an advisory reaches them or not, and warns of those one reaches; [bell audit --fix](#bell-audit---fix) moves only what it has to, to versions no advisory reaches.
 
 Before it writes the lockfile, `bell update` also reads what the changed packages may do to your machine, where the toolchain is on it, and warns when one gained a capability, such as IO. It refuses nothing. See [Capabilities](/docs/capabilities#the-warning-of-a-gained-capability).
+
+### Move past a range
+
+```sh
+bell update --latest json
+bell update --latest
+```
+
+The first call lets `json` move past its range in `dependencies`. The second lets every registry package in that list do so. The command still observes the minimum release age, the platform checks and the ranges that other packages need. It keeps paths, overrides and both lists of [waivers](/docs/platform-checks) as declared. Naming an indirect package releases its lock as usual. Its parents still decide which versions it can take.
+
+For example, when `json` declares `^1.0.0` and the project can take `2.0.0`, the command writes `^2.0.0` to `rattlebell.json` and shows both ranges. If only `1.2.0` fits the rest of the graph, it keeps `^1.0.0` as written. When the range has to change, an exact version stays exact, a simple `~` range keeps the tilde and other ranges take a caret. To choose the range yourself, run `bell add <name>@<range>`.
+
+A newer major version can break your project. Read the changes to both files and run [bell check](/docs/checking) before you commit them.
 
 ## bell outdated
 
@@ -78,6 +91,8 @@ On a terminal it lists the direct dependencies, the ones `rattlebell.json` decla
 `--verbose` lists the indirect ones as well, below the direct ones. The [plain form](/docs/commands#output) lists them always, and so does the [`--json` result](/docs/json-output#the-outdated-packages), so a script misses none.
 
 When the newest version is one an install would not take yet, the Newest column says why: it is younger than the minimum release age, as `(proved, but younger than the minimum release age until 2026-12-28T09:57:00.922Z, in 42 hours)`, or it falls outside an [override](/docs/dependencies) of `rattlebell.json`, with that range, or the platform has not accepted it, with its state, such as `(its check at the platform still runs)`, or accepted it only with [another compiler](#the-rattle-that-counts), with both. It is marked too when the platform did not accept it [together with the rest of the graph](/docs/platform-checks#versions-accepted-together), such as `(the platform accepted http 1.0.0 only with json 1.0.0)`, or when its registry does not list with which dependencies it was accepted. A newest version outside the plain range of a dependency gets no mark; the gap between Update and Newest already shows it.
+
+When an ordinary update would change nothing, the terminal can suggest `bell update --latest` with the names of direct dependencies whose ranges stand in the way. Only the update checks whether the newer versions fit together.
 
 Below the list it names each package whose locked version is [deprecated](/docs/deprecating), also an indirect one and one that is on its newest version.
 

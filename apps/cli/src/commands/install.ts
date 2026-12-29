@@ -425,7 +425,7 @@ const validateLockedVersions = async (params: {
 const loadInstallInputs = async (params: {
   projectFolderPath: string;
   loadFiles: LoadInstallFiles;
-  buildDraft: (manifest: ProjectManifest) => ProjectManifest;
+  buildDraft: (manifest: ProjectManifest, lockfile: LockfileFormat2 | null) => ProjectManifest;
 }): Promise<BellResult<InstallInputs>> =>
 {
   const files = await params.loadFiles(params.projectFolderPath);
@@ -435,7 +435,7 @@ const loadInstallInputs = async (params: {
     return files;
   }
 
-  const draft = params.buildDraft(files.value.project.manifest);
+  const draft = params.buildDraft(files.value.project.manifest, files.value.lockfile);
   const locals = await loadLocalPackages({ folderPath: params.projectFolderPath, manifest: draft });
 
   if (!locals.success)
@@ -508,7 +508,7 @@ type InstallParams = {
   loadDocument?: LoadDocument;
   loadToolchains?: LoadToolchains;
   // Both run again for an edit of the project made meanwhile, so neither holds on to a manifest or a lockfile.
-  buildDraft: (manifest: ProjectManifest) => ProjectManifest;
+  buildDraft: (manifest: ProjectManifest, lockfile: LockfileFormat2 | null) => ProjectManifest;
   planInstall: (
     inputs: InstallInputs,
     resolveInstall: (released: Set<PackageName>, young: YoungVersionRule) => Promise<BellResult<InstallPlan>>,

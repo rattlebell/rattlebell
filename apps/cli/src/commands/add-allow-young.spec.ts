@@ -527,7 +527,7 @@ describe('addCommand without --allow-young', () =>
     });
 
     const updated = getSpecValue(
-      await updateCommand.run({ options: {}, positionals: ['json'] }, buildSpecCommandContext()),
+      await updateCommand.run({ options: { latest: false }, positionals: ['json'] }, buildSpecCommandContext()),
     );
 
     expect(updated.releaseAgeExclusion).toEqual({
