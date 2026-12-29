@@ -39,6 +39,9 @@ const buildParameter = (written: string, resolved: string): NonNullable<Function
 const ioClause = buildSpecClause('ensures', 'calls ≡ []', { name: 'io' });
 const otherIoClause = buildSpecClause('ensures', 'calls ≡ [ read ]', { name: 'io' });
 const traitOwner = { kind: 'trait' as const, trait: 'acme__shapes::Shape' };
+const side = buildParameter('Side', 'u8');
+const variadic = { name: null, passing: 'variadic' as const, type: null };
+const unknownSignature = 'unknown part-changed signature';
 
 describe('compareFunctions', () =>
 {
@@ -70,10 +73,23 @@ describe('compareFunctions', () =>
     }]);
   });
 
+  it.each([
+    { title: 'one parameter more', before: [side], after: [side, side], change: 'breaking part-changed signature' },
+    { title: 'one parameter less', before: [side], after: [], change: 'breaking part-changed signature' },
+    // A call can have passed the new one before.
+    { title: 'one more where any may follow', before: [variadic], after: [side, variadic], change: unknownSignature },
+    { title: 'any that may follow', before: [side], after: [side, variadic], change: unknownSignature },
+  ])('judges a signature with $title', ({ before, after, change }) =>
+  {
+    expect(listKinds(compareFields(
+      { signature: 'pub fn f(old)', parameters: before },
+      { signature: 'pub fn f(new)', parameters: after },
+    ))).toEqual([change]);
+  });
+
   it('sees that a name of the same signature stands for another type', () =>
   {
     const signature = 'pub fn f(a: Side, ...)';
-    const variadic = { name: null, passing: 'variadic' as const, type: null };
     const before = { signature: signature, parameters: [buildParameter('Side', 'u8'), variadic] };
     const after = { signature: signature, parameters: [buildParameter('Side', 'u16'), variadic] };
 
