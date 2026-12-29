@@ -14,5 +14,9 @@ export const buildBellArguments = (command: BellCommand, registryOrigin: string)
     case 'add':
       // bell reads no option behind the separator, so a typed hyphen starts none.
       return [command.kind, ...registryArguments, '--', command.packageText];
+    case 'tree':
+      return [command.kind, ...registryArguments, '--offline'];
+    case 'why':
+      return [command.kind, ...registryArguments, '--offline', '--', command.packageText];
   }
 };

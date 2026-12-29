@@ -1,6 +1,6 @@
 # rattlebell for VS Code
 
-This extension helps you edit `rattlebell.json`, the manifest of a [rattlebell](https://rattlebell.com) package, and runs three commands of `bell` for you.
+This extension helps you edit `rattlebell.json`, the manifest of a [rattlebell](https://rattlebell.com) package, and run `bell` from the editor.
 
 ## What it does
 
@@ -14,13 +14,17 @@ In an open `rattlebell.json`:
 
 It judges each package by itself, by the rules of `bell`. Whether all dependencies fit together, `bell install` decides.
 
-The Command Palette has three commands:
+From the Command Palette, choose a command to run in a visible terminal.
 
 - `rattlebell: Install the dependencies (bell install)`
 - `rattlebell: Add a dependency (bell add)`
 - `rattlebell: List the outdated dependencies (bell outdated)`
+- `rattlebell: Show the dependency tree (bell tree)`
+- `rattlebell: Explain a dependency (bell why)`
 
-Each starts `bell` in a terminal you see. They need `bell` on your machine; see [Install the CLI](https://rattlebell.com/docs/install-the-cli).
+To see why a package is in the tree, put the cursor on its name or value in `rattlebell.json` and choose **Explain a dependency**. With no single entry selected, the command asks for a package name. You can also name an indirect dependency there.
+
+The commands need `bell` on your machine. See [Install the CLI](https://rattlebell.com/docs/install-the-cli).
 
 ## The language itself
 
@@ -46,7 +50,7 @@ The extension sends no telemetry.
 
 ## What it runs
 
-The extension runs nothing on its own. It starts `bell` only when you call one of the three commands, and `bell` then talks to the registry itself. In a workspace that is not trusted, it starts no program.
+The extension starts `bell` only when you call a command in a trusted workspace. It saves any open manifest the command needs first. `bell tree` and `bell why` read the local dependency graph offline. The other commands can contact the registry.
 
 The setting `rattlebell.bellPath` names the program. A workspace cannot change it.
 

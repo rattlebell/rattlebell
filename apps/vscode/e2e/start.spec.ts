@@ -175,6 +175,8 @@ type EditorRun = {
   workspacePath: string;
   // The folder, the arguments, and the rattlebell.json the program of the user settings found, null where it never ran.
   bellRecord: string | null;
+  treeRecord: string | null;
+  whyRecord: string | null;
   // Of the program the workspace names.
   workspaceBellRecord: string | null;
   registry: SpecRegistry;
@@ -204,6 +206,11 @@ const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
     sleep 0.1
   done
   exit 1;;
+esac
+case "$1" in
+tree|why)
+  { pwd;printf '%s\\n' "$@"; } > '${recordFolder}'/"$1".txt
+  exit 0;;
 esac
 { pwd;printf '%s\\n' "$@"; cat rattlebell.json; } > '${bellRecordPath}'
 `,
@@ -281,6 +288,8 @@ ${outputChunks.join('')}`);
     report: JSON.parse(reportText) as SuiteReport,
     workspacePath: workspacePath,
     bellRecord: await readFileText(bellRecordPath),
+    treeRecord: await readFileText(join(recordFolder, 'tree.txt')),
+    whyRecord: await readFileText(join(recordFolder, 'why.txt')),
     workspaceBellRecord: await readFileText(workspaceBellRecordPath),
     registry: registry,
     workspaceRegistry: workspaceRegistry,
@@ -345,6 +354,7 @@ it('helps in a trusted workspace and starts bell on the saved file', async () =>
 
   expect(run.report.isTrusted).toBe(true);
   expect(run.report.installExitCodes).toEqual([0]);
+  expect(run.report.graphExitCodes).toEqual([0, 0]);
   expect(run.report.pairedExitCodes).toEqual([0, 0]);
   expect(run.workspaceBellRecord).toBeNull();
   expectEditorHelp(run);
@@ -353,6 +363,20 @@ install
 --registry
 ${run.registry.url}
 ${fixedManifestText}`);
+  expect(run.treeRecord).toBe(`${run.workspacePath}
+tree
+--registry
+${run.registry.url}
+--offline
+`);
+  expect(run.whyRecord).toBe(`${run.workspacePath}
+why
+--registry
+${run.registry.url}
+--offline
+--
+@acme/local
+`);
   expectNamesAlone(run);
 });
 
@@ -362,8 +386,11 @@ it('helps in a workspace that is not trusted and starts no program', async () =>
 
   expect(run.report.isTrusted).toBe(false);
   expect(run.report.installExitCodes).toEqual([]);
+  expect(run.report.graphExitCodes).toEqual([]);
   expect(run.report.pairedExitCodes).toEqual([]);
   expect(run.bellRecord).toBeNull();
+  expect(run.treeRecord).toBeNull();
+  expect(run.whyRecord).toBeNull();
   expect(run.workspaceBellRecord).toBeNull();
   expectEditorHelp(run);
   expectNamesAlone(run);

@@ -22,6 +22,7 @@ it('contributes each command the extension registers', () =>
 {
   expect(commands.map((entry) => entry.command).toSorted())
     .toEqual(bellCommandKinds.map((kind) => `rattlebell.${kind}`).toSorted());
+  expect(commands.every((entry) => entry.enablement === 'isWorkspaceTrusted')).toBe(true);
 });
 
 it('contributes each setting the extension reads', () =>
