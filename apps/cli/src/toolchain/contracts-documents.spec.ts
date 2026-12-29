@@ -32,7 +32,11 @@ import { createSpecDocker } from '../testing/docker.ts';
 import { createSpecMachine } from '../testing/locked-project.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
 import { specAppManifest } from '../testing/project-crates.ts';
-import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import {
+  buildStoreWorkFolderPattern,
+  createSpecProofSystem,
+  setUpSpecCompilerProject,
+} from '../testing/proof-system.ts';
 import { SPEC_YANK, SPEC_YOUNG_FIELDS } from '../testing/published-programs.ts';
 import { listLeftWorkFolders, serveSpecVersion } from '../testing/resolved-packages.ts';
 import {
@@ -380,7 +384,7 @@ describe('loadProjectContracts', () =>
       document: { name: 'app', version: '1.0.0', compiler: specLockedRelease.compiler },
     });
     expect(proofSystem.contractsRuns.map((run) => run.workFolderPath)).toEqual([
-      expect.stringMatching(/[/\\]contracts$/u),
+      expect.stringMatching(buildStoreWorkFolderPattern('contracts')),
     ]);
   });
 
