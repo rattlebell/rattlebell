@@ -266,10 +266,11 @@ describe('listFixSteps', () =>
       ],
     },
     {
-      title: 'never after a call that names the package itself',
+      title: 'also after a call that names the package itself',
       reason: declaredReason,
       commands: [
         'bell add --registry https://r.test @acme/json@^2.0.0',
+        'bell update --registry https://r.test @acme/json',
         'bell audit --fix --registry https://r.test',
       ],
     },

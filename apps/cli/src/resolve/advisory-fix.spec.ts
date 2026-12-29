@@ -365,7 +365,7 @@ describe('planAdvisoryFix', () =>
       lockedVersion: '1.2.0',
       tookVersion: '1.1.0',
       reason: { kind: 'out-of-range', version: '2.0.0', releaseAge: null },
-      steps: [{ kind: 'command', command: 'bell add json@^2.0.0' }, auditCommand],
+      steps: [{ kind: 'command', command: 'bell add json@^2.0.0' }, jsonUpdateCommand, auditCommand],
     }]);
   });
 
@@ -665,13 +665,41 @@ describe('planAdvisoryFix on a package it holds', () =>
       steps: [jsonEntryEdit, jsonUpdateCommand, auditCommand],
     },
     {
-      title: 'names no update beside a call of bell add that moves the package',
+      title: 'updates a package after a call of bell add that names it alone',
       fixture: {
         project: { dependencies: { json: '^1.0.0' } },
         packages: { json: [{ version: '1.1.0' }, buildAffected('1.2.0'), { version: '1.4.2', hoursAgo: 30 }] },
         locked: { json: '1.2.0' },
       },
-      steps: [{ kind: 'command', command: 'bell add --allow-young json@^1.0.0' }, auditCommand],
+      steps: [
+        { kind: 'command', command: 'bell add --allow-young json@^1.0.0' },
+        jsonUpdateCommand,
+        auditCommand,
+      ],
+    },
+    {
+      title: 'updates a package after a call of bell add that names it beside the young package above it',
+      fixture: {
+        project: { dependencies: { http: '^1.0.0', json: '^1.0.0' } },
+        packages: {
+          http: [
+            { version: '1.0.0', dependencies: { json: '^1.0.0', text: '^1.0.0' } },
+            { version: '2.0.0', hoursAgo: 30, dependencies: { json: '^1.0.0', text: '>=1.0.0' } },
+          ],
+          json: [
+            { version: '1.1.0' },
+            buildAffected('1.2.0'),
+            { version: '1.4.2', dependencies: { text: '^2.0.0' } },
+          ],
+          text: [{ version: '1.0.0' }, { version: '2.0.0' }],
+        },
+        locked: { http: '1.0.0', json: '1.2.0', text: '1.0.0' },
+      },
+      steps: [
+        { kind: 'command', command: 'bell add --allow-young http@^2.0.0 json@^1.0.0' },
+        jsonUpdateCommand,
+        auditCommand,
+      ],
     },
     {
       title: 'updates a package after the change of its override',
