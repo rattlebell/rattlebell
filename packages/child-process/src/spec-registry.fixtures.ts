@@ -47,7 +47,11 @@ const answerUnknownPath = answerJson(
 );
 
 // A registry on this machine that answers each path, its query included, and records every request.
-export const startSpecRegistry = async (answers: Record<string, RequestListener>): Promise<SpecRegistry> =>
+export const startSpecRegistry = async (
+  answers: Record<string, RequestListener>,
+  // Of every other path.
+  answerOtherPath: RequestListener = answerUnknownPath,
+): Promise<SpecRegistry> =>
 {
   const requests: SpecRequest[] = [];
   const url = await startLoopbackServer((request, response) =>
@@ -55,7 +59,7 @@ export const startSpecRegistry = async (answers: Record<string, RequestListener>
     const path = request.url ?? '';
 
     requests.push({ path: path, authorization: request.headers.authorization ?? null });
-    (answers[path] ?? answerUnknownPath)(request, response);
+    (answers[path] ?? answerOtherPath)(request, response);
   });
 
   return { url: new URL(url).origin, requests: requests };
