@@ -101,74 +101,77 @@ export const xCommand: Command<'x', XResult> = {
       return programName;
     }
 
-    const programs = await bringPublishedPrograms({
-      context: context,
-      loaded: loaded.value,
-      names: [programName.value],
-      wantedTarget: input.options.target,
-      isConfirmed: input.options.yes,
-      isVersionKept: false,
-      commandText: COMMAND_TEXT,
-      confirmedCallText: formatChangedCall({ yes: true }),
-      findOtherWay: createOtherWaySearch({
-        resolved: resolved,
-        machine: machine,
-        formatRunCall: (_, target) => formatChangedCall({ target: target }),
-      }),
-    });
-
-    if (!programs.success)
+    return context.programs.runWithPrograms<XResult>('run', async () =>
     {
-      return programs;
-    }
-
-    const program = programs.value.find((ready) => ready.name === programName.value);
-
-    if (program === undefined)
-    {
-      throw new Error(`Nothing brought the program ${programName.value} to this machine.`);
-    }
-
-    if (program.origin === 'built')
-    {
-      context.report({
-        kind: 'notice',
-        text: `${program.name} is ${formatProofState(program.origin)}: this machine built it from its source`,
+      const programs = await bringPublishedPrograms({
+        context: context,
+        loaded: loaded.value,
+        names: [programName.value],
+        wantedTarget: input.options.target,
+        isConfirmed: input.options.yes,
+        isVersionKept: false,
+        commandText: COMMAND_TEXT,
+        confirmedCallText: formatChangedCall({ yes: true }),
+        findOtherWay: createOtherWaySearch({
+          resolved: resolved,
+          machine: machine,
+          formatRunCall: (_, target) => formatChangedCall({ target: target }),
+        }),
       });
-    }
 
-    const route = targetToProgramRoute(program.target, context.host);
-    const end = await runBuiltProgram({
-      context: context,
-      commandText: COMMAND_TEXT,
-      route: route,
-      folderPath: context.cwd,
-      packageName: resolved.name,
-      target: program.target,
-      programPath: program.path,
-      programArguments: input.programArguments,
-    });
+      if (!programs.success)
+      {
+        return programs;
+      }
 
-    if (!end.success)
-    {
-      return end;
-    }
+      const program = programs.value.find((ready) => ready.name === programName.value);
 
-    return {
-      success: true,
-      value: {
-        name: resolved.name,
-        version: resolved.version.version,
-        youngVersions: listTakenYoungVersions(resolved),
-        program: program.name,
+      if (program === undefined)
+      {
+        throw new Error(`Nothing brought the program ${programName.value} to this machine.`);
+      }
+
+      if (program.origin === 'built')
+      {
+        context.report({
+          kind: 'notice',
+          text: `${program.name} is ${formatProofState(program.origin)}: this machine built it from its source`,
+        });
+      }
+
+      const route = targetToProgramRoute(program.target, context.host);
+      const end = await runBuiltProgram({
+        context: context,
+        commandText: COMMAND_TEXT,
+        route: route,
+        folderPath: context.cwd,
+        packageName: resolved.name,
         target: program.target,
-        route: route.kind,
-        origin: program.origin,
-        integrity: program.integrity,
-        path: program.path,
-        exitStatus: processEndToExitStatus(end.value),
-      },
-    };
+        programPath: program.path,
+        programArguments: input.programArguments,
+      });
+
+      if (!end.success)
+      {
+        return end;
+      }
+
+      return {
+        success: true,
+        value: {
+          name: resolved.name,
+          version: resolved.version.version,
+          youngVersions: listTakenYoungVersions(resolved),
+          program: program.name,
+          target: program.target,
+          route: route.kind,
+          origin: program.origin,
+          integrity: program.integrity,
+          path: program.path,
+          exitStatus: processEndToExitStatus(end.value),
+        },
+      };
+    });
   },
   // Stdout is the one of the program.
   blocks: () => [],

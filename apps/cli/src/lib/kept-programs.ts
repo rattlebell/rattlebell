@@ -10,7 +10,7 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { formatPackageDisplayName, packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
-import { createFolder, deleteEntry, listFolderEntries } from './file-system.ts';
+import { createFolder, deleteEntry, listFolderEntries, loadEntryStats } from './file-system.ts';
 import { runInClaimedFolder } from './folder-claim.ts';
 import { buildUnreadableFileError, loadJsonFile, saveJsonFileInPrivateFolder } from './json-file.ts';
 
@@ -63,8 +63,8 @@ export type KeptPackageChanges = {
 
 // One record per package, whichever registry it comes from, since a command has one name.
 export type KeptPrograms = {
-  // Sorted by package name. A broken record stands beside the others; only a folder nobody can list fails the whole.
-  loadKeptPackages: () => Promise<BellResult<KeptPackageRecord[]>>;
+  // Sorted by package name. A broken record stands beside the others. Pruning also refuses an uncertain listing.
+  loadKeptPackages: (purpose?: 'prune') => Promise<BellResult<KeptPackageRecord[]>>;
   // Ends with kept-programs-busy, and never starts the run, while another bell holds the records.
   runExclusively: <T>(run: (changes: KeptPackageChanges) => Promise<BellResult<T>>) => Promise<BellResult<T>>;
 };
@@ -155,13 +155,52 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
     }
   };
 
-  const loadKeptPackages = async (): Promise<BellResult<KeptPackageRecord[]>> =>
+  // A dangling record link would read as absent. Never treat it, or an unfamiliar record, as permission to prune.
+  const uncertainRecord = (path: string): BellResult<never> =>
   {
+    return {
+      success: false,
+      error: {
+        code: 'file-system-failed',
+        message: `Cannot tell which programs to keep from ${path}.`,
+        fix: 'Check the kept program records and their command links before pruning again.',
+      },
+    };
+  };
+
+  const loadKeptPackages = async (purpose?: 'prune'): Promise<BellResult<KeptPackageRecord[]>> =>
+  {
+    if (purpose === 'prune')
+    {
+      const folder = await loadEntryStats(folderPath);
+
+      if (!folder.success)
+      {
+        return folder;
+      }
+
+      if (folder.value !== null && !folder.value.isDirectory())
+      {
+        return uncertainRecord(folderPath);
+      }
+    }
+
     const entries = await listFolderEntries(folderPath);
 
     if (!entries.success)
     {
       return entries;
+    }
+
+    if (purpose === 'prune')
+    {
+      for (const entry of entries.value)
+      {
+        if (entry.name.endsWith(RECORD_FILE_EXTENSION) && (!entry.isFile() || parseRecordFileName(entry.name) === null))
+        {
+          return uncertainRecord(join(folderPath, entry.name));
+        }
+      }
     }
 
     const names = entries.value.map((entry) => parseRecordFileName(entry.name)).filter((name) => name !== null);
@@ -179,6 +218,10 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
       else if (keptPackage.value !== null)
       {
         records.push({ name: name, keptPackage: { success: true, value: keptPackage.value } });
+      }
+      else if (purpose === 'prune')
+      {
+        return uncertainRecord(getRecordFilePath(name));
       }
     }
 

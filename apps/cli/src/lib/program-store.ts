@@ -19,6 +19,7 @@ import {
   loadFreeDiskBytes,
   validateFreeDiskBytes,
 } from './file-system.ts';
+import { runInClaimedFolder } from './folder-claim.ts';
 import { runInNewWorkFolder } from './work-folder.ts';
 
 type ProgramKey = Pick<CheckedProgram, 'name' | 'integrity'>;
@@ -32,6 +33,9 @@ type ProgramAddition = {
 
 // The programs of published versions on this machine. A file stands here only whole and under its SHA-256.
 export type ProgramStore = {
+  rootFolderPath: string;
+  // A prune needs the store to itself. Runs of bell x can share it through lookup, placement and execution.
+  runWithPrograms: <T>(use: 'run' | 'prune', run: () => Promise<BellResult<T>>) => Promise<BellResult<T>>;
   // The path of the file, hashed anew at each call; null where the store holds none; integrity-mismatch for a changed
   // file.
   loadProgram: (program: ProgramKey) => Promise<BellResult<string | null>>;
@@ -211,6 +215,27 @@ export const createProgramStore = (rootFolderPath: string): ProgramStore =>
   };
 
   return {
+    rootFolderPath: rootFolderPath,
+    runWithPrograms: async (use, run) =>
+    {
+      const parent = await createFolder({ folderPath: dirname(rootFolderPath) });
+
+      if (!parent.success)
+      {
+        return parent;
+      }
+
+      return runInClaimedFolder({
+        folderPath: rootFolderPath,
+        shared: use === 'run',
+        held: {
+          code: 'kept-programs-busy',
+          holderClause: 'Another bell uses the program store',
+          rerunText: 'the same command',
+        },
+        run: run,
+      });
+    },
     isProgramFilePath: (path, name) =>
     {
       const hexDigest = basename(dirname(path));
