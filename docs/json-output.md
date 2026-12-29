@@ -936,7 +936,7 @@ The result of [bell bisect](/docs/finding-a-broken-update) holds:
 - `compiler`: the release of Rattle that made every proof.
 - `earlier`: where the earlier lockfile comes from, by its `kind`: `commit`, with the full id in `commit`, or `file`, with the absolute `path`.
 - `replacedStarts`: the packages that could not start at the version of the earlier lockfile, also those that the current one lacks. Each holds its `name`, that `earlierVersion`, the `startVersion` it took instead, and the `refusal`, a [reason](#versions-held-back) that keeps the earlier version out, or `null` where only the ranges of the packages, or the versions the platform accepted together, do.
-- `states`: every set of versions that was tried, in that order. Its `versions` list each package that moved with its `name` and its `version`. A package that is new in the project does not stand there, only in the `culprits` where it can be at fault. Its `kind` is one of these:
+- `states`: every set of versions that was tried, in that order. Its `versions` list each package that moved and that the set holds, with its `name` and its `version`; where `bell` found no versions that fit together, they list every package that moved. A package that is new in the project does not stand there, only in the `culprits` where it can be at fault. Its `kind` is one of these:
   - `proved`: a proof ran. `answer` is `accepted`, `refused`, `undecided`, or `uncheckable`, and `unproved` lists [the answer](#the-answer-for-a-package) for each package that is not accepted.
   - `not-proved`: no proof ran to an answer. `reason` says why, as a sentence.
 - `outcome`: what the run found, by its `kind`; see below.

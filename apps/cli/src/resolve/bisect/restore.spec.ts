@@ -316,6 +316,48 @@ describe('loadRestore', () =>
     });
   });
 
+  it.each<Pick<SpecBisect, 'packages' | 'earlier' | 'current'> & { title: string; }>([
+    {
+      title: 'is yanked since',
+      packages: { yaml: [yankedVersion, { version: '2.0.0' }] },
+      earlier: { yaml: '1.0.0' },
+      current: { yaml: '2.0.0' },
+    },
+    {
+      // With a name before web in place of yarn, the last good graph would hold yaml at its current version already.
+      title: 'needs a version that is yanked since',
+      packages: {
+        yaml: [
+          { version: '1.0.0', dependencies: { yarn: '^1.0.0' } },
+          { version: '2.0.0', dependencies: { yarn: '^2.0.0' } },
+        ],
+        yarn: [yankedVersion, { version: '2.0.0' }],
+      },
+      earlier: { yaml: '1.0.0', yarn: '1.0.0' },
+      current: { yaml: '2.0.0', yarn: '2.0.0' },
+    },
+  ])('finds the way back beside another update whose earlier version $title', async ({ packages, earlier, current }) =>
+  {
+    const { inputs, search } = await searchSpecBisect({
+      project: { dependencies: { ...specZlibComingIn.project.dependencies, yaml: '*' } },
+      packages: { ...specZlibComingIn.packages, ...packages },
+      earlier: { ...specZlibComingIn.earlier, ...earlier },
+      current: { ...specZlibComingIn.current, ...current },
+    }, refuseSpecNewestZlib);
+    const changes = listRestoredChanges(search);
+    const restore = getSpecValue(await loadRestore({ inputs: inputs, changes: changes, registry: null }));
+
+    expect(changes).toMatchObject([
+      { otherUpdates: listSpecPackagesAtVersions({ ...earlier, zip: '1.0.0' }) },
+    ]);
+    expect(restore).toEqual({
+      kind: 'command',
+      command: 'bell add web@1.0.0 zip@1.0.0',
+      addsDependencies: [],
+      movesAlong: [{ kind: 'removed', name: 'zlib', leftVersion: '1.0.0' }],
+    });
+  });
+
   it('names an update the project lists before one that would become a dependency of it', async () =>
   {
     const restore = await loadFoundRestore({

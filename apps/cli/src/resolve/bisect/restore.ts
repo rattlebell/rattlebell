@@ -169,62 +169,97 @@ const searchCall = async (inputs: BisectInputs, call: RestoreCall): Promise<Bell
   return { success: true, value: { root: root, search: search.value, restoring: restoring } };
 };
 
-// The call that names the whole change with the fewest other updates found, each of which would hold the change back at
-// its version of today. null where none brings the change back.
-const loadWidenedCall = async (
-  inputs: BisectInputs,
-  change: RestoredChange,
-): Promise<BellResult<RestoringCall | null>> =>
+// Adds the updates to the call one by one, less each that leaves it without a graph, such as one yanked since, up to the
+// first call that brings the change back. null where the updates run out before.
+const loadGrownCall = async (params: {
+  inputs: BisectInputs;
+  call: RestoreCall;
+  updates: PackageAtVersion[];
+}): Promise<BellResult<RestoringCall | null>> =>
 {
-  const list = findJointList(inputs.root, change);
-  const updates = change.otherUpdates.filter(({ name }) => getCallList(inputs.root, name) === list);
+  let { call } = params;
 
-  if (list === null || updates.length === 0)
+  for (const update of params.updates)
   {
-    return { success: true, value: null };
+    const widerCall: RestoreCall = { ...call, packages: [...call.packages, update] };
+    const wider = await searchCall(params.inputs, widerCall);
+
+    if (!wider.success)
+    {
+      return wider;
+    }
+
+    if (wider.value.restoring !== null)
+    {
+      return { success: true, value: wider.value.restoring };
+    }
+
+    if (wider.value.search.kind === 'found')
+    {
+      call = widerCall;
+    }
   }
 
-  const searchWithUpdates = (namedUpdates: PackageAtVersion[]): Promise<BellResult<SearchedCall>> =>
-  {
-    return searchCall(inputs, { change: change, list: list, packages: [...change.packages, ...namedUpdates] });
-  };
-  // Those the project does not list are the first to leave the call, which would add them to its list.
-  let namedUpdates = [
-    ...updates.filter(({ name }) => !isListed(inputs.root, name)),
-    ...updates.filter(({ name }) => isListed(inputs.root, name)),
-  ];
-  const widest = await searchWithUpdates(namedUpdates);
+  return { success: true, value: null };
+};
 
-  if (!widest.success)
-  {
-    return widest;
-  }
+// Leaves out each update that the call does not need to bring the change back.
+const loadNarrowedCall = async (inputs: BisectInputs, grown: RestoringCall): Promise<BellResult<RestoringCall>> =>
+{
+  const { change, packages } = grown.call;
+  // The last update is needed, since the call before it did not bring the change back.
+  const candidates = packages.slice(change.packages.length, -1).toReversed();
+  let narrowed = grown;
 
-  let { restoring } = widest.value;
-
-  if (restoring === null)
+  for (const update of candidates)
   {
-    return { success: true, value: null };
-  }
-
-  for (const update of namedUpdates)
-  {
-    const fewerUpdates = namedUpdates.filter(({ name }) => name !== update.name);
-    const narrower = await searchWithUpdates(fewerUpdates);
+    const narrower = await searchCall(inputs, {
+      ...narrowed.call,
+      packages: narrowed.call.packages.filter(({ name }) => name !== update.name),
+    });
 
     if (!narrower.success)
     {
       return narrower;
     }
 
-    if (narrower.value.restoring !== null)
-    {
-      restoring = narrower.value.restoring;
-      namedUpdates = fewerUpdates;
-    }
+    narrowed = narrower.value.restoring ?? narrowed;
   }
 
-  return { success: true, value: restoring };
+  return { success: true, value: narrowed };
+};
+
+// The call that names the whole change and other updates, none of which it can do without. null where growing the call
+// finds none, which does not prove that there is none.
+const loadWidenedCall = async (
+  inputs: BisectInputs,
+  change: RestoredChange,
+): Promise<BellResult<RestoringCall | null>> =>
+{
+  const list = findJointList(inputs.root, change);
+
+  if (list === null)
+  {
+    return { success: true, value: null };
+  }
+
+  const updates = change.otherUpdates.filter(({ name }) => getCallList(inputs.root, name) === list);
+  const grown = await loadGrownCall({
+    inputs: inputs,
+    call: { change: change, list: list, packages: change.packages },
+    // Those the project does not list come last, since the call would add them to its list.
+    updates: [
+      ...updates.filter(({ name }) => isListed(inputs.root, name)),
+      ...updates.filter(({ name }) => !isListed(inputs.root, name)),
+    ],
+  });
+
+  if (!grown.success || grown.value === null)
+  {
+    return grown;
+  }
+
+  return await loadNarrowedCall(inputs, grown.value);
 };
 
 const buildRestoreCommand = (params: {
