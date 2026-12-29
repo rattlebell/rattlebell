@@ -1,6 +1,6 @@
 import type { Version } from '@rattlebell/contract/versions';
 
-import type { TestTarget } from '../proof-system.ts';
+import type { TestFunctionTarget } from '../proof-system.ts';
 import type { ToolRunEndFinished } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
@@ -33,7 +33,7 @@ const specTest = { target: 'acme__top', kind: 'lib', name: 'tests::spec', outcom
 const readLine = (params: {
   lastOutputLine: string | null;
   end: ToolRunEndFinished;
-  target?: TestTarget;
+  target?: TestFunctionTarget;
 }): ReturnType<typeof readTestReport> =>
 {
   return readTestReport({
@@ -72,8 +72,8 @@ describe('listToolTestTargets', () =>
 
   it('names the one target asked for, and throws for one the project lacks', () =>
   {
-    const program: TestTarget = { kind: 'program', name: programNameSchema.parse('2048') };
-    const missingProgram: TestTarget = { kind: 'program', name: programNameSchema.parse('gone') };
+    const program: TestFunctionTarget = { kind: 'program', name: programNameSchema.parse('2048') };
+    const missingProgram: TestFunctionTarget = { kind: 'program', name: programNameSchema.parse('gone') };
 
     expect(listToolTestTargets(libraryToolProject, program)).toEqual([
       { kind: 'bin', name: 'program', target: program },
@@ -354,7 +354,7 @@ describe('readTestReport', () =>
 
   it('fails for a target the run did not ask for', () =>
   {
-    const program: TestTarget = { kind: 'program', name: programNameSchema.parse('serve') };
+    const program: TestFunctionTarget = { kind: 'program', name: programNameSchema.parse('serve') };
 
     const report = readLine({
       lastOutputLine: buildReportLine([specTest], true),

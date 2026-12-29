@@ -1,7 +1,7 @@
 import type { Result } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
 
-import type { SourceError, TestAnswer, TestAnswerTarget, TestFailure, TestTarget } from '../proof-system.ts';
+import type { SourceError, TestAnswer, TestFailure, TestFunctionTarget, TestTarget } from '../proof-system.ts';
 import type { ToolRunEndFinished } from './diagnostic-lines.ts';
 import type { ToolPath } from './tool-places.ts';
 import type { ToolPlace, ToolProject } from './tool-project.ts';
@@ -21,7 +21,7 @@ export type ToolTestTarget = {
   kind: z.output<typeof toolTestKindSchema>;
   // The crate of a library or of a program, and the name of a test file as it is written.
   name: string;
-  target: TestTarget;
+  target: TestFunctionTarget;
 };
 
 const listEveryTestTarget = (toolProject: ToolProject): ToolTestTarget[] =>
@@ -43,14 +43,14 @@ const listEveryTestTarget = (toolProject: ToolProject): ToolTestTarget[] =>
   return [...libraries, ...programs, ...files];
 };
 
-const getTargetName = (target: TestTarget): string | null =>
+const getTargetName = (target: TestFunctionTarget): string | null =>
 {
   return target.kind === 'library' ? null : target.name;
 };
 
 // The targets whose tests a run asks for: the one it names, or every one of the root for null. Throws for one the
 // project lacks, which only a caller at fault hands in.
-export const listToolTestTargets = (toolProject: ToolProject, target: TestTarget | null): ToolTestTarget[] =>
+export const listToolTestTargets = (toolProject: ToolProject, target: TestFunctionTarget | null): ToolTestTarget[] =>
 {
   const targets = listEveryTestTarget(toolProject);
 
@@ -250,7 +250,7 @@ const testReportSchema = z.object({
 
 type ToolTest = z.output<typeof toolTestSchema>;
 
-const buildTestAnswer = (toolProject: ToolProject, target: TestAnswerTarget, test: ToolTest): TestAnswer =>
+const buildTestAnswer = (toolProject: ToolProject, target: TestFunctionTarget, test: ToolTest): TestAnswer =>
 {
   switch (test.outcome)
   {
@@ -530,7 +530,7 @@ export const readDocTestReport = (params: {
   }
 
   const failedRunsByName = new Map(failedNames.map((name, i) => [name, failedRuns[i]]));
-  const target: TestAnswerTarget = { kind: 'documentation' };
+  const target: TestTarget = { kind: 'documentation' };
   const exampleCrateNameTaken = isExampleCrateNameTaken({
     toolProject: params.toolProject,
     compilerVersion: params.compilerVersion,

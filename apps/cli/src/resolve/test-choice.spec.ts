@@ -15,7 +15,10 @@ type TargetOption = Parameters<typeof chooseTestTarget>[0]['targetOption'];
 
 const buildInput = (options: Partial<TestCallInput['options']>, positionals: string[] = []): TestCallInput =>
 {
-  return { options: { lib: false, bin: null, test: null, ...options }, positionals: positionals };
+  return {
+    options: { 'lib': false, 'doc': false, 'bin': null, 'test': null, 'include-ignored': false, ...options },
+    positionals: positionals,
+  };
 };
 
 describe('parseTestCall', () =>
@@ -31,6 +34,11 @@ describe('parseTestCall', () =>
       title: 'the library',
       input: buildInput({ lib: true }),
       expected: { targetOption: { name: '--lib' }, nameFilter: null },
+    },
+    {
+      title: 'the examples of the library',
+      input: buildInput({ doc: true }, ['volume']),
+      expected: { targetOption: { name: '--doc' }, nameFilter: 'volume' },
     },
     {
       title: 'a test file',
@@ -58,7 +66,17 @@ describe('parseTestCall', () =>
     {
       title: 'several targets',
       input: buildInput({ lib: true, bin: 'serve', test: 'volume' }),
-      message: 'bell test takes one of --lib, --bin, and --test, but got: --lib and --bin and --test.',
+      message: 'bell test takes one of --lib, --doc, --bin, and --test, but got: --lib and --bin and --test.',
+    },
+    {
+      title: 'the library and the examples together',
+      input: buildInput({ lib: true, doc: true }),
+      message: 'bell test takes one of --lib, --doc, --bin, and --test, but got: --lib and --doc.',
+    },
+    {
+      title: 'a request to run ignored examples',
+      input: buildInput({ 'doc': true, 'include-ignored': true }),
+      message: 'bell test --doc takes no --include-ignored. An example marked ignore always stays out.',
     },
     {
       title: 'several names',
@@ -72,7 +90,7 @@ describe('parseTestCall', () =>
       code: 'invalid-request',
       message: message,
       fix:
-        'Call the command as its usage shows: bell test [--lib | --bin <program> | --test <file>] [--include-ignored] [--fail-on-empty] [<name>]. Run bell test --help for what it does.',
+        'Call the command as its usage shows: bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored] [--fail-on-empty] [<name>]. Run bell test --help for what it does.',
     });
   });
 });
@@ -123,6 +141,7 @@ describe('chooseTestTarget', () =>
   it.each<{ title: string; params: Parameters<typeof choose>[0]; expected: unknown; }>([
     { title: 'every target', params: { targetOption: null }, expected: null },
     { title: 'the library', params: { targetOption: { name: '--lib' } }, expected: { kind: 'library' } },
+    { title: 'the docs', params: { targetOption: { name: '--doc' } }, expected: { kind: 'documentation' } },
     {
       title: 'a program below bins/',
       params: { targetOption: { name: '--bin', text: 'serve' }, programNames: ['serve'] },
@@ -144,6 +163,12 @@ describe('chooseTestTarget', () =>
   });
 
   it.each<{ title: string; params: Parameters<typeof choose>[0]; message: string; fix: string; }>([
+    {
+      title: 'the examples of a program',
+      params: { targetOption: { name: '--doc' }, rootFilePath: 'src/main.rt' },
+      message: '@acme/app is a program, so it has no library to test.',
+      fix: 'Run `bell test --bin app` for the tests of the program, or leave out `--doc` to run every test.',
+    },
     {
       title: 'the library of a program',
       params: { targetOption: { name: '--lib' }, rootFilePath: 'src/main.rt' },

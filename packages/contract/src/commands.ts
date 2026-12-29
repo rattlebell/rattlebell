@@ -683,12 +683,17 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
-    usage: 'bell test [--lib | --bin <program> | --test <file>] [--include-ignored] [--fail-on-empty] [<name>]',
+    usage: 'bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored] [--fail-on-empty] [<name>]',
     options: {
       'lib': {
         type: 'boolean',
         default: false,
         description: 'Run the tests in the library of the project alone, without the examples in its docs.',
+      },
+      'doc': {
+        type: 'boolean',
+        default: false,
+        description: 'Run only the examples in the docs of the library. An example marked ignore stays out.',
       },
       'bin': {
         type: 'string',

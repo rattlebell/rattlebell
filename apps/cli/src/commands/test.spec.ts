@@ -40,7 +40,15 @@ type TestInput = Parameters<typeof testCommand.run>[0];
 const buildInput = (options: Partial<TestInput['options']> = {}, positionals: string[] = []): TestInput =>
 {
   return {
-    options: { 'lib': false, 'bin': null, 'test': null, 'include-ignored': false, 'fail-on-empty': false, ...options },
+    options: {
+      'lib': false,
+      'doc': false,
+      'bin': null,
+      'test': null,
+      'include-ignored': false,
+      'fail-on-empty': false,
+      ...options,
+    },
     positionals: positionals,
   };
 };
@@ -183,6 +191,21 @@ describe('testCommand', () =>
       toolchain: { compiler: { version: '0.1.0-preview.4' }, integrities: { proofKitIntegrity: null } },
     }]);
     expect(project.reportedEvents).toEqual([{ kind: 'activity', label: 'Testing app', progress: null }]);
+  });
+
+  it('selects only the documentation examples and keeps their name filter in the result', async () =>
+  {
+    const examples = passedTests.filter((test) => test.target.kind === 'documentation');
+    const project = await setUp(buildTestedOutcome(examples));
+    const run = await runSpecBellInContext(project.context, ['test', '--doc', 'volume', '--json']);
+    const selection = { target: { kind: 'documentation' }, nameFilter: 'volume' };
+
+    expect(project.proofSystem.testRuns).toMatchObject([selection]);
+    expect(run.exitStatus).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      ok: true,
+      result: { ...selection, counts: { passed: 1, failed: 0, leftOut: 0 }, tests: examples },
+    });
   });
 
   it('hands the chosen target, the name, and the wish for the ignored ones to the proof system', async () =>
@@ -372,6 +395,8 @@ fix    Run \`bell toolchain install rattle-foundation@0.1.0-preview.4\` in ${pro
 
     expect(getSpecError(await testCommand.run(buildInput({ lib: true }), project.context)).code)
       .toBe('invalid-request');
+    expect(getSpecError(await testCommand.run(buildInput({ doc: true }), project.context)).code)
+      .toBe('invalid-request');
     expect(getSpecError(await testCommand.run(buildInput({ test: 'volume' }), project.context)).code)
       .toBe('invalid-request');
     expect(project.proofSystem.testRuns).toEqual([]);
@@ -553,6 +578,7 @@ Nothing here is proved, as far as bell knows: \`bell prove\` tries it
 
   it.each<{ target: TestResult['target']; nameFilter: string | null; line: string; }>([
     { target: { kind: 'library' }, nameFilter: null, line: 'The library has no test yet' },
+    { target: { kind: 'documentation' }, nameFilter: null, line: 'The library has no example in its docs yet' },
     {
       target: { kind: 'program', name: programNameSchema.parse('serve') },
       nameFilter: null,
