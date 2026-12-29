@@ -3,7 +3,7 @@ import type { Integrity } from '@rattlebell/contract/versions';
 import type { StartTool } from './tool-run.ts';
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
 import { runChildProcess } from '@rattlebell/child-process/child-process';
@@ -90,6 +90,12 @@ const getWorkFolderPath = (command: string[]): string =>
   return dirname(findArgumentAfter(command, '--target-dir'));
 };
 
+// Names the folders right below the work folder with the separator of the system, as the command the tool got does.
+const fillWorkFolderPath = (line: string, workFolderPath: string): string =>
+{
+  return line.replaceAll(`${WORK_FOLDER_PLACEHOLDER}/`, `${workFolderPath}${sep}`);
+};
+
 // The hash of each program a run proved, by the name of its crate.
 export type ProgramIntegrities = Record<string, Integrity>;
 
@@ -141,11 +147,11 @@ export const replayRecordedRun = async (recordingName: string, version = recorde
 
       recorded.stderr.forEach((line) =>
       {
-        params.onLine('stderr', line.replaceAll(WORK_FOLDER_PLACEHOLDER, workFolderPath));
+        params.onLine('stderr', fillWorkFolderPath(line, workFolderPath));
       });
       recorded.stdout.forEach((line) =>
       {
-        params.onLine('stdout', line.replaceAll(WORK_FOLDER_PLACEHOLDER, workFolderPath));
+        params.onLine('stdout', fillWorkFolderPath(line, workFolderPath));
       });
 
       if (recorded.proofRecord !== null)

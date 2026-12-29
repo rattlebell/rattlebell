@@ -19,6 +19,7 @@ import { buildSpecCrateManifest, specAppMacLockfile, specAppManifest } from '../
 import {
   buildSpecProgram,
   buildSpecPrograms,
+  buildSpecWorkFolderPattern,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specFunctionCounts,
@@ -82,7 +83,7 @@ describe('buildCommand', () =>
     expect(await loadPermissionBits(outputPath)).toBe(0o755);
     expect(proofSystem.buildRuns).toMatchObject([{
       mode: 'development',
-      workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/build$/u) as unknown,
+      workFolderPath: expect.stringMatching(buildSpecWorkFolderPattern('build')) as unknown,
       timeoutSeconds: null,
       project: { crates: [{ name: 'geometry' }, { name: 'app' }] },
       toolchain: { integrities: { proofKitIntegrity: null } },

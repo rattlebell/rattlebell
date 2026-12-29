@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -10,7 +12,11 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import {
+  buildSpecWorkFolderPattern,
+  createSpecProofSystem,
+  setUpSpecCompilerProject,
+} from '../testing/proof-system.ts';
 import { lintCommand } from './lint.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -67,7 +73,7 @@ describe('lintCommand', () =>
       value: { projectName: 'app', projectFolder: project.projectFolderPath, lints: lints },
     });
     expect(proofSystem.lintRuns).toMatchObject([{
-      workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/lint$/u) as unknown,
+      workFolderPath: expect.stringMatching(buildSpecWorkFolderPattern('lint')) as unknown,
       timeoutSeconds: null,
     }]);
     expect(proofSystem.starts).toMatchObject([{ commandText: 'bell lint' }]);
@@ -188,19 +194,19 @@ warning  Code: 2 lints
         title: 'always_true',
         message:
           'this `ensures` clause of `scale` promises nothing: it is just `⊤`\nsay what `scale` gives a caller,\nor remove the clause',
-        place: { filePath: '/work/app/src/lib.rt', line: 3, column: 7 },
+        place: { filePath: join('/work/app/src/lib.rt'), line: 3, column: 7 },
       },
       {
         level: 'error',
         title: 'unused_variables',
         message: 'unused variable: `factor`',
-        place: { filePath: '/work/app/src/lib.rt', line: 2, column: 14 },
+        place: { filePath: join('/work/app/src/lib.rt'), line: 2, column: 14 },
       },
       {
         level: 'warning',
         title: 'dead_code',
         message: 'function `helper` is never used',
-        place: { filePath: '/work/app/bins/serve/src/main.rt', line: 9, column: 4 },
+        place: { filePath: join('/work/app/bins/serve/src/main.rt'), line: 9, column: 4 },
       },
       { level: 'warning', title: 'unused_imports', message: 'unused import' },
     ]);

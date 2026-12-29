@@ -226,6 +226,12 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   };
 };
 
+// Matches the folder the store keeps for a project, down to the path below it, with the separators of any system.
+export const buildSpecWorkFolderPattern = (relativePath: string): RegExp =>
+{
+  return new RegExp(`/\\.work/[0-9a-f]{64}/${relativePath}$`.replaceAll('/', '[\\\\/]'), 'u');
+};
+
 export const specFunctionCounts: FunctionCounts = {
   total: 3751,
   proved: 0,
