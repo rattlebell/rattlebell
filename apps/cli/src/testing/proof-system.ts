@@ -300,6 +300,15 @@ export type SpecCompilerProject = {
   reportedEvents: CommandEvent[];
 };
 
+// Matches the folder with this path, such as mutate/prove, among those the store keeps for a project, with the separator
+// of any system.
+export const buildStoreWorkFolderPattern = (folderPath: string): RegExp =>
+{
+  const slashPattern = String.raw`/\.work/[0-9a-f]{64}/${folderPath}$`;
+
+  return new RegExp(slashPattern.replaceAll('/', String.raw`[/\\]`), 'u');
+};
+
 const refuseSpecRequest = (): never =>
 {
   throw new Error('A run with an installed toolchain sends no request.');

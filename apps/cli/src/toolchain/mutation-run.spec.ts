@@ -203,7 +203,7 @@ describe('mutateProject', () =>
 
   it.each([
     { name: 'app::scal', closestName: 'app::scale' },
-    { name: 'src/mian.rt', closestName: 'src/main.rt' },
+    { name: 'src/mian.rt', closestName: join('src/main.rt') },
   ])('ends with function-not-found for $name before the first proof', async (testCase) =>
   {
     const prover = createSpecMutationProver();

@@ -19,6 +19,7 @@ import { buildSpecCrateManifest, specAppMacLockfile, specAppManifest } from '../
 import {
   buildSpecProgram,
   buildSpecPrograms,
+  buildStoreWorkFolderPattern,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specFunctionCounts,
@@ -82,7 +83,7 @@ describe('buildCommand', () =>
     expect(await loadPermissionBits(outputPath)).toBe(0o755);
     expect(proofSystem.buildRuns).toMatchObject([{
       mode: 'development',
-      workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/build$/u) as unknown,
+      workFolderPath: expect.stringMatching(buildStoreWorkFolderPattern('build')) as unknown,
       timeoutSeconds: null,
       project: { crates: [{ name: 'geometry' }, { name: 'app' }] },
       toolchain: { integrities: { proofKitIntegrity: null } },
@@ -541,7 +542,7 @@ describe('buildCommand --target aarch64-darwin', () =>
     });
     expect(await readFile(outputPath, 'utf8')).toBe('of the Mac');
     expect(project.proofSystem.buildRuns).toMatchObject([{
-      workFolderPath: expect.stringMatching(/\/build-aarch64-darwin$/u) as unknown,
+      workFolderPath: expect.stringMatching(buildStoreWorkFolderPattern('build-aarch64-darwin')) as unknown,
       toolchain: { compiler: { target: 'aarch64-darwin' } },
     }]);
     expect(drawSpecResult(buildCommand, { ...result, functions: null }, { platform: 'darwin' })).toEqual({

@@ -85,9 +85,15 @@ const getProofRecordPath = (command: string[]): string =>
 // failed.
 const WORK_FOLDER_PLACEHOLDER = '<work folder>';
 
-const getWorkFolderPath = (command: string[]): string =>
+// The tool starts in the folder of the project, whose path the adapter looks for with the separator of this system.
+const fillInWorkFolder = (
+  line: string,
+  start: Pick<Parameters<StartTool>[0], 'folderPath' | 'workFolderPath'>,
+): string =>
 {
-  return dirname(findArgumentAfter(command, '--target-dir'));
+  return line
+    .replaceAll(`${WORK_FOLDER_PLACEHOLDER}/project`, start.folderPath)
+    .replaceAll(WORK_FOLDER_PLACEHOLDER, start.workFolderPath);
 };
 
 // The hash of each program a run proved, by the name of its crate.
@@ -137,15 +143,13 @@ export const replayRecordedRun = async (recordingName: string, version = recorde
         throw new Error(`The run starts ${commandName}, and the recording holds ${recorded?.name ?? 'no more'}.`);
       }
 
-      const workFolderPath = getWorkFolderPath(params.command);
-
       recorded.stderr.forEach((line) =>
       {
-        params.onLine('stderr', line.replaceAll(WORK_FOLDER_PLACEHOLDER, workFolderPath));
+        params.onLine('stderr', fillInWorkFolder(line, params));
       });
       recorded.stdout.forEach((line) =>
       {
-        params.onLine('stdout', line.replaceAll(WORK_FOLDER_PLACEHOLDER, workFolderPath));
+        params.onLine('stdout', fillInWorkFolder(line, params));
       });
 
       if (recorded.proofRecord !== null)
@@ -189,12 +193,11 @@ export const createRunRecorder = (): RunRecorder =>
     {
       const stdout: string[] = [];
       const stderr: string[] = [];
-      const workFolderPath = getWorkFolderPath(params.command);
       const outcome = await runChildProcess({
         ...params,
         onLine: (stream, line) =>
         {
-          (stream === 'stdout' ? stdout : stderr).push(line.replaceAll(workFolderPath, WORK_FOLDER_PLACEHOLDER));
+          (stream === 'stdout' ? stdout : stderr).push(line.replaceAll(params.workFolderPath, WORK_FOLDER_PLACEHOLDER));
           params.onLine(stream, line);
         },
       });

@@ -1,5 +1,3 @@
-import { forwardProcessSignals } from './child-process.ts';
-
 // Notes a SIGINT this process receives while the work runs, in place of ending by it, and answers the work whether one
 // came. A child that runs meanwhile still gets it.
 export const runNotingInterrupt = async <TResult>(
@@ -7,10 +5,13 @@ export const runNotingInterrupt = async <TResult>(
 ): Promise<TResult> =>
 {
   let interrupted = false;
-  const stopNoting = forwardProcessSignals(['SIGINT'], () =>
+  const noteInterrupt = (): void =>
   {
     interrupted = true;
-  });
+  };
+
+  // Not through forwardProcessSignals, which drops each signal on Windows, where Ctrl+C is a SIGINT here too.
+  process.on('SIGINT', noteInterrupt);
 
   try
   {
@@ -18,6 +19,6 @@ export const runNotingInterrupt = async <TResult>(
   }
   finally
   {
-    stopNoting();
+    process.removeListener('SIGINT', noteInterrupt);
   }
 };

@@ -20,6 +20,7 @@ import { isPathPresent } from '../testing/path-presence.ts';
 import {
   buildSpecCrateAnswer,
   buildSpecGoalsAnswer,
+  buildStoreWorkFolderPattern,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specAcceptedAnswer,
@@ -98,7 +99,7 @@ describe('proveCommand', () =>
 
     expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
     expect(proofSystem.proofRuns).toMatchObject([{
-      workFolderPath: expect.stringMatching(/[/\\]\.work[/\\][0-9a-f]{64}[/\\]prove$/u) as unknown,
+      workFolderPath: expect.stringMatching(buildStoreWorkFolderPattern('prove')) as unknown,
       timeoutSeconds: null,
     }]);
     expect(await readdir(project.projectFolderPath)).toEqual(['.rattlebell']);

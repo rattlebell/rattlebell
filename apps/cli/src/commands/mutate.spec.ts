@@ -11,6 +11,7 @@ import { getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createSpecMutationProver, setUpSpecMutatedProject, SPEC_MUTATED_PATH } from '../testing/mutated-project.ts';
+import { buildStoreWorkFolderPattern } from '../testing/proof-system.ts';
 import { mutateCommand } from './mutate.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -31,7 +32,7 @@ describe('mutateCommand', () =>
     getSpecValue(await mutateCommand.run(MUTATE, project.context));
 
     expect(prover.proofRuns[0]).toMatchObject({
-      workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/mutate\/prove$/u) as unknown,
+      workFolderPath: expect.stringMatching(buildStoreWorkFolderPattern('mutate/prove')) as unknown,
       timeoutSeconds: 1800,
     });
     expect((await readdir(project.projectFolderPath)).toSorted()).toEqual(['.rattlebell', 'src']);
