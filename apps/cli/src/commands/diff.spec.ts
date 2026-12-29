@@ -299,7 +299,7 @@ describe('bell diff of a project', () =>
 
     expect(error.code).toBe('build-failed');
     expect(error.fix).toMatch(
-      /^Compare two other published versions, as `bell diff @acme\/shapes@<version> @acme\/shapes@<version>` does, or read the contracts in the source of this one, which is unpacked at \/\S+\.$/u,
+      /^Compare two other published versions, as `bell diff @acme\/shapes@<version> @acme\/shapes@<version>` does, or read the contracts in the source of this one, which is unpacked at \S+\.$/u,
     );
   });
 

@@ -1,4 +1,4 @@
-import type { BuiltContractsDocument, ContractsDocument } from '@rattlebell/contract/contracts-document';
+import type { BuiltContractsDocument } from '@rattlebell/contract/contracts-document';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -31,18 +31,11 @@ import { openBuildRun, openLockedToolchain, runProjectCommand, toBuildKey } from
 import { installBuildToolchain } from './project-toolchain.ts';
 import { findMissingBuildTexts, loadPublishedProject, resolveReportedPackage } from './published-project.ts';
 
-type LoadedContractsServed = {
-  origin: 'registry';
-  document: ContractsDocument;
-};
-
-type LoadedContractsBuilt = {
+export type LoadedContracts = {
   // On this machine, from the source of a published version or of the project at hand.
   origin: 'version-build' | 'project-build';
   document: BuiltContractsDocument;
 };
-
-export type LoadedContracts = LoadedContractsServed | LoadedContractsBuilt;
 
 type ContractsParams = {
   context: CommandContext;

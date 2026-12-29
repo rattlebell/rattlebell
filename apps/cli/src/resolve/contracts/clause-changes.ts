@@ -102,7 +102,7 @@ const listWholeClauses = (side: ClauseSide): ClausePart[] =>
 type ClauseParts = {
   // What the clauses say. One that does not split stands whole among them.
   parts: ClausePart[];
-  hasSplitWhole: boolean;
+  haveAllSplit: boolean;
 };
 
 const listClauseParts = (side: ClauseSide): ClauseParts =>
@@ -119,7 +119,7 @@ const listClauseParts = (side: ClauseSide): ClauseParts =>
         .filter((conjunct) => conjunct.conclusion !== TRIVIAL_CONCLUSION)
         .map((conjunct) => toClausePart(clause, conjunct));
     }),
-    hasSplitWhole: parsedClauses.every((parsed) => parsed.hasSplit),
+    haveAllSplit: parsedClauses.every((parsed) => parsed.hasSplit),
   };
 };
 
@@ -196,7 +196,7 @@ const compareClauseGroup = (before: ClauseSide, after: ClauseSide): ClauseChange
 
   const partsBefore = listClauseParts(before);
   const partsAfter = listClauseParts(after);
-  const haveBothSplit = partsBefore.hasSplitWhole && partsAfter.hasSplitWhole;
+  const haveBothSplit = partsBefore.haveAllSplit && partsAfter.haveAllSplit;
   const doesOneSayNothing = partsBefore.parts.length === 0 || partsAfter.parts.length === 0;
 
   // Parts of one version against a whole clause of the other would tell of claims that came or went where none did, and

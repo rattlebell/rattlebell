@@ -1,5 +1,6 @@
 // The text of AnTT, as deep as a reader of a contract needs it: its comments, its literals, and its brackets, none of
-// which looks into the others.
+// which looks into the others. The brackets of Rattle, the end of a block comment, and the search for the end of plain
+// text serve the readers of Rattle code as well.
 
 export const codeClosersByOpener = { '(': ')', '[': ']', '{': '}' } as const;
 

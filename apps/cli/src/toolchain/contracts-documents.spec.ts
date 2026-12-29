@@ -380,7 +380,7 @@ describe('loadProjectContracts', () =>
       document: { name: 'app', version: '1.0.0', compiler: specLockedRelease.compiler },
     });
     expect(proofSystem.contractsRuns.map((run) => run.workFolderPath)).toEqual([
-      expect.stringMatching(/\/contracts$/u),
+      expect.stringMatching(/[/\\]contracts$/u),
     ]);
   });
 
