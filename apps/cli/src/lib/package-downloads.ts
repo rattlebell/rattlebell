@@ -42,8 +42,8 @@ export const findMissingTarballTexts = async (
   return (await findMissingTarballs(store, versions)).map(formatTarballText);
 };
 
-const fetchTarballIntoStore = async (params: {
-  context: DownloadContext;
+export const fetchTarballIntoStore = async (params: {
+  context: Pick<DownloadContext, 'registry' | 'store'>;
   tarball: LockedRegistryVersion;
 }): Promise<BellResult<null>> =>
 {

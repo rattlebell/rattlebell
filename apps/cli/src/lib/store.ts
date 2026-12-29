@@ -2,7 +2,7 @@ import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, readdir, realpath, rmdir } from 'node:fs/promises';
+import { chmod, lstat, readdir, realpath, rename, rmdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import type { CapabilityReading } from '@rattlebell/contract/capabilities';
@@ -126,6 +126,8 @@ export type PackageStore = {
     expectedIntegrity: Integrity;
   }) => Promise<BellResult<{ folderPath: string; }>>;
   getPackageFolderPath: (key: LockedRegistryVersion) => string;
+  // Takes a whole tree just unpacked by add in a fresh store on the same volume, for the identical key.
+  restorePackage: (key: LockedRegistryVersion, checkedFolderPath: string) => Promise<BellResult<null>>;
   // Records the project by a back link to its realpath, so a prune reads the links of the project.
   saveLinkedProject: (projectFolderPath: string) => Promise<BellResult<null>>;
   loadLinkedProjects: () => Promise<BellResult<LinkedProject[]>>;
@@ -581,7 +583,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     return saveJsonFileInPrivateFolder({ filePath: getCapabilityReadingFilePath(key), value: reading });
   };
 
-  const deleteCapabilityReadings = async (stored: StoredEntryVersion): Promise<BellResult<null>> =>
+  const deleteCapabilityReadings = async (stored: StoredVersion & { name: PackageName; }): Promise<BellResult<null>> =>
   {
     const readingsFolderPath = getCapabilityReadingsFolderPath(stored);
     const deleted = await deleteFolder(readingsFolderPath);
@@ -775,6 +777,106 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     return { success: true, value: remainsFolderPath };
   };
 
+  // Never unpack over a live version. Keep the old folder until the checked one has taken its place.
+  const restorePackage: PackageStore['restorePackage'] = async (key, checkedFolderPath) =>
+  {
+    const folderPath = getPackageFolderPath(key);
+    const parent = dirname(folderPath);
+    const created = await createFolder({ folderPath: parent });
+
+    if (!created.success)
+    {
+      return created;
+    }
+
+    const checkedParent = await loadRealFolderStats(parent);
+
+    if (!checkedParent.success)
+    {
+      return checkedParent;
+    }
+
+    return runInClaimedFolder({
+      folderPath: folderPath,
+      held: {
+        code: 'file-system-failed',
+        holderClause: 'Another bell is repairing this stored package',
+        rerunText: 'the same command',
+      },
+      run: async () =>
+      {
+        const fresh = await loadRealFolderStats(checkedFolderPath);
+
+        if (!fresh.success)
+        {
+          return fresh;
+        }
+
+        const readings = await deleteCapabilityReadings(key);
+
+        if (!readings.success)
+        {
+          return readings;
+        }
+
+        const prior = await withStoredFolder(folderPath, async (stats) =>
+        {
+          const moved = await moveVersionToRemains({ name: key.name, folderPath: folderPath, stats: stats });
+
+          return moved.success ? { success: true, value: { path: moved.value, mode: stats.mode } } : moved;
+        });
+
+        if (!prior.success)
+        {
+          return prior;
+        }
+
+        const placed = await moveStoreFolderAside({
+          folderPath: checkedFolderPath,
+          stats: fresh.value,
+          asideFolderPath: folderPath,
+        });
+        const previous = prior.value;
+
+        if (!placed.success)
+        {
+          if (previous !== null)
+          {
+            const restored = await attemptFileSystemCall({
+              action: `put the previous package back from ${previous.path} at`,
+              path: folderPath,
+              call: async () =>
+              {
+                await rename(previous.path, folderPath);
+                await chmod(folderPath, previous.mode);
+              },
+            });
+
+            if (!restored.success)
+            {
+              return restored;
+            }
+          }
+
+          return placed;
+        }
+
+        const protectedFolder = await attemptFileSystemCall({
+          action: 'restore the read-only mode of',
+          path: folderPath,
+          call: () => chmod(folderPath, fresh.value.mode),
+        });
+
+        if (!protectedFolder.success)
+        {
+          return protectedFolder;
+        }
+
+        return previous === null ? { success: true, value: null } : deleteFolder(previous.path);
+      },
+    });
+  };
+
   // The folder to delete, which stands at the place of no version.
   const vacateStoredEntryPlace = async (params: {
     entry: StoredEntry;
@@ -848,6 +950,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       });
     },
     getPackageFolderPath: getPackageFolderPath,
+    restorePackage: restorePackage,
     saveLinkedProject: saveLinkedProject,
     loadLinkedProjects: loadLinkedProjects,
     deleteLinkedProject: deleteLinkedProject,
