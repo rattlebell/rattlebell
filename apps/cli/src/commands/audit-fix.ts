@@ -13,6 +13,7 @@ import type { CommandContext, PersonQuestion } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
 import type { InstalledProjectFiles, ProjectFiles } from '../lib/project-files.ts';
 import type { Block } from '../output/blocks.ts';
+import type { FindingGroup, GroupedFindings } from '../output/finding-blocks.ts';
 import type { AdvisoryFix } from '../resolve/advisory-fix.ts';
 import type { HeldFix } from '../resolve/held-fix.ts';
 import type { AffectedVersion } from '../resolve/locked-versions.ts';
@@ -27,11 +28,12 @@ import { nameEachMissingDocument } from '../lib/offline.ts';
 import { loadLocalPackages } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNote, buildStatus, buildStatusRow, parseProse } from '../output/blocks.ts';
-import { listFindingBlocks } from '../output/finding-blocks.ts';
+import { groupFindings, listGroupedFindingBlocks } from '../output/finding-blocks.ts';
 import {
   buildLockfileRow,
   formatAffectedLine,
   formatLockfileState,
+  formatNamedPackageCount,
   formatPackageCount,
 } from '../output/install-report.ts';
 import { buildChangeTable, formatPackageChange } from '../output/package-changes.ts';
@@ -76,9 +78,21 @@ const listResolvedLines = (resolved: AffectedVersion[]): string[] =>
   });
 };
 
-const formatHeldTitle = (count: number): string =>
+type HeldGroupName = 'not-fixed' | 'moved-back';
+
+// In the order the groups are shown.
+const heldGroups: Record<HeldGroupName, FindingGroup> = {
+  'not-fixed': { state: 'attention', title: 'Not fixed', note: null },
+  'moved-back': { state: 'attention', title: 'Moved to an older version', note: null },
+};
+
+const groupHeldFixes = (held: HeldFix[]): GroupedFindings<HeldFix>[] =>
 {
-  return `Not fixed: ${formatPackageCount(count)}`;
+  return groupFindings({
+    groups: heldGroups,
+    items: held,
+    getGroupName: (item) => item.tookVersion === null ? 'not-fixed' : 'moved-back',
+  });
 };
 
 // The first text stands behind the version it is about.
@@ -91,12 +105,10 @@ const listHeldLines = (held: HeldFix): string[] =>
 
 const listHeldBlocks = (held: HeldFix[]): Block[] =>
 {
-  return listFindingBlocks({
-    state: 'attention',
-    items: held,
-    formatTitle: formatHeldTitle,
+  return listGroupedFindingBlocks({
+    groupedFindings: groupHeldFixes(held),
+    formatItemCount: formatNamedPackageCount,
     buildLines: (item) => listHeldLines(item).map(parseProse),
-    note: null,
   });
 };
 
@@ -121,9 +133,15 @@ const formatFixNotice = (fix: AuditFix): string =>
   {
     return `${formatPackageDisplayName(change.name)} ${formatPackageChange(change)}`;
   });
-  const heldLines = fix.held.length === 0
-    ? []
-    : [formatHeldTitle(fix.held.length), ...fix.held.flatMap(listHeldLines).map((line) => `  ${line}`)];
+  const heldLines = groupHeldFixes(fix.held).flatMap(({ group, items }) =>
+  {
+    return items.length === 0
+      ? []
+      : [
+        `${group.title}: ${formatNamedPackageCount(items)}`,
+        ...items.flatMap(listHeldLines).map((line) => `  ${line}`),
+      ];
+  });
 
   return [
     formatMoveTitle(fix.changes),

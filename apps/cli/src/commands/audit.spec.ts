@@ -17,6 +17,7 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
+  buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
   buildSpecOfflineCommandContext,
@@ -25,6 +26,7 @@ import {
   specWorld,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { buildSpecIntegrity } from '../testing/package-documents.ts';
 import { auditCommand } from './audit.ts';
 import { whyCommand } from './why.ts';
 
@@ -48,6 +50,11 @@ const runAudit = (env: Record<string, string> = {}): Promise<BellResult<AuditRes
 const runAuditFrom = (severity: string): Promise<BellResult<AuditResult>> =>
 {
   return auditCommand.run({ options: { fix: false, severity: severity }, positionals: [] }, buildSpecCommandContext());
+};
+
+const runAuditFix = (): Promise<BellResult<AuditResult>> =>
+{
+  return auditCommand.run({ options: { fix: true, severity: null }, positionals: [] }, buildSpecCommandContext());
 };
 
 const getExitStatus = (result: AuditResult): number | undefined =>
@@ -99,6 +106,7 @@ const setUpYoungFix = (dependencies: Record<string, string>): void =>
       buildSpecPackageVersion({
         name: 'json',
         version: '1.2.0',
+        integrity: buildSpecIntegrity('json', '1.2.0'),
         publishedAt: '2025-01-01T00:00:00.000Z',
         advisories: [advisory],
       }),
@@ -257,6 +265,94 @@ warning  No word on security advisories for 6 packages
       'advisory',
       'unpublished',
     ]);
+  });
+});
+
+// With the real plan and the real resolver; audit-fix.spec.ts holds what the command does with a plan.
+describe('auditCommand with --fix from the plan to the lockfile', () =>
+{
+  beforeEach(() =>
+  {
+    resetSpecWorld();
+  });
+
+  it('moves the affected package alone to the nearest version, and finds nothing in a second run', async () =>
+  {
+    publishSpecPackage('http', ['1.0.0', '1.1.0'], {
+      dependencies: { '1.0.0': { json: '^1.0.0' }, '1.1.0': { json: '^1.0.0' } },
+    });
+    publishSpecPackage('json', ['1.0.0', '1.1.0', '1.2.0', '1.3.0'], {
+      advisories: { '1.0.0': [advisory], '1.1.0': [mediumAdvisory] },
+    });
+    specWorld.manifest = buildSpecManifest({ http: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockedHttpWithJson('1.0.0');
+
+    const fixed = getSpecValue(await runAuditFix());
+
+    expect(fixed).toMatchObject({
+      findings: [],
+      fix: {
+        changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
+        resolved: [{ name: 'json', version: '1.0.0', advisory: advisory }],
+        held: [],
+      },
+    });
+    expect(specWorld.savedLockfiles).toEqual([buildSpecLockedHttpWithJson('1.2.0')]);
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(getSpecValue(await runAuditFix()).fix).toEqual({ changes: [], resolved: [], held: [] });
+    expect(specWorld.savedLockfiles).toHaveLength(1);
+  });
+
+  it('says of an older version that it is one, and why no newer one came', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '1.1.0', '1.2.0'], {
+      advisories: { '1.1.0': [advisory], '1.2.0': [advisory] },
+    });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.1.0') });
+
+    const { plain } = drawSpecResult(auditCommand, getSpecValue(await runAuditFix()));
+
+    expect(plain).toBe(`Packages  1 changed
+Lockfile  written
+json  1.1.0 → 1.0.0, an older version
+Resolved: 1 security advisory
+  json 1.1.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it is joined to.
+warning  Moved to an older version: 1 package
+  json 1.1.0: Moved to 1.0.0, an older version, because an advisory reaches every newer published version.
+Nothing in the locked graph is known to be bad
+`);
+  });
+
+  it('changes nothing where the range of the project admits no fixed version, and names the calls that do', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '2.0.0'], { advisories: { '1.0.0': [advisory] } });
+    lockDirectJson();
+
+    const held = getSpecValue(await runAuditFix());
+
+    expect(specWorld.writes).toEqual([]);
+    expect(getExitStatus(held)).toBe(2);
+    expect(drawSpecResult(auditCommand, held).plain).toContain(`warning  Not fixed: 1 package
+  json 1.0.0: Stays locked, because the ranges of the dependencies keep out 2.0.0, which no advisory reaches.
+  Run \`bell add --registry https://r.test json@^2.0.0\`.
+  Run \`bell audit --fix --registry https://r.test\`.
+`);
+  });
+
+  it('lifts no minimum release age, and says until when it holds the fixed version back', async () =>
+  {
+    setUpYoungFix({ http: '^1.0.0', json: '^1.2.0' });
+
+    const held = getSpecValue(await runAuditFix());
+
+    expect(specWorld.writes).toEqual([]);
+    expect(getExitStatus(held)).toBe(2);
+    expect(drawSpecResult(auditCommand, held).plain).toContain(`warning  Not fixed: 1 package
+  json 1.2.0: Stays locked, because the minimum release age keeps out 1.4.2, which no advisory reaches, until 2026-01-02T18:00:00.000Z, in 42 hours.
+  Run \`bell add --allow-young --registry https://r.test json@^1.2.0\`.
+  Run \`bell audit --fix --registry https://r.test\`.
+`);
   });
 });
 

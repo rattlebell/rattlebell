@@ -18,9 +18,8 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import {
-  buildLockedRegistryPackage,
   buildSpecCommandContext,
-  buildSpecLockfile,
+  buildSpecLockedHttpWithJson,
   buildSpecManifest,
   buildSpecPinnedManifest,
   publishSpecPackage,
@@ -54,14 +53,6 @@ const heldHttp: HeldFix = {
   tookVersion: null,
   reason: { kind: 'none-published' },
   steps: [{ kind: 'command', command: 'bell add http@^2.0.0' }, { kind: 'command', command: 'bell audit --fix' }],
-};
-
-const lockHttpWithJson = (jsonVersion: string): LockfileFormat2 =>
-{
-  return buildSpecLockfile({
-    http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
-    json: buildLockedRegistryPackage('json', jsonVersion),
-  });
 };
 
 const planSpecFix = (fix: Partial<AdvisoryFix>): void =>
@@ -101,15 +92,15 @@ describe('auditCommand with --fix', () =>
     // The plan takes 1.4.2, so a resolution of its own would show by the newer 1.5.0.
     publishSpecPackage('json', ['1.2.0', '1.4.2', '1.5.0'], { advisories: { '1.2.0': [advisory] } });
     specWorld.manifest = buildSpecManifest({ http: '^1.0.0' });
-    specWorld.lockfile = lockHttpWithJson('1.2.0');
-    planSpecFix({ lockfile: lockHttpWithJson('1.4.2'), resolved: [affectedJson] });
+    specWorld.lockfile = buildSpecLockedHttpWithJson('1.2.0');
+    planSpecFix({ lockfile: buildSpecLockedHttpWithJson('1.4.2'), resolved: [affectedJson] });
   });
 
   it('installs exactly the lockfile of the plan, and audits what it wrote', async () =>
   {
     const audited = getSpecValue(await runFix());
 
-    expect(specWorld.savedLockfiles).toEqual([lockHttpWithJson('1.4.2')]);
+    expect(specWorld.savedLockfiles).toEqual([buildSpecLockedHttpWithJson('1.4.2')]);
     expect(specWorld.savedManifests).toEqual([]);
     expect(audited).toMatchObject({
       findings: [],
@@ -214,7 +205,7 @@ Install it? [y/N]`]);
       title: 'the lockfile',
       edit: () =>
       {
-        specWorld.lockfile = lockHttpWithJson('1.5.0');
+        specWorld.lockfile = buildSpecLockedHttpWithJson('1.5.0');
       },
       change: 'rattlebell.lock locks something else',
     },
@@ -232,10 +223,10 @@ Install it? [y/N]`]);
   it('keeps the toolchain and the one for a Mac, and plans with the compiler of the project', async () =>
   {
     const toolchains = { formatVersion: 3, toolchain: specLockedRelease, macToolchain: specLockedMacBuild } as const;
-    const planned: LockfileFormat2 = { ...lockHttpWithJson('1.4.2'), ...toolchains };
+    const planned: LockfileFormat2 = { ...buildSpecLockedHttpWithJson('1.4.2'), ...toolchains };
 
     specWorld.manifest = buildSpecPinnedManifest({ http: '^1.0.0' });
-    specWorld.lockfile = { ...lockHttpWithJson('1.2.0'), ...toolchains };
+    specWorld.lockfile = { ...buildSpecLockedHttpWithJson('1.2.0'), ...toolchains };
     planSpecFix({ lockfile: planned, resolved: [affectedJson] });
 
     getSpecValue(await runFix());
@@ -247,7 +238,7 @@ Install it? [y/N]`]);
 
   it('plans nothing and prints the audit alone where no advisory reaches a version', async () =>
   {
-    specWorld.lockfile = lockHttpWithJson('1.4.2');
+    specWorld.lockfile = buildSpecLockedHttpWithJson('1.4.2');
 
     const audited = getSpecValue(await runFix());
 
@@ -286,7 +277,7 @@ warning  Not fixed: 1 package
       advisories: { '1.0.0': [advisory] },
     });
     publishSpecPackage('json', ['1.2.0', '1.4.2'], { advisories: { '1.2.0': [advisory] } });
-    planSpecFix({ lockfile: lockHttpWithJson('1.4.2'), resolved: [affectedJson], held: [heldHttp] });
+    planSpecFix({ lockfile: buildSpecLockedHttpWithJson('1.4.2'), resolved: [affectedJson], held: [heldHttp] });
 
     const audited = getSpecValue(await runFix());
     const [noticeText] = listSpecNoticeTexts(specWorld.events);
