@@ -1093,12 +1093,12 @@ describe('deleteStoredEntry', () =>
     await addGoodVersion(store, '1.0.0');
     await addGoodVersion(store, '2.0.0');
 
-    expect(await store.deleteStoredEntry(firstEntry)).toEqual({ success: true, value: null });
+    expect(await store.deleteStoredEntry(firstEntry)).toEqual({ success: true, value: 'deleted' });
     expect(await readdir(join(testFolderPath, 'file_path'))).toEqual([`2.0.0+${goodHexDigest}`]);
 
     const secondEntry = { ...firstEntry, version: versionSchema.parse('2.0.0') };
 
-    expect(await store.deleteStoredEntry(secondEntry)).toEqual({ success: true, value: null });
+    expect(await store.deleteStoredEntry(secondEntry)).toEqual({ success: true, value: 'deleted' });
     expect(await readdir(testFolderPath)).toEqual([]);
   });
 
@@ -1111,8 +1111,26 @@ describe('deleteStoredEntry', () =>
     await mkdir(earlierFolderPath);
     await writeFile(join(earlierFolderPath, 'lib.rt'), 'earlier');
 
-    expect(await store.deleteStoredEntry({ ...firstEntry, integrity: null })).toEqual({ success: true, value: null });
+    expect(await store.deleteStoredEntry({ ...firstEntry, integrity: null })).toEqual({
+      success: true,
+      value: 'deleted',
+    });
     expect(await readdir(join(testFolderPath, 'file_path'))).toEqual([`1.0.0+${goodHexDigest}`]);
+  });
+
+  it('recognises a version another process moved just before the rename', async () =>
+  {
+    const store = createPackageStore(testFolderPath);
+
+    await addGoodVersion(store, '1.0.0');
+    vi.mocked(rename).mockImplementationOnce(async (from, to) =>
+    {
+      await actualFileSystem.rename(from, join(testFolderPath, 'moved'));
+      await actualFileSystem.rename(from, to);
+    });
+
+    expect(getSpecValue(await store.deleteStoredEntry(firstEntry))).toBe('gone');
+    expect(getSpecValue(await store.measureStoredEntry(firstEntry))).toBeNull();
   });
 
   it('moves a version off its place before it deletes it, so a failed delete leaves only remains', async () =>
@@ -1135,7 +1153,7 @@ describe('deleteStoredEntry', () =>
     expect(entries).toEqual({ success: true, value: [{ kind: 'remains', name: filePathName, folderName: names[0] }] });
     expect(entries.success ? await store.deleteStoredEntry(entries.value[0] ?? firstEntry) : entries).toEqual({
       success: true,
-      value: null,
+      value: 'deleted',
     });
     expect(await readdir(testFolderPath)).toEqual([]);
   });
