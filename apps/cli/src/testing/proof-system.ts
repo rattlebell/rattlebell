@@ -15,6 +15,7 @@ import type {
   FormatAnswer,
   FormatRun,
   FunctionCounts,
+  LintOutcome,
   OpenGoal,
   ProofRun,
   ProofSystem,
@@ -105,6 +106,7 @@ export type SpecProofSystem = {
   proofRuns: ProofRun[];
   buildRuns: BuildRun[];
   formatRuns: FormatRun[];
+  lintRuns: ProofRun[];
 };
 
 type SpecProofSystemAnswers = {
@@ -112,11 +114,25 @@ type SpecProofSystemAnswers = {
   proveProjectInDetail?: ProofSystem['proveProjectInDetail'];
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
+  lintProject?: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
 };
 
 const refuseSpecRun = (): Promise<never> =>
 {
   return Promise.reject(new Error('The spec gave no answer for this run of the proof system.'));
+};
+
+const answerRecorded = <TRun, TAnswer>(
+  runs: TRun[],
+  answer: ((run: TRun) => Promise<TAnswer>) | undefined,
+): (run: TRun) => Promise<TAnswer> =>
+{
+  return (run) =>
+  {
+    runs.push(run);
+
+    return (answer ?? refuseSpecRun)(run);
+  };
 };
 
 // A proof system that records each run and answers it as the spec says.
@@ -126,37 +142,23 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const proofRuns: ProofRun[] = [];
   const buildRuns: BuildRun[] = [];
   const formatRuns: FormatRun[] = [];
+  const lintRuns: ProofRun[] = [];
+  const answerProofRun = answerRecorded(proofRuns, answers.proveProject);
 
   const proofSystem: ProofSystem = {
     identity: specProofSystemIdentity,
     proveProject: async (run) =>
     {
-      proofRuns.push(run);
-
-      const outcome = await (answers.proveProject ?? refuseSpecRun)(run);
+      const outcome = await answerProofRun(run);
 
       // No command reads the proved programs.
       return outcome.success ? { success: true, value: { ...outcome.value, programs: [] } } : outcome;
     },
-    proveProjectInDetail: (run) =>
-    {
-      proofRuns.push(run);
-
-      return (answers.proveProjectInDetail ?? refuseSpecRun)(run);
-    },
-    buildProject: (run) =>
-    {
-      buildRuns.push(run);
-
-      return (answers.buildProject ?? refuseSpecRun)(run);
-    },
+    proveProjectInDetail: answerRecorded(proofRuns, answers.proveProjectInDetail),
+    buildProject: answerRecorded(buildRuns, answers.buildProject),
     loadContracts: refuseSpecRun,
-    formatSources: (run) =>
-    {
-      formatRuns.push(run);
-
-      return (answers.formatSources ?? refuseSpecRun)(run);
-    },
+    formatSources: answerRecorded(formatRuns, answers.formatSources),
+    lintProject: answerRecorded(lintRuns, answers.lintProject),
   };
 
   return {
@@ -170,6 +172,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     proofRuns: proofRuns,
     buildRuns: buildRuns,
     formatRuns: formatRuns,
+    lintRuns: lintRuns,
   };
 };
 

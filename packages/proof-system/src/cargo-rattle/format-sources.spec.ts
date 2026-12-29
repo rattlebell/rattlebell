@@ -146,6 +146,8 @@ describe('formatSources', () =>
       },
       timeout: null,
       onLine: expect.any(Function) as unknown,
+      toolchainFolderPath: run.toolchain.folderPath,
+      workFolderPath: run.workFolderPath,
     };
 
     expect(starts).toEqual([

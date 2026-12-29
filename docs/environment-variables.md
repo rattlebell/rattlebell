@@ -66,9 +66,9 @@ The [commands that run the toolchain](/docs/building#where-the-compiler-runs), s
 
 ## Variables of GitHub Actions
 
-GitHub Actions sets these in a job, and `bell publish` reads them when it has no token; you set none of them yourself:
+GitHub Actions sets these in a job; you set none of them yourself:
 
-- `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, set in a job with the permission `id-token: write`, from which `bell publish` requests the OIDC token of the job.
-- `GITHUB_ACTIONS`, set to `true` in every job, so that `bell publish` names the ways to publish from a job when it finds no token.
+- `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, set in a job with the permission `id-token: write`, from which `bell publish` requests the OIDC token of the job when it has no token.
+- `GITHUB_ACTIONS`, set to `true` in every job, so that `bell publish` names the ways to publish from a job when it finds no token, and `bell lint` [annotates the lines of the sources](/docs/linting#in-ci).
 
 See [CI](/docs/ci#publishing-without-a-stored-token).

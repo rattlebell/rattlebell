@@ -29,9 +29,14 @@ const formatPackageName = (crate: CrateAnswer): string =>
   return formatPackageVersionDisplayName(crate.name, crate.version);
 };
 
-export const countAnswers = (packages: CrateAnswer[], state: CheckAnswer['state']): number =>
+const countAnswers = (packages: CrateAnswer[], state: CheckAnswer['state']): number =>
 {
   return packages.filter((crate) => crate.answer.state === state).length;
+};
+
+export const listPackageRowStates = (packages: CrateAnswer[]): StatusState[] =>
+{
+  return packages.map((crate) => answerLooks[crate.answer.state].rowState);
 };
 
 export const isEveryPackageAccepted = (packages: CrateAnswer[]): boolean =>

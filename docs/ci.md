@@ -120,7 +120,7 @@ Cache the folder `store` alone, not all of `RATTLEBELL_HOME`: the folder also ho
 
 `bell` checks each tarball against the integrity of the lockfile when it adds the package to the store, and takes a package that is already in the store as it stands. A restored cache is therefore trusted as it is. Key it by the hash of `rattlebell.lock`, as the example below does.
 
-Toolchains live outside that folder, in `~/.rattlebell/compilers`. The cache of the example does not hold them, so each run downloads what its commands need: the toolchain for `bell build`, and its proof kit too for `bell check`. To cache them as well, add a second step with a key of its own, which you change with the pin:
+Toolchains live outside that folder, in `~/.rattlebell/compilers`. The cache of the example does not hold them, so each run downloads what its commands need: the toolchain for `bell build`, and its proof kit too for a command that [needs it](/docs/toolchains#proof-kits), such as `bell check`. To cache them as well, add a second step with a key of its own, which you change with the pin:
 
 ```yaml
 - uses: actions/cache@v4
@@ -145,11 +145,22 @@ Each run then restores that cache in place of the download. With the proof kit i
 
 To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is for the person who writes the proofs: it shows the open goals and gives no verdict. `bell check` downloads the proof kit of the pinned toolchain when the machine lacks it. The toolchain with its proof kit takes about 3.3 GB on the disk of the runner; see [Caching the store](#caching-the-store). See [Checking](/docs/checking) and [Proving](/docs/proving).
 
-Building and proving hand the source of every package to the compiler, with the rights of the job. So give a job that runs on a pull request from a fork no secret and no `id-token: write`; see [Security](/docs/security#building-and-proving-a-package).
+Building, proving, and linting hand the source of every package to the compiler, with the rights of the job. So give a job that runs on a pull request from a fork no secret and no `id-token: write`; see [Security](/docs/security#building-and-proving-a-package).
+
+## Linting
+
+`bell check` accepts a contract that promises nothing, since it holds. [bell lint](/docs/linting) finds such a contract, and shows it at its line in a pull request:
+
+```yaml
+- name: Lint
+  run: bell lint || test $? -eq 3
+```
+
+The step fails for a lint of a contract and for one the project denies. The other lints of the code, for which `bell lint` exits with 3, stay warnings.
 
 ## Exit status
 
-Every status other than 0 fails the job. `bell` exits with 0 when a command succeeds and 1 when it fails; `bell check`, `bell prove`, `bell fmt`, and `bell audit` have statuses of their own, see [Checking](/docs/checking#exit-status), [Proving](/docs/proving#exit-status), [Formatting](/docs/formatting#exit-status), and [bell audit](/docs/installing#bell-audit). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
+Every status other than 0 fails the job. `bell` exits with 0 when a command succeeds and 1 when it fails; some commands have [statuses of their own](/docs/json-output#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
 
 ## A workflow of GitHub Actions
 

@@ -61,6 +61,7 @@ const proveSpecPackages = async (params: {
   dependencyAnswer?: CheckAnswer;
   rootAnswer?: CheckAnswer;
   outcome?: BellResult<ProofOutcome>;
+  // The proof system leaves its programs below the work folder of a run.
   proveSpecPrograms?: (run: ProofRun) => Promise<ProvedProgram[]>;
   msLeft?: number;
 }): Promise<SpecProof> =>
@@ -84,12 +85,16 @@ const proveSpecPackages = async (params: {
   const reportedLines: string[] = [];
   const report = await proveJob({
     job: job,
-    proofSystem: buildSpecProofSystem(runs, async (run) =>
-    {
-      const programs = await params.proveSpecPrograms?.(run) ?? [];
+    proofSystem: {
+      proveProject: async (run) =>
+      {
+        runs.push(run);
 
-      return params.outcome ?? { success: true, value: { crates: crates, programs: programs } };
-    }),
+        const programs = await params.proveSpecPrograms?.(run) ?? [];
+
+        return params.outcome ?? { success: true, value: { crates: crates, programs: programs } };
+      },
+    },
     now: () => NOW_MS,
     reportLine: (line) =>
     {

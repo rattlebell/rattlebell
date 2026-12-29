@@ -87,7 +87,12 @@ const buildTextOutcome = (buildBlocks: (reader: OutputReader) => Block[]): Comma
 
   return {
     success: true,
-    value: { result: drawPlainBlocks(plainBlocks).trimEnd(), blocks: buildBlocks, exitStatus: 0 },
+    value: {
+      result: drawPlainBlocks(plainBlocks).trimEnd(),
+      blocks: buildBlocks,
+      exitStatus: 0,
+      annotations: [],
+    },
     offlineAge: null,
   };
 };

@@ -4,9 +4,7 @@ import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
 import type { FormatAnswerUnformatted, SourceText, SourceTextPlace } from '../proof-system.ts';
 
-import { parseJsonText } from '@rattlebell/contract/json-text';
 import { cutMessage } from '@rattlebell/contract/reported-text';
-import { z } from 'zod';
 
 import { NO_MORE_TEXT } from './diagnostic-lines.ts';
 
@@ -156,32 +154,6 @@ export const buildAnttProject = (params: {
       ...params.moduleProjectPaths,
     },
   });
-};
-
-const recipeSchema = z.array(z.object({ args: z.array(z.string()) }));
-
-// No part of the path starts with a dot, so none leads out of the folder of the kit.
-const kitModuleExpression = /^(Rattle[A-Za-z0-9]*)=([\w+][\w+.-]*(?:\/[\w+][\w+.-]*)*)$/u;
-
-// The modules of the logic in the recipe of a proof kit: by its name, the folder of each, relative to the sources of the
-// kit. Empty for a text of another form.
-export const readKitModuleFolders = (recipeText: string): Record<string, string> =>
-{
-  const recipe = recipeSchema.safeParse(parseJsonText(recipeText));
-
-  if (!recipe.success)
-  {
-    return {};
-  }
-
-  const modules = recipe.data.flatMap((step) => step.args).flatMap((argument): [string, string][] =>
-  {
-    const [, name, relativePath] = kitModuleExpression.exec(argument) ?? [];
-
-    return name === undefined || relativePath === undefined ? [] : [[name, relativePath]];
-  });
-
-  return Object.fromEntries(modules);
 };
 
 type FormatterLineAnswer = {

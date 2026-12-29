@@ -10,6 +10,7 @@ import type {
 } from '@rattlebell/contract/commands';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
+import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
 import { machineFormOptions } from '@rattlebell/contract/commands';
@@ -173,6 +174,8 @@ export type CommandImplementation<TDescription extends CommandDescription, TResu
   blocks: (result: TResult, reader: OutputReader) => Block[];
   // The status bell exits with for the result; a command without it exits with 0 on a success.
   exitStatus?: (result: TResult) => number;
+  // What a job of GitHub Actions shows at the lines of the sources; left out by a command that finds nothing there.
+  annotations?: (result: TResult) => WorkflowAnnotation[];
 };
 
 // The implementation of the command the catalogue describes under TName.
@@ -182,6 +185,7 @@ export type CommandOutput = {
   result: unknown;
   blocks: (reader: OutputReader) => Block[];
   exitStatus: number;
+  annotations: WorkflowAnnotation[];
 };
 
 // How old what a run offline took from the store is.
@@ -305,6 +309,9 @@ export const toCommandEntry = <TName extends string, TDescription extends Comman
     const exitStatus = params.implementation.exitStatus === undefined
       ? 0
       : params.implementation.exitStatus(outcome.value);
+    const annotations = params.implementation.annotations === undefined
+      ? []
+      : params.implementation.annotations(outcome.value);
 
     return {
       success: true,
@@ -312,6 +319,7 @@ export const toCommandEntry = <TName extends string, TDescription extends Comman
         result: outcome.value,
         blocks: (reader) => params.implementation.blocks(outcome.value, reader),
         exitStatus: exitStatus,
+        annotations: annotations,
       },
     };
   };

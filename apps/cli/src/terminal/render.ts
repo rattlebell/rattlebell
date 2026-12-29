@@ -1,4 +1,7 @@
 import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
+import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
+
+import { formatWorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 
 import type { CommandEvent, CommandEventActivity, CommandOutcome } from '../command.ts';
 import type { Block, OutputReader } from '../output/blocks.ts';
@@ -148,12 +151,19 @@ const createEventFormat = (screen: TerminalScreen | null, programName: string): 
   return screen === null ? formatPlainEvent : createPersonEventFormat(screen, programName);
 };
 
-// The text of a run for a person or, stream by stream, as plain lines. Events go to stderr, so stdout holds the outcome
-// alone.
+const formatAnnotationLine = (annotation: WorkflowAnnotation): string =>
+{
+  return `${stripTerminalControls(formatWorkflowAnnotation(annotation))}\n`;
+};
+
+// The text of a run for a person or, stream by stream, as plain lines. Events and annotations go to stderr, so stdout
+// holds the outcome alone.
 export const createTextRenderer = (params: {
   output: TerminalOutput;
   screens: PersonScreens;
   call: ProgramCall;
+  // Whether a job of GitHub Actions reads the streams, which takes annotations.
+  isActionsJob: boolean;
 }): TerminalRenderer =>
 {
   const formatEvent = createEventFormat(params.screens.stderr, params.call.programName);
@@ -189,6 +199,11 @@ export const createTextRenderer = (params: {
       if (text !== '')
       {
         params.output.writeStdout(text);
+      }
+
+      if (params.isActionsJob)
+      {
+        outcome.value.annotations.map(formatAnnotationLine).forEach(params.output.writeStderr);
       }
 
       return;

@@ -43,7 +43,7 @@ const buildLog = [
   `request build ${specLockedRelease.buildIntegrity}`,
 ];
 const proofKitLog = [
-  `notice A proof needs the proof kit of ${SPEC_COMPILER_TEXT}, which is not in the store yet: bell downloads ${
+  `notice This command needs the proof kit of ${SPEC_COMPILER_TEXT}, which is not in the store yet: bell downloads ${
     formatByteSize(specProofKitBytes.length)
   }.`,
   `activity Downloading and unpacking the proof kit of ${SPEC_COMPILER_TEXT}`,
@@ -121,7 +121,7 @@ describe('toLockedRelease', () =>
   {
     expect(getSpecError(toLockedRelease(lockedBuild))).toEqual({
       code: 'proof-kit-not-found',
-      message: `rattlebell.lock locks no proof kit for ${SPEC_COMPILER_TEXT}, and a proof needs one.`,
+      message: `rattlebell.lock locks no proof kit for ${SPEC_COMPILER_TEXT}, and this command needs one.`,
       fix:
         'Run `bell toolchain install`, which locks the proof kit once the registry lists one, then run the command again.',
     });

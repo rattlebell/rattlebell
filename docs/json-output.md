@@ -59,7 +59,7 @@ What the command does from now until its next activity or its outcome, such as t
 
 ### compiler-output
 
-One line a program of the toolchain, such as its compiler or its prover, printed for a person during one of the [commands that run the toolchain](/docs/building#where-the-compiler-runs), and during `bell x --target aarch64-darwin`, `bell add -g`, or `bell update -g` on a Mac with Apple silicon. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
+One line a program of the toolchain, such as its compiler or its prover, printed for a person during one of the [commands that run the toolchain](/docs/building#where-the-compiler-runs), and during `bell x --target aarch64-darwin`, `bell add -g`, or `bell update -g` on a Mac with Apple silicon. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result.
 
 ```json
 { "kind": "compiler-output", "stream": "stderr", "line": "a line the compiler printed" }
@@ -606,6 +606,10 @@ An `answer` is whole as a new `proofs/Lib.antt`. When that file exists, there ar
 
 A field is absent for one reason alone: the toolchain did not give it in a form this `bell` knows. `facts` and `givens` come from one list of the toolchain, so they are absent together. The goal and its other fields stand all the same.
 
+## What a lint run finds
+
+The result of `bell lint` holds the `projectName`, the `projectFolder`, and the `lints`, those of a contract first. [The JSON result](/docs/linting#the-json-result) of the command explains their fields. A newer compiler can bring more lints, so let a script pass over a `name` it does not know.
+
 ## Exit status
 
 | Status | Outcome     |
@@ -615,7 +619,7 @@ A field is absent for one reason alone: the toolchain did not give it in a form 
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-`bell check`, `bell prove`, `bell fmt`, and `bell audit` have statuses of their own; see [Checking](/docs/checking#exit-status), [Proving](/docs/proving#exit-status), [Formatting](/docs/formatting#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell audit` that ends with 2 or 3, or with 1 for a package it could not check, prints `ok: true` and its findings. So read `ok` to tell a finding in the project from an error of the command.
+Some commands have statuses of their own: [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), and [bell audit](/docs/installing#bell-audit). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. A `bell fmt` that ends with 1 or 2 because of what it found prints `ok: true` and [its result](/docs/formatting#the-json-result). A `bell lint` that ends with 2 or 3, and a `bell audit` that ends so or with 1 for a package it could not check, print `ok: true` and their findings. So read `ok` to tell a finding in the project from an error of the command.
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 

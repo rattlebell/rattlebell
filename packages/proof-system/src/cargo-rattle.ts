@@ -2,7 +2,10 @@ import type { ProofSystemIdentity } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CheckRun } from './cargo-rattle/check-report.ts';
+import type { ToolRunEnd } from './cargo-rattle/diagnostic-lines.ts';
+import type { CrateRootFile } from './cargo-rattle/lint-steps.ts';
 import type { ToolFolders } from './cargo-rattle/project-folder.ts';
+import type { CheckedLogic } from './cargo-rattle/proof-kit.ts';
 import type { ToolProject } from './cargo-rattle/tool-project.ts';
 import type { RunBound, ToolHost, ToolRun } from './cargo-rattle/tool-run.ts';
 import type {
@@ -15,12 +18,16 @@ import type {
   DetailedProofOutcome,
   InstalledProofToolchain,
   InstalledToolchain,
+  LintOutcome,
   ProjectRun,
   ProjectRunTimedOut,
+  ProjectRunUnanswered,
+  ProofCrate,
   ProofOutcome,
   ProofRun,
   ProofSystem,
   SourceError,
+  SourceLint,
   SourcesRejected,
 } from './proof-system.ts';
 
@@ -29,7 +36,7 @@ import { join } from 'node:path';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 
-import { readBuildRefusal, toSourcesRejected } from './cargo-rattle/build-answer.ts';
+import { readBuildRefusal, readCheckOutcome, toSourcesRejected } from './cargo-rattle/build-answer.ts';
 import { buildCheckReportReader } from './cargo-rattle/check-report.ts';
 import {
   addDocComments,
@@ -43,19 +50,22 @@ import {
   readProofAnswers,
   toCheckAnswer,
 } from './cargo-rattle/crate-answers.ts';
+import { listCrateInterfaces } from './cargo-rattle/crate-interfaces.ts';
 import { NO_MORE_TEXT } from './cargo-rattle/diagnostic-lines.ts';
 import { formatSources } from './cargo-rattle/format-sources.ts';
+import { buildLintReportReader, lintSteps, readStepLints } from './cargo-rattle/lint-steps.ts';
 import { buildOutsideCauseError } from './cargo-rattle/outside-cause-error.ts';
 import { findFunctionCounts, isRoutineLine } from './cargo-rattle/printed-lines.ts';
 import {
   attemptReadTolerating,
   getToolFolders,
-  loadProofRecordText,
+  loadRecipeText,
   loadSourceTexts,
-  PROOF_KIT_FOLDER_NAME,
+  loadToolText,
   writeToolProject,
 } from './cargo-rattle/project-folder.ts';
-import { parseProofRecord, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
+import { getProofKitPath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
+import { parseProofRecord, PROOF_RECORD_PATH, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
 import {
   buildProofToolProject,
@@ -64,7 +74,14 @@ import {
   listLinkedPrograms,
   listProjectErrors,
 } from './cargo-rattle/tool-project.ts';
-import { isToolInterrupted, runReportingTool, runTool, startRunBound } from './cargo-rattle/tool-run.ts';
+import {
+  buildToolchainError,
+  isToolInterrupted,
+  runCompiler,
+  runReportingTool,
+  runTool,
+  startRunBound,
+} from './cargo-rattle/tool-run.ts';
 
 export type { StartTool, ToolHost } from './cargo-rattle/tool-run.ts';
 export { isIllegalInstructionLine, startNativeTool } from './cargo-rattle/tool-run.ts';
@@ -72,24 +89,16 @@ export { isIllegalInstructionLine, startNativeTool } from './cargo-rattle/tool-r
 // The version 2 proves the programs below bins/ of a package with it, which the version 1 left out.
 export const cargoRattleIdentity: ProofSystemIdentity = { name: 'cargo-rattle', methodVersion: 2 };
 
-const buildToolchainError = (cause: string): BellError =>
+// The command is one of the tool or a step of the compiler, as a person starts it.
+const buildToolError = (commandText: string, cause: string): BellError =>
 {
-  return {
-    code: 'toolchain-not-installed',
-    message: `The toolchain cannot answer: ${cause}.`,
-    fix: 'Install the toolchain again, then run the same command again.',
-  };
-};
-
-const buildToolError = (commandName: string, cause: string): BellError =>
-{
-  return buildOutsideCauseError({ code: 'build-failed', programText: `cargo-rattle ${commandName}`, cause: cause });
+  return buildOutsideCauseError({ code: 'build-failed', programText: commandText, cause: cause });
 };
 
 // The tool takes the proof kit from the folder of its compiler alone, and refuses a link to one.
 const findProofKitError = async (toolchain: InstalledProofToolchain): Promise<BellError | null> =>
 {
-  const proofKitPath = join(toolchain.folderPath, PROOF_KIT_FOLDER_NAME);
+  const proofKitPath = getProofKitPath(toolchain.folderPath);
   const stats = await attemptReadTolerating({
     subject: 'the proof kit',
     path: proofKitPath,
@@ -183,13 +192,29 @@ const reportToolLine = (run: ProjectRun, line: string): void =>
   run.reportLine(line, isRoutineLine(line));
 };
 
-// Runs check over a project another command of the tool refused, for what that command does not say.
+// How a command that something stopped from outside ends the whole run; null for one that ended by itself.
+const findRunStop = (commandText: string, end: ToolRunEnd): BellResult<ProjectRunTimedOut> | null =>
+{
+  if (end.kind === 'timed-out')
+  {
+    return { success: true, value: end };
+  }
+
+  return isToolInterrupted(end)
+    ? { success: false, error: buildToolError(commandText, `it ${formatChildProcessOutcome(end)}`) }
+    : null;
+};
+
+const CHECK_COMMAND_TEXT = 'cargo-rattle check';
+
+// Whether the compiler takes the sources, which leaves the interface of each crate in the target folder.
 const checkSources = async (params: {
   host: ToolHost;
   toolchain: InstalledToolchain;
   prepared: PreparedProject;
   bound: RunBound;
-}): Promise<BellResult<CheckRun>> =>
+  reportLine: (line: string) => void;
+}): Promise<BellResult<ToolRun & CheckRun>> =>
 {
   return runReportingTool({
     host: params.host,
@@ -197,13 +222,14 @@ const checkSources = async (params: {
     folders: params.prepared.folders,
     toolArguments: ['check', '--warnings', 'allow'],
     bound: params.bound,
-    reportLine: () =>
-    {
-      // It says nothing to a person the other command did not.
-    },
+    reportLine: params.reportLine,
     reader: buildCheckReportReader(params.prepared.toolProject),
   });
 };
+
+// For a check over a project another command refused: it says nothing to a person that command did not.
+const ignoreToolLine = (): void =>
+{};
 
 // Runs check after a proof that could not read a file the code includes, over the project with the files a proof stops on,
 // since the file can be one of them. It removes the record of the proof.
@@ -225,6 +251,7 @@ const checkIncludedFiles = async (params: {
     toolchain: params.run.toolchain,
     prepared: prepared.value,
     bound: params.bound,
+    reportLine: ignoreToolLine,
   });
 };
 
@@ -284,7 +311,10 @@ const runProof = async (params: {
     return proof;
   }
 
-  const recordText = await loadProofRecordText(folders);
+  const recordText = await loadToolText({
+    subject: 'the record of the proof',
+    path: join(folders.targetFolderPath, PROOF_RECORD_PATH),
+  });
 
   if (!recordText.success)
   {
@@ -402,23 +432,16 @@ const explainFailedBuild = async (params: {
   run: ProjectRun;
   prepared: PreparedProject;
   bound: RunBound;
-  commandName: string;
+  // The one that did not end well.
+  commandText: string;
   build: ToolRun;
-}): Promise<BellResult<SourcesRejected | ProjectRunTimedOut>> =>
+}): Promise<BellResult<ProjectRunUnanswered>> =>
 {
-  const { end, errorLines } = params.build;
+  const stop = findRunStop(params.commandText, params.build.end);
 
-  if (end.kind === 'timed-out')
+  if (stop !== null)
   {
-    return { success: true, value: end };
-  }
-
-  if (isToolInterrupted(end))
-  {
-    return {
-      success: false,
-      error: buildToolError(params.commandName, `it ${formatChildProcessOutcome(end)}`),
-    };
+    return stop;
   }
 
   const check = await checkSources({
@@ -426,6 +449,7 @@ const explainFailedBuild = async (params: {
     toolchain: params.run.toolchain,
     prepared: params.prepared,
     bound: params.bound,
+    reportLine: ignoreToolLine,
   });
 
   if (!check.success)
@@ -435,13 +459,13 @@ const explainFailedBuild = async (params: {
 
   const refusal = readBuildRefusal({
     toolProject: params.prepared.toolProject,
-    buildErrorLines: errorLines,
+    buildErrorLines: params.build.errorLines,
     check: check.value,
   });
 
   return refusal.success
     ? refusal
-    : { success: false, error: buildToolError(params.commandName, refusal.error) };
+    : { success: false, error: buildToolError(params.commandText, refusal.error) };
 };
 
 const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<BuildOutcome>> =>
@@ -484,7 +508,7 @@ const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<B
         run: run,
         prepared: opened.prepared,
         bound: bound,
-        commandName: command.name,
+        commandText: `cargo-rattle ${command.name}`,
         build: build.value,
       });
     }
@@ -532,7 +556,7 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
 
   if (!outcome.success)
   {
-    return { success: false, error: buildToolError('contracts', outcome.error) };
+    return { success: false, error: buildToolError('cargo-rattle contracts', outcome.error) };
   }
 
   if (outcome.value.kind !== 'listed')
@@ -547,6 +571,164 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
     : sourceTexts;
 };
 
+const buildCrateRootFile = (crate: ProofCrate): CrateRootFile =>
+{
+  return { name: crate.name, rootFilePath: `${crate.name}/${crate.rootFilePath}` };
+};
+
+// The lints of the root and its programs, once a check left the interfaces of the crates they depend on in the target
+// folder.
+const lintCheckedSources = async (params: {
+  host: ToolHost;
+  run: ProofRun;
+  prepared: PreparedProject;
+  logic: CheckedLogic;
+  bound: RunBound;
+}): Promise<BellResult<LintOutcome>> =>
+{
+  const { toolProject, folders } = params.prepared;
+  const crates = [toolProject.rootCrate, ...toolProject.programs.map((program) => program.crate)];
+  const lints: SourceLint[] = [];
+
+  for (const subject of ['contract', 'code'] as const)
+  {
+    const { commandText, buildArguments } = lintSteps[subject];
+
+    for (const crate of crates)
+    {
+      const step = await runCompiler({
+        host: params.host,
+        toolchain: params.run.toolchain,
+        folders: folders,
+        bound: params.bound,
+        compilerArguments: buildArguments({
+          ...buildCrateRootFile(crate),
+          otherCrates: toolProject.crates.filter((entry) => entry.name !== crate.name).map(buildCrateRootFile),
+          outputPath: join(folders.temporaryFolderPath, 'linted'),
+          logic: params.logic,
+          interfaces: listCrateInterfaces({
+            toolchainFolderPath: params.run.toolchain.folderPath,
+            targetFolderPath: folders.targetFolderPath,
+            crate: crate,
+          }),
+        }),
+        // The outcome holds what a line of a known form says, and no other line.
+        reportLine: (line, isKnown) => params.run.reportLine(line, isKnown),
+        reader: buildLintReportReader(toolProject, subject),
+      });
+
+      if (!step.success)
+      {
+        return step;
+      }
+
+      const stop = findRunStop(commandText, step.value.end);
+
+      if (stop !== null)
+      {
+        return stop;
+      }
+
+      const stepLints = readStepLints(subject, step.value);
+
+      if (!stepLints.success)
+      {
+        return { success: false, error: buildToolError(commandText, stepLints.error) };
+      }
+
+      if (stepLints.value.kind === 'sources-rejected')
+      {
+        return { success: true, value: stepLints.value };
+      }
+
+      lints.push(...stepLints.value.lints);
+    }
+  }
+
+  return { success: true, value: { kind: 'linted', lints: lints } };
+};
+
+const lintProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<LintOutcome>> =>
+{
+  const bound = startRunBound(run.timeoutSeconds);
+  const proofKitError = await findProofKitError(run.toolchain);
+
+  if (proofKitError !== null)
+  {
+    return { success: false, error: proofKitError };
+  }
+
+  const proofKitPath = getProofKitPath(run.toolchain.folderPath);
+  const recipeText = await loadRecipeText(proofKitPath);
+
+  if (!recipeText.success)
+  {
+    return recipeText;
+  }
+
+  const logic = parseCheckedLogic(recipeText.value, proofKitPath);
+
+  if (!logic.success)
+  {
+    return { success: false, error: buildToolchainError(logic.error) };
+  }
+
+  const opened = await openProject(run);
+
+  if (opened.kind === 'ended')
+  {
+    return opened.result;
+  }
+
+  const check = await checkSources({
+    host: host,
+    toolchain: run.toolchain,
+    prepared: opened.prepared,
+    bound: bound,
+    reportLine: (line) => reportToolLine(run, line),
+  });
+
+  if (!check.success)
+  {
+    return check;
+  }
+
+  const stop = findRunStop(CHECK_COMMAND_TEXT, check.value.end);
+
+  if (stop !== null)
+  {
+    return stop;
+  }
+
+  const checkOutcome = readCheckOutcome(check.value);
+
+  if (!checkOutcome.success)
+  {
+    return { success: false, error: buildToolError(CHECK_COMMAND_TEXT, checkOutcome.error) };
+  }
+
+  switch (checkOutcome.value.kind)
+  {
+    case 'passed':
+      return lintCheckedSources({
+        host: host,
+        run: run,
+        prepared: opened.prepared,
+        logic: logic.value,
+        bound: bound,
+      });
+    case 'without-verdict':
+    {
+      const lastErrorLine = check.value.errorLines.at(-1) ?? NO_MORE_TEXT;
+
+      return { success: false, error: buildToolError(CHECK_COMMAND_TEXT, lastErrorLine) };
+    }
+    case 'sources-rejected':
+    case 'timed-out':
+      return { success: true, value: checkOutcome.value };
+  }
+};
+
 // The proof system of a release of the Rattle Foundation: the tool cargo-rattle, which stands beside its compiler in the
 // folder of the toolchain.
 export const createCargoRattle = (host: ToolHost): ProofSystem =>
@@ -558,5 +740,6 @@ export const createCargoRattle = (host: ToolHost): ProofSystem =>
     buildProject: (run) => buildProject(host, run),
     loadContracts: (run) => loadContracts(host, run),
     formatSources: (run) => formatSources(host, run),
+    lintProject: (run) => lintProject(host, run),
   };
 };

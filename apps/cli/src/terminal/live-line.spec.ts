@@ -18,6 +18,7 @@ const createPlainLines = (output: TerminalOutput): TerminalRenderer =>
     output: output,
     screens: { stdout: null, stderr: null },
     call: { programName: 'bell', command: 'build', isVerbose: false, platform: 'linux' },
+    isActionsJob: false,
   });
 };
 
@@ -44,7 +45,7 @@ const secondCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'std
 
 const outcome: CommandOutcome = {
   success: true,
-  value: { result: null, blocks: () => [buildNote('Built the app.')], exitStatus: 0 },
+  value: { result: null, blocks: () => [buildNote('Built the app.')], exitStatus: 0, annotations: [] },
   offlineAge: null,
 };
 

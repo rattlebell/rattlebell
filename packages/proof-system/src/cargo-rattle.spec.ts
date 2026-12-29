@@ -19,7 +19,9 @@ import {
   addPrograms,
   appPackage,
   greetingMainPackage,
+  greetingLintedPackage,
   greetingPackage,
+  shoutLintedPackage,
   shoutPackage,
   shoutWithProgramsPackage,
 } from './cargo-rattle/sample-packages.fixtures.ts';
@@ -648,5 +650,146 @@ describe('loadContracts', () =>
       success: true,
       value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__greeting' }] },
     });
+  });
+});
+
+describe('lintProject', () =>
+{
+  const passCheck: StartTool = (params) =>
+  {
+    params.onLine('stdout', '{"reason":"check-finished","version":1,"verdict":"checks","exit_status":0}');
+
+    return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+  };
+
+  // The check of the sources passes, and each step of the compiler ends as the case says.
+  const startAfterCheck = (startStep: StartTool): StartTool =>
+  {
+    return (params) => params.command.includes('check') ? passCheck(params) : startStep(params);
+  };
+
+  it.each([
+    { title: 'has no proof kit', missingPath: 'prove', code: 'proof-kit-not-installed' },
+    { title: 'has a proof kit without its recipe', missingPath: 'prove/recipe.json', code: 'toolchain-not-installed' },
+  ])('fails before it starts anything where the toolchain $title', async (testCase) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    await rm(join(run.toolchain.folderPath, testCase.missingPath), { recursive: true });
+
+    const result = await createSpecProofSystem(refuseToStart).lintProject(run);
+
+    expect(result).toMatchObject({ success: false, error: { code: testCase.code } });
+  });
+
+  it.each<{ title: string; startTool: StartTool; message: string; }>([
+    {
+      title: 'in the last words of the check where it ends without a verdict',
+      startTool: (params) =>
+      {
+        params.onLine('stderr', 'error: the disk is full');
+
+        return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 1 } });
+      },
+      message: 'cargo-rattle check failed for a cause outside the sources of the project: error: the disk is full',
+    },
+    {
+      title: 'with the step that ended without its count, and answers no part of the lints',
+      startTool: startAfterCheck((params) =>
+      {
+        const isContractStep = params.command.includes('theorem');
+
+        params.onLine(
+          'stderr',
+          isContractStep ? 'note: --lint-contracts found nothing to warn of' : "error: can't print the warnings",
+        );
+
+        return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 1 } });
+      }),
+      message: "rattle lint failed for a cause outside the sources of the project: can't print the warnings",
+    },
+    {
+      title: 'where a signal ended a step',
+      startTool: startAfterCheck(() =>
+      {
+        return Promise.resolve({ success: true, value: { kind: 'killed', signal: 'SIGKILL' } });
+      }),
+      message:
+        'rattle theorem --lint-contracts failed for a cause outside the sources of the project: it was killed by the signal SIGKILL',
+    },
+  ])('fails $title', async ({ startTool, message }) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    const result = await createSpecProofSystem(startTool).lintProject(run);
+
+    expect(result).toMatchObject({ success: false, error: { code: 'build-failed', message: message } });
+  });
+
+  it('answers a timeout with the bound of the whole run where a step meets it', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+
+    const startTool = startAfterCheck(() =>
+    {
+      return Promise.resolve({ success: true, value: { kind: 'timed-out', exitCode: null } });
+    });
+    const result = await createSpecProofSystem(startTool).lintProject(run);
+
+    expect(result).toEqual({ success: true, value: { kind: 'timed-out', timeoutSeconds: 60 } });
+  });
+
+  it('hands on a line of a step that it does not know as one the answer does not hold', async () =>
+  {
+    const strayLine = 'WARNING: Error loading config file: permission denied';
+    const run = await createSpecRun([greetingPackage]);
+    const lines: { text: string; isRoutine: boolean; }[] = [];
+    const startTool = startAfterCheck((params) =>
+    {
+      const isContractStep = params.command.includes('theorem');
+
+      params.onLine('stderr', strayLine);
+
+      if (isContractStep)
+      {
+        params.onLine('stderr', 'note: --lint-contracts found nothing to warn of');
+      }
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: isContractStep ? 1 : 0 } });
+    });
+
+    const result = await createSpecProofSystem(startTool).lintProject({
+      ...run,
+      reportLine: (line, isRoutine) =>
+      {
+        lines.push({ text: line, isRoutine: isRoutine });
+      },
+    });
+
+    expect(result).toEqual({ success: true, value: { kind: 'linted', lints: [] } });
+    expect(lines).toEqual([
+      { text: strayLine, isRoutine: false },
+      { text: 'note: --lint-contracts found nothing to warn of', isRoutine: true },
+      { text: strayLine, isRoutine: false },
+    ]);
+  });
+
+  it('hands on each line of a step up to its answer, as one the answer holds too', async () =>
+  {
+    const run = await createSpecRun([greetingLintedPackage, shoutLintedPackage]);
+    const lines: { text: string; isRoutine: boolean; }[] = [];
+
+    await createSpecProofSystem((await replayRecordedRun('lints-found')).startTool).lintProject({
+      ...run,
+      reportLine: (line, isRoutine) =>
+      {
+        lines.push({ text: line, isRoutine: isRoutine });
+      },
+    });
+
+    expect(lines).toContainEqual({ text: '7 |     ensures { ⊤ }', isRoutine: true });
+    expect(lines.every((line) => line.isRoutine)).toBe(true);
+    // The path that ends the step for the contracts makes it complain behind its closing line.
+    expect(lines.filter((line) => line.text.includes('Not a directory'))).toEqual([]);
   });
 });

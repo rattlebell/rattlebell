@@ -29,7 +29,7 @@ export const reportScriptFailures = (failureLines: string[]): void =>
 {
   for (const failureLine of failureLines)
   {
-    console.log(formatWorkflowAnnotation('error', failureLine));
+    console.log(formatWorkflowAnnotation({ level: 'error', message: failureLine }));
   }
 
   process.exitCode = 1;

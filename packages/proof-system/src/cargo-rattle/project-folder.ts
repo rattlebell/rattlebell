@@ -10,10 +10,8 @@ import { dirname, join } from 'node:path';
 import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
 import { findSourceFolderFilePaths } from '../package-sources.ts';
+import { getRecipePath } from './proof-kit.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
-
-// Below the folder of a toolchain that holds its proof kit.
-export const PROOF_KIT_FOLDER_NAME = 'prove';
 
 // The folders below the work folder of a run. The tool writes to no other place.
 export type ToolFolders = {
@@ -244,15 +242,22 @@ export const loadSourceTexts = async (
   return { success: true, value: sourceTexts };
 };
 
-// null where the run wrote none.
-export const loadProofRecordText = async (folders: ToolFolders): Promise<BellResult<string | null>> =>
+// The text of a file the tool or its proof kit may hold; null where there is none.
+export const loadToolText = async (params: {
+  subject: string;
+  path: string;
+}): Promise<BellResult<string | null>> =>
 {
-  const recordPath = join(folders.targetFolderPath, PROOF_RECORD_PATH);
-
   return attemptReadTolerating({
-    subject: 'the record of the proof',
-    path: recordPath,
+    subject: params.subject,
+    path: params.path,
     toleratedSystemCodes: ['ENOENT'],
-    read: () => readFile(recordPath, 'utf8'),
+    read: () => readFile(params.path, 'utf8'),
   });
+};
+
+// null for a toolchain without a proof kit, or with one that holds no recipe.
+export const loadRecipeText = async (proofKitPath: string): Promise<BellResult<string | null>> =>
+{
+  return loadToolText({ subject: 'the recipe of the proof kit', path: getRecipePath(proofKitPath) });
 };
