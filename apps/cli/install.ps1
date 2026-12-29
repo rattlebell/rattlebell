@@ -381,16 +381,19 @@ static class Launcher
   function Write-InstallReport {
     $commandPath = Get-CommandPath 'bell'
     Write-Line "Installed bell $version as $commandPath."
-    $found = Get-Command bell -CommandType Application, ExternalScript -ErrorAction Ignore | Select-Object -First 1
+    $pathFolders = $env:Path -split ';' | ForEach-Object { $_.Trim('"').Replace('/', '\').TrimEnd('\') }
 
-    if ($null -eq $found) {
+    if ($pathFolders -notcontains $binFolder.TrimEnd('\')) {
       $quotedFolder = [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($binFolder)
       Write-Line "$binFolder is not in your PATH. Add it to Path, a variable of your user, in the dialog this opens:"
       Write-Line '  rundll32 sysdm.cpl,EditEnvironmentVariables'
       Write-Line 'For this session alone, run:'
       Write-Line "  `$env:Path = '$quotedFolder;' + `$env:Path"
     }
-    elseif ([IO.Path]::GetFullPath($found.Source) -ne $commandPath) {
+
+    $found = Get-Command bell -CommandType Application, ExternalScript -ErrorAction Ignore | Select-Object -First 1
+
+    if ($null -ne $found -and [IO.Path]::GetFullPath($found.Source) -ne $commandPath) {
       Write-Line "Your PATH finds another bell first: $($found.Source)"
     }
   }
