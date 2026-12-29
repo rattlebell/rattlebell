@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { realpath } from 'node:fs/promises';
 
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 
@@ -27,7 +26,7 @@ export const runSpecGit = (folderPath: string, gitArguments: string[]): string =
 // An empty repository on the branch main, whose folder goes with the test.
 export const createSpecRepository = async (): Promise<string> =>
 {
-  const folderPath = await realpath(await createTemporaryFolder());
+  const folderPath = await createTemporaryFolder();
 
   // The empty template brings no hook.
   runSpecGit(folderPath, ['init', '--quiet', '--template=']);

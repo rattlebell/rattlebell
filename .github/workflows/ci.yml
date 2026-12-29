@@ -53,7 +53,11 @@ jobs:
           package-manager-cache: false
       # Without pnpm from here on, since the workspace itself takes the pinned Node.js alone. Of the workspace, the CLI and
       # the packages run. The paths are absolute, because vitest compares a relative one with the path inside each project.
-      - run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/" "$PWD/packages/"
+      # On macOS a temporary folder can stand behind a link. Exercise that layout on Linux as well.
+      - run: |
+          mkdir "$RUNNER_TEMP/real"
+          ln -s "$RUNNER_TEMP/real" "$RUNNER_TEMP/linked"
+          TMPDIR="$RUNNER_TEMP/linked" node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/" "$PWD/packages/"
       - run: node apps/cli/dist/bell.mjs --version
 
   # The specs that need the toolchain the public registry serves, a download of 3.3 GB unpacked.

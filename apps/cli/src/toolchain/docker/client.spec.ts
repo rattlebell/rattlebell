@@ -1,4 +1,4 @@
-import { mkdir, realpath, symlink } from 'node:fs/promises';
+import { mkdir, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -211,7 +211,7 @@ describe('loadMounts', () =>
 {
   it('takes the real path of a link as the source, and keeps a volume, the paths in the container, and the order', async () =>
   {
-    const folderPath = await realpath(await createTemporaryFolder());
+    const folderPath = await createTemporaryFolder();
     const targetPath = join(folderPath, 'target');
     const linkPath = join(folderPath, 'link');
 
