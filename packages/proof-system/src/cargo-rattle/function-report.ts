@@ -2,7 +2,7 @@ import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { ContractClause, FunctionsOutcome, FunctionContract, SourceRange } from '../proof-system.ts';
+import type { ContractClause, FunctionContract, FunctionsOutcome, SourceRange } from '../proof-system.ts';
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
@@ -22,8 +22,6 @@ import { findSourcePlace } from './tool-project.ts';
 
 const placeSchema = z.object({ file: z.string(), ...toolPlaceShape });
 
-const typeSchema = z.object({ written: z.string().nullable(), resolved: z.string() });
-
 const clauseSchema = z.object({
   kind: z.string(),
   name: z.string().nullable(),
@@ -39,7 +37,6 @@ type ClauseLine = z.output<typeof clauseSchema>;
 const crateLineSchema = z.object({
   reason: z.literal('crate'),
   crate: z.string(),
-  marks: z.array(z.string()),
 });
 
 type CrateLine = z.output<typeof crateLineSchema>;
@@ -62,13 +59,7 @@ const functionLineSchema = z.object({
   exported: z.boolean(),
   // A text, since a newer tool can know more of them.
   implementation: z.string(),
-  marks: z.array(z.string()),
-  parameters: z.array(z.object({
-    name: z.string().nullable(),
-    mode: z.enum(['value', 'shared', 'mutable', 'pinned', 'variadic']),
-    type: typeSchema,
-  })),
-  result: typeSchema,
+  result: z.object({ written: z.string().nullable(), resolved: z.string() }),
   clauses: z.array(clauseSchema),
   clauses_complete: z.boolean(),
 });
@@ -135,14 +126,10 @@ const toBodyRange = (line: FunctionLine): SourceRange | null =>
 const toFunctionContract = (params: {
   toolProject: ToolProject;
   crateName: PackageName;
-  crateMarks: string[];
   place: SourcePlace;
   line: FunctionLine;
 }): FunctionContract =>
 {
-  const isTotal = params.line.marks.includes('total')
-    || (params.crateMarks.includes('total') && !params.line.marks.includes('partial'));
-
   return {
     crateName: params.crateName,
     path: params.line.path,
@@ -151,19 +138,12 @@ const toFunctionContract = (params: {
     body: toBodyRange(params.line),
     isConst: params.line.const,
     signature: params.line.header,
-    parameters: params.line.parameters.map((parameter) =>
-    {
-      return { name: parameter.name, passing: parameter.mode, type: parameter.type };
-    }),
     resultType: params.line.result,
     clauses: params.line.clauses.map((clause) =>
     {
       return toContractClause({ toolProject: params.toolProject, crateName: params.crateName, clause: clause });
     }),
     isComplete: params.line.clauses_complete,
-    isTotal: isTotal,
-    // The mark total says it too.
-    isPanicFree: isTotal || [...params.line.marks, ...params.crateMarks].includes('never_panics'),
     isAssumed: params.line.implementation === 'foreign',
     isExported: params.line.exported,
   };
@@ -219,7 +199,6 @@ const takeFunctionLine = (params: {
   const functionContract = toFunctionContract({
     toolProject: params.toolProject,
     crateName: crateName.value,
-    crateMarks: crateLine.marks,
     place: place,
     line: params.line,
   });

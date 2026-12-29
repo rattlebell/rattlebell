@@ -311,14 +311,20 @@ const findAllocatorCrateName = (toolProject: ToolProject, message: string): Pack
 
 type ProveLineEffect = ToolLineEffect<ProveFindings, ProveEnd>;
 
-const toPasteDestination = (pastePath: string): ProofPaste['destination'] =>
+// null for a text of the generated program, which stands in no package, so it is not for the author to paste.
+const findPasteDestination = (params: {
+  toolProject: ToolProject;
+  crateName: PackageName;
+  toolCrateName: string;
+  // Relative to the folder of the crate, with a slash at the end of a folder.
+  pastePath: string;
+}): ProofPaste['destination'] | null =>
 {
-  if (pastePath.endsWith('/'))
-  {
-    return { kind: 'folder', path: pastePath.slice(0, -1) };
-  }
+  const isFolder = params.pastePath.endsWith('/');
+  const cratePath = isFolder ? params.pastePath.slice(0, -1) : params.pastePath;
+  const path = findPackagePath(params.toolProject, params.crateName, `${params.toolCrateName}/${cratePath}`);
 
-  return { kind: 'file', path: pastePath };
+  return path === null ? null : { kind: isFolder ? 'folder' : 'file', path: path };
 };
 
 const readGoalDetails = (params: {
@@ -349,19 +355,21 @@ const readGoalDetails = (params: {
     details.notes = params.line.notes;
   }
 
-  // Where the crate stands in its package, such as bins/serve/, and empty for the package itself. null for the generated
-  // program alone, which stands in no package, so no text is for the author to paste.
-  const crateFolderPrefix = findPackagePath(params.toolProject, params.crateName, `${params.line.crate}/`);
-
   if (params.line.paste !== undefined)
   {
-    details.pastes = crateFolderPrefix === null
-      ? []
-      : params.line.paste.map((toolPaste) => ({
-        purpose: toolPaste.purpose,
-        destination: toPasteDestination(`${crateFolderPrefix}${toolPaste.file}`),
-        text: toolPaste.text,
-      }));
+    details.pastes = params.line.paste.flatMap((toolPaste) =>
+    {
+      const destination = findPasteDestination({
+        toolProject: params.toolProject,
+        crateName: params.crateName,
+        toolCrateName: params.line.crate,
+        pastePath: toolPaste.file,
+      });
+
+      return destination === null
+        ? []
+        : [{ purpose: toolPaste.purpose, destination: destination, text: toolPaste.text }];
+    });
   }
 
   return details;

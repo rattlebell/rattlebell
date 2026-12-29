@@ -4,11 +4,11 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { buildSpecPackageDocumentFromVersions } from '@rattlebell/contract/package-document.fixtures';
 
 import type { LoadDocument } from '../resolve/resolve.ts';
 
 import { getSpecError } from '../testing/bell-result.ts';
-import { buildSpecPackageDocumentFromVersions } from '@rattlebell/contract/package-document.fixtures';
 import {
   buildNotStoredError,
   collectMissingDocuments,

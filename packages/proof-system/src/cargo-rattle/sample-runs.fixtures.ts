@@ -6,13 +6,10 @@ import type {
   BuildMode,
   BuildOutcome,
   BuildRun,
-  ContractsOutcome,
   CrateAnswer,
   DetailedAnswer,
-  DetailedProofOutcome,
   FunctionCounts,
   InstalledProofToolchain,
-  LintOutcome,
   ProofFinding,
   ProofFindings,
   ProofOutcome,
@@ -23,7 +20,6 @@ import type {
   TestAnswer,
   TestAnswerTarget,
   TestFailure,
-  TestOutcome,
   TestRun,
   TestTarget,
 } from '../proof-system.ts';
@@ -78,7 +74,10 @@ import {
 import { EXAMPLE_CRATE_NAME_TAKEN_REASON } from './test-report.ts';
 import { buildProofToolProject, buildTestToolProject } from './tool-project.ts';
 
-export type SampleOutcome = ProofOutcome | BuildOutcome | TestOutcome | DetailedProofOutcome | ContractsOutcome | LintOutcome;
+// Those that run on a project, as a formatter does not.
+type SampleMethod = Exclude<keyof ProofSystem, 'identity' | 'formatSources'>;
+
+export type SampleOutcome = Extract<Awaited<ReturnType<ProofSystem[SampleMethod]>>, { success: true; }>['value'];
 
 type TestChoice = Pick<TestRun, 'target' | 'nameFilter' | 'includesIgnored'>;
 
@@ -92,9 +91,6 @@ type SampleRunFacts = {
   // the same one.
   proofInputDigest: Integrity;
 };
-
-// Those that run on a project, as a formatter does not.
-type SampleMethod = Exclude<keyof ProofSystem, 'identity' | 'formatSources'>;
 
 // One run of the adapter with the answer it gives. The spec of the adapter replays what the tool wrote for it, and the
 // conformance spec runs it against a release.

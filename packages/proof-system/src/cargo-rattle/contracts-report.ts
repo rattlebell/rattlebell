@@ -2,7 +2,7 @@ import type { OfferedClause, OfferedFunction, OfferedType } from '@rattlebell/co
 import type { Result } from '@rattlebell/contract/errors';
 import type { ForeignLine, ForeignText } from '@rattlebell/contract/foreign-text';
 
-import type { ContractsOutcomeLoaded, ProjectRunTimedOut, SourcesRejected } from '../proof-system.ts';
+import type { ContractsOutcomeLoaded, ProjectRunUnanswered } from '../proof-system.ts';
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
@@ -470,7 +470,7 @@ const LIST_CUT_OFF_TEXT = 'the list of contracts was cut off';
 // Fails with the fault of the machine or of the tool.
 export const readContractsOutcome = (
   run: ContractsRun,
-): Result<ContractsOutcomeListed | SourcesRejected | ProjectRunTimedOut, string> =>
+): Result<ContractsOutcomeListed | ProjectRunUnanswered, string> =>
 {
   if (run.end.kind === 'timed-out')
   {

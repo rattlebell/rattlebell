@@ -8,11 +8,8 @@ export const buildSpecFunctionContract = (
 {
   return {
     isConst: false,
-    parameters: [],
     clauses: [],
     isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
     isAssumed: false,
     isExported: true,
     ...contract,

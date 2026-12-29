@@ -234,14 +234,6 @@ export type DetailedProofOutcome = {
   proofInputDigest: Integrity | null;
 };
 
-// An error of the compiler in the sources of a project.
-export type SourceError = {
-  crateName: PackageName;
-  message: string;
-  // null for an error of the whole crate.
-  place: SourcePlace | null;
-};
-
 // The compiler rejects the sources of the project, and will on each run.
 export type SourcesRejected = {
   kind: 'sources-rejected';
@@ -390,14 +382,6 @@ export type ContractType = {
   resolved: string;
 };
 
-export type ContractParameter = {
-  // What a clause calls it; null for a pattern.
-  name: string | null;
-  // A clause reads a shared one as it is now, and a mutable one before and after the call.
-  passing: 'value' | 'shared' | 'mutable' | 'pinned' | 'variadic';
-  type: ContractType;
-};
-
 export type ContractClause = {
   // The keyword of Rattle it starts with, such as requires or ensures. A text, since a newer compiler can know more.
   keyword: string;
@@ -430,17 +414,11 @@ export type FunctionContract = {
   isConst: boolean;
   // Its text up to the first clause or the body.
   signature: string;
-  parameters: ContractParameter[];
   resultType: ContractType;
   // With those it inherits from a trait.
   clauses: ContractClause[];
   // False where a clause it inherits could not be read, so clauses is not its whole contract.
   isComplete: boolean;
-  // Whether its source marks it as always ending, with the default of its crate applied. A clause can still limit the
-  // promise to a condition.
-  isTotal: boolean;
-  // Whether its source marks it as never panicking, with the same default and the same limit.
-  isPanicFree: boolean;
   // Whether a proof takes its contract on trust, since its body is of another language.
   isAssumed: boolean;
   // Whether another crate can call it.
@@ -461,7 +439,7 @@ type FunctionsOutcomeLoaded = {
   functions: FunctionContract[];
 };
 
-export type FunctionsOutcome = FunctionsOutcomeLoaded | SourcesRejected | ProjectRunTimedOut;
+export type FunctionsOutcome = FunctionsOutcomeLoaded | ProjectRunUnanswered;
 
 export type SourceText = {
   language: SourceLanguage;

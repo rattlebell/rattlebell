@@ -24,7 +24,6 @@ import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { formatReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { buildAside, buildStatus, buildStatusRow, parseProse, shouldShowDetail } from './blocks.ts';
 import { listFindingBlocks } from './finding-blocks.ts';
-import { DEPRECATED_VERSION_INSTALLS_TEXT, formatDeprecationLine } from '@rattlebell/contract/version-notice-text';
 
 type CountedText = {
   count: number;
