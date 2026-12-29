@@ -1,22 +1,15 @@
 name: WSL2
 
-# Runs bell in Ubuntu under WSL2 as a user does, from the install to a proof, on each change of its own two files and
-# once a week, since WSL2, Ubuntu, and the runner change without a commit here.
+# Runs bell in Ubuntu under WSL2 as a user does, from the install to a proof, for each tag of a release through Publish
+# CLI and once a week, since WSL2, Ubuntu, and the runner change without a commit here.
 on:
-  pull_request:
-    paths:
-      - .github/workflows/wsl2.yml
-      - scripts/run-in-wsl2.sh
+  workflow_call:
   schedule:
     - cron: '17 4 * * 2'
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: wsl2-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 
 jobs:
   script:

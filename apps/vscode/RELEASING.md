@@ -1,6 +1,6 @@
 # Releasing the extension
 
-Nothing is published yet: the extension is in neither the Visual Studio Marketplace nor Open VSX, and no workflow publishes it. This page says how a release would go. The job `vscode` of the workflow `CI`, `.github/workflows/ci.yml`, packs the `.vsix` on each run and keeps it as the artifact `rattlebell-vscode`.
+Nothing is published yet: the extension is in neither the Visual Studio Marketplace nor Open VSX, and no workflow publishes it. This page says how a release would go. The job `vscode` of the workflow `CI`, `.github/workflows/ci.yml`, packs the `.vsix` on each run, for a tag of the CLI or by hand, and keeps it as the artifact `rattlebell-vscode`.
 
 ## Open: the publisher
 

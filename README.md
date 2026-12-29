@@ -14,7 +14,6 @@ _Hear what's coming._
 A security-first package manager and registry for the language Rattle, which proves every version itself.
 
 [![npm version](https://img.shields.io/npm/v/rattlebell?label=npm&color=9c4325)](https://www.npmjs.com/package/rattlebell)
-[![CI](https://github.com/rattlebell/rattlebell/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rattlebell/rattlebell/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/rattlebell/rattlebell?color=4a5863)](LICENSE)
 
 <!-- Discussions joins this row once they are switched on for the repository. -->

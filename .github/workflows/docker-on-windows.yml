@@ -1,34 +1,16 @@
 name: Docker on Windows
 
 # Runs the commands of bell that need the compiler on Windows, where it runs in Docker. The engine of the runner runs
-# Windows containers alone, so a Linux engine starts in WSL2. Docker Desktop itself runs on no runner. Weekly too, since the
-# registry, the image of the runner, and Docker change without a commit here.
+# Windows containers alone, so a Linux engine starts in WSL2. Docker Desktop itself runs on no runner. Publish CLI calls
+# this for a tag. Weekly too, since the registry, the image of the runner, and Docker change without a commit here.
 on:
-  pull_request:
-    paths: &paths
-      - .github/actions/**
-      - .github/windows-docker/**
-      - .github/workflows/docker-on-windows.yml
-      - apps/cli/src/commands/new-project.end-to-end.spec.ts
-      - apps/cli/src/toolchain/**
-      - apps/cli/vitest.config.ts
-      - apps/cli/vitest.real-toolchain.config.ts
-      - docs/building.md
-      - packages/child-process/**
-      - packages/proof-system/**
-  push:
-    branches: [main]
-    paths: *paths
+  workflow_call:
   schedule:
     - cron: '23 4 * * 3'
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: docker-on-windows-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 
 jobs:
   bell:

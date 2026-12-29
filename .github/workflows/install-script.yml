@@ -1,14 +1,9 @@
 name: Install script
 
-# Runs apps/cli/install.sh and apps/cli/install.ps1 against npm and nodejs.org as a user does, on each change of them
-# and once a week, since both can change without a commit here.
+# Runs apps/cli/install.sh and apps/cli/install.ps1 against npm and nodejs.org as a user does, for each tag of a release
+# through Publish CLI and once a week, since both can change without a commit here.
 on:
-  pull_request:
-    paths:
-      - .github/workflows/install-script.yml
-      - .tool-versions
-      - apps/cli/install.ps1
-      - apps/cli/install.sh
+  workflow_call:
   schedule:
     - cron: '41 5 * * 1'
   workflow_dispatch:
@@ -54,9 +49,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm]
-        # The repository variable SKIP_MACOS_RUNS set to true leaves macOS out of a pull request, for when GitHub has no
-        # runner for it. The weekly run and a start by hand keep it.
-        exclude: ${{ fromJSON(github.event_name == 'pull_request' && vars.SKIP_MACOS_RUNS == 'true' && '[{"os":"macos-latest"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
