@@ -170,12 +170,7 @@ export const buildChildProcessEnv = (env: Record<string, string>): Record<string
 // process of its user afterwards.
 const SETTLE_AFTER_EXIT_MS = 1000;
 
-// Settles once the process exited and either both line readers closed or SETTLE_AFTER_EXIT_MS passed, so no line is
-// reported after the outcome and a process that left the group cannot hold the run open. Except on Windows, the child
-// leads a process group of its own, so each signal but those for the child alone reaches the processes it started and
-// kept in the group: every forwarded signal bell receives while the child runs, and on the timeout SIGINT, then SIGKILL
-// once the grace passed or the run settles with its output still open.
-export const runChildProcess = (params: {
+type RunChildProcessParams = {
   command: string[];
   folderPath: string;
   env: Record<string, string>;
@@ -186,7 +181,14 @@ export const runChildProcess = (params: {
   forwardedSignals?: NodeJS.Signals[];
   // Those it passes on to the child alone, and not to what the child started; left out, none.
   childOnlySignals?: NodeJS.Signals[];
-}): Promise<ChildProcessOutcome> =>
+};
+
+// Settles once the process exited and either both line readers closed or SETTLE_AFTER_EXIT_MS passed, so no line is
+// reported after the outcome and a process that left the group cannot hold the run open. Except on Windows, the child
+// leads a process group of its own, so each signal but those for the child alone reaches the processes it started and
+// kept in the group: every forwarded signal bell receives while the child runs, and on the timeout SIGINT, then SIGKILL
+// once the grace passed or the run settles with its output still open.
+export const runChildProcess = (params: RunChildProcessParams): Promise<ChildProcessOutcome> =>
 {
   const [executablePath, ...childArguments] = params.command;
 
@@ -396,4 +398,29 @@ export const runChildProcess = (params: {
       }
     });
   });
+};
+
+export type GatheredChildProcess = {
+  outcome: ChildProcessOutcome;
+  // Of stdout.
+  outputLines: string[];
+  // Of stderr.
+  errorLines: string[];
+};
+
+// For a program that answers in a few lines.
+export const gatherChildProcess = async (
+  params: Omit<RunChildProcessParams, 'onLine'>,
+): Promise<GatheredChildProcess> =>
+{
+  const lines: Record<'stdout' | 'stderr', string[]> = { stdout: [], stderr: [] };
+  const outcome = await runChildProcess({
+    ...params,
+    onLine: (stream, line) =>
+    {
+      lines[stream].push(line);
+    },
+  });
+
+  return { outcome: outcome, outputLines: lines.stdout, errorLines: lines.stderr };
 };

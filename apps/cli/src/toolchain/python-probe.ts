@@ -4,7 +4,7 @@ import type { PythonProbe } from './host.ts';
 
 import { isAbsolute } from 'node:path';
 
-import { buildChildProcessEnv, hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
+import { buildChildProcessEnv, gatherChildProcess, hasSucceeded } from '@rattlebell/child-process/child-process';
 import { TOOL_PYTHON_MIN_MINOR_VERSION } from '@rattlebell/proof-system/tool-python';
 
 // Written for every Python 3, since an old one has to say its version too.
@@ -42,20 +42,12 @@ export const loadPythonProbe = async (
   timeout: ChildProcessTimeout = { afterMs: 10_000, graceMs: 1000 },
 ): Promise<PythonProbe> =>
 {
-  const outputLines: string[] = [];
-  const outcome = await runChildProcess({
+  const probe = await gatherChildProcess({
     command: ['python3', '-I', '-c', PROBE_PROGRAM],
     folderPath: process.cwd(),
     env: buildChildProcessEnv(env),
-    onLine: (stream, line) =>
-    {
-      if (stream === 'stdout')
-      {
-        outputLines.push(line);
-      }
-    },
     timeout: timeout,
   });
 
-  return hasSucceeded(outcome) ? readPythonProbe(outputLines) : { kind: 'missing' };
+  return hasSucceeded(probe.outcome) ? readPythonProbe(probe.outputLines) : { kind: 'missing' };
 };
