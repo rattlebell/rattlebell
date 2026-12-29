@@ -4,6 +4,7 @@ import { rangeTexts, versionTexts } from './manifest.fixtures.ts';
 import {
   buildCaretRange,
   buildExactRange,
+  buildLatestRange,
   buildOperatorRange,
   compareVersions,
   findNewestSatisfyingVersion,
@@ -42,6 +43,40 @@ describe('rangeSchema', () =>
   it.each(rangeTexts.refused)('refuses %j', (text) =>
   {
     expect(rangeSchema.safeParse(text).success).toBe(false);
+  });
+});
+
+describe('buildLatestRange', () =>
+{
+  it.each([
+    { range: '~0.2.0', locked: null, allowed: ['0.2.0', '0.3.0', '2.0.0'], refused: ['0.1.0', '0.3.0-rc.1'] },
+    { range: '1.0.0 || 3.0.0', locked: '3.0.0', allowed: ['1.0.0', '3.0.0', '4.0.0'], refused: ['0.9.0', '2.0.0'] },
+    { range: '^2.0.0', locked: '1.0.0', allowed: ['2.0.0', '3.0.0'], refused: ['1.5.0', '3.0.0-rc.1'] },
+    { range: '2.0.0-rc.1', locked: null, allowed: ['2.0.0-rc.1', '2.0.0', '2.0.1'], refused: ['1.0.0', '2.0.0-rc.2'] },
+    { range: '<0.0.0', locked: null, allowed: [], refused: ['0.0.0', '0.1.0'] },
+  ])(
+    'keeps the choices of $range and allows later stable releases with $locked locked',
+    ({ range, locked, allowed, refused }) =>
+    {
+      const widened = buildLatestRange(rangeSchema.parse(range), locked === null ? null : versionSchema.parse(locked));
+
+      for (const version of allowed)
+      {
+        expect(isVersionSatisfying(versionSchema.parse(version), widened)).toBe(true);
+      }
+
+      for (const version of refused)
+      {
+        expect(isVersionSatisfying(versionSchema.parse(version), widened)).toBe(false);
+      }
+    },
+  );
+
+  it('keeps the range where no greater version fits', () =>
+  {
+    const range = rangeSchema.parse(`>${VERSION_PART_MAX}.${VERSION_PART_MAX}.${VERSION_PART_MAX}`);
+
+    expect(buildLatestRange(range, null)).toBe(range);
   });
 });
 

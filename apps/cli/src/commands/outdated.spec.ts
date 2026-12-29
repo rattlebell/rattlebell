@@ -117,6 +117,7 @@ describe('outdatedCommand', () =>
         lockedVersion: '1.0.0',
         updateVersion: '1.2.0',
         newestVersion: '2.0.0',
+        newestOutsideRange: '^1.0.0',
         newestComesOfAgeAt: null,
         newestReleaseAgeWait: null,
         newestOutsideOverride: null,
@@ -231,7 +232,7 @@ json             direct      1.0.0   1.2.0   2.0.0
     setUpMixedProject();
 
     const outdated = getSpecValue(await runOutdated([]));
-    const updated = await updateCommand.run({ options: {}, positionals: [] }, buildSpecCommandContext());
+    const updated = await updateCommand.run({ options: { latest: false }, positionals: [] }, buildSpecCommandContext());
     const updatedPackages = specWorld.savedLockfiles[0]?.packages ?? {};
 
     expect(updated.success).toBe(true);
@@ -550,6 +551,34 @@ warning  Deprecated: 1 package
     const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toMatchObject([{ updateVersion: '1.1.0', newestComesOfAgeAt: null }]);
+  });
+
+  it('suggests trying --latest only for direct ranges when an ordinary update would change nothing', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '2.0.0']);
+    publishSpecPackage('acme__file_path', ['1.0.0', '2.0.0']);
+    publishSpecPackage('yaml', ['1.0.0', '2.0.0'], { platforms: { '2.0.0': 'refused' } });
+    publishSpecPackage('other', ['1.0.0', '2.0.0']);
+    specWorld.manifest = buildSpecManifest(
+      { json: '1.0.0', acme__file_path: '^1.0.0', yaml: '~1.0.0' },
+      { unsafeDependencies: { other: '^1.0.0' } },
+    );
+    specWorld.lockfile = buildSpecLockfile({
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+      acme__file_path: buildLockedRegistryPackage('acme__file_path', '1.0.0'),
+      yaml: buildLockedRegistryPackage('yaml', '1.0.0'),
+      other: buildLockedRegistryPackage('other', '1.0.0'),
+    });
+    const outdated = getSpecValue(await runOutdated([]));
+    const output = drawSpecResult(outdatedCommand, outdated);
+
+    expect(output.person).toContain('b update --latest @acme/file_path json');
+    expect(output.person).not.toContain('json yaml');
+    expect(output.plain).not.toContain('--latest');
+    expect(drawSpecResult(outdatedCommand, getSpecValue(await runOutdated(['yaml']))).person).not.toContain('--latest');
+    expect(drawSpecResult(outdatedCommand, getSpecValue(await runOutdated(['other']))).person).not.toContain(
+      '--latest',
+    );
   });
 
   it('marks a newest version outside the override of rattlebell.json with that range', async () =>

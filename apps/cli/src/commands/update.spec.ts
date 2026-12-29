@@ -5,6 +5,7 @@ import type { VersionYank } from '@rattlebell/contract/package-document';
 
 import type { UpdateResult } from './update.ts';
 
+import { overridesSchema } from '@rattlebell/contract/manifest';
 import { buildSpecVersionAdvisory, specDeprecation } from '@rattlebell/contract/package-document.fixtures';
 import {
   buildContradictingRootRanges,
@@ -26,17 +27,24 @@ import {
   emptyInstallReport,
   publishSpecPackage,
   resetSpecWorld,
+  setSpecTarballFault,
   SPEC_PROJECT_FOLDER_PATH,
   specJsonDocument,
   specWorld,
   toSpecName,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import { updateCommand } from './update.ts';
 
 const runUpdate = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<UpdateResult>> =>
 {
-  return updateCommand.run({ options: {}, positionals: positionals }, buildSpecCommandContext(env));
+  return updateCommand.run({ options: { latest: false }, positionals: positionals }, buildSpecCommandContext(env));
+};
+
+const runLatest = (positionals: string[]): Promise<BellResult<UpdateResult>> =>
+{
+  return updateCommand.run({ options: { latest: true }, positionals: positionals }, buildSpecCommandContext());
 };
 
 const setUpTwoOutdatedDependencies = (): void =>
@@ -71,6 +79,155 @@ describe('updateCommand', () =>
   beforeEach(() =>
   {
     resetSpecWorld();
+  });
+
+  it('moves only a named range with --latest, showing the edit that also reached the review', async () =>
+  {
+    setUpTwoOutdatedDependencies();
+    const updated = getSpecValue(await runLatest(['json']));
+
+    expect(updated.changes).toEqual([{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '2.0.0' }]);
+    expect(updated.rangeChanges).toEqual([{ name: 'json', from: '^1.0.0', to: '^2.0.0' }]);
+    expect(drawSpecResult(updateCommand, updated).plain).toContain('^1.0.0 → ^2.0.0');
+    expect(specWorld.savedManifests).toEqual([buildSpecManifest({ json: '^2.0.0', acme__file_path: '^2.0.0' })]);
+    expect(specWorld.reviews[0]?.change.plan.manifest).toEqual(specWorld.savedManifests[0]);
+    expect(specWorld.savedLockfiles[0]?.packages).toMatchObject({
+      json: { version: '2.0.0' },
+      acme__file_path: { version: '2.0.0' },
+    });
+  });
+
+  it.each([
+    { range: '1.0.0', expected: '2.0.0' },
+    { range: '=v1.0.0', expected: '2.0.0' },
+    { range: '1.0.0+build', expected: '2.0.0' },
+    { range: '~1.0.0', expected: '~2.0.0' },
+    { range: '>=1.0.0 <2.0.0', expected: '^2.0.0' },
+  ])('moves past $range with --latest and preserves a range that already fits', async ({ range, expected }) =>
+  {
+    setUpTwoOutdatedDependencies();
+    specWorld.manifest = buildSpecManifest({ json: range, acme__file_path: '>=2.0.0 <3.0.0' });
+    const updated = getSpecValue(await runLatest([]));
+
+    expect(updated.rangeChanges).toEqual([{ name: 'json', from: range, to: expected }]);
+    expect(specWorld.savedManifests[0]?.dependencies).toEqual({ json: expected, acme__file_path: '>=2.0.0 <3.0.0' });
+    expect(specWorld.savedLockfiles[0]?.packages).toMatchObject({
+      json: { version: '2.0.0' },
+      acme__file_path: { version: '2.1.0' },
+    });
+  });
+
+  it('keeps waivers in their declared ranges and ignores unpublished, yanked and unaccepted upgrades', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '2.0.0', '3.0.0', '4.0.0', '5.0.0'], {
+      platforms: { '3.0.0': 'refused' },
+      states: { '4.0.0': 'unpublished' },
+      yanks: { '5.0.0': jsonYank },
+    });
+    publishSpecPackage('other', ['1.0.0', '2.0.0']);
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { unsafeDependencies: { other: '^1.0.0' } });
+    specWorld.lockfile = buildSpecLockfile({
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+      other: buildLockedRegistryPackage('other', '1.0.0'),
+    });
+
+    const updated = getSpecValue(await runLatest([]));
+
+    expect(updated.rangeChanges).toEqual([{ name: 'json', from: '^1.0.0', to: '^2.0.0' }]);
+    expect(specWorld.savedManifests[0]?.unsafeDependencies).toEqual({ other: '^1.0.0' });
+    expect(specWorld.savedLockfiles[0]?.packages).toMatchObject({ other: { version: '1.0.0' } });
+  });
+
+  it('does not rewrite a range when the rest of the graph keeps the project within it', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '1.1.0', '2.0.0']);
+    specWorld.documents.push(buildSpecHttpDocument([{ json: '1.0.0' }, { json: '1.1.0' }]));
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', http: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockedHttpWithJson('1.0.0');
+    const updated = getSpecValue(await runLatest(['json']));
+
+    expect(updated.changes).toEqual([{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.1.0' }]);
+    expect(updated.rangeChanges).toEqual([]);
+    expect(specWorld.savedManifests).toEqual([]);
+  });
+
+  it('leaves a path and an override in force when updating all packages with --latest', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '1.1.0', '2.0.0']);
+    specWorld.manifest = {
+      ...buildSpecManifest({ json: '1.0.0', local_lib: { path: '../lib' } }),
+      overrides: overridesSchema.parse({ json: '^1.0.0' }),
+    };
+    specWorld.locals = { [toSpecName('local_lib')]: { manifest: buildSpecManifest({}), path: '../lib' } };
+    specWorld.lockfile = buildSpecLockfile({
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+      local_lib: { source: 'path', path: '../lib', dependencies: [] },
+    });
+
+    const updated = getSpecValue(await runLatest([]));
+
+    expect(updated.rangeChanges).toEqual([]);
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(specWorld.savedLockfiles[0]?.packages).toMatchObject({
+      json: { version: '1.1.0' },
+      local_lib: { source: 'path', path: '../lib' },
+    });
+  });
+
+  it('reports the range the newest version outgrew after settling on the newest one old enough', async () =>
+  {
+    specWorld.documents.push(buildSpecAgedPackageDocument({
+      name: 'json',
+      now: buildSpecCommandContext().now(),
+      versions: [{ version: '1.0.0' }, { version: '2.0.0' }, { version: '3.0.0', hoursAgo: 1 }],
+    }));
+    specWorld.manifest = { ...buildSpecManifest({ json: '^1.0.0' }), minimumReleaseAgeHours: 48 };
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
+    const updated = getSpecValue(await runLatest(['json']));
+
+    expect(updated.rangeChanges).toEqual([{ name: 'json', from: '^1.0.0', to: '^2.0.0' }]);
+    expect(updated.releaseAgeExclusion?.versions).toMatchObject([
+      { name: 'json', version: '3.0.0', outgrownList: 'dependencies' },
+    ]);
+    expect(updated.releaseAgeExclusion?.commandsAfterEntries).toEqual([
+      'bell add --registry https://r.test json@^3.0.0',
+    ]);
+  });
+
+  it('keeps the minimum version even in a project with no lockfile', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0']);
+    specWorld.manifest = buildSpecManifest({ json: '^2.0.0' });
+    specWorld.lockfile = null;
+    const updated = await runLatest([]);
+
+    expect(updated.success).toBe(false);
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([]);
+  });
+
+  it('recomputes the range to write from the manifest of a concurrent edit', async () =>
+  {
+    setUpTwoOutdatedDependencies();
+    specWorld.editDuringDocumentRead = () =>
+    {
+      specWorld.manifest = buildSpecManifest({ json: '~1.0.0', acme__file_path: '^2.0.0' });
+    };
+
+    const updated = getSpecValue(await runLatest(['json']));
+
+    expect(updated.rangeChanges).toEqual([{ name: 'json', from: '~1.0.0', to: '~2.0.0' }]);
+    expect(specWorld.savedManifests).toEqual([buildSpecManifest({ json: '~2.0.0', acme__file_path: '^2.0.0' })]);
+  });
+
+  it('leaves both files alone when the download past a range fails', async () =>
+  {
+    setUpTwoOutdatedDependencies();
+    setSpecTarballFault('json', '2.0.0', 'not-found');
+
+    expect((await runLatest(['json'])).success).toBe(false);
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([]);
   });
 
   it('moves the named package to the newest version its range admits and keeps the lock of the others', async () =>

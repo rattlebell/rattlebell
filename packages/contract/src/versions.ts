@@ -1,4 +1,4 @@
-import { compare, inc, maxSatisfying, valid, validRange } from 'semver';
+import { compare, inc, maxSatisfying, minVersion, valid, validRange } from 'semver';
 import { z } from 'zod';
 
 const VERSION_NUMBER_PATTERN = '(?:0|[1-9][0-9]*)';
@@ -70,6 +70,41 @@ export const isVersionSatisfying = (version: Version, range: Range): boolean =>
 export const compareVersions = (left: Version, right: Version): number =>
 {
   return compare(left, right);
+};
+
+// For update --latest only. Keep the existing choices and admit later stable releases, without opening the range
+// to an earlier major or to prereleases the project never asked for.
+export const buildLatestRange = (range: Range, locked: Version | null): Range =>
+{
+  const first = minVersion(range);
+
+  if (first === null)
+  {
+    return range;
+  }
+
+  const floor = locked !== null && first.compare(locked) < 0 ? locked : first.version;
+  const stable = floor.replace(/-.*$/u, '');
+  const widened = rangeSchema.safeParse(`${range} || >=${stable}`);
+
+  return widened.success ? widened.data : range;
+};
+
+// The range to write after the search. semver normalizes an exact range, including =v1.0.0 or a build suffix,
+// to the single version it admits.
+export const buildUpdatedRange = (declared: Range, version: Version): Range =>
+{
+  if (isVersionSatisfying(version, declared))
+  {
+    return declared;
+  }
+
+  if (versionSchema.safeParse(validRange(declared)).success)
+  {
+    return buildExactRange(version);
+  }
+
+  return /^~\s*[^\s|]+$/u.test(declared.trim()) ? buildOperatorRange('~', version) : buildCaretRange(version);
 };
 
 export const sortVersionsNewestFirst = <TVersion extends { version: Version; }>(versions: TVersion[]): TVersion[] =>

@@ -401,8 +401,15 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Update the locked packages to the newest versions their ranges admit and install them.',
-    usage: 'bell update [<name>...]',
-    options: {},
+    usage: 'bell update [--latest] [<name>...]',
+    options: {
+      latest: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Allow newer releases beyond the ranges of direct registry dependencies and write the ranges that changed. Keep overrides, local dependencies and waivers as declared.',
+      },
+    },
     allowPositionals: true,
     guide: installingGuide,
     note: 'Without a name, every package is updated.',

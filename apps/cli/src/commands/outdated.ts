@@ -18,7 +18,7 @@ import { collectResults } from '@rattlebell/contract/errors';
 import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 import { findNewestResolvableVersion } from '@rattlebell/contract/package-document';
-import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
+import { buildLatestRange, compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 import {
   findBindingAcceptanceRefusal,
   findPlatformRefusal,
@@ -52,6 +52,8 @@ type OutdatedPackage = {
   // null when bell update would drop the package from rattlebell.lock.
   updateVersion: Version | null;
   newestVersion: Version;
+  // Only for a registry dependency whose own range --latest could change.
+  newestOutsideRange?: Range;
   // Follows from newestReleaseAgeWait, and stays because scripts read it from the --json result.
   newestComesOfAgeAt: string | null;
   // null when the minimum release age admits the newest version.
@@ -134,6 +136,11 @@ const findOutdatedPackage = (params: {
   });
   const override = findOwnEntry(params.manifest.overrides, name);
   const outsideOverride = override !== null && !isVersionSatisfying(newest.version, override) ? override : null;
+  const declared = findOwnEntry(params.manifest.dependencies, name);
+  const outsideRange =
+    typeof declared === 'string' && override === null && !isVersionSatisfying(newest.version, declared)
+      ? declared
+      : null;
   const compiler = params.planned.toolchain?.compiler ?? null;
   const platformRefusal = findPlatformRefusal(newest, compiler);
 
@@ -145,6 +152,7 @@ const findOutdatedPackage = (params: {
       lockedVersion: lockedVersion,
       updateVersion: findRegistryVersion(findOwnEntry(params.planned.packages, name)),
       newestVersion: newest.version,
+      ...(outsideRange === null ? {} : { newestOutsideRange: outsideRange }),
       newestComesOfAgeAt: releaseAgeWait?.comesOfAgeAt ?? null,
       newestReleaseAgeWait: releaseAgeWait,
       newestOutsideOverride: outsideOverride,
@@ -240,6 +248,29 @@ const listHiddenIndirectBlocks = (params: {
   const pronoun = params.hiddenCount === 1 ? 'it' : 'them';
 
   return [buildNote(parseAsideProse(`${countText} ${outdatedText}, \`--verbose\` lists ${pronoun}`))];
+};
+
+// Try a change of ranges only when an ordinary update would do nothing. The whole graph still has to resolve.
+const listLatestSteps = (listed: OutdatedPackage[]): Block[] =>
+{
+  const names = listed.filter((outdated) =>
+  {
+    return outdated.newestOutsideRange !== undefined && listNewestRefusals(outdated).length === 0
+      && compareVersions(outdated.newestVersion, outdated.lockedVersion) > 0
+      && isVersionSatisfying(
+        outdated.newestVersion,
+        buildLatestRange(outdated.newestOutsideRange, outdated.lockedVersion),
+      );
+  }).map((outdated) => formatPackageDisplayName(outdated.name));
+
+  return names.length === 0
+    ? []
+    : [
+      buildNext({
+        command: ['update --latest', ...names].join(' '),
+        text: `try changing the ranges in ${MANIFEST_FILE_NAME}`,
+      }),
+    ];
 };
 
 export const outdatedCommand: Command<'outdated', OutdatedResult> = {
@@ -358,7 +389,7 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       ...listOutdatedTables(listed),
       ...listHiddenIndirectBlocks({ hiddenCount: result.packages.length - listed.length, listedCount: listed.length }),
       ...deprecatedBlocks,
-      ...(isUpdateUseful ? [buildNext({ command: updateCommand, text: null })] : []),
+      ...(isUpdateUseful ? [buildNext({ command: updateCommand, text: null })] : listLatestSteps(listed)),
     ];
   },
 };

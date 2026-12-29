@@ -48,7 +48,7 @@ export const installingCommands: InstallingCommand[] = [
   },
   {
     title: 'bell update',
-    run: (context) => updateCommand.run({ options: {}, positionals: [] }, context),
+    run: (context) => updateCommand.run({ options: { latest: false }, positionals: [] }, context),
     manifest: specTwoDependenciesManifest,
   },
 ];

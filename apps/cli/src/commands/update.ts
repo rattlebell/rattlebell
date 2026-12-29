@@ -1,13 +1,23 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { Range } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { formatPackageDisplayNames } from '@rattlebell/contract/names';
+import { findLockedRegistryPackage, LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
+import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import {
+  findOwnEntry,
+  formatPackageDisplayName,
+  formatPackageDisplayNames,
+  listSortedPackageEntries,
+} from '@rattlebell/contract/names';
+import { buildLatestRange, buildUpdatedRange } from '@rattlebell/contract/versions';
 
 import type { Command } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
+import type { Block } from '../output/blocks.ts';
 import type { CapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import type { InstallReport } from './install.ts';
 
@@ -20,9 +30,13 @@ import { listChangeBlocks } from '../output/package-changes.ts';
 import { installReviewedProject } from './install.ts';
 import { reviewCapabilities } from './review-capabilities.ts';
 
+type RangeChange = { name: PackageName; from: Range; to: Range; };
+
 export type UpdateResult = InstallReport & {
   lockfileChanged: boolean;
   changes: PackageChange[];
+  // Only for --latest. A package can move without the range in the manifest changing.
+  rangeChanges?: RangeChange[];
   capabilities: CapabilityReview;
 };
 
@@ -83,6 +97,55 @@ export const findReleasedNames = (params: {
     : { success: false, error: absentError };
 };
 
+// A waiver covers only the range the author agreed to. The range of a path is for publishing, and an override
+// already replaces the range of its name everywhere. Leave all three alone.
+const mapUpdateRanges = (
+  manifest: ProjectManifest,
+  names: PackageName[] | null,
+  map: (name: PackageName, declared: Range) => Range,
+): ProjectManifest['dependencies'] =>
+{
+  const dependencies = { ...manifest.dependencies };
+  const selected = names === null ? null : new Set(names);
+
+  for (const [name, declared] of listSortedPackageEntries(manifest.dependencies))
+  {
+    if (
+      typeof declared === 'string' && (selected === null || selected.has(name))
+      && !Object.hasOwn(manifest.overrides, name)
+    )
+    {
+      dependencies[name] = map(name, declared);
+    }
+  }
+
+  return dependencies;
+};
+
+const listRangeChanges = (before: ProjectManifest, after: ProjectManifest): RangeChange[] =>
+{
+  return listSortedPackageEntries(before.dependencies).flatMap(([name, from]): RangeChange[] =>
+  {
+    const to = findOwnEntry(after.dependencies, name);
+
+    return typeof from === 'string' && typeof to === 'string' && from !== to
+      ? [{ name: name, from: from, to: to }]
+      : [];
+  });
+};
+
+const listRangeBlocks = (changes: RangeChange[]): Block[] =>
+{
+  if (changes.length === 0)
+  {
+    return [];
+  }
+
+  const rows = changes.map((change) => [formatPackageDisplayName(change.name), `${change.from} → ${change.to}`]);
+
+  return [{ kind: 'section', title: MANIFEST_FILE_NAME, body: [{ kind: 'table', header: null, rows: rows }] }];
+};
+
 export const updateCommand: Command<'update', UpdateResult> = {
   run: async (input, context) =>
   {
@@ -104,7 +167,20 @@ export const updateCommand: Command<'update', UpdateResult> = {
       context: context,
       projectFolderPath: project.value.folderPath,
       reviewChange: (change) => reviewCapabilities({ context: context, commandText: 'bell update', change: change }),
-      buildDraft: (manifest) => manifest,
+      buildDraft: (manifest, lockfile) =>
+      {
+        if (!input.options.latest)
+        {
+          return manifest;
+        }
+
+        const dependencies = mapUpdateRanges(manifest, names.value, (name, declared) =>
+        {
+          return buildLatestRange(declared, findLockedRegistryPackage(lockfile, name)?.version ?? null);
+        });
+
+        return { ...manifest, dependencies: dependencies };
+      },
       planInstall: async (inputs, resolveInstall) =>
       {
         const released = findReleasedNames({
@@ -118,7 +194,23 @@ export const updateCommand: Command<'update', UpdateResult> = {
           return released;
         }
 
-        return resolveInstall(released.value, { kind: 'wait' });
+        const plan = await resolveInstall(released.value, { kind: 'wait' });
+
+        if (!plan.success || !input.options.latest)
+        {
+          return plan;
+        }
+
+        // The temporary ranges belong to the search alone. Settle the original entries on what the whole graph took.
+        const dependencies = mapUpdateRanges(inputs.project.manifest, names.value, (name, declared) =>
+        {
+          const locked = findLockedRegistryPackage(plan.value.lockfile, name);
+
+          return locked === null ? declared : buildUpdatedRange(declared, locked.version);
+        });
+        const manifest = { ...plan.value.manifest, dependencies: dependencies };
+
+        return { success: true, value: { ...plan.value, manifest: manifest } };
       },
     });
 
@@ -127,12 +219,13 @@ export const updateCommand: Command<'update', UpdateResult> = {
       return installed;
     }
 
-    const { previous, report, result, review } = installed.value;
+    const { previous, report, result, review, manifest } = installed.value;
 
     return {
       success: true,
       value: {
         changes: listPackageChanges(previous.lockfile, result.packages),
+        ...(input.options.latest ? { rangeChanges: listRangeChanges(previous.project.manifest, manifest) } : {}),
         lockfileChanged: result.lockfileChanged,
         ...report,
         capabilities: review,
@@ -143,6 +236,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
   {
     return [
       ...listChangeBlocks(result.changes, result.lockfileChanged),
+      ...listRangeBlocks(result.rangeChanges ?? []),
       ...listInstallAttentionBlocks(result),
       ...listCapabilityReviewBlocks(result.capabilities),
     ];

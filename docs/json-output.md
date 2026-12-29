@@ -146,6 +146,10 @@ The field is absent where the command took no answer from the store, as on every
 
 The results of `bell new` and of `bell init` name the project, the `files` the command wrote and those it kept, and in `pinError` and `installError` why the project has no pin or no finished install, each `null` where nothing went wrong. The fields stand in [The JSON result](/docs/starting-a-project#the-json-result) of a new project.
 
+## Changes of ranges
+
+With [bell update --latest](/docs/installing#move-past-a-range), `rangeChanges` lists the entries the command changed in `rattlebell.json`, each with the package `name`, the range `from` and the range `to`. It is empty when every range stayed the same, even if a locked version moved. An ordinary `bell update` omits this field.
+
 ## Versions held back
 
 The result of `bell install` and of `bell update` names in `passedOver` each package with the versions the command passed over, each with its `reason`. The result of `bell add` and of `bell remove` holds the same under `install`.
@@ -239,7 +243,7 @@ Beside them stand `platformRefusal` in `platform.unsafe` and `newestPlatformRefu
 The result of [bell outdated](/docs/installing#bell-outdated) holds every outdated package, also the indirect ones a terminal only counts:
 
 - `namedPackages`: the packages the call named, which `packages` and `deprecated` then hold alone, `null` when it named none.
-- `packages`: the direct dependencies first, then the indirect ones, each group sorted by name. `isDirect` says which of the two a package is. `updateVersion` is `null` for a package `bell update` would drop from the lockfile.
+- `packages`: the direct dependencies first, then the indirect ones, each group sorted by name. `isDirect` says which of the two a package is. `updateVersion` is `null` for a package `bell update` would drop from the lockfile. Where the newest version falls outside the range of a registry dependency in `dependencies` and no override replaces it, `newestOutsideRange` holds that range.
 
 ## Deprecated versions
 
