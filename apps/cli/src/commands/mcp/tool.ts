@@ -43,8 +43,8 @@ type ListOfKnownFields<TResult> = {
     : never;
 }[FieldNames<TResult>];
 
-// Any list for a result of unknown fields: the compiler first checks a plan before it read run, whose result then has
-// the type AnswerFields, and holds the plan against the fields of the result after that.
+// Any list while the fields of the result are unknown: TypeScript checks a plan once before it inferred the result of
+// run, which is still AnswerFields then, and again with the inferred fields.
 type ListOf<TResult> = string extends keyof TResult ? AnswerList : ListOfKnownFields<TResult>;
 
 // The plan of a tool, whose keys are fields of its result.

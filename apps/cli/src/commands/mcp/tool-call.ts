@@ -48,7 +48,7 @@ export const answerToolCall = async (params: {
   reportNotice: (text: string) => void;
 }): Promise<Answer | null> =>
 {
-  // The signal of a call that waited behind its cancel aborted before this line.
+  // A client can cancel a call before the server begins to run it.
   if (params.signal.aborted)
   {
     return null;

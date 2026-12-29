@@ -26,12 +26,12 @@ export const getProjectTool = defineTool({
   name: 'get_project',
   title: 'Look at the project',
   description:
-    'Say what the project is and whether it is ready to prove: its manifest, its toolchain, its install, and every package it locks. Call it first. It answers at once, starts no compiler, and also works before the first install, when `install` says what to run. A toolchain that is not installed yet needs no step: the first call that proves or compiles loads it.',
+    'Say what the project is and whether it is ready to prove: its manifest, its toolchain, its readiness, and every package it locks. Call it first. It answers at once, starts no compiler, and also works before the first install, when `readiness` says what to run. A toolchain that is not installed yet needs no step: the first call that proves or compiles loads it.',
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   input: {},
   takesTurn: false,
   plan: {
-    trustedKeys: ['name', 'version', 'folderPath', 'toolchain', 'install'],
+    trustedKeys: ['name', 'version', 'folderPath', 'toolchain', 'readiness'],
     list: {
       key: 'packages',
       trustedKeys: ['name', 'locked', 'list'],

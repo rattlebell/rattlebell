@@ -40,10 +40,6 @@ type AddAnswer =
     unreadCapabilities: CapabilityReview['unread'];
   };
 
-const lockedPackageSchema = z.string().optional().describe(
-  'Answer this package of the lockfile alone, such as @acme/http, or the project by its own name. Leave it out for all.',
-);
-
 export const whyPackageTool = defineTool({
   name: 'why_package',
   title: 'Say why a package is there',
@@ -108,7 +104,11 @@ export const getCapabilitiesTool = defineTool({
   description:
     'Say what the project and each locked package may do to the machine: any IO, IO under a contract, and foreign code, with the functions it comes from. Use it before you trust a package. It runs the compiler on the source of the packages, inside the isolation of `bell check`, which can take a minute.',
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-  input: { package: lockedPackageSchema },
+  input: {
+    package: z.string().optional().describe(
+      'Answer this package of the lockfile alone, such as @acme/http, or the project by its own name. Leave it out for all.',
+    ),
+  },
   takesTurn: true,
   plan: {
     trustedKeys: ['projectName'],
@@ -157,7 +157,11 @@ export const auditTool = defineTool({
   description:
     'List what is known to be bad in the locked packages: security advisories, yanked and unpublished versions, and versions the platform did not accept, each with the commands that fix it. Use it after a change of the packages. It asks the registry, changes nothing, starts no compiler, and takes seconds.',
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
-  input: { package: lockedPackageSchema },
+  input: {
+    package: z.string().optional().describe(
+      'Answer the findings of this package of the lockfile alone, such as @acme/http. Leave it out, or name the project, for all.',
+    ),
+  },
   takesTurn: false,
   plan: {
     trustedKeys: ['projectName', 'unservedAdvisories'],
@@ -211,6 +215,7 @@ export const auditTool = defineTool({
       unservedAdvisories: unservedAdvisories,
     };
 
+    // An audit finds nothing in the project itself, so findings of it alone would read as a clean project.
     return {
       success: true,
       value: named.value === answer.projectName ? answer : selectAudit(answer, named.value),

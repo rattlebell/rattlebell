@@ -82,7 +82,7 @@ A client that starts an MCP server over stdio takes the command `bell` with the 
 
 | Tool               | What it answers                                                                                                   | Command behind it                                            |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `get_project`      | The manifest, the locked packages, the toolchain, and whether the project is installed                            | [bell tree](/docs/dependencies#the-whole-tree)               |
+| `get_project`      | The manifest, the locked packages, the toolchain, and whether the project is ready to prove, or what it lacks     | [bell tree](/docs/dependencies#the-whole-tree)               |
 | `get_contracts`    | The contracts of the project or of a locked package, narrowed by a `path`                                         | [bell docs](/docs/documenting)                               |
 | `prove`            | The open goals, each with its facts and, where there is one, a proof text to paste; with `function`, those of one | [bell prove](/docs/proving)                                  |
 | `check`            | The verdict on every package, from an empty folder                                                                | [bell check](/docs/checking)                                 |

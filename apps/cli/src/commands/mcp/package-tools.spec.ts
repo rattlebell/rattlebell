@@ -99,7 +99,7 @@ describe('get_capabilities', () =>
 
 describe('audit', () =>
 {
-  it('answers the findings of one package, the words of the advisory below untrusted', async () =>
+  it('answers the findings of one package, or of all for the project, each word of a publisher below untrusted', async () =>
   {
     const { machine } = await createSpecInstalledCheckout();
 
@@ -120,7 +120,11 @@ describe('audit', () =>
       },
       leftOut: [],
     });
-    expect((await runSpecTool({ machine: machine, tool: auditTool })).document).toMatchObject({
+
+    const wholeAnswer = await runSpecTool({ machine: machine, tool: auditTool });
+
+    expect(await runSpecTool({ machine: machine, tool: auditTool, input: { package: 'app' } })).toEqual(wholeAnswer);
+    expect(wholeAnswer.document).toMatchObject({
       result: {
         findings: expect.arrayContaining([
           expect.objectContaining({ name: 'geometry' }),

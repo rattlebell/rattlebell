@@ -5,7 +5,7 @@ import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
 import type { Command } from '../command.ts';
 import type { Tool } from './mcp/tool.ts';
 
-import { loadServerFolder } from './mcp/call-folder.ts';
+import { loadExistingFolder } from './mcp/call-folder.ts';
 
 type ServedTools = {
   serverInstructions: string;
@@ -30,7 +30,7 @@ export const buildMcpCommand = (loadTools: () => Promise<ServedTools>): Command<
         };
       }
 
-      const folderPath = await loadServerFolder(resolve(context.cwd, input.options.folder ?? '.'));
+      const folderPath = await loadExistingFolder(resolve(context.cwd, input.options.folder ?? '.'));
 
       if (!folderPath.success)
       {

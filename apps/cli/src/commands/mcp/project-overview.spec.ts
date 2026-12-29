@@ -40,7 +40,7 @@ describe('loadProjectOverview', () =>
     expect(getSpecValue(await loadProjectOverview(machine.buildContext({ isOffline: false })))).toMatchObject({
       manifest: specLockedAppManifest,
       toolchain: { pin: specLockedAppManifest.rattle, compiler: null, isInstalled: false, proofKit: 'none' },
-      install: { isInstalled: false, code: 'not-installed' },
+      readiness: { isReady: false, code: 'not-installed' },
       packages: [],
     });
   });
@@ -53,7 +53,7 @@ describe('loadProjectOverview', () =>
 
     expect(getSpecValue(await loadProjectOverview(machine.buildContext({ isOffline: false })))).toMatchObject({
       toolchain: { compiler: { distribution: 'rattle-foundation' }, isInstalled: false, proofKit: 'not-installed' },
-      install: { isInstalled: false },
+      readiness: { isReady: false },
       packages: [{ name: 'geometry', locked: { version: '1.0.0' } }, { name: 'shapes' }],
     });
   });
@@ -69,8 +69,8 @@ describe('loadProjectOverview', () =>
     getSpecValue(await saveManifest({ folderPath: folderPath, manifest: manifest }));
 
     expect(getSpecValue(await loadProjectOverview(machine.buildContext({ isOffline: false })))).toMatchObject({
-      install: { isInstalled: false, code: 'not-installed' },
-      installMessage: expect.stringContaining('circles') as unknown,
+      readiness: { isReady: false, code: 'not-installed' },
+      readinessMessage: expect.stringContaining('circles') as unknown,
       packages: expect.arrayContaining([{ name: 'circles', locked: null, list: 'dependencies' }]) as unknown,
     });
   });
@@ -93,8 +93,8 @@ describe('loadProjectOverview', () =>
 
     expect(proveError.code).toBe(code);
     expect(getSpecValue(await loadProjectOverview(context))).toMatchObject({
-      install: { isInstalled: false, code: code, fix: proveError.fix },
-      installMessage: proveError.message,
+      readiness: { isReady: false, code: code, fix: proveError.fix },
+      readinessMessage: proveError.message,
     });
   });
 
@@ -112,8 +112,8 @@ describe('loadProjectOverview', () =>
     expect(proveError.code).toBe('proof-kit-not-found');
     expect(getSpecValue(await loadProjectOverview(context))).toMatchObject({
       toolchain: { proofKit: 'none' },
-      install: { isInstalled: false, code: 'proof-kit-not-found', fix: proveError.fix },
-      installMessage: proveError.message,
+      readiness: { isReady: false, code: 'proof-kit-not-found', fix: proveError.fix },
+      readinessMessage: proveError.message,
     });
   });
 
@@ -123,8 +123,8 @@ describe('loadProjectOverview', () =>
 
     expect(getSpecValue(await loadProjectOverview(machine.buildContext({ isOffline: false })))).toMatchObject({
       toolchain: { isInstalled: false, proofKit: 'not-installed' },
-      install: { isInstalled: true },
-      installMessage: null,
+      readiness: { isReady: true },
+      readinessMessage: null,
     });
   });
 
@@ -141,8 +141,8 @@ describe('loadProjectOverview', () =>
 
     expect(getSpecValue(await loadProjectOverview(context))).toMatchObject({
       toolchain: { isInstalled: true, proofKit: 'installed' },
-      install: { isInstalled: true },
-      installMessage: null,
+      readiness: { isReady: true },
+      readinessMessage: null,
     });
     expect(fakeRegistry.requests).toEqual([]);
   });

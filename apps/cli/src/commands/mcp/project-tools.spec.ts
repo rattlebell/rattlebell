@@ -38,15 +38,15 @@ describe('get_project', () =>
           version: '1.0.0',
           folderPath: folderPath,
           toolchain: { pin: specLockedAppManifest.rattle, compiler: null, isInstalled: false, proofKit: 'none' },
-          install: {
-            isInstalled: false,
+          readiness: {
+            isReady: false,
             code: 'not-installed',
             fix: expect.stringContaining('bell install') as unknown,
           },
           packages: [],
           untrusted: {
             manifest: specLockedAppManifest,
-            installMessage: expect.stringContaining('rattlebell.lock') as unknown,
+            readinessMessage: expect.stringContaining('rattlebell.lock') as unknown,
           },
         },
         leftOut: [],
@@ -60,7 +60,7 @@ describe('get_project', () =>
 
     expect((await runSpecTool({ machine: machine, tool: getProjectTool })).document).toMatchObject({
       result: {
-        install: { isInstalled: true },
+        readiness: { isReady: true },
         packages: [{ name: 'geometry', locked: { version: '1.0.0' }, list: 'dependencies' }, { name: 'shapes' }],
       },
       leftOut: [],

@@ -11,7 +11,7 @@ export const serverInstructions =
   `This server works on the Rattle project in front of you with the package manager bell: its proofs, its contracts, and its packages.
 
 To get a proof through:
-1. Call \`get_project\`. Where \`install\` is not current, run what its fix says.
+1. Call \`get_project\`. Where the \`isReady\` of its \`readiness\` is false, do what the \`fix\` beside it says.
 2. Call \`prove\`. Each open goal has its place, its function, what it says, and the facts known there. Values that break it mean that the code, its contract, or an invariant is wrong or says too little.
 3. Mend the code or the contract where the goal is false. Else prove it below proofs/. Where the goal has \`pastes\`, check the text, paste it into the file or the folder its destination names, and finish it.
 4. Call \`prove\` again, with \`function\` for the goals of one function, until none is open. Then call \`check\`, which alone gives the verdict.

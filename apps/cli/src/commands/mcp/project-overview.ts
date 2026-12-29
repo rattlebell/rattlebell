@@ -25,15 +25,15 @@ type OverviewToolchain = {
   proofKit: ListedPartState;
 };
 
-type InstallStateCurrent = {
-  isInstalled: true;
+type ProjectReadinessReady = {
+  isReady: true;
 };
 
-type InstallStateMissing = Pick<BellError, 'code' | 'fix'> & {
-  isInstalled: false;
+type ProjectReadinessBlocked = Pick<BellError, 'code' | 'fix'> & {
+  isReady: false;
 };
 
-type InstallState = InstallStateCurrent | InstallStateMissing;
+type ProjectReadiness = ProjectReadinessReady | ProjectReadinessBlocked;
 
 export type ProjectOverview = {
   name: PackageName;
@@ -41,10 +41,11 @@ export type ProjectOverview = {
   folderPath: string;
   manifest: ProjectManifest;
   toolchain: OverviewToolchain;
-  // Whether the project is ready for bell prove, and the error it would end with.
-  install: InstallState;
+  // Whether bell prove can start, and the error it would end with. A toolchain that is only not on this machine yet blocks
+  // nothing, since the first run loads it.
+  readiness: ProjectReadiness;
   // The message of that error apart from its code and its fix, since it can quote a package; null where there is none.
-  installMessage: string | null;
+  readinessMessage: string | null;
   // Every package below the project, none before the first install.
   packages: TreeResult['packages'];
 };
@@ -90,7 +91,7 @@ export const loadProjectOverview = async (context: CommandContext): Promise<Bell
     return graph;
   }
 
-  const installError = await findProofProjectError(context.cwd, 'bell prove');
+  const proofError = await findProofProjectError(context.cwd, 'bell prove');
 
   return {
     success: true,
@@ -104,10 +105,10 @@ export const loadProjectOverview = async (context: CommandContext): Promise<Bell
         pin: project.manifest.rattle,
         lockfile: lockfile,
       }),
-      install: installError === null
-        ? { isInstalled: true }
-        : { isInstalled: false, code: installError.code, fix: installError.fix },
-      installMessage: installError === null ? null : installError.message,
+      readiness: proofError === null
+        ? { isReady: true }
+        : { isReady: false, code: proofError.code, fix: proofError.fix },
+      readinessMessage: proofError === null ? null : proofError.message,
       packages: graph.value.packages,
     },
   };

@@ -17,8 +17,9 @@ const buildFolderError = (serverFolderPath: string, folder: string): BellError =
   };
 };
 
-// The real path of the folder at this path, which the server works in; an error where a file or nothing stands there.
-export const loadServerFolder = async (path: string): Promise<BellResult<string>> =>
+// The real path of the folder at this path; an error where a file or nothing stands there. Its text speaks of --folder,
+// since only the start of the server shows it: a call answers buildFolderError in its place.
+export const loadExistingFolder = async (path: string): Promise<BellResult<string>> =>
 {
   const folderPath = await loadRealPath(path);
 
@@ -63,7 +64,7 @@ export const findCallFolder = async (params: {
     return { success: true, value: params.serverFolderPath };
   }
 
-  const folderPath = await loadServerFolder(resolve(params.serverFolderPath, params.folder));
+  const folderPath = await loadExistingFolder(resolve(params.serverFolderPath, params.folder));
 
   if (
     !folderPath.success
