@@ -14,6 +14,7 @@ import { sha256HexDigestExpression } from '@rattlebell/contract/versions';
 
 import { runRemovingToolchain } from './compiler-claims.ts';
 import { listFolderEntries, loadEntryStats } from './file-system.ts';
+import { PARTIAL_DOWNLOAD_FILE, PARTIAL_DOWNLOAD_PREFIX } from './partial-download.ts';
 import { deleteUnpackedFolder } from './unpacked-archive-store.ts';
 
 export type ToolchainFolder = {
@@ -32,7 +33,8 @@ type Removal = {
 // The inverse of toCompilerFolderPath. Neither a work folder nor a file or link belongs to the removal.
 const findPart = (name: string): ToolchainFolder['part'] | null =>
 {
-  const digests = name.split('-');
+  const key = name.startsWith(PARTIAL_DOWNLOAD_PREFIX) ? name.slice(PARTIAL_DOWNLOAD_PREFIX.length) : name;
+  const digests = key.split('-');
 
   if (!digests.every((digest) => sha256HexDigestExpression.test(digest)))
   {
@@ -82,10 +84,29 @@ const listToolchainFolders = async (params: Removal): Promise<BellResult<Toolcha
     {
       const part = findPart(archive.name);
 
-      if (archive.isDirectory() && part !== null && (!params.onlyProofKit || part === 'proof-kit'))
+      if (!archive.isDirectory() || part === null || (params.onlyProofKit && part !== 'proof-kit'))
       {
-        folders.push({ part: part, folderPath: join(parent, archive.name) });
+        continue;
       }
+
+      const folderPath = join(parent, archive.name);
+
+      if (archive.name.startsWith(PARTIAL_DOWNLOAD_PREFIX))
+      {
+        const files = await listFolderEntries(folderPath);
+
+        if (!files.success)
+        {
+          return files;
+        }
+
+        if (files.value.some((entry) => !entry.isFile() || entry.name !== PARTIAL_DOWNLOAD_FILE))
+        {
+          continue;
+        }
+      }
+
+      folders.push({ part: part, folderPath: folderPath });
     }
   }
 

@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -150,6 +150,31 @@ describe('toolchain remove', () =>
     expect(await store.has(specLockedRelease)).toBe(true);
   });
 
+  it('previews and removes saved parts for the selected archives only', async () =>
+  {
+    const context = await buildContext();
+    const partials = [build, specLockedRelease, specLockedMacBuild].map((key) =>
+    {
+      const target = context.compilers.getFolderPath(key);
+      return join(dirname(target), `.partial-${basename(target)}`);
+    });
+
+    for (const folder of partials)
+    {
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, 'archive'), 'partial');
+    }
+
+    const preview = getSpecValue(await remove(context, { onlyProofKit: true, isDryRun: true }));
+    expect(preview.folders).toEqual([{ part: 'proof-kit', folderPath: partials[1] }]);
+    expect(await context.compilers.has(specLockedRelease)).toBe(false);
+    expect(getSpecValue(await remove(context, { onlyProofKit: true })).folders).toEqual(preview.folders);
+    expect(getSpecValue(await remove(context)).folders).toEqual([{ part: 'build', folderPath: partials[0] }]);
+    expect(getSpecValue(await remove(context)).folders).toEqual([]);
+    expect(getSpecValue(await remove(context, { target: 'aarch64-darwin' })).folders)
+      .toEqual([{ part: 'build', folderPath: partials[2] }]);
+  });
+
   it('leaves interrupted installs, other pins, ordinary files and unknown folders alone', async () =>
   {
     const context = await buildContext();
@@ -163,11 +188,21 @@ describe('toolchain remove', () =>
     );
     await mkdir(otherPin, { recursive: true });
     await mkdir(join(compiler, '.unpack-temporary'));
+    const otherFolder = '.partial-' + 'e'.repeat(64);
+    await mkdir(join(compiler, otherFolder));
+    await writeFile(join(compiler, otherFolder, 'other'), 'other');
+    await mkdir(join(compiler, '.partial-unknown'));
     await mkdir(join(compiler, 'unknown'));
     await writeFile(join(compiler, 'f'.repeat(64)), 'file');
 
     expect(getSpecValue(await remove(context)).folders).toHaveLength(2);
-    expect((await readdir(compiler)).toSorted()).toEqual(['.unpack-temporary', 'f'.repeat(64), 'unknown']);
+    expect((await readdir(compiler)).toSorted()).toEqual([
+      otherFolder,
+      '.partial-unknown',
+      '.unpack-temporary',
+      'f'.repeat(64),
+      'unknown',
+    ]);
     expect(await readdir(otherPin)).toEqual([]);
   });
 

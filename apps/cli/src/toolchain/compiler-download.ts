@@ -2,7 +2,12 @@ import { Readable } from 'node:stream';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
+import type { SavedPrefix } from '../lib/partial-download.ts';
+import type { ArchiveSource } from '../lib/unpacked-archive-store.ts';
+
 import { toServedFileBody } from '@rattlebell/archive/served-file-stream';
+
+import { discardPrefix, openSavedPrefix, savePrefix } from '../lib/partial-download.ts';
 
 const MAX_RESUMES = 2;
 
@@ -65,17 +70,56 @@ const fetchPart = async (download: Download, offset?: number): Promise<BellResul
   };
 };
 
+type StoreDownload<T> = Download & {
+  folderPath: string;
+  addToStore: (source: ArchiveSource) => Promise<BellResult<T>>;
+  onResume: (offset: number) => void;
+};
+
+const readPrefix = async function*(prefix: SavedPrefix): AsyncGenerator<Uint8Array>
+{
+  let left = prefix.sizeBytes;
+
+  while (left > 0)
+  {
+    const bytes = Buffer.alloc(Math.min(left, 64 * 1024));
+    const { bytesRead } = await prefix.file.read(bytes);
+
+    if (bytesRead === 0)
+    {
+      throw new Error('The saved part of the archive ended early.');
+    }
+
+    left -= bytesRead;
+    yield bytes.subarray(0, bytesRead);
+  }
+};
+
 // Only a failed read that made progress warrants another request. The store still sees one stream,
 // so it bounds the size and checks the integrity of all the bytes together before unpacking.
-export const downloadCompilerArchive = async <T>(
-  params: Download & { addToStore: (archive: Readable) => Promise<BellResult<T>>; },
+const downloadIntoStore = async <T>(
+  params: StoreDownload<T>,
+  saved: SavedPrefix | null,
 ): Promise<BellResult<T>> =>
 {
-  const first = await fetchPart(params);
+  const first = await fetchPart(params, saved?.sizeBytes);
 
   if (!first.success)
   {
+    if (saved !== null && first.error.code === 'toolchain-unavailable')
+    {
+      await discardPrefix(params.folderPath, saved);
+    }
+
     return first;
+  }
+
+  // With a whole answer we can start afresh. Only a later reconnect in this run must skip bytes.
+  const prefix = first.value.skipBytes === 0 ? saved : null;
+
+  if (saved !== null && prefix === null)
+  {
+    await discardPrefix(params.folderPath, saved);
   }
 
   let reader = first.value.body.getReader();
@@ -84,9 +128,28 @@ export const downloadCompilerArchive = async <T>(
 
   const read = async function*(): AsyncGenerator<Uint8Array>
   {
-    let received = 0;
+    if (prefix !== null)
+    {
+      params.onResume(prefix.sizeBytes);
+
+      try
+      {
+        yield* readPrefix(prefix);
+      }
+      catch (error)
+      {
+        refusal = {
+          code: 'file-system-failed',
+          message: `The saved part of ${params.fileText} could not be read.`,
+          fix: 'Run the command again to download the whole archive.',
+        };
+        throw error;
+      }
+    }
+
+    let received = prefix?.sizeBytes ?? 0;
     let skip = 0;
-    let previous = 0;
+    let previous = received;
     let resumes = 0;
 
     while (!stopped)
@@ -153,7 +216,26 @@ export const downloadCompilerArchive = async <T>(
 
   try
   {
-    const added = await params.addToStore(Readable.from(read(), { objectMode: false, highWaterMark: 1 }));
+    const canKeep = (): boolean => refusal?.code === 'registry-unreachable' || refusal?.code === 'rate-limited';
+    const added = await params.addToStore({
+      archive: Readable.from(read(), { objectMode: false, highWaterMark: 1 }),
+      onUnpackFailure: async (archiveFilePath) =>
+      {
+        if (canKeep())
+        {
+          await savePrefix(params.folderPath, archiveFilePath, params.sizeBytes);
+        }
+      },
+    });
+
+    if (added.success)
+    {
+      await discardPrefix(params.folderPath);
+    }
+    else if (prefix !== null && !canKeep() && added.error.code !== 'disk-space-insufficient')
+    {
+      await discardPrefix(params.folderPath, prefix);
+    }
 
     return refusal === null ? added : { success: false, error: refusal };
   }
@@ -162,5 +244,19 @@ export const downloadCompilerArchive = async <T>(
     // The store may already have the archive, or may have run out of space before it could read it.
     stopped = true;
     void reader.cancel().catch(() => undefined);
+  }
+};
+
+export const downloadCompilerArchive = async <T>(params: StoreDownload<T>): Promise<BellResult<T>> =>
+{
+  const saved = await openSavedPrefix(params.folderPath, params.sizeBytes);
+
+  try
+  {
+    return await downloadIntoStore(params, saved);
+  }
+  finally
+  {
+    await saved?.file.close();
   }
 };

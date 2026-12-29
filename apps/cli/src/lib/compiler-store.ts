@@ -1,5 +1,4 @@
 import type { Stats } from 'node:fs';
-import type { Readable } from 'node:stream';
 
 import { chmod, mkdir, readlink, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,7 +12,7 @@ import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import type { FolderEntry } from './file-system.ts';
-import type { StoreFolders } from './unpacked-archive-store.ts';
+import type { ArchiveSource, StoreFolders } from './unpacked-archive-store.ts';
 
 import { createCompilerClaims } from './compiler-claims.ts';
 import { attemptFileSystemCall, linkFileOrCopy, loadFreeDiskBytes, visitFolderEntries } from './file-system.ts';
@@ -28,10 +27,8 @@ export type LockedRelease = LockedCompilerToolchain & { proofKitIntegrity: Integ
 // The key of the store, which says by itself which archives of a release a command needs.
 export type LockedArchives = LockedBuild | LockedRelease;
 
-type ArchiveAddition<TKey> = {
+type ArchiveAddition<TKey> = ArchiveSource & {
   key: TKey;
-  // Verified against the integrity the key names, and consumed whatever the add answers.
-  archive: Readable;
   expectedSizeBytes: number;
 };
 

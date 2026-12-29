@@ -1,5 +1,3 @@
-import type { Readable } from 'node:stream';
-
 import type { RegistryClient } from '@rattlebell/contract/client';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
@@ -14,6 +12,7 @@ import type { InstalledProofToolchain, InstalledToolchain } from '@rattlebell/pr
 
 import type { ReportCommandEvent } from '../command.ts';
 import type { CompilerStore, LockedArchives, LockedBuild, LockedRelease } from '../lib/compiler-store.ts';
+import type { ArchiveSource } from '../lib/unpacked-archive-store.ts';
 
 import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
@@ -137,7 +136,8 @@ const downloadArchive = async (
   params: Pick<ToolchainSource, 'registry' | 'report'> & {
     archive: CompilerArchive;
     sizeBytes: number;
-    addToStore: (archive: Readable) => Promise<BellResult<{ folderPath: string; }>>;
+    folderPath: string;
+    addToStore: (source: ArchiveSource) => Promise<BellResult<{ folderPath: string; }>>;
   },
 ): Promise<BellResult<{ folderPath: string; }>> =>
 {
@@ -146,6 +146,15 @@ const downloadArchive = async (
 
   return downloadCompilerArchive({
     fileText: archiveText,
+    folderPath: params.folderPath,
+    onResume: (offset) =>
+    {
+      params.report({
+        kind: 'activity',
+        label: `Resuming the download of ${archiveText} at ${formatByteSize(offset)}`,
+        progress: null,
+      });
+    },
     sizeBytes: params.sizeBytes,
     fetch: (offset) => params.registry.fetchCompilerArchive(params.archive, offset),
     addToStore: params.addToStore,
@@ -162,11 +171,12 @@ const downloadBuildPart = async (
     report: params.report,
     archive: { compiler: params.key.compiler, kind: 'build', integrity: params.key.buildIntegrity },
     sizeBytes: listed.archives.build.sizeBytes,
-    addToStore: (archive) =>
+    folderPath: params.compilers.getFolderPath(params.key),
+    addToStore: (source) =>
     {
       return params.compilers.addBuild({
+        ...source,
         key: params.key,
-        archive: archive,
         expectedSizeBytes: listed.archives.build.sizeBytes,
       });
     },
@@ -191,11 +201,12 @@ const downloadProofKit = async (
     report: params.report,
     archive: { compiler: params.key.compiler, kind: 'proof-kit', integrity: params.key.proofKitIntegrity },
     sizeBytes: listedProofKit.sizeBytes,
-    addToStore: (archive) =>
+    folderPath: params.compilers.getFolderPath(params.key),
+    addToStore: (source) =>
     {
       return params.compilers.addProofKit({
+        ...source,
         key: params.key,
-        archive: archive,
         expectedSizeBytes: listedProofKit.sizeBytes,
       });
     },
