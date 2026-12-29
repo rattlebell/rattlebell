@@ -8,18 +8,19 @@ on:
 permissions:
   contents: read
 
-env:
-  IMAGE: gcr.io/distroless/python3-debian13@sha256:7c58d360375986c8885f2c1bef8486e1376062d25f6995747a2d8dcef8ce7a60
-  DOCKER_HOST: tcp://127.0.0.1:2375
-
 jobs:
   engine:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
+      # The proof checker refuses a carriage return, which Git on Windows writes by default.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-node
+      - name: Take the image bell runs the compiler in
+        run: node --input-type=module --eval "const { compilerImage } = await import('./apps/cli/src/toolchain/compiler-image.ts'); console.log('IMAGE=' + compilerImage.reference)" >> $env:GITHUB_ENV
       # /host/c and /host/d carry the options Docker Desktop mounts its drives with, beside the /mnt/c and /mnt/d of WSL.
       - name: Start an engine in WSL2
         run: |
@@ -74,13 +75,14 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: |
-          foreach ($option in 'none', '--interactive') {
-            $logs = New-Item -ItemType Directory "$env:RUNNER_TEMP\ctrl-c-$option"
+          foreach ($stdin in 'closed', 'open') {
+            $logs = New-Item -ItemType Directory "$env:RUNNER_TEMP\ctrl-c-$stdin"
             $script = "$PWD\.github\windows-docker-probe\ctrl-c.ps1"
-            Start-Process pwsh -WindowStyle Hidden -Wait -ArgumentList '-File', $script, $env:IMAGE, $logs, $option
-            "== docker run, option $option"
+            Start-Process pwsh -WindowStyle Hidden -Wait -ArgumentList '-File', $script, $env:IMAGE, $logs, $stdin
+            "== docker run, stdin $stdin"
             Get-ChildItem $logs | ForEach-Object { "-- $($_.Name)"; Get-Content $_ }
             docker rm --force probe-interrupt
+            if (-not (Select-String -Quiet "stdin of the container is open: $($stdin -eq 'open')" "$logs\answers.txt")) { throw "the container ran with another stdin than $stdin" }
           }
       - name: Unpack a toolchain on Windows
         run: |
@@ -98,12 +100,9 @@ jobs:
         continue-on-error: true
         timeout-minutes: 15
         run: |
-          function Start-Speed { docker run --rm --interactive --user 0:0 --mount type=bind,source=/host/d/a/_temp/probe,target=/w,readonly --mount type=bind,source=/host/c/toolchain,target=/host,readonly --mount type=volume,source=toolchain,target=/volume --entrypoint /usr/bin/python3 $env:IMAGE -I /w/speed.py @args }
-          Start-Speed hash /host
-          Start-Speed hash /host
-          Start-Speed copy /host /volume
-          Start-Speed hash /volume
-          cmd /c "docker run --rm --interactive --user 0:0 --mount type=bind,source=/host/d/a/_temp/probe,target=/w,readonly --mount type=volume,source=stream,target=/volume --entrypoint /usr/bin/python3 %IMAGE% -I /w/speed.py unpack /volume < %RUNNER_TEMP%\kit.tar"
+          $run = "docker run --rm --interactive --user 0:0 --mount type=bind,source=/host/d/a/_temp/probe,target=/w,readonly --mount type=bind,source=/host/c/toolchain,target=/host,readonly --mount type=volume,source=toolchain,target=/volume --mount type=volume,source=stream,target=/stream --entrypoint /usr/bin/python3 $env:IMAGE -I /w/speed.py"
+          # Through cmd, since PowerShell redirects no file into a program.
+          foreach ($job in 'hash /host', 'hash /host', 'copy /host /volume', 'hash /volume', "unpack /stream < $env:RUNNER_TEMP\kit.tar") { cmd /c "$run $job" }
       - name: How fast the tool builds and proves
         continue-on-error: true
         timeout-minutes: 20
@@ -116,7 +115,8 @@ jobs:
           }
           $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\work"
           New-Item -ItemType Directory "$folder\home", "$folder\temporary" | Out-Null
-          Copy-Item -Recurse "$PWD\.github\windows-docker-probe\project" "$folder\project"
+          Copy-Item -Recurse .github\windows-docker-probe\project $folder
+          Copy-Item -Recurse examples\bell_example_* "$folder\project"
           docker run --rm --user 0:0 --mount type=bind,source=/host/d/a/_temp/work,target=/host,readonly --mount type=volume,source=work,target=/work --entrypoint /usr/bin/python3 $env:IMAGE -c "import os, shutil; shutil.copytree('/host', '/work', dirs_exist_ok=True); [os.chown(base, 1000, 1000) for base, _, _ in os.walk('/work')]"
           $ways = [ordered]@{
             'both in volumes' = 'type=volume,source=toolchain', 'type=volume,source=work'
@@ -127,6 +127,7 @@ jobs:
               $time = Measure-Command { $output = Start-Tool $ways[$way][0] $ways[$way][1] $command }
               "== $way, $command`: $($time.TotalSeconds) s, exit code $LASTEXITCODE"
               $output | Select-Object -Last 4
+              if ($LASTEXITCODE -ne 0) { Write-Error "$command failed, so its time says nothing" -ErrorAction Continue }
             }
           }
       - name: A published port from Windows

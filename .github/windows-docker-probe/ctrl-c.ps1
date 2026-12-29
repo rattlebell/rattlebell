@@ -1,5 +1,6 @@
 # Runs `docker run` in a console of its own, sends that console one Ctrl+C, and says what the client and the container did.
-param([string] $Image, [string] $LogFolder, [string] $Option)
+# Stdin is `closed` or `open`: behind -File, a value with a dash in front would name a parameter.
+param([string] $Image, [string] $LogFolder, [ValidateSet('closed', 'open')] [string] $Stdin)
 
 # The handler is compiled, since Windows calls it on a thread that runs no script. A null handler lifts an inherited order
 # to ignore Ctrl+C, which the client would inherit in turn.
@@ -24,8 +25,8 @@ print('ready', flush=True)
 time.sleep(40)
 print('container was never stopped', flush=True)
 '@
-$options = if ($Option -eq 'none') { @() } else { @($Option) }
-$arguments = @('run', '--rm', '--init', '--name', 'probe-interrupt') + $options + @('--entrypoint', '/usr/bin/python3', $Image, '-I', '-c', "`"$program`"")
+$stdinArguments = @(if ($Stdin -eq 'open') { '--interactive' })
+$arguments = @('run', '--rm', '--init', '--name', 'probe-interrupt') + $stdinArguments + @('--entrypoint', '/usr/bin/python3', $Image, '-I', '-c', "`"$program`"")
 $client = Start-Process docker -ArgumentList $arguments -NoNewWindow -PassThru -RedirectStandardOutput "$LogFolder\out.txt" -RedirectStandardError "$LogFolder\err.txt"
 # Without a read of its handle, a process of -PassThru keeps no exit code.
 $null = $client.Handle
@@ -34,6 +35,7 @@ for ($i = 0; $i -lt 60 -and -not (Select-String -Quiet ready "$LogFolder\out.txt
 
 function Write-Answer([string] $Text) { Add-Content "$LogFolder\answers.txt" $Text }
 
+Write-Answer "stdin of the container is open: $(docker inspect --format '{{.Config.OpenStdin}}' probe-interrupt)"
 Write-Answer "sent Ctrl+C: $([Probe.Console]::SendCtrlC())"
 $hasEnded = $client.WaitForExit(8000)
 Write-Answer "client ended within 8 s: $hasEnded, exit code: $(if ($hasEnded) { $client.ExitCode })"

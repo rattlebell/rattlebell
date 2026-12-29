@@ -14,10 +14,6 @@ def hash_file(path):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
-def copy_file(pair):
-    shutil.copy(*pair)
-
-
 with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
     if job == 'hash':
         files = list_files(folders[0])
@@ -29,7 +25,7 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         files = list_files(source)
         for folder in {os.path.dirname(file) for file in files}:
             os.makedirs(target + folder[len(source):], exist_ok=True)
-        list(pool.map(copy_file, [(file, target + file[len(source):]) for file in files]))
+        list(pool.map(shutil.copy, files, [target + file[len(source):] for file in files]))
         print(f'copy {len(files)} files of {source}: {time.monotonic() - started:.1f} s')
     if job == 'unpack':
         with tarfile.open(fileobj=sys.stdin.buffer, mode='r|') as archive:
