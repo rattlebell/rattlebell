@@ -2,6 +2,7 @@ import { readdir, rm, writeFile } from 'node:fs/promises';
 
 import { describe, expect, it } from 'vitest';
 
+import { answerBytes, answerRedirect } from '@rattlebell/child-process/spec-registry.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
 
@@ -24,8 +25,6 @@ import {
 } from '../testing/kept-programs.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
 import {
-  answerBytes,
-  answerRedirect,
   answerSpecPackage,
   buildSpecContentAboveIo,
   listSpecFileRequests,

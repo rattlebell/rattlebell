@@ -24,6 +24,23 @@ export const answerJson = (status: number, text: string): RequestListener =>
   };
 };
 
+export const answerBytes = (bytes: Buffer): RequestListener =>
+{
+  return (_, response) =>
+  {
+    response.end(bytes);
+  };
+};
+
+export const answerRedirect = (url: string): RequestListener =>
+{
+  return (_, response) =>
+  {
+    response.writeHead(302, { location: url });
+    response.end();
+  };
+};
+
 const answerUnknownPath = answerJson(
   404,
   JSON.stringify({ code: 'not-found', message: 'There is nothing here.', fix: 'Look elsewhere.' }),

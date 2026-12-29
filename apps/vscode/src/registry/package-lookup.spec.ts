@@ -1,7 +1,7 @@
 import type { FakeRegistry } from '@rattlebell/contract/client.fixtures';
 import type { CompilerPin } from '@rattlebell/contract/compilers';
 
-import { startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
+import { answerRedirect, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { buildJsonAnswer, createFakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { createDeadlineFetch } from '@rattlebell/contract/deadline-fetch';
@@ -213,11 +213,7 @@ describe('lookUpEntry', () =>
   {
     const otherHost = await startSpecRegistry({});
     const registry = await startSpecRegistry({
-      [DOCUMENT_PATH]: (_, response) =>
-      {
-        response.writeHead(302, { location: `${otherHost.url}${DOCUMENT_PATH}` });
-        response.end();
-      },
+      [DOCUMENT_PATH]: answerRedirect(`${otherHost.url}${DOCUMENT_PATH}`),
     });
     const lookups = createNetworkLookups(registry.url, 10_000);
 
