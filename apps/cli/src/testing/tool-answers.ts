@@ -1,10 +1,12 @@
+import type { BellResult } from '@rattlebell/contract/errors';
+import type { CrateFunctionsOutcome } from '@rattlebell/proof-system/proof-system';
+
 import type { Answer } from '../commands/mcp/answer.ts';
 import type { Tool } from '../commands/mcp/tool.ts';
-import type { SpecCheckout, SpecMachine } from './locked-project.ts';
-import type { SpecProofSystem } from './proof-system.ts';
+import type { SpecMachine } from './locked-project.ts';
 
 import { buildAnswer } from '../commands/mcp/answer.ts';
-import { createSpecCheckout, createSpecMachine, installSpecCheckout, serveSpecLockedApp } from './locked-project.ts';
+import { buildSpecLoadedCrateFunctions, specMeasuringFunction } from './proof-system.ts';
 
 // Calls a tool as the server does, without its notices: the schema reads the input, and the answer is a client's.
 export const runSpecTool = async (params: {
@@ -26,18 +28,8 @@ export const runSpecTool = async (params: {
   });
 };
 
-// The app of serveSpecLockedApp with its packages installed, on a machine with this proof system.
-export const createSpecInstalledCheckout = async (proofSystem?: SpecProofSystem): Promise<SpecCheckout> =>
+// The loadCrateFunctions of a proof system that reads specMeasuringFunction alone.
+export const loadSpecMeasuringFunction = (): Promise<BellResult<CrateFunctionsOutcome>> =>
 {
-  serveSpecLockedApp();
-
-  const { folderPath } = await createSpecCheckout();
-  const checkout = {
-    folderPath: folderPath,
-    machine: await createSpecMachine({ cwd: folderPath, proofSystem: proofSystem }),
-  };
-
-  await installSpecCheckout(checkout);
-
-  return checkout;
+  return Promise.resolve({ success: true, value: buildSpecLoadedCrateFunctions([specMeasuringFunction]) });
 };

@@ -122,7 +122,7 @@ export type OpenedFormatRun = ToolchainRun<InstalledToolchain> & {
 
 const findPinnedToolchain = (
   files: InstalledProjectFiles,
-  params: PinnedRunParams,
+  params: Pick<PinnedRunParams, 'commandText' | 'target' | 'firstCompilerVersion'>,
 ): BellResult<LockedCompilerToolchain> =>
 {
   const { project, lockfile } = files;
@@ -818,6 +818,32 @@ const proofSteps: Omit<RunSteps<LockedRelease, InstalledProofToolchain>, keyof R
   toKey: toLockedRelease,
   refuseAbsent: null,
   loadToolchain: installProofToolchain,
+};
+
+// The error a proof of the nearest project upward ends with whatever the machine holds, so a toolchain that is only not
+// downloaded yet is none; null where the project is ready.
+export const findProofProjectError = async (
+  startFolderPath: string,
+  commandText: CompilerCommandText,
+): Promise<BellError | null> =>
+{
+  const runProject = await loadInstalledRunProject(startFolderPath, commandText);
+
+  if (!runProject.success)
+  {
+    return runProject.error;
+  }
+
+  const locked = findPinnedToolchain(runProject.value.installed, { ...proofSteps, commandText: commandText });
+
+  if (!locked.success)
+  {
+    return locked.error;
+  }
+
+  const release = proofSteps.toKey(locked.value);
+
+  return release.success ? null : release.error;
 };
 
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>

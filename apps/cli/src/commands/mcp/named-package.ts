@@ -8,22 +8,16 @@ import { parseArgumentPackageName } from '../../lib/package-arguments.ts';
 import { loadInstalledProjectFiles } from '../../lib/project-files.ts';
 import { findGraphPackage } from '../why.ts';
 
-export type NamedPackage = {
-  name: PackageName;
-  // Whether it is the project itself, which its lockfile holds no entry of.
-  isProject: boolean;
-};
-
 // The package a call names, the project where it names none. Any package but the project and those of its lockfile is
 // refused here, so no client has bell load or compile a package of its choice.
 export const loadNamedPackage = async (params: {
   context: CommandContext;
-  // As the client wrote it.
-  nameText: string | undefined;
+  // As the client wrote it; null where the call names none.
+  nameText: string | null;
   commandText: `bell ${CommandName}`;
-}): Promise<BellResult<NamedPackage>> =>
+}): Promise<BellResult<PackageName>> =>
 {
-  const name = params.nameText === undefined ? null : parseArgumentPackageName(params.nameText);
+  const name = params.nameText === null ? null : parseArgumentPackageName(params.nameText);
 
   if (name?.success === false)
   {
@@ -41,10 +35,10 @@ export const loadNamedPackage = async (params: {
 
   if (name === null || name.value === projectName)
   {
-    return { success: true, value: { name: projectName, isProject: true } };
+    return { success: true, value: projectName };
   }
 
   const locked = findGraphPackage({ files: files.value, name: name.value, rerunCommandLine: params.commandText });
 
-  return locked.success ? { success: true, value: { name: name.value, isProject: false } } : locked;
+  return locked.success ? name : locked;
 };

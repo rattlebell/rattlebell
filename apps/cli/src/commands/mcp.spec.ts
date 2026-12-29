@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
-import { buildSpecCrateFunction } from '@rattlebell/proof-system/crate-function.fixtures';
 import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import type { CommandContext, ProtocolHost } from '../command.ts';
@@ -13,11 +12,12 @@ import type { SpecProofSystem } from '../testing/proof-system.ts';
 
 import { getSpecError } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, listSpecNoticeTexts } from '../testing/command-context.ts';
+import { createSpecInstalledCheckout } from '../testing/locked-project.ts';
 import { connectSpecMcpClient } from '../testing/mcp-client.ts';
-import { buildSpecLoadedCrateFunctions, createSpecProofSystem } from '../testing/proof-system.ts';
+import { createSpecProofSystem } from '../testing/proof-system.ts';
 import { serveSpecPackage } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { createSpecInstalledCheckout } from '../testing/tool-answers.ts';
+import { loadSpecMeasuringFunction } from '../testing/tool-answers.ts';
 import { mcpCommand } from './mcp.ts';
 import { serverInstructions, tools } from './mcp/tools.ts';
 
@@ -65,13 +65,7 @@ const createAnsweringProofSystem = (): SpecProofSystem =>
 {
   return createSpecProofSystem({
     loadContracts: () => Promise.resolve({ success: true, value: { kind: 'loaded', functions: [], types: [] } }),
-    loadCrateFunctions: () =>
-    {
-      return Promise.resolve({
-        success: true,
-        value: buildSpecLoadedCrateFunctions([buildSpecCrateFunction('geometry::measure', { isForeignCode: true })]),
-      });
-    },
+    loadCrateFunctions: loadSpecMeasuringFunction,
     proveProject: () => Promise.resolve({ success: true, value: { crates: [] } }),
     proveProjectInDetail: () => Promise.resolve({ success: true, value: { crates: [] } }),
   });
@@ -165,7 +159,6 @@ describe('mcpCommand', () =>
     const session = await openSpecSession();
 
     serveSpecPackage('circles');
-    fakeRegistry.requests.splice(0);
 
     expect(Object.keys(inputs)).toEqual(tools.map((tool) => tool.name));
     expect(session.instructions).toBe(serverInstructions);

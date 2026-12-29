@@ -12,7 +12,7 @@ import type { TreeResult } from '../tree.ts';
 import { toLockedBuild } from '../../lib/compiler-store.ts';
 import { loadNearestProjectFiles } from '../../lib/project-files.ts';
 import { findLockedToolchain } from '../../resolve/toolchain-lock.ts';
-import { loadInstalledRunProject } from '../../toolchain/project-run.ts';
+import { findProofProjectError } from '../../toolchain/project-run.ts';
 import { loadProofKitState } from '../toolchain.ts';
 import { treeCommand } from '../tree.ts';
 
@@ -41,7 +41,7 @@ export type ProjectOverview = {
   folderPath: string;
   manifest: ProjectManifest;
   toolchain: OverviewToolchain;
-  // Whether the project is ready for a command that runs the compiler, and the error one would end with.
+  // Whether the project is ready for bell prove, and the error it would end with.
   install: InstallState;
   // The message of that error apart from its code and its fix, since it can quote a package; null where there is none.
   installMessage: string | null;
@@ -49,24 +49,24 @@ export type ProjectOverview = {
   packages: TreeResult['packages'];
 };
 
-const loadOverviewToolchain = async (
-  context: CommandContext,
-  pin: CompilerPin | null,
-  lockfile: LockfileFormat2 | null,
-): Promise<OverviewToolchain> =>
+const loadOverviewToolchain = async (params: {
+  context: CommandContext;
+  pin: CompilerPin | null;
+  lockfile: LockfileFormat2 | null;
+}): Promise<OverviewToolchain> =>
 {
-  const locked = pin === null ? null : findLockedToolchain(lockfile?.toolchain ?? null, pin);
+  const locked = params.pin === null ? null : findLockedToolchain(params.lockfile?.toolchain ?? null, params.pin);
 
   if (locked === null)
   {
-    return { pin: pin, compiler: null, isInstalled: false, proofKit: 'none' };
+    return { pin: params.pin, compiler: null, isInstalled: false, proofKit: 'none' };
   }
 
   return {
-    pin: pin,
+    pin: params.pin,
     compiler: locked.compiler,
-    isInstalled: await context.compilers.has(toLockedBuild(locked)),
-    proofKit: await loadProofKitState(context, locked),
+    isInstalled: await params.context.compilers.has(toLockedBuild(locked)),
+    proofKit: await loadProofKitState(params.context, locked),
   };
 };
 
@@ -90,7 +90,7 @@ export const loadProjectOverview = async (context: CommandContext): Promise<Bell
     return graph;
   }
 
-  const installed = await loadInstalledRunProject(context.cwd, 'bell prove');
+  const installError = await findProofProjectError(context.cwd, 'bell prove');
 
   return {
     success: true,
@@ -99,11 +99,15 @@ export const loadProjectOverview = async (context: CommandContext): Promise<Bell
       version: project.manifest.version,
       folderPath: project.folderPath,
       manifest: project.manifest,
-      toolchain: await loadOverviewToolchain(context, project.manifest.rattle, lockfile),
-      install: installed.success
+      toolchain: await loadOverviewToolchain({
+        context: context,
+        pin: project.manifest.rattle,
+        lockfile: lockfile,
+      }),
+      install: installError === null
         ? { isInstalled: true }
-        : { isInstalled: false, code: installed.error.code, fix: installed.error.fix },
-      installMessage: installed.success ? null : installed.error.message,
+        : { isInstalled: false, code: installError.code, fix: installError.fix },
+      installMessage: installError === null ? null : installError.message,
       packages: graph.value.packages,
     },
   };

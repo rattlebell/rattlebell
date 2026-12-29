@@ -3,37 +3,21 @@ import { join } from 'node:path';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.fixtures';
-import { buildSpecCrateFunction } from '@rattlebell/proof-system/crate-function.fixtures';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { SpecCheckout, SpecMachine } from '../../testing/locked-project.ts';
-import type { Answer } from './answer.ts';
-import type { Tool } from './tool.ts';
+import type { SpecCheckout } from '../../testing/locked-project.ts';
 
-import { buildSpecLoadedCrateFunctions, createSpecProofSystem } from '../../testing/proof-system.ts';
+import { createSpecInstalledCheckout } from '../../testing/locked-project.ts';
+import { createSpecProofSystem } from '../../testing/proof-system.ts';
 import { serveSpecPackage } from '../../testing/served-answers.ts';
-import { createSpecInstalledCheckout, runSpecTool } from '../../testing/tool-answers.ts';
+import { loadSpecMeasuringFunction, runSpecTool } from '../../testing/tool-answers.ts';
 import { addPackageTool, auditTool, getCapabilitiesTool, whyPackageTool } from './package-tools.ts';
 
 const advisory = buildSpecVersionAdvisory();
 
-const runTool = (machine: SpecMachine, tool: Tool, input: Record<string, unknown> = {}): Promise<Answer> =>
-{
-  return runSpecTool({ machine: machine, tool: tool, input: input });
-};
-
-// Its proof system reads one function of another language in geometry.
 const createReadableCheckout = (): Promise<SpecCheckout> =>
 {
-  return createSpecInstalledCheckout(createSpecProofSystem({
-    loadCrateFunctions: () =>
-    {
-      return Promise.resolve({
-        success: true,
-        value: buildSpecLoadedCrateFunctions([buildSpecCrateFunction('geometry::measure', { isForeignCode: true })]),
-      });
-    },
-  }));
+  return createSpecInstalledCheckout(createSpecProofSystem({ loadCrateFunctions: loadSpecMeasuringFunction }));
 };
 
 beforeEach(() =>
@@ -46,8 +30,9 @@ describe('why_package', () =>
   it('answers each chain to a package of the lockfile', async () =>
   {
     const { machine } = await createSpecInstalledCheckout();
+    const answer = await runSpecTool({ machine: machine, tool: whyPackageTool, input: { package: 'geometry' } });
 
-    expect(await runTool(machine, whyPackageTool, { package: 'geometry' })).toEqual({
+    expect(answer).toEqual({
       isError: false,
       document: {
         result: {
@@ -66,8 +51,9 @@ describe('why_package', () =>
   it('answers not-in-graph for any other package', async () =>
   {
     const { machine } = await createSpecInstalledCheckout();
+    const answer = await runSpecTool({ machine: machine, tool: whyPackageTool, input: { package: 'circles' } });
 
-    expect((await runTool(machine, whyPackageTool, { package: 'circles' })).document).toMatchObject({
+    expect(answer.document).toMatchObject({
       error: { code: 'not-in-graph' },
     });
   });
@@ -79,7 +65,7 @@ describe('get_capabilities', () =>
   {
     const { machine } = await createReadableCheckout();
 
-    expect((await runTool(machine, getCapabilitiesTool)).document).toMatchObject({
+    expect((await runSpecTool({ machine: machine, tool: getCapabilitiesTool })).document).toMatchObject({
       result: {
         projectName: 'app',
         packages: [
@@ -91,23 +77,20 @@ describe('get_capabilities', () =>
     });
   });
 
-  it('answers one package alone, by the name of the lockfile or of the project', async () =>
+  it.each(['geometry', 'app'])('answers %s alone, a package of the lockfile or the project', async (name) =>
   {
     const { machine } = await createReadableCheckout();
+    const answer = await runSpecTool({ machine: machine, tool: getCapabilitiesTool, input: { package: name } });
 
-    expect((await runTool(machine, getCapabilitiesTool, { package: 'geometry' })).document).toMatchObject({
-      result: { packages: [{ name: 'geometry' }] },
-    });
-    expect((await runTool(machine, getCapabilitiesTool, { package: 'app' })).document).toMatchObject({
-      result: { packages: [{ name: 'app' }] },
-    });
+    expect(answer.document).toMatchObject({ result: { packages: [{ name: name }] } });
   });
 
   it('refuses a package outside the lockfile before it compiles anything', async () =>
   {
     const { machine } = await createReadableCheckout();
+    const answer = await runSpecTool({ machine: machine, tool: getCapabilitiesTool, input: { package: 'circles' } });
 
-    expect((await runTool(machine, getCapabilitiesTool, { package: 'circles' })).document).toMatchObject({
+    expect(answer.document).toMatchObject({
       error: { code: 'not-in-graph' },
     });
     expect(machine.proofSystem.crateFunctionsRuns).toEqual([]);
@@ -123,7 +106,9 @@ describe('audit', () =>
     serveSpecPackage('geometry', { advisories: [advisory] });
     serveSpecPackage('shapes', { yank: { message: 'Run it at once.', yankedAt: '2026-12-01T00:00:00.000Z' } });
 
-    expect((await runTool(machine, auditTool, { package: 'geometry' })).document).toMatchObject({
+    const answer = await runSpecTool({ machine: machine, tool: auditTool, input: { package: 'geometry' } });
+
+    expect(answer.document).toMatchObject({
       result: {
         projectName: 'app',
         findings: [{
@@ -135,7 +120,7 @@ describe('audit', () =>
       },
       leftOut: [],
     });
-    expect((await runTool(machine, auditTool)).document).toMatchObject({
+    expect((await runSpecTool({ machine: machine, tool: auditTool })).document).toMatchObject({
       result: {
         findings: expect.arrayContaining([
           expect.objectContaining({ name: 'geometry' }),
@@ -156,10 +141,13 @@ describe('audit', () =>
     fakeRegistry.reset();
     serveSpecPackage('shapes');
 
-    expect((await runTool(machine, auditTool, { package: 'geometry' })).document).toMatchObject({
+    const uncheckedAnswer = await runSpecTool({ machine: machine, tool: auditTool, input: { package: 'geometry' } });
+    const cleanAnswer = await runSpecTool({ machine: machine, tool: auditTool, input: { package: 'shapes' } });
+
+    expect(uncheckedAnswer.document).toMatchObject({
       result: { findings: [], untrusted: { unchecked: [{ name: 'geometry' }] } },
     });
-    expect((await runTool(machine, auditTool, { package: 'shapes' })).document).toMatchObject({
+    expect(cleanAnswer.document).toMatchObject({
       result: { findings: [], untrusted: { unchecked: [] } },
     });
   });
@@ -167,10 +155,9 @@ describe('audit', () =>
   it('refuses a package outside the lockfile before it asks the registry', async () =>
   {
     const { machine } = await createSpecInstalledCheckout();
+    const answer = await runSpecTool({ machine: machine, tool: auditTool, input: { package: 'circles' } });
 
-    fakeRegistry.requests.splice(0);
-
-    expect((await runTool(machine, auditTool, { package: 'circles' })).document).toMatchObject({
+    expect(answer.document).toMatchObject({
       error: { code: 'not-in-graph' },
     });
     expect(fakeRegistry.requests).toEqual([]);
@@ -190,7 +177,13 @@ describe('add_package', () =>
 
     serveSpecPackage('circles', { version: '1.2.0' });
 
-    expect(await runTool(checkout.machine, addPackageTool, { package: 'circles', range: '^1.1.0' })).toMatchObject({
+    const answer = await runSpecTool({
+      machine: checkout.machine,
+      tool: addPackageTool,
+      input: { package: 'circles', range: '^1.1.0' },
+    });
+
+    expect(answer).toMatchObject({
       isError: false,
       document: {
         result: {
@@ -212,7 +205,11 @@ describe('add_package', () =>
 
     serveSpecPackage('circles', { platform: 'refused' });
 
-    const answer = await runTool(checkout.machine, addPackageTool, { package: 'circles' });
+    const answer = await runSpecTool({
+      machine: checkout.machine,
+      tool: addPackageTool,
+      input: { package: 'circles' },
+    });
 
     expect(answer).toMatchObject({ isError: true, document: { error: { code: 'version-not-accepted' } } });
     expect(await loadManifestText(checkout)).toBe(manifestText);
@@ -231,9 +228,10 @@ describe('add_package', () =>
     const manifestText = await loadManifestText(checkout);
 
     serveSpecPackage('circles');
-    fakeRegistry.requests.splice(0);
 
-    expect((await runTool(checkout.machine, addPackageTool, input)).isError).toBe(true);
+    const answer = await runSpecTool({ machine: checkout.machine, tool: addPackageTool, input: input });
+
+    expect(answer.isError).toBe(true);
     expect(fakeRegistry.requests).toEqual([]);
     expect(await loadManifestText(checkout)).toBe(manifestText);
   });
