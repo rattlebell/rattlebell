@@ -142,6 +142,10 @@ Check the memory available to the engine and to the container before you retry. 
 
 ### Faults of the emulation
 
+On Apple silicon and other machines that emulate x86-64, `bell` checks the emulation before it downloads a missing Linux toolchain or proof kit for a run or for [bell fetch](/docs/offline). It starts the loader in the compiler image with no folders mounted. If the loader cannot start or reports that AVX2 is unavailable, the command stops before it asks for the archives.
+
+The check can download the image itself. It skips a run with [--offline](/docs/offline), a run that already has the archives it needs, and a [native Mac build](#build-natively-on-a-mac). If the loader gives no information about AVX2, the compiler runs as usual.
+
 Two faults of the emulation carry the code `host-unsupported`. The second one is a notice where a program of `bell run` or `bell x` stops so, and the command exits with the status of the program:
 
 - Docker runs no x86-64 program at all, and nothing starts, neither the compiler nor a program of `bell run` or `bell x`. On Linux, register the amd64 emulation with `docker run --privileged --rm tonistiigi/binfmt --install amd64`. On macOS, turn on Rosetta for x86-64/amd64 emulation in the settings of Docker Desktop.

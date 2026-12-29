@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type {
   ChildProcessEnd,
@@ -253,22 +253,22 @@ export const removeDockerContainer = (
 // timeout, its name may already belong to the container of another bell.
 export const runDockerContainer = async (
   params: DockerCall & {
-    run: DockerRun;
+    // A run that shares no work with another leaves the name out and gets one of its own.
+    run: Omit<DockerRun, 'containerName'> & { containerName?: string; };
     timeout: ChildProcessTimeout | null;
     onLine: ChildProcessLineReporter;
   },
 ): Promise<BellResult<ChildProcessEnd>> =>
 {
+  const containerName = params.run.containerName ?? `rattlebell-${randomUUID()}`;
   const removeOwnContainer = (): Promise<boolean> =>
   {
-    return removeDockerContainer({ ...params, containerName: params.run.containerName });
+    return removeDockerContainer({ ...params, containerName: containerName });
   };
 
-  // The new run takes the name on purpose, also from a container another bell still runs, whose run ends by it: the
-  // name stands for work only one container at a time may do.
-  const interrupted = await removeOwnContainer();
-
-  if (interrupted)
+  // An explicit name stands for work only one container at a time may do. Take it from a container
+  // another bell still runs, whose run ends by it.
+  if (params.run.containerName !== undefined && await removeOwnContainer())
   {
     return { success: true, value: { kind: 'killed', signal: 'SIGINT' } };
   }
@@ -277,7 +277,7 @@ export const runDockerContainer = async (
   let hasExecFormatError = false;
   let hasForcedClientExit = false;
   const outcome = await runChildProcess({
-    command: planDockerRun(params.run),
+    command: planDockerRun({ ...params.run, containerName: containerName }),
     forwardedSignals: stopSignals,
     folderPath: params.folderPath,
     env: params.env,

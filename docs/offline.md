@@ -27,6 +27,8 @@ A project without a [pin](/docs/toolchains#the-pin) gets its packages alone, and
 
 On a machine that cannot run the compiler, such as one with Windows on ARM or one where Docker does not answer, `bell fetch` in a project with a pin ends with that error. By then it has loaded the documents, the tarballs, and the list of the toolchains, so `bell install --offline` works there all the same.
 
+On Apple silicon, `bell fetch` brings the native Mac toolchain first if the lockfile names one. It [checks x86-64 emulation](/docs/building#faults-of-the-emulation) in the Docker image before downloading a missing Linux toolchain or proof kit. If that check fails, you can still use the native Mac toolchain.
+
 ## --offline
 
 `--offline` is a global option, so it goes with every command. `bell` then sends no request, takes everything from your machine, and says how old it is:
