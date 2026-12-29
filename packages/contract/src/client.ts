@@ -73,28 +73,56 @@ const buildUnreachableError = (url: string): BellError =>
   };
 };
 
-const certificateDateCodes = ['CERT_NOT_YET_VALID', 'CERT_HAS_EXPIRED'];
-
-const isCertificateDateFault = (fetchError: unknown): boolean =>
+// Node's fetch keeps a system error as its cause. Only name what the code tells us, since the text of the cause may
+// hold parts of the URL that the caller left out of the address.
+const describeConnectionFault = (address: string, error: unknown): BellError | null =>
 {
-  return fetchError instanceof Error
-    && isSystemError(fetchError.cause)
-    && certificateDateCodes.includes(fetchError.cause.code);
+  if (!(error instanceof Error) || !isSystemError(error.cause))
+  {
+    return null;
+  }
+
+  switch (error.cause.code)
+  {
+    case 'CERT_NOT_YET_VALID':
+    case 'CERT_HAS_EXPIRED':
+      return {
+        code: 'registry-unreachable',
+        message:
+          `The connection to ${address} failed: by the clock of this machine, a certificate on the way is not valid.`,
+        fix:
+          'Set the clock of this machine to the right time, then run the command again. If the clock is right already, report this message to the maintainers of rattlebell.',
+      };
+    case 'CERT_UNTRUSTED':
+    case 'DEPTH_ZERO_SELF_SIGNED_CERT':
+    case 'SELF_SIGNED_CERT_IN_CHAIN':
+    case 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY':
+    case 'UNABLE_TO_VERIFY_LEAF_SIGNATURE':
+      return {
+        code: 'registry-unreachable',
+        message: `The connection to ${address} failed because a certificate on the way could not be verified.`,
+        fix:
+          'Check the certificate chain. If your network uses its own certificate authority, set NODE_EXTRA_CA_CERTS to its trusted PEM file before starting bell.',
+      };
+    case 'ENOTFOUND':
+    case 'EAI_AGAIN':
+      return {
+        code: 'registry-unreachable',
+        message: `The connection to ${address} failed while looking up a host name.`,
+        fix: 'Check the registry URL and the DNS settings of your network, then run the command again.',
+      };
+    case 'ECONNREFUSED':
+      return {
+        code: 'registry-unreachable',
+        message: `The connection to ${address} was refused.`,
+        fix: 'Check the host and port in the registry URL and that the service is running, then try again.',
+      };
+    default:
+      return null;
+  }
 };
 
-const buildCertificateDateError = (address: string): BellError =>
-{
-  return {
-    code: 'registry-unreachable',
-    message:
-      `The connection to ${address} failed: by the clock of this machine, a certificate on the way is not valid.`,
-    fix:
-      'Set the clock of this machine to the right time, then run the command again. If the clock is right already, report this message to the maintainers of rattlebell.',
-  };
-};
-
-// The answer of a server, whatever its status. A wrong clock fails every connection, which reads like a lost network
-// unless the error names it.
+// The answer of a server, whatever its status.
 export const fetchAnswer = async (params: {
   fetch: typeof fetch;
   url: string;
@@ -112,11 +140,38 @@ export const fetchAnswer = async (params: {
   {
     return {
       success: false,
-      error: isCertificateDateFault(e)
-        ? buildCertificateDateError(params.address)
-        : params.buildUnansweredError(params.address),
+      error: describeConnectionFault(params.address, e) ?? params.buildUnansweredError(params.address),
     };
   }
+};
+
+// For a refusal without a BellError, such as a gateway's page during an outage. A retry of a write needs care.
+const buildRefusedError = (address: string, status: number): BellError =>
+{
+  if (status === 429)
+  {
+    return {
+      code: 'rate-limited',
+      message: `Too many requests reached ${address} (status 429). Try again later.`,
+      fix: 'Wait before running the command again.',
+    };
+  }
+
+  if (status === 408 || status >= 500)
+  {
+    return {
+      code: 'registry-unreachable',
+      message: `The registry could not serve the request at ${address} (status ${status}).`,
+      fix: 'Try again later. If the command changes the registry, check whether the change took effect first.',
+    };
+  }
+
+  return {
+    code: 'internal',
+    message: `The registry refused the request at ${address} (status ${status}).`,
+    fix:
+      'Check the registry URL and your access to it. If the request keeps failing, report the status to the registry operator.',
+  };
 };
 
 const buildUnreadableError = (url: string, status: number): BellError =>
@@ -193,7 +248,7 @@ const readAnswer = async (params: {
 
     return {
       success: false,
-      error: error.success ? error.data : buildUnreadableError(params.url, params.answer.status),
+      error: error.success ? error.data : buildRefusedError(params.url, params.answer.status),
     };
   }
 
@@ -480,6 +535,19 @@ const compilerArchiveKindTexts: Record<CompilerArchiveKind, string> = {
   'proof-kit': 'proof kit archive',
 };
 
+// Only an absent file warrants choosing another version. A registry can give a more specific reason in its own words.
+const readArchiveRefusal = async (address: string, answer: Response, missing: BellError): Promise<BellError> =>
+{
+  const error = bellErrorSchema.safeParse(await readRefusalJson(answer));
+
+  if (error.success)
+  {
+    return error.data;
+  }
+
+  return answer.status === 404 || answer.status === 410 ? missing : buildRefusedError(address, answer.status);
+};
+
 export const createRegistryClient = (params: RegistryClientParams): RegistryClient =>
 {
   return {
@@ -492,12 +560,12 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
         buildUnansweredError: buildUnreachableError,
         readRefusedError: (address, answer) =>
         {
-          return {
+          return readArchiveRefusal(address, answer, {
             code: 'not-found',
             message: `The registry holds no tarball at ${address} (status ${answer.status}).`,
             fix:
               'The version may have been unpublished. Run `bell install` without the frozen lockfile to resolve again, or pick another version.',
-          };
+          });
         },
       });
     },
@@ -509,11 +577,11 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
         buildUnansweredError: buildUnreachableError,
         readRefusedError: (address, answer) =>
         {
-          return {
+          return readArchiveRefusal(address, answer, {
             code: 'toolchain-not-found',
             message: `The registry holds no toolchain archive at ${address} (status ${answer.status}).`,
             fix: 'Run `bell toolchain ls` to see the verified toolchains, then install one of them.',
-          };
+          });
         },
       });
     },

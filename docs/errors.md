@@ -135,6 +135,10 @@ These codes come from a command with [--offline](/docs/offline) or `RATTLEBELL_O
 
 A command without `--offline` that does not reach the registry ends with `registry-unreachable`, also where the store holds all it needs; [Offline](/docs/offline#bell-never-goes-offline-by-itself) says why. The code also stands for a clock of your machine that is wrong by so much that no certificate is valid by it. The message then names the clock, and the fix is to set it right.
 
+Where the system gives a cause, the message also tells a failed host lookup from a refused connection or a certificate the system cannot verify. For a network with its own certificate authority, ask the operator for its trusted PEM file and set `NODE_EXTRA_CA_CERTS` to that file before starting `bell`.
+
+If a download gets a 429 (`rate-limited`) or the registry is temporarily unavailable (`registry-unreachable`), wait and try again with the same lockfile. A 404 or 410 for a tarball can mean the version is gone. Where the registry gives a more specific reason, `bell` shows it.
+
 ## Install errors
 
 This code comes from each command that [runs the compiler](/docs/building#where-the-compiler-runs), which works with the installed packages:
