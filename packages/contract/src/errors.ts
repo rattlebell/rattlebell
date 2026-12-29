@@ -68,6 +68,7 @@ export const bellErrorStatus = {
   'foreign-manifest-not-found': null,
   'invalid-foreign-manifest': null,
   'invalid-lockfile': null,
+  'earlier-lockfile-not-found': null,
   'invalid-credentials': null,
   'upload-failed': null,
   'build-failed': null,
