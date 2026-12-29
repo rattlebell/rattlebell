@@ -31,15 +31,16 @@ Use `bell search <word>... --all` to follow every page the registry offers, in t
 
 A keyword that has no normal form, and a search with too many words or characters, fail with `invalid-request` before `bell` asks the registry.
 
-Each line shows the name, the newest published version that is not yanked, and the description:
+Each line shows the name, the newest published version that is not yanked, and the description. When the registry supplies [scores](#the-score-of-a-package) or [star counts](#the-stars-of-a-package), they appear in their own columns. A dash means the figure is unavailable. A zero is a measured value.
 
 ```sh
 $ bell search file
-file_path 1.2.0: Paths of files, parsed and joined without surprises.
-@acme/file_watch 0.3.1: Watches a folder for changed files.
+Package           Version  Score  Stars  Description
+file_path         1.2.0    87.4   12     Paths of files, parsed and joined without surprises.
+@acme/file_watch  0.3.1    -      0      Watches a folder for changed files.
 ```
 
-A package whose every version was unpublished or [yanked](/docs/unpublishing#yanking) shows `(no version to add)` in place of its version. One whose proof the platform check refused shows `(the platform refused its proof)` behind its version. When no package matches, `bell search` says so.
+A package whose every version was unpublished or [yanked](/docs/unpublishing#yanking) shows `no version to add` in place of its version. One whose proof the platform check refused shows `(the platform refused its proof)` behind its version. A score always belongs to the newest version the platform accepted, which can be older than the one listed. When no package matches, `bell search` says so.
 
 With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the [score](/docs/package-scores) of the package or `null`, the number of its [stars](#the-stars-of-a-package) or `null`, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
 
@@ -82,6 +83,17 @@ Version  State        Published                 Publisher             Platform c
 The versions stand in the order of their numbers, the lowest first. A dash in the Publisher column means that the registry recorded no publisher for that version. A package without a published version that is not yanked shows no repository and no keywords. When the registry does not answer the weekly downloads, `bell info` shows the package without them. A name the registry does not hold fails with `not-found`.
 
 An unpublished version keeps its line, because its number stays taken; see [Unpublishing](/docs/unpublishing).
+
+### Score and stars
+
+```sh
+bell info @acme/file_path --stats
+bell info @acme/file_path@1.2.3 --stats --json
+```
+
+Add `--stats` to see the [contract score](/docs/package-scores) and how many accounts have starred the package. The score names the version it measures, even when you ask about a different version. The star count covers the whole package.
+
+Only `--stats` makes the two extra requests. If one fails, you still see the other figure and the package. Both figures are unavailable [offline](/docs/offline). The [JSON result](/docs/json-output) includes the levels behind the score.
 
 ### Programs of a package
 
@@ -152,7 +164,7 @@ The score says how much the contracts of a package tell you, from 0 to 100 with 
 - on the page of a package, and in the preview image of a link to it;
 - in the suggestions of the search.
 
-`bell` shows no score in its text yet; `bell search --json` holds it as `score`, without its decimal place, and as `scoreTenths`, in tenths of a point.
+`bell search` shows the score beside the package. In `bell search --json`, `score` holds the whole part and `scoreTenths` holds the score in tenths of a point. Use [bell info --stats](#score-and-stars) to see which version earned it.
 
 ### The stars of a package
 
@@ -162,4 +174,4 @@ The number of stars is public and covers all time, unlike the weekly downloads. 
 
 The home page and [/trending](/trending) name the packages with the most stars, and [/packages](/packages) also sorts by stars, the most first. Stars do not change the order of a search; see [how a package matches](#how-a-package-matches).
 
-`bell` shows no stars in its text; `bell search --json` holds their number.
+`bell search` and [bell info --stats](#score-and-stars) show the number of stars. In `bell search --json`, each listing holds it in `starCount`.

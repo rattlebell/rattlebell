@@ -1117,8 +1117,14 @@ export const commandCatalogue = {
     group: 'registry',
     alias: null,
     summary: 'Show a package of the registry with its versions.',
-    usage: 'bell info <name>[@<version>]',
-    options: {},
+    usage: 'bell info <name>[@<version>] [--stats]',
+    options: {
+      stats: {
+        type: 'boolean',
+        default: false,
+        description: 'Ask for the stars of the package and the contract score of its newest accepted version.',
+      },
+    },
     allowPositionals: true,
     guide: findingPackagesGuide,
     note:

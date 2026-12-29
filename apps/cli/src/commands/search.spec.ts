@@ -17,7 +17,6 @@ const fileListing = packageListingSchema.parse({
   description: 'Paths of files.',
   latestVersion: '1.2.3',
   latestVersionCheckState: 'accepted',
-  starCount: 12,
   updatedAt: '2026-01-01T00:00:00.000Z',
   weeklyDownloads: 42,
 });
@@ -365,5 +364,59 @@ Similar names:
     });
 
     expect(writes).toBe(0);
+  });
+
+  it('uses the score and stars of each listing without asking for them separately', async () =>
+  {
+    const packages = [
+      { ...fileListing, score: 87, scoreTenths: 874, starCount: 1234 },
+      { ...fileListing, score: 0, scoreTenths: 0, starCount: 0 },
+      { ...fileListing, score: 87 },
+      fileWatchListing,
+    ];
+    const run = await runSearch({ positionals: ['file'], answers: [buildFoundAnswer({ packages: packages })] });
+
+    expect(run.requestedUrls).toHaveLength(1);
+    expect(run.outcome).toEqual({ success: true, value: buildSearchResult({ packages: packages }) });
+    const drawn = drawSpecResult(searchCommand, buildSearchResult({ packages: packages }));
+
+    for (const text of [drawn.plain, drawn.person])
+    {
+      expect(text).toMatch(/Package +Version +Score +Stars +Description/u);
+      expect(text).toMatch(/1\.2\.3 +87\.4 +1,234 +Paths/u);
+      expect(text).toMatch(/1\.2\.3 +0\.0 +0 +Paths/u);
+      expect(text).toMatch(/1\.2\.3 +87 +- +Paths/u);
+      expect(text).toMatch(/no version to add +- +- +Watches/u);
+    }
+  });
+
+  it('shows only the columns the registry sends, including for similar names', () =>
+  {
+    const result = buildSearchResult({
+      packages: [{ ...fileListing, score: 100, scoreTenths: 1000 }],
+      similarPackages: [{ ...fileWatchListing, starCount: 5 }],
+    });
+    const drawn = drawSpecResult(searchCommand, result);
+
+    for (const text of [drawn.plain, drawn.person])
+    {
+      expect(text).toMatch(/Package +Version +Score +Description/u);
+      expect(text).toMatch(/1\.2\.3 +100\.0 +Paths/u);
+      expect(text).toMatch(/Package +Version +Stars +Description/u);
+      expect(text).toMatch(/no version to add +5 +Watches/u);
+    }
+  });
+
+  it('explains why a version without acceptance can appear beside a score', () =>
+  {
+    const scored = { ...refusedListing, score: 88 };
+    const result = buildSearchResult({ packages: [scored], similarPackages: [scored] });
+    const drawn = drawSpecResult(searchCommand, result);
+
+    for (const text of [drawn.plain, drawn.person])
+    {
+      expect(text.match(/newest accepted version/gu)).toHaveLength(1);
+      expect(text).toContain('the platform refused its proof');
+    }
   });
 });

@@ -71,7 +71,7 @@ const runInfo = async (positionals: string[], answers: Response[], cwd = '/proje
 }> =>
 {
   const spec = buildRecordingSpecContext({ cwd: cwd, answers: answers });
-  const outcome = await infoCommand.run({ options: {}, positionals: positionals }, spec.context);
+  const outcome = await infoCommand.run({ options: { stats: false }, positionals: positionals }, spec.context);
 
   return {
     outcome: outcome,
@@ -225,7 +225,7 @@ describe('bell info', () =>
       answers: [Response.json(refused), Response.json(downloads)],
     });
     const info = getSpecValue(
-      await infoCommand.run({ options: {}, positionals: [exact] }, {
+      await infoCommand.run({ options: { stats: false }, positionals: [exact] }, {
         ...spec.context,
         offline: { getOldestLoadTime: () => null },
       }),
@@ -407,7 +407,7 @@ describe('bell info', () =>
         cwd: '/project',
         answers: [Response.json(error, { status: offline ? 404 : 401 }), Response.json(downloads)],
       });
-      const outcome = await infoCommand.run({ options: {}, positionals: [exact] }, {
+      const outcome = await infoCommand.run({ options: { stats: false }, positionals: [exact] }, {
         ...spec.context,
         offline: offline ? { getOldestLoadTime: () => null } : null,
       });
@@ -448,6 +448,116 @@ describe('bell info', () =>
     });
 
     expect(writes).toBe(0);
+  });
+});
+
+describe('bell info --stats', () =>
+{
+  const score = {
+    state: 'scored',
+    version: '1.2.0',
+    score: 87,
+    scoreTenths: 874,
+    measuredAt: '2026-01-01T00:00:00.000Z',
+    dimensions: [{ dimension: 'terminates', level: 'good' }],
+    contractCoverage: 'good',
+    trustBase: 'nothing-assumed',
+    misleadingContracts: 'none-found',
+    stability: 'stable',
+  };
+  const input = { options: { stats: true }, positionals: ['@acme/file_path'] };
+  const unavailable = (): Response =>
+    Response.json({
+      code: 'not-found',
+      message: 'No such route.',
+      fix: 'Try again later.',
+    }, { status: 404 });
+
+  it('names the version that earned the score and keeps its measurements even for a different exact version', async () =>
+  {
+    const versions = buildInfoDocument([
+      buildInfoVersion({ version: '1.2.0' }),
+      buildInfoVersion({ version: '1.2.3', platform: 'not-checked' }),
+    ]);
+    const spec = buildRecordingSpecContext({
+      cwd: '/project',
+      answers: [
+        Response.json(versions),
+        Response.json(downloads),
+        Response.json(score),
+        Response.json({ starCount: 1234 }),
+      ],
+    });
+    const info = getSpecValue(
+      await infoCommand.run({
+        ...input,
+        positionals: ['@acme/file_path@1.2.3'],
+      }, spec.context),
+    );
+
+    expect(spec.requestedUrls).toEqual([
+      DOCUMENT_URL,
+      DOWNLOADS_URL,
+      'https://r.test/api/v1/packages/acme__file_path/score',
+      'https://r.test/api/v1/packages/acme__file_path/stars',
+    ]);
+    expect(info.stats).toEqual({ score: score, starCount: 1234 });
+    expect(info.versionDetail?.version).toBe('1.2.3');
+    const drawn = drawSpecResult(infoCommand, info);
+
+    for (const text of [drawn.plain, drawn.person])
+    {
+      expect(text).toMatch(/Contract score +87\.4 \(1\.2\.0\)/u);
+      expect(text).toMatch(/Package stars +1,234/u);
+    }
+  });
+
+  it.each([
+    { reading: { state: 'not-scored' }, text: 'not scored yet' },
+    { reading: { state: 'no-public-functions', version: '1.2.3' }, text: 'no public functions (1.2.3)' },
+    { reading: { ...score, score: 0, scoreTenths: 0 }, text: '0.0 (1.2.0)' },
+    { reading: { ...score, score: 100, scoreTenths: 1000 }, text: '100.0 (1.2.0)' },
+  ])('shows $text even if the registry has no stars route', async ({ reading, text }) =>
+  {
+    const spec = buildRecordingSpecContext({
+      cwd: '/project',
+      answers: [Response.json(document), Response.json(downloads), Response.json(reading), unavailable()],
+    });
+    const info = getSpecValue(await infoCommand.run(input, spec.context));
+    const plain = drawSpecResult(infoCommand, info).plain;
+
+    expect(info.stats).toEqual({ score: reading, starCount: null });
+    expect(plain).toContain(text);
+    expect(plain).toMatch(/Package stars +unavailable/u);
+  });
+
+  it('keeps zero stars when the score cannot be read', async () =>
+  {
+    const spec = buildRecordingSpecContext({
+      cwd: '/project',
+      answers: [Response.json(document), Response.json(downloads), unavailable(), Response.json({ starCount: 0 })],
+    });
+    const info = getSpecValue(await infoCommand.run(input, spec.context));
+
+    expect(info.stats).toEqual({ score: null, starCount: 0 });
+    expect(drawSpecResult(infoCommand, info).plain).toMatch(/Package stars +0\n/u);
+  });
+
+  it('does not request the optional readings offline', async () =>
+  {
+    const spec = buildRecordingSpecContext({
+      cwd: '/project',
+      answers: [Response.json(document), Response.json(downloads)],
+    });
+    const info = getSpecValue(
+      await infoCommand.run(input, {
+        ...spec.context,
+        offline: { getOldestLoadTime: () => null },
+      }),
+    );
+
+    expect(info.stats).toEqual({ score: null, starCount: null });
+    expect(spec.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
   });
 });
 
