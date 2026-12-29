@@ -78,6 +78,9 @@ export type ProgramRouteKind = ProgramRoute['kind'];
 // one, such as `bell x` or `bell add -g`, by its name in the catalogue.
 export type CompilerCommandText = BuildCommand['text'] | `bell ${CommandName}`;
 
+// They read what changed with a compiler that is on this machine, and go on without one.
+export type ReviewingCommandText = 'bell add' | 'bell update';
+
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 
 // A CPU nobody can read, null, counts as one without AVX2.

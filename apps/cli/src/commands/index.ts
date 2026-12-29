@@ -16,6 +16,7 @@ import {
 } from './advisory.ts';
 import { auditCommand } from './audit.ts';
 import { buildCommand } from './build.ts';
+import { capabilitiesCommand } from './capabilities.ts';
 import { checkCommand } from './check.ts';
 import { buildCompletionCommand } from './completion.ts';
 import { deprecateCommand } from './deprecate.ts';
@@ -74,6 +75,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   outdated: bindCatalogueCommand('outdated', outdatedCommand),
   diff: bindCatalogueCommand('diff', diffCommand),
   audit: bindCatalogueCommand('audit', auditCommand),
+  capabilities: bindCatalogueCommand('capabilities', capabilitiesCommand),
   ls: bindCatalogueCommand('ls', lsCommand),
   tree: bindCatalogueCommand('tree', treeCommand),
   why: bindCatalogueCommand('why', whyCommand),

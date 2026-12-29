@@ -11,6 +11,7 @@ import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import type { KnownProof } from '../resolve/known-proof.ts';
 import type { CompilerCommandText } from '../toolchain/host.ts';
+import type { LockedRegistryVersion } from './locked-packages.ts';
 
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
 import { packageArchiveRules } from '@rattlebell/archive/rules';
@@ -44,12 +45,9 @@ declare const remainsFolderNameBrand: unique symbol;
 // The name of a .prune-<uuid> folder, the remains of an interrupted prune.
 export type RemainsFolderName = string & { [remainsFolderNameBrand]: true; };
 
-// The archive of a version as the store holds it: a lockfile that pins another integrity for the version names another
-// archive, which the store keeps in a folder of its own.
-type StoredPackageKey = {
-  name: PackageName;
-  version: Version;
-  integrity: Integrity;
+// What the compiler read of a package version, which holds for the sources the text names alone.
+export type CapabilityReadingKey = LockedRegistryVersion & {
+  sourcesText: string;
 };
 
 // What the name of a version folder says. The integrity is null for a folder of the layout before the integrity named
@@ -109,11 +107,11 @@ export type ProjectWorkFolder = {
 };
 
 // The global store of unpacked packages, one folder per version and archive integrity, shared by every project of the
-// user. The integrity is part of the place, so a folder is only ever read under the integrity its archive was checked
+// user, so a lockfile that pins another integrity for a version names another folder. The integrity is part of the place, so a folder is only ever read under the integrity its archive was checked
 // against: a version the store holds from another registry, with other bytes, is never taken for the one a lockfile pins.
 export type PackageStore = {
   rootFolderPath: string;
-  has: (key: StoredPackageKey) => Promise<boolean>;
+  has: (key: LockedRegistryVersion) => Promise<boolean>;
   // Unpacks the archive into the store after its integrity holds; the folder of the version appears whole or not at all.
   // Consumes the archive stream whatever it answers: a stream it does not read, it destroys.
   add: (params: {
@@ -122,7 +120,7 @@ export type PackageStore = {
     archive: Readable;
     expectedIntegrity: Integrity;
   }) => Promise<BellResult<{ folderPath: string; }>>;
-  getPackageFolderPath: (key: StoredPackageKey) => string;
+  getPackageFolderPath: (key: LockedRegistryVersion) => string;
   // Records the project by a back link to its realpath, so a prune reads the links of the project.
   saveLinkedProject: (projectFolderPath: string) => Promise<BellResult<null>>;
   loadLinkedProjects: () => Promise<BellResult<LinkedProject[]>>;
@@ -380,7 +378,7 @@ const loadLinkedProject = async (
 
 export const createPackageStore = (rootFolderPath: string): PackageStore =>
 {
-  const versions = createUnpackedArchiveStore<StoredPackageKey>({
+  const versions = createUnpackedArchiveStore<LockedRegistryVersion>({
     rootFolderPath: rootFolderPath,
     rules: packageArchiveRules,
     toRelativeFolderPath: (key) =>
