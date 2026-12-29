@@ -16,6 +16,9 @@ export const PROGRAMS_FOLDER_NAME = 'bins';
 // The internal crates of a package: each folder below crates/ is one, named after the package and that folder.
 export const INTERNAL_CRATES_FOLDER_NAME = 'crates';
 
+// The folders that hold crates of a package, and of no crate in it.
+export const packageCratesFolderNames = [PROGRAMS_FOLDER_NAME, INTERNAL_CRATES_FOLDER_NAME];
+
 // The name a new project takes stands first.
 export const crateRootFileNames: Record<ProofCrate['kind'], [string, ...string[]]> = {
   library: ['lib.rt', 'lib.rs'],

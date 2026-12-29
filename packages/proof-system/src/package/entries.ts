@@ -28,12 +28,6 @@ export const buildEntryFault = (fault: string): PackageEntryFault =>
   return { kind: 'fault', fault: fault };
 };
 
-// An author chose the path, so no character of it may steer the terminal that shows the fault.
-export const formatEntryPath = (path: string): string =>
-{
-  return formatAsciiJsonString(path);
-};
-
 export const listEntries = (folderPath: string): Promise<Dirent[]> =>
 {
   return readdir(folderPath, { withFileTypes: true });
@@ -83,11 +77,8 @@ const loadFolderEntry = async (packageFolderPath: string, path: string, entry: D
 };
 
 // What stands directly below a folder of the package, in the order of the names and without one that starts with a dot.
-// The kind alone where the folder itself is a link or a package of its own; none where it is no folder.
-export const loadFolderEntries = async (
-  packageFolderPath: string,
-  folderName: string,
-): Promise<FolderEntry[] | 'link' | 'nested-package'> =>
+// The folder itself, as the one entry, where it is a link or a package of its own; none where it is no folder.
+export const loadFolderEntries = async (packageFolderPath: string, folderName: string): Promise<FolderEntry[]> =>
 {
   const packageEntry = (await listEntries(packageFolderPath)).find((entry) => entry.name === folderName);
   const folder = packageEntry === undefined
@@ -101,7 +92,7 @@ export const loadFolderEntries = async (
 
   if (folder.kind !== 'folder')
   {
-    return folder.kind;
+    return [folder];
   }
 
   const shownEntries = folder.entries
@@ -122,6 +113,14 @@ export const loadFolderEntries = async (
   return folderEntries;
 };
 
+// The folders among them that belong to this package.
+export const loadOwnFolders = async (packageFolderPath: string, folderName: string): Promise<FolderEntryFolder[]> =>
+{
+  const entries = await loadFolderEntries(packageFolderPath, folderName);
+
+  return entries.filter((entry) => entry.kind === 'folder');
+};
+
 // What a reader does with a folder that would hold a part of the package and is a package of its own.
 export type NestedPackageRule = 'left-alone' | 'refused';
 
@@ -135,11 +134,6 @@ type PackageEntriesParams<TEntry> = {
   readEntry: (entry: FolderEntryFile | FolderEntryFolder) => Promise<PackageEntry<TEntry> | null>;
 };
 
-const buildLinkFault = (pathText: string, linkClause: string): PackageEntryFault =>
-{
-  return buildEntryFault(`${pathText} is a link, and ${linkClause}`);
-};
-
 const judgeNestedPackage = (path: string, rule: NestedPackageRule): PackageEntryFault | null =>
 {
   switch (rule)
@@ -149,7 +143,7 @@ const judgeNestedPackage = (path: string, rule: NestedPackageRule): PackageEntry
     case 'refused':
       return buildEntryFault(
         `the folder ${
-          formatEntryPath(path)
+          formatAsciiJsonString(path)
         } holds a ${MANIFEST_FILE_NAME}, so it is a package of its own and no part of this one`,
       );
   }
@@ -163,7 +157,11 @@ const readFolderEntry = async <TEntry>(
   switch (entry.kind)
   {
     case 'link':
-      return buildLinkFault(formatEntryPath(entry.path), params.linkClause);
+    {
+      const pathText = entry.path === params.folderName ? entry.path : formatAsciiJsonString(entry.path);
+
+      return buildEntryFault(`${pathText} is a link, and ${params.linkClause}`);
+    }
     case 'nested-package':
       return judgeNestedPackage(entry.path, params.nestedPackages);
     case 'file':
@@ -172,38 +170,17 @@ const readFolderEntry = async <TEntry>(
   }
 };
 
-const readFolderEntries = async <TEntry>(
-  params: PackageEntriesParams<TEntry>,
-): Promise<(PackageEntry<TEntry> | null)[]> =>
-{
-  const folderEntries = await loadFolderEntries(params.packageFolderPath, params.folderName);
-
-  if (folderEntries === 'link')
-  {
-    return [buildLinkFault(params.folderName, params.linkClause)];
-  }
-
-  if (folderEntries === 'nested-package')
-  {
-    return [judgeNestedPackage(params.folderName, params.nestedPackages)];
-  }
-
-  const readEntries: (PackageEntry<TEntry> | null)[] = [];
-
-  for (const entry of folderEntries)
-  {
-    readEntries.push(await readFolderEntry(params, entry));
-  }
-
-  return readEntries;
-};
-
 // Reads what the entries of one folder of the package are. A link is a fault, whatever it leads to.
 export const loadPackageEntries = async <TEntry>(
   params: PackageEntriesParams<TEntry>,
 ): Promise<PackageEntries<TEntry>> =>
 {
-  const readEntries = await readFolderEntries(params);
+  const readEntries: (PackageEntry<TEntry> | null)[] = [];
+
+  for (const entry of await loadFolderEntries(params.packageFolderPath, params.folderName))
+  {
+    readEntries.push(await readFolderEntry(params, entry));
+  }
 
   return {
     found: readEntries.flatMap((read) => read?.kind === 'found' ? [read.entry] : []),

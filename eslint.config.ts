@@ -113,14 +113,35 @@ const proofSystemPortPatterns: ImportPattern[] = [
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-system.ts'),
 ];
 
+const fileNameListFormat = new Intl.ListFormat('en');
+
+// A file outside a folder imports of it only its surface files.
+const forbidPastSurface = (params: {
+  // The folder as the file imports it. Every import that starts with it is refused but one of a surface file, so it ends
+  // in (?=/) where a sibling whose name starts the same is no part of the folder.
+  folderExpression: string;
+  surfaceFiles: string[];
+  // Who may import the surface files alone, up to the word only.
+  messageLead: string;
+}): ImportPattern =>
+{
+  const surfaceExpression = params.surfaceFiles.map((fileName) => fileName.replaceAll('.', '\\.')).join('|');
+
+  return {
+    regex: `^${params.folderExpression}(?!/(?:${surfaceExpression})$)`,
+    message: `${params.messageLead} ${fileNameListFormat.format(params.surfaceFiles)}.`,
+  };
+};
+
 // What makes a project out of packages, or a document out of an answer, serves every proof system, so it knows the
-// interface, the names of the folders of a package, the graph of crates, and no adapter.
+// interface, the names of the folders of a package, the graph of crates, and no adapter. The same holds for the files it
+// may import, which would otherwise lead to one.
 const proofSystemNeutralPatterns: ImportPattern[] = [
-  {
-    regex: '^\\.(?!/(?:proof-system|source-folders|crate/graph)\\.ts$)',
-    message:
-      'This file serves every proof system: it imports of its package only ./proof-system.ts, ./source-folders.ts, and ./crate/graph.ts.',
-  },
+  forbidPastSurface({
+    folderExpression: '\\.',
+    surfaceFiles: ['proof-system.ts', 'source-folders.ts', 'crate/graph.ts'],
+    messageLead: 'This file serves every proof system: it imports of the src folder of its package only',
+  }),
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'A file of packages/proof-system that knows no adapter'),
 ];
 
@@ -145,33 +166,16 @@ const terminalFolderPattern: ImportPattern = {
     'A command reports events and returns data; the folder terminal alone renders them, and of apps/cli/src, bell.ts and main.ts alone call it.',
 };
 
-// A file outside a folder imports of it only its surface files.
-const forbidPastSurface = (params: {
-  // The folder as the file imports it.
-  folderExpression: string;
-  surfaceFiles: string[];
-  message: string;
-}): ImportPattern =>
-{
-  const surfaceExpression = params.surfaceFiles.map((fileName) => `${fileName.replaceAll('.', '\\.')}$`).join('|');
-
-  return {
-    regex: `^${params.folderExpression}/(?!${surfaceExpression})`,
-    message: params.message,
-  };
-};
-
 const terminalEntryPattern = forbidPastSurface({
-  folderExpression: '\\./terminal',
+  folderExpression: '\\./terminal(?=/)',
   surfaceFiles: ['index.ts', 'process-terminal.ts'],
-  message: 'bell.ts and main.ts import of the folder terminal only index.ts and process-terminal.ts.',
+  messageLead: 'bell.ts and main.ts import of the folder terminal only',
 });
 
 const terminalPicturePattern = forbidPastSurface({
-  folderExpression: '(\\.\\./)+src/terminal',
+  folderExpression: '(\\.\\./)+src/terminal(?=/)',
   surfaceFiles: ['index.ts', 'process-terminal.ts', 'colors.ts', 'terminal-controls.ts'],
-  message:
-    'The terminal picture imports of src/terminal only index.ts, process-terminal.ts, colors.ts, and terminal-controls.ts.',
+  messageLead: 'The terminal picture imports of src/terminal only',
 });
 
 // The entry of the bundle, which says on the terminal that it does not run on this Node.js, and the program it loads.
@@ -321,17 +325,17 @@ const pureFiles: PureFile[] = [
   { file: 'packages/release/src/release-tag.ts' },
   { file: 'packages/release/src/third-party-notices.ts' },
   { file: 'packages/resolver/src/**' },
+  // Every file of each folder but those that touch the file system or start a program, and those of the specs.
+  { file: 'packages/proof-system/src/!(cargo-rattle|internal-crates|proof-crate|*.spec|*.fixtures).ts' },
+  { file: 'packages/proof-system/src/crate/!(folders|*.spec|*.fixtures).ts' },
+  { file: 'packages/proof-system/src/package/!(entries|programs|sources|tests|*.spec|*.fixtures).ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/!(format-sources|project-folder|tool-run|*.spec|*.fixtures).ts' },
+  // The last entry of a file wins, so these stand behind those of the folders.
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
   { file: 'packages/proof-system/src/proof-project.ts', patterns: proofSystemNeutralPatterns },
   { file: 'packages/proof-system/src/contracts-document.ts', patterns: proofSystemNeutralPatterns },
-  { file: 'packages/proof-system/src/proof-names.ts' },
-  { file: 'packages/proof-system/src/crate/graph.ts' },
-  { file: 'packages/proof-system/src/crate/uses.ts' },
-  { file: 'packages/proof-system/src/source-folders.ts' },
-  { file: 'packages/proof-system/src/source-text.ts' },
-  { file: 'packages/proof-system/src/tool-python.ts' },
-  // Every file of the folder but those that touch the file system or start a program, and those of the specs.
-  { file: 'packages/proof-system/src/cargo-rattle/!(format-sources|project-folder|tool-run|*.spec|*.fixtures).ts' },
+  { file: 'packages/proof-system/src/source-folders.ts', patterns: proofSystemNeutralPatterns },
+  { file: 'packages/proof-system/src/crate/graph.ts', patterns: proofSystemNeutralPatterns },
   {
     file: 'apps/cli/src/command-line.ts',
     // Called with args, parseArgs reads the line it is given and not process.argv.

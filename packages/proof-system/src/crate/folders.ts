@@ -7,10 +7,11 @@ import type { CrateFolder, PackageEntries, ProofCrate } from '../proof-system.ts
 
 import { join } from 'node:path';
 
+import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { PACKAGE_LOCAL_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { buildEntryFault, formatEntryPath, listEntries, loadPackageEntries } from '../package/entries.ts';
+import { buildEntryFault, listEntries, loadPackageEntries } from '../package/entries.ts';
 import { CODE_FOLDER_NAME, crateRootFileNames } from '../source-folders.ts';
 
 // Those of the regular files alone, the name a new project takes first.
@@ -57,7 +58,7 @@ const readCrateFolder = async <TNameSchema extends z.ZodType, TName>(
   folder: FolderEntryFolder,
 ): Promise<PackageEntry<CrateFolder<TName>>> =>
 {
-  const folderText = formatEntryPath(folder.path);
+  const folderText = formatAsciiJsonString(folder.path);
   const folderName = params.folderNameSchema.safeParse(folder.name);
 
   if (!folderName.success)
@@ -126,7 +127,7 @@ export const loadCrateFolders = async <TNameSchema extends z.ZodType, TName>(
       return language !== null && params.looseLanguages.includes(language)
         ? buildEntryFault(
           `${
-            formatEntryPath(entry.path)
+            formatAsciiJsonString(entry.path)
           } belongs to no ${params.noun}, since each one is a folder, such as ${params.exampleText}`,
         )
         : null;

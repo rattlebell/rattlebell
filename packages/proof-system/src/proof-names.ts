@@ -1,14 +1,14 @@
 import type { SourceFile } from './package/sources.ts';
 import type { ProofFinding } from './proof-system.ts';
 
-import { INTERNAL_CRATES_FOLDER_NAME, PROGRAMS_FOLDER_NAME, PROOFS_FOLDER_NAME } from './source-folders.ts';
+import { packageCratesFolderNames, PROOFS_FOLDER_NAME } from './source-folders.ts';
 
 // What a name in a proof says of a function, by the proofName of FunctionContract.
 
 // Such as proofs/Lib.antt, bins/serve/proofs/Lib.antt for a program, or crates/codec/proofs/Lib.antt for an internal
 // crate.
 const proofPathPattern = new RegExp(
-  `^(?:(?:${PROGRAMS_FOLDER_NAME}|${INTERNAL_CRATES_FOLDER_NAME})/[^/]+/)?${PROOFS_FOLDER_NAME}/`,
+  `^(?:(?:${packageCratesFolderNames.join('|')})/[^/]+/)?${PROOFS_FOLDER_NAME}/`,
   'u',
 );
 

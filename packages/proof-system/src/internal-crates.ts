@@ -5,6 +5,7 @@ import type { PackageEntry } from './package/entries.ts';
 import type { PackageRules } from './package/rules.ts';
 import type { CrateFolder, PackageEntries } from './proof-system.ts';
 
+import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import {
   buildInternalCrateName,
   internalCrateFolderNameSchema,
@@ -12,11 +13,8 @@ import {
 } from '@rattlebell/contract/names';
 
 import { findRootFileNames, loadCrateFolders } from './crate/folders.ts';
-import { buildEntryFault, formatEntryPath } from './package/entries.ts';
-import { CODE_FOLDER_NAME, INTERNAL_CRATES_FOLDER_NAME, PROGRAMS_FOLDER_NAME } from './source-folders.ts';
-
-// The folders that hold crates of a package, and of no crate in it.
-const packageCratesFolderNames = [PROGRAMS_FOLDER_NAME, INTERNAL_CRATES_FOLDER_NAME];
+import { buildEntryFault } from './package/entries.ts';
+import { CODE_FOLDER_NAME, INTERNAL_CRATES_FOLDER_NAME, packageCratesFolderNames } from './source-folders.ts';
 
 const judgeInternalCrate = (params: {
   packageName: PackageName;
@@ -24,7 +22,7 @@ const judgeInternalCrate = (params: {
   folder: ReadCrateFolder<InternalCrateFolderName>;
 }): PackageEntry<InternalCrateName> =>
 {
-  const folderText = formatEntryPath(params.folder.path);
+  const folderText = formatAsciiJsonString(params.folder.path);
   const cratesFolder = params.folder.entries.find((entry) =>
   {
     return packageCratesFolderNames.includes(entry.name) && entry.isDirectory();

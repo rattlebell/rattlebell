@@ -10,6 +10,7 @@ import type {
 import type { CrateCycle } from './crate/graph.ts';
 import type {
   CrateFolder,
+  CrateUser,
   PackageEntries,
   PackagePrograms,
   ProofCrate,
@@ -23,7 +24,7 @@ import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { getRootProgramName, listSortedPackageNames, splitInternalCrateName } from '@rattlebell/contract/names';
 
 import { buildCrateClosures, orderByUses } from './crate/graph.ts';
-import { crateRootFileNames } from './source-folders.ts';
+import { crateRootFileNames, getFileName } from './source-folders.ts';
 
 // What a proof takes from rattlebell.json, as the package or the project states it there.
 export type PackageManifest = Pick<ProjectManifest, 'name' | 'version' | 'root' | 'proof' | DependencyListName>;
@@ -51,9 +52,7 @@ export type ProofProjectResult = ProofProjectBuilt | ProofProjectFault;
 
 const getCrateKind = (rootFilePath: string): ProofCrate['kind'] =>
 {
-  const rootFileName = rootFilePath.slice(rootFilePath.lastIndexOf('/') + 1);
-
-  return crateRootFileNames.program.includes(rootFileName) ? 'program' : 'library';
+  return crateRootFileNames.program.includes(getFileName(rootFilePath)) ? 'program' : 'library';
 };
 
 // The crate of a package as its manifest alone says it, without what stands in its folder.
@@ -229,8 +228,6 @@ const listReachedCrateNames = (crate: ProofCrate): Set<InternalCrateName> =>
 
   return new Set(crate.usedCrateNames.flatMap((name) => [...closures.get(name) ?? []]));
 };
-
-type CrateUser = Pick<ProofCrate, 'usedCrateNames'>;
 
 // What the main crate of a package depends on, and each internal crate below it: all its package depends on, and the
 // internal crates it uses.

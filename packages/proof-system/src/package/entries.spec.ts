@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { createSpecPackage } from '../spec-package.fixtures.ts';
-import { buildEntryFault, loadFolderEntries, loadPackageEntries } from './entries.ts';
+import { buildEntryFault, loadFolderEntries, loadOwnFolders, loadPackageEntries } from './entries.ts';
 
 describe('loadFolderEntries', () =>
 {
@@ -54,14 +54,33 @@ describe('loadFolderEntries', () =>
 
     await symlink(await createSpecPackage(['serve/src/main.rt']), join(folderPath, 'bins'));
 
-    expect(await loadFolderEntries(folderPath, 'bins')).toBe('link');
+    expect(await loadFolderEntries(folderPath, 'bins')).toEqual([{ kind: 'link', name: 'bins', path: 'bins' }]);
   });
 
   it('enters no folder that is a package of its own', async () =>
   {
     const folderPath = await createSpecPackage(['bins/rattlebell.json', 'bins/serve/src/main.rt']);
 
-    expect(await loadFolderEntries(folderPath, 'bins')).toBe('nested-package');
+    expect(await loadFolderEntries(folderPath, 'bins')).toEqual([
+      { kind: 'nested-package', name: 'bins', path: 'bins' },
+    ]);
+  });
+});
+
+describe('loadOwnFolders', () =>
+{
+  it('answers the folders below the folder that are no package of their own', async () =>
+  {
+    const folderPath = await createSpecPackage([
+      'bins/README.md',
+      'bins/serve/src/main.rt',
+      'bins/watch/rattlebell.json',
+      'crates/rattlebell.json',
+      'crates/codec/src/lib.rt',
+    ]);
+
+    expect(await loadOwnFolders(folderPath, 'bins')).toEqual([expect.objectContaining({ path: 'bins/serve' })]);
+    expect(await loadOwnFolders(folderPath, 'crates')).toEqual([]);
   });
 });
 
