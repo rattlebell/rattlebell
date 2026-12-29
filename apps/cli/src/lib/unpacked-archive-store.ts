@@ -12,7 +12,13 @@ import { unpackArchive } from '@rattlebell/archive/unpack';
 
 import type { FreeDiskBytesLoader } from './file-system.ts';
 
-import { attemptFileSystemCall, validateFreeDiskBytes, visitFolderEntries } from './file-system.ts';
+import {
+  attemptFileSystemCall,
+  deleteFolder,
+  loadEntryStats,
+  validateFreeDiskBytes,
+  visitFolderEntries,
+} from './file-system.ts';
 import { runInNewWorkFolder } from './work-folder.ts';
 
 // The read side of a global store, one read-only folder per key, shared by every project of the user.
@@ -95,6 +101,37 @@ export const moveStoreFolderAside = async (params: {
       await rename(params.folderPath, params.asideFolderPath);
 
       return null;
+    },
+  });
+};
+
+// Move the tree off its public name before deleting any file. An interrupted removal leaves the same work
+// folder as an interrupted install, so the next install knows how to reclaim it.
+export const deleteUnpackedFolder = async (folderPath: string): Promise<BellResult<null>> =>
+{
+  const entry = await loadEntryStats(folderPath);
+
+  if (!entry.success)
+  {
+    return entry;
+  }
+
+  if (entry.value === null || !entry.value.isDirectory())
+  {
+    return { success: true, value: null };
+  }
+
+  const mode = entry.value.mode;
+
+  return runInNewWorkFolder({
+    parentFolderPath: dirname(folderPath),
+    prefix: WORK_FOLDER_PREFIX,
+    run: async (workFolderPath) =>
+    {
+      const aside = join(workFolderPath, 'tree');
+      const moved = await moveStoreFolderAside({ folderPath: folderPath, mode: mode, asideFolderPath: aside });
+
+      return moved.success ? deleteFolder(aside) : moved;
     },
   });
 };

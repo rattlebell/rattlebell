@@ -13,7 +13,7 @@ import type { ToolchainRegistry } from './project-toolchain.ts';
 import { buildSpecFoundationCompiler, SPEC_FOUNDATION_COMMIT } from '@rattlebell/contract/compilers.fixtures';
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 
-import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
+import { toLockedBuild } from '../lib/compiler-store.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -24,7 +24,7 @@ import {
   specLockedRelease,
   specProofKitBytes,
 } from '../testing/compiler-release.ts';
-import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { createTemporaryCompilerStore } from '../testing/temporary-compiler-store.ts';
 import {
   findFormatArchives,
   findMissingArchiveTexts,
@@ -68,7 +68,7 @@ const setUpSpecWorld = async (params: {
   const log: string[] = [];
 
   return {
-    compilers: createCompilerStore(await createTemporaryFolder()),
+    compilers: await createTemporaryCompilerStore(),
     registry: {
       toolchains: {
         getToolchainList: () =>

@@ -30,7 +30,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildCompilerArchivePath } from '@rattlebell/contract/registry-layout';
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
+import { toLockedBuild } from '../lib/compiler-store.ts';
 import { saveLockfile } from '../lib/lockfile.ts';
 import { saveManifest } from '../lib/project.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
@@ -48,6 +48,7 @@ import { drawSpecResult } from '../testing/drawn-output.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
 import { buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { serveSpecArchives, serveSpecToolchainList } from '../testing/served-answers.ts';
+import { createTemporaryCompilerStore } from '../testing/temporary-compiler-store.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
 
@@ -122,12 +123,12 @@ type SpecWorld = {
 
 const setUpSpecWorld = async (): Promise<SpecWorld> =>
 {
-  const storeRootPath = await createTemporaryFolder();
+  const compilers = await createTemporaryCompilerStore();
 
   return {
     folderPath: await createTemporaryFolder(),
-    storeRootPath: storeRootPath,
-    compilers: createCompilerStore(storeRootPath),
+    storeRootPath: compilers.rootFolderPath,
+    compilers: compilers,
     events: [],
   };
 };

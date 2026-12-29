@@ -17,7 +17,6 @@ import type { ReadyProgram } from '../resolve/published-program.ts';
 import type { SpecPerson } from '../testing/command-context.ts';
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
 
-import { createCompilerStore } from '../lib/compiler-store.ts';
 import { buildNotStoredError, TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import { createProgramApprovals } from '../lib/program-approvals.ts';
 import { createPackageStore } from '../lib/store.ts';
@@ -42,6 +41,7 @@ import {
   SPEC_DOCUMENT_PATH,
   SPEC_YOUNG_FIELDS,
 } from '../testing/published-programs.ts';
+import { createTemporaryCompilerStore } from '../testing/temporary-compiler-store.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
 import { buildRunDocumentLoader } from './install.ts';
@@ -663,7 +663,7 @@ describe('published programs offline', () =>
     return {
       ...published.context,
       store: createPackageStore(await createTemporaryFolder()),
-      compilers: createCompilerStore(await createTemporaryFolder()),
+      compilers: await createTemporaryCompilerStore(),
       offline: specOfflineRun,
       askPerson: person.askPerson,
     };

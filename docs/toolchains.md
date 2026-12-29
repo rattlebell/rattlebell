@@ -105,6 +105,25 @@ The state of the proof kit is one of:
 
 Once the registry lists a toolchain [for a Mac](#toolchains-for-a-mac), a column `For a Mac` shows its state in the same words.
 
+## bell toolchain remove
+
+```sh
+bell toolchain remove <pin> [--target <target>] [--proof-kit] [--dry-run]
+```
+
+Name one release to remove from the shared store. Preview the folders first. For example, to keep building with an older release but reclaim the space of its proof kit, run these two commands.
+
+```sh
+bell toolchain remove rattle-foundation@0.1.0-preview.3 --proof-kit --dry-run
+bell toolchain remove rattle-foundation@0.1.0-preview.3 --proof-kit
+```
+
+Without `--proof-kit` the build goes too. The default target is `x86_64-linux`. Use `--target aarch64-darwin` to remove only the build [for a Mac](#toolchains-for-a-mac). That target has no proof kit. When the registry has packed the same release more than once, the command includes every stored copy for the chosen target.
+
+The command works offline and changes no project file. A project that pins the release still pins it. Before you next need that toolchain offline, run [bell toolchain install](#bell-toolchain-install) in the project again, with `--proof-kit` if you need to prove. Removing a toolchain that is already absent succeeds.
+
+A running command that uses or installs the same release for that target holds off a removal with [toolchain-busy](/docs/errors). Older copies of `bell` and programs started outside `bell` cannot signal their use. Let them finish before removing their files.
+
 ## The store
 
 An installed toolchain lives in `<RATTLEBELL_HOME>/compilers/`, by default `~/.rattlebell/compilers/`, once for every project on the machine that pins it. Below a folder for the compiler stands one folder per archive, named by the SHA-256 of the build archive, and for a toolchain with its proof kit by those of both. So two archives never share a folder.
@@ -115,7 +134,7 @@ A folder appears whole or not at all, and is read-only. An interrupted install l
 
 An install needs room for an archive and its unpacked files at once. It checks the room for the archive before it downloads, and the room for the files before it writes the first one; without the room, it ends with `disk-space-insufficient`.
 
-No command removes a toolchain, and `bell store prune` touches none. To remove one by hand, give its folders their write rights back with `find <folder> -type d -exec chmod u+w {} +`, then delete the folder. Leave the files read-only: another folder may share them. On Windows, Docker holds a copy of each folder a command used, which [a command of its own](/docs/building#on-windows) removes.
+[bell store prune](/docs/installing#the-store) leaves toolchains alone. Use [bell toolchain remove](#bell-toolchain-remove) to reclaim their space. On Windows, Docker holds a copy of each folder a command used, which [a command of its own](/docs/building#on-windows) removes.
 
 ## Nothing runs
 

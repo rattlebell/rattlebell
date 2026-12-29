@@ -172,9 +172,7 @@ const claimFolder = async (folderPath: string, shared: boolean): Promise<BellRes
   return { success: true, value: { kind: 'taken', claimFilePath: claimFilePath.value } };
 };
 
-// Holds the folder for this run and gives it back whatever the run answers or throws. The run never starts while
-// a conflicting holder lives.
-export const runInClaimedFolder = async <T>(params: {
+type FolderClaimRequest = {
   // Its parent stands already. Only the name, not the folder itself, is needed for the claim.
   folderPath: string;
   // Shared runs may overlap one another, but never an exclusive run.
@@ -182,8 +180,10 @@ export const runInClaimedFolder = async <T>(params: {
   held: HeldFolderTexts;
   // Only for short writes. A build or a prompt gives a second caller an answer at once.
   waitMs?: number;
-  run: () => Promise<BellResult<T>>;
-}): Promise<BellResult<T>> =>
+};
+
+// For a command that learns which folders it needs while it runs. Release each in the finally of that command.
+export const takeFolderClaim = async (params: FolderClaimRequest): Promise<BellResult<() => Promise<void>>> =>
 {
   const until = performance.now() + (params.waitMs ?? 0);
   let claim = await claimFolder(params.folderPath, params.shared ?? false);
@@ -205,12 +205,31 @@ export const runInClaimedFolder = async <T>(params: {
     return { success: false, error: buildHeldError(params.held, claim.value) };
   }
 
+  const path = claim.value.claimFilePath;
+
+  return { success: true, value: () => deleteLeftoverFile(path) };
+};
+
+// Holds the folder for this run and gives it back whatever the run answers or throws.
+export const runInClaimedFolder = async <T>(
+  params: FolderClaimRequest & {
+    run: () => Promise<BellResult<T>>;
+  },
+): Promise<BellResult<T>> =>
+{
+  const claim = await takeFolderClaim(params);
+
+  if (!claim.success)
+  {
+    return claim;
+  }
+
   try
   {
     return await params.run();
   }
   finally
   {
-    await deleteLeftoverFile(claim.value.claimFilePath);
+    await claim.value();
   }
 };

@@ -15,6 +15,7 @@ import { integrityToHexDigest } from '@rattlebell/contract/versions';
 import type { FolderEntry } from './file-system.ts';
 import type { StoreFolders } from './unpacked-archive-store.ts';
 
+import { createCompilerClaims } from './compiler-claims.ts';
 import { attemptFileSystemCall, linkFileOrCopy, loadFreeDiskBytes, visitFolderEntries } from './file-system.ts';
 import { createUnpackedArchiveStore } from './unpacked-archive-store.ts';
 
@@ -36,7 +37,8 @@ type ArchiveAddition<TKey> = {
 
 // The global store of the releases of Rattle. A key without a proof kit names the folder of the build part, one with it
 // the folder of the whole release; each folder is complete or absent.
-export type CompilerStore = StoreFolders<LockedCompilerToolchain> & {
+export type CompilerStore = StoreFolders<LockedCompilerToolchain> & ReturnType<typeof createCompilerClaims> & {
+  rootFolderPath: string;
   addBuild: (addition: ArchiveAddition<LockedBuild>) => Promise<BellResult<{ folderPath: string; }>>;
   // The build part of the release stands in the store already: the folder of the release shares its files.
   addProofKit: (addition: ArchiveAddition<LockedRelease>) => Promise<BellResult<{ folderPath: string; }>>;
@@ -131,6 +133,8 @@ export const createCompilerStore = (rootFolderPath: string): CompilerStore =>
   });
 
   return {
+    ...createCompilerClaims(rootFolderPath),
+    rootFolderPath: rootFolderPath,
     has: builds.has,
     getFolderPath: builds.getFolderPath,
     addBuild: (addition) =>

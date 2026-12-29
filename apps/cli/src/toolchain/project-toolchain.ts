@@ -392,6 +392,13 @@ export const installIntoStore = async (
   key: LockedArchives,
 ): Promise<BellResult<StoreInstall>> =>
 {
+  const held = await context.compilers.hold(key.compiler);
+
+  if (!held.success)
+  {
+    return held;
+  }
+
   const installed = await installArchives({
     compilers: context.compilers,
     registry: context.registry,

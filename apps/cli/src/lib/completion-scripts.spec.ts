@@ -416,7 +416,7 @@ esac`,
     });
 
     it.skipIf(!isShellInstalled(shell)).each([
-      { line: 'bell toolchain ', offered: ['install', 'ls'], left: ['prune'] },
+      { line: 'bell toolchain ', offered: ['install', 'ls', 'remove'], left: ['prune'] },
       {
         line: 'b --registry https://r.test advisory ',
         offered: ['file', 'change', 'withdraw', 'ls', 'info'],

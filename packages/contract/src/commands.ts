@@ -252,6 +252,7 @@ const startingAProjectGuide = {
 const dependenciesGuide = { title: 'Dependencies', slug: 'dependencies' } as const satisfies CommandGuide;
 const installingGuide = { title: 'Installing', slug: 'installing' } as const satisfies CommandGuide;
 const offlineGuide = { title: 'Offline', slug: 'offline' } as const satisfies CommandGuide;
+const toolchainsGuide = { title: 'Toolchains', slug: 'toolchains' } as const satisfies CommandGuide;
 const buildingGuide = { title: 'Building', slug: 'building' } as const satisfies CommandGuide;
 const runningGuide = { title: 'Running', slug: 'running' } as const satisfies CommandGuide;
 const testingGuide = { title: 'Testing', slug: 'testing' } as const satisfies CommandGuide;
@@ -856,7 +857,7 @@ export const commandCatalogue = {
       },
     },
     allowPositionals: true,
-    guide: buildingGuide,
+    guide: toolchainsGuide,
     note:
       'A pin names a release, such as rattle-foundation@0.1.0-preview.3. Without one, bell installs the toolchain rattlebell.json pins, else the newest the registry lists. --frozen-lockfile has no default: left out, the lockfile is frozen when the environment sets CI.',
   },
@@ -868,8 +869,36 @@ export const commandCatalogue = {
     usage: 'bell toolchain ls',
     options: {},
     allowPositionals: false,
-    guide: buildingGuide,
+    guide: toolchainsGuide,
     note: null,
+  },
+  'toolchain remove': {
+    group: 'toolchain',
+    alias: null,
+    summary: 'Remove a downloaded toolchain from the store without changing project pins.',
+    usage: 'bell toolchain remove <pin> [--target <target>] [--proof-kit] [--dry-run]',
+    options: {
+      target: {
+        type: 'string',
+        default: null,
+        valueName: 'target',
+        description: 'Remove the files for x86_64-linux, the default, or aarch64-darwin.',
+      },
+      'proof-kit': {
+        type: 'boolean',
+        default: false,
+        description: 'Remove only the proof kit and keep the build.',
+      },
+      'dry-run': {
+        type: 'boolean',
+        default: false,
+        description: 'List the folders that would go and keep them all.',
+      },
+    },
+    allowPositionals: true,
+    guide: toolchainsGuide,
+    note:
+      'Name one release, such as rattle-foundation@0.1.0-preview.3. Every project shares the store. A project that needs the toolchain again can download it on its next online run.',
   },
   version: {
     group: 'publish',

@@ -14,13 +14,13 @@ import { buildBytesAnswer, fakeRegistry } from '@rattlebell/contract/client.fixt
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
-import { createCompilerStore } from '../lib/compiler-store.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext } from '../testing/command-context.ts';
 import { specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
 import { buildSpecResolvedPackage, serveSpecHttp, serveSpecVersion } from '../testing/resolved-packages.ts';
+import { createTemporaryCompilerStore } from '../testing/temporary-compiler-store.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { findMissingBuildTexts, loadPublishedProject } from './published-project.ts';
 
@@ -30,7 +30,7 @@ const createSpecContext = async (): Promise<CommandContext> =>
 {
   return buildFakeRegistrySpecContext({
     store: createPackageStore(await createTemporaryFolder()),
-    compilers: createCompilerStore(await createTemporaryFolder()),
+    compilers: await createTemporaryCompilerStore(),
   }).context;
 };
 
