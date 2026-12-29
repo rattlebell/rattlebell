@@ -74,7 +74,7 @@ export const loadFileText = async (filePath: string): Promise<FileText> =>
   }
 };
 
-// Only local project files have to name each key once. Versions published before that rule stay readable.
+// Local inputs, including program exports, have to name each key once. Older published versions stay readable.
 type JsonFileKind = 'project' | 'other';
 
 export const parseJsonFileText = <TValue>(

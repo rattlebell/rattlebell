@@ -271,7 +271,8 @@ describe('formatCompletionScript', () =>
       '--no-offline',
       '--no-frozen-lockfile',
     ]);
-    expect(completeInBash(script, ['bell', '--json', 'i', '--fro'])).toEqual(['--frozen-lockfile']);
+    expect(completeInBash(script, ['bell', '--json', 'i', '--fro'])).toEqual(['--frozen-lockfile', '--from']);
+    expect(completeInBash(script, ['bell', 'i', '-g', '--from', ''])).toEqual([]);
     expect(completeInBash(script, ['bell', 'i'])).toEqual(['init', 'install', 'info']);
   });
 
@@ -364,12 +365,12 @@ end`);
   {
     it.skipIf(!isShellInstalled(shell)).each([
       { line: 'bell add -', offered: ['-g', '--global', '--allow-young', '--unsafe', '--bin', '--yes'], left: [] },
-      { line: 'bell add -g --', offered: ['--allow-young', '--unsafe', '--bin', '--yes'], left: [] },
+      { line: 'bell add -g --', offered: ['--allow-young', '--unsafe', '--bin', '--yes', '--from'], left: [] },
       { line: 'bell -g add --', offered: ['--allow-young', '--unsafe', '--bin', '--yes'], left: [] },
       { line: 'bell x --', offered: ['--allow-young', '--bin', '--target', '--yes'], left: ['--unsafe'] },
       { line: 'bell install -', offered: ['-g', '--global', '--frozen-lockfile', '--bin'], left: ['--unsafe'] },
-      { line: 'bell i --global --', offered: ['--frozen-lockfile', '--bin', '--yes'], left: ['--unsafe'] },
-      { line: 'bell ls -', offered: ['-g', '--global', '--json'], left: ['--bin', '--yes'] },
+      { line: 'bell i --global --', offered: ['--frozen-lockfile', '--bin', '--yes', '--from'], left: ['--unsafe'] },
+      { line: 'bell ls -', offered: ['-g', '--global', '--json', '--export'], left: ['--bin', '--yes'] },
       { line: 'bell build -', offered: ['--release', '--json'], left: ['-g', '--global'] },
     ])('offers $offered and not $left for $line', (testCase) =>
     {

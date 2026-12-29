@@ -233,13 +233,13 @@ export const setUpSpecDockerPackage = async (
   return { ...published, callsPath: docker.callsPath };
 };
 
-// Every option a call can name beside --allow-young, each that takes a value with one of its own.
+// Every option a call with a package name can take beside --allow-young. --from takes the place of the name.
 export const listSpecOptionWords = (commandName: 'x' | 'add -g'): string[] =>
 {
   const options: CommandOptions = commandCatalogue[commandName].options;
 
   return Object.entries(options)
-    .filter(([name]) => name !== 'global' && name !== 'allow-young')
+    .filter(([name]) => name !== 'global' && name !== 'allow-young' && name !== 'from')
     .flatMap(([name, option]) => option.type === 'string' ? [`--${name}`, `any-${name}`] : [`--${name}`]);
 };
 
