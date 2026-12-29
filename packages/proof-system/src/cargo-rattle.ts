@@ -280,7 +280,7 @@ const checkIncludedFiles = async (params: {
   });
 };
 
-type ProofRunOutcome = Pick<ProofOutcome, 'programs' | 'findings'> & DetailedProofOutcome;
+type ProofRunOutcome = Omit<ProofOutcome, 'crates'> & DetailedProofOutcome;
 
 const runProof = async (params: {
   host: ToolHost;
@@ -410,12 +410,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     return { ...crate, answer: toCheckAnswer(crate.answer) };
   });
 
-  const { programs, findings, proofInputDigest } = outcome.value;
-
-  return {
-    success: true,
-    value: { crates: crates, programs: programs, findings: findings, proofInputDigest: proofInputDigest },
-  };
+  return { success: true, value: { ...outcome.value, crates: crates } };
 };
 
 const proveProjectInDetail = async (host: ToolHost, run: ProofRun): Promise<BellResult<DetailedProofOutcome>> =>

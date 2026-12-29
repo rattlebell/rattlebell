@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CommandEvent, CommandOutcome } from '../command.ts';
+import type { CommandEvent } from '../command.ts';
 import type { HeadlessTerminalOutput } from '../testing/terminal-output.ts';
 import type { TerminalOutput, TerminalRenderer, TerminalScreen } from './render.ts';
 
 import { buildNote } from '../output/blocks.ts';
-import { buildHeadlessTerminalOutput, buildRecordedTerminalOutput } from '../testing/terminal-output.ts';
+import {
+  buildHeadlessTerminalOutput,
+  buildRecordedTerminalOutput,
+  buildSpecOutcome,
+} from '../testing/terminal-output.ts';
 import { STAGE_WIDTH } from './animations.ts';
 import { createLiveRenderer } from './live-line.ts';
 import { createTextRenderer } from './render.ts';
@@ -43,11 +47,7 @@ const notice: CommandEvent = { kind: 'notice', text: 'A notice.' };
 const firstCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'stderr', line: 'compiling one' };
 const secondCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'stderr', line: 'compiling two' };
 
-const outcome: CommandOutcome = {
-  success: true,
-  value: { result: null, blocks: () => [buildNote('Built the app.')], exitStatus: 0, annotations: [] },
-  offlineAge: null,
-};
+const outcome = buildSpecOutcome({ blocks: () => [buildNote('Built the app.')] });
 
 type SpecRun = {
   terminal: HeadlessTerminalOutput;

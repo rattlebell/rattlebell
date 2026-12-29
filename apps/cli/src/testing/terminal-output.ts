@@ -3,11 +3,22 @@ import type { IBufferCell, IBufferLine } from '@xterm/headless';
 // Node.js finds no named export in the bundle of xterm, which is CommonJS.
 import xtermHeadless from '@xterm/headless';
 
+import type { CommandOutcome, CommandOutput } from '../command.ts';
 import type { TerminalColor } from '../terminal/colors.ts';
 import type { TerminalOutput, TerminalScreen } from '../terminal/index.ts';
 
 import { joinNeighbors } from '../lib/join-neighbors.ts';
 import { terminalColors } from '../terminal/colors.ts';
+
+// Of a command that ended well and took no saved answer.
+export const buildSpecOutcome = (output: Partial<CommandOutput>): CommandOutcome =>
+{
+  return {
+    success: true,
+    value: { result: null, blocks: () => [], exitStatus: 0, annotations: [], ...output },
+    offlineAge: null,
+  };
+};
 
 export type RecordedTerminalOutput = {
   output: TerminalOutput;

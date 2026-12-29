@@ -30,7 +30,7 @@ import { attemptFileSystemCall, createFolder, deleteFolder, replaceFileWhole } f
 import { formatCount } from '../lib/format-count.ts';
 import { toProjectRelativePath } from '../lib/project.ts';
 import { loadSourceFiles } from '../lib/source-files.ts';
-import { describeProofAnswer } from '../resolve/answer-text.ts';
+import { formatProofAnswerClause } from '../resolve/answer-text.ts';
 import { listOwnFunctions, parseFunctionSelector, selectFunctions } from '../resolve/mutation/function-selection.ts';
 import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from '../resolve/mutation/mutant-batches.ts';
 import { listMutants, orderMutants, plantMutants } from '../resolve/mutation/mutants.ts';
@@ -274,9 +274,7 @@ const findUnprovedFault = (run: MutationRun, packages: CrateAnswer[]): BellError
   const crate = unproved.find((candidate) => !isUnreachedPackage(candidate)) ?? unproved[0];
   const causeText = crate === undefined
     ? ''
-    : `: ${formatPackageVersionDisplayName(crate.name, crate.version)}: ${
-      describeProofAnswer(crate.answer, false).clause
-    }`;
+    : `: ${formatPackageVersionDisplayName(crate.name, crate.version)}: ${formatProofAnswerClause(crate.answer)}`;
 
   return {
     code: 'project-not-proved',

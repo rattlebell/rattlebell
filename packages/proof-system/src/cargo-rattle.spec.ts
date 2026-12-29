@@ -24,6 +24,7 @@ import {
   greetingMainPackage,
   greetingPackage,
   greetingWithTestsPackage,
+  shapesPackage,
   shoutLintedPackage,
   shoutPackage,
   shoutWithProgramsPackage,
@@ -877,6 +878,37 @@ describe('loadContracts', () =>
       success: true,
       value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__greeting' }] },
     });
+  });
+});
+
+describe('loadFunctions', () =>
+{
+  it('answers every function of every crate, also a variadic one of another language', async () =>
+  {
+    const run = await createSpecRun([shapesPackage]);
+    const replayed = await replayRecordedRun('contracts-loaded');
+
+    const result = await createSpecProofSystem(replayed.startTool).loadFunctions(run);
+
+    if (!result.success || result.value.kind !== 'loaded')
+    {
+      throw new Error(`The run loads no functions: ${JSON.stringify(result)}`);
+    }
+
+    expect(result.value.functions.map((entry) => [entry.path, entry.body !== null])).toEqual([
+      ['acme__shapes::Shape::width', false],
+      ['acme__shapes::impl-Shape-for-Square::width', true],
+      ['acme__shapes::impl-Grid-T-WIDTH::row_width', true],
+      ['acme__shapes::half', true],
+      ['acme__shapes::paint', true],
+      ['acme__shapes::at_most_ten', false],
+      ['acme__shapes::print_length', true],
+      ['acme__shapes::clear', true],
+      ['acme__shapes::getpid', false],
+      ['acme__shapes::printf', false],
+      ['draw::draw', true],
+      ['draw::main', true],
+    ]);
   });
 });
 

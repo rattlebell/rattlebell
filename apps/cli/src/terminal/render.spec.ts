@@ -5,38 +5,27 @@ import type { RecordedTerminalOutput } from '../testing/terminal-output.ts';
 import type { PersonScreens, TerminalRenderer } from './render.ts';
 
 import { buildNote, buildStatus } from '../output/blocks.ts';
-import { buildRecordedTerminalOutput } from '../testing/terminal-output.ts';
+import { buildRecordedTerminalOutput, buildSpecOutcome } from '../testing/terminal-output.ts';
 import { createJsonRenderer, createTextRenderer, formatEventText } from './render.ts';
 
-const success: CommandOutcome = {
-  success: true,
-  value: {
-    result: { name: 'file_path', version: '1.2.0' },
-    blocks: () => [buildStatus({ state: 'done', title: 'Added file_path 1.2.0' })],
-    exitStatus: 0,
-    annotations: [],
-  },
-  offlineAge: null,
-};
+const success = buildSpecOutcome({
+  result: { name: 'file_path', version: '1.2.0' },
+  blocks: () => [buildStatus({ state: 'done', title: 'Added file_path 1.2.0' })],
+});
 
-const annotatedSuccess: CommandOutcome = {
-  success: true,
-  value: {
-    result: null,
-    blocks: () => [buildNote('Two findings')],
-    exitStatus: 2,
-    annotations: [
-      {
-        level: 'error',
-        title: 'always_true',
-        message: 'It promises\nnothing.\x1b[2J',
-        place: { filePath: '/work/app/src/lib.rt', line: 3, column: 7 },
-      },
-      { level: 'warning', message: '::error::no command of its own' },
-    ],
-  },
-  offlineAge: null,
-};
+const annotatedSuccess = buildSpecOutcome({
+  blocks: () => [buildNote('Two findings')],
+  exitStatus: 2,
+  annotations: [
+    {
+      level: 'error',
+      title: 'always_true',
+      message: 'It promises\nnothing.\x1b[2J',
+      place: { filePath: '/work/app/src/lib.rt', line: 3, column: 7 },
+    },
+    { level: 'warning', message: '::error::no command of its own' },
+  ],
+});
 
 const failure: CommandOutcome = {
   success: false,
@@ -101,11 +90,7 @@ describe('createTextRenderer', () =>
     {
       const { renderer, recorded } = setUpRenderer(screens);
 
-      renderer.renderOutcome({
-        success: true,
-        value: { result: null, blocks: () => [], exitStatus: 0, annotations: [] },
-        offlineAge: null,
-      });
+      renderer.renderOutcome(buildSpecOutcome({ blocks: () => [] }));
 
       expect(recorded).toMatchObject({ stdout: [], stderr: [] });
     }
@@ -214,11 +199,7 @@ fix    Check the name with \`bell search\`.
       view: null,
       offlineAge: null,
     });
-    renderer.renderOutcome({
-      success: true,
-      value: { result: null, blocks: () => [buildNote('one\x1b[2J\ntwo\x9b1A')], exitStatus: 0, annotations: [] },
-      offlineAge: null,
-    });
+    renderer.renderOutcome(buildSpecOutcome({ blocks: () => [buildNote('one\x1b[2J\ntwo\x9b1A')] }));
 
     expect(recorded.stderr).toEqual([
       'abcd\tered\n',
