@@ -3,7 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
-import type { InstalledToolchain, ProofCrate } from '@rattlebell/proof-system/proof-system';
+import type { InstalledToolchain, ProjectRun, ProofCrate } from '@rattlebell/proof-system/proof-system';
 
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
@@ -69,7 +69,7 @@ export const buildNamedVersionFixes = (name: PackageName): VersionFixes =>
   };
 };
 
-type VersionContractsParams = ContractsParams & {
+type VersionContractsParams = ContractsParams & Pick<ProjectRun, 'isInterrupted'> & {
   name: PackageName;
   version: Version;
   fixes: VersionFixes;
@@ -101,6 +101,7 @@ const buildDocumentTooLargeError = (params: {
 const buildDocument = async (
   params: CompilerRun<InstalledToolchain> & SourcesTexts & {
     context: CommandContext;
+    run: Pick<ProjectRun, 'isInterrupted'>;
     workFolderPath: string;
     // Where the document would pass its limit.
     tooLargeFix: string;
@@ -267,6 +268,7 @@ export const loadVersionContracts = async (params: VersionContractsParams): Prom
     return opened;
   }
 
+  const { proofSystem, run } = opened.value;
   const sourceFix = formatVersionSourceFix(params, resolved.value);
   const document = await runInStoreWorkFolder({
     store: params.context.store,
@@ -274,7 +276,8 @@ export const loadVersionContracts = async (params: VersionContractsParams): Prom
     run: (workFolderPath) =>
     {
       return buildDocument({
-        ...opened.value,
+        proofSystem: proofSystem,
+        run: params.isInterrupted === undefined ? run : { ...run, isInterrupted: params.isInterrupted },
         context: params.context,
         workFolderPath: workFolderPath,
         sourcesText: `the source of ${formatResolvedPackage(resolved.value)} or of a package below it`,

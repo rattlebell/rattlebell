@@ -174,6 +174,34 @@ describe('openProofRun', () =>
       return { kind: 'compiler-output', stream: 'stderr', line: line };
     }));
   });
+
+  it('reports the routine lines of the failed run alone where runs before it answered', async () =>
+  {
+    const proofSystem = createSpecProofSystem({
+      proveProject: (run) =>
+      {
+        const runNumber = proofSystem.proofRuns.length;
+
+        run.reportLine(`proving in run ${runNumber}`, true);
+
+        return Promise.resolve(
+          runNumber === 1
+            ? { success: true, value: { crates: [] } }
+            : { success: false, error: { code: 'build-failed', message: 'The disk is full.', fix: 'Free some.' } },
+        );
+      },
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const opened = getSpecValue(await openProofRun({ context: project.context, commandText: 'bell check' }));
+    const proofRun = { ...opened.run, workFolderPath: '/work', timeoutSeconds: null };
+
+    await opened.proofSystem.proveProject(proofRun);
+    await opened.proofSystem.proveProject(proofRun);
+
+    expect(project.reportedEvents).toEqual([
+      { kind: 'compiler-output', stream: 'stderr', line: 'proving in run 2' },
+    ]);
+  });
 });
 
 describe('openBuildRun', () =>
