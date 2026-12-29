@@ -4,6 +4,8 @@ import type { WriteStream } from 'node:tty';
 import { buffer } from 'node:stream/consumers';
 import { isatty } from 'node:tty';
 
+import { isSystemError } from '@rattlebell/contract/system-call';
+
 import type { ProgramStreams } from '../command.ts';
 import type { TerminalInput, TerminalScreens } from './index.ts';
 import type { TerminalOutput, TerminalScreen } from './render.ts';
@@ -12,15 +14,39 @@ const STDIN_FILE_DESCRIPTOR = 0;
 const STDOUT_FILE_DESCRIPTOR = 1;
 const STDERR_FILE_DESCRIPTOR = 2;
 
+// A reader such as head can finish before the command does. Leave that pipe alone and finish the work, including any
+// writes to the other stream. Listen only once the terminal writes, since a protocol handles its own broken connection.
+export const createTerminalWriter = (open: () => Writable): (text: string) => void =>
+{
+  let stream: Writable | null = null;
+  let readerEnded = false;
+
+  return (text) =>
+  {
+    if (stream === null)
+    {
+      stream = open();
+      stream.on('error', (error) =>
+      {
+        if (!isSystemError(error) || error.code !== 'EPIPE')
+        {
+          throw error;
+        }
+
+        readerEnded = true;
+      });
+    }
+
+    if (!readerEnded)
+    {
+      stream.write(text);
+    }
+  };
+};
+
 export const processTerminalOutput: TerminalOutput = {
-  writeStdout: (text) =>
-  {
-    process.stdout.write(text);
-  },
-  writeStderr: (text) =>
-  {
-    process.stderr.write(text);
-  },
+  writeStdout: createTerminalWriter(() => process.stdout),
+  writeStderr: createTerminalWriter(() => process.stderr),
 };
 
 const findStreamScreen = (stream: WriteStream): TerminalScreen | null =>
