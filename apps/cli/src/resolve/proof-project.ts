@@ -2,7 +2,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofProject } from '@rattlebell/proof-system/proof-system';
 
-import type { InstalledCrates } from '../lib/crate-manifests.ts';
+import type { InstalledCrates } from '../lib/installed-crates.ts';
 import type { DependencyPrograms } from './run-choice.ts';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
@@ -11,7 +11,6 @@ import { listSortedPackageEntries } from '@rattlebell/contract/names';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import { collectReachableNames } from '../lib/locked-packages.ts';
-import { buildCrateLinkFolderPath } from './crate-links.ts';
 import { buildNotInstalledError } from './installed-packages.ts';
 
 const buildCycleError = (cycleNames: PackageName[]): BellError =>
@@ -24,22 +23,17 @@ const buildCycleError = (cycleNames: PackageName[]): BellError =>
   };
 };
 
-// The project as the proof system takes it, each crate of the lockfile in the folder of its link; rerunCommandLine is the
-// command a fix runs after the install.
+// The project as the proof system takes it; rerunCommandLine is the command a fix runs after the install.
 export const buildInstalledProofProject = (
   installed: InstalledCrates,
   rerunCommandLine: string,
 ): BellResult<ProofProject> =>
 {
-  const { project, crateManifests, programs } = installed;
-  const lockedPackages = listSortedPackageEntries(crateManifests).map(([name, manifest]) =>
-  {
-    return { manifest: manifest, folderPath: buildCrateLinkFolderPath(project.folderPath, name) };
-  });
+  const { project, root, crates, programs } = installed;
   const result = buildProofProject({
-    rootName: project.manifest.name,
-    packages: [...lockedPackages, { manifest: project.manifest, folderPath: project.folderPath }],
+    root: root,
     programs: programs,
+    dependencies: listSortedPackageEntries(crates).map(([, crate]) => crate),
   });
 
   switch (result.kind)

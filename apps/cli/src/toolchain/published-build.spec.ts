@@ -23,6 +23,7 @@ import {
   specCompiler,
 } from '@rattlebell/contract/package-document.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
+import { buildSpecInternalCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 
 import { createCompilerStore } from '../lib/compiler-store.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.ts';
@@ -33,7 +34,7 @@ import { buildFakeRegistrySpecContext, SPEC_MAC_HOST } from '../testing/command-
 import { specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
-import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-system.ts';
+import { buildSpecPrograms, buildSpecRejectedError, createSpecProofSystem } from '../testing/proof-system.ts';
 import { serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { findProgramMachine } from './host.ts';
@@ -49,11 +50,13 @@ const serveSpecVersion = (params: {
   rootFilePath: string;
   dependencies?: Record<string, string>;
   programNames?: string[];
+  internalCrateFolderNames?: string[];
 }): LockedRegistryVersion =>
 {
   const sourcePaths = [
     params.rootFilePath,
     ...(params.programNames ?? []).map((name) => `bins/${name}/src/main.rt`),
+    ...(params.internalCrateFolderNames ?? []).map((name) => `crates/${name}/src/lib.rt`),
   ];
 
   return serveSpecTarball({
@@ -241,6 +244,30 @@ describe('buildPublishedPrograms', () =>
     );
   });
 
+  it('builds with the internal crates of each package, also with one named longer than a project may', async () =>
+  {
+    const folderName = 'c'.repeat(60);
+    const json = serveSpecVersion({
+      name: 'json',
+      rootFilePath: 'src/lib.rt',
+      internalCrateFolderNames: [folderName],
+    });
+    const http = serveSpecVersion({
+      name: 'acme__http',
+      rootFilePath: 'src/main.rt',
+      dependencies: { json: '^1.0.0' },
+      internalCrateFolderNames: ['codec'],
+    });
+    const mac = await createSpecMac(buildSpecHttpPrograms);
+
+    getSpecValue(await mac.build(buildSpecResolvedPackage(http, [json]), ['http']));
+
+    expect(mac.proofSystem.buildRuns[0]?.project.crates.map((crate) => crate.internalCrates)).toEqual([
+      { found: [buildSpecInternalCrate(`json___${folderName}`)], faults: [] },
+      { found: [buildSpecInternalCrate('acme__http___codec')], faults: [] },
+    ]);
+  });
+
   it('keeps the named program alone, whole in the program store, once the work folder is gone', async () =>
   {
     const mac = await createSpecMac(buildSpecHttpPrograms);
@@ -299,7 +326,7 @@ describe('buildPublishedPrograms', () =>
         success: true,
         value: {
           kind: 'sources-rejected',
-          errors: [{ crateName: toSpecName('json'), message: 'expected `;`', place: null }],
+          errors: [buildSpecRejectedError({ crateName: 'json', message: 'expected `;`' })],
         },
       });
     });

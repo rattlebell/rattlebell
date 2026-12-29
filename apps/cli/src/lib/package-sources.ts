@@ -3,11 +3,10 @@ import { join } from 'node:path';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { MANIFEST_ROOT_DEFAULT } from '@rattlebell/contract/manifest';
-import { crateRootFilePaths } from '@rattlebell/proof-system/proof-project';
-import { CODE_FOLDER_NAME } from '@rattlebell/proof-system/source-folders';
+import { CODE_FOLDER_NAME, crateRootFilePaths } from '@rattlebell/proof-system/source-folders';
 
-import { loadFolderPrograms } from './crate-manifests.ts';
 import { listFolderEntries } from './file-system.ts';
+import { loadFolderPrograms } from './installed-crates.ts';
 
 // The root file the manifest of a folder with sources names: the one that stands there, else the default. Null for a
 // folder without sources, which has no code and nothing below bins/ that is a program or looks like one.

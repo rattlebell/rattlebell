@@ -5,14 +5,13 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackagePrograms, ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
-import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
+import { buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
-import type { InstalledCrates } from '../lib/crate-manifests.ts';
 import type { DependencyPrograms, RunCallRest } from './run-choice.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecCrateManifest, specAppLockfile } from '../testing/project-crates.ts';
+import { buildSpecCrateManifest, buildSpecInstalledCrates } from '../testing/project-crates.ts';
 import {
   chooseDependencyProgram,
   findCrateNameError,
@@ -25,23 +24,15 @@ import { buildInstalledProofProject } from './proof-project.ts';
 
 const buildLoadedPrograms = (names: string[], faults: string[] = []): PackagePrograms =>
 {
-  return {
-    found: names.map((name) =>
-    {
-      return { name: programNameSchema.parse(name), folderPath: `bins/${name}`, rootFilePath: 'src/main.rt' };
-    }),
-    faults: faults,
-  };
+  return { found: names.map((name) => buildSpecProgram(name)), faults: faults };
 };
 
 const buildSpecProject = (rootManifest: ProjectManifest, lockedManifests: ProjectManifest[]): ProofProject =>
 {
-  const installed: InstalledCrates = {
-    project: { folderPath: '/work/app', manifest: rootManifest },
-    lockfile: specAppLockfile,
-    crateManifests: Object.fromEntries(lockedManifests.map((manifest) => [manifest.name, manifest])),
-    programs: noPackagePrograms,
-  };
+  const installed = buildSpecInstalledCrates(
+    rootManifest,
+    Object.fromEntries(lockedManifests.map((manifest) => [manifest.name, manifest])),
+  );
 
   return getSpecValue(buildInstalledProofProject(installed, 'bell run serve'));
 };
@@ -89,13 +80,10 @@ describe('findCrateNameError', () =>
   const findError = (crateManifests: Record<string, ProjectManifest>): BellError | null =>
   {
     return findCrateNameError({
-      installed: {
-        project: {
-          folderPath: '/work/app',
-          manifest: buildSpecCrateManifest({ name: 'app', dependencies: { acme__http: '^1.0.0' } }),
-        },
-        crateManifests: crateManifests,
-      },
+      installed: buildSpecInstalledCrates(
+        buildSpecCrateManifest({ name: 'app', dependencies: { acme__http: '^1.0.0' } }),
+        crateManifests,
+      ),
       rerunCommandLine: 'bell run serve',
     });
   };

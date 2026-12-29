@@ -13,7 +13,12 @@ import type { TestResult } from './test.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
-import { packageNameSchema, programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
+import {
+  internalCrateFolderNameSchema,
+  packageNameSchema,
+  programNameSchema,
+  testFileNameSchema,
+} from '@rattlebell/contract/names';
 
 import { buildErrorBlocks } from '../output/error-view.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -22,6 +27,7 @@ import { drawSpecPerson, drawSpecPlain, drawSpecResult } from '../testing/drawn-
 import { buildSpecCrateManifest, specTestingAppLockfile, specTestingPin } from '../testing/project-crates.ts';
 import {
   buildSpecCrateAnswer,
+  buildSpecRejectedError,
   buildStoreWorkFolderPattern,
   createSpecProofSystem,
   setUpSpecCompilerProject,
@@ -378,8 +384,12 @@ fix    Run \`bell toolchain install rattle-foundation@0.1.0-preview.4\` in ${pro
       value: {
         kind: 'sources-rejected',
         errors: [
-          { crateName: APP, message: 'expected `;`', place: { path: 'tests/volume.rt', line: 3, column: 7 } },
-          { crateName: GEOMETRY, message: 'no such crate', place: null },
+          buildSpecRejectedError({
+            crateName: 'app',
+            message: 'expected `;`',
+            place: { path: 'tests/volume.rt', line: 3, column: 7 },
+          }),
+          buildSpecRejectedError({ crateName: 'geometry', message: 'no such crate' }),
         ],
       },
     });
@@ -490,6 +500,21 @@ describe('the output of testCommand', () =>
   left out  0   0 %
 `,
     });
+  });
+
+  it('names the internal crate a test stands in by its folder', () =>
+  {
+    const target = { kind: 'internal-crate', name: internalCrateFolderNameSchema.parse('codec') } as const;
+    const place = { path: 'crates/codec/src/lib.rt', line: 22, column: 9 };
+    const result = buildResult([
+      { ...failedTest, target: target, failure: { ...failedTest.failure, place: place } },
+      { ...leftOutTest, target: target },
+    ]);
+    const { plain } = drawSpecResult(testCommand, result, { isVerbose: true });
+
+    expect(plain).toContain(`tests::rounds in the internal crate codec failed
+  crates/codec/src/lib.rt:22:9: assertion`);
+    expect(plain).toContain('takes_an_hour  in the internal crate codec\n');
   });
 
   it('says calmly that a project has no test yet', () =>

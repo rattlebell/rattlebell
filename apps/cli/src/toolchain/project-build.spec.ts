@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { BuildOutcome, BuildRun } from '@rattlebell/proof-system/proof-system';
 
-import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import type { BuildCommand } from '../resolve/build-command.ts';
@@ -26,6 +26,7 @@ import {
 } from '../testing/project-crates.ts';
 import {
   buildSpecPrograms,
+  buildSpecRejectedError,
   buildStoreWorkFolderPattern,
   createSpecProofSystem,
   setUpSpecCompilerProject,
@@ -70,7 +71,7 @@ describe('buildPrograms', () =>
       success: true,
       value: {
         kind: 'sources-rejected',
-        errors: [{ crateName: packageNameSchema.parse('serve'), message: 'expected `;`', place: null }],
+        errors: [buildSpecRejectedError({ crateName: 'serve', message: 'expected `;`' })],
       },
     });
 
@@ -145,10 +146,7 @@ describe('buildOpenedProject', () =>
         dependency: {
           name: httpManifest.name,
           version: httpManifest.version,
-          programs: {
-            found: [{ name: programNameSchema.parse('serve'), folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
-            faults: [],
-          },
+          programs: { found: [buildSpecProgram('serve')], faults: [] },
         },
       }),
     );
@@ -319,7 +317,7 @@ describe('buildOpenedProject', () =>
             success: true,
             value: {
               kind: 'sources-rejected',
-              errors: [{ crateName: testCase.crateName, message: 'expected `;`', place: null }],
+              errors: [buildSpecRejectedError({ crateName: testCase.crateName, message: 'expected `;`' })],
             },
           });
         },

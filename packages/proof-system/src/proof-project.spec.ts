@@ -135,6 +135,19 @@ describe('buildProofProject', () =>
     expect(result).toEqual({ kind: 'package-unreached', name: 'acme__alpha' });
   });
 
+  it('takes the last of two packages that bear one name, and the root before both', () =>
+  {
+    const root = buildSpecCrate('acme__app', { dependencyNames: ['acme__alpha'] });
+    const lastAlpha = buildSpecCrate('acme__alpha', { folderPath: '/other/alpha' });
+    const result = buildProofProject({
+      root: root,
+      programs: noPackagePrograms,
+      dependencies: [buildSpecCrate('acme__alpha'), buildSpecCrate('acme__app'), lastAlpha],
+    });
+
+    expect(getCrates(result)).toEqual([lastAlpha, root]);
+  });
+
   it.each([
     { kind: 'library' as const, rootFilePath: 'src/lib.rt', mostBeside: 32 },
     { kind: 'program' as const, rootFilePath: 'src/main.rt', mostBeside: 31 },

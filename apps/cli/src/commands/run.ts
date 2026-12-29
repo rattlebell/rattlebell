@@ -17,6 +17,7 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, listPackageNames, scriptNameSchema } from '@rattlebell/contract/names';
+import { dependencyRules } from '@rattlebell/proof-system/package-rules';
 import {
   getRootCrate,
   listEntryErrors,
@@ -24,7 +25,7 @@ import {
   namePackagePrograms,
 } from '@rattlebell/proof-system/proof-project';
 
-import { loadFolderPrograms } from '../lib/crate-manifests.ts';
+import { loadFolderPrograms, loadPackagePrograms } from '../lib/installed-crates.ts';
 import { formatPackageCall, parsePackageArgument, parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
@@ -398,7 +399,7 @@ const loadInstalledDependencies = async (namedRun: NamedRun): Promise<BellResult
     listDirectDependencyCrates(runProject.value.proofProject),
     async (crate): Promise<BellResult<DependencyPrograms>> =>
     {
-      const programs = await loadFolderPrograms(crate.folderPath);
+      const programs = await loadPackagePrograms(crate, dependencyRules);
 
       return programs.success
         ? { success: true, value: nameDependencyPrograms(crate, programs.value) }
@@ -562,7 +563,11 @@ const runByName = async (params: {
     return folderPrograms;
   }
 
-  const { programNames, programs } = namePackagePrograms({ manifest: manifest, programs: folderPrograms.value });
+  const { programNames, programs } = namePackagePrograms({
+    packageName: manifest.name,
+    rootFilePath: manifest.root,
+    programs: folderPrograms.value,
+  });
   const programName = programNames.find((candidate) => candidate === params.name);
 
   if (programName !== undefined)

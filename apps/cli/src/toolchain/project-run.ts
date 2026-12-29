@@ -13,7 +13,7 @@ import type {
 
 import type { CommandContext } from '../command.ts';
 import type { LockedArchives, LockedBuild } from '../lib/compiler-store.ts';
-import type { InstalledCrates } from '../lib/crate-manifests.ts';
+import type { InstalledCrates } from '../lib/installed-crates.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
 import type { DependencyPrograms } from '../resolve/run-choice.ts';
@@ -32,7 +32,7 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { compareVersions } from '@rattlebell/contract/versions';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
-import { loadInstalledCrates } from '../lib/crate-manifests.ts';
+import { loadInstalledCrates } from '../lib/installed-crates.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { formatTargetOption } from '../resolve/build-target.ts';
