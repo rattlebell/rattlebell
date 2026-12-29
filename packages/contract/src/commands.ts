@@ -1092,7 +1092,7 @@ export const commandCatalogue = {
     group: 'registry',
     alias: null,
     summary: 'Search the registry for packages by name, keyword, owner, or description, the closest match first.',
-    usage: 'bell search [<word>...] [--keyword <keyword>]',
+    usage: 'bell search [<word>...] [--keyword <keyword>] [--all]',
     options: {
       keyword: {
         type: 'string',
@@ -1100,6 +1100,12 @@ export const commandCatalogue = {
         valueName: 'keyword',
         description:
           'Find the packages that index the keyword in its normal form, such as machine-learning for Machine Learning. With a word, only those of them that match it.',
+      },
+      all: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Follow every page the registry offers for the words. Without a word, bell already lists every package.',
       },
     },
     allowPositionals: true,

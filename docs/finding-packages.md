@@ -16,6 +16,7 @@ When hardly any package matches, a few with similar names follow, so a typing mi
 
 ```sh
 bell search file
+bell search file --all
 bell search http client
 bell search @acme/
 bell search --keyword parser
@@ -23,6 +24,8 @@ bell search file --keyword parser
 ```
 
 `bell search <word>...` lists the 20 closest matches and says when more packages match. Without a word, `bell search` lists every package of the registry in the order of their names.
+
+Use `bell search <word>... --all` to follow every page the registry offers, in the same order. It also works with `--keyword`. Each further page takes another request. A word search can reach at most 220 matches, so add another word to narrow a wider search. If a page fails, the command reports the error and gives no partial list.
 
 `bell search --keyword <keyword>` lists every package that indexes the keyword, in the order of their names. The keyword is read in its normal form, so `--keyword "Machine Learning"` finds the packages of `machine-learning`; which keywords of a package the registry indexes is explained under [keywords](/docs/manifest#keywords). With a word as well, it lists the 20 closest matches among the packages of the keyword.
 

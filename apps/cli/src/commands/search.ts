@@ -10,6 +10,7 @@ import { keywordRuleText, toKeyword } from '@rattlebell/contract/keywords';
 import { PACKAGE_SEARCH_TEXT_MAX_LENGTH, PACKAGE_SEARCH_WORD_MAX_COUNT } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { packageSearchTextSchema, toPackageSearchText } from '@rattlebell/contract/package-search';
+import { searchRoutes } from '@rattlebell/contract/routes/search';
 import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command } from '../command.ts';
@@ -30,16 +31,49 @@ export type SearchResult = {
   similarPackages: PackageListing[];
 };
 
-// Every package by name, or every one of the keyword, in the form findPackages answers.
+// The list by name has opaque cursors. A word search has bounded offsets and names similar packages on its first page.
 const listPackages = async (
   registry: RegistryClient,
   keyword: Keyword | null,
+  query: string,
 ): Promise<BellResult<PackageSearchResult>> =>
 {
+  const similarPackages: PackageListing[] = [];
   const packages = await loadEveryCursorPage({
-    loadPage: (cursor) =>
+    loadPage: async (cursor) =>
     {
-      return registry.packages.searchPackages({ query: '', keyword: keyword, cursor: cursor });
+      if (query === '')
+      {
+        return registry.packages.searchPackages({ query: '', keyword: keyword, cursor: cursor });
+      }
+
+      const page = await registry.search.findPackages({ query: query, keyword: keyword, cursor: cursor });
+
+      if (!page.success)
+      {
+        return page;
+      }
+
+      const next = searchRoutes.findPackages.request.shape.cursor.safeParse(page.value.nextCursor);
+
+      if (!next.success || (next.data !== null && next.data <= Number(cursor)))
+      {
+        return {
+          success: false,
+          error: {
+            code: 'internal',
+            message: 'The registry gave no usable cursor for the next page of the search.',
+            fix: 'Narrow the search with another word or run it without --all.',
+          },
+        };
+      }
+
+      if (cursor === null)
+      {
+        similarPackages.push(...page.value.similarPackages);
+      }
+
+      return page;
     },
     pickItems: (page) => page.packages,
   });
@@ -49,7 +83,7 @@ const listPackages = async (
     return packages;
   }
 
-  return { success: true, value: { packages: packages.value, nextCursor: null, similarPackages: [] } };
+  return { success: true, value: { packages: packages.value, nextCursor: null, similarPackages: similarPackages } };
 };
 
 const formatNoMatchText = (result: SearchResult): string =>
@@ -132,8 +166,8 @@ export const searchCommand: Command<'search', SearchResult> = {
       };
     }
 
-    const found = query === ''
-      ? await listPackages(context.registry, keyword)
+    const found = query === '' || input.options.all
+      ? await listPackages(context.registry, keyword, query)
       : await context.registry.search.findPackages({ query: query, keyword: keyword });
 
     if (!found.success)
@@ -160,7 +194,9 @@ export const searchCommand: Command<'search', SearchResult> = {
 
     if (result.hasMorePackages)
     {
-      blocks.push(buildNote(buildAside('More packages match, a further word narrows the search')));
+      blocks.push(
+        buildNote(buildAside('More packages match. Add --all to see the rest or another word to narrow the search.')),
+      );
     }
 
     if (result.similarPackages.length > 0)

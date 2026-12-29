@@ -44,6 +44,7 @@ const buildFoundAnswer = (result: Partial<PackageSearchResult>): Response =>
 const runSearch = async (params: {
   positionals: string[];
   keyword?: string;
+  all?: boolean;
   answers: Response[];
 }): Promise<{
   outcome: Awaited<ReturnType<typeof searchCommand.run>>;
@@ -51,7 +52,10 @@ const runSearch = async (params: {
 }> =>
 {
   const spec = buildRecordingSpecContext({ cwd: '/project', answers: params.answers });
-  const input = { options: { keyword: params.keyword ?? null }, positionals: params.positionals };
+  const input = {
+    options: { keyword: params.keyword ?? null, all: params.all ?? false },
+    positionals: params.positionals,
+  };
   const outcome = await searchCommand.run(input, spec.context);
 
   return { outcome: outcome, requestedUrls: spec.requestedUrls };
@@ -115,6 +119,82 @@ describe('bell search', () =>
 
     expect(run.outcome).toEqual({ success: true, value: buildSearchResult(example.result) });
     expect(run.requestedUrls).toEqual(example.requestedUrls);
+  });
+
+  it('follows every word search page with --all and keeps the keyword, order and first suggestions', async () =>
+  {
+    const run = await runSearch({
+      positionals: ['File', 'Path'],
+      keyword: 'Machine Learning',
+      all: true,
+      answers: [
+        buildFoundAnswer({ packages: [fileListing], similarPackages: [refusedListing], nextCursor: '20' }),
+        buildFoundAnswer({ packages: [fileWatchListing], nextCursor: '40' }),
+        buildFoundAnswer({ packages: [] }),
+      ],
+    });
+
+    expect(run.outcome).toEqual({
+      success: true,
+      value: buildSearchResult({
+        query: 'file path',
+        keyword: toKeyword('machine-learning'),
+        packages: [fileListing, fileWatchListing],
+        similarPackages: [refusedListing],
+      }),
+    });
+    const url = 'https://r.test/api/v1/package-search?query=file+path&keyword=machine-learning';
+
+    expect(run.requestedUrls).toEqual([url, `${url}&cursor=20`, `${url}&cursor=40`]);
+  });
+
+  it('keeps a search with no words in name order with --all too', async () =>
+  {
+    const run = await runSearch({
+      positionals: [],
+      all: true,
+      answers: [
+        Response.json({ packages: [fileListing], nextCursor: 'page-2' }),
+        Response.json({ packages: [fileWatchListing], nextCursor: null }),
+      ],
+    });
+
+    expect(run.outcome).toEqual({
+      success: true,
+      value: buildSearchResult({ query: '', packages: [fileListing, fileWatchListing] }),
+    });
+    expect(run.requestedUrls).toEqual([
+      'https://r.test/api/v1/search?query=',
+      'https://r.test/api/v1/search?query=&cursor=page-2',
+    ]);
+  });
+
+  it('passes on the error of a later page without a partial result', async () =>
+  {
+    const error = { code: 'rate-limited', message: 'Too many requests.', fix: 'Wait a minute.' };
+    const run = await runSearch({
+      positionals: ['file'],
+      all: true,
+      answers: [
+        buildFoundAnswer({ packages: [fileListing], nextCursor: '20' }),
+        Response.json(error, { status: 429 }),
+      ],
+    });
+
+    expect(run.outcome).toEqual({ success: false, error: error });
+    expect(run.requestedUrls).toHaveLength(2);
+  });
+
+  it.each(['20', '10', 'page-3', '201'])('stops at a search cursor "%s" that cannot lead on from 20', async (cursor) =>
+  {
+    const run = await runSearch({
+      positionals: ['file'],
+      all: true,
+      answers: [buildFoundAnswer({ nextCursor: '20' }), buildFoundAnswer({ nextCursor: cursor })],
+    });
+
+    expect(run.outcome).toMatchObject({ success: false, error: { code: 'internal' } });
+    expect(run.requestedUrls).toHaveLength(2);
   });
 
   it.each([
@@ -188,7 +268,7 @@ describe('bell search', () =>
         code: 'invalid-request',
         message: `The registry cannot search for "${text}", because it holds too many words or characters.`,
         fix:
-          'Run `bell search [<word>...] [--keyword <keyword>]` with at most 8 words of at most 105 characters together.',
+          'Run `bell search [<word>...] [--keyword <keyword>] [--all]` with at most 8 words of at most 105 characters together.',
       },
     });
     expect(run.requestedUrls).toEqual([]);
@@ -230,10 +310,10 @@ describe('bell search', () =>
       person: `
   @acme/file_path   1.2.3   Paths of files.
 
-  More packages match, a further word narrows the search
+  More packages match. Add --all to see the rest or another word to narrow the search.
 `,
       plain: `@acme/file_path  1.2.3  Paths of files.
-More packages match, a further word narrows the search
+More packages match. Add --all to see the rest or another word to narrow the search.
 `,
     },
     {
