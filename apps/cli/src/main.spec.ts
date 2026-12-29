@@ -570,6 +570,32 @@ fix    Pass a name to bell greet.
     ]);
   });
 
+  it.each([
+    { words: ['uninstall', 'example'], suggestion: 'remove' },
+    { words: ['rm', '-g', 'example'], suggestion: 'remove -g' },
+    { words: ['--global', 'upgrade'], suggestion: 'update -g' },
+    { words: ['list'], suggestion: 'ls' },
+    { words: ['view', 'example'], suggestion: 'info' },
+    { words: ['ci'], suggestion: 'install --frozen-lockfile' },
+    { words: ['start'], suggestion: 'run start' },
+    { words: ['doc'], suggestion: 'docs' },
+    { words: ['clippy'], suggestion: 'lint' },
+    { words: ['format'], suggestion: 'fmt' },
+  ])('suggests the bell command for $words without executing it', async ({ words, suggestion }) =>
+  {
+    const run = await runShippedCommand(['--json', ...words]);
+
+    expect(run.exitStatus).toBe(1);
+    expect(parseJsonOutcome(run)).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+    expect(run.stdout).toContain(`Try \`bell ${suggestion}\``);
+  });
+
+  it('shows the corresponding command on a terminal only where the catalogue has it', async () =>
+  {
+    expect(await runSpecBellOnScreen({ argv: ['start'], commandEntries: commands })).toContain('  Next   b run start');
+    expect((await runSpecCommand(['start'])).stderr).not.toContain('bell run start');
+  });
+
   it('refuses an unknown command as invalid-request with the usage in its fix', async () =>
   {
     const run = await runSpecCommand(['wave', '--json']);

@@ -30,6 +30,8 @@ export type CommandLine = {
   commandWords: string[];
   // null for no command and for an unknown one.
   entry: CommandEntry | null;
+  // Also kept for a suggestion when the command name is unknown.
+  hasMachineFormFlag: boolean;
   // What bell reads for the name of the command and for options.
   ownArguments: string[];
   // What nothing reads an option of bell in. A command that starts no program takes it as further positionals.
@@ -166,10 +168,12 @@ export const readCommandLine = (argv: string[], commandEntries: CommandEntry[]):
   if (entry !== null && entry.description.programArgumentsStart !== undefined)
   {
     const split = splitAtProgramArguments({ argv: argv, entry: entry, hasHelpWord: hasHelpWord });
+    const leading = readLeadingOptions(split.ownArguments);
 
     return {
       // Read anew, because the first reading took the options of the program for global ones.
-      globals: readLeadingOptions(split.ownArguments).globals,
+      globals: leading.globals,
+      hasMachineFormFlag: leading.hasMachineFormFlag,
       commandWords: commandWords,
       entry: entry,
       ...split,
@@ -179,7 +183,13 @@ export const readCommandLine = (argv: string[], commandEntries: CommandEntry[]):
   // Without a machine form the entry stays, and its strict parse refuses the flag.
   const machineForm = entry !== null && hasMachineFormFlag ? findMachineForm(entry, commandEntries) : null;
 
-  return { globals: globals, commandWords: commandWords, entry: machineForm ?? entry, ...separated };
+  return {
+    globals: globals,
+    commandWords: commandWords,
+    entry: machineForm ?? entry,
+    hasMachineFormFlag: hasMachineFormFlag,
+    ...separated,
+  };
 };
 
 const isParseArgsError = (error: unknown): error is TypeError =>

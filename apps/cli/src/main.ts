@@ -187,7 +187,11 @@ const dispatchCommand = async (params: {
 
     return {
       success: false,
-      ...buildUnknownCommand(unknownName, params.commandEntries.map((known) => known.name)),
+      ...buildUnknownCommand(
+        unknownName,
+        params.commandEntries.map((known) => known.name),
+        params.commandLine.hasMachineFormFlag,
+      ),
       offlineAge: null,
     };
   }
