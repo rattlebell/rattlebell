@@ -1,3 +1,4 @@
+import type { SourcePlace } from './checks.ts';
 import type { PackageName } from './names.ts';
 
 import { z } from 'zod';
@@ -40,10 +41,16 @@ export type CapabilityReading = z.infer<typeof capabilityReadingSchema>;
 
 // The part of a function a reading takes, public or private.
 export type ReadableFunction = {
+  // As the compiler names it, such as geometry::Point::scale; no other function of the project has it.
   path: string;
-  place: { path: string; line: number; column: number; };
+  place: SourcePlace;
+  // What its marks, the default of its crate, and its clauses say of its IO: any for one that may do any, contract for
+  // one with a clause on it. Nothing but a proof holds a function to it, and nothing says it of a foreign one.
   io: 'any' | 'contract' | 'none';
+  // Whether its body stands outside the Rattle sources of its package: in another language, in Rattle that is linked
+  // in, or in a place its adapter does not know.
   isForeignCode: boolean;
+  // False where a clause it inherits could not be read, so its contract is not whole.
   isComplete: boolean;
 };
 
