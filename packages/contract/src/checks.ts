@@ -16,6 +16,7 @@ import {
 } from './limits.ts';
 import { listedArchiveSchema, toolchainIntegritiesSchema } from './listed-toolchains.ts';
 import { packageNameSchema, programNameSchema } from './names.ts';
+import { versionIdentitySchema } from './version-identity.ts';
 import { integritySchema, versionSchema } from './versions.ts';
 
 // The platform checks each published version itself, in a fresh task per check, by a proof with one compiler. It reads
@@ -63,8 +64,6 @@ const reportedNameSchema = z.string()
 
 const reportedNamesSchema = z.array(reportedNameSchema).max(PLATFORM_CHECK_ASSUMPTION_MAX_COUNT);
 
-const packageBelowSchema = z.object({ name: packageNameSchema, version: versionSchema });
-
 export const unprovedGoalSchema = z.object({
   place: sourcePlaceSchema,
   functionName: reportedNameSchema,
@@ -106,7 +105,7 @@ const refusedCauseSchema = z.discriminatedUnion('kind', [
     place: sourcePlaceSchema.nullable(),
   }),
   // A package below was refused itself.
-  z.object({ kind: z.literal('dependency-refused'), ...packageBelowSchema.shape }),
+  z.object({ kind: z.literal('dependency-refused'), ...versionIdentitySchema.shape }),
 ]);
 
 const undecidedCauseSchema = z.discriminatedUnion('kind', [
@@ -124,7 +123,7 @@ const uncheckableCauseSchema = z.discriminatedUnion('kind', [
   // A program calls functions of another language; empty where the proof system does not name them.
   z.object({ kind: z.literal('foreign-call'), functionNames: reportedNamesSchema }),
   // A package below is uncheckable itself.
-  z.object({ kind: z.literal('dependency-uncheckable'), ...packageBelowSchema.shape }),
+  z.object({ kind: z.literal('dependency-uncheckable'), ...versionIdentitySchema.shape }),
 ]);
 
 const countedRefusedCauseSchema = refusedCauseSchema.refine(
@@ -172,11 +171,7 @@ export const checkProvenanceSchema = toolchainIntegritiesSchema.extend({
 
 export type CheckProvenance = z.infer<typeof checkProvenanceSchema>;
 
-export const checkIdentitySchema = z.object({
-  name: packageNameSchema,
-  version: versionSchema,
-  compiler: compilerIdentitySchema,
-});
+export const checkIdentitySchema = versionIdentitySchema.extend({ compiler: compilerIdentitySchema });
 
 export type CheckIdentity = z.infer<typeof checkIdentitySchema>;
 
@@ -333,9 +328,9 @@ const registryPathSchema = z.string().regex(/^\/(?!\/)[\w./@+~%-]*(?:\?[\w./@+~%
 // Why the registry serves no file of a proved program. The package it names is the one of the program or one below it.
 export const withheldProgramCauseSchema = z.discriminatedUnion('kind', [
   // The license, an SPDX expression, does not by itself let the registry pass on a program built from the package.
-  z.object({ kind: z.literal('license-not-open'), ...packageBelowSchema.shape, license: z.string() }),
+  z.object({ kind: z.literal('license-not-open'), ...versionIdentitySchema.shape, license: z.string() }),
   // The package carries no license text that the registry can pass on with the program.
-  z.object({ kind: z.literal('license-text-missing'), ...packageBelowSchema.shape }),
+  z.object({ kind: z.literal('license-text-missing'), ...versionIdentitySchema.shape }),
   // The registry took the file back; the version stays published.
   z.object({ kind: z.literal('blocked'), message: z.string().min(1) }),
   // The registry holds no file of the bytes the proof ended with, such as one the checker could not save.

@@ -11,6 +11,7 @@ import { DEFAULT_COMPILER_DISTRIBUTION, isSameCompiler, sortCompilersNewestFirst
 import { lineRefusedCharacters } from './foreign-text.ts';
 import { buildKnownListSchema } from './known-values.ts';
 import { listPackageNames, packageNameSchema, scopeSchema } from './names.ts';
+import { versionIdentitySchema } from './version-identity.ts';
 import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from './versions.ts';
 
 // The message of a notice is one line.
@@ -53,11 +54,7 @@ export type VersionAdvisory = z.infer<typeof versionAdvisorySchema>;
 
 // One yanked version of a package, in every output that names one: the answer of a yank, and each locked yanked
 // version an install reports.
-export const yankedVersionSchema = z.object({
-  name: packageNameSchema,
-  version: versionSchema,
-  yank: versionYankSchema,
-});
+export const yankedVersionSchema = versionIdentitySchema.extend({ yank: versionYankSchema });
 
 export type YankedVersion = z.infer<typeof yankedVersionSchema>;
 
