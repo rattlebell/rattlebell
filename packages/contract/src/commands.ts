@@ -250,6 +250,10 @@ const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies Co
 const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
 const mutatingGuide = { title: 'Mutating', slug: 'mutating' } as const satisfies CommandGuide;
 const lintingGuide = { title: 'Linting', slug: 'linting' } as const satisfies CommandGuide;
+const comparingContractsGuide = {
+  title: 'Comparing contracts',
+  slug: 'comparing-contracts',
+} as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
@@ -385,6 +389,23 @@ export const commandCatalogue = {
     guide: installingGuide,
     note:
       'Without a name, a terminal shows the outdated direct dependencies and counts the indirect ones, which --verbose lists too. Everywhere else, and with --json, every outdated package is listed. It changes nothing: no rattlebell.lock, no package, no link.',
+  },
+  diff: {
+    group: 'packages',
+    alias: null,
+    summary: 'Show what a caller can no longer rely on from one version of a package to another, by the contracts.',
+    usage: 'bell diff [--fail-on-weaker] [<name>@<version> [<name>@<version>]]',
+    options: {
+      'fail-on-weaker': {
+        type: 'boolean',
+        default: false,
+        description: 'Fail when a change breaks callers or weakens a contract, for CI.',
+      },
+    },
+    allowPositionals: true,
+    guide: comparingContractsGuide,
+    note:
+      'The earlier version stands first, and one version alone is compared with the newest one. Without a version, the project as it stands is compared with its newest published version. It compares texts and proves nothing, so a change can stay unknown. With --fail-on-weaker it exits with 2 when a change breaks callers or weakens a contract, and 3 when none does and any is unknown; without it, it exits with 0 whatever it finds.',
   },
   audit: {
     group: 'packages',

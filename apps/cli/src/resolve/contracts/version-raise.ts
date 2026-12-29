@@ -10,7 +10,7 @@ import {
 
 import type { ContractChange, ContractChangeTier } from './contract-change.ts';
 
-type RaiseTarget = {
+export type RaiseTarget = {
   level: VersionRaiseLevel;
   // null where no version is left to raise to.
   version: Version | null;
