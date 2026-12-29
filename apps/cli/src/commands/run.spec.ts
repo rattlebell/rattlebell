@@ -1052,7 +1052,9 @@ describe('runCommand with a program of a dependency', () =>
     const project = await setUpNamedProject({
       dependencies: [specHttpDependency],
       // Without --json it writes to the terminal of the spec itself, so it prints nothing.
-      proofSystem: createSpecProofSystem({ buildProject: (run) => buildSpecPrograms(run, { sync: '#!/bin/sh' }) }),
+      proofSystem: createSpecProofSystem({
+        buildProject: (run) => buildSpecPrograms(run, { sync: '#!/bin/sh\nexit 0\n' }),
+      }),
     });
 
     const plainRun = await runSpecBellInContext(project.context, ['run', 'sync']);

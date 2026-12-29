@@ -1,4 +1,4 @@
-import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -16,7 +16,7 @@ type SpecFolders = {
 
 const setUpSpecFolders = async (): Promise<SpecFolders> =>
 {
-  const rootFolderPath = await realpath(await createTemporaryFolder());
+  const rootFolderPath = await createTemporaryFolder();
   const serverFolderPath = join(rootFolderPath, 'project');
   const outsideFolderPath = join(rootFolderPath, 'project-secret');
 
