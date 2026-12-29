@@ -176,11 +176,13 @@ Neither `pending` nor `none` says that the version may do nothing. A version the
 - `own`: what the functions of the version itself may do.
 - `throughDependencies`: what the packages in `dependencies` may do, which the version can call.
 
-Both lists hold one object for each `capability`: `any-io`, `contract-io`, and `foreign-code`. Its `state` says what else it holds:
+### One object for each capability
+
+`own` and `throughDependencies` always hold one object for each `capability`, in this order: `any-io`, `contract-io`, and `foreign-code`. Its `state` says what else it holds:
 
 - `present`: in `own` the first `functions` that have the capability, at most 50, and in `functionCount` the number of all. Each function has its `path`, the name the compiler gives it, and its `place`: the `path` of the file from the root of the package, the `line`, and the `column`. A name of more than 256 characters is cut, so show it, and find no function by it. In `throughDependencies` the `packages` that have the capability, and in `unknownPackages` those it is unknown for.
 - `absent`: nothing else.
-- `unknown`: in `own` the `reason`, which is `not-read`, `foreign-code`, `incomplete-contract`, or `not-proved`, in the order of [the reasons above](#present-none-or-unknown). In `throughDependencies` the `packages` it is unknown for.
+- `unknown`: in `own` the `reason`, which is `not-read`, `foreign-code`, `incomplete-contract`, or `not-proved`, the first of them that holds; [Present, none, or unknown](#present-none-or-unknown) explains them in this order. In `throughDependencies` the `packages` it is unknown for.
 
 ### Where it can differ from bell capabilities
 

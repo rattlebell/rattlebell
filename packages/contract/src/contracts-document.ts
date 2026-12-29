@@ -204,7 +204,7 @@ export const contractsDocumentSchema = documentFieldsSchema.extend({
 
 export type ContractsDocument = z.infer<typeof contractsDocumentSchema>;
 
-// What the registry answers for one version. No document is on its way for a version the platform refused, for one.
+// What the registry answers for one version. The state is none for a version the platform refused, for example.
 export const contractsDocumentReadingSchema = buildVersionReadingSchema(contractsDocumentSchema.shape);
 
 export type ContractsDocumentReading = z.infer<typeof contractsDocumentReadingSchema>;

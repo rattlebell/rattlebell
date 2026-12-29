@@ -4,6 +4,7 @@ import type {
   CapabilityFunction,
   CapabilityGain,
   InheritedCapability,
+  StatedCapability,
   UnknownCapabilityReason,
 } from '@rattlebell/contract/capabilities';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -37,8 +38,6 @@ const unknownReasonTexts: Record<UnknownCapabilityReason, string> = {
 
 // A person reads this many names in a line without --verbose.
 const LISTED_NAME_MAX_COUNT = 5;
-
-type StatedCapability = Pick<CapabilityFinding, 'capability' | 'state'>;
 
 // What a line calls a capability that is absent or unknown. What is known of any IO holds for the IO of a contract too,
 // so that one gets no line of its own, null, and where it is present any IO is the rest.

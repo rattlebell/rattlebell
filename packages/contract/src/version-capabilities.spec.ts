@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CapabilityReading, ReadableFunction, ReadPackage } from './capabilities.ts';
+import type { CapabilityReading, ReadPackage } from './capabilities.ts';
 import type { VersionCapabilitiesAvailable } from './version-capabilities.ts';
 import type { VersionIdentity } from './version-identity.ts';
 
+import { buildSpecReadableFunction } from './capabilities.fixtures.ts';
 import { buildCapabilityReading } from './capabilities.ts';
 import { checkIdentitySchema } from './checks.ts';
 import { buildSpecFoundationCompiler } from './compilers.fixtures.ts';
@@ -12,19 +13,12 @@ import { toReportedName } from './reported-text.ts';
 import { buildVersionCapabilities, versionCapabilitiesSchema } from './version-capabilities.ts';
 import { versionIdentitySchema } from './version-identity.ts';
 
-const place = { path: 'src/lib.rt', line: 3, column: 1 };
+const anyIoFunction = buildSpecReadableFunction('acme__db::open', { io: 'any' });
+const foreignFunction = buildSpecReadableFunction('acme__db::sqlite3_open', { isForeignCode: true });
 
-const buildReading = (functions: Partial<ReadableFunction>[]): CapabilityReading =>
-{
-  return buildCapabilityReading(functions.map((fields): ReadableFunction =>
-  {
-    return { path: 'acme__db::open', place: place, io: 'none', isForeignCode: false, isComplete: true, ...fields };
-  }));
-};
-
-const quietReading = buildReading([{}]);
-const anyIoReading = buildReading([{ io: 'any' }]);
-const foreignReading = buildReading([{ isForeignCode: true }]);
+const quietReading = buildCapabilityReading([buildSpecReadableFunction('acme__db::size')]);
+const anyIoReading = buildCapabilityReading([anyIoFunction]);
+const foreignReading = buildCapabilityReading([foreignFunction]);
 
 const buildBelow = (name: string, readPackage: ReadPackage, version = '1.0.0'): VersionIdentity & ReadPackage =>
 {
@@ -77,7 +71,7 @@ describe('buildVersionCapabilities', () =>
       {
         capability: 'foreign-code',
         state: 'present',
-        functions: [{ path: 'acme__db::open', place: place }],
+        functions: [{ path: foreignFunction.path, place: foreignFunction.place }],
         functionCount: 1,
       },
     ]);
@@ -91,13 +85,18 @@ describe('buildVersionCapabilities', () =>
   it('names the first functions of a large binding, and counts them all', () =>
   {
     const functionCount = VERSION_CAPABILITY_FUNCTION_MAX_COUNT + 412;
-    const paths = Array.from({ length: functionCount }, (_, index) => `acme__db::sqlite3_${index}`);
-    const answer = buildAnswer({ reading: buildReading(paths.map((path) => ({ path: path, isForeignCode: true }))) });
+    const functions = Array.from({ length: functionCount }, (_, index) =>
+    {
+      return buildSpecReadableFunction(`acme__db::sqlite3_${index}`, { isForeignCode: true });
+    });
 
-    expect(answer.own[2]).toEqual({
+    expect(buildAnswer({ reading: buildCapabilityReading(functions) }).own[2]).toEqual({
       capability: 'foreign-code',
       state: 'present',
-      functions: paths.slice(0, VERSION_CAPABILITY_FUNCTION_MAX_COUNT).map((path) => ({ path: path, place: place })),
+      functions: functions.slice(0, VERSION_CAPABILITY_FUNCTION_MAX_COUNT).map((listed) =>
+      {
+        return { path: listed.path, place: listed.place };
+      }),
       functionCount: functionCount,
     });
   });
@@ -105,10 +104,9 @@ describe('buildVersionCapabilities', () =>
   it('names a function as a check does, so a long name is cut', () =>
   {
     const path = `acme__db::${'open_'.repeat(200)}`;
+    const reading = buildCapabilityReading([buildSpecReadableFunction(path, { io: 'any' })]);
 
-    expect(buildAnswer({ reading: buildReading([{ path: path, io: 'any' }]) }).own[0]).toMatchObject({
-      functions: [{ path: toReportedName(path) }],
-    });
+    expect(buildAnswer({ reading: reading }).own[0]).toMatchObject({ functions: [{ path: toReportedName(path) }] });
   });
 
   it('names every package below by name, with its version and what it brings', () =>
@@ -143,8 +141,9 @@ describe('buildVersionCapabilities', () =>
 
   it('builds what the schema reads unchanged', () =>
   {
+    const forgingFunction = buildSpecReadableFunction('red\u001B[31m\nforged', { isForeignCode: true });
     const answer = buildAnswer({
-      reading: buildReading([{ io: 'any' }, { path: 'red\u001B[31m\nforged', isForeignCode: true }]),
+      reading: buildCapabilityReading([anyIoFunction, forgingFunction]),
       isProved: false,
       below: [
         buildBelow('acme__log', { reading: anyIoReading, isProved: true }),

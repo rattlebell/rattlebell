@@ -60,34 +60,41 @@ export const unknownCapabilityReasonSchema = z.enum(['not-read', 'foreign-code',
 
 export type UnknownCapabilityReason = z.infer<typeof unknownCapabilityReasonSchema>;
 
-export const presentCapabilitySchema = capabilityUseSchema.extend({ state: z.literal('present') });
+export const capabilityFindingPresentSchema = capabilityUseSchema.extend({ state: z.literal('present') });
 
-type CapabilityFindingPresent = z.infer<typeof presentCapabilitySchema>;
+type CapabilityFindingPresent = z.infer<typeof capabilityFindingPresentSchema>;
 
-export const absentCapabilitySchema = z.object({ capability: capabilitySchema, state: z.literal('absent') });
+export const capabilityFindingAbsentSchema = z.object({ capability: capabilitySchema, state: z.literal('absent') });
 
-type CapabilityFindingAbsent = z.infer<typeof absentCapabilitySchema>;
+type CapabilityFindingAbsent = z.infer<typeof capabilityFindingAbsentSchema>;
 
-export const unknownCapabilitySchema = z.object({
+export const capabilityFindingUnknownSchema = z.object({
   capability: capabilitySchema,
   state: z.literal('unknown'),
   reason: unknownCapabilityReasonSchema,
 });
 
-type CapabilityFindingUnknown = z.infer<typeof unknownCapabilitySchema>;
+type CapabilityFindingUnknown = z.infer<typeof capabilityFindingUnknownSchema>;
 
 export type CapabilityFinding = CapabilityFindingPresent | CapabilityFindingAbsent | CapabilityFindingUnknown;
 
-export const inheritedCapabilityFoundSchema = z.object({
+export type StatedCapability = Pick<CapabilityFinding, 'capability' | 'state'>;
+
+const inheritedFieldsSchema = z.object({
   capability: capabilitySchema,
-  state: z.enum(['present', 'unknown']),
   // Those the state comes from.
   packages: z.array(packageNameSchema).min(1),
 });
 
-type InheritedCapabilityFound = z.infer<typeof inheritedCapabilityFoundSchema>;
+export const inheritedCapabilityPresentSchema = inheritedFieldsSchema.extend({ state: z.literal('present') });
 
-export type InheritedCapability = InheritedCapabilityFound | CapabilityFindingAbsent;
+type InheritedCapabilityPresent = z.infer<typeof inheritedCapabilityPresentSchema>;
+
+export const inheritedCapabilityUnknownSchema = inheritedFieldsSchema.extend({ state: z.literal('unknown') });
+
+type InheritedCapabilityUnknown = z.infer<typeof inheritedCapabilityUnknownSchema>;
+
+export type InheritedCapability = InheritedCapabilityPresent | InheritedCapabilityUnknown | CapabilityFindingAbsent;
 
 type CapabilityGainPresent = CapabilityFindingPresent & {
   before: 'absent' | 'unknown';
@@ -200,18 +207,15 @@ const findState = (findings: CapabilityFinding[], capability: Capability): Capab
   return findings.find((finding) => finding.capability === capability)?.state ?? null;
 };
 
-export type PackageCapabilities = {
+type PackageCapabilities = {
   name: PackageName;
   capabilities: CapabilityFinding[];
 };
 
-export const listPackagesInState = (
-  packages: PackageCapabilities[],
-  finding: Pick<CapabilityFinding, 'capability' | 'state'>,
-): PackageName[] =>
+export const listPackagesInState = (packages: PackageCapabilities[], stated: StatedCapability): PackageName[] =>
 {
   return packages
-    .filter((entry) => findState(entry.capabilities, finding.capability) === finding.state)
+    .filter((entry) => findState(entry.capabilities, stated.capability) === stated.state)
     .map((entry) => entry.name);
 };
 

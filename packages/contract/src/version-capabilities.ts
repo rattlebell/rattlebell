@@ -5,15 +5,16 @@ import type { CheckIdentity } from './checks.ts';
 import type { VersionIdentity } from './version-identity.ts';
 
 import {
-  absentCapabilitySchema,
+  capabilityFindingAbsentSchema,
+  capabilityFindingPresentSchema,
+  capabilityFindingUnknownSchema,
   capabilitySchema,
   computeInheritedCapabilities,
   computePackageCapabilities,
-  inheritedCapabilityFoundSchema,
+  inheritedCapabilityPresentSchema,
+  inheritedCapabilityUnknownSchema,
   listPackagesInState,
-  presentCapabilitySchema,
   unknownCapabilityReasonSchema,
-  unknownCapabilitySchema,
 } from './capabilities.ts';
 import { checkIdentitySchema, dependencyCombinationSchema } from './checks.ts';
 import { compareCodeUnits } from './code-unit-order.ts';
@@ -48,25 +49,24 @@ const buildFindingListSchema = <TFinding extends z.ZodType<{ capability: Capabil
 
 const versionFindingSchema = z.discriminatedUnion('state', [
   // With the first functions, at most VERSION_CAPABILITY_FUNCTION_MAX_COUNT, each path cut as toReportedName cuts a name.
-  presentCapabilitySchema.extend({
+  capabilityFindingPresentSchema.extend({
     // Of all functions, so never below the length of functions.
     functionCount: z.number().int().positive(),
   }),
-  absentCapabilitySchema,
-  unknownCapabilitySchema.extend({
+  capabilityFindingAbsentSchema,
+  capabilityFindingUnknownSchema.extend({
     // null for a reason this reader does not know.
     reason: buildKnownValueSchema({ value: unknownCapabilityReasonSchema, marker: unknownCapabilityReasonSchema }),
   }),
 ]);
 
 const inheritedVersionFindingSchema = z.discriminatedUnion('state', [
-  inheritedCapabilityFoundSchema.extend({
-    state: z.literal('present'),
+  inheritedCapabilityPresentSchema.extend({
     // Those it is unknown for, beside the ones that have it.
     unknownPackages: z.array(packageNameSchema),
   }),
-  absentCapabilitySchema,
-  inheritedCapabilityFoundSchema.extend({ state: z.literal('unknown') }),
+  capabilityFindingAbsentSchema,
+  inheritedCapabilityUnknownSchema,
 ]);
 
 export const versionCapabilitiesSchema = buildVersionReadingSchema({
@@ -121,20 +121,12 @@ export const buildVersionCapabilities = (params: {
     own: computePackageCapabilities(params.own).map(limitFunctions),
     throughDependencies: computeInheritedCapabilities(below).map((inherited) =>
     {
-      switch (inherited.state)
-      {
-        case 'present':
-          return {
-            capability: inherited.capability,
-            state: 'present',
-            packages: inherited.packages,
-            unknownPackages: listPackagesInState(below, { capability: inherited.capability, state: 'unknown' }),
-          };
-        case 'unknown':
-          return { capability: inherited.capability, state: 'unknown', packages: inherited.packages };
-        case 'absent':
-          return inherited;
-      }
+      return inherited.state === 'present'
+        ? {
+          ...inherited,
+          unknownPackages: listPackagesInState(below, { capability: inherited.capability, state: 'unknown' }),
+        }
+        : inherited;
     }),
   };
 };

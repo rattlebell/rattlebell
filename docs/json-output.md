@@ -544,11 +544,7 @@ The result of [bell capabilities](/docs/capabilities) holds:
 - `unread`: each package the compiler did not read, with its `name` and the `error`. Its capabilities are unknown.
 - `unchecked`: each package whose document did not load, with its `name` and the `error` of that load, so nobody knows whether the registry accepted it.
 
-Each entry of `packages` lists its own capabilities in `own`, and those of the packages below it in `throughDependencies`. Both always hold one object for each `capability`, in this order: `any-io`, `contract-io`, and `foreign-code`; see [The three capabilities](/docs/capabilities#the-three-capabilities). Its `state` says what else it holds:
-
-- `present`: in `own` the `functions`, each with its `path`, as the compiler names it, and its `place`. In `throughDependencies` the names of the `packages` that have the capability.
-- `absent`: nothing else.
-- `unknown`: in `own` the `reason`, which is `not-read`, `foreign-code`, `incomplete-contract`, or `not-proved`, the first of them that holds. In `throughDependencies` the names of the `packages` it is unknown for.
+Each entry of `packages` lists its own capabilities in `own`, and those of the packages below it in `throughDependencies`. Both hold the objects that [One object for each capability](/docs/capabilities#one-object-for-each-capability) describes, with two differences. `functions` holds every function with its whole name, so there is no `functionCount`. And a `present` entry of `throughDependencies` has no `unknownPackages`, since each package has an entry of its own here.
 
 ```json
 {
