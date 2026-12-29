@@ -47,7 +47,7 @@ export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<Spe
 // Puts one version of a library on the fakeRegistry, in the place of what it served for the package.
 export const serveSpecPackage = (
   name: string,
-  fields: Partial<Pick<SpecPackageVersionParams, 'version' | 'platform' | 'yank'>> = {},
+  fields: Partial<Pick<SpecPackageVersionParams, 'version' | 'platform' | 'yank' | 'advisories'>> = {},
 ): void =>
 {
   const served = serveSpecTarball({
