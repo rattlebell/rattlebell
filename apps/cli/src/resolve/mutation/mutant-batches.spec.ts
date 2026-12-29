@@ -6,11 +6,11 @@ import type { BuildOutcome, ProofFinding, ProofFindings, ProofOutcome } from '@r
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecRejectedError, buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import type { BatchJudgement, MutantBatch } from './mutant-batches.ts';
 import type { Mutant } from './mutant.ts';
 
-import { buildSpecRejectedError } from '../../testing/proof-system.ts';
 import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from './mutant-batches.ts';
 import { buildSpecMutant, specRootName } from './mutant.fixtures.ts';
 
@@ -66,10 +66,9 @@ describe('judgeBuild', () =>
 {
   const built: BuildOutcome = { kind: 'built', programs: [], functionCounts: null };
   const timedOut: BuildOutcome = { kind: 'timed-out', timeoutSeconds: 60 };
-  const rejected: BuildOutcome = {
-    kind: 'sources-rejected',
-    errors: [buildSpecRejectedError({ crateName: specRootName, message: 'mismatched types' })],
-  };
+  const rejected: BuildOutcome = buildSpecSourcesRejected(
+    buildSpecRejectedError({ crateName: specRootName, message: 'mismatched types' }),
+  ).value;
 
   it('lets a batch that compiles go on to its proof', () =>
   {

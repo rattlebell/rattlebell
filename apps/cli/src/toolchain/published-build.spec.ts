@@ -24,6 +24,7 @@ import {
 } from '@rattlebell/contract/package-document.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { buildSpecInternalCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
+import { buildSpecRejectedError, buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { createCompilerStore } from '../lib/compiler-store.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.ts';
@@ -34,7 +35,7 @@ import { buildFakeRegistrySpecContext, SPEC_MAC_HOST } from '../testing/command-
 import { specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
-import { buildSpecPrograms, buildSpecRejectedError, createSpecProofSystem } from '../testing/proof-system.ts';
+import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-system.ts';
 import { serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { findProgramMachine } from './host.ts';
@@ -322,13 +323,9 @@ describe('buildPublishedPrograms', () =>
   {
     const mac = await createSpecMac(() =>
     {
-      return Promise.resolve({
-        success: true,
-        value: {
-          kind: 'sources-rejected',
-          errors: [buildSpecRejectedError({ crateName: 'json', message: 'expected `;`' })],
-        },
-      });
+      return Promise.resolve(
+        buildSpecSourcesRejected(buildSpecRejectedError({ crateName: 'json', message: 'expected `;`' })),
+      );
     });
 
     expect(getSpecError(await mac.build(serveSpecHttp(), ['http']))).toEqual({

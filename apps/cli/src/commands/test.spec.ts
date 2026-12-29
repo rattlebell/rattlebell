@@ -19,6 +19,7 @@ import {
   programNameSchema,
   testFileNameSchema,
 } from '@rattlebell/contract/names';
+import { buildSpecRejectedError, buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { buildErrorBlocks } from '../output/error-view.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -27,7 +28,6 @@ import { drawSpecPerson, drawSpecPlain, drawSpecResult } from '../testing/drawn-
 import { buildSpecCrateManifest, specTestingAppLockfile, specTestingPin } from '../testing/project-crates.ts';
 import {
   buildSpecCrateAnswer,
-  buildSpecRejectedError,
   buildStoreWorkFolderPattern,
   createSpecProofSystem,
   setUpSpecCompilerProject,
@@ -379,20 +379,14 @@ fix    Run \`bell toolchain install rattle-foundation@0.1.0-preview.4\` in ${pro
 
   it('lists every error of the compiler with its crate and its place', async () =>
   {
-    const project = await setUp({
-      success: true,
-      value: {
-        kind: 'sources-rejected',
-        errors: [
-          buildSpecRejectedError({
-            crateName: 'app',
-            message: 'expected `;`',
-            place: { path: 'tests/volume.rt', line: 3, column: 7 },
-          }),
-          buildSpecRejectedError({ crateName: 'geometry', message: 'no such crate' }),
-        ],
-      },
-    });
+    const project = await setUp(buildSpecSourcesRejected(
+      buildSpecRejectedError({
+        crateName: 'app',
+        message: 'expected `;`',
+        place: { path: 'tests/volume.rt', line: 3, column: 7 },
+      }),
+      buildSpecRejectedError({ crateName: 'geometry', message: 'no such crate' }),
+    ));
 
     expect(getSpecError(await testCommand.run(buildInput(), project.context))).toEqual({
       code: 'build-failed',

@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 
 import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { unpackArchive } from '@rattlebell/archive/unpack';
+import { collectEachResult } from '@rattlebell/contract/errors';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { installedManifestSchema, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
@@ -188,21 +189,17 @@ export const proveJob = async (params: {
   reportLine: (line: string) => void;
 }): Promise<ProverReport> =>
 {
-  const crates: ProofCrate[] = [];
-
-  for (const jobPackage of params.job.packages)
+  const crates = await collectEachResult(params.job.packages, (jobPackage) =>
   {
-    const crate = await loadUnpackedCrate(jobPackage, params.job.workFolderPath);
+    return loadUnpackedCrate(jobPackage, params.job.workFolderPath);
+  });
 
-    if (!crate.success)
-    {
-      return buildNoVerdictReport(crate.error);
-    }
-
-    crates.push(crate.value);
+  if (!crates.success)
+  {
+    return buildNoVerdictReport(crates.error);
   }
 
-  const root = crates.find((crate) => crate.name === params.job.rootName);
+  const root = crates.value.find((crate) => crate.name === params.job.rootName);
 
   if (root === undefined)
   {
@@ -221,7 +218,7 @@ export const proveJob = async (params: {
   const built = buildProofProject({
     root: root,
     programs: programs.value,
-    dependencies: crates.filter((crate) => crate !== root),
+    dependencies: crates.value.filter((crate) => crate !== root),
   });
 
   if (built.kind !== 'built')

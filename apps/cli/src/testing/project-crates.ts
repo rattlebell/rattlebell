@@ -12,6 +12,7 @@ import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integritySchema } from '@rattlebell/contract/versions';
 import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
+import { buildSpecCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { readManifestCrate } from '@rattlebell/proof-system/proof-project';
 import { vi } from 'vitest';
 
@@ -97,12 +98,7 @@ export const specTestingAppLockfile: LockfileFormat2 = {
 // The crate of a package without internal crates, for a spec that writes no file.
 export const buildSpecManifestCrate = (manifest: ProjectManifest, folderPath: string): ProofCrate =>
 {
-  return {
-    ...readManifestCrate(manifest),
-    folderPath: folderPath,
-    usedCrateNames: [],
-    internalCrates: { found: [], faults: [] },
-  };
+  return buildSpecCrate(manifest.name, { ...readManifestCrate(manifest), folderPath: folderPath });
 };
 
 const SPEC_INSTALLED_FOLDER_PATH = '/work/app';

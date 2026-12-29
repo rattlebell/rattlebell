@@ -11,7 +11,9 @@ import type { SpecCompilerProject } from '../testing/proof-system.ts';
 
 import { projectRules } from '@rattlebell/proof-system/package-rules';
 import { loadProofCrate } from '@rattlebell/proof-system/proof-crate';
+import { buildSpecInternalCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
+import { buildSpecRejectedError, buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -26,7 +28,7 @@ import {
 } from '../testing/mutated-project.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { specAppManifest } from '../testing/project-crates.ts';
-import { buildSpecRejectedError, specAcceptedAnswer } from '../testing/proof-system.ts';
+import { specAcceptedAnswer } from '../testing/proof-system.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { mutateProject } from './mutation-run.ts';
 import { openProofRun } from './project-run.ts';
@@ -137,15 +139,7 @@ describe('mutateProject', () =>
     const copy = run === undefined ? null : getRootCrate(run.project);
 
     expect(copy?.internalCrates).toEqual({
-      found: [
-        { name: 'app___text', folderPath: 'crates/text', rootFilePath: 'src/lib.rt', usedCrateNames: [] },
-        {
-          name: 'app___codec',
-          folderPath: 'crates/codec',
-          rootFilePath: 'src/lib.rt',
-          usedCrateNames: ['app___text'],
-        },
-      ],
+      found: [buildSpecInternalCrate('app___text'), buildSpecInternalCrate('app___codec', ['app___text'])],
       faults: [],
     });
     expect(run?.project.programs.found).toMatchObject([{ name: 'serve', usedCrateNames: ['app___text'] }]);
@@ -185,10 +179,9 @@ describe('mutateProject', () =>
       buildProject: async (run) =>
       {
         const text = await loadSpecMutatedText(run);
-        const error = buildSpecRejectedError({ crateName: 'app', message: 'no `/` for Point' });
 
         return text.includes('x / y')
-          ? { success: true, value: { kind: 'sources-rejected', errors: [error] } }
+          ? buildSpecSourcesRejected(buildSpecRejectedError({ crateName: 'app', message: 'no `/` for Point' }))
           : specLibraryBuilt;
       },
     });
@@ -261,7 +254,7 @@ describe('mutateProject', () =>
     const project = await setUpSpecMutatedProject(createSpecMutationProver({
       loadFunctions: () =>
       {
-        return Promise.resolve({ success: true, value: { kind: 'sources-rejected', errors: [error] } });
+        return Promise.resolve(buildSpecSourcesRejected(error));
       },
     }));
 
