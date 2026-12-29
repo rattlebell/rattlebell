@@ -38,14 +38,13 @@ jobs:
             'mount -t drvfs D: /host/d -o metadata,uid=0,gid=0'
             'exec dockerd -H tcp://0.0.0.0:2375 --tls=false > /var/log/dockerd.log 2>&1'
           ) -join '; ') + '"')
-          foreach ($address in '127.0.0.1', "$(wsl -d engine -- hostname -i)".Trim().Split(' ')[0]) {
-            $env:DOCKER_HOST = "tcp://${address}:2375"
-            for ($i = 0; $i -lt 30; $i++) { docker version --format '{{.Server.Version}}' 2>$null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 1 }
-            if ($LASTEXITCODE -eq 0) { "DOCKER_HOST=$env:DOCKER_HOST" >> $env:GITHUB_ENV; break }
-          }
-          wsl -d engine -- uname -r
-          wsl -d engine -- cat /proc/mounts
-          wsl -d engine -- tail -n 20 /var/log/dockerd.log
+          # Not at 127.0.0.1: the output of a container is lost there once the client closes its side of the connection.
+          $address = [regex]::Match("$(wsl -d engine -- ip -4 addr show eth0)", 'inet ([0-9.]+)').Groups[1].Value
+          "engine at $address"
+          Start-Process -WindowStyle Hidden node -ArgumentList '.github\windows-docker-probe\translate-mounts.mjs', '2376', "${address}:2375", '/host'
+          $env:DOCKER_HOST = 'tcp://127.0.0.1:2376'
+          "DOCKER_HOST=$env:DOCKER_HOST" >> $env:GITHUB_ENV
+          for ($i = 0; $i -lt 60; $i++) { docker version --format '{{.Server.Version}}' 2>$null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 1 }
           docker version
           if ($LASTEXITCODE -ne 0) { throw 'no engine' }
           docker pull --quiet --platform linux/amd64 $env:IMAGE
@@ -57,17 +56,11 @@ jobs:
           Set-Content "$folder\from-host.txt" x
           Set-Content "$folder\read-only.txt" x
           (Get-Item "$folder\read-only.txt").IsReadOnly = $true
-          foreach ($root in 'mnt', 'host') {
-            foreach ($user in 1000, 0) {
-              "== /$root/d as $user"
-              docker run --rm --user "${user}:$user" --cap-drop ALL --mount "type=bind,source=/$root/d/a/_temp/probe,target=/w" --entrypoint /usr/bin/python3 $env:IMAGE -I /w/semantics.py "/w/$root-$user"
-              "owner on Windows: $((Get-Acl "$folder\$root-$user").Owner)"
-            }
+          foreach ($user in 65532, 0) {
+            "== as $user"
+            docker run --rm --user "${user}:$user" --cap-drop ALL --mount "type=bind,source=$folder,target=/w" --entrypoint /usr/bin/python3 $env:IMAGE -I /w/semantics.py "/w/$user"
+            "owner on Windows: $((Get-Acl "$folder\$user").Owner)"
           }
-          "== a source in the form of Windows"
-          docker run --rm --mount "type=bind,source=$folder,target=/w" --entrypoint /usr/bin/python3 $env:IMAGE -c pass
-          "== the seconds a container takes that does nothing"
-          1..3 | ForEach-Object { (Measure-Command { docker run --rm --entrypoint /usr/bin/python3 $env:IMAGE -c pass }).TotalSeconds }
       - name: Arguments through docker.exe
         continue-on-error: true
         run: node .github/windows-docker-probe/arguments.mjs $env:IMAGE
@@ -96,39 +89,33 @@ jobs:
             "unpack $name on Windows: $($time.TotalSeconds) s, exit code $LASTEXITCODE"
           }
           Get-ChildItem C:\toolchain
-      - name: How fast a toolchain is read and copied
-        continue-on-error: true
-        timeout-minutes: 15
+      - name: Fill a volume with the toolchain
         run: |
-          $run = "docker run --rm --interactive --user 0:0 --mount type=bind,source=/host/d/a/_temp/probe,target=/w,readonly --mount type=bind,source=/host/c/toolchain,target=/host,readonly --mount type=volume,source=toolchain,target=/volume --mount type=volume,source=stream,target=/stream --entrypoint /usr/bin/python3 $env:IMAGE -I /w/speed.py"
-          # Through cmd, since PowerShell redirects no file into a program.
-          foreach ($job in 'hash /host', 'hash /host', 'copy /host /volume', 'hash /volume', "unpack /stream < $env:RUNNER_TEMP\kit.tar") { cmd /c "$run $job" }
+          docker create --name fill --mount 'type=volume,source=toolchain,target=/toolchain,volume-label=probe=C:\toolchain' $env:IMAGE
+          $time = Measure-Command { docker cp C:\toolchain\. fill:/toolchain/ }
+          "docker cp into the volume: $($time.TotalSeconds) s, exit code $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { throw 'the volume holds no toolchain' }
+          docker rm fill
+          docker volume inspect toolchain
       - name: How fast the tool builds and proves
         continue-on-error: true
         timeout-minutes: 20
         run: |
-          function Start-Tool([string] $Toolchain, [string] $Work, [string] $Command) {
-            docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 `
+          function Start-Tool([string] $Command) {
+            docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65532:65532 `
               --workdir /rattlebell/work/project --env PATH=/usr/bin:/bin --env HOME=/rattlebell/work/home --env TMPDIR=/rattlebell/work/temporary --env LANG=C.UTF-8 `
-              --mount "$Toolchain,target=/rattlebell/toolchain,readonly" --mount "$Work,target=/rattlebell/work" `
+              --mount type=volume,source=toolchain,target=/rattlebell/toolchain,readonly --mount "type=bind,source=$folder,target=/rattlebell/work" `
               --entrypoint /usr/bin/python3 $env:IMAGE -I /rattlebell/toolchain/cargo-rattle $Command --offline --compiler /rattlebell/toolchain --target-dir /rattlebell/work/target 2>&1
           }
           $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\work"
           New-Item -ItemType Directory "$folder\home", "$folder\temporary" | Out-Null
           Copy-Item -Recurse .github\windows-docker-probe\project $folder
           Copy-Item -Recurse examples\bell_example_* "$folder\project"
-          docker run --rm --user 0:0 --mount type=bind,source=/host/d/a/_temp/work,target=/host,readonly --mount type=volume,source=work,target=/work --entrypoint /usr/bin/python3 $env:IMAGE -c "import os, shutil; shutil.copytree('/host', '/work', dirs_exist_ok=True); [os.chown(base, 1000, 1000) for base, _, _ in os.walk('/work')]"
-          $ways = [ordered]@{
-            'both in volumes' = 'type=volume,source=toolchain', 'type=volume,source=work'
-            'both mounted from Windows' = 'type=bind,source=/host/c/toolchain', 'type=bind,source=/host/d/a/_temp/work'
-          }
-          foreach ($way in $ways.Keys) {
-            foreach ($command in 'build', 'build', 'check', 'prove', 'prove') {
-              $time = Measure-Command { $output = Start-Tool $ways[$way][0] $ways[$way][1] $command }
-              "== $way, $command`: $($time.TotalSeconds) s, exit code $LASTEXITCODE"
-              $output | Select-Object -Last 4
-              if ($LASTEXITCODE -ne 0) { Write-Error "$command failed, so its time says nothing" -ErrorAction Continue }
-            }
+          foreach ($command in 'build', 'build', 'check', 'prove', 'prove') {
+            $time = Measure-Command { $output = Start-Tool $command }
+            "== $command`: $($time.TotalSeconds) s, exit code $LASTEXITCODE"
+            $output | Select-Object -Last 4
+            if ($LASTEXITCODE -ne 0) { Write-Error "$command failed, so its time says nothing" -ErrorAction Continue }
           }
       - name: A published port from Windows
         continue-on-error: true
