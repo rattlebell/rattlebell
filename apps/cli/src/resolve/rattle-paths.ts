@@ -83,16 +83,15 @@ type PathRun = {
 };
 
 // The names of a signature, a declaration, or a type, apart from everything around them. The parts joined are the text.
-export const splitPathParts = (text: string): RattleTextPart[] =>
+export const visitPathParts = (text: string, visit: (part: RattleTextPart) => void): void =>
 {
-  const parts: RattleTextPart[] = [];
   let run: PathRun | null = null;
 
   const pushRun = (ended: PathRun): void =>
   {
     const runText = text.slice(ended.start, ended.end);
 
-    parts.push({ isPath: !ended.endsInSeparator && !runText.startsWith(PATH_SEPARATOR), text: runText });
+    visit({ isPath: !ended.endsInSeparator && !runText.startsWith(PATH_SEPARATOR), text: runText });
   };
 
   for (const { 0: token, index } of text.matchAll(textTokenExpression))
@@ -119,7 +118,7 @@ export const splitPathParts = (text: string): RattleTextPart[] =>
     }
     else
     {
-      parts.push({ isPath: false, text: token });
+      visit({ isPath: false, text: token });
     }
   }
 
@@ -127,6 +126,12 @@ export const splitPathParts = (text: string): RattleTextPart[] =>
   {
     pushRun(run);
   }
+};
+
+export const splitPathParts = (text: string): RattleTextPart[] =>
+{
+  const parts: RattleTextPart[] = [];
+  visitPathParts(text, (part) => parts.push(part));
 
   return parts;
 };
