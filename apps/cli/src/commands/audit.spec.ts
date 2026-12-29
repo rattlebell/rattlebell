@@ -99,7 +99,7 @@ const setUpMixedProject = (): void =>
 // json 1.2.0 below http, with 1.4.2 published 30 hours before the time of the spec.
 const setUpYoungFix = (dependencies: Record<string, string>): void =>
 {
-  publishSpecPackage('http', ['1.0.0']);
+  publishSpecPackage('http', ['1.0.0'], { dependencies: { '1.0.0': { json: '^1.0.0' } } });
   specWorld.documents.push(buildSpecPackageDocumentFromVersions({
     name: 'json',
     versions: [

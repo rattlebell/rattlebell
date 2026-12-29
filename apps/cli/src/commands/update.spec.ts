@@ -377,7 +377,11 @@ warning  Deprecated: 1 package
       ...emptyInstallReport,
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
       lockfileChanged: true,
-      advisories: { affected: [{ name: 'json', version: '1.2.0', advisory: advisory }], unserved: [] },
+      advisories: {
+        affected: [{ name: 'json', version: '1.2.0', advisory: advisory }],
+        unserved: [],
+        fixCommand: 'bell audit --fix --registry https://r.test',
+      },
     });
     expect(drawSpecResult(updateCommand, updated).plain).toContain(`
 warning  Reached by a security advisory: 1 package

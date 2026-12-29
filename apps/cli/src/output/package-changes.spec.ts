@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { PackageChange } from '../lib/locked-packages.ts';
 
 import { toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
-import { buildChangeTable, formatPackageChange } from './package-changes.ts';
+import { drawSpecPlain } from '../testing/drawn-output.ts';
+import { buildChangeTable, listChangeBlocks } from './package-changes.ts';
 
 const buildMove = (leftVersion: string, tookVersion: string): PackageChange =>
 {
@@ -15,8 +16,17 @@ const buildMove = (leftVersion: string, tookVersion: string): PackageChange =>
   };
 };
 
-describe('formatPackageChange', () =>
+describe('buildChangeTable', () =>
 {
+  it('gives each change a row under the name a person writes', () =>
+  {
+    expect(buildChangeTable([buildMove('1.0.0', '1.1.0')])).toEqual({
+      kind: 'table',
+      header: null,
+      rows: [['@acme/file_path', '1.0.0 → 1.1.0']],
+    });
+  });
+
   it.each<{ change: PackageChange; text: string; }>([
     { change: buildMove('1.9.0', '1.10.0'), text: '1.9.0 → 1.10.0' },
     { change: buildMove('1.10.0', '1.9.0'), text: '1.10.0 → 1.9.0, an older version' },
@@ -31,18 +41,27 @@ describe('formatPackageChange', () =>
     },
   ])('writes "$text"', ({ change, text }) =>
   {
-    expect(formatPackageChange(change)).toBe(text);
+    expect(buildChangeTable([change])).toMatchObject({ rows: [[expect.any(String), text]] });
   });
 });
 
-describe('buildChangeTable', () =>
+describe('listChangeBlocks', () =>
 {
-  it('gives each change a row under the name a person writes', () =>
+  it.each<{ title: string; changes: PackageChange[]; lockfileChanged: boolean; plain: string; }>([
+    {
+      title: 'the count of the changes before their table',
+      changes: [buildMove('1.0.0', '1.1.0')],
+      lockfileChanged: true,
+      plain: 'Packages  1 changed\nLockfile  written\n@acme/file_path  1.0.0 → 1.1.0\n',
+    },
+    {
+      title: 'no table where nothing moved, also with a lockfile that changed',
+      changes: [],
+      lockfileChanged: true,
+      plain: 'Packages  none moved\nLockfile  written\n',
+    },
+  ])('shows $title', ({ changes, lockfileChanged, plain }) =>
   {
-    expect(buildChangeTable([buildMove('1.0.0', '1.1.0')])).toEqual({
-      kind: 'table',
-      header: null,
-      rows: [['@acme/file_path', '1.0.0 → 1.1.0']],
-    });
+    expect(drawSpecPlain(() => listChangeBlocks(changes, lockfileChanged))).toBe(plain);
   });
 });
