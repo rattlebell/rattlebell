@@ -209,7 +209,11 @@ export const listContractChangeBlocks = (params: {
   reader: OutputReader;
 }): Block[] =>
 {
-  const isHidden = (group: FindingGroup): boolean => group.state === 'done' && !shouldShowDetail(params.reader);
+  const isHidden = (group: FindingGroup): boolean =>
+  {
+    return group.state === 'done' && !shouldShowDetail(params.reader);
+  };
+
   const groupedChanges = groupFindings({
     groups: tierGroups,
     items: params.comparison.changes,

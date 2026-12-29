@@ -53,7 +53,7 @@ const buildPart = (
   return { written: null, resolved: null, ...part };
 };
 
-const listFieldPart = (field: OfferedField, positions: GenericPositions): ComparedPart<TypePartKind> =>
+const buildFieldPart = (field: OfferedField, positions: GenericPositions): ComparedPart<TypePartKind> =>
 {
   const { written, resolved } = field.type;
 
@@ -94,7 +94,7 @@ const buildVariantText = (params: {
   };
 };
 
-const listVariantPart = (variant: OfferedVariant, positions: GenericPositions): ComparedPart<TypePartKind> =>
+const buildVariantPart = (variant: OfferedVariant, positions: GenericPositions): ComparedPart<TypePartKind> =>
 {
   return buildPart({
     kind: 'variant',
@@ -119,10 +119,10 @@ const listMemberParts = (type: OfferedType, positions: GenericPositions): Compar
     case 'struct':
       return [
         ...type.hasPrivateFields ? [buildPart({ kind: 'private-fields', name: null })] : [],
-        ...type.fields.map((field) => listFieldPart(field, positions)),
+        ...type.fields.map((field) => buildFieldPart(field, positions)),
       ];
     case 'enum':
-      return type.variants.map((variant) => listVariantPart(variant, positions));
+      return type.variants.map((variant) => buildVariantPart(variant, positions));
   }
 };
 

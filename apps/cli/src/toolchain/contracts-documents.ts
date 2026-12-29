@@ -72,14 +72,18 @@ const formatCrate = (crate: ProofCrate): string =>
   return formatPackageVersionDisplayName(crate.name, crate.version);
 };
 
-const buildDocumentTooLargeError = (crate: ProofCrate, sizeBytes: number, fix: string): BellError =>
+const buildDocumentTooLargeError = (params: {
+  crate: ProofCrate;
+  sizeBytes: number;
+  fix: string;
+}): BellError =>
 {
   return {
     code: 'build-failed',
-    message: `The contracts of ${formatCrate(crate)} take ${formatNumber(sizeBytes)} bytes, and bell reads at most ${
-      formatNumber(BUILT_CONTRACTS_DOCUMENT_MAX_BYTES)
-    }.`,
-    fix: fix,
+    message: `The contracts of ${formatCrate(params.crate)} take ${
+      formatNumber(params.sizeBytes)
+    } bytes, and bell reads at most ${formatNumber(BUILT_CONTRACTS_DOCUMENT_MAX_BYTES)}.`,
+    fix: params.fix,
   };
 };
 
@@ -123,7 +127,11 @@ const buildDocument = async (
 
   return document.success ? document : {
     success: false,
-    error: buildDocumentTooLargeError(rootCrate, document.error.sizeBytes, params.tooLargeFix),
+    error: buildDocumentTooLargeError({
+      crate: rootCrate,
+      sizeBytes: document.error.sizeBytes,
+      fix: params.tooLargeFix,
+    }),
   };
 };
 
@@ -165,9 +173,10 @@ const formatVersionSourceFix = (params: VersionContractsParams, resolved: Resolv
 };
 
 const openVersionRun = async (
-  params: VersionContractsParams,
-  resolved: ResolvedPackage,
-  toolchain: LockedCompilerToolchain,
+  params: VersionContractsParams & {
+    resolved: ResolvedPackage;
+    toolchain: LockedCompilerToolchain;
+  },
 ): Promise<BellResult<CompilerRun<InstalledToolchain>>> =>
 {
   const { store } = params.context;
@@ -183,12 +192,12 @@ const openVersionRun = async (
     context: params.context,
     commandText: params.commandText,
     target: PROVING_COMPILER_TARGET,
-    locked: toolchain,
+    locked: params.toolchain,
     folderPath: store.rootFolderPath,
     toKey: toBuildKey,
     findMissingFileTexts: () =>
     {
-      return findMissingBuildTexts({ context: params.context, resolved: resolved, toolchain: toolchain });
+      return findMissingBuildTexts({ context: params.context, resolved: params.resolved, toolchain: params.toolchain });
     },
     refuseAbsent: null,
     loadToolchain: installBuildToolchain,
@@ -201,9 +210,9 @@ const openVersionRun = async (
 
   const project = await loadPublishedProject({
     context: params.context,
-    resolved: resolved,
+    resolved: params.resolved,
     commandText: params.commandText,
-    mismatchFix: formatVersionSourceFix(params, resolved),
+    mismatchFix: formatVersionSourceFix(params, params.resolved),
   });
 
   return project.success
@@ -240,7 +249,7 @@ export const loadVersionContracts = async (params: VersionContractsParams): Prom
     return toolchain;
   }
 
-  const opened = await openVersionRun(params, resolved.value, toolchain.value);
+  const opened = await openVersionRun({ ...params, resolved: resolved.value, toolchain: toolchain.value });
 
   if (!opened.success)
   {

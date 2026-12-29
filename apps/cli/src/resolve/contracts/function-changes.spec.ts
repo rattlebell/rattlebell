@@ -136,12 +136,28 @@ describe('compareFunctions', () =>
   });
 
   it.each([
-    { title: 'came', before: [], after: [ioClause], changes: ['weaker promise-changed io'] },
-    { title: 'went', before: [ioClause], after: [], changes: ['added promise-changed io'] },
-    { title: 'changed', before: [ioClause], after: [otherIoClause], changes: ['unknown part-changed clause'] },
-  ])('tells once that the clauses on IO $title', ({ before, after, changes }) =>
+    { title: 'came', before: {}, after: { clauses: [ioClause] }, changes: ['weaker promise-changed io'] },
+    {
+      title: 'went',
+      before: { clauses: [ioClause] },
+      after: {},
+      changes: ['added promise-changed io', 'unknown part-removed clause'],
+    },
+    {
+      title: 'went from a function marked unconfined',
+      before: { isUnconfined: true, clauses: [ioClause] },
+      after: {},
+      changes: ['added promise-changed io', 'unknown part-removed clause'],
+    },
+    {
+      title: 'changed',
+      before: { clauses: [ioClause] },
+      after: { clauses: [otherIoClause] },
+      changes: ['unknown part-changed clause'],
+    },
+  ])('tells that the clauses on IO $title', ({ before, after, changes }) =>
   {
-    expect(listKinds(compareFields({ clauses: before }, { clauses: after }))).toEqual(changes);
+    expect(listKinds(compareFields(before, after))).toEqual(changes);
   });
 
   it.each([

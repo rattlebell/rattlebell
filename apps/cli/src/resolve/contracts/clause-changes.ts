@@ -62,14 +62,14 @@ export const isPromisingClause = (clause: OfferedClause): boolean =>
   return tiersByKeyword.get(clause.keyword) === promiseTiers;
 };
 
-const writeKeyword = (clause: OfferedClause): string =>
+const formatKeyword = (clause: OfferedClause): string =>
 {
   return clause.isAboutRawMemory ? `${clause.keyword}*` : clause.keyword;
 };
 
-const writeClauseName = (clause: OfferedClause): string =>
+const formatClauseName = (clause: OfferedClause): string =>
 {
-  return clause.name === null ? writeKeyword(clause) : `${writeKeyword(clause)} ${clause.name}`;
+  return clause.name === null ? formatKeyword(clause) : `${formatKeyword(clause)} ${clause.name}`;
 };
 
 // The name of a clause that a caller asks to hold or can rely on is a label alone, but for one on IO. Of any other
@@ -78,14 +78,14 @@ const buildClauseGroupKey = (clause: OfferedClause): string =>
 {
   const isLabel = tiersByKeyword.has(clause.keyword) && !isIoClause(clause);
 
-  return isLabel ? writeKeyword(clause) : writeClauseName(clause);
+  return isLabel ? formatKeyword(clause) : formatClauseName(clause);
 };
 
 const toClausePart = (clause: OfferedClause, conjunct: Conjunct): ClausePart =>
 {
   return {
     kind: 'clause',
-    name: writeClauseName(clause),
+    name: formatClauseName(clause),
     written: { text: conjunct.text, key: conjunct.key },
     resolved: null,
     premises: conjunct.premises,
