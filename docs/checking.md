@@ -15,12 +15,12 @@ Run it in a project after `bell install`. `bell check`:
 1. Loads the project, its `rattlebell.lock`, and the manifest of each installed package, as `bell build` does.
 2. Finds [where the compiler runs](/docs/building#where-the-compiler-runs) on this machine.
 3. Takes the pinned toolchain and its [proof kit](/docs/toolchains#proof-kits) from the store, and downloads first what the store lacks. With [--offline](/docs/offline) it ends with `not-stored` instead.
-4. Copies the sources of each package into a new, empty folder below `.rattlebell/` of the project, and runs the proof there.
+4. Copies the sources of each package into a new, empty folder of [the store](/docs/installing#the-store), and runs the proof there.
 5. Answers for each package, and removes the folder.
 
 When the project holds other packages than `rattlebell.lock` locks, `bell check` stops in the first step with `not-installed`, so a verdict speaks of the locked packages alone; see [A current install](/docs/building#a-current-install).
 
-The folder is new on each run, so nothing an earlier run left can change an answer, and every check does the whole work. A `bell check` that something killed can leave its folder behind, `.rattlebell/check-` and more characters; the next `bell check` removes it, or, where the killed one ran on another machine or in another container, the first `bell check` after 7 days.
+The folder is new on each run, so nothing an earlier run left can change an answer, and every check does the whole work. A `bell check` that something killed can leave its folder behind, `<RATTLEBELL_HOME>/store/.check-` and more characters; the next `bell check` removes it, or, where the killed one ran on another machine or in another container, the first `bell check` after 7 days.
 
 Any number of checks of one project can run side by side, also beside another command that runs the compiler, and you can go on to edit while one runs: it judges the sources it copied.
 
