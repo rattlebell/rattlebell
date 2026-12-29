@@ -15,13 +15,14 @@ import type { ToolCrateLibrary, ToolPlace, ToolProject } from './tool-project.ts
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { collectResults } from '@rattlebell/contract/errors';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
 import { buildCrateClosures } from '../crate/graph.ts';
 import { buildUnreadableCause, locateSourceError, NO_MORE_TEXT, removeProjectFolderPath } from './diagnostic-lines.ts';
-import { listPackagePrograms } from './tool-project.ts';
+import { listPackagePrograms, listRootSourceCrates } from './tool-project.ts';
 
 const toolTestKindSchema = z.enum(['lib', 'bin', 'test']);
 
@@ -36,9 +37,8 @@ export type ToolTestTarget = {
 // In the order in which the tool runs their examples.
 const listRootLibraries = (toolProject: ToolProject): ToolCrateLibrary[] =>
 {
-  return toolProject.crates
+  return listRootSourceCrates(toolProject)
     .filter((crate) => crate.kind === 'library')
-    .filter((crate) => crate.package.name === toolProject.rootPackage.name)
     .toSorted((left, right) => compareCodeUnits(left.name, right.name));
 };
 
@@ -556,7 +556,7 @@ const DOC_TEST_FAILURES_LINE = 'failures:';
 const LISTED_NAME_INDENT = '    ';
 
 // Whether a block ends with the list of its own failed examples, which stands below everything they printed.
-const endsWithFailedNames = (failedNames: string[], lines: string[]): boolean =>
+const hasFailedNamesAtEnd = (failedNames: string[], lines: string[]): boolean =>
 {
   const listIndex = lines.lastIndexOf(DOC_TEST_FAILURES_LINE);
   const listedNames = listIndex === -1
@@ -708,21 +708,14 @@ export const readDocTestReport = (params: {
     return { success: true, value: isWithoutDocTests && findEndFault(params.end, false) === null ? [] : null };
   }
 
-  const answeredBlocks: DocTestAnswers[] = [];
+  const answeredBlocks = collectResults(blocks.map(readDocTestAnswers));
 
-  for (const block of blocks)
+  if (!answeredBlocks.success)
   {
-    const answeredBlock = readDocTestAnswers(block);
-
-    if (!answeredBlock.success)
-    {
-      return answeredBlock;
-    }
-
-    answeredBlocks.push(answeredBlock.value);
+    return answeredBlocks;
   }
 
-  const endFault = findEndFault(params.end, answeredBlocks.some((block) => block.failedNames.length > 0));
+  const endFault = findEndFault(params.end, answeredBlocks.value.some((block) => block.failedNames.length > 0));
 
   if (endFault !== null)
   {
@@ -731,7 +724,7 @@ export const readDocTestReport = (params: {
 
   const answers: TestAnswer[] = [];
 
-  for (const block of answeredBlocks)
+  for (const block of answeredBlocks.value)
   {
     const failureLines = block.failureLines.map((line) => removeProjectFolderPath(line, params.projectFolderPath));
     const failedRuns = readFailedDocTests(block.failedNames, failureLines);
@@ -741,7 +734,7 @@ export const readDocTestReport = (params: {
       return buildUnreadable('it does not say why each failed doc test failed');
     }
 
-    if (!endsWithFailedNames(block.failedNames, failureLines))
+    if (!hasFailedNamesAtEnd(block.failedNames, failureLines))
     {
       return buildUnreadable(`it does not end the doc tests of ${block.crateName} with those that failed`);
     }
@@ -754,7 +747,7 @@ export const readDocTestReport = (params: {
     }));
   }
 
-  return hasSharedDocTest(answeredBlocks)
+  return hasSharedDocTest(answeredBlocks.value)
     ? buildUnreadable('it names a doc test in more than one library')
     : { success: true, value: answers };
 };

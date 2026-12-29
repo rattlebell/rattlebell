@@ -7,6 +7,8 @@ import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { readCheckErrors } from './check-report.ts';
 import {
+  errorLineExpression,
+  errorPrefixPattern,
   findMissingFilePath,
   isCompileRejection,
   locateSourceError,
@@ -17,9 +19,6 @@ import {
 } from './diagnostic-lines.ts';
 import { findAnsweringPackageNameOfFile } from './tool-project.ts';
 
-// The compiler names the code of an error that has one, such as `error[moved-value]: `.
-const errorPrefixPattern = /error(?:\[[^\]]+\])?: /u;
-const errorLineExpression = new RegExp(`^${errorPrefixPattern.source}(.*)$`, 'su');
 const HELP_LINE_PREFIX = 'help: ';
 
 // The errors of the sources that build finds and check does not, since check makes no code and links nothing, without

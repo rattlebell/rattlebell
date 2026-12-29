@@ -38,7 +38,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import { canCompilerRunTests, cargoRattleIdentity, createCargoRattle } from '../cargo-rattle.ts';
 import { loadPackageTestFiles } from '../package/tests.ts';
 import { getRootCrate } from '../proof-project.ts';
-import { buildSpecRejectedError, buildSpecSourcesRejected } from '../rejected-sources.fixtures.ts';
+import { buildSpecSourcesRejected } from '../rejected-sources.fixtures.ts';
 import { getToolFolders, writeToolProject } from './project-folder.ts';
 import { recordedCompilerIntegrities, recordedVersions } from './recorded-runs.fixtures.ts';
 import {
@@ -922,11 +922,11 @@ const buildRuns: SampleRun[] = [
     recordingName: 'build-library-program-rejected',
     packages: [greetingPackage, addPrograms(shoutPackage, { serve: 'fn main() -> u8 {\n    missing()\n}\n' })],
     method: 'buildProject',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({
+    expected: buildSpecSourcesRejected({
       crateName: shoutName,
       message: 'nothing named `missing` is in scope',
       place: { path: 'bins/serve/src/main.rt', line: 2, column: 5 },
-    })),
+    }),
   }),
   ...buildBuiltSamples({
     title: 'builds the internal crates of a library with the programs above them',
@@ -943,33 +943,33 @@ const buildRuns: SampleRun[] = [
       buildShoutPackageWithInternalCrates('pub fn raise(volume: u8) -> u8 {\n    missing()\n}\n'),
     ],
     method: 'buildProject',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({
+    expected: buildSpecSourcesRejected({
       crateName: shoutName,
       message: 'nothing named `missing` is in scope',
       place: { path: 'crates/scale/src/lib.rt', line: 2, column: 5 },
-    })),
+    }),
   }),
   buildProjectSample({
     title: 'names the internal crate a source of a build names and its package lacks',
     recordingName: 'build-internal-crate-missing',
     packages: [greetingPackage, buildShoutPackage('use acme__shout___scale as scale;\n')],
     method: 'buildProject',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({
+    expected: buildSpecSourcesRejected({
       crateName: shoutName,
       message: 'nothing named `acme__shout___scale` is in scope',
       place: { path: 'src/lib.rt', line: 1, column: 5 },
-    })),
+    }),
   }),
   buildProjectSample({
     title: 'names the internal crate of a library that a source of a build above it names',
     recordingName: 'build-internal-crate-of-dependency-rejected',
     packages: [greetingWithInternalCratesPackage, buildShoutPackage('use acme__greeting___tone as tone;\n')],
     method: 'buildProject',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({
+    expected: buildSpecSourcesRejected({
       crateName: shoutName,
       message: 'nothing named `acme__greeting___tone` is in scope',
       place: { path: 'src/lib.rt', line: 1, column: 5 },
-    })),
+    }),
   }),
   buildProjectSample({
     title: 'builds a library, which has no executable',
@@ -1006,18 +1006,18 @@ pub fn shout_volume() -> u8 {
       appPackage,
     ],
     method: 'buildProject',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({
+    expected: buildSpecSourcesRejected({
       crateName: shoutName,
       message: 'nothing named `missing` is in scope',
       place: { path: 'src/lib.rt', line: 4, column: 25 },
-    })),
+    }),
   }),
   buildProjectSample({
     title: 'rejects the build of a program without a main function, which no check of its sources finds',
     recordingName: 'build-main-missing',
     packages: [greetingPackage, shoutPackage, buildAppPackage('fn helper() {}\n')],
     method: 'buildProject',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({ crateName: appName, message: MISSING_MAIN_MESSAGE })),
+    expected: buildSpecSourcesRejected({ crateName: appName, message: MISSING_MAIN_MESSAGE }),
   }),
   buildProjectSample({
     title: 'rejects the release build of a program without a main function in the words of the one for development',
@@ -1025,7 +1025,7 @@ pub fn shout_volume() -> u8 {
     packages: [greetingPackage, shoutPackage, buildAppPackage('fn helper() {}\n')],
     method: 'buildProject',
     buildMode: 'release',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({ crateName: appName, message: MISSING_MAIN_MESSAGE })),
+    expected: buildSpecSourcesRejected({ crateName: appName, message: MISSING_MAIN_MESSAGE }),
   }),
   buildProjectSample({
     title: 'rejects the build of a program that calls a function no crate defines, which no check of its sources finds',
@@ -1043,10 +1043,10 @@ pub fn shout_volume() -> u8 {
       appPackage,
     ],
     method: 'buildProject',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({
+    expected: buildSpecSourcesRejected({
       crateName: appName,
       message: 'no object defines `acme__shout::extern-chosen_volume`',
-    })),
+    }),
   }),
   buildProjectSample({
     title: 'builds a library with an allocator of its own',
@@ -1060,10 +1060,7 @@ pub fn shout_volume() -> u8 {
     recordingName: 'build-program-allocator-rejected',
     packages: [greetingAllocatorPackage, shoutPackage, appPackage],
     method: 'buildProject',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({
-      crateName: appName,
-      message: 'two items have the id 0a7575dce5020cf0',
-    })),
+    expected: buildSpecSourcesRejected({ crateName: appName, message: 'two items have the id 0a7575dce5020cf0' }),
   }),
   buildProjectSample({
     title: 'rejects the release build of a program above a library with an allocator of its own, in other words too',
@@ -1071,10 +1068,7 @@ pub fn shout_volume() -> u8 {
     packages: [greetingAllocatorPackage, shoutPackage, appPackage],
     method: 'buildProject',
     buildMode: 'release',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({
-      crateName: appName,
-      message: '`global::extern-allocate` is defined twice',
-    })),
+    expected: buildSpecSourcesRejected({ crateName: appName, message: '`global::extern-allocate` is defined twice' }),
   }),
   buildProjectSample({
     title: 'fails where a program with foreign code finds no C compiler on the machine',
@@ -1118,11 +1112,11 @@ const contractsRuns: SampleRun[] = [
       shoutPackage,
     ],
     method: 'loadContracts',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({
+    expected: buildSpecSourcesRejected({
       crateName: greetingName,
       message: 'nothing named `Missing` is in scope',
       place: { path: 'src/lib.rt', line: 1, column: 29 },
-    })),
+    }),
   }),
 ];
 
@@ -1170,7 +1164,7 @@ const buildTestsRejectedSample = (params: {
     timeoutSeconds: RUN_TIMEOUT_SECONDS,
     buildExpected: () =>
     {
-      return buildSpecSourcesRejected(buildSpecRejectedError({ crateName: shoutName, ...params.error }));
+      return buildSpecSourcesRejected({ crateName: shoutName, ...params.error });
     },
   };
 };
@@ -1537,11 +1531,11 @@ pub fn raise(volume: u8) -> u8
     recordingName: 'lints-constant-rejected',
     packages: [buildGreetingPackage('pub const LOW: u8 = 0x1234_u16 as u8;\n')],
     method: 'lintProject',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({
+    expected: buildSpecSourcesRejected({
       crateName: greetingName,
       message: 'computing this constant faulted: LossyCast',
       place: { path: 'src/lib.rt', line: 1, column: 1 },
-    })),
+    }),
   }),
   buildProjectSample({
     title: 'answers no lint for a project the compiler advises nothing against',
@@ -1561,11 +1555,11 @@ pub fn raise(volume: u8) -> u8
       shoutLintedPackage,
     ],
     method: 'lintProject',
-    expected: buildSpecSourcesRejected(buildSpecRejectedError({
+    expected: buildSpecSourcesRejected({
       crateName: greetingName,
       message: 'nothing named `missing` is in scope',
       place: { path: 'src/lib.rt', line: 2, column: 5 },
-    })),
+    }),
   }),
 ];
 

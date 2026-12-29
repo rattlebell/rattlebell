@@ -3,7 +3,7 @@ import type { ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { FinishedProof } from './crate-answers.ts';
 import type { ToolRunEnd } from './diagnostic-lines.ts';
-import type { CrateFinding, CrateFindingGoal, CrateFindings, ProveEnd } from './prove-report.ts';
+import type { CrateFinding, CrateFindingGoal, PackageFindings, ProveEnd } from './prove-report.ts';
 import type { SpecLine } from './spec-project.fixtures.ts';
 import type { UnsupportedSettingName } from './tool-project.ts';
 
@@ -66,19 +66,19 @@ const wholeRecord = buildSpecRecord({ proof_root: [...packageNames, 'proof_root'
 const buildSpecRun = (params: {
   processEnd?: ToolRunEnd;
   end?: Partial<ProveEnd> | null;
-  findings?: Record<string, Partial<CrateFindings>>;
+  findings?: Record<string, Partial<PackageFindings>>;
   check?: CheckRun;
   record?: FinishedProof['record'];
   unreadableCause?: string;
 }): FinishedProof =>
 {
-  const foundCrates = Object.entries(params.findings ?? {}).map(([name, findings]) =>
+  const foundPackages = Object.entries(params.findings ?? {}).map(([name, findings]) =>
   {
-    const crateFindings: CrateFindings = { entries: [], goalCount: 0, ...findings };
+    const packageFindings: PackageFindings = { entries: [], goalCount: 0, ...findings };
 
-    return [packageNameSchema.parse(name), crateFindings] as const;
+    return [packageNameSchema.parse(name), packageFindings] as const;
   });
-  const foundGoalCount = foundCrates.reduce((sum, [, crateFindings]) => sum + crateFindings.goalCount, 0);
+  const foundGoalCount = foundPackages.reduce((sum, [, packageFindings]) => sum + packageFindings.goalCount, 0);
   const end = params.end === null ? null : { ...specProvedEnd, goals: foundGoalCount, ...params.end };
 
   return {
@@ -86,7 +86,7 @@ const buildSpecRun = (params: {
     end: params.processEnd ?? { kind: 'exited', exitCode: end?.exit_status ?? 0 },
     report: {
       findings: {
-        crates: new Map(foundCrates),
+        findingsByPackage: new Map(foundPackages),
         errorLineCount: 0,
       },
       end: end,

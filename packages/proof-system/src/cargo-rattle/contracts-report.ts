@@ -6,7 +6,6 @@ import type { ContractsOutcomeLoaded, ProjectRunUnanswered } from '../proof-syst
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
-import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import {
   compilerPathSchema,
   fieldSchema,
@@ -30,6 +29,7 @@ import {
   toolPlaceShape,
 } from './diagnostic-lines.ts';
 import { findDocComment, indexSourceText } from './doc-comments.ts';
+import { sortBySource } from './source-order.ts';
 import { findSourcePlace } from './tool-project.ts';
 
 // A text that goes into the document as it stands is parsed here by the schema that cleans it. Any other is read as the
@@ -180,7 +180,7 @@ const findRootPlace = (toolProject: ToolProject, toolPlace: LinePlace): OfferedF
 {
   const place = findSourcePlace({
     toolProject: toolProject,
-    crateName: toolProject.rootPackage.name,
+    packageName: toolProject.rootPackage.name,
     toolPlace: toolPlace,
   });
 
@@ -441,30 +441,6 @@ export const buildContractsReportReader = (
   });
 };
 
-type SortedDeclaration = {
-  declaration: Pick<OfferedFunction, 'path' | 'place'>;
-};
-
-// The tool lists the declarations of a file in an order of its own.
-const sortBySource = <TListed extends SortedDeclaration>(listed: TListed[]): TListed[] =>
-{
-  const filePaths = [...new Set(listed.map((entry) => entry.declaration.place.path))];
-  const filePositions = new Map(filePaths.map((filePath, position) => [filePath, position]));
-  const getFilePosition = (entry: TListed): number =>
-  {
-    return filePositions.get(entry.declaration.place.path) ?? 0;
-  };
-
-  return listed.toSorted((left, right) =>
-  {
-    return getFilePosition(left) - getFilePosition(right)
-      || left.declaration.place.line - right.declaration.place.line
-      || left.declaration.place.column - right.declaration.place.column
-      // Those one macro wrote share its place.
-      || compareCodeUnits(left.declaration.path, right.declaration.path);
-  });
-};
-
 const LIST_CUT_OFF_TEXT = 'the list of contracts was cut off';
 
 // Fails with the fault of the machine or of the tool.
@@ -517,7 +493,11 @@ export const readContractsOutcome = (
 
   return {
     success: true,
-    value: { kind: 'listed', functions: sortBySource(findings.functions), types: sortBySource(findings.types) },
+    value: {
+      kind: 'listed',
+      functions: sortBySource(findings.functions, (listed) => listed.declaration),
+      types: sortBySource(findings.types, (listed) => listed.declaration),
+    },
   };
 };
 
