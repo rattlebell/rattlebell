@@ -2,6 +2,7 @@ import type { ChildProcessOutcome } from '@rattlebell/child-process/child-proces
 import type { BellError } from '@rattlebell/contract/errors';
 
 import type { ToolReport, ToolReportReader } from './diagnostic-lines.ts';
+import type { ContainerFolders } from './tool-places.ts';
 import type { StartTool } from './tool-run.ts';
 
 import { join } from 'node:path';
@@ -9,22 +10,22 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildLineReader } from './diagnostic-lines.ts';
-import { getToolFolders } from './project-folder.ts';
 import { buildSampleToolchain } from './sample-runs.fixtures.ts';
 import { runCompiler, runTool, startRunBound } from './tool-run.ts';
 
 const buildSpecParams = (
   runSpecTool: (params: Parameters<StartTool>[0]) => Promise<ChildProcessOutcome>,
+  containerFolders: ContainerFolders | null = null,
 ): Parameters<typeof runTool>[0] =>
 {
   return {
     host: {
       pythonPath: '/usr/bin/python3',
       pathVariable: '/usr/bin:/bin',
+      folders: containerFolders,
       startTool: async (params) => ({ success: true, value: await runSpecTool(params) }),
     },
-    toolchain: buildSampleToolchain('/toolchain'),
-    folders: getToolFolders('/work'),
+    run: { toolchain: buildSampleToolchain('/toolchain'), workFolderPath: '/work' },
     toolArguments: ['check', '--warnings', 'allow'],
     bound: startRunBound(60),
     reportLine: () =>
@@ -37,6 +38,8 @@ const buildSpecParams = (
     },
   };
 };
+
+const containerFolders: ContainerFolders = { toolchainFolderPath: '/in/toolchain', workFolderPath: '/in/work' };
 
 describe('runTool', () =>
 {
@@ -56,7 +59,7 @@ describe('runTool', () =>
       command: [
         '/usr/bin/python3',
         '-I',
-        join('/toolchain/cargo-rattle'),
+        '/toolchain/cargo-rattle',
         'check',
         '--warnings',
         'allow',
@@ -64,16 +67,48 @@ describe('runTool', () =>
         '--compiler',
         '/toolchain',
         '--target-dir',
-        join('/work/target'),
+        '/work/target',
       ],
-      folderPath: join('/work/project'),
+      folderPath: '/work/project',
       env: {
         PATH: '/usr/bin:/bin',
-        HOME: join('/work/home'),
-        TMPDIR: join('/work/temporary'),
+        HOME: '/work/home',
+        TMPDIR: '/work/temporary',
         LANG: 'C.UTF-8',
       },
       timeout: { afterMs: 60_000, graceMs: 2000 },
+      toolchainFolderPath: '/toolchain',
+      workFolderPath: '/work',
+    }]);
+  });
+
+  it('names each folder as a container shows it, and hands on where both stand on this machine', async () =>
+  {
+    const starts: Parameters<StartTool>[0][] = [];
+
+    await runTool(buildSpecParams((params) =>
+    {
+      starts.push(params);
+
+      return Promise.resolve({ kind: 'exited', exitCode: 0 });
+    }, containerFolders));
+
+    expect(starts).toMatchObject([{
+      command: [
+        '/usr/bin/python3',
+        '-I',
+        '/in/toolchain/cargo-rattle',
+        'check',
+        '--warnings',
+        'allow',
+        '--offline',
+        '--compiler',
+        '/in/toolchain',
+        '--target-dir',
+        '/in/work/target',
+      ],
+      folderPath: '/in/work/project',
+      env: { HOME: '/in/work/home', TMPDIR: '/in/work/temporary' },
       toolchainFolderPath: '/toolchain',
       workFolderPath: '/work',
     }]);
@@ -93,7 +128,7 @@ describe('runTool', () =>
       trailingArguments: ['--include-ignored'],
     });
 
-    expect(commands[0]?.slice(-4)).toEqual(['--target-dir', join('/work/target'), '--', '--include-ignored']);
+    expect(commands[0]?.slice(-4)).toEqual(['--target-dir', '/work/target', '--', '--include-ignored']);
   });
 
   it('runs without a bound where the run has none', async () =>
@@ -247,7 +282,7 @@ describe('runCompiler', () =>
       reader: lengthsReader,
     });
 
-    expect(commands).toEqual([[join('/toolchain/rattle'), 'lint', 'acme__top/src/lib.rt']]);
+    expect(commands).toEqual([['/toolchain/rattle', 'lint', 'acme__top/src/lib.rt']]);
     expect(reportedLines).toEqual([longLine]);
     expect(run).toEqual({
       success: true,
@@ -258,21 +293,29 @@ describe('runCompiler', () =>
     });
   });
 
-  it('blames the toolchain where the compiler does not start', async () =>
+  it('starts the compiler where a container shows it, and blames the one of this machine where it does not start', async () =>
   {
+    const commands: string[][] = [];
+    const installedCompilerPath = join('/toolchain/rattle');
+
     const run = await runCompiler({
-      ...buildSpecParams(() => Promise.resolve({ kind: 'not-started', errorCode: 'EACCES' })),
+      ...buildSpecParams((params) =>
+      {
+        commands.push(params.command);
+
+        return Promise.resolve({ kind: 'not-started', errorCode: 'EACCES' });
+      }, containerFolders),
       compilerArguments: ['lint'],
       reader: lengthsReader,
     });
 
+    expect(commands).toEqual([['/in/toolchain/rattle', 'lint']]);
     expect(run).toEqual({
       success: false,
       error: {
         code: 'toolchain-not-installed',
-        message: `The toolchain cannot answer: the system could not start ${
-          join('/toolchain/rattle')
-        } and answered EACCES.`,
+        message:
+          `The toolchain cannot answer: the system could not start ${installedCompilerPath} and answered EACCES.`,
         fix: 'Install the toolchain again, then run the same command again.',
       },
     });

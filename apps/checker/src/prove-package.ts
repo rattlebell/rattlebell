@@ -252,11 +252,12 @@ export const proveJob = async (params: {
 };
 
 // Holds every choice of the host but the two of the caller, so the recipe records what a check runs with.
-export const createCheckerProofSystem = (host: Omit<ToolHost, 'pythonPath'>): ProofSystem =>
+export const createCheckerProofSystem = (host: Pick<ToolHost, 'pathVariable' | 'startTool'>): ProofSystem =>
 {
   return createCargoRattle({
     pythonPath: PYTHON_PATH,
     pathVariable: host.pathVariable,
+    folders: null,
     startTool: host.startTool,
   });
 };

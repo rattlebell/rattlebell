@@ -1,25 +1,30 @@
-import type { Result } from '@rattlebell/contract/errors';
+import type { JoinPath, ToolPath } from './tool-places.ts';
 
 import { RELEASE_PROOF_KIT_FOLDER_PATH } from '@rattlebell/archive/compiler-archive-rules';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { z } from 'zod';
 
+import { joinToolPath } from './tool-places.ts';
+
 // Where the proof kit of a release stands and what lies in it.
 
-export const getProofKitPath = (toolchainFolderPath: string): string =>
+export const getProofKitPath = <TPath extends string>(
+  toolchainFolderPath: TPath,
+  joinPath: JoinPath<TPath>,
+): TPath =>
 {
-  return `${toolchainFolderPath}/${RELEASE_PROOF_KIT_FOLDER_PATH}`;
+  return joinPath(toolchainFolderPath, RELEASE_PROOF_KIT_FOLDER_PATH);
 };
 
-// Holds how each part of the kit was made, as a list of the steps with their arguments.
+// Holds how each part of the kit was made, as a list of the steps with their arguments. Only bell reads it.
 export const getRecipePath = (proofKitPath: string): string =>
 {
   return `${proofKitPath}/recipe.json`;
 };
 
-const getKitSourcePath = (proofKitPath: string, relativePath: string): string =>
+const getKitSourcePath = (proofKitPath: ToolPath, relativePath: string): ToolPath =>
 {
-  return `${proofKitPath}/source/${relativePath}`;
+  return joinToolPath(proofKitPath, `source/${relativePath}`);
 };
 
 // The first two name a step, and only a reader that looks for one step needs them.
@@ -41,9 +46,9 @@ const parseRecipeSteps = (recipeText: string | null): RecipeStep[] =>
 const kitModuleExpression = /^(Rattle[A-Za-z0-9]*)=([\w+][\w+.-]*(?:\/[\w+][\w+.-]*)*)$/u;
 
 // The modules of the logic a source may use: by its name, the folder of each, absolute.
-export const parseKitModuleFolders = (recipeText: string | null, proofKitPath: string): Record<string, string> =>
+export const parseKitModuleFolders = (recipeText: string | null, proofKitPath: ToolPath): Record<string, ToolPath> =>
 {
-  const modules = parseRecipeSteps(recipeText).flatMap((step) => step.args).flatMap((argument): [string, string][] =>
+  const modules = parseRecipeSteps(recipeText).flatMap((step) => step.args).flatMap((argument): [string, ToolPath][] =>
   {
     const [, name, relativePath] = kitModuleExpression.exec(argument) ?? [];
 
@@ -63,19 +68,18 @@ const logicSourcePattern = /^([^=]+)=(.+)$/u;
 
 type LogicSource = {
   name: string;
-  // Absolute.
-  folderPath: string;
+  folderPath: ToolPath;
 };
 
 // The logic every contract is stated in, already checked, in the form a step of the compiler takes it.
 export type CheckedLogic = {
-  hashesPath: string;
-  checkedLogicPath: string;
+  hashesPath: ToolPath;
+  checkedLogicPath: ToolPath;
   // In the order the kit was made with.
   sources: LogicSource[];
 };
 
-const parseLogicSources = (stepArguments: string[], proofKitPath: string): LogicSource[] =>
+const parseLogicSources = (stepArguments: string[], proofKitPath: ToolPath): LogicSource[] =>
 {
   return stepArguments.flatMap((argument, argumentIndex) =>
   {
@@ -89,8 +93,8 @@ const parseLogicSources = (stepArguments: string[], proofKitPath: string): Logic
   });
 };
 
-// Fails with the cause for which the kit names no logic.
-export const parseCheckedLogic = (recipeText: string | null, proofKitPath: string): Result<CheckedLogic, string> =>
+// null for a recipe that does not say what the logic of the kit is.
+export const parseCheckedLogic = (recipeText: string | null, proofKitPath: ToolPath): CheckedLogic | null =>
 {
   const logicStep = parseRecipeSteps(recipeText).find((step) =>
   {
@@ -98,17 +102,11 @@ export const parseCheckedLogic = (recipeText: string | null, proofKitPath: strin
   });
   const sources = parseLogicSources(logicStep?.args ?? [], proofKitPath);
 
-  if (sources.length === 0)
-  {
-    return { success: false, error: `its proof kit does not say in ${getRecipePath(proofKitPath)} what its logic is` };
-  }
-
-  return {
-    success: true,
-    value: {
-      hashesPath: `${proofKitPath}/logic.hashes`,
-      checkedLogicPath: `${proofKitPath}/prebuilt/checked_logic`,
+  return sources.length === 0
+    ? null
+    : {
+      hashesPath: joinToolPath(proofKitPath, 'logic.hashes'),
+      checkedLogicPath: joinToolPath(proofKitPath, 'prebuilt/checked_logic'),
       sources: sources,
-    },
-  };
+    };
 };

@@ -17,6 +17,7 @@ import {
   readDocTestReport,
   readTestReport,
 } from './test-report.ts';
+import { toolPathSchema } from './tool-places.ts';
 import { buildTestToolProject } from './tool-project.ts';
 
 const libraryToolProject = buildTestToolProject(specProjectWithPrograms, {
@@ -379,7 +380,7 @@ describe('readDocTestReport', () =>
   {
     return readDocTestReport({
       toolProject: params.toolProject ?? libraryToolProject,
-      projectFolderPath: '/work/project',
+      projectFolderPath: toolPathSchema.parse('/work/project'),
       compilerVersion: params.compilerVersion ?? laterVersion,
       end: params.end,
       outputLines: params.outputLines,

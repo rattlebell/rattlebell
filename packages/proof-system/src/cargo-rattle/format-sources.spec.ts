@@ -3,6 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
 import type { FormatAnswer, FormatRun, SourceText } from '../proof-system.ts';
+import type { ContainerFolders } from './tool-places.ts';
 import type { StartTool, ToolHost } from './tool-run.ts';
 
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -45,9 +46,14 @@ const createSpecRun = async (sources: SourceText[]): Promise<SpecRun> =>
   };
 };
 
-const buildSpecHost = (startTool: StartTool): ToolHost =>
+const buildSpecHost = (startTool: StartTool, containerFolders: ContainerFolders | null = null): ToolHost =>
 {
-  return { pythonPath: '/usr/bin/python3', pathVariable: '/usr/bin:/bin', startTool: startTool };
+  return {
+    pythonPath: '/usr/bin/python3',
+    pathVariable: '/usr/bin:/bin',
+    folders: containerFolders,
+    startTool: startTool,
+  };
 };
 
 const startNothing: StartTool = () =>
@@ -76,7 +82,7 @@ const buildUpperCaseTool = (params: {
 
     for (const name of listCopyNames(start))
     {
-      const copyPath = join(start.folderPath, name);
+      const copyPath = join(start.workFolderPath, 'project', name);
 
       if (!lines.some((line) => line.includes(name)))
       {
@@ -137,11 +143,11 @@ describe('formatSources', () =>
     ]);
 
     const shared = {
-      folderPath: join(run.workFolderPath, 'project'),
+      folderPath: `${run.workFolderPath}/project`,
       env: {
         PATH: '/usr/bin:/bin',
-        HOME: join(run.workFolderPath, 'home'),
-        TMPDIR: join(run.workFolderPath, 'temporary'),
+        HOME: `${run.workFolderPath}/home`,
+        TMPDIR: `${run.workFolderPath}/temporary`,
         LANG: 'C.UTF-8',
       },
       timeout: null,
@@ -151,8 +157,8 @@ describe('formatSources', () =>
     };
 
     expect(starts).toEqual([
-      { ...shared, command: [join(run.toolchain.folderPath, 'rattle_format'), '1.rt', '3.rt'] },
-      { ...shared, command: [join(run.toolchain.folderPath, 'antt'), 'fmt', '0.antt', '4.antt'] },
+      { ...shared, command: [`${run.toolchain.folderPath}/rattle_format`, '1.rt', '3.rt'] },
+      { ...shared, command: [`${run.toolchain.folderPath}/antt`, 'fmt', '0.antt', '4.antt'] },
     ]);
     expect(run.reportedLines).toEqual([
       ['Pulling the image', false],
@@ -179,25 +185,38 @@ describe('formatSources', () =>
     await expect(readdir(run.workFolderPath)).rejects.toThrow('ENOENT');
   });
 
-  it('gives antt a project for each module of the proof kit', async () =>
+  it.each([
+    { title: 'by the paths of this machine', containerFolders: null },
+    {
+      title: 'by the paths a container shows',
+      containerFolders: { toolchainFolderPath: '/in/toolchain', workFolderPath: '/in/work' },
+    },
+  ])('gives antt a project for each module of the proof kit, $title', async ({ containerFolders }) =>
   {
+    const starts: ToolStart[] = [];
     const run = await createSpecRun([buildSource('antt', 'a\n')]);
-    const toolchainFolderPath = run.toolchain.folderPath;
-    const moduleFolderPath = join(run.workFolderPath, 'kit-modules', 'RattleSep');
+    const { toolchainFolderPath, workFolderPath } = containerFolders ?? {
+      toolchainFolderPath: run.toolchain.folderPath,
+      workFolderPath: run.workFolderPath,
+    };
     const baseMounts = { std: `${toolchainFolderPath}/lib`, native: `${toolchainFolderPath}/lib/native` };
 
-    await writeFolderFiles(toolchainFolderPath, {
+    await writeFolderFiles(run.toolchain.folderPath, {
       'prove/recipe.json': JSON.stringify([{ args: ['RattleSep=logic/sep/src'] }]),
     });
-    await formatSources(buildSpecHost(buildUpperCaseTool({})), run);
+
+    const result = await formatSources(buildSpecHost(buildUpperCaseTool({ starts: starts }), containerFolders), run);
+
+    expect(listAnswerTexts(result)).toEqual(['A\n']);
+    expect(starts[0]?.command).toEqual([`${toolchainFolderPath}/antt`, 'fmt', '0.antt']);
 
     const projectText = await readFile(join(run.workFolderPath, 'project', 'antt-project.json'), 'utf8');
-    const moduleText = await readFile(join(moduleFolderPath, 'antt-project.json'), 'utf8');
+    const moduleText = await readFile(join(run.workFolderPath, 'kit-modules/RattleSep/antt-project.json'), 'utf8');
 
     expect(JSON.parse(projectText)).toEqual({
       name: 'sources',
       src: '.',
-      mounts: { ...baseMounts, RattleSep: moduleFolderPath },
+      mounts: { ...baseMounts, RattleSep: `${workFolderPath}/kit-modules/RattleSep` },
     });
     expect(JSON.parse(moduleText)).toEqual({
       name: 'RattleSep',
@@ -309,7 +328,7 @@ describe('formatSources', () =>
   it('fails where the recipe of the proof kit cannot be read', async () =>
   {
     const run = await createSpecRun([buildSource('antt', 'a\n')]);
-    const recipePath = `${run.toolchain.folderPath}/prove/recipe.json`;
+    const recipePath = `${join(run.toolchain.folderPath, 'prove')}/recipe.json`;
 
     await mkdir(recipePath, { recursive: true });
 

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { parseCheckedLogic, parseKitModuleFolders } from './proof-kit.ts';
+import { toolPathSchema } from './tool-places.ts';
 
-const PROOF_KIT_PATH = '/toolchain/prove';
+const proofKitPath = toolPathSchema.parse('/toolchain/prove');
 
 describe('parseKitModuleFolders', () =>
 {
@@ -14,7 +15,7 @@ describe('parseKitModuleFolders', () =>
       { args: ['RattleGenerated=logic/generated/src', 'RattleCallTable=external/+call_table+call_table/src'] },
     ];
 
-    expect(parseKitModuleFolders(JSON.stringify(recipe), PROOF_KIT_PATH)).toEqual({
+    expect(parseKitModuleFolders(JSON.stringify(recipe), proofKitPath)).toEqual({
       RattleGenerated: '/toolchain/prove/source/logic/generated/src',
       RattleCallTable: '/toolchain/prove/source/external/+call_table+call_table/src',
     });
@@ -30,12 +31,12 @@ describe('parseKitModuleFolders', () =>
     '../RattleSep=logic/src',
   ])('leaves out %s', (argument) =>
   {
-    expect(parseKitModuleFolders(JSON.stringify([{ args: [argument] }]), PROOF_KIT_PATH)).toEqual({});
+    expect(parseKitModuleFolders(JSON.stringify([{ args: [argument] }]), proofKitPath)).toEqual({});
   });
 
   it.each([null, '', '{}', '[{"args":"RattleSep=logic/sep/src"}]'])('finds none in the text %j', (text) =>
   {
-    expect(parseKitModuleFolders(text, PROOF_KIT_PATH)).toEqual({});
+    expect(parseKitModuleFolders(text, proofKitPath)).toEqual({});
   });
 });
 
@@ -56,16 +57,13 @@ describe('parseCheckedLogic', () =>
       logicStep,
     ]);
 
-    expect(parseCheckedLogic(recipeText, PROOF_KIT_PATH)).toEqual({
-      success: true,
-      value: {
-        hashesPath: '/toolchain/prove/logic.hashes',
-        checkedLogicPath: '/toolchain/prove/prebuilt/checked_logic',
-        sources: [
-          { name: 'std', folderPath: '/toolchain/prove/source/antt/lib/src' },
-          { name: 'RattleTrees', folderPath: '/toolchain/prove/source/logic/trees/src' },
-        ],
-      },
+    expect(parseCheckedLogic(recipeText, proofKitPath)).toEqual({
+      hashesPath: '/toolchain/prove/logic.hashes',
+      checkedLogicPath: '/toolchain/prove/prebuilt/checked_logic',
+      sources: [
+        { name: 'std', folderPath: '/toolchain/prove/source/antt/lib/src' },
+        { name: 'RattleTrees', folderPath: '/toolchain/prove/source/logic/trees/src' },
+      ],
     });
   });
 
@@ -75,11 +73,8 @@ describe('parseCheckedLogic', () =>
     { title: 'the recipe has another form', recipeText: '{"steps":[]}' },
     { title: 'the recipe lacks the step', recipeText: '[]' },
     { title: 'the step names no logic', recipeText: JSON.stringify([{ ...logicStep, args: ['logic'] }]) },
-  ])('fails with the path of the recipe where $title', (testCase) =>
+  ])('finds no logic where $title', (testCase) =>
   {
-    expect(parseCheckedLogic(testCase.recipeText, PROOF_KIT_PATH)).toEqual({
-      success: false,
-      error: 'its proof kit does not say in /toolchain/prove/recipe.json what its logic is',
-    });
+    expect(parseCheckedLogic(testCase.recipeText, proofKitPath)).toBeNull();
   });
 });
