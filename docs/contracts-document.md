@@ -231,4 +231,4 @@ So a name you do not find may still be there: do not tell a user that the packag
 
 ## A registry without the route
 
-The registry at [rattlebell.com](https://rattlebell.com) does not serve this route yet. It will from a later release on. Until then it answers `not-found` for every version, also for a published one. The document of the package, at `/api/v1/packages/<name>/document`, lists each version, so it tells you whether the version exists.
+The registry at [rattlebell.com](https://rattlebell.com) does not serve this route yet. It will from a later release on. Until then it answers `not-found` for every version, also for a published one. The document of the package, at `/api/v1/packages/<name>/document`, tells you which versions there are: those whose `state` is `published`. An unpublished version stays in its list, with the state `unpublished`.
