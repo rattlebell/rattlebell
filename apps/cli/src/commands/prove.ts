@@ -229,7 +229,7 @@ export const proveCommand: Command<'prove', ProveResult> = {
     return runProjectCommand({
       context: context,
       commandText: 'bell prove',
-      workFolder: { name: 'prove', holderText: 'bell prove' },
+      workFolderName: 'prove',
       open: openProofRun,
       run: (opened, workFolderPath) =>
       {

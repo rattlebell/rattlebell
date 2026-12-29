@@ -1,5 +1,5 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
@@ -52,16 +52,9 @@ export type SpecMachine = {
   }) => CommandContext;
 };
 
-// A machine with an empty home of bell, whose toolchain builds, proves, and takes as formatted whatever it gets.
-export const createSpecMachine = async (params: {
-  cwd: string;
-  host?: CommandContext['host'] | undefined;
-  env?: Record<string, string> | undefined;
-}): Promise<SpecMachine> =>
+const createWillingProofSystem = (): SpecProofSystem =>
 {
-  const homeFolderPath = await createTemporaryFolder();
-  const storeFolderPath = join(homeFolderPath, STORE_FOLDER_NAME);
-  const proofSystem = createSpecProofSystem({
+  return createSpecProofSystem({
     buildProject: (run) => buildSpecProgram(run, 'program'),
     proveProject: (run) =>
     {
@@ -81,6 +74,20 @@ export const createSpecMachine = async (params: {
       });
     },
   });
+};
+
+// A machine with an empty home of bell.
+export const createSpecMachine = async (params: {
+  cwd: string;
+  host?: CommandContext['host'] | undefined;
+  env?: Record<string, string> | undefined;
+  // Left out, one that builds, proves, and takes as formatted whatever it gets.
+  proofSystem?: SpecProofSystem | undefined;
+}): Promise<SpecMachine> =>
+{
+  const homeFolderPath = await createTemporaryFolder();
+  const storeFolderPath = join(homeFolderPath, STORE_FOLDER_NAME);
+  const proofSystem = params.proofSystem ?? createWillingProofSystem();
 
   return {
     homeFolderPath: homeFolderPath,
@@ -107,15 +114,23 @@ export const createSpecMachine = async (params: {
   };
 };
 
+// A project nothing was installed in, with the root file its manifest names; answers its folder.
+export const createSpecProjectFolder = async (manifest: ProjectManifest): Promise<string> =>
+{
+  const folderPath = await createTemporaryFolder();
+  const rootFilePath = join(folderPath, manifest.root);
+
+  await mkdir(dirname(rootFilePath), { recursive: true });
+  await writeFile(rootFilePath, 'fn main() {}\n');
+  getSpecValue(await saveManifest({ folderPath: folderPath, manifest: manifest }));
+
+  return folderPath;
+};
+
 // The project as a checkout has it, with a lockfile another machine wrote and without links; answers its folder.
 const createSpecLockedProject = async (manifest: ProjectManifest): Promise<string> =>
 {
-  const folderPath = await createTemporaryFolder();
-
-  await mkdir(join(folderPath, 'src'));
-  await writeFile(join(folderPath, 'src', 'main.rt'), 'fn main() {}\n');
-  getSpecValue(await saveManifest({ folderPath: folderPath, manifest: manifest }));
-
+  const folderPath = await createSpecProjectFolder(manifest);
   const otherMachine = await createSpecMachine({ cwd: folderPath });
 
   getSpecValue(

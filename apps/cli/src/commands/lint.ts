@@ -95,7 +95,7 @@ export const lintCommand: Command<'lint', LintResult> = {
     return runProjectCommand({
       context: context,
       commandText: 'bell lint',
-      workFolder: { name: 'lint', holderText: 'bell lint' },
+      workFolderName: 'lint',
       open: openProofRun,
       run: async (opened, workFolderPath) =>
       {
