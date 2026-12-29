@@ -69,7 +69,7 @@ Whether the contracts still promise what those of the version before promised. A
 
 - **Stable**: no contract became weaker.
 - **Slightly weaker**: a few contracts did.
-- **Weaker**: many contracts did, so read what changed before you update.
+- **Weaker**: many contracts did, so read what changed before you update: [bell diff](/docs/comparing-contracts) shows it.
 - **First version**: there is no older version to compare with.
 - **Not compared**: there is an older version, and nothing in it can be compared with this one.
 

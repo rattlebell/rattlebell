@@ -25,6 +25,8 @@ A version number is published once, so each publish of a change starts with a ne
 
 A prerelease raises to its release: `bell version minor` raises `1.3.0-rc.1` to `1.3.0`. `bell version` changes only rattlebell.json; it creates no git commit and no tag.
 
+For a library, `bell diff` compares the contracts of the project with those of its newest published version, and says [which raise the changes ask for](/docs/comparing-contracts#the-version-a-change-asks-for).
+
 ## Check before you publish
 
 ```sh
