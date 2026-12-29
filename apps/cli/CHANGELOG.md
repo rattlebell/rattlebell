@@ -2,6 +2,78 @@
 
 What changed for a user of `bell` in each release of the npm package `rattlebell`, the newest first. The releases up to 0.2.0 came without a changelog.
 
+## 0.15.0
+
+### Breaking changes
+
+- let an approval cover the program files that were approved (#178)
+
+  A yes to `bell x` or `bell add -g` now counts for the files it was given for, no longer for the version alone. So `bell` asks once more about each version you agreed to with an earlier `bell`, and again whenever the files of a version change. `bell update -g` now asks before it moves a kept program to other files of the same version too, which it did without a question before.
+
+  Without a person at a terminal, these calls end with `confirmation-required`. In a script or CI, pass `--yes`, or answer the question once at a terminal of that machine; see the [docs](https://rattlebell.com/docs/published-programs#the-question).
+
+### Features
+
+- show the workflow that published each version in bell info (#226)
+- remove a stored toolchain or its proof kit by pin (#225)
+- follow environment proxy settings for registry requests (#224)
+- move past direct dependency ranges with bell update --latest (#223)
+- complete subcommands, scripts and dependencies in the shell (#221)
+- add local dependencies with bell add --path (#220)
+- show programs and targets in bell info (#216)
+- export and restore globally installed commands (#215)
+- wait for the platform check after publishing (#208)
+- keep terminal questions interactive with --plain (#207)
+- diagnose local compiler and command setup with bell doctor (#206)
+- reconcile independent lockfile edits during install (#202)
+- show the latest platform check for one package version (#203)
+- preview updates to global programs (#199)
+- preview and prune unused files in the program store (#196)
+- retry registry reads after temporary failures (#192)
+- find versioned Python interpreters for native builds (#187)
+- build and run with a local compiler on Apple silicon (#184)
+- add bell mcp, an MCP server for the project at hand (#176)
+- find the update that broke a proof with bell bisect (#175)
+- show what a package offers with bell docs (#172)
+- show what each package may do and warn when an update gains more (#168)
+- run bell in Ubuntu under WSL2 and mend what goes wrong there (#164)
+- report and fix the security advisories of locked versions (#170)
+
+  `bell audit` now also exits with 2 when a security advisory reaches a locked version, so a job that runs it can fail with an unchanged lockfile. `--severity <level>` sets from which severity on it does, and `bell audit --fix` moves the lockfile to versions no advisory reaches; see the [docs](https://rattlebell.com/docs/ci#auditing-the-locked-packages).
+
+- build, check, and prove on Windows in Docker (#169)
+- compare the contracts of two versions with bell diff (#167)
+- import the project file of another Rattle tool with bell init --from (#163)
+- build and run programs natively on a Mac with --target aarch64-darwin, in `bell` since 0.12.0 (#104)
+
+### Performance
+
+- overlap package document reads while resolving dependencies (#198)
+
+### Fixes
+
+- suggest similar names when bell info cannot find a package (#219)
+- suggest only overrides that resolve the project (#218)
+- point to Docker memory when a proof step is killed (#217)
+- explain missing C compilers in Docker builds (#214)
+- catch crate and proof names the compiler refuses (#213)
+- report when the compiler cuts its list of proof errors (#212)
+- point out proof files the compiler skips (#211)
+- distinguish bar segments without color (#210)
+- name the root files left out of builds and proofs (#209)
+- keep proof cache advice out of normal output (#205)
+- skip packages another store prune already removed (#200)
+- suggest matching bell commands for familiar package manager names (#197)
+- reject invalid global options and accept -h and -v (#195)
+- use the default home when RATTLEBELL_HOME is empty (#193)
+- stop the compiler when the terminal closes or a job is cancelled (#189)
+- recognise abandoned builds after a Mac changes networks (#191)
+- report duplicate keys in manifests and lockfiles (#186)
+- finish an install when the reader of a pipe exits (#185)
+- distinguish registry outages from missing versions (#182)
+- keep concurrent changes to the same project (#181)
+- keep the spaces between command names when help wraps (#180)
+
 ## 0.14.0
 
 There is no 0.13.0.
