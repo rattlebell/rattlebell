@@ -161,6 +161,14 @@ fix    Check the name with \`bell search\`.
       event: { kind: 'activity', label: 'Downloading', progress: { done: 2, total: 5 } },
       line: 'Downloading 2/5\n',
     },
+    {
+      event: {
+        kind: 'activity',
+        label: 'Downloading the proof kit',
+        progress: { done: 5_000_000, total: 25_000_000, unit: 'bytes' },
+      },
+      line: '20%  5.0 MB of 25 MB  Downloading the proof kit\n',
+    },
     { event: { kind: 'compiler-output', stream: 'stderr', line: 'compiled core' }, line: 'compiled core\n' },
   ])('writes the $event.kind event as a line on stderr', (example) =>
   {
@@ -309,6 +317,15 @@ describe('createJsonRenderer', () =>
     {
       event: { kind: 'activity', label: 'Downloading', progress: { done: 2, total: 5 } },
       line: '{"kind":"activity","label":"Downloading","progress":{"done":2,"total":5}}\n',
+    },
+    {
+      event: {
+        kind: 'activity',
+        label: 'Downloading the proof kit',
+        progress: { done: 5_000_000, total: 25_000_000, unit: 'bytes' },
+      },
+      line:
+        '{"kind":"activity","label":"Downloading the proof kit","progress":{"done":5000000,"total":25000000,"unit":"bytes"}}\n',
     },
     {
       event: { kind: 'compiler-output', stream: 'stderr', line: 'compiled core' },

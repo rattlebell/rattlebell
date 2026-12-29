@@ -55,6 +55,8 @@ You need it to pin a toolchain or to change the pin. The [commands that run the 
 
 A toolchain the store holds under the hashes of the lockfile is taken as it stands, without asking the registry. Before a download, the command compares the lockfile with the registry, and ends with `integrity-mismatch` where the two hold different hashes for the same release. It does so too, download or not, while the lockfile locks no proof kit, since it then asks the registry for one. It checks the SHA-256 of each archive it downloads, and only then unpacks it. It works on every machine, also where the compiler cannot run.
 
+For an archive larger than 1 MB, `bell` shows how much of the download has arrived. At 100% it has the bytes and still has to check and unpack them. With [`--json`](/docs/json-output#activity) the count on stderr is in bytes.
+
 If the connection breaks while an archive is coming in, `bell` asks for the remaining bytes up to twice in the same run. It stops if a retry brings no new bytes.
 
 If the network still fails, run the command again. Where `bell` could save part of the archive, the next download of the same archive asks for the rest. A server that sends the whole archive again works too. The check of the size and SHA-256 covers the whole file, including the saved bytes. If that check fails, the next download starts from the beginning. An unfinished download cannot serve an offline command.

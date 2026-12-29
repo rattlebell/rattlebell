@@ -49,8 +49,8 @@ type CommandEventDeviceCode = {
 export type CommandEventActivity = {
   kind: 'activity';
   label: string;
-  // The share of it that is done, when the command counts it.
-  progress: { done: number; total: number; } | null;
+  // Counts items unless it gives a unit. A byte count measures the transfer alone.
+  progress: { done: number; total: number; unit?: 'bytes'; } | null;
 };
 
 export type CommandEventCompilerOutput = {
