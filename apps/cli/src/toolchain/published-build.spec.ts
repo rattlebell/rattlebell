@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -8,21 +8,13 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { BuildOutcome, BuildRun } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
-import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { programSetSchema } from '@rattlebell/contract/checks';
-import { buildBytesAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
-import { programNameSchema, scopeSchema } from '@rattlebell/contract/names';
-import {
-  buildSpecPackageVersion,
-  buildSpecServedProgram,
-  specCompiler,
-} from '@rattlebell/contract/package-document.fixtures';
-import { buildTarballPath } from '@rattlebell/contract/registry-layout';
+import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { programNameSchema } from '@rattlebell/contract/names';
 
 import { createCompilerStore } from '../lib/compiler-store.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.ts';
@@ -32,80 +24,15 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, SPEC_MAC_HOST } from '../testing/command-context.ts';
 import { specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
-import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-system.ts';
-import { serveSpecTarball } from '../testing/tarballs.ts';
+import { listLeftWorkFolders, serveSpecHttp, serveSpecVersion } from '../testing/resolved-packages.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { findProgramMachine } from './host.ts';
-import { buildPublishedPrograms, findMissingBuildTexts } from './published-build.ts';
+import { buildPublishedPrograms } from './published-build.ts';
 
 const PROVED_FILE_FIX = '`bell x --bin http @acme/http` runs the proved file of http in Docker.';
 
 const OTHER_VERSION_FIX = 'Run `bell x` with another version of @acme/http, written as <name>@<version>.';
-
-// Serves the tarball of version 1.0.0 of a package, and answers it as the registry lists it.
-const serveSpecVersion = (params: {
-  name: string;
-  rootFilePath: string;
-  dependencies?: Record<string, string>;
-  programNames?: string[];
-}): LockedRegistryVersion =>
-{
-  const sourcePaths = [
-    params.rootFilePath,
-    ...(params.programNames ?? []).map((name) => `bins/${name}/src/main.rt`),
-  ];
-
-  return serveSpecTarball({
-    manifest: buildSpecCrateManifest({
-      name: params.name,
-      root: params.rootFilePath,
-      dependencies: params.dependencies ?? {},
-    }),
-    files: Object.fromEntries(sourcePaths.map((path) => [path, `// ${params.name}\n`])),
-  });
-};
-
-// The registry serves the programs named http and admin of every package here.
-const buildSpecResolvedPackage = (
-  root: LockedRegistryVersion,
-  dependencies: LockedRegistryVersion[],
-): ResolvedPackage =>
-{
-  return {
-    name: root.name,
-    owner: scopeSchema.parse('acme'),
-    version: buildSpecPackageVersion({
-      name: root.name,
-      version: root.version,
-      integrity: root.integrity,
-      publishedAt: '2025-12-01T00:00:00.000Z',
-    }),
-    dependencies: dependencies,
-    programSet: programSetSchema.parse({
-      dependencies: Object.fromEntries(dependencies.map((version) => [version.name, version.version])),
-      programs: [buildSpecServedProgram({ name: 'admin' }), buildSpecServedProgram({ name: 'http' })],
-    }),
-    provedWith: specCompiler,
-    passedOver: [],
-    youngVersions: [],
-  };
-};
-
-// acme__http is a program itself, holds the program admin beside it, and needs json, which needs text.
-const serveSpecHttp = (): ResolvedPackage =>
-{
-  const text = serveSpecVersion({ name: 'text', rootFilePath: 'src/lib.rt' });
-  const json = serveSpecVersion({ name: 'json', rootFilePath: 'src/lib.rt', dependencies: { text: '^1.0.0' } });
-  const http = serveSpecVersion({
-    name: 'acme__http',
-    rootFilePath: 'src/main.rt',
-    dependencies: { json: '^1.0.0' },
-    programNames: ['admin'],
-  });
-
-  return buildSpecResolvedPackage(http, [json, text]);
-};
 
 type SpecMac = {
   context: CommandContext;
@@ -166,49 +93,6 @@ const buildSpecHttpPrograms = (run: BuildRun): Promise<BellResult<BuildOutcome>>
   return buildSpecPrograms(run, { http: 'the server', admin: 'the console' });
 };
 
-// What the build left in the package store beside the packages.
-const listLeftWorkFolders = async (context: CommandContext): Promise<string[]> =>
-{
-  return (await readdir(context.store.rootFolderPath)).filter((name) => name.startsWith('.'));
-};
-
-describe('findMissingBuildTexts', () =>
-{
-  it('names each tarball and the toolchain, and nothing once a build brought them', async () =>
-  {
-    fakeRegistry.reset();
-    const resolved = serveSpecHttp();
-    const mac = await createSpecMac(buildSpecHttpPrograms);
-    const emptyCompilers = createCompilerStore(await createTemporaryFolder());
-    const tarballTexts = [
-      'the tarball of @acme/http@1.0.0',
-      'the tarball of json@1.0.0',
-      'the tarball of text@1.0.0',
-    ];
-
-    expect(
-      await findMissingBuildTexts({
-        context: { store: mac.context.store, compilers: emptyCompilers },
-        resolved: resolved,
-        toolchain: specLockedMacBuild,
-      }),
-    ).toEqual([
-      ...tarballTexts,
-      'the toolchain of Rattle Foundation 0.1.0-preview.3 for macOS on Apple silicon',
-    ]);
-    expect(await findMissingBuildTexts({ context: mac.context, resolved: resolved, toolchain: null })).toEqual([
-      ...tarballTexts,
-      'the list of the toolchains',
-    ]);
-
-    getSpecValue(await mac.build(resolved, ['http']));
-
-    expect(
-      await findMissingBuildTexts({ context: mac.context, resolved: resolved, toolchain: specLockedMacBuild }),
-    ).toEqual([]);
-  });
-});
-
 describe('buildPublishedPrograms', () =>
 {
   beforeEach(() =>
@@ -255,7 +139,7 @@ describe('buildPublishedPrograms', () =>
       origin: 'built',
     }]);
     expect(await Promise.all(programs.map((program) => readFile(program.path, 'utf8')))).toEqual(['the console']);
-    expect(await listLeftWorkFolders(mac.context)).toEqual([]);
+    expect(await listLeftWorkFolders(mac.context.store)).toEqual([]);
     expect(getSpecValue(
       await mac.context.programs.loadProgram({
         name: programNameSchema.parse('http'),
@@ -310,7 +194,7 @@ describe('buildPublishedPrograms', () =>
         'The compiler rejects the source of @acme/http 1.0.0 with the toolchain for macOS on Apple silicon:\n  json: expected `;`',
       fix: PROVED_FILE_FIX,
     });
-    expect(await listLeftWorkFolders(mac.context)).toEqual([]);
+    expect(await listLeftWorkFolders(mac.context.store)).toEqual([]);
   });
 
   it('passes on a build that fails, and leaves no work folder', async () =>
@@ -319,7 +203,7 @@ describe('buildPublishedPrograms', () =>
     const mac = await createSpecMac(() => Promise.resolve({ success: false, error: failure }));
 
     expect(getSpecError(await mac.build(serveSpecHttp(), ['http']))).toEqual(failure);
-    expect(await listLeftWorkFolders(mac.context)).toEqual([]);
+    expect(await listLeftWorkFolders(mac.context.store)).toEqual([]);
   });
 
   it('refuses a program the source does not hold before it builds', async () =>
@@ -349,7 +233,7 @@ describe('buildPublishedPrograms', () =>
     const mac = await createSpecMac((run) => buildSpecPrograms(run, { http: 'the server' }));
 
     await expect(mac.build(serveSpecHttp(), ['admin'])).rejects.toThrow('left no program admin');
-    expect(await listLeftWorkFolders(mac.context)).toEqual([]);
+    expect(await listLeftWorkFolders(mac.context.store)).toEqual([]);
   });
 
   it('refuses a source that depends on a package the registry does not list for it', async () =>
@@ -367,21 +251,5 @@ describe('buildPublishedPrograms', () =>
         'The source of @acme/http 1.0.0 does not fit what the registry says of it: json depends on text, which the registry does not list.',
       fix: PROVED_FILE_FIX,
     });
-  });
-
-  it('refuses a tarball of another package under the name of the version', async () =>
-  {
-    const text = serveSpecVersion({ name: 'text', rootFilePath: 'src/main.rt' });
-    const json = { ...text, name: toSpecName('json') };
-    const mac = await createSpecMac(buildSpecHttpPrograms);
-    const stored = await fakeRegistry.fetch(`https://r.test${buildTarballPath(text.name, text.version)}`);
-    fakeRegistry.answerRoute(`GET ${buildTarballPath(json.name, json.version)}`, [
-      buildBytesAnswer(200, new Uint8Array(await stored.arrayBuffer())),
-    ]);
-
-    const error = getSpecError(await mac.build(buildSpecResolvedPackage(json, []), ['json']));
-
-    expect(error.code).toBe('manifest-mismatch');
-    expect(error.message).toContain('rattlebell.json of json 1.0.0 names text 1.0.0');
   });
 });

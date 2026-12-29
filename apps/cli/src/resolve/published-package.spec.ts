@@ -40,7 +40,7 @@ const resolveWithFix = (params: {
   version: string | null;
   otherVersionFix: string | null;
   // Left out for a call that waits for the age and keeps no version yet.
-  context?: Partial<Pick<CandidateContext, 'young' | 'ageMetVersions'>>;
+  context?: Partial<Pick<CandidateContext, 'young' | 'yanked' | 'ageMetVersions'>>;
 }): Promise<BellResult<ResolvedPackage>> =>
 {
   return resolvePublishedPackage({
@@ -221,6 +221,25 @@ describe('resolvePublishedPackage', () =>
     expect(lifted.youngVersions).toMatchObject([
       { name: 'json', version: '1.1.0', publishedAt: '2026-05-31T23:00:00.000Z', reason: { kind: 'too-young' } },
     ]);
+  });
+
+  it('takes a yanked version below the package only where no other one fits, for a caller that takes them', async () =>
+  {
+    const yanked: Partial<SpecAgedVersion> = { yank: buildYank('Corrupts the cache.') };
+    const resolveTakingYanked = async (older: Partial<SpecAgedVersion>): Promise<string[]> =>
+    {
+      const resolved = await resolveWithFix({
+        documents: [httpDocument, buildJsonDocument(yanked, older), textDocument],
+        version: '1.2.0',
+        otherVersionFix: null,
+        context: { yanked: 'take' },
+      });
+
+      return listDependencyTexts(getSpecValue(resolved));
+    };
+
+    expect(await resolveTakingYanked({})).toEqual(['json@1.0.0', 'text@1.0.0']);
+    expect(await resolveTakingYanked({ platform: 'refused' })).toEqual(['json@1.1.0', 'text@1.0.0']);
   });
 
   it('counts the age as met for exactly the versions the machine keeps, which stay young ones', async () =>

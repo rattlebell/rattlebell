@@ -23,9 +23,9 @@ import {
   findListedMacToolchain,
   findLockedMacToolchain,
   findLockedToolchain,
-  findMacBuildToolchain,
   findNewestMacToolchainPin,
   findNewestProvingToolchainPin,
+  findVersionToolchain,
   formatArchiveText,
   listPinnableToolchains,
   lockListedToolchain,
@@ -292,14 +292,15 @@ describe('the toolchain of a Mac', () =>
     },
   ])('builds a published version with $title', (testCase) =>
   {
-    expect(findMacBuildToolchain(testCase.toolchains, olderCompiler)).toEqual(toLockedToolchain(testCase.chosen));
+    expect(findVersionToolchain(testCase.toolchains, toMac(olderCompiler)))
+      .toEqual(toLockedToolchain(testCase.chosen));
   });
 
   it('builds no published version while none is listed', () =>
   {
     const toolchains = [buildSpecListed(olderCompiler), buildSpecBuilt(toMac(olderCompiler))];
 
-    expect(findMacBuildToolchain(toolchains, olderCompiler)).toBeNull();
+    expect(findVersionToolchain(toolchains, toMac(olderCompiler))).toBeNull();
   });
 
   it('is named with its target, unlike the one of every proof', () =>
@@ -307,6 +308,36 @@ describe('the toolchain of a Mac', () =>
     expect(formatArchiveText('build', toMac(newerCompiler)))
       .toBe('the toolchain of Rattle Foundation 0.1.0-preview.3 for macOS on Apple silicon');
     expect(formatArchiveText('build', newerCompiler)).toBe('the toolchain of Rattle Foundation 0.1.0-preview.3');
+  });
+});
+
+describe('findVersionToolchain', () =>
+{
+  const newerMac = buildSpecListed(toMac(newerCompiler), null);
+
+  it.each([
+    {
+      title: 'the very compiler that proved the version, also behind a newer one',
+      toolchains: [buildSpecListed(newerCompiler), buildSpecListed(olderCompiler)],
+      chosen: olderCompiler,
+    },
+    {
+      title: 'the newest one for x86-64 Linux where that compiler is not listed',
+      toolchains: [
+        newerMac,
+        buildSpecListed(buildSpecFoundationCompiler('0.1.0-preview.1')),
+        buildSpecListed(newerCompiler),
+      ],
+      chosen: newerCompiler,
+    },
+  ])('reads a published version with $title', (testCase) =>
+  {
+    expect(findVersionToolchain(testCase.toolchains, olderCompiler)?.compiler).toEqual(testCase.chosen);
+  });
+
+  it('takes none for a Mac in the place of one for x86-64 Linux', () =>
+  {
+    expect(findVersionToolchain([newerMac], olderCompiler)).toBeNull();
   });
 });
 

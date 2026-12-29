@@ -110,6 +110,30 @@ describe('judgeRange', () =>
     expect(getTakenVersion(judge('1.0.0', versions, lists))).toBe('1.0.0');
     expect(judge('1.1.0', versions, lists).kind).toBe('held-back');
   });
+
+  it('takes a yanked version for a command that takes them, but only where no other one fits', () =>
+  {
+    const judgeTakingYanked = (range: string): RangeJudgment =>
+    {
+      return judgeRange({
+        context: buildCandidateContext({ now: SPEC_NOW, yanked: 'take' }),
+        name: FILE_PATH,
+        document: buildSpecPackageDocumentFromVersions({
+          name: FILE_PATH,
+          versions: [
+            buildVersion({ version: '1.0.0' }),
+            buildVersion({ version: '1.1.0', yankedFor: 'Broken.' }),
+            buildVersion({ version: '1.2.0', yankedFor: 'Broken.', platform: 'refused' }),
+          ],
+        }),
+        range: rangeSchema.parse(range),
+      });
+    };
+
+    expect(getTakenVersion(judgeTakingYanked('^1.0.0'))).toBe('1.0.0');
+    expect(getTakenVersion(judgeTakingYanked('1.1.0'))).toBe('1.1.0');
+    expect(judgeTakingYanked('1.2.0')).toMatchObject({ kind: 'held-back', heldBack: { kind: 'not-accepted' } });
+  });
 });
 
 describe('orderCandidates', () =>
