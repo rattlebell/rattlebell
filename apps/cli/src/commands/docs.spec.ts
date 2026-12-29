@@ -12,12 +12,7 @@ import { buildSpecContracts, buildSpecFunction } from '../resolve/contracts/cont
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecContractsDocument, serveSpecContracts } from '../testing/contracts.ts';
-import {
-  createSpecCheckout,
-  createSpecMachine,
-  installSpecCheckout,
-  serveSpecLockedApp,
-} from '../testing/locked-project.ts';
+import { createSpecInstalledCheckout, createSpecMachine } from '../testing/locked-project.ts';
 import { buildStoreWorkFolderPattern } from '../testing/proof-system.ts';
 import { serveSpecArchives, serveSpecPackage, serveSpecToolchainList } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -39,19 +34,6 @@ const runDocs = (machine: SpecMachine, argv: string[]): Promise<SpecBellRun> =>
 const runJsonDocs = async (machine: SpecMachine, argv: string[]): Promise<unknown> =>
 {
   return JSON.parse((await runDocs(machine, ['--json', ...argv])).stdout);
-};
-
-// The app of serveSpecLockedApp with its packages installed.
-const createInstalledMachine = async (): Promise<SpecMachine> =>
-{
-  serveSpecLockedApp();
-
-  const checkout = await createSpecCheckout();
-
-  await installSpecCheckout(checkout);
-  fakeRegistry.requests.splice(0);
-
-  return checkout.machine;
 };
 
 type SpecReader = {
@@ -83,7 +65,7 @@ describe('bell docs', () =>
     { title: 'with a path alone', argv: ['acme__http::read'], path: 'acme__http::read' },
   ])('answers the document of the project $title, and asks for no published package', async ({ argv, path }) =>
   {
-    const machine = await createInstalledMachine();
+    const { machine } = await createSpecInstalledCheckout();
 
     expect(await runJsonDocs(machine, argv)).toEqual({
       ok: true,
@@ -99,7 +81,7 @@ describe('bell docs', () =>
 
   it('takes the locked version of a package, also beside a newer one', async () =>
   {
-    const machine = await createInstalledMachine();
+    const { machine } = await createSpecInstalledCheckout();
 
     serveSpecPackage('geometry', { version: '1.1.0' });
     serveContracts('geometry', '1.0.0');
@@ -115,7 +97,7 @@ describe('bell docs', () =>
 
   it('reads the locked version through the project where the registry holds no contracts of it', async () =>
   {
-    const machine = await createInstalledMachine();
+    const { machine } = await createSpecInstalledCheckout();
 
     serveSpecContracts({ name: 'geometry', version: '1.0.0' }, null);
 

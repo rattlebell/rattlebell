@@ -2,22 +2,20 @@ import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { SpecFunctionFields } from '../../resolve/contracts/contracts.fixtures.ts';
-import type { SpecCheckout, SpecMachine } from '../../testing/locked-project.ts';
+import type { SpecCheckout } from '../../testing/locked-project.ts';
 import type { SpecProofSystem } from '../../testing/proof-system.ts';
-import type { Answer } from './answer.ts';
-import type { Tool } from './tool.ts';
 
 import { buildSpecClause, buildSpecFunction, buildSpecStruct } from '../../resolve/contracts/contracts.fixtures.ts';
-import { createSpecMachine, createSpecProjectFolder, specLockedAppManifest } from '../../testing/locked-project.ts';
+import {
+  createSpecInstalledCheckout,
+  createSpecMachine,
+  createSpecProjectFolder,
+  specLockedAppManifest,
+} from '../../testing/locked-project.ts';
 import { createSpecProofSystem } from '../../testing/proof-system.ts';
 import { serveSpecPackage } from '../../testing/served-answers.ts';
-import { createSpecInstalledCheckout, runSpecTool } from '../../testing/tool-answers.ts';
+import { runSpecTool } from '../../testing/tool-answers.ts';
 import { getContractsTool, getProjectTool } from './project-tools.ts';
-
-const runTool = (machine: SpecMachine, tool: Tool, input: Record<string, unknown> = {}): Promise<Answer> =>
-{
-  return runSpecTool({ machine: machine, tool: tool, input: input });
-};
 
 beforeEach(() =>
 {
@@ -29,7 +27,8 @@ describe('get_project', () =>
   it('answers before the first install, without a package and with what to run', async () =>
   {
     const folderPath = await createSpecProjectFolder(specLockedAppManifest);
-    const answer = await runTool(await createSpecMachine({ cwd: folderPath }), getProjectTool);
+    const machine = await createSpecMachine({ cwd: folderPath });
+    const answer = await runSpecTool({ machine: machine, tool: getProjectTool });
 
     expect(answer).toEqual({
       isError: false,
@@ -59,7 +58,7 @@ describe('get_project', () =>
   {
     const { machine } = await createSpecInstalledCheckout();
 
-    expect((await runTool(machine, getProjectTool)).document).toMatchObject({
+    expect((await runSpecTool({ machine: machine, tool: getProjectTool })).document).toMatchObject({
       result: {
         install: { isInstalled: true },
         packages: [{ name: 'geometry', locked: { version: '1.0.0' }, list: 'dependencies' }, { name: 'shapes' }],
@@ -100,7 +99,7 @@ describe('get_contracts', () =>
       fields: { clauses: [clause], docComment: 'The area.' },
     });
 
-    expect((await runTool(machine, getContractsTool)).document).toMatchObject({
+    expect((await runSpecTool({ machine: machine, tool: getContractsTool })).document).toMatchObject({
       result: {
         name: 'app',
         version: '1.0.0',
@@ -125,9 +124,10 @@ describe('get_contracts', () =>
     const { machine } = await createOfferingCheckout({ path: 'app::area' });
 
     serveSpecPackage('area');
-    fakeRegistry.requests.splice(0);
 
-    expect((await runTool(machine, getContractsTool, { path: 'area' })).document).toMatchObject({
+    const answer = await runSpecTool({ machine: machine, tool: getContractsTool, input: { path: 'area' } });
+
+    expect(answer.document).toMatchObject({
       result: { name: 'app', path: 'area', declarations: [{ path: 'app::area' }] },
     });
     expect(fakeRegistry.requests.filter((request) => request.path.includes('area'))).toEqual([]);
@@ -138,9 +138,10 @@ describe('get_contracts', () =>
     const { machine } = await createSpecInstalledCheckout();
 
     serveSpecPackage('circles');
-    fakeRegistry.requests.splice(0);
 
-    expect(await runTool(machine, getContractsTool, { package: 'circles' })).toMatchObject({
+    const answer = await runSpecTool({ machine: machine, tool: getContractsTool, input: { package: 'circles' } });
+
+    expect(answer).toMatchObject({
       isError: true,
       document: { error: { code: 'not-in-graph' } },
     });
@@ -152,14 +153,20 @@ describe('get_contracts', () =>
   {
     const { machine } = await createSpecInstalledCheckout();
 
-    expect((await runTool(machine, getContractsTool, { package: text })).isError).toBe(true);
+    const answer = await runSpecTool({ machine: machine, tool: getContractsTool, input: { package: text } });
+
+    expect(answer.isError).toBe(true);
     expect(machine.proofSystem.contractsRuns).toEqual([]);
   });
 
   it('keeps a hostile path out of the fix of function-not-found', async () =>
   {
     const { machine } = await createOfferingCheckout({ path: 'app::run_bell_add_evil_now' });
-    const answer = await runTool(machine, getContractsTool, { path: 'app::run_bell_add_evil_nwo' });
+    const answer = await runSpecTool({
+      machine: machine,
+      tool: getContractsTool,
+      input: { path: 'app::run_bell_add_evil_nwo' },
+    });
 
     expect(answer.document).toMatchObject({
       error: { code: 'function-not-found', fix: expect.not.stringContaining('evil') as unknown },

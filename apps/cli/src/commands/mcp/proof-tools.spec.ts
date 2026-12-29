@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { SpecProofSystem } from '../../testing/proof-system.ts';
 import type { Answer } from './answer.ts';
 
+import { createSpecInstalledCheckout } from '../../testing/locked-project.ts';
 import {
   buildSpecCrateAnswer,
   buildSpecGoalsAnswer,
@@ -16,7 +17,7 @@ import {
   specOpenGoal,
   specTrustingAnswer,
 } from '../../testing/proof-system.ts';
-import { createSpecInstalledCheckout, runSpecTool } from '../../testing/tool-answers.ts';
+import { runSpecTool } from '../../testing/tool-answers.ts';
 import { checkTool, proveTool } from './proof-tools.ts';
 
 const rejectedAnswer: CheckAnswer = {

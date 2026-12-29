@@ -124,7 +124,7 @@ export const getCapabilitiesTool = defineTool({
   {
     const named = await loadNamedPackage({
       context: context,
-      nameText: input.package,
+      nameText: input.package ?? null,
       commandText: 'bell capabilities',
     });
 
@@ -136,7 +136,7 @@ export const getCapabilitiesTool = defineTool({
     const listed = await capabilitiesCommand.run({ options: {}, positionals: [] }, context);
 
     return listed.success && input.package !== undefined
-      ? { success: true, value: selectCapabilities(listed.value, named.value.name) }
+      ? { success: true, value: selectCapabilities(listed.value, named.value) }
       : listed;
   },
 });
@@ -184,7 +184,11 @@ export const auditTool = defineTool({
   },
   run: async (input, context) =>
   {
-    const named = await loadNamedPackage({ context: context, nameText: input.package, commandText: 'bell audit' });
+    const named = await loadNamedPackage({
+      context: context,
+      nameText: input.package ?? null,
+      commandText: 'bell audit',
+    });
 
     if (!named.success)
     {
@@ -209,7 +213,7 @@ export const auditTool = defineTool({
 
     return {
       success: true,
-      value: named.value.isProject ? answer : selectAudit(answer, named.value.name),
+      value: named.value === answer.projectName ? answer : selectAudit(answer, named.value),
     };
   },
 });

@@ -119,7 +119,7 @@ export type OpenedFormatRun = ToolchainRun<InstalledToolchain> & {
 
 const findPinnedToolchain = (
   files: InstalledProjectFiles,
-  params: PinnedRunParams,
+  params: Pick<PinnedRunParams, 'commandText' | 'target' | 'firstCompilerVersion'>,
 ): BellResult<LockedCompilerToolchain> =>
 {
   const { project, lockfile } = files;
@@ -798,13 +798,44 @@ export const openStoredDependencyRun = async (
     : opened;
 };
 
+// What a proof asks of the pin and the lockfile.
+const proofRunSteps = {
+  target: PROVING_COMPILER_TARGET,
+  firstCompilerVersion: null,
+  toKey: toLockedRelease,
+} as const;
+
+// The error a proof of the nearest project upward ends with whatever the machine holds, so a toolchain that is only not
+// downloaded yet is none; null where the project is ready.
+export const findProofProjectError = async (
+  startFolderPath: string,
+  commandText: CompilerCommandText,
+): Promise<BellError | null> =>
+{
+  const runProject = await loadInstalledRunProject(startFolderPath, commandText);
+
+  if (!runProject.success)
+  {
+    return runProject.error;
+  }
+
+  const locked = findPinnedToolchain(runProject.value.installed, { ...proofRunSteps, commandText: commandText });
+
+  if (!locked.success)
+  {
+    return locked.error;
+  }
+
+  const release = proofRunSteps.toKey(locked.value);
+
+  return release.success ? null : release.error;
+};
+
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>
 {
   return openRun({
     ...params,
-    target: PROVING_COMPILER_TARGET,
-    firstCompilerVersion: null,
-    toKey: toLockedRelease,
+    ...proofRunSteps,
     refuseAbsent: null,
     loadToolchain: installProofToolchain,
   });
