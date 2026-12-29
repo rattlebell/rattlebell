@@ -113,7 +113,7 @@ Without `--target`, a program `bell build` leaves is one for x86-64 Linux on eve
 
 On Windows on x86-64, `bell` needs Docker Desktop with its WSL2 engine, set to Linux containers. An engine for Windows containers ends the command with `docker-not-running`, and the fix names the switch.
 
-What was run: the commands of a new project, `bell prove`, `bell lint`, `bell mutate`, `bell run`, also with a program that listens on a port, and `bell x`, on Windows Server with a Linux engine of Docker in WSL2. What was not run: Docker Desktop itself, a program at an interactive terminal, a path of more than 260 characters, and a link in the project folder.
+What was run: the commands of a new project, `bell prove`, `bell lint`, `bell mutate`, `bell run`, also with a program that listens on a port, and `bell x`, on Windows Server with a Linux engine of Docker in WSL2. What was not run: Docker Desktop itself, `bell diff`, a program at an interactive terminal, a path of more than 260 characters, and a link in the project folder.
 
 - **The user.** The container runs as `nonroot`, the user 65532 of the image. The files it writes belong to you all the same.
 - **The toolchain.** `bell` copies it into a volume of Docker before its first use, since a folder of Windows is slow for the many small files of a toolchain: with both folders mounted from Windows, a proof took more than ten times as long. The build part and the whole toolchain with its proof kit, about 3.3 GB, [stand in a folder each](/docs/toolchains#the-store), and each folder is copied once, or anew after it was deleted from the store and installed again.
