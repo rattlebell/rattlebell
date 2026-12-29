@@ -1,12 +1,10 @@
-import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
+import type { OfferedGeneric } from '@rattlebell/contract/contracts-document';
 
 import type { GenericRename, JudgedChange, SubjectChangeGenericsRenamed } from './contract-change.ts';
 
 import { readCodePiece } from '../code-text.ts';
 
 // The name of a parameter says nothing to a caller, so texts are compared with each parameter by its position.
-
-type Generic = OfferedFunction['generics'][number];
 
 // The spelling of each position by the name that stands for it.
 export type GenericPositions = Map<string, string>;
@@ -23,7 +21,7 @@ const accessSigns = new Set(['.', '::']);
 const logicNamePattern = /(?<=^|[;,@])[^.;,@\-]+/gu;
 
 // foreign-text.ts lets no control character into a document, so no source holds the spelling.
-export const buildGenericPositions = (generics: Generic[]): GenericPositions =>
+export const buildGenericPositions = (generics: OfferedGeneric[]): GenericPositions =>
 {
   return new Map(generics.map((generic, i) => [generic.name, `\u0000${i}`]));
 };
@@ -75,22 +73,11 @@ export const listWordNames = (word: string): string[] =>
 };
 
 // What a caller passes for each; two lists of the same kinds differ at most in names.
-export const buildGenericKindsKey = (generics: Generic[]): string =>
+export const buildGenericKindsKey = (generics: OfferedGeneric[]): string =>
 {
   return JSON.stringify(
     generics.map((generic) => generic.kind === 'const' ? [generic.kind, generic.type] : [generic.kind]),
   );
-};
-
-// As the source writes them, such as `<T, const WIDTH: usize>`; empty for none.
-export const formatGenerics = (generics: Generic[]): string =>
-{
-  const texts = generics.map((generic) =>
-  {
-    return generic.kind === 'const' ? `const ${generic.name}: ${generic.type}` : generic.name;
-  });
-
-  return texts.length === 0 ? '' : `<${texts.join(', ')}>`;
 };
 
 type MatchedGenerics = {
@@ -101,7 +88,7 @@ type MatchedGenerics = {
 
 // Lists of another length or of other kinds name no position, so what uses them is compared as it stands. So is what
 // uses two lists of the same names, where both ways say the same.
-export const matchGenerics = (before: Generic[], after: Generic[]): MatchedGenerics =>
+export const matchGenerics = (before: OfferedGeneric[], after: OfferedGeneric[]): MatchedGenerics =>
 {
   const renames = buildGenericKindsKey(before) === buildGenericKindsKey(after)
     ? before.flatMap((generic, i) =>

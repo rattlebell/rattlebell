@@ -29,7 +29,7 @@ import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { loadLockfile } from '../lib/lockfile.ts';
 import { findNotStoredError } from '../lib/offline.ts';
-import { loadNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
+import { findNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadManifest } from '../lib/project.ts';
 import { buildNote, buildStatus, buildStatusRow, parseAsideProse } from '../output/blocks.ts';
 import { listToolchainRows } from '../output/toolchain-rows.ts';
@@ -97,14 +97,6 @@ const listedPartStateLabels = {
 export type ToolchainLsResult = {
   // Newest first.
   toolchains: ToolchainLsEntry[];
-};
-
-// null outside a project, where bell installs into the store and writes no file.
-const findNearestProjectFiles = async (cwd: string): Promise<BellResult<ProjectFiles | null>> =>
-{
-  const files = await loadNearestProjectFiles(cwd);
-
-  return !files.success && files.error.code === 'manifest-not-found' ? { success: true, value: null } : files;
 };
 
 const parsePinArgument = (positionals: string[]): BellResult<CompilerPin | null> =>

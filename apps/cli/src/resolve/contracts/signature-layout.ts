@@ -1,4 +1,5 @@
 import { codeClosersByOpener } from '../logic-text.ts';
+import { closingBracketsByOpening } from '../rattle-paths.ts';
 
 type OpenList = {
   closingText: string;
@@ -10,7 +11,8 @@ type OpenList = {
 const tokenPattern = /[\p{L}\p{N}_]+|\S/gu;
 
 const closingBrackets = new Set<string>(Object.values(codeClosersByOpener));
-const closingTexts = new Map<string, string>([...Object.entries(codeClosersByOpener), ['<', '>']]);
+// A map, since a word of the signature can be the name of a property every object has.
+const closingTexts = new Map(Object.entries(closingBracketsByOpening));
 
 // Takes the innermost list off the open ones and gives it, or null where the bracket closes none.
 const closeList = (openLists: OpenList[], bracket: string): OpenList | null =>

@@ -2,10 +2,11 @@
 // takes any text, in linear time.
 
 import { findClosestName } from '../lib/closest-name.ts';
+import { codeClosersByOpener } from './logic-text.ts';
 
 export const PATH_SEPARATOR = '::';
 
-export const closingBracketsByOpening: Partial<Record<string, string>> = { '<': '>', '(': ')', '[': ']', '{': '}' };
+export const closingBracketsByOpening: Partial<Record<string, string>> = { ...codeClosersByOpener, '<': '>' };
 
 const openingBrackets = Object.keys(closingBracketsByOpening);
 const closingBrackets = Object.values(closingBracketsByOpening);

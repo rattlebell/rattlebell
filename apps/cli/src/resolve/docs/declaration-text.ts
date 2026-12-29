@@ -1,5 +1,6 @@
-import type { OfferedClause, OfferedField, OfferedType, TypeUse } from '@rattlebell/contract/contracts-document';
+import type { OfferedClause, OfferedType, TypeUse } from '@rattlebell/contract/contracts-document';
 
+import { formatClauseName, formatFieldType, formatGenerics, formatVariant, isTuple } from '../contract-text.ts';
 import { getLastSegment } from '../rattle-paths.ts';
 
 // What the document holds in parts, written as Rattle writes it.
@@ -50,10 +51,8 @@ const listBracedLines = (params: {
 // Such as `ensures positive { result ≥ 1 }`, or `ensures* { … }` for one on raw memory.
 export const formatClause = (clause: OfferedClause): string =>
 {
-  const keyword = clause.isAboutRawMemory ? `${clause.keyword}*` : clause.keyword;
-
   return listBracedLines({
-    start: clause.name === null ? keyword : `${keyword} ${clause.name}`,
+    start: formatClauseName(clause),
     text: clause.text,
     // Logic of several lines stands one step deeper than its clause.
     firstLineBlanks: clause.place === null ? null : clause.place.column - 1 + INDENT_WIDTH,
@@ -61,53 +60,9 @@ export const formatClause = (clause: OfferedClause): string =>
   }).join('\n');
 };
 
-const formatFieldType = (field: OfferedField): string =>
-{
-  return field.type.written ?? field.type.resolved;
-};
-
-const positionExpression = /^\d+$/u;
-
-// Whether the fields are the values of a tuple, which have positions for names.
-const isTuple = (fields: OfferedField[]): boolean =>
-{
-  return fields.length > 0 && fields.every((field) => positionExpression.test(field.name));
-};
-
-const formatVariant = (variant: { name: string; fields: OfferedField[]; }): string =>
-{
-  if (variant.fields.length === 0)
-  {
-    return variant.name;
-  }
-
-  return isTuple(variant.fields)
-    ? `${variant.name}(${variant.fields.map(formatFieldType).join(', ')})`
-    : `${variant.name} { ${variant.fields.map((field) => `${field.name}: ${formatFieldType(field)}`).join(', ')} }`;
-};
-
-const formatAngleList = (texts: string[]): string =>
-{
-  return texts.length === 0 ? '' : `<${texts.join(', ')}>`;
-};
-
-const formatDeclaredGenerics = (type: OfferedType): string =>
-{
-  return formatAngleList(type.generics.map((generic) =>
-  {
-    switch (generic.kind)
-    {
-      case 'type':
-        return generic.name;
-      case 'const':
-        return `const ${generic.name}: ${generic.type}`;
-    }
-  }));
-};
-
 const formatDeclaredName = (type: OfferedType): string =>
 {
-  return `${getLastSegment(type.path)}${formatDeclaredGenerics(type)}`;
+  return `${getLastSegment(type.path)}${formatGenerics(type.generics)}`;
 };
 
 const listGhostFieldLines = (type: OfferedType): string[] =>
@@ -151,7 +106,10 @@ const listStructLines = (type: Extract<OfferedType, { kind: 'struct'; }>): strin
 const listEnumLines = (type: Extract<OfferedType, { kind: 'enum'; }>): string[] =>
 {
   const start = `pub enum ${formatDeclaredName(type)}`;
-  const lines = [...type.variants.map((variant) => `${formatVariant(variant)},`), ...listGhostFieldLines(type)];
+  const lines = [
+    ...type.variants.map((variant) => `${formatVariant(variant, formatFieldType)},`),
+    ...listGhostFieldLines(type),
+  ];
 
   return lines.length === 0 ? [`${start} {}`] : [`${start} {`, ...indentLines(lines), '}'];
 };
@@ -174,12 +132,13 @@ const listModelLines = (type: OfferedType): string[] =>
     return [];
   }
 
-  const typeArguments = formatAngleList(type.generics.map((generic) => generic.name));
+  const genericNames = type.generics.map((generic) => generic.name);
+  const typeArguments = genericNames.length === 0 ? '' : `<${genericNames.join(', ')}>`;
   const valueLines = listBracedLines({ start: 'ghost Value =', text: type.model, firstLineBlanks: null, end: ';' });
 
   return [
     '',
-    `impl${formatDeclaredGenerics(type)} Model for ${getLastSegment(type.path)}${typeArguments} {`,
+    `impl${formatGenerics(type.generics)} Model for ${getLastSegment(type.path)}${typeArguments} {`,
     ...indentLines(valueLines),
     '}',
   ];

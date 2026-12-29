@@ -1,17 +1,14 @@
-import type { OfferedType } from '@rattlebell/contract/contracts-document';
+import type { OfferedField, OfferedType, OfferedVariant } from '@rattlebell/contract/contracts-document';
 
 import type { JudgedChange, TypeChangeDetail, TypePartKind } from './contract-change.ts';
 import type { GenericPositions } from './generic-names.ts';
 import type { ComparedPart, PartTiers } from './part-changes.ts';
 
+import { formatFieldType, formatGenerics, formatVariant } from '../contract-text.ts';
 import { buildClaimsKey, toWholeConjunct } from './conjuncts.ts';
-import { formatGenerics, listRenameChanges, matchGenerics, toPositionalText } from './generic-names.ts';
+import { listRenameChanges, matchGenerics, toPositionalText } from './generic-names.ts';
 import { compareParts } from './part-changes.ts';
 import { formatSignatureTokens } from './signature-layout.ts';
-
-type OfferedVariant = Extract<OfferedType, { kind: 'enum'; }>['variants'][number];
-
-type OfferedField = OfferedVariant['fields'][number];
 
 type TypeText = ComparedPart<TypePartKind>['written'];
 
@@ -74,14 +71,7 @@ const buildVariantText = (params: {
   getTypeText: (field: OfferedField) => string;
 }): TypeText =>
 {
-  const { name, fields } = params.variant;
-  const isTuple = fields.every((field) => /^\d+$/u.test(field.name));
-  const fieldTexts = fields.map((field) =>
-  {
-    return isTuple ? params.getTypeText(field) : `${field.name}: ${params.getTypeText(field)}`;
-  }).join(', ');
-  const contentText = isTuple ? `(${fieldTexts})` : ` { ${fieldTexts} }`;
-  const fieldKeys = fields.map((field) =>
+  const fieldKeys = params.variant.fields.map((field) =>
   {
     const typeText = toPositionalText(params.getTypeText(field), params.positions);
 
@@ -89,7 +79,7 @@ const buildVariantText = (params: {
   });
 
   return {
-    text: fields.length === 0 ? name : `${name}${contentText}`,
+    text: formatVariant(params.variant, params.getTypeText),
     key: JSON.stringify(fieldKeys.toSorted()),
   };
 };
@@ -99,11 +89,7 @@ const buildVariantPart = (variant: OfferedVariant, positions: GenericPositions):
   return buildPart({
     kind: 'variant',
     name: variant.name,
-    written: buildVariantText({
-      variant: variant,
-      positions: positions,
-      getTypeText: (field) => field.type.written ?? field.type.resolved,
-    }),
+    written: buildVariantText({ variant: variant, positions: positions, getTypeText: formatFieldType }),
     resolved: buildVariantText({
       variant: variant,
       positions: positions,

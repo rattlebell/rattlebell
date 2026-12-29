@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
+import type { ContractsDocument } from '@rattlebell/contract/contracts-document';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ImportedToolchain, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -31,7 +32,7 @@ import {
   specLockedRelease,
   specLockedTestingRelease,
 } from '../testing/compiler-release.ts';
-import { buildSpecContractsDocument, buildSpecContractsRoute } from '../testing/contracts.ts';
+import { buildSpecContractsDocument, buildSpecContractsRoute, serveSpecContracts } from '../testing/contracts.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
 import { createSpecDocker } from '../testing/docker.ts';
 import { createSpecMachine } from '../testing/locked-project.ts';
@@ -83,7 +84,9 @@ const rejectedOutcome: ContractsOutcome = {
   }],
 };
 
-const HTTP_CONTRACTS_ROUTE = buildSpecContractsRoute('acme__http', '1.0.0');
+const httpIdentity = { name: 'acme__http', version: '1.0.0' };
+
+const HTTP_CONTRACTS_ROUTE = buildSpecContractsRoute(httpIdentity.name, httpIdentity.version);
 
 type SpecPublishedFields = {
   httpFields?: Partial<SpecPackageVersionParams>;
@@ -103,7 +106,7 @@ const serveSpecPublished = (fields: SpecPublishedFields): void =>
     programNames: fields.programNames ?? [],
   });
 
-  fakeRegistry.answerRoute(HTTP_CONTRACTS_ROUTE, [buildJsonAnswer(200, { state: 'none' })]);
+  serveSpecContracts(httpIdentity, null);
   serveSpecVersions([{ ...fields.jsonFields, ...json }]);
   serveSpecVersions([{
     dependencies: { json: '^1.0.0' },
@@ -180,15 +183,15 @@ describe('loadVersionContracts of the registry', () =>
 {
   it('answers the document of the registry without its state, and asks for nothing else', async () =>
   {
-    const builtDocument = buildSpecContractsDocument({ name: 'acme__http', version: '1.0.0' });
-    const document = {
+    const builtDocument = buildSpecContractsDocument(httpIdentity);
+    const document: ContractsDocument = {
       ...builtDocument,
       functions: builtDocument.functions.map((entry) =>
       {
         return { ...entry, findings: [{ claim: 'terminates', state: 'proved' }] };
       }),
     };
-    fakeRegistry.answerRoute(HTTP_CONTRACTS_ROUTE, [buildJsonAnswer(200, { state: 'available', ...document })]);
+    serveSpecContracts(httpIdentity, document);
     const machine = await createSpecContractsMachine();
 
     expect(getSpecValue(await loadSpecVersion(machine.context))).toEqual({ origin: 'registry', document: document });
