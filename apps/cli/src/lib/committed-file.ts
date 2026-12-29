@@ -9,7 +9,7 @@ import { buildChildProcessEnv, gatherChildProcess, hasSucceeded } from '@rattleb
 // Git answers from the disk alone; one that hangs, such as on a network share, must not hold the command.
 const gitTimeout: ChildProcessTimeout = { afterMs: 30_000, graceMs: 1000 };
 
-const commitIdPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+const objectIdPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 
 // Git exits with 128 for every fatal fault, so only this text tells a missing repository from another one, such as a
 // repository of another user. The rest of the line names the folders git looked in.
@@ -109,25 +109,24 @@ const buildGitFailed = (commandName: GitCommand['name'], run: GatheredChildProce
   };
 };
 
-type FoundCommit = {
-  kind: 'commit';
+type ObjectSearchFound = {
+  kind: 'object';
+  // The full id.
   id: string;
 };
 
-const findCommit = async (
-  place: GitPlace,
-  commitName: string,
-): Promise<
-  | FoundCommit
+type ObjectSearch =
+  | ObjectSearchFound
   | CommittedFileGitMissing
   | CommittedFileNoRepository
   | CommittedFileCommitUnknown
-  | CommittedFileGitFailed
-> =>
+  | CommittedFileGitFailed;
+
+const findObject = async (place: GitPlace, objectName: string): Promise<ObjectSearch> =>
 {
   const run = await runGitCommand(place, {
     name: 'rev-parse',
-    arguments: ['--verify', '--quiet', '--end-of-options', `${commitName}^{commit}`],
+    arguments: ['--verify', '--quiet', '--end-of-options', objectName],
   });
 
   if (run.outcome.kind === 'not-started' && run.outcome.errorCode === 'ENOENT')
@@ -153,7 +152,16 @@ const findCommit = async (
   const [id = ''] = run.outputLines;
 
   // For a name such as ^main, which excludes a commit, git succeeds and writes the id behind a caret.
-  return commitIdPattern.test(id) ? { kind: 'commit', id: id } : { kind: 'commit-unknown' };
+  return objectIdPattern.test(id) ? { kind: 'object', id: id } : { kind: 'commit-unknown' };
+};
+
+const findCommit = async (place: GitPlace, commitName: string): Promise<ObjectSearch> =>
+{
+  // The name alone, since git reads what follows a name such as `:/words of a message` as part of the words.
+  const named = await findObject(place, commitName);
+
+  // The id of an annotated tag leads to its commit, and that of a file or a folder to none.
+  return named.kind === 'object' ? findObject(place, `${named.id}^{commit}`) : named;
 };
 
 // Reads the file of the name in the folder, as the commit holds it, and changes nothing in the repository.
@@ -168,7 +176,7 @@ export const loadCommittedFile = async (params: {
   const place: GitPlace = { folderPath: params.folderPath, env: params.env };
   const commit = await findCommit(place, params.commitName);
 
-  if (commit.kind !== 'commit')
+  if (commit.kind !== 'object')
   {
     return commit;
   }

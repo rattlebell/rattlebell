@@ -772,6 +772,27 @@ describe('bisectProject', () =>
     expect(provedTexts[0]).toEqual({ app: 'fn main() {}\n', forms: '// other shapes\n', shapes: '// shapes\n' });
   });
 
+  it('hands each proof the faults of the programs of the project, which no copy of its sources shows', async () =>
+  {
+    const project = await createSpecBisectProject(
+      createSpecVersionProver({
+        answerProject: (_, run) =>
+        {
+          return run.project.programs.faults.length === 0 ? specAcceptedAnswer : specRefusedAnswer;
+        },
+      }),
+      { 'app/bins/serve.rt': 'fn main() {}\n' },
+    );
+
+    const result = getSpecValue(await project.run(geometryAlone));
+
+    expect(result.outcome).toEqual({ kind: 'project' });
+    expect(project.proofSystem.proofRuns.map((run) => run.project.programs.faults)).toEqual([
+      [expect.stringContaining('bins/serve.rt')],
+      [expect.stringContaining('bins/serve.rt')],
+    ]);
+  });
+
   it('answers with the states so far where an interrupt ends a proof between the ends', async () =>
   {
     const interrupts: unknown[] = [];

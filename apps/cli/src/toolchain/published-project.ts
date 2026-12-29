@@ -10,6 +10,7 @@ import type { PublishedPackageRequest, ResolvedPackage } from '../resolve/publis
 import type { StoredProjectParams } from './stored-project.ts';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
+import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { nameEachMissingDocument, TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import { findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
@@ -70,13 +71,12 @@ export const loadPublishedProject = async (
   params: Pick<StoredProjectParams, 'context' | 'commandText' | 'mismatchFix'> & { resolved: ResolvedPackage; },
 ): Promise<BellResult<ProofProject>> =>
 {
-  const rootVersion = getRootVersion(params.resolved);
-
   return loadStoredProject({
     context: params.context,
     versions: listSourceVersions(params.resolved),
     ownPackages: [],
-    root: { name: rootVersion.name, folderPath: params.context.store.getPackageFolderPath(rootVersion) },
+    rootName: params.resolved.name,
+    loadPrograms: (root) => loadFolderPrograms(root.folderPath),
     commandText: params.commandText,
     sourceText: `The source of ${formatResolvedPackage(params.resolved)}`,
     mismatchFix: params.mismatchFix,
