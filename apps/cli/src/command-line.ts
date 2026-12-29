@@ -14,6 +14,7 @@ import {
   isMachineForm,
   listCommandNames,
 } from './command.ts';
+import { parseRegistryUrl } from './lib/registry.ts';
 
 export type CommandLine = {
   globals: {
@@ -185,6 +186,41 @@ const isParseArgsError = (error: unknown): error is TypeError =>
 {
   return error instanceof TypeError && 'code' in error && typeof error.code === 'string'
     && error.code.startsWith('ERR_PARSE_ARGS');
+};
+
+// The first reading allows unknown options until the command is known. Where there is none, no command will do
+// the strict reading. Also check the registry value, which can have swallowed the name of the command.
+export const findGlobalOptionsError = (ownArguments: string[]): BellError | null =>
+{
+  try
+  {
+    const parsed = parseArgs({
+      args: ownArguments,
+      options: globalParseArgsOptions,
+      allowPositionals: true,
+      allowNegative: true,
+      strict: true,
+    });
+    const registry = parsed.values['registry'];
+
+    if (typeof registry === 'string')
+    {
+      const url = parseRegistryUrl(registry);
+
+      return url.success ? null : url.error;
+    }
+
+    return null;
+  }
+  catch (error)
+  {
+    if (!isParseArgsError(error))
+    {
+      throw error;
+    }
+
+    return { code: 'invalid-request', message: error.message, fix: 'Run `bell --help` for the global options.' };
+  }
 };
 
 const isListOption = (option: CommandOption | undefined): boolean =>

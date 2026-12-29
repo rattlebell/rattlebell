@@ -28,7 +28,7 @@ import type { HostUser } from './toolchain/host.ts';
 import type { ProgramCommand, UpdateNoticeSources } from './update-notice/notice.ts';
 
 import manifest from '../package.json' with { type: 'json' };
-import { parseCommandArguments, readCommandLine } from './command-line.ts';
+import { findGlobalOptionsError, parseCommandArguments, readCommandLine } from './command-line.ts';
 import { commands } from './commands/index.ts';
 import { COMPILERS_FOLDER_NAME, createCompilerStore } from './lib/compiler-store.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
@@ -150,6 +150,16 @@ const dispatchCommand = async (params: {
 }): Promise<CommandOutcome> =>
 {
   const { globals, commandWords, entry } = params.commandLine;
+
+  if (commandWords.length === 0)
+  {
+    const error = findGlobalOptionsError(params.commandLine.ownArguments);
+
+    if (error !== null)
+    {
+      return toCommandOutcome({ success: false, error: error }, null);
+    }
+  }
 
   if (globals.version)
   {

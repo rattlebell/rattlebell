@@ -228,11 +228,13 @@ export const globalCommandOptions = {
   help: {
     type: 'boolean',
     default: false,
+    short: 'h',
     description: 'Print the general help, or with a command its usage and its options.',
   },
   version: {
     type: 'boolean',
     default: false,
+    short: 'v',
     description: 'Print the version of bell, and name a newer one when npm holds it.',
   },
 } as const satisfies CommandOptions;

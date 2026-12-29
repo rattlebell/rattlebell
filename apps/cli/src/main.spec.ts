@@ -739,6 +739,38 @@ fix    Pass a name to bell greet.
     expect(bare).toEqual(help);
   });
 
+  it('takes -h and -v before a command or on their own, and -h after the name', async () =>
+  {
+    expect(await runSpecCommand(['-v'])).toEqual(await runSpecCommand(['--version']));
+    expect(await runSpecCommand(['-h'])).toEqual(await runSpecCommand(['--help']));
+    expect(await runSpecCommand(['-h', 'ping'])).toEqual(await runSpecCommand(['ping', '--help']));
+    expect(await runShippedCommand(['install', '-h'])).toEqual(await runShippedCommand(['install', '--help']));
+    expect(await runSpecCommand(['-v', 'greet'])).toEqual(await runSpecCommand(['--version']));
+  });
+
+  it('passes -h and -v after the program name on to the program', async () =>
+  {
+    const run = await runSpecCommand(['play', '--json', 'game', '-h', '-v']);
+
+    expect(parseJsonOutcome(run)).toMatchObject({ ok: true, result: { programArguments: ['-h', '-v'] } });
+  });
+
+  it.each([['--mispelt'], ['--registry'], ['--registry', 'install'], ['-g'], ['--help=false']])(
+    'refuses a bad global option without a command in %s',
+    async (...args) =>
+    {
+      const run = await runSpecCommand(['--json', ...args]);
+
+      expect(run.exitStatus).toBe(1);
+      expect(parseJsonOutcome(run)).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+    },
+  );
+
+  it('still lists the commands with valid global options alone', async () =>
+  {
+    expect(await runSpecCommand(['--registry', 'https://r.test', '--offline'])).toEqual(await runSpecCommand([]));
+  });
+
   it('lists the commands by their groups for a person, and the options and the environment with --help', async () =>
   {
     const bareRows = await runSpecBellOnScreen({ argv: [] });
@@ -930,8 +962,8 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
   --registry <url>  The registry, by default RATTLEBELL_REGISTRY or https://rattlebell.com.
   --offline         Send no request and take everything from this machine, by default when RATTLEBELL_OFFLINE is set.
   --no-offline      Use the network, also when RATTLEBELL_OFFLINE is set.
-  --help            Print the general help, or with a command its usage and its options. Default: false.
-  --version         Print the version of bell, and name a newer one when npm holds it. Default: false.
+  -h, --help        Print the general help, or with a command its usage and its options. Default: false.
+  -v, --version     Print the version of bell, and name a newer one when npm holds it. Default: false.
 `);
   });
 
