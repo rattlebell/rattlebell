@@ -26,7 +26,7 @@ import { findNotStoredError, nameEachMissingDocument } from '../lib/offline.ts';
 import { buildAside, buildFactTable, buildNote, buildStatus } from '../output/blocks.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
 import { findProgramSupply, getSupplyTarget } from '../resolve/published-program.ts';
-import { buildMacToolchainNotListedError, findMacBuildToolchain } from '../resolve/toolchain-lock.ts';
+import { buildMacToolchainNotListedError, findPublishedBuildToolchain } from '../resolve/toolchain-lock.ts';
 import { COMPILER_IMAGE_TEXT } from '../toolchain/docker/faults.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
 import { prepareProgramRoute } from '../toolchain/program-run.ts';
@@ -150,7 +150,11 @@ const prepareBuild = async (params: BuildToPrepare): Promise<BellResult<Prepared
     return toolchains;
   }
 
-  const toolchain = findMacBuildToolchain(toolchains.value, params.loaded.resolved.provedWith);
+  const toolchain = findPublishedBuildToolchain({
+    toolchains: toolchains.value,
+    provedWith: params.loaded.resolved.provedWith,
+    target: 'aarch64-darwin',
+  });
 
   return toolchain === null
     ? { success: false, error: buildMacToolchainNotListedError(null, formatMissingToolchainFix(params, otherWayText)) }

@@ -13,12 +13,13 @@ type ContractsDocumentTooLarge = {
   sizeBytes: number;
 };
 
-export const buildContractsDocument = (
+// Of any size, for a reader on the machine that listed the contracts: the bound is one of the registry.
+export const assembleContractsDocument = (
   identity: CheckIdentity,
   contracts: ContractsOutcomeLoaded,
-): Result<BuiltContractsDocument, ContractsDocumentTooLarge> =>
+): BuiltContractsDocument =>
 {
-  const document: BuiltContractsDocument = {
+  return {
     formatVersion: 1,
     name: identity.name,
     version: identity.version,
@@ -26,6 +27,14 @@ export const buildContractsDocument = (
     functions: contracts.functions,
     types: contracts.types,
   };
+};
+
+export const buildContractsDocument = (
+  identity: CheckIdentity,
+  contracts: ContractsOutcomeLoaded,
+): Result<BuiltContractsDocument, ContractsDocumentTooLarge> =>
+{
+  const document = assembleContractsDocument(identity, contracts);
   const sizeBytes = getJsonByteCount(document);
 
   return sizeBytes > BUILT_CONTRACTS_DOCUMENT_MAX_BYTES

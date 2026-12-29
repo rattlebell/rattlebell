@@ -438,7 +438,7 @@ const buildPartsNotStoredError: RefuseAbsentParts = (absent) =>
 };
 
 // The route of a run that downloads nothing, or why it cannot start.
-const findStoredRoute = async (
+export const findStoredRoute = async (
   params: SettledRunParams & { refuseAbsent: RefuseAbsentParts; },
 ): Promise<BellResult<CompilerRoute>> =>
 {
