@@ -72,6 +72,26 @@ const formatUnsafeDependenciesPackedNotice = (unsafeNames: PackageName[]): strin
   return `rattlebell.json lists ${displayNames} in unsafeDependencies; the package carries them as dependencies, so a project that installs it needs a version the platform accepted or its own entry in unsafeDependencies.`;
 };
 
+// The allowlist applies below these folders too. Give one example of each from the archive itself.
+const reportPackedFiles = (paths: string[], report: ReportCommandEvent): void =>
+{
+  const examples = new Set([
+    paths.find((path) => path.startsWith('node_modules/')),
+    paths.find((path) => path.startsWith('target/')),
+    paths.find((path) => path.endsWith(`/${MANIFEST_FILE_NAME}`)),
+  ].filter((path) => path !== undefined));
+
+  if (examples.size > 0)
+  {
+    report({
+      kind: 'notice',
+      text: `The package includes ${
+        [...examples].join(', ')
+      }. The list in .gitignore does not apply to a package. To leave files out, move them outside the package folder. Run \`bell publish --dry-run\` to see every file.`,
+    });
+  }
+};
+
 const findFailedProofRefusal = (manifest: ProjectManifest): BellError | null =>
 {
   const failedProofEntries = listPackageEntries(manifest.failedProofDependencies);
@@ -276,6 +296,7 @@ export const packPublishableProject = async (params: {
   }
 
   reportOtherRoots(packed.value.manifest.root, packed.value.entryPaths, params.report);
+  reportPackedFiles(packed.value.entryPaths, params.report);
 
   const overriddenNames = listPackageNames(project.value.manifest.overrides);
 
