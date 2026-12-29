@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -7,6 +6,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { versionSchema } from '@rattlebell/contract/versions';
 
+import type { BuildFolderContext, RunSettings } from './command-context.ts';
 import type { CommandLine } from './command-line.ts';
 import type {
   AskPerson,
@@ -24,27 +24,20 @@ import type { BellInstall } from './lib/bell-install.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { Block, OutputReader } from './output/blocks.ts';
 import type { TerminalInput, TerminalOutput, TerminalScreens } from './terminal/index.ts';
-import type { HostUser } from './toolchain/host.ts';
 import type { ProgramCommand, UpdateNoticeSources } from './update-notice/notice.ts';
 
 import manifest from '../package.json' with { type: 'json' };
 import { findGlobalOptionsError, parseCommandArguments, readCommandLine } from './command-line.ts';
 import { commands } from './commands/index.ts';
-import { COMPILERS_FOLDER_NAME, createCompilerStore } from './lib/compiler-store.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
 import { buildEndingFetch } from './lib/ending-fetch.ts';
-import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from './lib/kept-programs.ts';
 import { formatOfflineAge, isOfflineChosen } from './lib/offline.ts';
 import { readProcessEnvironment } from './lib/process-environment.ts';
-import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from './lib/program-approvals.ts';
 import { findProgramName, PROGRAM_NAME } from './lib/program-name.ts';
-import { createProgramStore, PROGRAMS_FOLDER_NAME } from './lib/program-store.ts';
-import { openRegistryAccess } from './lib/registry-access.ts';
 import { buildRegistryFetch } from './lib/registry-fetch.ts';
-import { parseRegistryUrl } from './lib/registry.ts';
+import { parseRegistryUrl } from './lib/registry-url.ts';
 import { quoteShellArgument } from './lib/shell-arguments.ts';
 import { catchFirstStopSignal } from './lib/stop-signal.ts';
-import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
 import { buildNote } from './output/blocks.ts';
 import { buildCommandHelpBlocks, buildGeneralHelpBlocks } from './output/help.ts';
 import { buildUnknownCommand } from './output/unknown-command.ts';
@@ -65,8 +58,6 @@ import {
   openProcessStreams,
   processTerminalOutput,
 } from './terminal/process-terminal.ts';
-import { createRouteProofSystem } from './toolchain/proof-system.ts';
-import { loadPythonProbe } from './toolchain/python-probe.ts';
 import { createUpdateNoticeSources, NPM_DIST_TAGS_URL, startUpdateNotice } from './update-notice/notice.ts';
 import {
   askedVersionPace,
@@ -375,110 +366,12 @@ export const loadRegistryToken = (params: {
   return params.credentials.loadToken(params.registryUrl);
 };
 
-const loadCpuInfoText = async (): Promise<string | null> =>
-{
-  try
-  {
-    return await readFile('/proc/cpuinfo', 'utf8');
-  }
-  catch
-  {
-    return null;
-  }
-};
-
 // Absolute also for a relative variable, since a run of the compiler starts in another folder than bell.
 const findRattlebellHomePath = (env: Record<string, string>): string =>
 {
   const folderPath = env['RATTLEBELL_HOME'] ?? '';
 
   return folderPath === '' ? join(homedir(), '.rattlebell') : resolve(folderPath);
-};
-
-// The folder install.sh and install.ps1 put bell into, by the same rule: an empty variable counts as not set.
-const findCommandFolderPath = (env: Record<string, string>): string =>
-{
-  const folderPath = env['RATTLEBELL_BIN_DIR'] ?? '';
-
-  return folderPath === '' ? join(homedir(), '.local', 'bin') : resolve(folderPath);
-};
-
-const createProcessCredentials = (env: Record<string, string>): CredentialsStore =>
-{
-  return createCredentialsStore(join(findRattlebellHomePath(env), CREDENTIALS_FILE_NAME));
-};
-
-// What every command of one run of bell shares, whoever called it.
-type RunSettings = Pick<CommandContext, 'env' | 'registryUrl'> & { isOffline: boolean; };
-
-type CallerPorts = Pick<
-  CommandContext,
-  | 'cwd'
-  | 'token'
-  | 'credentials'
-  | 'fetch'
-  | 'report'
-  | 'reportsRoutineLines'
-  | 'loadStdin'
-  | 'askPerson'
-  | 'programTerminal'
-  | 'protocolHost'
->;
-
-const buildFolderContext = (params: RunSettings & CallerPorts): CommandContext =>
-{
-  const rattlebellHomePath = findRattlebellHomePath(params.env);
-  const storeFolderPath = join(rattlebellHomePath, STORE_FOLDER_NAME);
-  const readClock = (): Date => new Date();
-
-  return {
-    cwd: params.cwd,
-    env: params.env,
-    bellVersion: runningVersion,
-    registryUrl: params.registryUrl,
-    token: params.token,
-    ...openRegistryAccess({
-      registryUrl: params.registryUrl,
-      token: params.token,
-      fetch: params.fetch,
-      now: readClock,
-      report: params.report,
-      storeFolderPath: storeFolderPath,
-      isOffline: params.isOffline,
-    }),
-    credentials: params.credentials,
-    store: createPackageStore(storeFolderPath),
-    compilers: createCompilerStore(join(rattlebellHomePath, COMPILERS_FOLDER_NAME)),
-    programs: createProgramStore(join(rattlebellHomePath, PROGRAMS_FOLDER_NAME)),
-    approvals: createProgramApprovals(join(rattlebellHomePath, PROGRAM_APPROVALS_FILE_NAME)),
-    keptPrograms: createKeptPrograms(join(rattlebellHomePath, KEPT_PROGRAMS_FOLDER_NAME)),
-    commandFolderPath: findCommandFolderPath(params.env),
-    buildProofSystem: (run) =>
-    {
-      return createRouteProofSystem({
-        route: run.route,
-        commandText: run.commandText,
-        platform: process.platform,
-        folderPath: params.cwd,
-        env: params.env,
-        reportNotice: (text) => params.report({ kind: 'notice', text: text }),
-      });
-    },
-    host: {
-      platform: process.platform,
-      arch: process.arch,
-      loadCpuInfoText: loadCpuInfoText,
-      loadPythonProbe: () => loadPythonProbe(params.env),
-      user: findProcessUser(),
-    },
-    now: readClock,
-    report: params.report,
-    reportsRoutineLines: params.reportsRoutineLines,
-    loadStdin: params.loadStdin,
-    askPerson: params.askPerson,
-    programTerminal: params.programTerminal,
-    protocolHost: params.protocolHost,
-  };
 };
 
 const refuseCallStdin = (): Promise<never> =>
@@ -502,7 +395,11 @@ const removeRegistryToken = (env: Record<string, string>): Record<string, string
   return Object.fromEntries(Object.entries(env).filter(([name]) => name !== 'RATTLEBELL_TOKEN'));
 };
 
-const buildProtocolHost = (settings: RunSettings, fetchRegistry: typeof fetch): ProtocolHost =>
+const buildProtocolHost = (
+  settings: RunSettings,
+  fetchRegistry: typeof fetch,
+  buildFolderContext: BuildFolderContext,
+): ProtocolHost =>
 {
   const callSettings: RunSettings = { ...settings, env: removeRegistryToken(settings.env) };
 
@@ -539,7 +436,8 @@ export const buildProcessContext = async (
   startRequest: typeof fetch = fetch,
 ): Promise<BellResult<CommandContext>> =>
 {
-  const credentials = createProcessCredentials(params.env);
+  const rattlebellHomePath = findRattlebellHomePath(params.env);
+  const credentials = createCredentialsStore(join(rattlebellHomePath, CREDENTIALS_FILE_NAME));
   const token = await loadRegistryToken({
     env: params.env,
     credentials: credentials,
@@ -551,7 +449,15 @@ export const buildProcessContext = async (
     return token;
   }
 
-  const settings: RunSettings = { env: params.env, registryUrl: params.registryUrl, isOffline: params.isOffline };
+  // Help, version and argument errors need neither the stores nor the proof system and registry client.
+  const { buildFolderContext } = await import('./command-context.ts');
+  const settings: RunSettings = {
+    env: params.env,
+    registryUrl: params.registryUrl,
+    isOffline: params.isOffline,
+    bellVersion: runningVersion,
+    rattlebellHomePath: rattlebellHomePath,
+  };
   const fetchRegistry = buildRegistryFetch(startRequest, settings.registryUrl);
 
   return {
@@ -567,20 +473,9 @@ export const buildProcessContext = async (
       loadStdin: loadProcessStdin,
       askPerson: params.askPerson,
       programTerminal: params.programTerminal,
-      protocolHost: params.isJson ? null : buildProtocolHost(settings, fetchRegistry),
+      protocolHost: params.isJson ? null : buildProtocolHost(settings, fetchRegistry, buildFolderContext),
     }),
   };
-};
-
-// process.getuid and process.getgid exist on POSIX only.
-const findProcessUser = (): HostUser | null =>
-{
-  if (process.getuid === undefined || process.getgid === undefined)
-  {
-    return null;
-  }
-
-  return { userId: process.getuid(), groupId: process.getgid() };
 };
 
 // The copy of bell that runs, as its entry knows it.
