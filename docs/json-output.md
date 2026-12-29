@@ -422,13 +422,14 @@ Where `isUnsafe` stands beside it, that is `true` for `unsafeDependencies` alone
 
 The result of [bell why](/docs/dependencies#why-a-package-is-in-the-graph) holds `chains`, ordered shortest first. Each link has the package `name` and its `locked` entry. With `--shortest`, the result also holds `shortestOnly` set to `true` and gives just the first chain. Either way, `chains` is empty for a locked package that no dependency leads to.
 
-The result of [bell tree](/docs/dependencies#the-whole-tree) holds the whole graph of dependencies, also with `--depth`:
+The result of [bell tree](/docs/dependencies#the-whole-tree) holds the entire selected graph even with `--depth`.
 
 - `projectName`: the name of the project.
 - `depth`: the number of levels `--depth` asks the text to draw, `null` without it.
-- `packages`: every package a dependency of the project leads to, once each, sorted by name. Each entry has its `name`, its `list`, and in `locked` its entry of [rattlebell.lock](/docs/lockfile), `null` when the lockfile holds none.
+- `packages` holds each package in the tree once, sorted by name. Each entry has its `name`, its `list`, and in `locked` its entry of [rattlebell.lock](/docs/lockfile), `null` when the lockfile holds none.
+- `rootName` appears only when the call names a package. Then `packages` holds that package and everything below it. The `list` of each package still refers to the project manifest.
 
-The graph starts at the entries whose `list` is not `null`, the direct dependencies. From each package it goes on to the names in `locked.dependencies`, and `packages` holds an entry for each of them:
+Without a name the graph starts at the direct dependencies, the entries whose `list` is not `null`. In either form it goes on to the names in `locked.dependencies`, and `packages` holds an entry for each of them.
 
 ```json
 {

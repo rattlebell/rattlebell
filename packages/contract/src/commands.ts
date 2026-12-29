@@ -507,21 +507,21 @@ export const commandCatalogue = {
   tree: {
     group: 'packages',
     alias: null,
-    summary: 'Show the whole graph of dependencies of the project with their locked versions.',
-    usage: 'bell tree [--depth <levels>]',
+    summary: 'Show the dependencies of the project or of one package with their locked versions.',
+    usage: 'bell tree [<name>] [--depth <levels>]',
     options: {
       depth: {
         type: 'string',
         default: null,
         valueName: 'levels',
         description:
-          'Draw this many levels below the project, a whole number from 1, which draws the direct dependencies alone. Without it, every level is drawn.',
+          'Draw this many levels below the project or the selected package, starting at 1 for its direct dependencies. Without it, every level is drawn.',
       },
     },
-    allowPositionals: false,
+    allowPositionals: true,
     guide: dependenciesGuide,
     note:
-      'It reads rattlebell.json and rattlebell.lock alone. With --json, the result holds the whole graph, also with --depth.',
+      'A name starts the tree at that dependency, direct or indirect. It reads rattlebell.json and rattlebell.lock alone. With --json, the result holds the whole selected graph, also with --depth.',
   },
   why: {
     group: 'packages',

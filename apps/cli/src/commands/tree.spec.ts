@@ -41,11 +41,11 @@ const arrangeInstalledProject = (): void =>
   });
 };
 
-const runTree = (depth: string | null = null): ReturnType<typeof treeCommand.run> =>
+const runTree = (depth: string | null = null, ...names: string[]): ReturnType<typeof treeCommand.run> =>
 {
   const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
 
-  return treeCommand.run({ options: { depth: depth }, positionals: [] }, spec.context);
+  return treeCommand.run({ options: { depth: depth }, positionals: names }, spec.context);
 };
 
 const loadTree = async (depth: string | null = null): Promise<TreeResult> =>
@@ -86,6 +86,73 @@ describe('bell tree', () =>
       },
     });
     expect(spec.requestedUrls).toEqual([]);
+  });
+
+  it('starts at an indirect dependency and keeps just the graph below it', async () =>
+  {
+    arrangeInstalledProject();
+    const result = getSpecValue(await runTree(null, 'text'));
+
+    expect(result).toEqual({
+      projectName: 'app',
+      rootName: 'text',
+      depth: null,
+      packages: [
+        { name: 'itoa', locked: lockedItoa, list: null },
+        { name: 'text', locked: lockedText, list: null },
+      ],
+    });
+    expect(drawSpecResult(treeCommand, result)).toEqual({
+      person: '\n  text 2.0.3\n  └─ itoa 0.4.0\n',
+      plain: 'text 2.0.3 → itoa 0.4.0\n',
+    });
+    const leaf = getSpecValue(await runTree(null, 'itoa'));
+    expect(drawSpecResult(treeCommand, leaf).plain).toBe('itoa 0.4.0\n');
+  });
+
+  it('counts levels from a scoped path dependency and keeps its whole graph in the answer', async () =>
+  {
+    arrangeInstalledProject();
+    const result = getSpecValue(await runTree('1', '@acme/file_path'));
+
+    expect(result.rootName).toBe('acme__file_path');
+    expect(result.packages.map((entry) => entry.name)).toEqual(['acme__file_path', 'itoa', 'text']);
+    expect(drawSpecResult(treeCommand, result).plain).toBe(
+      '@acme/file_path path ../file_path → itoa 0.4.0\n'
+        + '@acme/file_path path ../file_path → text 2.0.3 (1 dependency not shown)\n',
+    );
+    expect(getSpecValue(await runTree('1', 'acme__file_path'))).toEqual(result);
+  });
+
+  it('keeps waivers of the project and ends a cycle at the selected package', async () =>
+  {
+    arrangeProject(buildSpecManifest({ a: '^1.0.0' }, { unsafeDependencies: { b: '^2.0.0' } }), {
+      a: buildLockedRegistryPackage('a', '1.0.0', ['b']),
+      b: buildLockedRegistryPackage('b', '2.0.0', ['a']),
+    });
+
+    const result = getSpecValue(await runTree(null, 'b'));
+    expect(drawSpecResult(treeCommand, result).plain).toBe(
+      'b 2.0.0 (in unsafeDependencies) → a 1.0.0 → b 2.0.0 (in unsafeDependencies) (shown above)\n',
+    );
+  });
+
+  it('shows a missing dependency reached through a locked one and no unrelated lockfile entry', async () =>
+  {
+    arrangeProject(buildSpecManifest({ json: '^1.0.0' }), { json: lockedJson, stale: lockedItoa });
+
+    const missing = getSpecValue(await runTree(null, 'text'));
+    expect(drawSpecResult(treeCommand, missing).plain).toBe('text not installed\n');
+    expect(drawSpecResult(treeCommand, missing).person).toContain('b install');
+    expect(getSpecError(await runTree(null, 'stale')).code).toBe('not-in-graph');
+    expect(getSpecError(await runTree(null, 'constructor')).code).toBe('not-in-graph');
+  });
+
+  it('validates the name before reading a project and keeps the selected root in the install advice', async () =>
+  {
+    expect(getSpecError(await runTree(null, 'one', 'two')).code).toBe('invalid-request');
+    expect(getSpecError(await runTree(null, 'bad-name')).code).toBe('invalid-package-name');
+    expect(getSpecError(await runTree('2', 'acme__file_path')).fix).toContain('bell tree @acme/file_path --depth 2');
   });
 
   it('draws a long chain all the way to its last dependency in plain text', async () =>
@@ -200,7 +267,7 @@ app → text 2.0.3 (in ${example.list}) (shown above)
 
     expect(error.code).toBe('invalid-request');
     expect(error.message).toBe(`--depth takes a whole number of levels from 1 to 1000000, but got: ${depth}.`);
-    expect(error.fix).toContain('bell tree [--depth <levels>]');
+    expect(error.fix).toContain('bell tree [<name>] [--depth <levels>]');
   });
 
   it('passes on a failure of the project files, which names the call with its depth', async () =>

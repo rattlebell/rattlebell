@@ -200,7 +200,7 @@ If a download still gets a 429 (`rate-limited`) or the registry is temporarily u
 - `lockfile-frozen` stops an install that would have to write a lockfile. Run `bell install` locally with the intended manifest, review the changes and commit the lockfile before repeating the [frozen install](/docs/lockfile#frozen-lockfile).
 - `resolution-gave-up` means the resolver reached its search limit. Use `bell info <name>` to check the versions available for a package in the message, then narrow one range or set an [override](/docs/dependencies#overrides).
 - `version-yanked` identifies a [yanked version](/docs/unpublishing#yanking) that a new resolution cannot take. Choose a range that admits an available release. An existing lockfile can still install the version it locked.
-- `not-in-graph` means [bell why](/docs/dependencies#why-a-package-is-in-the-graph) found no path to the package in the lockfile. Check the name with `bell ls`. If you just added the dependency to the manifest, run `bell install` first.
+- `not-in-graph` means the command could not find the package in the dependency graph. Check the name with [bell tree](/docs/dependencies#the-whole-tree), which includes indirect dependencies. If you just added the dependency to the manifest, run `bell install` first.
 
 This code comes from each command that [runs the compiler](/docs/building#where-the-compiler-runs), which works with the installed packages:
 
