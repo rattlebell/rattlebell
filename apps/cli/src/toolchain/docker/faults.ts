@@ -32,6 +32,9 @@ const formatDockerStartFix = (platform: string, commandText: CompilerCommandText
     } and wait until \`docker version\` shows a Server. Then run \`${commandText}\` again.`;
 };
 
+const WSL2_WAY =
+  'Linux in WSL2 on this machine needs no Docker: `wsl --install -d Ubuntu-24.04` installs it, and https://rattlebell.com/docs/windows#the-compiler-in-wsl2 shows the way from there.';
+
 export const buildDockerUnavailableError = (params: {
   outcome: ChildProcessOutcome;
   // As DockerCommand names it.
@@ -42,12 +45,14 @@ export const buildDockerUnavailableError = (params: {
 {
   if (params.outcome.kind === 'not-started' && params.outcome.errorCode === 'ENOENT')
   {
+    const installFix = `Install ${
+      formatDockerProduct(params.platform)
+    }, so that \`docker\` is on the PATH, then run \`${params.commandText}\` again.`;
+
     return {
       code: 'docker-not-found',
       message: `\`${params.commandText}\` needs Docker on this machine, and no \`docker\` is on the PATH.`,
-      fix: `Install ${
-        formatDockerProduct(params.platform)
-      }, so that \`docker\` is on the PATH, then run \`${params.commandText}\` again.`,
+      fix: params.platform === 'win32' ? `${installFix} ${WSL2_WAY}` : installFix,
     };
   }
 
