@@ -229,6 +229,22 @@ The store also keeps what the registry last said about each package, in `<RATTLE
 
 `bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So does each command that keeps a [work folder](/docs/building#where-it-keeps-its-files) for the project in the store, such as `bell build`. So does `bell check`, which keeps [its answers](/docs/testing#read-the-output) there and works in a folder of the store that is new on each run and removed after it.
 
+### List stored packages
+
+```sh
+bell store ls
+bell store ls @acme/file_path --projects
+bell store ls --size
+```
+
+`bell store ls` works offline and outside a project. It lists each stored copy of a package version and counts the recorded projects that still link to it. Give one package name to see just its copies. Two registries can have different archives of the same version. In that case the table shows their integrities, which `--verbose` always shows.
+
+Use `--projects` to see which project folders link to each copy. A project with several links to the same copy counts once. A folder that has gone no longer counts. Listing leaves its record alone.
+
+`--size` measures the regular files and links under each listed copy and shows the sum. It follows no links. The sum leaves out work folders, saved registry answers, toolchains and programs. It can differ from the space the file system allocates.
+
+To see what a prune would remove, run `bell store prune --dry-run`. A listing shows the links at the time it reads them. An install or a prune can change them afterwards.
+
 ### Check and repair stored packages
 
 An ordinary install reuses a stored package when its folder exists. If a file in that folder has changed or gone missing, check the package from a project that locks it.

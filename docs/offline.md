@@ -110,6 +110,7 @@ A command that has no use without the registry ends with `network-required` and 
 | `bell toolchain install`                                     | Pins a toolchain the store holds.                                                                     |
 | `bell x`, `bell add -g`, `bell update -g`                    | Take a program this machine downloaded before. `bell fetch` brings none, since no lockfile names one. |
 | `bell fetch`, `bell search`, `bell login`, `bell whoami`     | End with `network-required`.                                                                          |
+| `bell store ls`                                              | Reads the stored copies and the links of the recorded projects.                                       |
 | `bell store verify`                                          | Ends with `network-required` because it compares packages with fresh copies.                          |
 | `bell doctor --project`                                      | Lists missing offline files using the local store and the saved answers.                              |
 | `bell publish`, `bell unpublish`, `bell yank`, `bell unyank` | End with `network-required`. `bell publish --dry-run` works, since it asks no registry.               |

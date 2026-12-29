@@ -2,9 +2,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
-import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
-import { compareVersions } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
 import type { LinkedProject, LinkedProjectGone, PackageStore, StoredEntry } from '../lib/store.ts';
@@ -13,8 +11,8 @@ import type { Block } from '../output/blocks.ts';
 import { startCountedActivity } from '../lib/counted-activity.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { formatCount } from '../lib/format-count.ts';
-import { loadCrateLinkTargets } from '../lib/links.ts';
 import { deleteStoredProgram, planProgramPrune } from '../lib/program-prune.ts';
+import { compareStoredEntries, loadStoreInventory } from '../lib/store-inventory.ts';
 import { buildAside, buildNext, buildStatus, shouldShowDetail } from '../output/blocks.ts';
 
 type StorePruneRemovalVersion = {
@@ -86,30 +84,6 @@ type StorePrunePlan = {
   forgottenProjects: LinkedProjectGone[];
 };
 
-const compareStoredEntries = (left: StoredEntry, right: StoredEntry): number =>
-{
-  const byName = compareCodeUnits(left.name, right.name);
-
-  if (byName !== 0)
-  {
-    return byName;
-  }
-
-  if (left.kind === 'version' && right.kind === 'version')
-  {
-    const byVersion = compareVersions(left.version, right.version);
-
-    return byVersion !== 0 ? byVersion : compareCodeUnits(left.integrity ?? '', right.integrity ?? '');
-  }
-
-  if (left.kind === 'remains' && right.kind === 'remains')
-  {
-    return compareCodeUnits(left.folderName, right.folderName);
-  }
-
-  return left.kind === 'version' ? -1 : 1;
-};
-
 // The shell made the folder paths and the target paths canonical with realpath, so equal folders are equal values.
 export const planStorePrune = (params: {
   storedEntries: StoredEntry[];
@@ -136,30 +110,6 @@ export const planStorePrune = (params: {
     linkedProjectCount: params.linkedProjects.length - forgottenProjects.length,
     forgottenProjects: forgottenProjects,
   };
-};
-
-const loadLinkTargetPaths = async (linkedProjects: LinkedProject[]): Promise<BellResult<string[]>> =>
-{
-  const targetPaths: string[] = [];
-
-  for (const project of linkedProjects)
-  {
-    if (project.kind === 'gone')
-    {
-      continue;
-    }
-
-    const projectTargetPaths = await loadCrateLinkTargets(project.projectFolderPath);
-
-    if (!projectTargetPaths.success)
-    {
-      return projectTargetPaths;
-    }
-
-    targetPaths.push(...projectTargetPaths.value.map((target) => target.realPath));
-  }
-
-  return { success: true, value: targetPaths };
 };
 
 const toStorePruneRemoval = (entry: StoredEntry, sizeBytes: number): PackageRemoval =>
@@ -442,32 +392,18 @@ export const storePruneCommand: Command<'store prune', StorePruneResult> = {
 
     context.report({ kind: 'activity', label: 'Reading the store', progress: null });
 
-    // First, so a version an install adds after this listing is never considered.
-    const storedEntries = await context.store.loadStoredEntries();
+    const inventory = await loadStoreInventory(context.store);
 
-    if (!storedEntries.success)
+    if (!inventory.success)
     {
-      return storedEntries;
+      return inventory;
     }
 
-    const linkedProjects = await context.store.loadLinkedProjects();
-
-    if (!linkedProjects.success)
-    {
-      return linkedProjects;
-    }
-
-    const linkTargetPaths = await loadLinkTargetPaths(linkedProjects.value);
-
-    if (!linkTargetPaths.success)
-    {
-      return linkTargetPaths;
-    }
-
+    const { storedEntries, linkedProjects, projectsByTarget } = inventory.value;
     const plan = planStorePrune({
-      storedEntries: storedEntries.value,
-      linkedProjects: linkedProjects.value,
-      linkTargetPaths: linkTargetPaths.value,
+      storedEntries: storedEntries,
+      linkedProjects: linkedProjects,
+      linkTargetPaths: [...projectsByTarget.keys()],
     });
     const isDryRun = input.options['dry-run'];
     const removals = await removeStoredEntries({

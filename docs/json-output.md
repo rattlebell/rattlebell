@@ -835,6 +835,14 @@ The export holds `formatVersion` 1 and `packages` in name order. Each package ho
 - `added`, `repaired` and `unchanged` hold the `commands` as for `bell add -g`. The boolean `dependenciesChanged` compares the versions below the package with the export. `changedProvedFiles` lists command names whose files are proved on both machines and have different hashes.
 - `failed` holds the `error` for that package. One such failure sets the exit status to 1 with `ok` still true. A failure to read the export ends the whole call with `ok` false.
 
+## The result of bell store ls
+
+[bell store ls](/docs/installing#list-stored-packages) returns the selected package `name`, or `null` for all packages. Its `versions` lists the copies by package name, then version and integrity. An empty list is a successful result.
+
+Each copy has a `name`, a `version`, an `integrity` and a `linkedProjectCount`. A folder of the earlier store layout has `null` for its integrity. Two archives of the same version count as two copies.
+
+With `--projects`, `projectFolderPaths` gives the folders of the recorded projects that link to that copy, in code unit order. With `--size`, `sizeBytes` gives its size and `totalBytes` in the result gives the sum for all listed copies. Each of these fields is `null` without its option.
+
 ## The result of bell store verify
 
 [bell store verify](/docs/installing#check-and-repair-stored-packages) returns `packages`, one entry per registry package checked. Each holds its locked `name`, `version` and `integrity`, along with two fields.

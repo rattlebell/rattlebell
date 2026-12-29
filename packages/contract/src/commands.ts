@@ -1326,6 +1326,28 @@ export const commandCatalogue = {
     guide: installingGuide,
     note: null,
   },
+  'store ls': {
+    group: 'machine',
+    alias: null,
+    summary: 'List stored package versions and how many projects link to each copy.',
+    usage: 'bell store ls [<name>] [--size] [--projects]',
+    options: {
+      size: {
+        type: 'boolean',
+        default: false,
+        description: 'Measure the files and links of each listed copy and show the total size.',
+      },
+      projects: {
+        type: 'boolean',
+        default: false,
+        description: 'Show the folders of the recorded projects that link to each copy.',
+      },
+    },
+    allowPositionals: true,
+    guide: installingGuide,
+    note:
+      'It works offline, outside a project too, and changes nothing. A zero count means no recorded project links to that copy. See bell store prune --dry-run for what a prune would remove.',
+  },
   'store verify': {
     group: 'machine',
     alias: null,

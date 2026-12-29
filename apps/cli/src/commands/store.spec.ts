@@ -18,6 +18,7 @@ import { saveCrateLinks } from '../lib/links.ts';
 import { createPackageStore, isRecordName, isRemainsFolderName } from '../lib/store.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
+import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -66,7 +67,20 @@ beforeEach(async () =>
 
 const refuseRequest = (): Promise<Response> =>
 {
-  throw new Error('bell store prune sends no request');
+  throw new Error('Listing or pruning the store sends no request');
+};
+
+const listStore = (store: PackageStore, ...args: string[]) =>
+{
+  const context = buildSpecCommandContextFromFetch({
+    cwd: testFolderPath,
+    env: {},
+    fetch: refuseRequest,
+    store: store,
+    report: (event) => reportedEvents.push(event),
+  });
+
+  return runSpecBellInContext(context, ['store', 'ls', ...args]);
 };
 
 const runStorePruneOutcome = async (params: {
@@ -251,7 +265,7 @@ describe('planStorePrune', () =>
   });
 });
 
-describe('storePruneCommand', () =>
+describe('the package store commands', () =>
 {
   it('forgets a project whose parent folder has become a file and leaves the file alone', async () =>
   {
@@ -355,6 +369,138 @@ describe('storePruneCommand', () =>
 
     return { store: store, goneProjectFolderPath: realGoneProjectFolderPath };
   };
+
+  it('lists every stored copy with a count of present projects and leaves the store alone', async () =>
+  {
+    const { store } = await setUpTwoProjectsAndOneGone();
+    const entriesBefore = await loadTreeEntries(store.rootFolderPath);
+    const measure = vi.spyOn(store, 'measureStoredEntry');
+    const listed = await listStore(store, '--json');
+    const details = { integrity: storedIntegrity, sizeBytes: null, projectFolderPaths: null };
+
+    expect(listed.exitStatus).toBe(0);
+    expect(JSON.parse(listed.stdout)).toEqual({
+      ok: true,
+      result: {
+        name: null,
+        totalBytes: null,
+        versions: [
+          { ...details, name: scopedName, version: firstVersion, linkedProjectCount: 0 },
+          { ...details, name: filePathName, version: firstVersion, linkedProjectCount: 1 },
+          { ...details, name: jsonName, version: firstVersion, linkedProjectCount: 2 },
+          { ...details, name: jsonName, version: secondVersion, linkedProjectCount: 0 },
+        ],
+      },
+    });
+    expect(measure).not.toHaveBeenCalled();
+    const plain = await listStore(store, '--plain');
+
+    expect(plain.stdout).toContain('@acme/file_path');
+    expect(plain.stdout).toMatch(/json +1\.0\.0 +2/u);
+    expect(plain.stdout).not.toContain(testFolderPath);
+    expect(await loadTreeEntries(store.rootFolderPath)).toEqual(entriesBefore);
+    expect(getSpecValue(await store.loadLinkedProjects())).toHaveLength(3);
+  });
+
+  it('measures only the copies asked for and names each project once on request', async () =>
+  {
+    const { store } = await setUpTwoProjectsAndOneGone();
+    const app = await realpath(join(testFolderPath, 'app'));
+    const tool = await realpath(join(testFolderPath, 'tool'));
+    const linked = store.getPackageFolderPath({ name: jsonName, version: firstVersion, integrity: storedIntegrity });
+    getSpecValue(
+      await saveCrateLinks({
+        projectFolderPath: app,
+        targetFolderPaths: { [jsonName]: linked, [filePathName]: linked },
+      }),
+    );
+    const measure = vi.spyOn(store, 'measureStoredEntry');
+    const listed = await listStore(store, 'json', '--projects', '--size', '--json');
+
+    expect(listed.exitStatus).toBe(0);
+    expect(JSON.parse(listed.stdout)).toMatchObject({
+      result: {
+        name: jsonName,
+        totalBytes: 16,
+        versions: [
+          { version: firstVersion, sizeBytes: 6, linkedProjectCount: 2, projectFolderPaths: [app, tool] },
+          { version: secondVersion, sizeBytes: 10, linkedProjectCount: 0, projectFolderPaths: [] },
+        ],
+      },
+    });
+    expect(measure).toHaveBeenCalledTimes(2);
+    const plain = await listStore(store, 'json', '--size', '--projects', '--plain');
+
+    expect(plain.stdout).toContain(app);
+    expect(plain.stdout).toContain(tool);
+    expect(plain.stdout).toContain('16 bytes');
+    expect(plain.stdout).not.toContain('@acme/file_path');
+    expect(JSON.parse((await listStore(store, '@acme/file_path', '--size', '--json')).stdout)).toMatchObject({
+      result: { name: scopedName, totalBytes: 4, versions: [{ name: scopedName }] },
+    });
+  });
+
+  it('lists an empty store without creating it and refuses invalid names before reading it', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const load = vi.spyOn(store, 'loadStoredEntries');
+
+    const extra = await listStore(store, 'json', 'text', '--json');
+    const invalid = await listStore(store, 'json@1.0.0', '--json');
+
+    expect(extra.exitStatus).toBe(1);
+    expect(JSON.parse(extra.stdout)).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+    expect(invalid.exitStatus).toBe(1);
+    expect(JSON.parse(invalid.stdout)).toMatchObject({ ok: false, error: { code: 'invalid-package-name' } });
+    expect(load).not.toHaveBeenCalled();
+    expect((await listStore(store, '--plain')).stdout).toBe('No stored packages\n');
+    expect(JSON.parse((await listStore(store, 'json', '--size', '--json')).stdout)).toEqual({
+      ok: true,
+      result: { name: jsonName, totalBytes: 0, versions: [] },
+    });
+    expect(await isPathPresent(store.rootFolderPath)).toBe(false);
+  });
+
+  it('ends a listing on a failed measurement without reporting a partial total', async () =>
+  {
+    const { store } = await setUpTwoProjectsAndOneGone();
+    const error = { code: 'file-system-failed', message: 'The folder is busy.', fix: 'Close what holds it.' } as const;
+    vi.spyOn(store, 'measureStoredEntry')
+      .mockResolvedValueOnce({ success: true, value: 4 })
+      .mockResolvedValueOnce({ success: false, error: error });
+    const listed = await listStore(store, '--size', '--json');
+
+    expect(listed.exitStatus).toBe(1);
+    expect(JSON.parse(listed.stdout)).toEqual({ ok: false, error: error });
+    expect(getSpecValue(await store.loadStoredEntries())).toHaveLength(4);
+  });
+
+  it('keeps archives of the same version distinct, excluding interrupted removals and copies gone during measurement', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const entry = { kind: 'version', name: jsonName, version: firstVersion } as const;
+    vi.spyOn(store, 'loadStoredEntries').mockResolvedValue({
+      success: true,
+      value: [
+        { ...entry, realFolderPath: '/b', integrity: otherIntegrity },
+        { kind: 'remains', name: jsonName, folderName: remainsFolderName },
+        { ...entry, realFolderPath: '/a', integrity: storedIntegrity },
+        { ...entry, realFolderPath: '/old', integrity: null },
+      ],
+    });
+    vi.spyOn(store, 'measureStoredEntry').mockImplementation((copy) =>
+    {
+      return Promise.resolve({ success: true, value: copy.kind === 'version' && copy.integrity === null ? null : 8 });
+    });
+    const plain = await listStore(store, '--plain');
+
+    expect(plain.stdout).toContain(storedIntegrity);
+    expect(plain.stdout).toContain(otherIntegrity);
+    expect(plain.stdout).not.toContain(remainsFolderName);
+    expect(JSON.parse((await listStore(store, '--size', '--json')).stdout)).toMatchObject({
+      result: { totalBytes: 16, versions: [{ integrity: storedIntegrity }, { integrity: otherIntegrity }] },
+    });
+  });
 
   it('removes the versions no link reaches, keeps the linked ones, and forgets the gone project', async () =>
   {
