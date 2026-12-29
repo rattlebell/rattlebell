@@ -5,15 +5,16 @@ import type { PersonView } from './draw-person.ts';
 import type { PersonScreens, ProgramCall, TerminalOutput, TerminalRenderer, TerminalScreen } from './render.ts';
 
 import { isCiEnvironment } from '../lib/ci-environment.ts';
-import { isEnvironmentSwitchOff } from '../lib/environment-switch.ts';
+import { isEnvironmentFlagSet, isEnvironmentSwitchOff } from '../lib/environment-switch.ts';
 import { isActionsJob } from '../lib/github-actions.ts';
 import { buildStatus, parseProse } from '../output/blocks.ts';
 import { drawPersonBlocks } from './draw-person.ts';
+import { drawPlainBlocks } from './draw-plain.ts';
 import { createLiveRenderer } from './live-line.ts';
 import { readPersonLine } from './person-question.ts';
 import { buildPersonView, createJsonRenderer, createTextRenderer, formatEventText } from './render.ts';
 
-export { drawPlainBlocks } from './draw-plain.ts';
+export { drawPlainBlocks };
 export { toDocumentedEvent } from './render.ts';
 export type { PersonScreens, ProgramCall, TerminalOutput, TerminalScreen } from './render.ts';
 
@@ -27,6 +28,11 @@ export type TerminalInput = {
 export type TerminalScreens = {
   stdout: TerminalScreen | null;
   stderr: TerminalScreen | null;
+};
+
+export const isPlainChosen = (option: boolean | null, env: Record<string, string>): boolean =>
+{
+  return option ?? (isEnvironmentFlagSet(env, 'RATTLEBELL_PLAIN') && !isEnvironmentSwitchOff(env, 'RATTLEBELL_PLAIN'));
 };
 
 // A person reads a stream where it shows on a terminal of a run that is no JSON run and no run in CI.
@@ -110,16 +116,20 @@ export const createProgramTerminal = (params: {
   };
 };
 
-const drawQuestion = (question: PersonQuestion, view: PersonView): string =>
+const drawQuestion = (question: PersonQuestion, view: PersonView | null): string =>
 {
-  const shown = drawPersonBlocks(question.blocks, view);
+  const draw = (blocks: PersonQuestion['blocks']): string =>
+  {
+    return view === null ? drawPlainBlocks(blocks) : drawPersonBlocks(blocks, view);
+  };
+  const shown = draw(question.blocks);
 
   if (question.question === null)
   {
     return shown;
   }
 
-  const asked = drawPersonBlocks([buildStatus({ state: 'question', title: parseProse(question.question) })], view);
+  const asked = draw([buildStatus({ state: 'question', title: parseProse(question.question) })]);
 
   // The person types behind the question.
   return `${shown}${asked.trimEnd()} `;
@@ -127,6 +137,7 @@ const drawQuestion = (question: PersonQuestion, view: PersonView): string =>
 
 // null unless a person both reads the question on stderr and can type the answer at a terminal.
 export const createAskPerson = (params: {
+  isPlain: boolean;
   // null where no person reads stderr.
   screen: TerminalScreen | null;
   // The terminal behind stdin; null when stdin is a file or a pipe.
@@ -147,7 +158,9 @@ export const createAskPerson = (params: {
   {
     // A live line would redraw over what the person types.
     params.renderer.close();
-    params.output.writeStderr(drawQuestion(question, buildPersonView(screen, params.programName)));
+    params.output.writeStderr(
+      drawQuestion(question, params.isPlain ? null : buildPersonView(screen, params.programName)),
+    );
 
     const answer = await readPersonLine(input.openStream());
 

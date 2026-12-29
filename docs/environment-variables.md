@@ -9,6 +9,7 @@ This page lists the environment variables `bell` reads: the ones you set, in the
 | `RATTLEBELL_HOME`          | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. |
 | `RATTLEBELL_BIN_DIR`       | The folder of the commands `bell add -g` keeps, by default `~/.local/bin`.                |
 | `RATTLEBELL_OFFLINE`       | Set to `1` to send no request, as with `--offline`.                                       |
+| `RATTLEBELL_PLAIN`         | Set to `1` for plain lines on a terminal, as with `--plain`.                              |
 | `RATTLEBELL_ANIMATION`     | Set to `off` for plain lines on a terminal, in place of the animated line.                |
 | `RATTLEBELL_UPDATE_NOTICE` | Set to `off` to stop the check for a newer `bell` and its notice.                         |
 
@@ -35,6 +36,10 @@ A change of the variable moves no command that is kept already: `bell update -g`
 ## RATTLEBELL_OFFLINE
 
 Set to `1`, every command works as with `--offline`: `bell` sends no request and takes everything from your machine; see [Offline](/docs/offline). An empty value, `0`, `false`, and `off` count as not set, and every other value counts as `1`. `--no-offline` uses the network for one call all the same. `bell run --offline <name>` sets the variable for the [script](/docs/running#variables-of-a-script) it starts, and `--no-offline` takes it away from the script.
+
+## RATTLEBELL_PLAIN
+
+Set to `1` for [plain output](/docs/commands#output) on a terminal. This turns off colors, signs, bars and animation and keeps questions interactive. An empty value, `0`, `false` and `off` leave the usual display in place. Every other value enables plain output. For one call, `--plain` and `--no-plain` override the variable. Pipes, files and CI still get plain text, and `--json` still gives JSON.
 
 ## RATTLEBELL_ANIMATION
 

@@ -207,6 +207,12 @@ export const buildCommandOptionRows = (options: CommandOptions): CommandOptionRo
 // The options bell takes with every command, before the command or after it, in the order of bell --help.
 export const globalCommandOptions = {
   json: { type: 'boolean', default: false, description: 'Print each event and the outcome as JSON.' },
+  plain: {
+    type: 'boolean',
+    default: null,
+    description: 'Use plain lines on a terminal and keep questions interactive.',
+    negatedDescription: 'Use the usual terminal display even when RATTLEBELL_PLAIN is set.',
+  },
   verbose: {
     type: 'boolean',
     default: false,
