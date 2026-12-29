@@ -108,9 +108,9 @@ export type ProjectWorkFolder = {
   holderText: string;
 };
 
-// The global store of unpacked packages, one folder per version and archive integrity, shared by every project of the
-// user, so a lockfile that pins another integrity for a version names another folder. The integrity is part of the place, so a folder is only ever read under the integrity its archive was checked
-// against: a version the store holds from another registry, with other bytes, is never taken for the one a lockfile pins.
+// The global store of unpacked packages, shared by every project of the user, one folder per version and integrity its
+// archive was checked against. So a version the store holds from another registry, with other bytes, is never taken for
+// the one a lockfile pins.
 export type PackageStore = {
   rootFolderPath: string;
   has: (key: LockedRegistryVersion) => Promise<boolean>;

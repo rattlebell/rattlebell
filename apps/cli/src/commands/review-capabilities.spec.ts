@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
-import type { FunctionContract } from '@rattlebell/proof-system/proof-system';
 
 import type { CapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
@@ -13,7 +12,7 @@ import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
 } from '@rattlebell/contract/package-document.fixtures';
-import { buildSpecFunctionContract } from '@rattlebell/proof-system/function-contract.fixtures';
+import { buildSpecCrateFunction } from '@rattlebell/proof-system/crate-function.fixtures';
 
 import { loadInstalledManifest } from '../lib/project.ts';
 import {
@@ -22,7 +21,11 @@ import {
   buildSpecRegistryEntry,
   specAppManifest,
 } from '../testing/project-crates.ts';
-import { buildSpecLoadedFunctions, createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import {
+  buildSpecLoadedCrateFunctions,
+  createSpecProofSystem,
+  setUpSpecCompilerProject,
+} from '../testing/proof-system.ts';
 import { saveSpecStoredManifest } from '../testing/stored-packages.ts';
 import { reviewCapabilities } from './review-capabilities.ts';
 
@@ -34,16 +37,7 @@ const buildJsonLockfile = (version: string): LockfileFormat2 =>
   return buildSpecAppLockfile({ json: buildSpecRegistryEntry([], version) });
 };
 
-const connectingFunction: FunctionContract = buildSpecFunctionContract({
-  crateName: buildSpecCrateManifest({ name: 'json' }).name,
-  path: 'json::fetch',
-  proofName: 'fetch',
-  place: { path: 'src/net.rt', line: 3, column: 1 },
-  body: null,
-  signature: 'fn fetch()',
-  resultType: { written: null, resolved: '()' },
-  io: 'any',
-});
+const connectingFunction = buildSpecCrateFunction('json::fetch', { io: 'any' });
 
 type SpecReviewCall = {
   previousLockfile: LockfileFormat2 | null;
@@ -64,11 +58,14 @@ type SpecReviewRun = {
 const runReview = async (call: SpecReviewCall): Promise<SpecReviewRun> =>
 {
   const proofSystem = createSpecProofSystem({
-    loadFunctions: (run) =>
+    loadCrateFunctions: (run) =>
     {
       const isLater = run.project.crates.some((crate) => crate.version === '1.1.0');
 
-      return Promise.resolve({ success: true, value: buildSpecLoadedFunctions(isLater ? [connectingFunction] : []) });
+      return Promise.resolve({
+        success: true,
+        value: buildSpecLoadedCrateFunctions(isLater ? [connectingFunction] : []),
+      });
     },
   });
   const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
@@ -117,7 +114,7 @@ const gain = {
   capability: 'any-io',
   state: 'present',
   before: 'absent',
-  functions: [{ path: 'json::fetch', place: { path: 'src/net.rt', line: 3, column: 1 } }],
+  functions: [{ path: 'json::fetch', place: { path: 'src/lib.rt', line: 1, column: 1 } }],
 };
 
 describe('reviewCapabilities', () =>
@@ -137,7 +134,7 @@ describe('reviewCapabilities', () =>
       readingEvent,
       { kind: 'notice', text: 'Gained a capability: json 1.0.0 → 1.1.0 (any IO)' },
     ]);
-    expect(proofSystem.contractsRuns.map((run) => run.timeoutSeconds)).toEqual([20, 20]);
+    expect(proofSystem.crateFunctionsRuns.map((run) => run.timeoutSeconds)).toEqual([20, 20]);
   });
 
   it('counts everything of a new package as gained in a project without a lockfile', async () =>
