@@ -841,7 +841,7 @@ export const findProofProjectError = async (
     return locked.error;
   }
 
-  const release = proofSteps.toKey(locked.value);
+  const release = await proofSteps.toKey(locked.value);
 
   return release.success ? null : release.error;
 };
