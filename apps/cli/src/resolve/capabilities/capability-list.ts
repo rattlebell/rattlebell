@@ -12,7 +12,7 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findOwnEntry } from '@rattlebell/contract/names';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
-import { collectReachableNames } from '../../lib/locked-packages.ts';
+import { listCratesFrom } from '../proof-project.ts';
 import { getPackageFindings, listPackageFindings, listUnreadPackages } from './package-findings.ts';
 
 export type ListedPackage = {
@@ -35,20 +35,14 @@ export type CapabilitiesResult = {
   unchecked: UncheckedPackage[];
 };
 
-// Every package below the crate, by name.
-const listNamesBelow = (project: ProofProject, crate: ProofCrate): PackageName[] =>
-{
-  const reached = collectReachableNames({
-    startNames: crate.dependencyNames,
-    getNextNames: (name) => project.crates.find((candidate) => candidate.name === name)?.dependencyNames ?? [],
-  });
-
-  return [...reached.keys()].toSorted(compareCodeUnits);
-};
-
 const findPackageSource = (lockfile: LockfileFormat2, name: PackageName): ListedPackage['source'] =>
 {
   return findOwnEntry(lockfile.packages, name)?.source ?? 'project';
+};
+
+const compareCrateNames = (left: ProofCrate, right: ProofCrate): number =>
+{
+  return compareCodeUnits(left.name, right.name);
 };
 
 export const buildCapabilitiesResult = (params: {
@@ -63,7 +57,7 @@ export const buildCapabilitiesResult = (params: {
   const rootCrate = getRootCrate(params.project);
   const dependencyCrates = params.project.crates
     .filter((crate) => crate !== rootCrate)
-    .toSorted((left, right) => compareCodeUnits(left.name, right.name));
+    .toSorted(compareCrateNames);
   const crates = [rootCrate, ...dependencyCrates];
   const findings = listPackageFindings(params.readings, params.provedNames);
 
@@ -71,10 +65,10 @@ export const buildCapabilitiesResult = (params: {
     projectName: rootCrate.name,
     packages: crates.map((crate): ListedPackage =>
     {
-      const below = listNamesBelow(params.project, crate).map((name) =>
-      {
-        return { name: name, capabilities: getPackageFindings(findings, name) };
-      });
+      const below = listCratesFrom(params.project, crate.name)
+        .filter((reached) => reached !== crate)
+        .toSorted(compareCrateNames)
+        .map((reached) => ({ name: reached.name, capabilities: getPackageFindings(findings, reached.name) }));
 
       return {
         name: crate.name,

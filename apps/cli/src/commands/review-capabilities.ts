@@ -1,3 +1,4 @@
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
 import type { CommandContext } from '../command.ts';
@@ -10,7 +11,7 @@ import type { PlannedChange } from './install.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { formatCapabilityNotice } from '../output/capability-blocks.ts';
 import { buildCapabilityReview } from '../resolve/capabilities/capability-review.ts';
-import { listLockedSources, listNamesToRead } from '../resolve/capabilities/locked-sources.ts';
+import { listLockedSources, listVersionsToRead } from '../resolve/capabilities/locked-sources.ts';
 import { listProvedLockedVersions } from '../resolve/locked-versions.ts';
 import { loadLockedReadings } from '../toolchain/capability-readings.ts';
 import { loadAnsweredLockedVersions } from './install.ts';
@@ -20,46 +21,56 @@ const READING_TIMEOUT_SECONDS = 20;
 
 const emptyLockfile: LockfileFormat2 = { formatVersion: 2, packages: {} };
 
-// What the registry packages of a change may do that they could not do before. Never fails: a package nobody could read
-// stands in the answer with the reason.
+// What the registry packages of a change may do that they could not do before. Fails for an interrupt alone: a package
+// nobody could read stands in the answer with the reason.
 export const reviewCapabilities = async (params: {
   context: CommandContext;
   commandText: ReviewingCommandText;
   change: PlannedChange;
-}): Promise<CapabilityReview> =>
+}): Promise<BellResult<CapabilityReview>> =>
 {
-  const { loadDocument, locals, plan, previous } = params.change;
-  const toolchain = plan.lockfile.toolchain ?? null;
+  const toolchain = params.change.plan.lockfile.toolchain ?? null;
 
   // With the compiler of the plan for both, so another pin alone is no change of a package.
   const buildLockedGraph = (lockfile: LockfileFormat2): LockedGraph =>
   {
     return {
       packages: lockfile.packages,
-      locals: locals,
+      locals: params.change.locals,
       sources: listLockedSources(lockfile, toolchain?.compilerIntegrity ?? null),
     };
   };
 
-  const previousLockfile = previous.lockfile ?? emptyLockfile;
+  const previousLockfile = params.change.previous.lockfile ?? emptyLockfile;
   const previousGraph = buildLockedGraph(previousLockfile);
-  const nextGraph = buildLockedGraph(plan.lockfile);
-  const names = listNamesToRead(previousGraph.sources, { lockfile: plan.lockfile, sources: nextGraph.sources });
+  const nextGraph = buildLockedGraph(params.change.plan.lockfile);
+  const versions = listVersionsToRead(previousGraph.sources, {
+    lockfile: params.change.plan.lockfile,
+    sources: nextGraph.sources,
+  });
 
-  if (names.length === 0)
+  if (versions.length === 0)
   {
-    return { gained: [], unread: [] };
+    return { success: true, value: { gained: [], unread: [] } };
   }
 
   const readings = await loadLockedReadings({
     context: params.context,
     commandText: params.commandText,
-    files: { project: { folderPath: previous.project.folderPath, manifest: plan.manifest }, lockfile: plan.lockfile },
-    names: names,
+    files: {
+      project: { folderPath: params.change.previous.project.folderPath, manifest: params.change.plan.manifest },
+      lockfile: params.change.plan.lockfile,
+    },
+    names: versions.map((locked) => locked.name),
     previous: previousGraph,
     next: nextGraph,
     timeoutSeconds: READING_TIMEOUT_SECONDS,
   });
+
+  if (!readings.success)
+  {
+    return readings;
+  }
 
   const loadReviewedGraph = async (
     lockfile: LockfileFormat2,
@@ -68,19 +79,22 @@ export const reviewCapabilities = async (params: {
   {
     const { proved } = listProvedLockedVersions({
       locked: await loadAnsweredLockedVersions({
-        loadDocument: loadDocument,
+        loadDocument: params.change.loadDocument,
         versions: listLockedRegistryVersions(lockfile),
       }),
       compiler: toolchain?.compiler ?? null,
     });
 
-    return { packages: lockfile.packages, readings: graphReadings, provedNames: new Set(proved) };
+    return { readings: graphReadings, provedNames: new Set(proved) };
   };
 
   const review = buildCapabilityReview({
-    names: names,
-    previous: await loadReviewedGraph(previousLockfile, readings.previous),
-    next: await loadReviewedGraph(plan.lockfile, readings.next),
+    versions: versions,
+    previous: {
+      ...await loadReviewedGraph(previousLockfile, readings.value.previous),
+      packages: previousLockfile.packages,
+    },
+    next: await loadReviewedGraph(params.change.plan.lockfile, readings.value.next),
   });
   const notice = formatCapabilityNotice(review);
 
@@ -89,5 +103,5 @@ export const reviewCapabilities = async (params: {
     params.context.report({ kind: 'notice', text: notice });
   }
 
-  return review;
+  return { success: true, value: review };
 };

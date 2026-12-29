@@ -96,6 +96,15 @@ type DockerUse = {
   commandText: CompilerCommandText;
   // Of the docker client.
   folderPath: string;
+  // Of the bound of the command; a run without a bound on its opening leaves it out.
+  getLeftSeconds?: () => number;
+};
+
+const getProbeTimeoutMs = (params: DockerUse): number =>
+{
+  return params.getLeftSeconds === undefined
+    ? DOCKER_PROBE_TIMEOUT_MS
+    : Math.max(0, Math.min(DOCKER_PROBE_TIMEOUT_MS, Math.ceil(params.getLeftSeconds() * 1000)));
 };
 
 export const toDockerCall = (params: DockerUse): DockerCall =>
@@ -116,7 +125,7 @@ export const prepareDocker = async (params: DockerUse): Promise<BellError | null
   {
     return findDockerFault({ ...dockerCall, timeoutMs: timeoutMs });
   };
-  const fault = await findFault(DOCKER_PROBE_TIMEOUT_MS);
+  const fault = await findFault(getProbeTimeoutMs(params));
 
   if (fault === null)
   {
@@ -143,6 +152,6 @@ export const loadDockerImageState = async (params: DockerUse & { image: string; 
   return probeDockerImage({
     ...toDockerCall(params),
     image: params.image,
-    timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
+    timeoutMs: getProbeTimeoutMs(params),
   });
 };

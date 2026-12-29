@@ -243,6 +243,16 @@ warning  Could not read what 1 package may do
 `);
   });
 
+  it('fails and writes no file of the project where the review fails', async () =>
+  {
+    specWorld.capabilityReviewFailure = specUnreadError;
+
+    expect(await runAdd(['acme__file_path'])).toEqual({ success: false, error: specUnreadError });
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([]);
+    expect(specWorld.savedLinks).toEqual([]);
+  });
+
   it('replaces an existing entry of the same name, also a path dependency', async () =>
   {
     specWorld.manifest = buildSpecManifest({ json: { path: '../json' } });

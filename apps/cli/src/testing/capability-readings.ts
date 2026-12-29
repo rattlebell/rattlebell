@@ -13,18 +13,14 @@ const functionFields: Record<Capability, Partial<ReadableFunction>> = {
 };
 
 // Of one function with each capability named, in this order, a line apart.
-export const buildSpecReading = (
-  packageName: string,
-  capabilities: Capability[] = [],
-  isComplete: boolean = true,
-): CapabilityReading =>
+export const buildSpecReading = (packageName: string, capabilities: Capability[] = []): CapabilityReading =>
 {
   const quietFunction: ReadableFunction = {
     path: `${packageName}::quiet`,
     place: { path: 'src/lib.rt', line: 1, column: 1 },
     io: 'none',
     isForeignCode: false,
-    isComplete: isComplete,
+    isComplete: true,
   };
 
   return buildCapabilityReading([

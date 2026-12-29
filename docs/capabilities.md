@@ -103,7 +103,7 @@ A [path dependency](/docs/dependencies#path-dependencies) is not compared. `bell
 
 ### Not read
 
-A reading that fails never ends `bell add` or `bell update`. The packages that were not read stand in a block of their own with the reason, and nobody knows whether they gained a capability:
+A reading that fails never ends `bell add` or `bell update`; only Ctrl-C during it does, and then the command fails and writes neither `rattlebell.json` nor `rattlebell.lock`. The packages that were not read stand in a block of their own with the reason, and nobody knows whether they gained a capability:
 
 ```text
 Could not read what 3 packages may do

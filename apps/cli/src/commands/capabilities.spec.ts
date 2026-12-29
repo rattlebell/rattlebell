@@ -197,6 +197,27 @@ describe('capabilitiesCommand', () =>
     expect(capabilitiesCommand.exitStatus).toBeUndefined();
   });
 
+  it('fails where an interrupt ended the reading', async () =>
+  {
+    const { context, project } = await setUpProject({
+      proofSystem: createSpecProofSystem({
+        loadCrateFunctions: () =>
+        {
+          process.emit('SIGINT');
+
+          return Promise.resolve({ success: false, error: machineError });
+        },
+      }),
+    });
+
+    expect(getSpecError(await capabilitiesCommand.run(INPUT, context))).toEqual({
+      code: 'build-failed',
+      message: 'The reading of what the packages may do was interrupted.',
+      fix: 'Run `bell capabilities` again.',
+    });
+    expect(project.reportedEvents).toHaveLength(1);
+  });
+
   it('ends with the error of the machine that runs no compiler', async () =>
   {
     const { context } = await setUpProject();

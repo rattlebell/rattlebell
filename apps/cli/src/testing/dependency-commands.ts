@@ -111,6 +111,10 @@ type SpecWorld = {
   linkChanges: CrateLinkChanges;
   // What the fake of reviewCapabilities answers, since its rule has its home in commands/review-capabilities.ts.
   capabilityReview: CapabilityReview;
+  // The answer of that fake instead of its review.
+  capabilityReviewFailure: BellError | null;
+  // What a person does to the project while the next review runs; it runs once.
+  editDuringReview: (() => void) | null;
   reviews: SpecReview[];
   writes: SpecWrite[];
   events: CommandEvent[];
@@ -206,6 +210,8 @@ const buildEmptySpecWorld = (): SpecWorld =>
     linkedProjectFailure: null,
     linkChanges: buildEmptyCrateLinkChanges(),
     capabilityReview: emptyCapabilityReview,
+    capabilityReviewFailure: null,
+    editDuringReview: null,
     reviews: [],
     writes: [],
     events: [],
@@ -626,7 +632,16 @@ export const fakeReviewModule: typeof ReviewCapabilitiesModule = {
   {
     specWorld.reviews.push({ commandText: commandText, change: change, writesBefore: [...specWorld.writes] });
 
-    return Promise.resolve(specWorld.capabilityReview);
+    const edit = specWorld.editDuringReview;
+
+    specWorld.editDuringReview = null;
+    edit?.();
+
+    return Promise.resolve(
+      specWorld.capabilityReviewFailure === null
+        ? { success: true, value: specWorld.capabilityReview }
+        : { success: false, error: specWorld.capabilityReviewFailure },
+    );
   },
 };
 
