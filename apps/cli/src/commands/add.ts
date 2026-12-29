@@ -1,3 +1,5 @@
+import { isAbsolute, resolve } from 'node:path';
+
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
@@ -8,7 +10,12 @@ import type { YoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
-import { MANIFEST_FILE_NAME, setManifestDependencies } from '@rattlebell/contract/manifest';
+import {
+  getDirectDependencies,
+  MANIFEST_FILE_NAME,
+  removeManifestDependencies,
+  setManifestDependencies,
+} from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { anyVersionRange, buildCaretRange, buildExactRange } from '@rattlebell/contract/versions';
 import { buildYoungVersionRule, formatReleaseAgeExclusions } from '@rattlebell/resolver/version-refusals';
@@ -25,7 +32,7 @@ import { formatAddCommand, formatWaivingListNote, isUnsafeList } from '../lib/de
 import { formatLockedPackage } from '../lib/locked-packages.ts';
 import { parseDependencyArguments, parsePackageVersionArgument } from '../lib/package-arguments.ts';
 import { loadNearestProjectFiles } from '../lib/project-files.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadPathManifest, loadProject, toProjectRelativePath } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildStatus, buildStatusRow } from '../output/blocks.ts';
 import { listCapabilityReviewBlocks } from '../output/capability-blocks.ts';
@@ -43,13 +50,22 @@ import { buildChangedProjectError, confirmStep } from './unconfirmed-step.ts';
 
 const FAILED_PROOF_USAGE = 'bell add <name>@<exact version> --allow-failed-proof';
 
-type AddedDependency = {
+type AddedRegistryDependency = {
   name: PackageName;
   range: Range;
   // The list of the manifest it stands in now.
   list: DependencyListName;
   // Whether that list is unsafeDependencies, for the scripts that read no list.
   isUnsafe: boolean;
+};
+
+type AddedDependency = AddedRegistryDependency | {
+  name: PackageName;
+  path: string;
+  // The range the project publishes in place of the path, if it already declared one.
+  range: Range | null;
+  list: 'dependencies';
+  isUnsafe: false;
 };
 
 export type AddResult = {
@@ -376,8 +392,92 @@ const addFailedProofDependency = async (params: {
     : installed;
 };
 
+const addPathDependency = async (context: CommandContext, folder: string): Promise<BellResult<AddResult>> =>
+{
+  const project = await loadProject(context.cwd);
+
+  if (!project.success)
+  {
+    return project;
+  }
+
+  const projectFolder = project.value.folderPath;
+  const target = resolve(context.cwd, folder);
+  const path = toProjectRelativePath(projectFolder, target) || '.';
+
+  if (isAbsolute(path))
+  {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: `The path to ${target} cannot be written relative to ${projectFolder}.`,
+        fix: 'Keep both packages on one drive and run `bell add --path <folder>` again.',
+      },
+    };
+  }
+
+  const local = await loadPathManifest(target);
+
+  if (!local.success)
+  {
+    return local;
+  }
+
+  const name = local.value.name;
+  const installed = await installReviewedProject({
+    context: context,
+    projectFolderPath: projectFolder,
+    reviewChange: (change) => reviewCapabilities({ context: context, commandText: 'bell add', change: change }),
+    buildDraft: (manifest) =>
+    {
+      // Take the range from the manifest of this preparation, also after a concurrent edit.
+      const current = findOwnEntry(getDirectDependencies(manifest), name);
+      const version = typeof current === 'string' ? current : current?.version;
+      const dependency = version === undefined ? { path: path } : { path: path, version: version };
+      const cleared = removeManifestDependencies(manifest, [name]);
+
+      return { ...cleared, dependencies: { ...cleared.dependencies, [name]: dependency } };
+    },
+    planInstall: (_, resolveInstall) => resolveInstall(new Set(), { kind: 'wait' }),
+  });
+
+  if (!installed.success)
+  {
+    return installed;
+  }
+
+  const dependency = findOwnEntry(installed.value.manifest.dependencies, name);
+
+  if (dependency === null || typeof dependency === 'string')
+  {
+    throw new Error(`The installation did not keep the path of ${name}.`);
+  }
+
+  return {
+    success: true,
+    value: {
+      added: [{ name: name, path: path, list: 'dependencies', range: dependency.version ?? null, isUnsafe: false }],
+      addedReleaseAgeExclusions: [],
+      install: installed.value.result,
+      capabilities: installed.value.review,
+    },
+  };
+};
+
 const buildAddedRow = (dependency: AddedDependency, packages: LockfileFormat2['packages']): StatusRow =>
 {
+  if ('path' in dependency)
+  {
+    const range = dependency.range === null ? '' : `, publishing as ${dependency.range}`;
+
+    return buildStatusRow({
+      state: 'done',
+      title: `Added ${formatPackageDisplayName(dependency.name)}`,
+      detail: `from ${dependency.path}${range}`,
+    });
+  }
+
   const locked = findOwnEntry(packages, dependency.name);
   const lockedText = locked === null ? '' : `, locked at ${formatLockedPackage(locked)}`;
 
@@ -403,6 +503,26 @@ export const addCommand: Command<'add', AddResult> = {
   run: async (input, context) =>
   {
     const isYoungTaken = input.options['allow-young'];
+
+    if (input.options.path !== null)
+    {
+      if (
+        input.options.path === '' || input.positionals.length > 0 || isYoungTaken || input.options.unsafe
+        || input.options['allow-failed-proof']
+      )
+      {
+        return {
+          success: false,
+          error: {
+            code: 'invalid-request',
+            message: 'A path dependency takes one folder and no registry package or waiver.',
+            fix: 'Run `bell add --path <folder>` on its own. Add packages of the registry in a separate call.',
+          },
+        };
+      }
+
+      return addPathDependency(context, input.options.path);
+    }
 
     if (input.options['allow-failed-proof'])
     {

@@ -9,6 +9,7 @@ import { addCommand } from '../commands/add.ts';
 export const runSpecAdd = (params: {
   context: CommandContext;
   positionals: string[];
+  path?: string;
   allowsYoung?: boolean;
   isUnsafe?: boolean;
   allowsFailedProof?: boolean;
@@ -16,6 +17,7 @@ export const runSpecAdd = (params: {
 {
   return addCommand.run({
     options: {
+      'path': params.path ?? null,
       'allow-young': params.allowsYoung ?? false,
       'unsafe': params.isUnsafe ?? false,
       'allow-failed-proof': params.allowsFailedProof ?? false,

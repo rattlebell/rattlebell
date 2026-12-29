@@ -325,8 +325,15 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Add dependencies to rattlebell.json and install them.',
-    usage: 'bell add [--allow-young] [--unsafe | --allow-failed-proof] <name>[@<range>]...',
+    usage: 'bell add (--path <folder> | [--allow-young] [--unsafe | --allow-failed-proof] <name>[@<range>]...)',
     options: {
+      'path': {
+        type: 'string',
+        default: null,
+        valueName: 'folder',
+        description:
+          'Add the package in this folder for local work. Keep its range for publishing if the project already declares one.',
+      },
       'allow-young': {
         type: 'boolean',
         default: false,
