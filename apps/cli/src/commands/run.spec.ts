@@ -35,6 +35,7 @@ import {
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { createSpecDocker } from '../testing/docker.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { createSpecLocalCompiler, SPEC_LOCAL_COMMIT } from '../testing/local-compiler.ts';
 import {
   buildSpecAppLockfile,
   buildSpecCrateManifest,
@@ -58,7 +59,7 @@ vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
 const INPUT = {
-  options: { release: false, bin: null, package: null, target: null },
+  options: { release: false, bin: null, package: null, target: null, compiler: null },
   positionals: [],
   programArguments: [],
 };
@@ -352,7 +353,7 @@ echo "${run.mode} $1"`,
       machine: {},
       root: 'src/main.rt',
       programFiles: ['bins/serve/src/main.rt'],
-      options: { release: true, bin: 'server', target: null },
+      options: { release: true, bin: 'server', target: null, compiler: null },
       message: 'app has no program "server". It has app, serve.',
       fix: 'Run `bell run --release --bin serve`, the closest name.',
     },
@@ -371,7 +372,7 @@ echo "${run.mode} $1"`,
       machine: {},
       root: 'src/lib.rt',
       programFiles: ['bins/migrate/src/main.rt', 'bins/serve/src/main.rt'],
-      options: { release: true, bin: null, target: null },
+      options: { release: true, bin: null, target: null, compiler: null },
       message: 'app has several programs, and none is named like it: migrate, serve.',
       fix: 'Name the one to run, such as `bell run --release --bin migrate`.',
     },
@@ -1023,6 +1024,31 @@ exit 1`);
 
 describe('runCommand with a program of a dependency', () =>
 {
+  it.each([
+    { name: 'serve', line: 'serve option' },
+    { name: 'sync', line: 'acme__http sync option' },
+  ])('uses the local Mac compiler for a program named $name without downloading one', async ({ name, line }) =>
+  {
+    skipWithoutPosixShell();
+    const project = await setUpNamedProject({ dependencies: [specHttpDependency], host: SPEC_MAC_HOST });
+    const compiler = await createSpecLocalCompiler();
+
+    const run = await runSpecBellInContext(project.context, [
+      '--json',
+      'run',
+      '--target',
+      'aarch64-darwin',
+      '--compiler',
+      compiler,
+      name,
+      'option',
+    ]);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stderr).toContain(JSON.stringify({ kind: 'program-output', stream: 'stdout', line: line }));
+    expect(run.stderr).toContain(SPEC_LOCAL_COMMIT);
+  });
+
   it('builds the program from the dependency as the root, says that it is not the proved file, and starts it', async () =>
   {
     const project = await setUpNamedProject({ dependencies: [specHttpDependency] });

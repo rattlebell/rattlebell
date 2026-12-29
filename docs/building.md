@@ -163,6 +163,22 @@ What differs from a build without the option:
 - The compiler runs in no container, but directly on the Mac with the rights of your user; see [Security](/docs/security#building-and-proving-a-package).
 - After a build of several programs, `bell build` names no count of functions.
 
+### With a compiler from a folder
+
+If the registry has no toolchain for your Mac, you can use an unpacked `rattle-aarch64-macos` compiler from the Rattle Foundation. The `antt-aarch64-macos` archive contains only the proof checker.
+
+```sh
+bell install
+bell build --target aarch64-darwin --compiler ~/rattle-aarch64-macos
+bell run --target aarch64-darwin --compiler ~/rattle-aarch64-macos
+```
+
+A relative path starts in the folder where you run the command. The project still needs a current install. It needs no compiler pin for this build. The option overrides a locked Mac compiler for one command and leaves both project files unchanged. If the folder is incomplete, the command fails without trying another compiler.
+
+**Use a compiler you trust.** The compiler and its driver run with your user rights. Check the archive against the digest from the source you trust before unpacking it. `bell` checks the layout, reads the version and commit from `VERSION`, and reports the folder it used. It cannot verify those claims against a registry record. A preview compiler may build a program that fails at startup.
+
+Only `bell build` and `bell run` with `--target aarch64-darwin` accept this option. It has no effect on the compiler that proves a project.
+
 ## Nothing of a package runs
 
 Rattle has no build scripts and no procedural macros, so a package brings no program that runs while it is built. What the compiler computes at compile time, such as a constant that calls a `const fn` of a dependency, the compiler evaluates itself.

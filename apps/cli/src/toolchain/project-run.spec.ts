@@ -28,6 +28,7 @@ import {
 import { SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
 import { SPEC_COMPILER_TEXT, specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { createSpecDocker, listSpecDockerVolumes } from '../testing/docker.ts';
+import { createSpecLocalCompiler, SPEC_LOCAL_COMMIT } from '../testing/local-compiler.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
 import {
   specAppLockfile,
@@ -42,8 +43,10 @@ import {
   openBuildRun,
   openFormatRun,
   openLockedProofRun,
+  openProgramBuild,
   openProofRun,
   openStoredBuildRun,
+  openStoredProgramBuild,
   openStoredToolchain,
 } from './project-run.ts';
 
@@ -487,7 +490,7 @@ describe('openStoredBuildRun', () =>
   ): SpecBuildRun =>
   {
     const command = buildNamedRunCommand({
-      variant: { mode: 'development', target: target },
+      variant: { mode: 'development', target: target, compilerFolderPath: null },
       options: {},
       words: ['serve'],
     });
@@ -823,6 +826,58 @@ describe('openLockedProofRun', () =>
       `does not hold the tarball of geometry@1.2.0, the toolchain of ${SPEC_COMPILER_TEXT}, and the proof kit of ${SPEC_COMPILER_TEXT}.`,
     );
     expect(fakeRegistry.requests).toEqual([]);
+    expect(project.proofSystem.starts).toEqual([]);
+  });
+});
+
+describe.each([
+  { name: 'openProgramBuild', open: openProgramBuild },
+  { name: 'openStoredProgramBuild', open: openStoredProgramBuild },
+])('$name with a compiler of a folder', ({ open }) =>
+{
+  const openLocalRun = (context: CommandContext, compilerFolderPath: string): ReturnType<typeof openProgramBuild> =>
+  {
+    return open({
+      context: context,
+      commandText: 'bell build --target aarch64-darwin',
+      target: 'aarch64-darwin',
+      compilerFolderPath: compilerFolderPath,
+    });
+  };
+
+  it.each([
+    { title: 'pins no toolchain', manifest: { ...specAppManifest, rattle: null }, lockfile: specAppLockfile },
+    { title: 'locks another one for a Mac', manifest: specAppManifest, lockfile: specAppMacLockfile },
+  ])('takes it in a project that $title, without a request, and says so', async ({ manifest, lockfile }) =>
+  {
+    const compilerFolderPath = await createSpecLocalCompiler();
+    const project = await setUp({
+      projectManifest: manifest,
+      lockfile: lockfile,
+      host: SPEC_MAC_HOST,
+      env: noDockerEnv,
+    });
+
+    const opened = getSpecValue(await openLocalRun(project.context, compilerFolderPath));
+
+    expect(opened.run.toolchain).toMatchObject({
+      compiler: { commit: SPEC_LOCAL_COMMIT, target: 'aarch64-darwin' },
+      folderPath: compilerFolderPath,
+      integrities: null,
+    });
+    expect(opened.programRoute).toEqual({ kind: 'native' });
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([
+      `Using the local compiler in ${compilerFolderPath}. Its VERSION file names Rattle Foundation 0.1.0-ci at commit ${SPEC_LOCAL_COMMIT}. This build skips the registry integrity check and leaves the lockfile unchanged.`,
+    ]);
+  });
+
+  it('refuses a folder without one and never falls back to the locked toolchain', async () =>
+  {
+    const project = await setUp({ lockfile: specAppMacLockfile, host: SPEC_MAC_HOST });
+
+    const error = getSpecError(await openLocalRun(project.context, project.projectFolderPath));
+
+    expect(error.code).toBe('invalid-request');
     expect(project.proofSystem.starts).toEqual([]);
   });
 });

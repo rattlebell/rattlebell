@@ -126,7 +126,8 @@ const loadProofInputFiles = async (params: {
 
 // What a proof rests on beside the sources.
 type ProofBasis = {
-  compilerIntegrity: Integrity;
+  // null only for a local build on a Mac. No proof or test takes the digest of such a build.
+  compilerIntegrity: Integrity | null;
   proofSystem: ProofSystemIdentity;
 };
 

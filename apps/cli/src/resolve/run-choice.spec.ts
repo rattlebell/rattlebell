@@ -13,13 +13,13 @@ import {
 } from './run-choice.ts';
 
 const plainCall: RunCallRest = {
-  variant: { mode: 'development', target: 'x86_64-linux' },
+  variant: { mode: 'development', target: 'x86_64-linux', compilerFolderPath: null },
   registry: null,
   hasProgramArguments: false,
 };
 
 const fullCall: RunCallRest = {
-  variant: { mode: 'release', target: 'aarch64-darwin' },
+  variant: { mode: 'release', target: 'aarch64-darwin', compilerFolderPath: null },
   registry: 'https://registry.example.com',
   hasProgramArguments: true,
 };
@@ -87,13 +87,16 @@ describe('findScriptOptionError', () =>
 {
   it('lets a script start without an option of a build', () =>
   {
-    expect(findScriptOptionError({ name: dev, options: { release: false, target: null }, call: plainCall })).toBeNull();
+    expect(
+      findScriptOptionError({ name: dev, options: { release: false, target: null, compiler: null }, call: plainCall }),
+    ).toBeNull();
   });
 
   it.each([
-    { options: { release: true, target: null }, text: 'no --release.' },
-    { options: { release: false, target: 'x86_64-linux' }, text: 'no --target.' },
-    { options: { release: true, target: 'aarch64-darwin' }, text: 'no --release and no --target.' },
+    { options: { release: true, target: null, compiler: null }, text: 'no --release.' },
+    { options: { release: false, target: 'x86_64-linux', compiler: null }, text: 'no --target.' },
+    { options: { release: false, target: null, compiler: '/rattle' }, text: 'no --compiler.' },
+    { options: { release: true, target: 'aarch64-darwin', compiler: null }, text: 'no --release and no --target.' },
   ])('says that a script takes $text', ({ options, text }) =>
   {
     const error = findScriptOptionError({ name: dev, options: options, call: plainCall });
@@ -121,7 +124,7 @@ describe('findScriptOptionError', () =>
   {
     const error = findScriptOptionError({
       name: dev,
-      options: { release: true, target: 'aarch64-darwin' },
+      options: { release: true, target: 'aarch64-darwin', compiler: null },
       call: { ...fullCall, registry: null, hasProgramArguments: testCase.hasProgramArguments },
     });
 

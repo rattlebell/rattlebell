@@ -3,7 +3,7 @@ import type { PackageName, ProgramName, ScriptName } from '@rattlebell/contract/
 import type { Version } from '@rattlebell/contract/versions';
 import type { PackagePrograms } from '@rattlebell/proof-system/proof-system';
 
-import type { BuildVariant } from './build-command.ts';
+import type { BuildOptions, BuildVariant } from './build-command.ts';
 import type { NamedCall } from './name-choice.ts';
 
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
@@ -46,7 +46,11 @@ export type DependencyPrograms = {
 };
 
 // A script takes no option that says how a program is built.
-const scriptVariant: BuildVariant = { mode: 'development', target: PROVING_COMPILER_TARGET };
+const scriptVariant: BuildVariant = {
+  mode: 'development',
+  target: PROVING_COMPILER_TARGET,
+  compilerFolderPath: null,
+};
 
 const formatNamedCall = (call: RunCallRest, name: string): string =>
 {
@@ -141,13 +145,14 @@ export const buildPackageWithoutNameError = (params: {
 // The refusal of the options that say how a program is built; null for a call without one.
 export const findScriptOptionError = (params: {
   name: ScriptName;
-  options: { release: boolean; target: string | null; };
+  options: BuildOptions;
   call: RunCallRest;
 }): BellError | null =>
 {
   const optionTexts = [
     ...(params.options.release ? ['--release'] : []),
     ...(params.options.target === null ? [] : ['--target']),
+    ...(params.options.compiler === null ? [] : ['--compiler']),
   ];
 
   if (optionTexts.length === 0)

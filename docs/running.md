@@ -5,7 +5,7 @@ This page explains how `bell run` starts a script of `rattlebell.json` or builds
 ## bell run
 
 ```sh
-bell run [--release] [--bin <program>] [--package <package>] [--target <target>] [<name> [<argument>...] | -- <argument>...]
+bell run [--release] [--bin <program>] [--package <package>] [--target <target>] [--compiler <folder>] [<name> [<argument>...] | -- <argument>...]
 ```
 
 With a name, `bell run` starts the [script](#scripts) of that name, or else the [program of the project](#a-program-by-its-name), or else the [program of a dependency](#a-program-of-a-dependency). Without one, it starts [a program of the project](#several-programs).
@@ -43,7 +43,7 @@ bell run dev
 - **Programs of the project in it.** The `PATH` is the one of your shell and holds no program of the project. A script starts one with `bell run <name>`, or with `bell run --bin <program>` where a script has the same name.
 - **When it runs.** Only when you call it. `bell` knows no script that runs before or after another, and no other command starts one.
 
-A script takes neither `--release` nor `--target`: `bell run` ends with `invalid-request` and starts nothing. It ends the same way for a script that calls itself, directly or through others, and names the chain, such as `dev → serve → dev`.
+When a script is named, any of `--release`, `--target`, or `--compiler` makes `bell run` end with `invalid-request` before the script starts. It ends the same way for a script that calls itself, directly or through others, and names the chain, such as `dev → serve → dev`.
 
 ### Scripts on Windows
 
@@ -150,7 +150,7 @@ This keeps the token from a program that prints or sends its environment, and is
 
 The program is one for x86-64 Linux. On such a machine it runs directly, with the rights of your user, also where [the compiler runs in Docker](/docs/building#where-the-compiler-runs) for want of a Python. On macOS, on Linux on any other processor, and on Windows on x86-64, it runs in Docker, in the image that also runs the compiler.
 
-On a Mac with Apple silicon, `bell run --target aarch64-darwin` builds the program for the Mac, with `--release` the optimized one, and starts it there without Docker, with the rights of your user. Such a program is tested, not proved; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac) for what the Mac needs.
+On a Mac with Apple silicon, you can [choose a local compiler](/docs/building#with-a-compiler-from-a-folder) with `--compiler <folder>`. The command `bell run --target aarch64-darwin` builds the program for the Mac, with `--release` the optimized one, and starts it there without Docker, with the rights of your user. Such a program is tested, not proved; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac) for what the Mac needs.
 
 In Docker, the program differs from one on your machine in this:
 

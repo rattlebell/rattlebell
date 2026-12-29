@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -10,9 +10,11 @@ import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 import type { BuildResult } from './build.ts';
 
+import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_MAC_HOST, SPEC_SUPPORTED_HOST, SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { createSpecLocalCompiler } from '../testing/local-compiler.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { buildSpecCrateManifest, specAppMacLockfile, specAppManifest } from '../testing/project-crates.ts';
@@ -30,10 +32,10 @@ import { buildCommand } from './build.ts';
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-const INPUT = { options: { release: false, target: null }, positionals: [] };
-const RELEASE_INPUT = { options: { release: true, target: null }, positionals: [] };
-const MAC_INPUT = { options: { release: false, target: 'aarch64-darwin' }, positionals: [] };
-const MAC_RELEASE_INPUT = { options: { release: true, target: 'aarch64-darwin' }, positionals: [] };
+const INPUT = { options: { release: false, target: null, compiler: null }, positionals: [] };
+const RELEASE_INPUT = { options: { release: true, target: null, compiler: null }, positionals: [] };
+const MAC_INPUT = { options: { release: false, target: 'aarch64-darwin', compiler: null }, positionals: [] };
+const MAC_RELEASE_INPUT = { options: { release: true, target: 'aarch64-darwin', compiler: null }, positionals: [] };
 const APP = packageNameSchema.parse('app');
 const GEOMETRY = packageNameSchema.parse('geometry');
 
@@ -41,6 +43,7 @@ const dockerProgramResult: BuildResult = {
   name: APP,
   mode: 'development',
   target: 'x86_64-linux',
+  compilerFolderPath: null,
   outputPath: '/app/.rattlebell/build/app',
   programs: [{ name: programNameSchema.parse('app'), outputPath: '/app/.rattlebell/build/app' }],
   isRunnableOnHost: false,
@@ -72,6 +75,7 @@ describe('buildCommand', () =>
       name: 'app',
       mode: 'development',
       target: 'x86_64-linux',
+      compilerFolderPath: null,
       outputPath: outputPath,
       programs: [{ name: 'app', outputPath: outputPath }],
       isRunnableOnHost: true,
@@ -222,6 +226,7 @@ describe('buildCommand', () =>
       name: 'app',
       mode: 'development',
       target: 'x86_64-linux',
+      compilerFolderPath: null,
       outputPath: null,
       programs: [],
       durationMs: 2100,
@@ -533,6 +538,7 @@ describe('buildCommand --target aarch64-darwin', () =>
       name: 'app',
       mode: 'development',
       target: 'aarch64-darwin',
+      compilerFolderPath: null,
       outputPath: outputPath,
       programs: [{ name: 'app', outputPath: outputPath }],
       isRunnableOnHost: true,
@@ -608,12 +614,42 @@ Tested, not proved: a proof covers the program for x86-64 Linux alone
       .toBe('of the Mac');
   });
 
+  it('names the compiler of a folder in the result and in the call that runs the program', async () =>
+  {
+    const project = await setUpMacProject(['program']);
+    const compilerFolderPath = await createSpecLocalCompiler();
+    const compilerText = relative(project.projectFolderPath, compilerFolderPath);
+    const input = { options: { ...MAC_INPUT.options, compiler: compilerText }, positionals: [] };
+
+    const result = getSpecValue(await buildCommand.run(input, project.context));
+
+    expect(result).toMatchObject({ compilerFolderPath: compilerFolderPath, assurance: 'tested-not-proved' });
+    expect(drawSpecResult(buildCommand, result).person).toContain(
+      `b run --target aarch64-darwin --compiler ${quoteShellArgument(compilerFolderPath)}   run it`,
+    );
+  });
+
+  it('refuses an empty --compiler instead of taking the current folder', async () =>
+  {
+    const project = await setUpMacProject([]);
+    const input = { options: { ...MAC_INPUT.options, compiler: '' }, positionals: [] };
+
+    expect(getSpecError(await buildCommand.run(input, project.context))).toMatchObject({
+      code: 'invalid-request',
+      message: '--compiler needs the path of a compiler folder.',
+    });
+    expect(project.proofSystem.starts).toEqual([]);
+  });
+
   it('refuses a target bell does not know before it reads the project', async () =>
   {
     const project = await setUpMacProject([]);
 
     const error = getSpecError(
-      await buildCommand.run({ options: { release: false, target: 'arm64-macos' }, positionals: [] }, project.context),
+      await buildCommand.run(
+        { options: { release: false, target: 'arm64-macos', compiler: null }, positionals: [] },
+        project.context,
+      ),
     );
 
     expect(error.code).toBe('invalid-request');

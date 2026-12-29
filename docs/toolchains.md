@@ -25,7 +25,7 @@ The registry may send the download of an archive on to another host. `bell` chec
 
 ## Toolchains for a Mac
 
-Where a release of the Rattle Foundation has a compiler for macOS on Apple silicon, the registry can list a second toolchain of that release, for the target `aarch64-darwin`. With it, `bell build` and `bell run` work natively on such a Mac; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac). No release up to 0.1.0-preview.3 has one. [bell toolchain ls](#bell-toolchain-ls) shows which do.
+Where a release of the Rattle Foundation has a compiler for macOS on Apple silicon, the registry can list a second toolchain of that release, for the target `aarch64-darwin`. With it, `bell build` and `bell run` work natively on such a Mac; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac). [bell toolchain ls](#bell-toolchain-ls) shows which releases have one. You can also use [a compiler from a folder](/docs/building#with-a-compiler-from-a-folder) for a single build or run.
 
 Such a toolchain proves nothing, so it has no proof kit, and what it builds is tested, not proved. It stands beside the toolchain for x86-64 Linux and never in its place: the platform and each command that needs a proof kit take that one on every machine.
 

@@ -31,7 +31,7 @@ import {
   setUpSpecCompilerProject,
 } from '../testing/proof-system.ts';
 import { buildOpenedProject, buildPrograms } from './project-build.ts';
-import { openBuildRun, openStoredDependencyRun } from './project-run.ts';
+import { openProgramBuild, openStoredDependencyRun } from './project-run.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
@@ -40,7 +40,7 @@ vi.mock('../lib/project-files.ts', { spy: true });
 const loadSpecBuildError = async (answer: BellResult<BuildOutcome>): Promise<BellError> =>
 {
   const specProofSystem = createSpecProofSystem({ buildProject: () => Promise.resolve(answer) });
-  const { compiler, ...integrities } = specLockedRelease;
+  const { compiler } = specLockedRelease;
 
   const built = await buildPrograms({
     proofSystem: specProofSystem.buildProofSystem({
@@ -49,7 +49,7 @@ const loadSpecBuildError = async (answer: BellResult<BuildOutcome>): Promise<Bel
     }),
     run: {
       project: { crates: [], programs: { found: [], faults: [] } },
-      toolchain: { compiler: compiler, integrities: integrities, folderPath: '/toolchain' },
+      toolchain: { compiler: compiler, folderPath: '/toolchain', integrities: null },
       reportLine: () => null,
     },
     mode: 'release',
@@ -90,12 +90,12 @@ describe('buildPrograms', () =>
 });
 
 const developmentCommand = buildNamedRunCommand({
-  variant: { mode: 'development', target: 'x86_64-linux' },
+  variant: { mode: 'development', target: 'x86_64-linux', compilerFolderPath: null },
   options: {},
   words: ['serve'],
 });
 const macReleaseCommand = buildNamedRunCommand({
-  variant: { mode: 'release', target: 'aarch64-darwin' },
+  variant: { mode: 'release', target: 'aarch64-darwin', compilerFolderPath: null },
   options: {},
   words: ['serve'],
 });
@@ -142,6 +142,7 @@ describe('buildOpenedProject', () =>
         context: project.context,
         commandText: command.text,
         target: command.target,
+        compilerFolderPath: command.compilerFolderPath,
         dependency: {
           name: httpManifest.name,
           version: httpManifest.version,
@@ -162,7 +163,12 @@ describe('buildOpenedProject', () =>
   ): Promise<BellResult<ProjectBuild>> =>
   {
     const opened = getSpecValue(
-      await openBuildRun({ context: project.context, commandText: command.text, target: command.target }),
+      await openProgramBuild({
+        context: project.context,
+        commandText: command.text,
+        target: command.target,
+        compilerFolderPath: command.compilerFolderPath,
+      }),
     );
 
     return buildOpenedProject({ opened: opened, context: project.context, command: command });

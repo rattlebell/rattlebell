@@ -6,11 +6,11 @@ import type { BuildMode } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Project } from '../lib/project.ts';
-import type { BuildCommand, BuildVariant } from '../resolve/build-command.ts';
+import type { BuildCommand, BuildOptions, BuildVariant } from '../resolve/build-command.ts';
 import type { DependencyProgram } from '../resolve/dependency-programs.ts';
 import type { DependencyPrograms, RunCallRest } from '../resolve/run-choice.ts';
 import type { RunningScript } from '../resolve/running-scripts.ts';
-import type { OpenedBuildRun } from '../toolchain/project-run.ts';
+import type { OpenedProgramRun } from '../toolchain/project-run.ts';
 
 import { processEndToExitStatus } from '@rattlebell/child-process/foreground-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -24,6 +24,7 @@ import {
   namePackagePrograms,
 } from '@rattlebell/proof-system/proof-project';
 
+import { resolveBuildOptions } from '../lib/build-options.ts';
 import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { formatPackageCall, parsePackageArgument, parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
@@ -56,9 +57,9 @@ import {
 } from '../toolchain/project-build.ts';
 import {
   loadInstalledRunProject,
-  openBuildRun,
-  openStoredBuildRun,
+  openProgramBuild,
   openStoredDependencyRun,
+  openStoredProgramBuild,
 } from '../toolchain/project-run.ts';
 import { runScript } from '../toolchain/script-run.ts';
 
@@ -134,7 +135,7 @@ const chooseProjectProgram = (params: {
 const runOpenedProgram = async (params: {
   context: CommandContext;
   command: BuildCommand;
-  opened: OpenedBuildRun;
+  opened: OpenedProgramRun;
   // Of the root of the run.
   programName: ProgramName;
   programArguments: string[];
@@ -194,7 +195,7 @@ const runOpenedProgram = async (params: {
 const runOwnProgram = async (params: {
   context: CommandContext;
   command: BuildCommand;
-  opened: OpenedBuildRun;
+  opened: OpenedProgramRun;
   programName: ProgramName;
   programArguments: string[];
 }): Promise<BellResult<RunResultProgram>> =>
@@ -214,10 +215,11 @@ const runChosenProgram = async (params: {
   programArguments: string[];
 }): Promise<BellResult<RunResultProgram>> =>
 {
-  const opened = await openBuildRun({
+  const opened = await openProgramBuild({
     context: params.context,
     commandText: params.command.text,
     target: params.command.target,
+    compilerFolderPath: params.command.compilerFolderPath,
   });
 
   if (!opened.success)
@@ -302,7 +304,7 @@ const loadNamedRun = async (params: {
 const runProjectScript = async (
   params: NamedRun & {
     script: { name: ScriptName; command: string; };
-    options: { release: boolean; target: string | null; };
+    options: BuildOptions;
   },
 ): Promise<BellResult<RunResultScript>> =>
 {
@@ -350,10 +352,11 @@ const runStoredProgram = async (
   params: NamedRun & { programName: ProgramName; },
 ): Promise<BellResult<RunResultProgram>> =>
 {
-  const opened = await openStoredBuildRun({
+  const opened = await openStoredProgramBuild({
     context: params.context,
     commandText: params.command.text,
     target: params.command.target,
+    compilerFolderPath: params.command.compilerFolderPath,
   });
 
   return opened.success
@@ -417,6 +420,7 @@ const runDependencyProgram = async (
     context: params.context,
     commandText: params.command.text,
     target: params.command.target,
+    compilerFolderPath: params.command.compilerFolderPath,
     dependency: dependency,
   });
 
@@ -524,7 +528,7 @@ const formatPublishedCall = (context: CommandContext, name: string): string | nu
 const runByName = async (params: {
   context: CommandContext;
   name: string;
-  options: { release: boolean; target: string | null; };
+  options: BuildOptions;
   call: RunCallRest;
   programArguments: string[];
 }): Promise<BellResult<RunResult>> =>
@@ -620,7 +624,7 @@ const runByName = async (params: {
 export const runCommand: Command<'run', RunResult> = {
   run: async (input, context) =>
   {
-    const command = parseBuildCommand('run', input.options);
+    const command = parseBuildCommand('run', resolveBuildOptions(input.options, context.cwd));
 
     if (!command.success)
     {
