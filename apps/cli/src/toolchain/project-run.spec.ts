@@ -217,6 +217,70 @@ describe('openProofRun', () =>
 
 describe('openBuildRun', () =>
 {
+  // The two lines of build-without-c-compiler in the recorded runs for preview.3 and preview.4.
+  const missingCompiler =
+    'the program calls foreign code through `getpid`, so linking it needs a C compiler (`cc`, `gcc` or `clang`), and none is in PATH';
+  const installHelp =
+    'help: install one (Debian and Ubuntu: `apt install gcc`; Fedora: `dnf install gcc`; Alpine: `apk add gcc musl-dev`) and build again';
+
+  it.each([
+    { container: true, reportsRoutineLines: false },
+    { container: true, reportsRoutineLines: true },
+    { container: false, reportsRoutineLines: false },
+  ])('explains a missing C compiler on the route of the build ($container, $reportsRoutineLines)', async (testCase) =>
+  {
+    const failure = {
+      code: 'build-failed',
+      message:
+        `cargo-rattle build failed for a cause outside the sources of the project: ${missingCompiler}\n${installHelp}`,
+      fix: 'Fix the cause it names on this machine or in the toolchain, then run the same command again.',
+    } as const;
+    const proofSystem = createSpecProofSystem({
+      buildProject: (run) =>
+      {
+        run.reportLine(`error: ${missingCompiler}`, false);
+        run.reportLine(installHelp, false);
+        run.reportLine('help: check the other library', false);
+
+        return Promise.resolve({ success: false, error: failure });
+      },
+    });
+    const project = await setUpSpecCompilerProject({
+      proofSystem: proofSystem,
+      ...(testCase.container ? { host: SPEC_CONTAINER_HOST, env: await createDockerEnv() } : {}),
+    });
+    const opened = getSpecValue(
+      await openSpecBuildRun({ ...project.context, reportsRoutineLines: testCase.reportsRoutineLines }),
+    );
+    const error = getSpecError(
+      await opened.proofSystem.buildProject({
+        ...opened.run,
+        mode: 'development',
+        workFolderPath: '/work',
+        timeoutSeconds: null,
+      }),
+    );
+    const lines = project.reportedEvents.flatMap((event) => event.kind === 'compiler-output' ? [event.line] : []);
+
+    expect(lines).toContain(`error: ${missingCompiler}`);
+    expect(lines).toContain('help: check the other library');
+    expect(lines.includes(installHelp)).toBe(!testCase.container || testCase.reportsRoutineLines);
+
+    if (testCase.container)
+    {
+      expect(error.code).toBe('build-failed');
+      expect(error.message).toContain('getpid');
+      expect(error.message).not.toContain('apt install');
+      expect(error.fix).toContain('Docker image');
+      expect(error.fix).toContain('x86-64 Linux');
+      expect(error.fix).toContain('PATH');
+    }
+    else
+    {
+      expect(error).toEqual(failure);
+    }
+  });
+
   it('takes the build alone', async () =>
   {
     const project = await setUp();
