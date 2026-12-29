@@ -80,7 +80,7 @@ export type GenericRename = {
   after: string;
 };
 
-type SubjectChangeGenericsRenamed = {
+export type SubjectChangeGenericsRenamed = {
   kind: 'generics-renamed';
   // As the earlier version writes it, which differs from the later one where an impl names the parameter.
   pathBefore: string;
@@ -101,14 +101,18 @@ export type FunctionChangeDetail =
 
 export type TypeChangeDetail = SubjectChange<TypePartKind>;
 
-type ContractChangeOf<TSubject extends string, TDetail> = {
-  subject: TSubject;
-  // Of the later version, and of the earlier one for what is gone.
-  path: string;
+// A change before the function or the type it belongs to is named.
+export type JudgedChange<TDetail> = {
   tier: ContractChangeTier;
   detail: TDetail;
   // Two compilers read the versions, and no text of the source shows this change.
   canStemFromCompilers: boolean;
+};
+
+type ContractChangeOf<TSubject extends string, TDetail> = JudgedChange<TDetail> & {
+  subject: TSubject;
+  // Of the later version, and of the earlier one for what is gone.
+  path: string;
 };
 
 export type FunctionContractChange = ContractChangeOf<'function', FunctionChangeDetail>;
