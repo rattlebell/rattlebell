@@ -17,6 +17,7 @@ import {
   installSpecCheckout,
   serveSpecLockedApp,
 } from '../testing/locked-project.ts';
+import { buildStoreWorkFolderPattern } from '../testing/proof-system.ts';
 import { serveSpecArchives, serveSpecPackage, serveSpecToolchainList } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 
@@ -121,7 +122,7 @@ describe('bell docs', () =>
       result: { origin: 'project-build', document: { name: 'geometry', version: '1.0.0' } },
     });
     expect(machine.proofSystem.contractsRuns.map((run) => run.workFolderPath)).toEqual([
-      expect.stringMatching(/[/\\]dependency-docs[/\\]geometry$/u),
+      expect.stringMatching(buildStoreWorkFolderPattern('dependency-docs/geometry')),
     ]);
   });
 
