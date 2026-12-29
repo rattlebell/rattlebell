@@ -2,7 +2,7 @@ import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import type { CheckAnswer, ProofSystemIdentity, SourcePlace, UnprovedGoal } from '@rattlebell/contract/checks';
+import type { CheckAnswer, ProofSystemIdentity, UnprovedGoal } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
@@ -23,7 +23,6 @@ import type {
   ProofFindings,
   ProofRun,
   ProofSystem,
-  RejectedSourceError,
   TestOutcome,
   TestRun,
 } from '@rattlebell/proof-system/proof-system';
@@ -61,22 +60,6 @@ const specCrateVersion = versionSchema.parse('1.0.0');
 export const buildSpecCrateAnswer = (name: string, answer: CheckAnswer): CrateAnswer =>
 {
   return { name: packageNameSchema.parse(name), version: specCrateVersion, answer: answer };
-};
-
-// An error of the compiler that names no internal crate out of its reach.
-export const buildSpecRejectedError = (params: {
-  crateName: string;
-  message: string;
-  // Left out, the error is of the whole crate.
-  place?: SourcePlace;
-}): RejectedSourceError =>
-{
-  return {
-    crateName: packageNameSchema.parse(params.crateName),
-    message: params.message,
-    place: params.place ?? null,
-    unknownInternalCrateName: null,
-  };
 };
 
 export const specAcceptedAnswer: CheckAnswer = {
