@@ -3,7 +3,12 @@ import type { BellError, BellResult, Result } from '@rattlebell/contract/errors'
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import type { CheckRun } from './cargo-rattle/check-report.ts';
-import type { ToolRunEnd, ToolRunEndFinished } from './cargo-rattle/diagnostic-lines.ts';
+import type {
+  ToolReportReader,
+  ToolReportRun,
+  ToolRunEnd,
+  ToolRunEndFinished,
+} from './cargo-rattle/diagnostic-lines.ts';
 import type { CrateRootFile } from './cargo-rattle/lint-steps.ts';
 import type { CheckedLogic } from './cargo-rattle/proof-kit.ts';
 import type { ToolTestTarget } from './cargo-rattle/test-report.ts';
@@ -767,35 +772,54 @@ const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<Tes
   return { success: true, value: { kind: 'tested', tests: answers, proofInputDigest: proofInputDigest } };
 };
 
-const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResult<ContractsOutcome>> =>
+const loadListing = async <TFindings, TEnd, TOutcome>(params: {
+  host: ToolHost;
+  run: ProjectRun;
+  buildReader: (toolProject: ToolProject) => ToolReportReader<TFindings, TEnd>;
+  readOutcome: (listing: ToolReportRun<TFindings, TEnd>) => Result<TOutcome, string>;
+}): Promise<BellResult<TOutcome | SourcesRejected>> =>
 {
-  const bound = startRunBound(run.timeoutSeconds);
-  const opened = await openProject(buildToolProject(run.project), run);
+  const bound = startRunBound(params.run.timeoutSeconds);
+  const opened = await openProject(buildToolProject(params.run.project), params.run);
 
   if (opened.kind === 'ended')
   {
     return opened.result;
   }
 
-  const contracts = await runReportingTool({
-    host: host,
-    run: run,
+  const listing = await runReportingTool({
+    host: params.host,
+    run: params.run,
     toolArguments: ['contracts', '--all'],
     bound: bound,
-    reportLine: (line) => reportToolLine(run, line),
-    reader: buildContractsReportReader(opened.prepared.toolProject),
+    reportLine: (line) => reportToolLine(params.run, line),
+    reader: params.buildReader(opened.prepared.toolProject),
   });
 
-  if (!contracts.success)
+  if (!listing.success)
   {
-    return contracts;
+    return listing;
   }
 
-  const outcome = readContractsOutcome(contracts.value);
+  const outcome = params.readOutcome(listing.value);
+
+  return outcome.success
+    ? outcome
+    : { success: false, error: buildToolError('cargo-rattle contracts', outcome.error) };
+};
+
+const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResult<ContractsOutcome>> =>
+{
+  const outcome = await loadListing({
+    host: host,
+    run: run,
+    buildReader: buildContractsReportReader,
+    readOutcome: readContractsOutcome,
+  });
 
   if (!outcome.success)
   {
-    return { success: false, error: buildToolError('cargo-rattle contracts', outcome.error) };
+    return outcome;
   }
 
   if (outcome.value.kind !== 'listed')
@@ -803,7 +827,8 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
     return { success: true, value: outcome.value };
   }
 
-  const sourceTexts = await loadSourceTexts(opened.prepared.folders, listSourceFilePaths(outcome.value));
+  const folders = getToolFolders(run.workFolderPath, join);
+  const sourceTexts = await loadSourceTexts(folders, listSourceFilePaths(outcome.value));
 
   return sourceTexts.success
     ? { success: true, value: addDocComments(outcome.value, sourceTexts.value) }
@@ -812,33 +837,12 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
 
 const loadFunctions = async (host: ToolHost, run: ProjectRun): Promise<BellResult<FunctionsOutcome>> =>
 {
-  const bound = startRunBound(run.timeoutSeconds);
-  const opened = await openProject(buildToolProject(run.project), run);
-
-  if (opened.kind === 'ended')
-  {
-    return opened.result;
-  }
-
-  const listing = await runReportingTool({
+  return loadListing({
     host: host,
     run: run,
-    toolArguments: ['contracts', '--all'],
-    bound: bound,
-    reportLine: (line) => reportToolLine(run, line),
-    reader: buildFunctionsReportReader(opened.prepared.toolProject),
+    buildReader: buildFunctionsReportReader,
+    readOutcome: readFunctionsOutcome,
   });
-
-  if (!listing.success)
-  {
-    return listing;
-  }
-
-  const outcome = readFunctionsOutcome(listing.value);
-
-  return outcome.success
-    ? { success: true, value: outcome.value }
-    : { success: false, error: buildToolError('cargo-rattle contracts', outcome.error) };
 };
 
 const buildCrateRootFile = (crate: ProofCrate): CrateRootFile =>
@@ -856,9 +860,8 @@ const lintCheckedSources = async (params: {
   bound: RunBound;
 }): Promise<BellResult<LintOutcome>> =>
 {
-  const { toolProject } = params;
   const { toolchainFolderPath, folders } = getToolPlaces(params.host, params.run);
-  const crates = [toolProject.rootCrate, ...toolProject.programs.map((program) => program.crate)];
+  const crates = [params.toolProject.rootCrate, ...params.toolProject.programs.map((program) => program.crate)];
   const lints: SourceLint[] = [];
 
   for (const subject of ['contract', 'code'] as const)
@@ -873,7 +876,7 @@ const lintCheckedSources = async (params: {
         bound: params.bound,
         compilerArguments: buildArguments({
           ...buildCrateRootFile(crate),
-          otherCrates: toolProject.crates.filter((entry) => entry.name !== crate.name).map(buildCrateRootFile),
+          otherCrates: params.toolProject.crates.filter((entry) => entry.name !== crate.name).map(buildCrateRootFile),
           outputPath: joinToolPath(folders.temporaryFolderPath, 'linted'),
           logic: params.logic,
           interfaces: listCrateInterfaces({
@@ -884,7 +887,7 @@ const lintCheckedSources = async (params: {
         }),
         // The outcome holds what a line of a known form says, and no other line.
         reportLine: (line, isKnown) => params.run.reportLine(line, isKnown),
-        reader: buildLintReportReader(toolProject, subject),
+        reader: buildLintReportReader(params.toolProject, subject),
       });
 
       if (!step.success)

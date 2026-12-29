@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildLineReader } from './diagnostic-lines.ts';
-import { buildSampleToolchain } from './sample-runs.fixtures.ts';
+import { buildSampleToolchain, specContainerFolders } from './sample-runs.fixtures.ts';
 import { runCompiler, runTool, startRunBound } from './tool-run.ts';
 
 const buildSpecParams = (
@@ -38,8 +38,6 @@ const buildSpecParams = (
     },
   };
 };
-
-const containerFolders: ContainerFolders = { toolchainFolderPath: '/in/toolchain', workFolderPath: '/in/work' };
 
 describe('runTool', () =>
 {
@@ -91,7 +89,7 @@ describe('runTool', () =>
       starts.push(params);
 
       return Promise.resolve({ kind: 'exited', exitCode: 0 });
-    }, containerFolders));
+    }, specContainerFolders));
 
     expect(starts).toMatchObject([{
       command: [
@@ -304,7 +302,7 @@ describe('runCompiler', () =>
         commands.push(params.command);
 
         return Promise.resolve({ kind: 'not-started', errorCode: 'EACCES' });
-      }, containerFolders),
+      }, specContainerFolders),
       compilerArguments: ['lint'],
       reader: lengthsReader,
     });

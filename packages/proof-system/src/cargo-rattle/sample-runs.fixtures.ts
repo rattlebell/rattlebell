@@ -25,6 +25,7 @@ import type {
 } from '../proof-system.ts';
 import type { ProgramIntegrities, RecordedTool, RecordedVersion } from './recorded-runs.fixtures.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
+import type { ContainerFolders } from './tool-places.ts';
 import type { StartTool } from './tool-run.ts';
 
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -1401,6 +1402,11 @@ export const buildSampleToolchain = (
     },
     folderPath: releaseFolderPath,
   };
+};
+
+export const specContainerFolders: ContainerFolders = {
+  toolchainFolderPath: '/in/toolchain',
+  workFolderPath: '/in/work',
 };
 
 // Writes the packages into a new folder, with a work folder beside them that nothing created yet. The run serves every
