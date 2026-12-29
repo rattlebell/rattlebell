@@ -30,6 +30,7 @@ import { attemptFileSystemCall, createFolder, deleteFolder, replaceFileWhole } f
 import { formatCount } from '../lib/format-count.ts';
 import { toProjectRelativePath } from '../lib/project.ts';
 import { loadSourceFiles } from '../lib/source-files.ts';
+import { startTimeBound, toWholeSeconds } from '../lib/time-bound.ts';
 import { formatProofAnswerClause } from '../resolve/answer-text.ts';
 import { listOwnFunctions, parseFunctionSelector, selectFunctions } from '../resolve/mutation/function-selection.ts';
 import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from '../resolve/mutation/mutant-batches.ts';
@@ -40,8 +41,6 @@ import { isEveryPackageAccepted, isTimedOutPackage, isUnreachedPackage } from '.
 import { buildProjectSourcesTexts, buildRejectedSourcesError } from './project-build.ts';
 
 export const MUTATE_COMMAND_TEXT = 'bell mutate';
-
-const MILLISECONDS_PER_SECOND = 1000;
 
 type MutationParams = {
   context: CommandContext;
@@ -146,12 +145,6 @@ const copyProject = async (params: MutationParams): Promise<BellResult<CopiedPro
   };
 };
 
-// The bound before the first change, since getTryBound derives one from the proof of the unchanged project.
-const getWholeLeftSeconds = (run: MutationRun): number =>
-{
-  return Math.max(1, Math.floor(run.getLeftSeconds()));
-};
-
 const buildLateProofError = (run: MutationRun, message: string): BellError =>
 {
   return {
@@ -175,7 +168,7 @@ const loadFunctions = async (run: MutationRun): Promise<BellResult<FunctionContr
   const outcome = await run.params.opened.proofSystem.loadFunctions({
     ...buildCopyRun(run),
     workFolderPath: run.copy.buildFolderPath,
-    timeoutSeconds: getWholeLeftSeconds(run),
+    timeoutSeconds: toWholeSeconds(run.getLeftSeconds()),
   });
 
   if (!outcome.success)
@@ -304,7 +297,8 @@ const proveUnchangedProject = async (run: MutationRun): Promise<BellResult<numbe
 
   const leftSeconds = run.getLeftSeconds();
   const outcome = await proveCopy(run, {
-    timeoutSeconds: getWholeLeftSeconds(run),
+    // All that is left, since getTryBound derives the bound of a try from the time this proof takes.
+    timeoutSeconds: toWholeSeconds(leftSeconds),
     reportLine: run.params.opened.run.reportLine,
   });
 
@@ -620,11 +614,7 @@ const runMutations = async (run: MutationRun): Promise<BellResult<MutateResult>>
 // interrupt ends it with what was settled by then.
 export const mutateProject = async (params: MutationParams): Promise<BellResult<MutateResult>> =>
 {
-  const startedAtMs = params.context.now().getTime();
-  const getLeftSeconds = (): number =>
-  {
-    return params.timeoutSeconds - (params.context.now().getTime() - startedAtMs) / MILLISECONDS_PER_SECOND;
-  };
+  const getLeftSeconds = startTimeBound(params.context.now, params.timeoutSeconds);
 
   return runNotingInterrupt(async (isInterrupted) =>
   {

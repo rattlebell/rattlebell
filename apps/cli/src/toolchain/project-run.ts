@@ -17,7 +17,7 @@ import type { InstalledCrates } from '../lib/crate-manifests.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
 import type { DependencyPrograms } from '../resolve/run-choice.ts';
-import type { CompilerCommandText, CompilerRoute, ProgramRoute } from './host.ts';
+import type { CompilerCommandText, CompilerRoute, ProgramRoute, ReviewingCommandText } from './host.ts';
 import type { ToolchainInstallParams } from './project-toolchain.ts';
 
 import {
@@ -40,7 +40,7 @@ import { formatInstallFix } from '../resolve/installed-packages.ts';
 import { buildDependencyProofProject, buildInstalledProofProject } from '../resolve/proof-project.ts';
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { compilerImage } from './compiler-image.ts';
-import { buildImageMissingError, COMPILER_IMAGE_TEXT } from './docker/faults.ts';
+import { COMPILER_IMAGE_TEXT } from './docker/faults.ts';
 import { loadDockerImageState, prepareDocker } from './docker/start.ts';
 import {
   buildPythonUnusableError,
@@ -62,6 +62,8 @@ import {
 } from './project-toolchain.ts';
 import { firstTestingCompilerVersion } from './proof-system.ts';
 
+export const CAPABILITIES_COMMAND_TEXT = 'bell capabilities';
+
 type RunParams = {
   context: CommandContext;
   commandText: CompilerCommandText;
@@ -77,7 +79,7 @@ type PinnedRunParams = TargetedRunParams & {
 };
 
 // The proof system with a toolchain, before anything says what it works on.
-type ToolchainRun<TToolchain extends InstalledToolchain> = {
+export type ToolchainRun<TToolchain extends InstalledToolchain> = {
   proofSystem: ProofSystem;
   // The fields every run of the command shares.
   run: Pick<ProjectRun, 'reportLine'> & { toolchain: TToolchain; };
@@ -437,6 +439,32 @@ const buildPartsNotStoredError: RefuseAbsentParts = (absent) =>
   return findNotStoredError([...(absent.isImageAbsent ? [COMPILER_IMAGE_TEXT] : []), ...absent.archiveTexts]);
 };
 
+// For a command that downloads nothing though it may use the network.
+const findAbsentPartError = (absent: AbsentRunParts, texts: {
+  // Such as "`bell run serve` downloads nothing".
+  refusalText: string;
+  imageFix: string;
+  archiveFix: string;
+}): BellError | null =>
+{
+  if (absent.isImageAbsent)
+  {
+    return {
+      code: 'docker-run-failed',
+      message: `This machine does not hold ${COMPILER_IMAGE_TEXT}, and ${texts.refusalText}.`,
+      fix: texts.imageFix,
+    };
+  }
+
+  const [archiveText] = absent.archiveTexts;
+
+  return archiveText === undefined ? null : {
+    code: 'toolchain-not-installed',
+    message: `The store does not hold ${archiveText}, and ${texts.refusalText}.`,
+    fix: texts.archiveFix,
+  };
+};
+
 // The route of a run that downloads nothing, or why it cannot start.
 const findStoredRoute = async (
   params: SettledRunParams & { refuseAbsent: RefuseAbsentParts; },
@@ -609,24 +637,61 @@ export const openStoredBuildRun = async (params: TargetedRunParams): Promise<Bel
     toKey: toBuildKey,
     refuseAbsent: (absent, projectFolderPath) =>
     {
-      if (absent.isImageAbsent)
-      {
-        return buildImageMissingError(params.commandText);
-      }
-
-      const [archiveText] = absent.archiveTexts;
-
-      return archiveText === undefined ? null : {
-        code: 'toolchain-not-installed',
-        message: `The store does not hold ${archiveText}, and \`${params.commandText}\` downloads nothing.`,
-        fix: `Run \`bell toolchain install${
+      return findAbsentPartError(absent, {
+        refusalText: `\`${params.commandText}\` downloads nothing`,
+        imageFix: `Run \`bell build\`, which downloads the image, then run \`${params.commandText}\` again.`,
+        archiveFix: `Run \`bell toolchain install${
           formatTargetOption(params.target)
         }\` in ${projectFolderPath}, then run \`${params.commandText}\` again.`,
-      };
+      });
     },
     // Downloads nothing here, since refuseAbsent ended a run whose archive the store lacks.
     loadToolchain: installBuildToolchain,
   });
+};
+
+// For a command that reads what the packages of the files may do, on its way to something else: it downloads nothing for
+// that, asks nobody, and shows its activity alone. Each error leads to bell capabilities, which reads the same.
+export const openStoredToolchain = async (params: {
+  context: CommandContext;
+  commandText: ReviewingCommandText;
+  // Those the command is about to write.
+  files: InstalledProjectFiles;
+}): Promise<BellResult<ToolchainRun<InstalledToolchain>>> =>
+{
+  const quietContext: CommandContext = {
+    ...params.context,
+    askPerson: null,
+    report: (event) =>
+    {
+      if (event.kind === 'activity')
+      {
+        params.context.report(event);
+      }
+    },
+  };
+  const pinned = await openPinnedToolchain(params.files, {
+    context: quietContext,
+    commandText: CAPABILITIES_COMMAND_TEXT,
+    target: PROVING_COMPILER_TARGET,
+    firstCompilerVersion: null,
+    toKey: toBuildKey,
+    refuseAbsent: (absent, projectFolderPath) =>
+    {
+      const downloadFix = `Run \`${CAPABILITIES_COMMAND_TEXT}\` in ${projectFolderPath}, which downloads it.`;
+
+      return findAbsentPartError(absent, {
+        refusalText: `\`${params.commandText}\` downloads nothing for this`,
+        imageFix: downloadFix,
+        archiveFix: downloadFix,
+      });
+    },
+    loadToolchain: installBuildToolchain,
+  });
+
+  return pinned.success
+    ? { success: true, value: { proofSystem: pinned.value.proofSystem, run: pinned.value.run } }
+    : pinned;
 };
 
 // As openStoredBuildRun, with a direct dependency of the project as the root.

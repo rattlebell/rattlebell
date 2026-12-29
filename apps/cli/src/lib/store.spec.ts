@@ -1,6 +1,7 @@
 import type { PathLike } from 'node:fs';
 import type * as FileSystem from 'node:fs/promises';
 
+import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -9,6 +10,7 @@ import { text } from 'node:stream/consumers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as UnpackModule from '@rattlebell/archive/unpack';
+import type { CapabilityReading } from '@rattlebell/contract/capabilities';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
@@ -16,11 +18,12 @@ import { buildFixtureEntryBlocks, buildRawGzipTarball } from '@rattlebell/archiv
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { unpackArchive } from '@rattlebell/archive/unpack';
+import { capabilityReadingSchema } from '@rattlebell/contract/capabilities';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
 import type { KnownProof } from '../resolve/known-proof.ts';
-import type { ProjectWorkFolder } from './store.ts';
+import type { CapabilityReadingKey, ProjectWorkFolder, StoredEntry } from './store.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { findWritableEntryPaths, loadPermissionBits } from '../testing/permission-bits.ts';
@@ -123,6 +126,8 @@ const renameAsApfs = async (oldPath: PathLike, newPath: PathLike): Promise<void>
 
   return actualFileSystem.rename(oldPath, newPath);
 };
+
+const rmRefusal = Object.assign(new Error('EACCES: permission denied, rm'), { code: 'EACCES' });
 
 let testFolderPath = '';
 
@@ -961,6 +966,116 @@ describe('measureStoredEntry', () =>
   });
 });
 
+describe('the capability readings of a version', () =>
+{
+  const key: CapabilityReadingKey = {
+    name: filePathName,
+    version: versionSchema.parse('1.0.0-Alpha'),
+    integrity: goodIntegrity,
+    sourcesText: 'file_path and what stands below it',
+  };
+  const reading = capabilityReadingSchema.parse({
+    uses: [{
+      capability: 'any-io',
+      functions: [{ path: 'file_path::open', place: { path: 'src/lib.rt', line: 3, column: 1 } }],
+    }],
+    isComplete: true,
+  });
+  const laterReading: CapabilityReading = { uses: [], isComplete: false };
+  const entry: StoredEntry = {
+    kind: 'version',
+    name: key.name,
+    version: key.version,
+    integrity: key.integrity,
+    realFolderPath: '',
+  };
+
+  const getReadingFilePath = (): string =>
+  {
+    return join(
+      testFolderPath,
+      '.capabilities',
+      'file_path',
+      `1.0.0-!alpha+${goodHexDigest}`,
+      `${createHash('sha256').update(key.sourcesText).digest('hex')}.json`,
+    );
+  };
+
+  it('loads the one saved last for the sources, and none for other sources or another integrity', async () =>
+  {
+    const store = createPackageStore(testFolderPath);
+
+    expect(await store.loadCapabilityReading(key)).toBeNull();
+    expect(await store.saveCapabilityReading(key, laterReading)).toEqual({ success: true, value: null });
+    expect(await store.saveCapabilityReading(key, reading)).toEqual({ success: true, value: null });
+    expect(await store.loadCapabilityReading(key)).toEqual(reading);
+    expect(JSON.parse(await readFile(getReadingFilePath(), 'utf8'))).toEqual(reading);
+    expect(await store.loadCapabilityReading({ ...key, sourcesText: 'other sources' })).toBeNull();
+    expect(await store.loadCapabilityReading({ ...key, integrity: otherIntegrity })).toBeNull();
+  });
+
+  it.each([
+    { title: 'no JSON', content: '{ "uses": ' },
+    { title: 'JSON of another form', content: '{ "uses": [{ "capability": "flight" }] }' },
+  ])('reads a file that holds $title as none, and the next save replaces it', async (testCase) =>
+  {
+    const store = createPackageStore(testFolderPath);
+
+    getSpecValue(await store.saveCapabilityReading(key, reading));
+    await writeFile(getReadingFilePath(), testCase.content);
+
+    expect(await store.loadCapabilityReading(key)).toBeNull();
+
+    getSpecValue(await store.saveCapabilityReading(key, reading));
+
+    expect(await store.loadCapabilityReading(key)).toEqual(reading);
+  });
+
+  it('answers an error where it cannot keep one', async () =>
+  {
+    const store = createPackageStore(testFolderPath);
+
+    await writeFile(join(testFolderPath, '.capabilities'), 'a file');
+
+    expect(getSpecError(await store.saveCapabilityReading(key, reading)).code).toBe('file-system-failed');
+  });
+
+  it('go with their version, are no entry of the store, and count for no entry', async () =>
+  {
+    const store = createPackageStore(testFolderPath);
+
+    await addGoodVersion(store, '1.0.0-Alpha');
+    const bytesBefore = getSpecValue(await store.measureStoredEntry(entry));
+    getSpecValue(await store.saveCapabilityReading(key, reading));
+    getSpecValue(await store.saveCapabilityReading({ ...key, version: firstVersion }, reading));
+
+    expect(getSpecValue(await store.measureStoredEntry(entry))).toBe(bytesBefore);
+    expect(getSpecValue(await store.loadStoredEntries())).toMatchObject([{ kind: 'version', version: '1.0.0-Alpha' }]);
+
+    getSpecValue(await store.deleteStoredEntry(entry));
+
+    expect(await store.loadCapabilityReading(key)).toBeNull();
+    expect(await readdir(join(testFolderPath, '.capabilities', 'file_path'))).toEqual([`1.0.0+${goodHexDigest}`]);
+  });
+
+  it('are gone before the version is, so an interrupted delete leaves none behind for good', async () =>
+  {
+    const store = createPackageStore(testFolderPath);
+
+    await addGoodVersion(store, '1.0.0-Alpha');
+    getSpecValue(await store.saveCapabilityReading(key, reading));
+    vi.mocked(rm).mockRejectedValueOnce(rmRefusal);
+
+    expect(getSpecError(await store.deleteStoredEntry(entry)).code).toBe('file-system-failed');
+    expect(await store.has(key)).toBe(true);
+
+    getSpecValue(await store.deleteStoredEntry(entry));
+
+    expect(await readdir(testFolderPath)).toEqual(['.capabilities']);
+    expect(await readdir(join(testFolderPath, '.capabilities'))).toEqual([]);
+  });
+});
+
 describe('deleteStoredEntry', () =>
 {
   const firstEntry = {
@@ -1005,7 +1120,8 @@ describe('deleteStoredEntry', () =>
     const store = createPackageStore(testFolderPath);
 
     await addGoodVersion(store, '1.0.0');
-    vi.mocked(rm).mockRejectedValueOnce(Object.assign(new Error('EACCES: permission denied, rm'), { code: 'EACCES' }));
+    // The first call is for the readings of the version, which has none.
+    vi.mocked(rm).mockResolvedValueOnce(undefined).mockRejectedValueOnce(rmRefusal);
 
     const outcome = await store.deleteStoredEntry(firstEntry);
     const names = await readdir(join(testFolderPath, 'file_path'));
