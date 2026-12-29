@@ -1,9 +1,6 @@
 import type { TypeUse } from '@rattlebell/contract/contracts-document';
 
-import type { RattleTextPart } from '../rattle-paths.ts';
-
-import { joinNeighbors } from '../../lib/join-neighbors.ts';
-import { closingBracketsByOpening, getLastSegment, splitPathParts } from '../rattle-paths.ts';
+import { closingBracketsByOpening, getLastSegment, visitPathParts } from '../rattle-paths.ts';
 
 export type LinkedPart = {
   text: string;
@@ -20,125 +17,151 @@ export type LinkedText = {
 
 const listPaths = (typeText: string): string[] =>
 {
-  return splitPathParts(typeText).filter((part) => part.isPath).map((part) => part.text);
-};
+  const paths: string[] = [];
 
-type NamedType = {
-  // As the source writes it, such as `codec::Error`.
-  written: string;
-  resolvedPath: string;
-};
-
-// Which path each written name stands for. A name behind an alias or an import has another last name than its path, and
-// stands for none here.
-const listNamedTypes = (written: string, resolved: string): NamedType[] =>
-{
-  const writtenPaths = listPaths(written);
-  const resolvedPaths = listPaths(resolved);
-  const isSameShape = writtenPaths.length === resolvedPaths.length
-    && writtenPaths.every((path, index) => getLastSegment(path) === getLastSegment(resolvedPaths[index] ?? ''));
-
-  if (isSameShape)
+  visitPathParts(typeText, (part) =>
   {
-    return writtenPaths.flatMap((path, index) =>
+    if (part.isPath)
     {
-      const resolvedPath = resolvedPaths[index];
-
-      return resolvedPath === undefined ? [] : [{ written: path, resolvedPath: resolvedPath }];
-    });
-  }
-
-  const pathsByLastName = Map.groupBy(new Set(resolvedPaths), getLastSegment);
-
-  return writtenPaths.flatMap((path) =>
-  {
-    const [resolvedPath, ...otherPaths] = pathsByLastName.get(getLastSegment(path)) ?? [];
-
-    // Of two types with the last name, such as one an alias adds, nothing says which the word means.
-    return resolvedPath === undefined || otherPaths.length > 0 ? [] : [{ written: path, resolvedPath: resolvedPath }];
+      paths.push(part.text);
+    }
   });
+
+  return paths;
 };
 
-// By the name as the source writes it; null for a name two uses take for different types.
-const indexNamedTypes = (uses: TypeUse[]): Map<string, string | null> =>
+type TypeIndex = {
+  // By the name as the source writes it. Two different resolutions make that name ambiguous.
+  pathsByName: Map<string, string | null>;
+  // In the order of the first use, including a type hidden by an alias.
+  usedPaths: Set<string>;
+};
+
+const indexNamedTypes = (uses: TypeUse[]): TypeIndex =>
 {
-  const typePathsByName = new Map<string, string | null>();
+  const pathsByName = new Map<string, string | null>();
+  const usedPaths = new Set<string>();
+
+  const remember = (name: string, resolved: string): void =>
+  {
+    const known = pathsByName.get(name);
+
+    pathsByName.set(name, known === undefined || known === resolved ? resolved : null);
+  };
 
   for (const use of uses)
   {
-    const namedTypes = use.written === null ? [] : listNamedTypes(use.written, use.resolved);
+    const resolvedText: string = use.resolved;
+    const resolved = listPaths(resolvedText);
 
-    for (const { written, resolvedPath } of namedTypes)
+    for (const path of resolved)
     {
-      const known = typePathsByName.get(written);
+      usedPaths.add(path);
+    }
 
-      typePathsByName.set(written, known === undefined || known === resolvedPath ? resolvedPath : null);
+    if (use.written === null)
+    {
+      continue;
+    }
+
+    const written = use.written === resolvedText ? resolved : listPaths(use.written);
+    const sameShape = written === resolved || (written.length === resolved.length
+      && written.every((path, index) => getLastSegment(path) === getLastSegment(resolved[index] ?? '')));
+
+    if (sameShape)
+    {
+      written.forEach((name, index) =>
+      {
+        const path = resolved[index];
+
+        if (path !== undefined)
+        {
+          remember(name, path);
+        }
+      });
+      continue;
+    }
+
+    // An alias can change the shape. A last name then suffices only where it picks one path.
+    const byLastName = Map.groupBy(new Set(resolved), getLastSegment);
+
+    for (const name of written)
+    {
+      const paths = byLastName.get(getLastSegment(name));
+
+      if (paths?.length === 1 && paths[0] !== undefined)
+      {
+        remember(name, paths[0]);
+      }
     }
   }
 
-  return typePathsByName;
+  return { pathsByName: pathsByName, usedPaths: usedPaths };
 };
 
 const declaringWords = ['fn', 'struct', 'enum'];
 
-// The parts that stand where a type can, by their index. A parameter, a field, a variant, and the item itself can bear
-// the name of a type without naming it, and logic between braces names definitions of its own.
-const findTypePositions = (parts: RattleTextPart[]): Set<number> =>
+// Wait for the next word or punctuation before linking a name, since a colon makes it a field
+// or a parameter. Only the matching names need parts of their own in the result.
+const visitTypeWords = (text: string, visit: (path: string, end: number) => void): void =>
 {
-  const positions = new Set<number>();
-  // The innermost last. In logic only braces count, since it can hold a `<` that closes nowhere.
+  // In logic only braces count, since it can hold a `<` that closes nowhere.
   const openBrackets: { closing: string; isLogic: boolean; }[] = [];
-  const solidIndexes = [...parts.keys()].filter((index) => parts[index]?.text.trim() !== '');
+  let previous = '';
+  let previousEnd = 0;
+  let canLink = false;
+  let end = 0;
 
-  for (const [order, index] of solidIndexes.entries())
+  visitPathParts(text, (part) =>
   {
-    const part = parts[index];
-    const previousText = parts[solidIndexes[order - 1] ?? -1]?.text ?? '';
-    const nextText = parts[solidIndexes[order + 1] ?? -1]?.text ?? '';
-    const innermost = openBrackets.at(-1);
-    const text = part?.text ?? '';
-    const isInLogic = innermost?.isLogic === true;
+    const word = part.text;
+    end += word.length;
 
-    if (part?.isPath === true)
+    if (word.trim() === '')
     {
-      const isName = nextText === ':'
-        || previousText === "'"
-        || declaringWords.includes(previousText)
-        || (innermost?.closing === '}' && (previousText === '{' || previousText === ','));
-
-      if (!isInLogic && !isName)
-      {
-        positions.add(index);
-      }
-
-      continue;
+      return;
     }
 
-    const closing = closingBracketsByOpening.get(text);
-
-    if (closing !== undefined && (!isInLogic || text === '{'))
+    if (canLink && word !== ':')
     {
-      const opensLogic = text === '{' && (previousText === ':' || previousText === '=');
+      visit(previous, previousEnd);
+    }
+
+    const before = previous;
+    previous = word;
+    previousEnd = end;
+    const innermost = openBrackets.at(-1);
+    const isInLogic = innermost?.isLogic === true;
+    canLink = false;
+
+    if (part.isPath)
+    {
+      const isName = before === "'"
+        || declaringWords.includes(before)
+        || (innermost?.closing === '}' && (before === '{' || before === ','));
+
+      canLink = !isInLogic && !isName;
+      return;
+    }
+
+    const closing = closingBracketsByOpening.get(word);
+
+    if (closing !== undefined && (!isInLogic || word === '{'))
+    {
+      const opensLogic = word === '{' && (before === ':' || before === '=');
 
       openBrackets.push({ closing: closing, isLogic: isInLogic || opensLogic });
     }
-    else if (innermost?.closing === text && !(text === '>' && previousText === '-'))
+    else if (innermost?.closing === word && !(word === '>' && before === '-'))
     {
       openBrackets.pop();
     }
-  }
-
-  return positions;
-};
-
-const joinPlainParts = (parts: LinkedPart[]): LinkedPart[] =>
-{
-  return joinNeighbors(parts.filter((part) => part.text !== ''), (last, next) =>
-  {
-    return last.typePath === null && next.typePath === null
-      ? { text: `${last.text}${next.text}`, typePath: null }
-      : null;
   });
+
+  if (canLink)
+  {
+    visit(previous, previousEnd);
+  }
 };
 
 export const linkTypes = (params: {
@@ -148,30 +171,42 @@ export const linkTypes = (params: {
   typePaths: ReadonlySet<string>;
 }): LinkedText =>
 {
-  const typePathsByName = indexNamedTypes(params.uses);
-  const textParts = splitPathParts(params.text);
-  const typePositions = findTypePositions(textParts);
-  const linkedParts = textParts.flatMap((part, index): LinkedPart[] =>
+  const { pathsByName, usedPaths } = indexNamedTypes(params.uses);
+  const parts: LinkedPart[] = [];
+  let plainStart = 0;
+
+  if (pathsByName.size > 0 && !usedPaths.isDisjointFrom(params.typePaths))
   {
-    const typePath = typePositions.has(index) ? typePathsByName.get(part.text) ?? null : null;
-
-    if (typePath === null || !params.typePaths.has(typePath))
+    visitTypeWords(params.text, (word, end) =>
     {
-      return [{ text: part.text, typePath: null }];
-    }
+      const path = pathsByName.get(word);
 
-    const lastName = getLastSegment(part.text);
+      if (path === undefined || path === null || !params.typePaths.has(path))
+      {
+        return;
+      }
 
-    return [
-      { text: part.text.slice(0, part.text.length - lastName.length), typePath: null },
-      { text: lastName, typePath: typePath },
-    ];
-  });
-  const linkedPaths = new Set(linkedParts.map((part) => part.typePath));
-  const usedPaths = new Set(params.uses.flatMap((use) => listPaths(use.resolved)));
+      const last = getLastSegment(word);
+      const start = end - last.length;
+
+      if (start > plainStart)
+      {
+        parts.push({ text: params.text.slice(plainStart, start), typePath: null });
+      }
+
+      parts.push({ text: last, typePath: path });
+      plainStart = end;
+      usedPaths.delete(path);
+    });
+  }
+
+  if (plainStart < params.text.length)
+  {
+    parts.push({ text: params.text.slice(plainStart), typePath: null });
+  }
 
   return {
-    parts: joinPlainParts(linkedParts),
-    otherTypePaths: [...usedPaths].filter((path) => params.typePaths.has(path) && !linkedPaths.has(path)),
+    parts: parts,
+    otherTypePaths: [...usedPaths].filter((path) => params.typePaths.has(path)),
   };
 };

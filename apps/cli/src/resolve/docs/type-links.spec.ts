@@ -121,6 +121,61 @@ describe('linkTypes', () =>
 }`);
   });
 
+  it('keeps each plain span together across Unicode text, a qualifier and whitespace around a field name', () =>
+  {
+    const path = 'acme::Δ';
+    const linked = linkTypes({
+      text: 'fn 測る(Δ \n  : &m::Δ) -> Δ\t',
+      uses: [buildSpecTypeUse('m::Δ', path), buildSpecTypeUse('Δ', path)],
+      typePaths: new Set([path]),
+    });
+
+    expect(linked).toEqual({
+      parts: [
+        { text: 'fn 測る(Δ \n  : &m::', typePath: null },
+        { text: 'Δ', typePath: path },
+        { text: ') -> ', typePath: null },
+        { text: 'Δ', typePath: path },
+        { text: '\t', typePath: null },
+      ],
+      otherTypePaths: [],
+    });
+  });
+
+  it('counts an ambiguous name against both types and keeps the remaining types in order of use', () =>
+  {
+    const text = 'fn f(x: Square) -> Shape';
+    const linked = linkTypes({
+      text: text,
+      uses: [
+        buildSpecTypeUse('Square', 'Pair<a::Square, b::Square>'),
+        buildSpecTypeUse('Shape', 'acme::Shape'),
+        buildSpecTypeUse(null, 'b::Square'),
+        buildSpecTypeUse(null, 'acme::Extra'),
+      ],
+      typePaths: new Set(['acme::Extra', 'acme::Shape', 'b::Square', 'a::Square']),
+    });
+
+    expect(linked).toEqual({
+      parts: [
+        { text: 'fn f(x: Square) -> ', typePath: null },
+        { text: 'Shape', typePath: 'acme::Shape' },
+      ],
+      otherTypePaths: ['a::Square', 'b::Square', 'acme::Extra'],
+    });
+  });
+
+  it('keeps a single plain span for a foreign type and no span for an empty text', () =>
+  {
+    const params = { uses: [buildSpecTypeUse('Square', 'other::Square')], typePaths: typePaths };
+
+    expect(linkTypes({ ...params, text: 'Vec<Square>' })).toEqual({
+      parts: [{ text: 'Vec<Square>', typePath: null }],
+      otherTypePaths: [],
+    });
+    expect(linkTypes({ ...params, text: '' })).toEqual({ parts: [], otherTypePaths: [] });
+  });
+
   it.each(['', ' ', '::', '<<<}}}', 'a Square :::: Square\r\n\t"', '{'.repeat(300_000), 'Square<'.repeat(100_000)])(
     'gives any text back unchanged',
     (text) =>
