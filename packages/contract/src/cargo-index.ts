@@ -2,12 +2,19 @@ import { z } from 'zod';
 
 import type { ProofSystemIdentity } from './checks.ts';
 import type { CompilerIdentity } from './compilers.ts';
-import type { PackageName } from './names.ts';
+import type { CrateName, PackageName } from './names.ts';
 import type { PackageDocument, PackageVersion } from './package-document.ts';
 import type { Version } from './versions.ts';
 
+import { compareCodeUnits } from './code-unit-order.ts';
+import { CRATE_NAME_MAX_LENGTH } from './limits.ts';
 import { listedArchiveSchema } from './listed-toolchains.ts';
-import { listSortedPackageEntries, packageNameSchema } from './names.ts';
+import {
+  internalCrateNameSchema,
+  listSortedPackageEntries,
+  packageNameSchema,
+  splitInternalCrateName,
+} from './names.ts';
 import { findCountingCheck } from './package-document.ts';
 import { buildArchivePath } from './registry-layout.ts';
 import { compareVersions, integrityToHexDigest, versionSchema } from './versions.ts';
@@ -19,8 +26,13 @@ import { compareVersions, integrityToHexDigest, versionSchema } from './versions
 const refusedNameExpression = /^(?:rattle|cargo|antt|con|prn|aux|nul|com\d|lpt\d)$/u;
 
 const indexedNameSchema = packageNameSchema.refine(
-  (name) => name.length >= 3 && name.length <= 64 && !refusedNameExpression.test(name),
+  (name) => name.length >= 3 && name.length <= CRATE_NAME_MAX_LENGTH && !refusedNameExpression.test(name),
   'not a package name the index of cargo-rattle takes',
+);
+
+const indexedInternalCrateNameSchema = internalCrateNameSchema.refine(
+  (name) => name.length <= CRATE_NAME_MAX_LENGTH,
+  'not a name of an internal crate the index of cargo-rattle takes',
 );
 
 const indexedVersionSchema = versionSchema.refine(
@@ -42,6 +54,10 @@ export const cargoArchiveSchema = listedArchiveSchema.extend({
   sizeBytes: listedArchiveSchema.shape.sizeBytes.max(CARGO_ARCHIVE_MAX_BYTES),
   // The requires of the Rattle.json in the ZIP, since cargo-rattle refuses a record that says anything else.
   requires: z.record(indexedNameSchema, indexedVersionSchema),
+  // The crates of the ZIP beside the one of the package; empty for a ZIP stored without the field.
+  internalCrateNames: z.array(indexedInternalCrateNameSchema)
+    .refine((names) => new Set(names).size === names.length, 'names a crate twice')
+    .default([]),
 });
 
 export type CargoArchive = z.infer<typeof cargoArchiveSchema>;
@@ -79,7 +95,7 @@ type CargoIndexRecordVersion = {
   url: string;
   sha256: string;
   size: CargoArchive['sizeBytes'];
-  crates: PackageName[];
+  crates: CrateName[];
   requires: CargoArchive['requires'];
   license: PackageVersion['license'];
   rattlebell_check: {
@@ -113,6 +129,7 @@ const buildVersionRecords = (params: {
     || check?.state !== 'accepted'
     || params.archive === null
     || !indexedVersionSchema.safeParse(params.entry.version).success
+    || params.archive.internalCrateNames.some((name) => splitInternalCrateName(name).packageName !== params.name)
   )
   {
     return [];
@@ -124,7 +141,8 @@ const buildVersionRecords = (params: {
     url: `${params.origin}${buildArchivePath('cargoArchive', [params.name, params.entry.version])}`,
     sha256: integrityToHexDigest(params.archive.integrity),
     size: params.archive.sizeBytes,
-    crates: [params.name],
+    // In the one order cargo-rattle takes.
+    crates: [params.name, ...params.archive.internalCrateNames].toSorted(compareCodeUnits),
     requires: Object.fromEntries(listSortedPackageEntries(params.archive.requires)),
     license: params.entry.license,
     // The field that rattlebell adds to the format, which docs/cargo-index.md explains.

@@ -6,7 +6,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { packPackageFolder } from '@rattlebell/archive/pack';
-import { findPrivatePackageRefusal } from '@rattlebell/archive/rules';
+import { findPrivatePackageRefusal, formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   formatPackageDisplayName,
@@ -65,6 +65,14 @@ const formatUnsafeDependenciesPackedNotice = (unsafeNames: PackageName[]): strin
   const displayNames = formatPackageDisplayNames(unsafeNames);
 
   return `rattlebell.json lists ${displayNames} in unsafeDependencies; the package carries them as dependencies, so a project that installs it needs a version the platform accepted or its own entry in unsafeDependencies.`;
+};
+
+const formatNestedPackagesLeftOutNotice = (nestedPackagePaths: string[]): string =>
+{
+  // Someone else may have named a folder, so no character of it may steer the terminal that shows the notice.
+  const pathsText = nestedPackagePaths.map((nestedPackagePath) => formatAsciiJsonString(nestedPackagePath)).join(', ');
+
+  return `The package is packed without ${pathsText}, since a folder with a ${MANIFEST_FILE_NAME} of its own is another package, which is published from there.`;
 };
 
 const findFailedProofRefusal = (manifest: ProjectManifest): BellError | null =>
@@ -277,6 +285,11 @@ export const packPublishableProject = async (params: {
   if (unsafeNames.length > 0)
   {
     params.report({ kind: 'notice', text: formatUnsafeDependenciesPackedNotice(unsafeNames) });
+  }
+
+  if (packed.value.nestedPackagePaths.length > 0)
+  {
+    params.report({ kind: 'notice', text: formatNestedPackagesLeftOutNotice(packed.value.nestedPackagePaths) });
   }
 
   return packed;
