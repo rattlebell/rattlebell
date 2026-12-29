@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CommandDescription, CommandOptions } from '@rattlebell/contract/commands';
 
+import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { commandCatalogue, COMPLETION_SHELLS, globalCommandOptions } from '@rattlebell/contract/commands';
 
 import type { CommandEntry } from '../command.ts';
@@ -93,6 +94,8 @@ const tableWithLaunch = [...commands, launchCommand];
 // does, COMP_WORDS breaks a word at each = : and @.
 const completeInBash = (script: string, words: string[]): string[] =>
 {
+  skipWithoutPosixShell();
+
   const driver = `eval "$BEL_COMPLETION_SCRIPT"
 COMP_LINE="$BEL_COMPLETION_LINE"
 COMP_POINT=\${#COMP_LINE}

@@ -55,7 +55,7 @@ On macOS and Linux, with nothing else on the machine:
 curl -fsSL https://rattlebell.com/install | sh
 ```
 
-Or with the package manager you use:
+Or with the package manager you use, on Windows with npm:
 
 ```sh
 brew install rattlebell/rattlebell/rattlebell
@@ -134,23 +134,21 @@ Proved means that the code keeps the contracts it states. Whether they are the o
 
 As of 28 December 2026, with the rows where rattlebell is behind. Something here is wrong or out of date? [Tell us](https://github.com/rattlebell/rattlebell/issues/new/choose).
 
-|                                            | rattlebell | Rattlery | Maraca  | Rattle Registry | RattleRack |
-| ------------------------------------------ | ---------- | -------- | ------- | --------------- | ---------- |
-| Registry proves packages itself            | Perfect    | Good     | Good    | Weak            | Perfect    |
-| Refuses unproved versions by default       | Yes        | Partial  | Partial | No              | Yes        |
-| Waiting time for new versions              | Yes        | No       | Partial | No              | No         |
-| Runs published programs without a compiler | Yes        | No       | No      | No              | No         |
-| Packages listed                            | 94         | 191      | 3,461   | 144             | 34         |
-| Works in a Bazel project                   | No         | Yes      | Yes     | Yes             | Partial    |
-| Security advisories                        | No         | Yes      | No      | No              | Partial    |
+✅ yes · 🟡 partial · ❌ no, and for the proofs 💯 perfect · 👍 good · 👎 weak
+
+|                                            | rattlebell | Rattlery | Maraca | Rattle Registry | RattleRack |
+| ------------------------------------------ | :--------: | :------: | :----: | :-------------: | :--------: |
+| Registry proves packages itself            |     💯     |    👍    |   👍   |       👎        |     💯     |
+| Refuses unproved versions by default       |     ✅     |    🟡    |   🟡   |       ❌        |     ✅     |
+| Waiting time for new versions              |     ✅     |    ❌    |   🟡   |       ❌        |     ❌     |
+| Runs published programs without a compiler |     ✅     |    ❌    |   ❌   |       ❌        |     ❌     |
+| Packages listed                            |     94     |   191    | 3,461  |       144       |     34     |
+| Works in a Bazel project                   |     ❌     |    ✅    |   ✅   |       ✅        |     🟡     |
+| Security advisories                        |     ❌     |    ✅    |   ❌   |       ❌        |     🟡     |
 
 <!--
 The packages listed, as read on 28 December 2026: the package pages in https://rattlebell.com/sitemap.xml, the home pages of https://rattlery.dev and https://maraca.dev, and the entries of https://rattlerack.com/cans. The count of Rattle Registry has no source here yet.
 -->
-
-## An honest note
-
-rattlebell is in beta. Feature releases can break things, bugs happen, and security, the reason this project exists, is not yet proven in the wild. Try it, break it, tell us.
 
 ## What this repository is
 

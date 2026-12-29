@@ -1,7 +1,7 @@
 import type * as FileSystem from 'node:fs/promises';
 
-import { link, lstat, readdir, readFile, readlink, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { link, readdir, readFile, stat } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,14 +11,20 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { CompilerStore } from './compiler-store.ts';
 
-import { buildZstdArchive, compilerProofKitFixtureEntries } from '@rattlebell/archive/archive.fixtures';
+import {
+  buildSystemArchiveLink,
+  buildZstdArchive,
+  compilerProofKitFixtureEntries,
+  loadUnpackedArchiveLink,
+  toSystemFileMode,
+} from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specBuildBytes, specLockedRelease, specProofKitBytes } from '../testing/compiler-release.ts';
-import { loadPermissionBits } from '../testing/permission-bits.ts';
+import { findWritableEntryPaths, loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createCompilerStore, toLockedBuild } from './compiler-store.ts';
 
@@ -62,9 +68,20 @@ const listCompilerFolder = async (rootFolderPath: string): Promise<string[]> =>
   return (await readdir(join(rootFolderPath, formatCompilerKey(specLockedRelease.compiler)))).toSorted();
 };
 
+// Of a file that everybody may start and nobody may write.
+const readOnlyProgramBits = toSystemFileMode(0o555);
+
+const expectCoreLink = async (folderPath: string): Promise<void> =>
+{
+  expect(await loadUnpackedArchiveLink(join(folderPath, 'std', 'core.rts')))
+    .toEqual(buildSystemArchiveLink('core.rto', 'the object of core'));
+};
+
 const expectWholeRelease = async (folderPath: string): Promise<void> =>
 {
-  expect((await readdir(folderPath, { recursive: true })).toSorted()).toEqual([
+  const paths = await readdir(folderPath, { recursive: true });
+
+  expect(paths.map((path) => path.replaceAll(sep, '/')).toSorted()).toEqual([
     'VERSION',
     'prove',
     'prove/linux_logic.hashes',
@@ -77,9 +94,7 @@ const expectWholeRelease = async (folderPath: string): Promise<void> =>
     'std/core.rto',
     'std/core.rts',
   ]);
-  expect((await lstat(join(folderPath, 'std', 'core.rts'))).isSymbolicLink()).toBe(true);
-  expect(await readlink(join(folderPath, 'std', 'core.rts'))).toBe('core.rto');
-  expect(await readFile(join(folderPath, 'std', 'core.rts'), 'utf8')).toBe('the object of core');
+  await expectCoreLink(folderPath);
   expect(await readFile(join(folderPath, 'prove', 'linux_logic.hashes'), 'utf8')).toBe('hashes');
 };
 
@@ -96,9 +111,9 @@ describe('createCompilerStore', () =>
     expect(compilers.getFolderPath(lockedBuild)).toBe(folderPath);
     expect(await compilers.has(lockedBuild)).toBe(true);
     expect(await compilers.has(specLockedRelease)).toBe(false);
-    expect(await readlink(join(folderPath, 'std', 'core.rts'))).toBe('core.rto');
-    expect(await loadPermissionBits(join(folderPath, 'rattle'))).toBe(0o555);
-    expect(await loadPermissionBits(folderPath) & 0o222).toBe(0);
+    await expectCoreLink(folderPath);
+    expect(await loadPermissionBits(join(folderPath, 'rattle'))).toBe(readOnlyProgramBits);
+    expect(await findWritableEntryPaths([folderPath])).toEqual([]);
   });
 
   it('adds a proof kit as a whole release that shares the files of the build and keeps its links and modes', async () =>
@@ -133,7 +148,7 @@ describe('createCompilerStore', () =>
     const folderPath = getSpecValue(await addProofKit(compilers)).folderPath;
 
     await expectWholeRelease(folderPath);
-    expect(await loadPermissionBits(join(folderPath, 'rattle'))).toBe(0o555);
+    expect(await loadPermissionBits(join(folderPath, 'rattle'))).toBe(readOnlyProgramBits);
     expect((await stat(join(folderPath, 'rattle'))).ino).not.toBe((await stat(join(buildFolderPath, 'rattle'))).ino);
   });
 

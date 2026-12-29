@@ -1,25 +1,14 @@
 import { z } from 'zod';
 
-import { ARCHIVE_COMPRESSED_MAX_BYTES, VERSION_NOTICE_MESSAGE_MAX_LENGTH } from '../limits.ts';
+import { ARCHIVE_COMPRESSED_MAX_BYTES } from '../limits.ts';
 import { packageNameSchema } from '../names.ts';
-import { versionDeprecationSchema, versionNoticeRefusedCharacters, yankedVersionSchema } from '../package-document.ts';
+import { versionDeprecationSchema, yankedVersionSchema } from '../package-document.ts';
 import { integritySchema, rangeSchema, versionSchema } from '../versions.ts';
+import { versionNoticeMessageSchema } from './notice-text.ts';
 
 import type { RouteGroup } from './entry.ts';
 
 const uploadIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/u);
-
-// The message of a yank or a deprecation, one line of visible text. Each refusal ends a sentence that starts with what
-// was refused, such as `The option --message`. The joiners and the variation selectors a message may hold show nothing on
-// their own.
-const versionNoticeMessageSchema = z.string()
-  .trim()
-  .max(VERSION_NOTICE_MESSAGE_MAX_LENGTH, `is longer than ${VERSION_NOTICE_MESSAGE_MAX_LENGTH} characters`)
-  .refine(
-    (message) => message.search(versionNoticeRefusedCharacters) === -1,
-    { error: 'holds a line break, a control character, or a character that shows nothing', abort: true },
-  )
-  .regex(/[^\s\p{Default_Ignorable_Code_Point}]/u, 'holds no visible character');
 
 // The published versions a deprecation reaches: with null every one, prereleases included, and with a range each that
 // isVersionSatisfying of versions.ts admits. Every other version stays as it is, one published later included.

@@ -10,6 +10,8 @@ const SPEC_COLUMNS = 100;
 type SpecReaderOptions = {
   isVerbose?: boolean;
   platform?: string;
+  // The width of the terminal of a person.
+  columns?: number;
 };
 
 type BuildBlocks = (reader: OutputReader) => Block[];
@@ -23,7 +25,7 @@ const buildSpecReader = (form: OutputReader['form'], options: SpecReaderOptions)
 export const drawSpecPerson = (buildBlocks: BuildBlocks, options: SpecReaderOptions = {}): string =>
 {
   const blocks = buildBlocks(buildSpecReader('person', options));
-  const view = { columns: SPEC_COLUMNS, programName: 'b' };
+  const view = { columns: options.columns ?? SPEC_COLUMNS, programName: 'b' };
   const text = drawPersonBlocks(blocks, { ...view, hasColors: false });
   const coloredText = drawPersonBlocks(blocks, { ...view, hasColors: true });
 

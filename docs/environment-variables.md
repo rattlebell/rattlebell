@@ -21,11 +21,11 @@ The registry, when `--registry` is left out. With neither set, `bell` uses `http
 
 ## RATTLEBELL_HOME
 
-The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. A relative path counts from the folder the command runs in. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, the programs of [bell x](/docs/published-programs) and [bell add -g](/docs/published-programs#keep-a-program-as-a-command) under `<RATTLEBELL_HOME>/programs/`, and the records of what `bell add -g` keeps under `<RATTLEBELL_HOME>/kept-programs/`. The [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
+The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. A relative path counts from the folder the command runs in. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, the programs of [bell x](/docs/published-programs) and [bell add -g](/docs/published-programs#keep-a-program-as-a-command) under `<RATTLEBELL_HOME>/programs/`, and the records of what `bell add -g` keeps under `<RATTLEBELL_HOME>/kept-programs/`. The install with [curl](/docs/install-the-cli#curl) or [PowerShell](/docs/install-the-cli#powershell) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
 
 ## RATTLEBELL_BIN_DIR
 
-The folder in which [bell add -g](/docs/published-programs#keep-a-program-as-a-command) makes the commands it keeps, by default `~/.local/bin`. A relative path counts from the folder the command runs in, and an empty value counts as not set. The script of the [install with curl](/docs/install-the-cli#curl) reads the variable too, and links `bell` itself into that folder.
+The folder in which [bell add -g](/docs/published-programs#keep-a-program-as-a-command) makes the commands it keeps, by default `~/.local/bin`. A relative path counts from the folder the command runs in, and an empty value counts as not set. The script of the install with [curl](/docs/install-the-cli#curl) or [PowerShell](/docs/install-the-cli#powershell) reads the variable too, and puts `bell` itself into that folder.
 
 A change of the variable moves no command that is kept already: `bell update -g` and `bell remove -g` find each one where it was made. To move the commands of a package, run `bell remove -g <name>`, then `bell add -g <name>` with the new value.
 

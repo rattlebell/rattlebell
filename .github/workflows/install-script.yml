@@ -1,12 +1,13 @@
 name: Install script
 
-# Runs apps/cli/install.sh against npm and nodejs.org as a user does, on each change of it and once a week, since both
-# can change without a commit here.
+# Runs apps/cli/install.sh and apps/cli/install.ps1 against npm and nodejs.org as a user does, on each change of them
+# and once a week, since both can change without a commit here.
 on:
   pull_request:
     paths:
       - .github/workflows/install-script.yml
       - .tool-versions
+      - apps/cli/install.ps1
       - apps/cli/install.sh
   schedule:
     - cron: '41 5 * * 1'
@@ -24,12 +25,26 @@ jobs:
         with:
           persist-credentials: false
       - run: shellcheck apps/cli/install.sh
-      - name: Compare the pinned Node.js with .tool-versions and nodejs.org
+      # The runner image carries PSScriptAnalyzer, which answers what it finds and never fails a step by itself.
+      - name: Analyze install.ps1
+        shell: pwsh
         run: |
-          version="$(sed -n "s/^NODE_VERSION='\(.*\)'$/\1/p" apps/cli/install.sh)"
-          grep --line-regexp --fixed-strings "nodejs $version" .tool-versions
+          $settings = @{
+            Severity = 'Warning', 'Error'
+            Rules = @{ PSUseCompatibleSyntax = @{ Enable = $true; TargetVersions = '5.1', '7.0' } }
+          }
+          $findings = @(Invoke-ScriptAnalyzer -Path apps/cli/install.ps1 -Settings $settings)
+          $findings | ForEach-Object { "line $($_.Line), $($_.RuleName): $($_.Message)" }
+          exit [int] ($findings.Count -gt 0)
+      - name: Compare the pinned Node.js of both scripts with .tool-versions and nodejs.org
+        run: |
+          version="$(sed -n 's/^nodejs //p' .tool-versions)"
+          grep --line-regexp --fixed-strings "NODE_VERSION='$version'" apps/cli/install.sh
+          grep --line-regexp --fixed-strings "  \$nodeVersion = '$version'" apps/cli/install.ps1
           curl --fail --silent --show-error --location --output published.txt "https://nodejs.org/dist/v$version/SHASUMS256.txt"
-          grep --only-matching --extended-regexp '[0-9a-f]{64}  node-v[0-9a-z.-]+\.tar\.gz' apps/cli/install.sh > pinned.txt
+          for script in apps/cli/install.sh apps/cli/install.ps1; do
+            grep --only-matching --extended-regexp '[0-9a-f]{64}  node-v[0-9a-z.-]+\.(tar\.gz|zip)' "$script" >> pinned.txt
+          done
           while read -r line; do
             grep --line-regexp --fixed-strings "$line" published.txt
           done < pinned.txt
@@ -66,3 +81,88 @@ jobs:
           docker run --rm --interactive alpine:3 sh -c '
             apk add --quiet curl libstdc++ && sh && ~/.local/bin/bell --version
           ' < apps/cli/install.sh
+
+  install-on-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows PowerShell 5.1, which every Windows carries, and PowerShell 7.
+        shell: [powershell, pwsh]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Folders with a space and with a letter outside every code page, and a PATH without the Node.js of the runner.
+      - name: Choose the folders and the PATH
+        run: |
+          $homeFolder = "$env:RUNNER_TEMP\rattlebell home $([char] 0x4E16)"
+          $binFolder = "$env:RUNNER_TEMP\rattlebell commands"
+          $otherFolders = $env:Path -split ';' | Where-Object { $_ -and -not (Test-Path -LiteralPath "$_\node.exe") }
+          $path = (@($binFolder) + $otherFolders) -join ';'
+          $lines = "RATTLEBELL_HOME=$homeFolder", "RATTLEBELL_BIN_DIR=$binFolder", "PATH=$path"
+          [IO.File]::AppendAllLines($env:GITHUB_ENV, [string[]] $lines)
+      - name: Leave a command of another install alone
+        run: |
+          $env:RATTLEBELL_BIN_DIR = "$env:RUNNER_TEMP\foreign"
+          New-Item -ItemType Directory -Path $env:RATTLEBELL_BIN_DIR | Out-Null
+          Copy-Item -LiteralPath "$env:SystemRoot\System32\where.exe" -Destination "$env:RATTLEBELL_BIN_DIR\bell.exe"
+          $message = ''
+          try {
+            Get-Content -Raw -LiteralPath apps/cli/install.ps1 | Invoke-Expression
+          }
+          catch {
+            $message = $_.Exception.Message
+          }
+          $message
+          if ($message -notlike '*bell.exe exists and is not of this script*') { throw 'The script did not stop.' }
+      # An older release first, so the next run is an update that replaces it; the last run finds nothing to do.
+      - name: Install and update
+        run: |
+          $script = Get-Content -Raw -LiteralPath apps/cli/install.ps1
+          & ([scriptblock]::Create($script)) 0.11.0
+          # What a run that was stopped two days ago left behind, which the update deletes.
+          $leftover = New-Item -ItemType Directory -Path "$env:RATTLEBELL_HOME\cli\.staging.stopped"
+          $leftover.LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-2)
+          foreach ($run in 'update', 'repeat') {
+            $report = $script | Invoke-Expression 6>&1 | Out-String
+            $report
+            if ($report -cmatch 'PATH') { throw 'The script does not find its own bell in the PATH.' }
+          }
+          $versions = @(Get-ChildItem -LiteralPath "$env:RATTLEBELL_HOME\cli" -Directory -Force | ForEach-Object Name)
+          $versions
+          if ($versions.Count -ne 2) { throw 'cli holds more than one Node.js and one bell, or less.' }
+      - name: Start bell under its names
+        run: |
+          foreach ($name in 'bell', 'b', 'rattlebell') {
+            $version = @(& $name --version)[0]
+            "$name $version"
+            if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+') { throw "$name printed no version." }
+          }
+          if ((Get-Command b).Source -ne "$env:RATTLEBELL_BIN_DIR\b.exe") { throw 'Another b ran.' }
+      # A program that prints its arguments stands in for bell, so the launcher is proved apart from it.
+      - name: Hand on the arguments and the exit code
+        run: |
+          $cliFolder = "$env:RATTLEBELL_HOME\cli"
+          $program = 'console.log(JSON.stringify(process.argv.slice(2)), process.env.RATTLEBELL_CALLED_AS); process.exitCode = 7;'
+          [IO.File]::WriteAllText("$cliFolder\arguments.mjs", $program)
+          $nodePath = [IO.File]::ReadAllLines("$cliFolder\current.txt")[0]
+          [IO.File]::WriteAllLines("$cliFolder\current.txt", [string[]] ($nodePath, 'arguments.mjs'))
+          function Assert-Call([string] $Printed, [string] $Expected) {
+            "$Printed, exit code $LASTEXITCODE"
+            if ($LASTEXITCODE -ne 7) { throw 'The exit code changed on the way.' }
+            if ($Printed -cne $Expected) { throw "Expected $Expected" }
+          }
+          $printed = b run --bin serve -- --port 'a^b' 'a b'
+          Assert-Call $printed '["run","--bin","serve","--","--port","a^b","a b"] b'
+          $printed = bell add @acme/strings@^2.1.0
+          Assert-Call $printed '["add","@acme/strings@^2.1.0"] bell'
+          # In cmd a range with ^ stands in double quotes, as docs/install-the-cli.md says.
+          Set-Content -LiteralPath "$env:RUNNER_TEMP\call.cmd" -Value '@bell add "@acme/strings@^2.1.0"'
+          $printed = & "$env:RUNNER_TEMP\call.cmd"
+          Assert-Call $printed '["add","@acme/strings@^2.1.0"] bell'
+          exit 0

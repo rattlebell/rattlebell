@@ -8,7 +8,7 @@ import { versionSchema } from './versions.ts';
 export const packageScoreSchema = z.number().int().min(0).max(100);
 
 // What a function can prove about itself in its contract. Each list of this file is closed: a client refuses a value it
-// does not know.
+// does not know. Only a contracts document as the registry serves it leaves out a finding with an unknown claim instead.
 export const scoredDimensions = [
   'never-panics',
   'terminates',
@@ -22,7 +22,7 @@ export const scoredDimensions = [
   'mutation-determined',
 ] as const;
 
-const scoredDimensionSchema = z.enum(scoredDimensions);
+export const scoredDimensionSchema = z.enum(scoredDimensions);
 
 export type ScoredDimension = z.infer<typeof scoredDimensionSchema>;
 

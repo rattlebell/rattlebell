@@ -105,6 +105,14 @@ The owner of a package yanks such a version with `bell yank` and a message, such
 
 A yank removes no tarball and changes no lockfile. A project that already locked the version keeps installing it, and `bell install`, `bell add`, and `bell remove` report it there with the message of its yank; moving off it is up to the project. [bell audit](/docs/installing#bell-audit) lists every such version of the lockfile and fails a job of CI on one. See [Unpublishing](/docs/unpublishing#yanking).
 
+## Advisories
+
+They protect against a known weakness that the users of a package never hear of.
+
+The owner of a package files an advisory with `bell advisory file`. It says which versions have the weakness, how bad it is, and which version fixes it. Everyone can read it with `bell advisory ls` and `bell advisory info`, and it can be withdrawn but never deleted.
+
+An advisory keeps no version from being installed, and `bell audit` and the installs do not read advisories yet. To keep new installs off the affected versions, the owner yanks them too. The registry at rattlebell.com does not take advisories yet. See [Security advisories](/docs/advisories), also for how to report a weakness that is not public yet.
+
 ## Who owns a name
 
 It protects against someone else publishing under your name, and against whoever registers the login of a renamed or deleted GitHub organization taking over its scope.

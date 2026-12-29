@@ -43,6 +43,7 @@ export const docNavigation: DocNavigationGroup[] = [
       'publishing',
       'unpublishing',
       'deprecating',
+      'advisories',
       'ci',
       'trusted-publishing',
       'cargo-index',

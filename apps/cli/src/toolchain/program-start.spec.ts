@@ -34,7 +34,12 @@ describe('createProgramStart', () =>
   };
   const unsharedScript: RunningScript = { ...sharedScript, isInterruptShared: false };
 
-  it.each<{ title: string; isInterruptShared: boolean; scripts: RunningScript[]; signals: string; }>([
+  it.skipIf(process.platform === 'win32').each<{
+    title: string;
+    isInterruptShared: boolean;
+    scripts: RunningScript[];
+    signals: string;
+  }>([
     {
       title: 'passes SIGINT on where nothing else sends it',
       isInterruptShared: false,
@@ -103,7 +108,7 @@ describe('runHostProcess', () =>
           events.push(event);
         },
       }),
-      command: ['/bin/sh', '-c', 'echo one; exit 3'],
+      command: [process.execPath, '--eval', `console.log('one'); process.exitCode = 3;`],
       folderPath: await createTemporaryFolder(),
       env: specEnv,
       refusedFix: 'Run it elsewhere.',
@@ -135,14 +140,19 @@ describe('runHostProcess', () =>
         },
         report: refuseSpecEvent,
       }),
-      command: ['/bin/sh', '-c', 'echo "$1" > seen; exit 4', 'sh', 'ada'],
+      command: [
+        process.execPath,
+        '--eval',
+        `require('node:fs').writeFileSync('seen', process.argv[1]); process.exitCode = 4;`,
+        'ada',
+      ],
       folderPath: folderPath,
       env: specEnv,
       refusedFix: 'Run it elsewhere.',
     });
 
     expect(getSpecValue(end)).toEqual({ kind: 'exited', exitCode: 4 });
-    expect(await readFile(join(folderPath, 'seen'), 'utf8')).toBe('ada\n');
+    expect(await readFile(join(folderPath, 'seen'), 'utf8')).toBe('ada');
     expect(calls).toEqual(['release']);
   });
 

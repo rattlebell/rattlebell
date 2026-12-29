@@ -80,6 +80,15 @@ app → json
     }
   });
 
+  it('writes each line of a quote as it is, but for its control characters', () =>
+  {
+    const quote: Block = { kind: 'quote', text: `Call:\n\n\tjoin(a,  b)\n    ${'word '.repeat(40)}end\x1b[2J` };
+
+    expect(drawPlainBlocks([{ kind: 'section', title: 'Details', body: [quote] }])).toBe(
+      `Details:\n  Call:\n\n  \tjoin(a,  b)\n      ${'word '.repeat(40)}end\n`,
+    );
+  });
+
   it('writes nothing for no block', () =>
   {
     expect(drawPlainBlocks([])).toBe('');

@@ -104,6 +104,13 @@ type BlockVerbatim = {
   text: string;
 };
 
+// A text of several lines that somebody else wrote, such as the details of an advisory. Each line keeps its indent, and
+// no part of one starts further left than bell put the block.
+type BlockQuote = {
+  kind: 'quote';
+  text: string;
+};
+
 export type Block =
   | BlockStatus
   | BlockNote
@@ -112,7 +119,10 @@ export type Block =
   | BlockBar
   | BlockTree
   | BlockNext
-  | BlockVerbatim;
+  | BlockVerbatim
+  | BlockQuote;
+
+export type Fact = [label: string, text: string];
 
 export type OutputForm = 'person' | 'plain';
 
@@ -154,6 +164,16 @@ export const buildNote = (...lines: RichText[]): Block =>
 export const buildAside = (text: string): Span[] =>
 {
   return [{ role: 'aside', text: text }];
+};
+
+// Each text stands behind a label of bell, so one of a stranger passes for no other row.
+export const buildFactTable = (facts: Fact[]): Block =>
+{
+  return {
+    kind: 'table',
+    header: null,
+    rows: facts.map(([label, text]): RichText[] => [buildAside(label), text]),
+  };
 };
 
 export const buildNext = (...steps: NextStep[]): Block =>
