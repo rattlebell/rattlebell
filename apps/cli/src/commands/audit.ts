@@ -19,6 +19,8 @@ import type { FixStep, HeldFix } from '../resolve/held-fix.ts';
 import type {
   AdvisoryReport,
   LockedVersionFinding,
+  LockedVersionFindingAdvisory,
+  LockedVersionFindingBesideAdvisory,
   LockedVersionFindings,
   UncheckedPackage,
 } from '../resolve/locked-versions.ts';
@@ -48,8 +50,6 @@ import { emptyAuditFix, installAdvisoryFix, listAuditFixBlocks, loadAdvisoryFix 
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
-type AdvisoryFinding = Extract<LockedVersionFinding, { kind: 'advisory'; }>;
-
 // When a version no advisory reaches installs, and how to take it before.
 type FixedReleaseAge = {
   version: Version;
@@ -58,12 +58,12 @@ type FixedReleaseAge = {
   steps: FixStep[];
 };
 
-type AgedAdvisoryFinding = AdvisoryFinding & {
+type AgedAdvisoryFinding = LockedVersionFindingAdvisory & {
   // null unless the minimum release age alone holds the fix of the package back, and where no fix could be planned.
   fixedReleaseAge: FixedReleaseAge | null;
 };
 
-type AuditFinding = (AgedAdvisoryFinding | Exclude<LockedVersionFinding, AdvisoryFinding>) & {
+type AuditFinding = (AgedAdvisoryFinding | LockedVersionFindingBesideAdvisory) & {
   // The shortest chain from a direct dependency of the project to the package, the first bell why lists; empty when no
   // dependency leads to it any more.
   chain: DependencyChainLink[];
@@ -372,6 +372,15 @@ export const auditCommand: Command<'audit', AuditResult> = {
     if (!input.options.fix)
     {
       // The audit answers from the lockfile alone, so a plan that needs more and does not load costs only the wait.
+      if (!loaded.success)
+      {
+        context.report({
+          kind: 'notice',
+          text:
+            `The audit could not plan a fix, so it does not say when a version no advisory reaches installs. ${loaded.error.message}`,
+        });
+      }
+
       return {
         success: true,
         value: buildResult({
