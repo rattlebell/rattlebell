@@ -7,11 +7,10 @@ import type { SpecBisect } from './bisect.fixtures.ts';
 import type { BisectedVersion } from './changes.ts';
 import type { Restore } from './restore.ts';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
-
 import { getSpecError, getSpecValue } from '../../testing/bell-result.ts';
-import { buildSpecBisectInputs, specDocumentError } from './bisect.fixtures.ts';
+import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
+import { listSpecVersions, specDocumentError } from '../../testing/resolver-world.ts';
+import { buildSpecBisectInputs } from './bisect.fixtures.ts';
 import { loadRestore } from './restore.ts';
 
 type RestoreFixture = Omit<SpecBisect, 'earlier'> & {
@@ -27,9 +26,9 @@ type SpecRestoredChange = {
 
 const parseBisectedVersion = (text: string): BisectedVersion =>
 {
-  const [name, version] = text.split(' ');
+  const [name = '', version = ''] = text.split(' ');
 
-  return { name: packageNameSchema.parse(name), version: versionSchema.parse(version) };
+  return { name: toSpecName(name), version: toSpecVersion(version) };
 };
 
 const loadSpecRestore = (fixture: RestoreFixture, changes: SpecRestoredChange[]): Promise<BellResult<Restore>> =>
@@ -47,11 +46,6 @@ const loadSpecRestore = (fixture: RestoreFixture, changes: SpecRestoredChange[])
   });
 };
 
-const listVersions = (...versions: string[]): SpecAgedVersion[] =>
-{
-  return versions.map((version) => ({ version: version }));
-};
-
 const yankedVersion: SpecAgedVersion = {
   version: '1.0.0',
   yank: { message: 'Broken.', yankedAt: '2026-05-20T00:00:00.000Z' },
@@ -59,7 +53,7 @@ const yankedVersion: SpecAgedVersion = {
 
 const jsonAndYaml: RestoreFixture = {
   project: { dependencies: { json: '*', yaml: '*' } },
-  packages: { json: listVersions('1.0.0', '1.1.0', '2.0.0'), yaml: listVersions('1.0.0', '2.0.0') },
+  packages: { json: listSpecVersions('1.0.0', '1.1.0', '2.0.0'), yaml: listSpecVersions('1.0.0', '2.0.0') },
   current: { json: '2.0.0', yaml: '2.0.0' },
 };
 
@@ -72,7 +66,7 @@ const httpWithJson: RestoreFixture = {
       { version: '1.5.0', dependencies: { json: '*' } },
       { version: '2.0.0', dependencies: { json: '^2.0.0' } },
     ],
-    json: listVersions('1.0.0', '2.0.0'),
+    json: listSpecVersions('1.0.0', '2.0.0'),
   },
   current: { http: '2.0.0', json: '2.0.0' },
 };
@@ -162,7 +156,7 @@ describe('loadRestore', () =>
           { version: '1.0.0', dependencies: { json: '^1.0.0' } },
           { version: '2.0.0', dependencies: { json: '^2.0.0' } },
         ],
-        json: listVersions('1.0.0', '2.0.0'),
+        json: listSpecVersions('1.0.0', '2.0.0'),
       },
       current: { http: '2.0.0', json: '2.0.0' },
     }, [{ culprits: ['json 1.0.0', 'http 1.0.0'] }]);
@@ -203,7 +197,7 @@ describe('loadRestore', () =>
           { version: '1.0.0', dependencies: { json: '^1.0.0' } },
           { version: '2.0.0', dependencies: { json: '^2.0.0' } },
         ],
-        json: listVersions('1.0.0', '1.1.0', '2.0.0'),
+        json: listSpecVersions('1.0.0', '1.1.0', '2.0.0'),
       },
     };
     const joint = await loadSpecRestore(fixture, [{ culprits: ['http 1.0.0'], others: ['json 1.0.0'] }]);
@@ -270,7 +264,7 @@ describe('loadRestore', () =>
 
   it('ends with the error of a search', async () =>
   {
-    const fixture = { ...jsonAndYaml, packages: { json: listVersions('1.0.0', '2.0.0') } };
+    const fixture = { ...jsonAndYaml, packages: { json: listSpecVersions('1.0.0', '2.0.0') } };
     const restore = await loadSpecRestore(fixture, [{ culprits: ['json 1.0.0'] }]);
 
     expect(getSpecError(restore)).toEqual(specDocumentError);

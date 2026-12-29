@@ -3,42 +3,31 @@ import { describe, expect, it } from 'vitest';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 
 import type { SpecBisect } from './bisect.fixtures.ts';
-import type { BisectedVersion } from './changes.ts';
 import type { BisectStateRecord, FoundCulprit, RecordedState } from './found-culprits.ts';
 import type { BisectEndFound } from './search.ts';
 
+import { buildTimedOutAnswer, notReachedAnswer } from '@rattlebell/contract/reported-text';
+
 import { getSpecValue } from '../../testing/bell-result.ts';
-import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
 import {
   buildSpecCrateAnswer,
-  buildSpecGoalsAnswer,
   specAcceptedAnswer,
   specDependencyRefusedAnswer,
-  specOpenGoal,
+  specRefusedAnswer,
 } from '../../testing/proof-system.ts';
-import { buildSpecBisectInputs, specBisectPlan } from './bisect.fixtures.ts';
+import { buildSpecBisectInputs, listSpecBisectedVersions, specBisectPlan } from './bisect.fixtures.ts';
 import { listStateVersions, loadStateGraph, planBisect } from './changes.ts';
 import { buildProvedRecord, listFoundCulprits, listRestoredChanges, recordToAnswer } from './found-culprits.ts';
 import { findNextMove } from './search.ts';
 
-const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 60 } };
-const notReachedAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
+const timedOutAnswer = buildTimedOutAnswer(60);
 const uncheckableAnswer: CheckAnswer = {
   state: 'uncheckable',
   cause: { kind: 'setting-unsupported', settings: ['axiom'] },
 };
-const refusedAnswer = buildSpecGoalsAnswer([specOpenGoal]);
 
-const refusedCrate = buildSpecCrateAnswer('app', refusedAnswer);
+const refusedCrate = buildSpecCrateAnswer('app', specRefusedAnswer);
 const acceptedCrate = buildSpecCrateAnswer('geometry', specAcceptedAnswer);
-
-const buildVersions = (versions: Record<string, string>): BisectedVersion[] =>
-{
-  return Object.entries(versions).map(([name, version]) =>
-  {
-    return { name: toSpecName(name), version: toSpecVersion(version) };
-  });
-};
 
 const buildAcceptedState = (state: number[]): RecordedState =>
 {
@@ -123,7 +112,7 @@ describe('buildProvedRecord', () =>
     { title: 'an uncheckable package', answers: [uncheckableAnswer], answer: 'uncheckable', unprovedCount: 1 },
   ])('answers $answer for $title', ({ answers, answer, unprovedCount }) =>
   {
-    const versions = buildVersions({ json: '1.0.0' });
+    const versions = listSpecBisectedVersions({ json: '1.0.0' });
     const record = buildProvedRecord(versions, answers.map((crateAnswer) => buildSpecCrateAnswer('app', crateAnswer)));
 
     expect(record).toMatchObject({ kind: 'proved', versions: versions, answer: answer });
@@ -250,7 +239,7 @@ describe('listFoundCulprits', () =>
   {
     const culprits = await searchSpecCulprits(httpWithJson, (versions) =>
     {
-      return versions['http'] === '1.0.0' ? specAcceptedAnswer : refusedAnswer;
+      return versions['http'] === '1.0.0' ? specAcceptedAnswer : specRefusedAnswer;
     });
 
     expect(culprits).toMatchObject([{
@@ -268,7 +257,7 @@ describe('listFoundCulprits', () =>
         return timedOutAnswer;
       }
 
-      return versions['http'] === '1.0.0' ? specAcceptedAnswer : refusedAnswer;
+      return versions['http'] === '1.0.0' ? specAcceptedAnswer : specRefusedAnswer;
     });
 
     expect(culprits).toMatchObject([{
@@ -295,8 +284,14 @@ describe('listRestoredChanges', () =>
     ]);
 
     expect(changes).toEqual([
-      { culprits: buildVersions({ yaml: '2.0.0' }), packages: buildVersions({ yaml: '2.0.0' }) },
-      { culprits: buildVersions({ json: '1.2.0' }), packages: buildVersions({ http: '1.0.0', json: '1.2.0' }) },
+      {
+        culprits: listSpecBisectedVersions({ yaml: '2.0.0' }),
+        packages: listSpecBisectedVersions({ yaml: '2.0.0' }),
+      },
+      {
+        culprits: listSpecBisectedVersions({ json: '1.2.0' }),
+        packages: listSpecBisectedVersions({ http: '1.0.0', json: '1.2.0' }),
+      },
     ]);
   });
 });

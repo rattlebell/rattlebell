@@ -1,37 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
-import type { PackageName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
-
 import type { BisectOutcome } from './bisect-result.ts';
 import type { BisectPlan } from './changes.ts';
 import type { BisectEnd, BisectEndFound } from './search.ts';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
-import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
-import { versionSchema } from '@rattlebell/contract/versions';
-
+import {
+  buildSpecBisectResult,
+  buildSpecCulprit,
+  buildSpecCulpritPackage,
+  buildSpecFoundOutcome,
+  buildSpecReplacedStart,
+} from './bisect-result.fixtures.ts';
 import { bisectEndToOutcome, getBisectExitStatus, listChangeNames } from './bisect-result.ts';
 import { specBisectPlan } from './bisect.fixtures.ts';
 
-const parseName = (name: string): PackageName =>
-{
-  return packageNameSchema.parse(name);
-};
-
-const parseVersion = (version: string): Version =>
-{
-  return versionSchema.parse(version);
-};
-
 const planWithReplacedStart: BisectPlan = {
   ...specBisectPlan,
-  replacedStarts: [{
-    name: parseName('json'),
-    earlierVersion: parseVersion('0.9.0'),
-    startVersion: parseVersion('1.0.0'),
-    refusal: null,
-  }],
+  replacedStarts: [buildSpecReplacedStart(['json', '0.9.0', '1.0.0'], null)],
 };
 
 describe('listChangeNames', () =>
@@ -86,28 +71,11 @@ describe('bisectEndToOutcome', () =>
 
 describe('getBisectExitStatus', () =>
 {
-  const culprit = {
-    packages: [{
-      name: parseName('json'),
-      lastGoodVersion: parseVersion('1.0.0'),
-      firstBadVersion: parseVersion('2.0.0'),
-      comparison: { kind: 'not-compared' as const, reason: 'The registry did not answer.' },
-    }] satisfies [object],
-    unproved: [],
-    leftOut: [],
-  };
+  const culprit = buildSpecCulprit([buildSpecCulpritPackage(['json', '1.0.0', '2.0.0'])]);
 
   it.each<{ outcome: BisectOutcome; status: number; }>([
     { outcome: { kind: 'nothing-broken' }, status: 0 },
-    {
-      outcome: {
-        kind: 'found',
-        culprits: [culprit],
-        openPartners: [],
-        restore: { kind: 'unsettled', reason: 'The registry did not answer.' },
-      },
-      status: 2,
-    },
+    { outcome: buildSpecFoundOutcome([culprit]), status: 2 },
     { outcome: { kind: 'current-unanswered' }, status: 3 },
     { outcome: { kind: 'earlier-unanswered' }, status: 3 },
     { outcome: { kind: 'earlier-unreachable' }, status: 3 },
@@ -116,14 +84,6 @@ describe('getBisectExitStatus', () =>
     { outcome: { kind: 'interrupted' }, status: 130 },
   ])('answers $status for $outcome.kind', ({ outcome, status }) =>
   {
-    const result = {
-      compiler: specCompiler,
-      earlier: { kind: 'commit' as const, commit: 'a'.repeat(40) },
-      replacedStarts: [],
-      states: [],
-      outcome: outcome,
-    };
-
-    expect(getBisectExitStatus(result)).toBe(status);
+    expect(getBisectExitStatus(buildSpecBisectResult(outcome))).toBe(status);
   });
 });

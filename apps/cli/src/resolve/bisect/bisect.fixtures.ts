@@ -1,20 +1,22 @@
-import type { BellError } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { SpecProjectManifestFields } from '@rattlebell/contract/manifest.fixtures';
-import type { PackageDocument } from '@rattlebell/contract/package-document';
 
-import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures';
-import { packageNameSchema } from '@rattlebell/contract/names';
 
 import type { SpecAgedVersion } from '../../testing/package-documents.ts';
-import type { BisectInputs, BisectPlan } from './changes.ts';
+import type { SpecLockedToolchains, SpecPublishedVersion } from '../../testing/resolver-world.ts';
+import type { BisectedVersion, BisectInputs, BisectPlan } from './changes.ts';
 
 import { listLockedRegistryVersions } from '../../lib/locked-packages.ts';
 import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
-import { buildSpecAgedPackageDocument, buildSpecIntegrity } from '../../testing/package-documents.ts';
-
-const NOW = new Date('2026-06-01T00:00:00.000Z');
+import {
+  buildSpecDocumentLoader,
+  buildSpecDocuments,
+  buildSpecLocals,
+  buildSpecVersionsLockfile,
+  listSpecPublishedVersions,
+  specResolverNow,
+} from '../../testing/resolver-world.ts';
 
 export type SpecBisect = {
   project: SpecProjectManifestFields;
@@ -27,66 +29,62 @@ export type SpecBisect = {
   locals?: Record<string, Record<string, string>>;
 };
 
-export const specDocumentError: BellError = {
-  code: 'registry-unreachable',
-  message: 'The registry did not answer.',
-  fix: 'Run the command again.',
-};
-
-const buildLockfile = (versions: Record<string, string>, locals: SpecBisect['locals'] = {}): LockfileFormat2 =>
+// The inputs between two lockfiles, each given by the version of its packages of the registry.
+export const buildSpecPublishedBisectInputs = (
+  params: Omit<BisectInputs, 'earlier' | 'current'> & {
+    published: SpecPublishedVersion[];
+    toolchains: SpecLockedToolchains;
+    earlier: Record<string, string>;
+    current: Record<string, string>;
+  },
+): BisectInputs =>
 {
-  const registryEntries = Object.entries(versions).map(([name, version]): [string, object] =>
+  const buildLockfile = (versions: Record<string, string>): LockfileFormat2 =>
   {
-    return [name, {
-      source: 'registry',
-      version: version,
-      integrity: buildSpecIntegrity(name, version),
-      dependencies: [],
-    }];
-  });
-  const pathEntries = Object.entries(locals).map(([name, dependencies]): [string, object] =>
-  {
-    return [name, { source: 'path', path: `../${name}`, dependencies: Object.keys(dependencies) }];
-  });
+    return buildSpecVersionsLockfile({
+      versions: versions,
+      published: params.published,
+      locals: params.locals,
+      toolchains: params.toolchains,
+    });
+  };
 
-  return lockfileFormat2Schema.parse({
-    formatVersion: 2,
-    packages: Object.fromEntries([...registryEntries, ...pathEntries]),
-  });
+  return {
+    root: params.root,
+    compiler: params.compiler,
+    locals: params.locals,
+    loadDocument: params.loadDocument,
+    now: params.now,
+    earlier: buildLockfile(params.earlier),
+    current: buildLockfile(params.current),
+  };
 };
 
 // A package that packages leaves out does not load.
 export const buildSpecBisectInputs = (fixture: SpecBisect): BisectInputs =>
 {
-  const documents = Object.entries(fixture.packages).map(([name, versions]): PackageDocument =>
-  {
-    return buildSpecAgedPackageDocument({ name: name, now: NOW, versions: versions });
-  });
+  const documents = buildSpecDocuments(fixture.packages);
 
-  return {
+  return buildSpecPublishedBisectInputs({
     root: buildSpecProjectManifest('app', fixture.project),
     compiler: null,
-    locals: Object.fromEntries(
-      Object.entries(fixture.locals ?? {}).map(([name, dependencies]) =>
-      {
-        return [
-          packageNameSchema.parse(name),
-          { manifest: buildSpecProjectManifest(name, { dependencies: dependencies }), path: `../${name}` },
-        ];
-      }),
-    ),
-    loadDocument: (name) =>
-    {
-      const document = documents.find((candidate) => candidate.name === name);
+    locals: buildSpecLocals(fixture.locals),
+    loadDocument: buildSpecDocumentLoader(documents),
+    now: specResolverNow,
+    published: listSpecPublishedVersions(documents),
+    toolchains: {},
+    earlier: fixture.earlier,
+    current: fixture.current,
+  });
+};
 
-      return Promise.resolve(
-        document === undefined ? { success: false, error: specDocumentError } : { success: true, value: document },
-      );
-    },
-    now: NOW,
-    earlier: buildLockfile(fixture.earlier, fixture.locals),
-    current: buildLockfile(fixture.current, fixture.locals),
-  };
+// Of the version of each package, by name.
+export const listSpecBisectedVersions = (versions: Record<string, string>): BisectedVersion[] =>
+{
+  return Object.entries(versions).map(([name, version]) =>
+  {
+    return { name: toSpecName(name), version: toSpecVersion(version) };
+  });
 };
 
 // http and json only fit together, and yaml stands behind them.

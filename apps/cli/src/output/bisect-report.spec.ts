@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { BisectOutcome, BisectResult } from '../resolve/bisect/bisect-result.ts';
 import type { Restore } from '../resolve/bisect/restore.ts';
 
-import { drawSpecResult } from '../testing/drawn-output.ts';
-import { buildSpecGoalsAnswer, specAcceptedAnswer, specOpenGoal } from '../testing/proof-system.ts';
+import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
+
 import {
   buildSpecBisectResult,
   buildSpecCulprit,
@@ -14,10 +14,11 @@ import {
   buildSpecProvedState,
   buildSpecReplacedStart,
   buildSpecUnprovedState,
-  specTimedOutAnswer,
   specWideRestore,
-  toSpecPackageName,
-} from './bisect-report.fixtures.ts';
+} from '../resolve/bisect/bisect-result.fixtures.ts';
+import { toSpecName } from '../testing/dependency-commands.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
+import { specAcceptedAnswer, specRefusedAnswer } from '../testing/proof-system.ts';
 import { listBisectBlocks } from './bisect-report.ts';
 
 const drawSpecBisect = (result: BisectResult, isVerbose = false): { person: string; plain: string; } =>
@@ -29,12 +30,9 @@ const geometry = buildSpecCulpritPackage(['geometry', '2.0.0', '2.1.0']);
 const uncomparedGeometry = buildSpecCulpritPackage(['geometry', '2.0.0', '2.1.0'], 'The run was interrupted.');
 const uncomparedHttp = buildSpecCulpritPackage(['acme__http', '2.0.0', '3.0.0'], 'The run was interrupted.');
 
-const refusedState = buildSpecProvedState(
-  { geometry: '2.1.0', yaml: '1.4.0' },
-  buildSpecGoalsAnswer([specOpenGoal]),
-);
+const refusedState = buildSpecProvedState({ geometry: '2.1.0', yaml: '1.4.0' }, specRefusedAnswer);
 const acceptedState = buildSpecProvedState({ geometry: '2.0.0', yaml: '1.3.0' }, specAcceptedAnswer);
-const timedOutState = buildSpecProvedState({ geometry: '2.0.0', yaml: '1.4.0' }, specTimedOutAnswer);
+const timedOutState = buildSpecProvedState({ geometry: '2.0.0', yaml: '1.4.0' }, buildTimedOutAnswer(60));
 const graphlessState = buildSpecUnprovedState({ geometry: '2.0.0', yaml: '1.3.0' }, 'No versions fit together.');
 
 const GEOMETRY_GOAL_PLAIN = `Not proved with geometry 2.1.0:
@@ -241,7 +239,7 @@ ${NEXT_PERSON}
     ]);
     const result = buildSpecBisectResult(
       buildSpecFoundOutcome([culprit], {
-        openPartners: [toSpecPackageName('yaml'), toSpecPackageName('acme__http')],
+        openPartners: [toSpecName('yaml'), toSpecName('acme__http')],
         restore: specWideRestore,
       }),
       { states: [refusedState, acceptedState, timedOutState] },
@@ -489,7 +487,7 @@ Versions tried:
     {
       outcome: {
         kind: 'packages-unanswered',
-        names: [toSpecPackageName('geometry'), toSpecPackageName('yaml')],
+        names: [toSpecName('geometry'), toSpecName('yaml')],
       },
       states: [refusedState, acceptedState, timedOutState],
       plain: `warning  No answer: the proofs that would name the package gave none
