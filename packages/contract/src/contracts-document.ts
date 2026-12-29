@@ -22,6 +22,8 @@ export const typeUseSchema = z.object({
   resolved: foreignLineSchema,
 });
 
+export type TypeUse = z.infer<typeof typeUseSchema>;
+
 export const genericSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('type'), name: foreignLineSchema }),
   z.object({ kind: z.literal('const'), name: foreignLineSchema, type: foreignLineSchema }),
@@ -116,6 +118,8 @@ export type OfferedFunction = z.infer<typeof offeredFunctionSchema>;
 // A field and a variant stand without their doc comments, which the compiler does not name.
 export const fieldSchema = z.object({ name: foreignLineSchema, type: typeUseSchema });
 
+export type OfferedField = z.infer<typeof fieldSchema>;
+
 export const variantSchema = z.object({ name: foreignLineSchema, fields: z.array(fieldSchema) });
 
 const typeDeclarationShape = {
@@ -168,6 +172,8 @@ const findingSchema = z.discriminatedUnion('state', [
   }),
 ]);
 
+export type PublishedFinding = z.infer<typeof findingSchema>;
+
 const publishedFunctionSchema = offeredFunctionSchema.extend({
   // What Rattle proved or refuted of the function, without the ones whose claim or state this reader does not know. The
   // registry states at most one per claim, which no schema enforces. A claim without a finding is open: nobody proved it
@@ -180,6 +186,8 @@ const publishedFunctionSchema = offeredFunctionSchema.extend({
     }),
   }).default([]),
 });
+
+export type PublishedFunction = z.infer<typeof publishedFunctionSchema>;
 
 // As the registry serves it, at most CONTRACTS_DOCUMENT_MAX_BYTES. It reads a built document too, whose functions have no
 // finding, so a reader takes a local package and a published one alike.

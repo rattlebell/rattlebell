@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
@@ -9,7 +8,7 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
-import { createFileWhole, replaceFileWhole } from '../lib/file-system.ts';
+import { saveNewFile } from '../lib/new-file.ts';
 import { buildNote, buildStatus, shouldShowDetail } from '../output/blocks.ts';
 import { listArchiveLines } from '../output/packed-archive.ts';
 import { packPublishableProject } from './publish.ts';
@@ -22,42 +21,6 @@ type PackResult = {
   sizeBytes: number;
   integrity: Integrity;
   entryPaths: string[];
-};
-
-const buildTarballExistsError = (filePath: string): BellError =>
-{
-  return {
-    code: 'tarball-exists',
-    message: `${filePath} already exists, and bell pack never replaces a file unasked.`,
-    fix:
-      `Delete or move ${filePath}, or raise the version in rattlebell.json for a new build, then run \`bell pack\` again. To replace the file, run \`bell pack --overwrite\`.`,
-  };
-};
-
-const placeTarball = async (params: {
-  filePath: string;
-  bytes: Uint8Array;
-  overwrite: boolean;
-}): Promise<BellResult<null>> =>
-{
-  if (params.overwrite)
-  {
-    return replaceFileWhole({ filePath: params.filePath, content: params.bytes });
-  }
-
-  const created = await createFileWhole({ filePath: params.filePath, content: params.bytes });
-
-  if (!created.success)
-  {
-    return created;
-  }
-
-  if (created.value === 'exists')
-  {
-    return { success: false, error: buildTarballExistsError(params.filePath) };
-  }
-
-  return { success: true, value: null };
 };
 
 export const packCommand: Command<'pack', PackResult> = {
@@ -75,10 +38,16 @@ export const packCommand: Command<'pack', PackResult> = {
     const fileName = formatArchiveFileName(name, version);
     const filePath = join(context.cwd, fileName);
 
-    const placed = await placeTarball({
+    const placed = await saveNewFile({
       filePath: filePath,
-      bytes: packed.value.bytes,
-      overwrite: input.options.overwrite,
+      content: packed.value.bytes,
+      isReplacing: input.options.overwrite,
+      exists: {
+        code: 'tarball-exists',
+        commandText: 'bell pack',
+        fix:
+          `Delete or move ${filePath}, or raise the version in rattlebell.json for a new build, then run \`bell pack\` again. To replace the file, run \`bell pack --overwrite\`.`,
+      },
     });
 
     if (!placed.success)

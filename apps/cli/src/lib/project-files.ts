@@ -54,6 +54,14 @@ export const loadNearestProjectFiles = async (startFolderPath: string): Promise<
   return project.success ? loadLockfileBeside(project.value) : project;
 };
 
+// As loadNearestProjectFiles, for a command that also works outside a project, where the answer is null.
+export const findNearestProjectFiles = async (startFolderPath: string): Promise<BellResult<ProjectFiles | null>> =>
+{
+  const files = await loadNearestProjectFiles(startFolderPath);
+
+  return !files.success && files.error.code === 'manifest-not-found' ? { success: true, value: null } : files;
+};
+
 // For a command that cannot run without a lockfile; rerunCommandLine is the command the fix runs after the install.
 export const loadInstalledProjectFiles = async (
   startFolderPath: string,

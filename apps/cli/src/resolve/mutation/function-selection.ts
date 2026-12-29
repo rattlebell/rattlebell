@@ -4,6 +4,7 @@ import type { SourceFunction } from '@rattlebell/proof-system/proof-system';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
 import { findClosestName } from '../../lib/closest-name.ts';
+import { findClosestPath, PATH_SEPARATOR } from '../rattle-paths.ts';
 
 type FunctionSelectorFile = {
   kind: 'file';
@@ -25,8 +26,6 @@ export type UnmatchedSelector = {
   closestName: string | null;
 };
 
-const PATH_SEPARATOR = '::';
-
 export const parseFunctionSelector = (argument: string): FunctionSelector =>
 {
   return { kind: findSourceLanguage(argument) === 'rattle' ? 'file' : 'function', path: argument };
@@ -44,22 +43,15 @@ const isSelected = (sourceFunction: SourceFunction, selector: FunctionSelector):
   }
 };
 
-const findClosestPath = (functions: SourceFunction[], selector: FunctionSelector): string | null =>
+const findClosestSelected = (functions: SourceFunction[], selector: FunctionSelector): string | null =>
 {
-  if (selector.kind === 'file')
+  switch (selector.kind)
   {
-    return findClosestName(selector.path, functions.map((sourceFunction) => sourceFunction.place.path));
+    case 'file':
+      return findClosestName(selector.path, functions.map((sourceFunction) => sourceFunction.place.path));
+    case 'function':
+      return findClosestPath(selector.path, functions.map((sourceFunction) => sourceFunction.path));
   }
-
-  // A path is only close to an end of as many segments.
-  const segmentCount = selector.path.split(PATH_SEPARATOR).length;
-  const pathsByEnd = new Map(functions.map(({ path }) =>
-  {
-    return [path.split(PATH_SEPARATOR).slice(-segmentCount).join(PATH_SEPARATOR), path];
-  }));
-  const closestEnd = findClosestName(selector.path, [...pathsByEnd.keys()]);
-
-  return closestEnd === null ? null : pathsByEnd.get(closestEnd) ?? null;
 };
 
 // Those that at least one selector names, in the order of the source; every one where there is no selector. The first
@@ -78,7 +70,7 @@ export const selectFunctions = (
   {
     return {
       success: false,
-      error: { selector: unmatched, closestName: findClosestPath(functions, unmatched) },
+      error: { selector: unmatched, closestName: findClosestSelected(functions, unmatched) },
     };
   }
 
