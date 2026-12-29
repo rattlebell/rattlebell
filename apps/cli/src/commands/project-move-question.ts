@@ -3,6 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import { isDeepStrictEqual } from 'node:util';
 
+import { formatShortCommit } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 
@@ -15,13 +16,6 @@ import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
 import { hasOldProjectFile } from '../resolve/project-move.ts';
 import { loadNewestPin } from './toolchain-entry.ts';
 import { buildChangedProjectError, confirmStep, isYesAnswer } from './unconfirmed-step.ts';
-
-const SHORT_COMMIT_LENGTH = 7;
-
-export const formatShortCommit = (commit: string): string =>
-{
-  return commit.slice(0, SHORT_COMMIT_LENGTH);
-};
 
 type PinMove = {
   oldPin: string;

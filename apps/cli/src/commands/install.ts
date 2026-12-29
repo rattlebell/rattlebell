@@ -7,6 +7,7 @@ import type { YoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import { isDeepStrictEqual } from 'node:util';
 
+import { formatShortCommit } from '@rattlebell/contract/compilers';
 import { findOwnEntry } from '@rattlebell/contract/names';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 import { isCombinationRefusal } from '@rattlebell/resolver/version-refusals';
@@ -44,7 +45,7 @@ import { buildLockedVersionReport, listUnansweredPackages } from '../resolve/loc
 import { buildReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { loadNeededReleaseAgeExclusions, resolveDependencies } from '../resolve/resolve.ts';
 import { formatLostMacToolchain, lockToolchains } from '../resolve/toolchain-lock.ts';
-import { confirmProjectMove, findChangedMoveError, formatShortCommit } from './project-move-question.ts';
+import { confirmProjectMove, findChangedMoveError } from './project-move-question.ts';
 import {
   buildRunToolchainLoader,
   loadKeptMacToolchainEntry,
