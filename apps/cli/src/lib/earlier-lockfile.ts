@@ -10,7 +10,7 @@ import { quoteForeignText } from '@rattlebell/contract/foreign-text';
 import { LOCKFILE_FILE_NAME, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 
 import type { CommittedFile } from './committed-file.ts';
-import type { LockfileWording } from './lockfile.ts';
+import type { FoundLockfileOutcome, LockfileWording } from './lockfile.ts';
 
 import { loadCommittedFile } from './committed-file.ts';
 import { ABSENT_SYSTEM_CODES, attemptFileSystemCallTolerating } from './file-system.ts';
@@ -38,13 +38,16 @@ type EarlierLockfile = {
   lockfile: LockfileFormat2;
 };
 
+// For an earlier lockfile the command cannot go on with.
+export const OTHER_EARLIER_LOCKFILE_FIX = 'Name another commit, or the path of another lockfile, with `--good`.';
+
 const FILE_TAKEN_TEXT = `\`--good\` takes the path of an earlier ${LOCKFILE_FILE_NAME} too`;
 
 const buildEarlierLockfileWording = (lockfileText: string): LockfileWording =>
 {
   return {
     lockfileText: lockfileText,
-    damagedFix: 'Name another commit, or the path of another lockfile, with `--good`.',
+    damagedFix: OTHER_EARLIER_LOCKFILE_FIX,
     otherFormatFix:
       'Name another commit, or the path of another lockfile, with `--good`, one in a format this bell reads. For a lockfile of a newer bell, update bell instead.',
   };
@@ -117,7 +120,7 @@ const isRegularFile = async (path: string): Promise<BellResult<boolean>> =>
 const outcomeToEarlierLockfile = (params: {
   origin: EarlierLockfileOrigin;
   lockfileText: string;
-  outcome: Parameters<typeof foundLockfileOutcomeToResult>[1];
+  outcome: FoundLockfileOutcome;
 }): BellResult<EarlierLockfile> =>
 {
   const lockfile = foundLockfileOutcomeToResult(buildEarlierLockfileWording(params.lockfileText), params.outcome);

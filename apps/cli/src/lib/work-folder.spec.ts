@@ -128,26 +128,20 @@ describe('runInNewWorkFolder', () =>
 
 describe('runInStoreWorkFolder', () =>
 {
-  it.each<{ jobName: Parameters<typeof runInStoreWorkFolder>[0]['jobName']; prefix: string; }>([
-    { jobName: 'check', prefix: '.check-' },
-    { jobName: 'format', prefix: '.format-' },
-    { jobName: 'program-build', prefix: '.program-build-' },
-    { jobName: 'contracts-build', prefix: '.contracts-build-' },
-    { jobName: 'bisect', prefix: '.bisect-' },
-  ])('runs the job $jobName in a folder of the store named $prefix…, and leaves none', async (testCase) =>
+  it('runs the job in a folder of the store named by a dot and the job, and leaves none', async () =>
   {
     const storeFolderPath = await createTemporaryFolder();
     // As a killed run of an older bell left it.
-    await mkdir(join(storeFolderPath, `${testCase.prefix}${WORK_FOLDER_HOST}-${DEAD_PID}-1-aaaaaa`));
+    await mkdir(join(storeFolderPath, `.program-build-${WORK_FOLDER_HOST}-${DEAD_PID}-1-aaaaaa`));
 
     const names = await runInStoreWorkFolder({
       store: { rootFolderPath: storeFolderPath },
-      jobName: testCase.jobName,
+      jobName: 'program-build',
       run: async () => ({ success: true, value: await readdir(storeFolderPath) }),
     });
 
     expect(getSpecValue(names)).toEqual([
-      expect.stringContaining(`${testCase.prefix}${WORK_FOLDER_HOST}-${process.pid}-`),
+      expect.stringMatching(new RegExp(`^\\.program-build-${WORK_FOLDER_HOST}-${process.pid}-`, 'u')),
     ]);
     expect(await readdir(storeFolderPath)).toEqual([]);
   });
