@@ -132,21 +132,12 @@ export const attemptChildStart = <TChild>(startChild: () => TChild): ChildStart<
   }
 };
 
-// Hands each of the signals this process receives on, in place of its default, until the function it answers is called.
-// On Windows it takes them and hands none on, because a console gives Ctrl+C to every process on it.
-export const forwardProcessSignals = (
+// Takes each of the signals this process receives, in place of its default, until the function it answers is called.
+export const interceptProcessSignals = (
   signals: NodeJS.Signals[],
-  forwardSignal: (signal: NodeJS.Signals) => void,
+  receiveSignal: (signal: NodeJS.Signals) => void,
 ): () => void =>
 {
-  const receiveSignal = (signal: NodeJS.Signals): void =>
-  {
-    if (!isWindows)
-    {
-      forwardSignal(signal);
-    }
-  };
-
   for (const signal of signals)
   {
     process.on(signal, receiveSignal);
@@ -159,6 +150,22 @@ export const forwardProcessSignals = (
       process.removeListener(signal, receiveSignal);
     }
   };
+};
+
+// Intercepts the signals to hand each on. On Windows it hands none on, because a console gives Ctrl+C to every process on
+// it.
+export const forwardProcessSignals = (
+  signals: NodeJS.Signals[],
+  forwardSignal: (signal: NodeJS.Signals) => void,
+): () => void =>
+{
+  return interceptProcessSignals(signals, (signal) =>
+  {
+    if (!isWindows)
+    {
+      forwardSignal(signal);
+    }
+  });
 };
 
 // A child runs downloaded code, such as the compiler or the rules of a Rattle tree, so no variable of bell, such as

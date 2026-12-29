@@ -1,4 +1,4 @@
-import { forwardProcessSignals } from './child-process.ts';
+import { interceptProcessSignals } from './child-process.ts';
 
 // Notes a SIGINT this process receives while the work runs, in place of ending by it, and answers the work whether one
 // came. A child that runs meanwhile still gets it.
@@ -7,7 +7,7 @@ export const runNotingInterrupt = async <TResult>(
 ): Promise<TResult> =>
 {
   let interrupted = false;
-  const stopNoting = forwardProcessSignals(['SIGINT'], () =>
+  const stopNoting = interceptProcessSignals(['SIGINT'], () =>
   {
     interrupted = true;
   });
