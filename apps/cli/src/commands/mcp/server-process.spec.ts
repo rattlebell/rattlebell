@@ -39,12 +39,16 @@ const startServerProcess = async (command: ProgramCommand, commandArguments: str
     },
   });
 
-  onTestFinished(() =>
+  const ended = once(server, 'exit');
+
+  // Runs before the removal of both folders, and Windows removes none that is the folder of a running process.
+  onTestFinished(async () =>
   {
     server.kill('SIGKILL');
+    await ended;
   });
 
-  return { server: server, ended: once(server, 'exit') };
+  return { server: server, ended: ended };
 };
 
 const connectToProcess = (server: ChildProcessWithoutNullStreams): Promise<SpecMcpClient> =>
