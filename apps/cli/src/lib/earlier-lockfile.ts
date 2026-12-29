@@ -9,7 +9,7 @@ import { formatShortCommit } from '@rattlebell/contract/compilers';
 import { quoteForeignText } from '@rattlebell/contract/foreign-text';
 import { LOCKFILE_FILE_NAME, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 
-import type { CommittedFile } from './committed-file.ts';
+import type { CommittedFileUnsuccessful, GitObjectId } from './committed-file.ts';
 import type { FoundLockfileOutcome, LockfileWording } from './lockfile.ts';
 
 import { loadCommittedFile } from './committed-file.ts';
@@ -20,8 +20,7 @@ import { buildOptionError } from './option-request.ts';
 
 type EarlierLockfileOriginCommit = {
   kind: 'commit';
-  // The full id.
-  commit: string;
+  commit: GitObjectId;
 };
 
 type EarlierLockfileOriginFile = {
@@ -38,8 +37,10 @@ type EarlierLockfile = {
   lockfile: LockfileFormat2;
 };
 
+const OTHER_EARLIER_LOCKFILE_TEXT = 'Name another commit, or the path of another lockfile, with `--good`';
+
 // For an earlier lockfile the command cannot go on with.
-export const OTHER_EARLIER_LOCKFILE_FIX = 'Name another commit, or the path of another lockfile, with `--good`.';
+export const OTHER_EARLIER_LOCKFILE_FIX = `${OTHER_EARLIER_LOCKFILE_TEXT}.`;
 
 const FILE_TAKEN_TEXT = `\`--good\` takes the path of an earlier ${LOCKFILE_FILE_NAME} too`;
 
@@ -49,7 +50,7 @@ const buildEarlierLockfileWording = (lockfileText: string): LockfileWording =>
     lockfileText: lockfileText,
     damagedFix: OTHER_EARLIER_LOCKFILE_FIX,
     otherFormatFix:
-      'Name another commit, or the path of another lockfile, with `--good`, one in a format this bell reads. For a lockfile of a newer bell, update bell instead.',
+      `${OTHER_EARLIER_LOCKFILE_TEXT}, one in a format this bell reads. For a lockfile of a newer bell, update bell instead.`,
   };
 };
 
@@ -59,7 +60,7 @@ const buildNotFoundError = (message: string, fix: string): BellError =>
 };
 
 const committedFileToError = (params: {
-  committedFile: Exclude<CommittedFile, { kind: 'found'; }>;
+  committedFile: CommittedFileUnsuccessful;
   good: string;
   projectFolderPath: string;
 }): BellError =>

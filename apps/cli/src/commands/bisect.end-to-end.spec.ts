@@ -25,9 +25,7 @@ import { answerSpecReleases } from '../testing/published-programs.ts';
 import { getSpecRestoreArguments } from '../testing/restore-arguments.ts';
 
 // Finds a broken update with the real compiler. Its packages come from a registry on this machine, so it publishes
-// nothing, and the toolchain from the public one. It takes 3.3 GB of toolchain, so it runs only where
-// RATTLEBELL_END_TO_END=1 is set; CONTRIBUTING.md says how.
-const isEndToEndRun = process.env['RATTLEBELL_END_TO_END'] === '1';
+// nothing, and the toolchain from the public one.
 
 // It makes up to nine proofs, and may download the toolchain first.
 const BISECT_TIMEOUT_MS = 20 * 60 * 1000;
@@ -175,7 +173,7 @@ const setUpTownCrier = async (): Promise<SpecTownCrier> =>
   return { project: project, platform: platform };
 };
 
-describe.runIf(isEndToEndRun)('bell bisect with the real toolchain', () =>
+describe('bell bisect with the real toolchain', () =>
 {
   it('finds the version that weakened a contract, and the way back', { timeout: BISECT_TIMEOUT_MS }, async () =>
   {

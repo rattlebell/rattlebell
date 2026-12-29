@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
-import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
 
 import type { CommandContext } from '../command.ts';
 import type { VersionRaise } from '../resolve/contracts/version-raise.ts';
 import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
+import type { SpecRelease } from '../testing/tarballs.ts';
 import type { DiffResult } from './diff.ts';
 
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
@@ -30,10 +30,9 @@ import { SPEC_YANK } from '../testing/published-programs.ts';
 import {
   buildSpecDocumentRoute,
   serveSpecArchives,
+  serveSpecReleases,
   serveSpecToolchainList,
-  serveSpecVersions,
 } from '../testing/served-answers.ts';
-import { serveSpecTarball } from '../testing/tarballs.ts';
 import { diffCommand } from './diff.ts';
 import { installCommand } from './install.ts';
 
@@ -53,19 +52,12 @@ const buildSpecShapesManifest = (version: string): ProjectManifest =>
   return buildSpecCrateManifest({ name: 'acme__shapes', version: version, root: 'src/lib.rt', rattle: SPEC_PIN });
 };
 
-const serveSpecShapes = (versions: Record<string, Pick<SpecPackageVersionParams, 'platform' | 'yank'>>): void =>
+const serveSpecShapes = (versions: Record<string, Pick<SpecRelease, 'platform' | 'yank'>>): void =>
 {
-  const servedVersions = Object.entries(versions).map(([version, fields]) =>
-  {
-    const served = serveSpecTarball({
-      manifest: buildSpecShapesManifest(version),
-      files: { 'src/lib.rt': `// ${version}\n` },
-    });
-
-    return { ...fields, ...served };
-  });
-
-  serveSpecVersions(servedVersions);
+  serveSpecReleases(
+    'acme__shapes',
+    Object.entries(versions).map(([version, fields]) => ({ version: version, ...fields })),
+  );
 };
 
 type SpecDiffMachine = {

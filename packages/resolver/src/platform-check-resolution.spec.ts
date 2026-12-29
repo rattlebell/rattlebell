@@ -15,7 +15,7 @@ import { overridesSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import { buildContradictingDependencies, buildContradictingRootRanges } from './contradicting-packages.fixtures.ts';
+import { buildContradictingRootRanges, buildContradictingVersions } from './contradicting-packages.fixtures.ts';
 import { resolveCheckDependencies, resolvePlatformCheck } from './platform-check-resolution.ts';
 
 const buildVersion = (version: string, params: {
@@ -677,9 +677,9 @@ describe('resolveCheckDependencies', () =>
 
   it('gives up on packages that contradict each other, and answers no conflict', async () =>
   {
-    const packages = Object.entries(buildContradictingDependencies(64)).map(([name, versions]) =>
+    const packages = Object.entries(buildContradictingVersions(64)).map(([name, versions]) =>
     {
-      const facts = Object.entries(versions).map(([version, dependencies]) =>
+      const facts = versions.map(({ version, dependencies }) =>
       {
         return buildVersion(version, { dependencies: dependencies, acceptedWith: [{}] });
       });

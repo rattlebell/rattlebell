@@ -112,10 +112,7 @@ export const buildSpecGoalsAnswer = (goals: OpenGoal[], goalCount: number = goal
   return { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: goalCount } };
 };
 
-export const specRefusedAnswer: CheckAnswer = {
-  state: 'refused',
-  cause: { kind: 'goals-unproved', goals: [specOpenGoal], goalCount: 1 },
-};
+export const specRefusedAnswer: CheckAnswer = buildSpecGoalsAnswer([specOpenGoal]);
 
 // Of a package above geometry.
 export const specDependencyRefusedAnswer: CheckAnswer = {

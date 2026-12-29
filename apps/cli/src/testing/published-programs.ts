@@ -184,9 +184,7 @@ type SpecPackageSetUp = SpecPublishedContent & {
 // The registry with @acme/http 1.2.0 and a bell with an empty home that takes programs from it.
 export const setUpSpecPublishedPackage = async (params: SpecPackageSetUp): Promise<SpecPublishedPackage> =>
 {
-  // startSpecRegistry looks each path up anew at a request.
-  const answers = answerPublishedContent(params);
-  const registry = await startSpecRegistry(answers);
+  const registry = await startSpecRegistry(answerPublishedContent(params));
   const homeFolderPath = await createTemporaryFolder();
   const programsFolderPath = join(homeFolderPath, PROGRAMS_FOLDER_NAME);
   const workingFolderPath = join(homeFolderPath, 'work');
@@ -216,7 +214,7 @@ export const setUpSpecPublishedPackage = async (params: SpecPackageSetUp): Promi
     programsFolderPath: programsFolderPath,
     republish: (content) =>
     {
-      Object.assign(answers, answerPublishedContent(content));
+      registry.publish(answerPublishedContent(content));
     },
   };
 };

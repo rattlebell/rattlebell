@@ -7,8 +7,8 @@ import { z } from 'zod';
 
 const GH_TIMEOUT_GRACE_MS = 10_000;
 
-// Runs gh with the arguments and answers its stdout on one line; every end but the exit code 0 is a failure, whose text
-// is that end with the stderr of gh.
+// Runs gh with the arguments and answers its stdout unchanged; every end but the exit code 0 is a failure, whose text is
+// that end with the stderr of gh.
 export type RunGh = (args: string[]) => Promise<Result<string, string>>;
 
 export const createGhRunner = (params: {
@@ -35,9 +35,7 @@ export const createGhRunner = (params: {
       };
     }
 
-    // The reader of the lines also splits at U+2028 and U+2029, which JSON holds raw in a text, such as that of a
-    // release. A line break there would break the JSON; a space is valid wherever the split fell.
-    return { success: true, value: run.outputLines.join(' ') };
+    return { success: true, value: run.outputText };
   };
 };
 

@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import type {
   ChildProcessOutcome,
   ChildProcessTimeout,
@@ -9,7 +11,10 @@ import { buildChildProcessEnv, gatherChildProcess, hasSucceeded } from '@rattleb
 // Git answers from the disk alone; one that hangs, such as on a network share, must not hold the command.
 const gitTimeout: ChildProcessTimeout = { afterMs: 30_000, graceMs: 1000 };
 
-const objectIdPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+// The full id of an object of a git repository, by SHA-1 or by SHA-256.
+export const gitObjectIdSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u).brand<'GitObjectId'>();
+
+export type GitObjectId = z.infer<typeof gitObjectIdSchema>;
 
 // Git exits with 128 for every fatal fault, so only this text tells a missing repository from another one, such as a
 // repository of another user. The rest of the line names the folders git looked in.
@@ -17,9 +22,7 @@ const NO_REPOSITORY_LINE_START = 'fatal: not a git repository (or any ';
 
 type CommittedFileFound = {
   kind: 'found';
-  // The full id.
-  commit: string;
-  // Its lines joined by line feeds, without the last line break.
+  commit: GitObjectId;
   text: string;
 };
 
@@ -37,8 +40,7 @@ type CommittedFileCommitUnknown = {
 
 type CommittedFileFileMissing = {
   kind: 'file-missing';
-  // The full id.
-  commit: string;
+  commit: GitObjectId;
 };
 
 type CommittedFileGitFailed = {
@@ -50,13 +52,14 @@ type CommittedFileGitFailed = {
   errorLines: string[];
 };
 
-export type CommittedFile =
-  | CommittedFileFound
+export type CommittedFileUnsuccessful =
   | CommittedFileGitMissing
   | CommittedFileNoRepository
   | CommittedFileCommitUnknown
   | CommittedFileFileMissing
   | CommittedFileGitFailed;
+
+export type CommittedFile = CommittedFileFound | CommittedFileUnsuccessful;
 
 type GitPlace = {
   folderPath: string;
@@ -111,8 +114,7 @@ const buildGitFailed = (commandName: GitCommand['name'], run: GatheredChildProce
 
 type ObjectSearchFound = {
   kind: 'object';
-  // The full id.
-  id: string;
+  id: GitObjectId;
 };
 
 type ObjectSearch =
@@ -149,10 +151,10 @@ const findObject = async (place: GitPlace, objectName: string): Promise<ObjectSe
     return buildGitFailed('rev-parse', run);
   }
 
-  const [id = ''] = run.outputLines;
+  const id = gitObjectIdSchema.safeParse(run.outputLines[0]);
 
   // For a name such as ^main, which excludes a commit, git succeeds and writes the id behind a caret.
-  return objectIdPattern.test(id) ? { kind: 'object', id: id } : { kind: 'commit-unknown' };
+  return id.success ? { kind: 'object', id: id.data } : { kind: 'commit-unknown' };
 };
 
 const findCommit = async (place: GitPlace, commitName: string): Promise<ObjectSearch> =>
@@ -188,7 +190,7 @@ export const loadCommittedFile = async (params: {
 
   if (hasSucceeded(content.outcome))
   {
-    return { kind: 'found', commit: commit.id, text: content.outputLines.join('\n') };
+    return { kind: 'found', commit: commit.id, text: content.outputText };
   }
 
   // The exit code 128 of cat-file also stands for an object the clone lacks. ls-tree succeeds without a line only where

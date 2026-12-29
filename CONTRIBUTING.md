@@ -153,13 +153,11 @@ Then run the specs again without `--update`, since one document has to hold for 
 
 To add a release, first give it an entry on top of the table `recordedCompilerIntegrities` in `src/cargo-rattle/recorded-runs.fixtures.ts`, then record every case against it. The run without an entry fails, and its message names the hash.
 
-Two specs run `bell` against the real compiler, with the toolchain of the real registry. One creates projects with `bell new` and `bell init`, then runs `bell check` and the commands of their workflow on them. The other breaks a project with an update, finds the version at fault with `bell bisect`, and goes back; its packages come from a registry the spec starts on your machine. CI runs both on every pull request. To run them yourself:
+The specs named `*.end-to-end.spec.ts` in `apps/cli` run `bell` against the real compiler, with the toolchain of the real registry; the comment at the top of each says what it does. `pnpm test` leaves them out, and CI runs them on every pull request. To run them yourself:
 
 ```sh
-RATTLEBELL_END_TO_END=1 pnpm --filter rattlebell run test:real-toolchain
+pnpm --filter rattlebell run test:real-toolchain
 ```
-
-The script takes each spec whose name ends in `.end-to-end.spec.ts`.
 
 They need a machine that [runs the compiler](https://rattlebell.com/docs/building#where-the-compiler-runs) and take about 3.3 GB of toolchain, which the first run downloads into `RATTLEBELL_HOME`, by default `~/.rattlebell`, where that folder lacks it. They publish nothing.
 
@@ -191,7 +189,7 @@ A case that promises something else than before takes a new name. The cases of t
 
 ```sh
 docker build --platform linux/amd64 --file apps/checker/Dockerfile --tag rattlebell-checker:ci .
-docker run --rm --network none --volume "$PWD:/workspace:ro" --entrypoint /usr/bin/tini rattlebell-checker:ci -- node /workspace/apps/checker/isolation/run-image-cases.ts
+pnpm --filter @rattlebell/checker run test:image
 ```
 
 ## Changing the plugin for Claude Code

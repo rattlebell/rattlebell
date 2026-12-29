@@ -38,7 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/install-workspace
@@ -55,17 +56,12 @@ jobs:
       - run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/" "$PWD/packages/"
       - run: node apps/cli/dist/bell.mjs --version
 
-  # The specs that need the toolchain the public registry serves, a download of 3.3 GB unpacked. The script runs them one
-  # after the other, so that each finds the toolchain of the first.
+  # The specs that need the toolchain the public registry serves, a download of 3.3 GB unpacked.
   real-toolchain:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    env:
-      RATTLEBELL_END_TO_END: '1'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/install-workspace
       - run: pnpm --filter rattlebell run test:real-toolchain
 
@@ -75,9 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/install-workspace
       - run: pnpm --filter rattlebell-vscode run package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -94,9 +88,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/install-workspace
       # The TEMP of the runner holds a short name such as RUNNER~1, and a spec compares its paths with the real ones.
       - run: Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP"
@@ -140,9 +132,7 @@ jobs:
     env:
       CLAUDE_CODE: pnpm --allow-build=@anthropic-ai/claude-code dlx @anthropic-ai/claude-code@2.1.352
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
       - uses: ./.github/actions/setup-node
       # The field `runs` lists what Claude Code would start on its own, such as a hook, and `contents` the faults it finds
@@ -173,9 +163,7 @@ jobs:
     env:
       IMAGE: rattlebell-checker:ci
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - run: docker build --platform linux/amd64 --file apps/checker/Dockerfile --tag "$IMAGE" .
       # Each command loads its modules and then ends at the input it lacks, which its message names.
       - name: Start each command of the checker
@@ -200,6 +188,4 @@ jobs:
       # As root in the image, as the runner is, with the source of the checker beside it. Each case runs, since the
       # script knows no skip.
       - name: Hold each isolation case of the image
-        run: |
-          docker run --rm --network none --volume "$PWD:/workspace:ro" --entrypoint /usr/bin/tini "$IMAGE" \
-            -- node /workspace/apps/checker/isolation/run-image-cases.ts
+        run: pnpm --filter @rattlebell/checker run test:image

@@ -1,3 +1,4 @@
+import type { SpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import type { RequestListener } from 'node:http';
 
 import { join } from 'node:path';
@@ -60,7 +61,7 @@ const runSpecBellProcess = async (params: {
 
   return {
     exitStatus: run.outcome.kind === 'exited' ? run.outcome.exitCode : null,
-    outcome: JSON.parse(run.outputLines.join('\n')) as unknown,
+    outcome: JSON.parse(run.outputText) as unknown,
     events: run.errorLines.map((line) => JSON.parse(line) as unknown),
   };
 };
@@ -68,8 +69,7 @@ const runSpecBellProcess = async (params: {
 export type SpecBellProject = {
   folderPath: string;
   requestPaths: () => string[];
-  // Adds the answers to those of the registry, in the place of one it had for a path.
-  publish: (answers: Record<string, RequestListener>) => void;
+  publish: SpecRegistry['publish'];
   runBell: (argv: string[]) => Promise<SpecBellEnd>;
 };
 
@@ -83,17 +83,12 @@ export const openSpecBellProject = async (params: {
   answerOtherPath?: RequestListener;
 }): Promise<SpecBellProject> =>
 {
-  // startSpecRegistry looks each path up anew at a request.
-  const answers = { ...params.answers };
-  const registry = await startSpecRegistry(answers, params.answerOtherPath);
+  const registry = await startSpecRegistry(params.answers, params.answerOtherPath);
 
   return {
     folderPath: params.folderPath,
     requestPaths: () => registry.requests.map((request) => request.path),
-    publish: (added) =>
-    {
-      Object.assign(answers, added);
-    },
+    publish: registry.publish,
     runBell: (argv) =>
     {
       return runSpecBellProcess({
