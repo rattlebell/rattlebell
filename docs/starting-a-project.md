@@ -1,6 +1,6 @@
 # Starting a project
 
-This page explains how `bell new` and `bell init` start a project, what each file of it is for, and what `bell init` does in a folder that has sources already.
+This page explains how `bell new` and `bell init` start a project, what each file of it is for, and what `bell init` does in a folder that has sources or the project file of another tool already.
 
 ## bell new
 
@@ -70,6 +70,14 @@ A folder has sources when `src/` holds a file or a folder whose name starts with
 
 The install also makes the folder `.rattlebell/`, so add that line to your `.gitignore`. To let a tactic try every goal of your sources, run `bell prove --default-tactic`; see [Proving](/docs/proving#--default-tactic).
 
+### From the project file of another tool
+
+```sh
+bell init --from [<file>]
+```
+
+`bell init --from` reads the project file of another Rattle tool, such as the `Rattle.json` of cargo-rattle, and takes the name, the root, the dependencies, and the other fields from it instead of from the folder. It writes the same two files as in a folder with sources, and ends with what it leaves for you to decide. [Moving to rattlebell](/docs/moving-to-rattlebell) says which files it reads and what it takes over.
+
 ## The compiler
 
 `bell new` and `bell init` pin the newest release of the compiler that the registry lists with a [proof kit](/docs/toolchains#proof-kits), which `bell check` needs. While no release has one, they pin the newest release and say that it cannot prove yet. The project builds then. Once `bell toolchain ls` shows a proof kit for it, run `bell toolchain install`, which locks the kit, then `bell check`.
@@ -80,7 +88,7 @@ When the registry does not answer or lists no release, `bell new` and `bell init
 
 ## The JSON result
 
-With `--json`, both commands answer the same fields:
+With `--json`, both commands answer these fields:
 
 ```json
 {
@@ -115,6 +123,8 @@ With `--json`, both commands answer the same fields:
 - `rattle` and `pinError`: the pin and `null`, or `null` and the error that says why the project has no pin.
 - `hasProofKit`: whether the registry lists the pinned release with a proof kit; `false` also without a pin.
 - `installError`: the error that ended the install, or `null`. The command succeeds with either error.
+
+The result of `bell init` also holds `imported`: what `bell init --from` read and what it left to decide, and `null` without `--from`; see [An import](/docs/json-output#an-import).
 
 See [JSON output](/docs/json-output).
 

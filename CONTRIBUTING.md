@@ -103,7 +103,7 @@ flowchart LR
 - **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, test, format, and read a project. Only the adapter beside it, `src/cargo-rattle.ts` with its folder `src/cargo-rattle`, knows how `cargo-rattle` and the two formatters, `rattle_format` and `antt fmt`, are called and what they print.
 - **A `package.json` names every edge.** A part imports only the parts its own `package.json` lists, by their package name. The lint refuses the rest, and its message says why; `eslint.config.ts` also holds the finer rules, such as which files are pure. The `devDependencies` of a package serve its specs and fixtures alone.
 
-Within `apps/cli/src`, a command in `commands` builds on `lib`, `manifest-import`, `resolve`, and `toolchain`, which import nothing of `commands`; `manifest-import` reads the project files of other tools for `bell init --from`. A command returns data, and describes the text of it in the blocks of `output/blocks.ts`. The folder `terminal` alone draws them on the screen.
+Within `apps/cli/src`, a command in `commands` builds on `lib`, `manifest-import`, `resolve`, `scaffold`, and `toolchain`, which import nothing of `commands`; `manifest-import` reads the project files of other tools for `bell init --from`, and `scaffold` holds the files of a new project. A command returns data, and describes the text of it in the blocks of `output/blocks.ts`. The folder `terminal` alone draws them on the screen.
 
 ## Add a command
 
