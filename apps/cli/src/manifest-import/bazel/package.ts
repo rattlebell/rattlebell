@@ -359,6 +359,10 @@ const readAddressFacts = (params: {
   }
 
   const crateName = getAddressCrateName(params.rattlery.address);
+  const moduleDependencies = [...(params.module?.dependencyByRepository.values() ?? [])];
+  const moduleDependencyByName = new Map(
+    moduleDependencies.map((moduleDependency) => [moduleDependency.moduleName, moduleDependency]),
+  );
 
   return {
     success: true,
@@ -367,13 +371,18 @@ const readAddressFacts = (params: {
       root: { kind: 'sought', paths: listCrateRootFilePaths('library') },
       resolvedLabels: params.rattlery.dependencies.map((dependency) =>
       {
-        const [moduleName = ''] = listAddressModuleNames(dependency.address);
+        const moduleNames = listAddressModuleNames(dependency.address);
+        const heldModuleName = moduleNames.find((name) =>
+        {
+          return moduleDependencyByName.has(name) || params.module?.overrideByModule.has(name) === true;
+        });
+        const moduleName = heldModuleName ?? moduleNames[0];
 
         return resolveModuleCrate({
           crateName: getAddressCrateName(dependency.address),
           moduleName: moduleName,
           packagePath: '',
-          moduleDependency: params.module?.dependencyByRepository.get(moduleName) ?? null,
+          moduleDependency: moduleDependencyByName.get(moduleName) ?? null,
           module: params.module,
           rattleryDependency: dependency,
           otherSource: { kind: 'unnamed' },
