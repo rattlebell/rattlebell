@@ -27,7 +27,7 @@ type CompletionFlag = {
 
 type CompletionArgument =
   | { kind: 'words'; words: string[]; }
-  | { kind: 'scripts' | 'packages'; repeat: boolean; };
+  | { kind: CompletionList; repeat: boolean; };
 
 type CompletionCommand = {
   name: string;
@@ -144,8 +144,10 @@ const findArgument = (firstWord: string, entries: CommandEntry[]): CompletionArg
       return { kind: 'scripts', repeat: false };
     case 'docs':
     case 'info':
-    case 'why':
       return { kind: 'packages', repeat: false };
+    case 'tree':
+    case 'why':
+      return { kind: 'dependencies', repeat: false };
     case 'outdated':
     case 'remove':
     case 'update':
