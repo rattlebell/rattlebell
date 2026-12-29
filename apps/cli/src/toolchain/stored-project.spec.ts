@@ -9,6 +9,7 @@ import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import { buildBytesAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
+import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext } from '../testing/command-context.ts';
@@ -42,7 +43,8 @@ const loadSpecProject = async (
     context: context,
     versions: versions,
     ownPackages: [app],
-    root: { name: app.manifest.name, folderPath: app.folderPath },
+    rootName: app.manifest.name,
+    loadPrograms: (root) => loadFolderPrograms(root.folderPath),
     commandText: 'bell x',
     sourceText: 'A package of app',
     mismatchFix: 'Take another version.',
@@ -56,7 +58,7 @@ describe('loadStoredProject', () =>
     fakeRegistry.reset();
   });
 
-  it('puts the own package above the crates of the store, with the programs of its folder', async () =>
+  it('puts the own package above the crates of the store, with the programs loaded for it', async () =>
   {
     const text = serveSpecVersion({ name: 'text', rootFilePath: 'src/lib.rt' });
     const json = serveSpecVersion({ name: 'json', rootFilePath: 'src/lib.rt', dependencies: { text: '^1.0.0' } });

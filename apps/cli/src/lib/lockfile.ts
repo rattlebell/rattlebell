@@ -35,7 +35,7 @@ export type LockfileWording = {
   otherFormatFix: string | null;
 };
 
-export const buildProjectLockfileWording = (projectFolderPath: string): LockfileWording =>
+const buildProjectLockfileWording = (projectFolderPath: string): LockfileWording =>
 {
   const filePath = join(projectFolderPath, LOCKFILE_FILE_NAME);
 
@@ -69,10 +69,13 @@ export const loadLockfileOutcome = (projectFolderPath: string): Promise<JsonFile
   return loadJsonFile({ filePath: join(projectFolderPath, LOCKFILE_FILE_NAME), schema: lockfileFormat2Schema });
 };
 
+// Of a lockfile that stands, whatever it holds.
+export type FoundLockfileOutcome = Exclude<JsonFileOutcome<LockfileFormat2>, { kind: 'absent'; }>;
+
 // One of another format is an error that says what to do.
 export const foundLockfileOutcomeToResult = (
   wording: LockfileWording,
-  outcome: Exclude<JsonFileOutcome<LockfileFormat2>, { kind: 'absent'; }>,
+  outcome: FoundLockfileOutcome,
 ): BellResult<LockfileFormat2> =>
 {
   switch (outcome.kind)
@@ -98,23 +101,20 @@ export const foundLockfileOutcomeToResult = (
   }
 };
 
-// Null where no lockfile stands.
+// Null for a project without a lockfile.
 export const lockfileOutcomeToResult = (
-  wording: LockfileWording,
+  projectFolderPath: string,
   outcome: JsonFileOutcome<LockfileFormat2>,
 ): BellResult<LockfileFormat2 | null> =>
 {
   return outcome.kind === 'absent'
     ? { success: true, value: null }
-    : foundLockfileOutcomeToResult(wording, outcome);
+    : foundLockfileOutcomeToResult(buildProjectLockfileWording(projectFolderPath), outcome);
 };
 
 export const loadLockfile = async (projectFolderPath: string): Promise<BellResult<LockfileFormat2 | null>> =>
 {
-  return lockfileOutcomeToResult(
-    buildProjectLockfileWording(projectFolderPath),
-    await loadLockfileOutcome(projectFolderPath),
-  );
+  return lockfileOutcomeToResult(projectFolderPath, await loadLockfileOutcome(projectFolderPath));
 };
 
 // Built field by field in the order of the schema, whatever the order of the fields it was given.

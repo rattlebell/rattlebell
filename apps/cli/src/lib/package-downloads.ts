@@ -7,9 +7,10 @@ import type { LockedRegistryVersion } from './locked-packages.ts';
 import type { PackageStore } from './store.ts';
 
 import { startCountedActivity } from './counted-activity.ts';
+import { findNotStoredError } from './offline.ts';
 import { formatPackageArgument } from './package-arguments.ts';
 
-type DownloadContext = Pick<CommandContext, 'registry' | 'store' | 'report'>;
+type DownloadContext = Pick<CommandContext, 'registry' | 'store' | 'report' | 'offline'>;
 
 const TARBALL_FETCH_CONCURRENCY = 8;
 
@@ -114,13 +115,23 @@ const runEachUntilFirstFailure = async <TItem>(params: {
   return { success: true, value: null };
 };
 
-// Brings the versions the package store lacks into it, and answers those it downloaded.
+// Brings the versions the package store lacks into it, and answers those it downloaded. Offline, the error names each
+// of them.
 export const downloadMissingTarballs = async (params: {
   context: DownloadContext;
   versions: LockedRegistryVersion[];
 }): Promise<BellResult<LockedRegistryVersion[]>> =>
 {
   const missingTarballs = await findMissingTarballs(params.context.store, params.versions);
+  const notStoredError = params.context.offline === null
+    ? null
+    : findNotStoredError(missingTarballs.map(formatTarballText));
+
+  if (notStoredError !== null)
+  {
+    return { success: false, error: notStoredError };
+  }
+
   const countDownloadedTarball = startCountedActivity({
     report: params.context.report,
     label: 'Downloading',

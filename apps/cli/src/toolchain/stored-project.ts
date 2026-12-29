@@ -1,7 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofPackage } from '@rattlebell/proof-system/proof-project';
-import type { ProofProject } from '@rattlebell/proof-system/proof-system';
+import type { PackagePrograms, ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
@@ -10,19 +10,20 @@ import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { CompilerCommandText } from './host.ts';
 
-import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { loadStoredPackage } from '../lib/stored-package.ts';
 import { formatProjectFault } from '../resolve/proof-project.ts';
 
 export type StoredProjectParams = {
-  context: Pick<CommandContext, 'registry' | 'store' | 'report'>;
+  context: Pick<CommandContext, 'registry' | 'store' | 'report' | 'offline'>;
   // Every package of the registry in the project, each once.
   versions: LockedRegistryVersion[];
   // The crates from other folders than those of the package store, such as a copy of the project.
   ownPackages: ProofPackage[];
   // One of the versions or of the own packages.
-  root: { name: PackageName; folderPath: string; };
+  rootName: PackageName;
+  // Those of the root. A copy of a project holds its sources alone, so its folder shows no fault of its programs.
+  loadPrograms: (root: ProofPackage) => Promise<BellResult<PackagePrograms>>;
   commandText: CompilerCommandText;
   // The subject of the sentence that names a mismatch, such as `The source of json 1.0.0`.
   sourceText: string;
@@ -81,8 +82,8 @@ export const loadStoredProject = async (params: StoredProjectParams): Promise<Be
 
   // The root last, so a fault of a package below it comes first.
   const orderedVersions = [
-    ...params.versions.filter((version) => version.name !== params.root.name),
-    ...params.versions.filter((version) => version.name === params.root.name),
+    ...params.versions.filter((version) => version.name !== params.rootName),
+    ...params.versions.filter((version) => version.name === params.rootName),
   ];
   const storedPackages = await collectEachResult(orderedVersions, (version) => loadDownloadedPackage(params, version));
 
@@ -91,7 +92,15 @@ export const loadStoredProject = async (params: StoredProjectParams): Promise<Be
     return storedPackages;
   }
 
-  const programs = await loadFolderPrograms(params.root.folderPath);
+  const packages = [...storedPackages.value, ...params.ownPackages];
+  const root = packages.find((proofPackage) => proofPackage.manifest.name === params.rootName);
+
+  if (root === undefined)
+  {
+    throw new Error(`The root ${params.rootName} is none of the packages of the project.`);
+  }
+
+  const programs = await params.loadPrograms(root);
 
   if (!programs.success)
   {
@@ -99,8 +108,8 @@ export const loadStoredProject = async (params: StoredProjectParams): Promise<Be
   }
 
   const built = buildProofProject({
-    rootName: params.root.name,
-    packages: [...storedPackages.value, ...params.ownPackages],
+    rootName: params.rootName,
+    packages: packages,
     programs: programs.value,
   });
 

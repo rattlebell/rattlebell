@@ -12,13 +12,7 @@ import type { Project } from './project.ts';
 
 import { buildNotInstalledError } from '../resolve/installed-packages.ts';
 import { planProjectMove } from '../resolve/project-move.ts';
-import {
-  buildProjectLockfileWording,
-  loadLockfile,
-  loadLockfileOutcome,
-  lockfileOutcomeToResult,
-  saveLockfile,
-} from './lockfile.ts';
+import { loadLockfile, loadLockfileOutcome, lockfileOutcomeToResult, saveLockfile } from './lockfile.ts';
 import { loadManifest, loadManifestOutcome, loadProject, projectOutcomeToResult, saveManifest } from './project.ts';
 
 export type ProjectFiles = {
@@ -115,7 +109,7 @@ export const loadProjectFilesToMove = async (folderPath: string): Promise<BellRe
     return manifest;
   }
 
-  const lockfile = lockfileOutcomeToResult(buildProjectLockfileWording(folderPath), files.lockfile);
+  const lockfile = lockfileOutcomeToResult(folderPath, files.lockfile);
 
   if (!lockfile.success)
   {
