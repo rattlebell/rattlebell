@@ -4,16 +4,16 @@ import { release } from 'node:os';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 
-import type { Command, CommandEntry } from '../command.ts';
+import type { Command, CommandContext, CommandEntry, FolderContext } from '../command.ts';
 
 import { toCommandEntry } from '../command.ts';
 
 // The catalogue alone describes the command for help, suggestions and completion. Load its implementation
 // only after bell has picked the command and checked its arguments.
-const bindCatalogueCommand = <TName extends CommandName, TResult>(
+const bindCatalogueCommand = <TName extends CommandName, TResult, TContext = CommandContext>(
   name: TName,
-  loadCommand: () => Promise<Command<TName, TResult>>,
-): CommandEntry<TName> =>
+  loadCommand: () => Promise<Command<TName, TResult, TContext>>,
+): CommandEntry<TName, TContext> =>
 {
   const description = commandCatalogue[name];
 
@@ -27,6 +27,16 @@ const bindCatalogueCommand = <TName extends CommandName, TResult>(
       return entry.execute(input, context);
     },
   };
+};
+
+const bindFolderCommand = <TName extends CommandName, TResult>(
+  name: TName,
+  loadCommand: () => Promise<Command<TName, TResult, FolderContext>>,
+): CommandEntry<TName> =>
+{
+  const entry = bindCatalogueCommand(name, loadCommand);
+
+  return { ...entry, executeInFolder: entry.execute };
 };
 
 const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
@@ -113,7 +123,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   info: bindCatalogueCommand('info', async () => (await import('./info.ts')).infoCommand),
   doctor: bindCatalogueCommand('doctor', async () => (await import('./doctor.ts')).buildDoctorCommand(release())),
   // bell completion reads the list when it runs, after the list is built.
-  completion: bindCatalogueCommand(
+  completion: bindFolderCommand(
     'completion',
     async () => (await import('./completion.ts')).buildCompletionCommand(() => commands),
   ),

@@ -8,13 +8,11 @@ import {
   completionShellChoices,
   globalCommandOptions,
 } from '@rattlebell/contract/commands';
-import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, listPackageNames } from '@rattlebell/contract/names';
 
-import type { Command, CommandEntry } from '../command.ts';
+import type { Command, CommandEntry, FolderContext } from '../command.ts';
 
 import { formatCompletionScript } from '../lib/completion-scripts.ts';
-import { loadProject } from '../lib/project.ts';
 
 export type CompletionResult = {
   shell: CompletionShell;
@@ -54,7 +52,7 @@ const parseCompletionShell = (positionals: string[]): BellResult<CompletionShell
 // getCommands answers the table this command stands in, which is built only once this command is.
 export const buildCompletionCommand = (
   getCommands: () => CommandEntry[],
-): Command<'completion', CompletionResult> =>
+): Command<'completion', CompletionResult, FolderContext> =>
 {
   return {
     run: async (input, context) =>
@@ -74,6 +72,10 @@ export const buildCompletionCommand = (
             },
           };
         }
+
+        // A shell that only loads the script at startup needs no project schemas.
+        const { loadProject } = await import('../lib/project.ts');
+        const { getDirectDependencies } = await import('@rattlebell/contract/manifest');
 
         // A missing or half-written manifest is ordinary while completing. Only validated names reach the shell.
         const project = await loadProject(context.cwd);
