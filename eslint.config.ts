@@ -133,17 +133,35 @@ const forbidPastSurface = (params: {
   };
 };
 
-// What makes a project out of packages, or a document out of an answer, serves every proof system, so it knows the
-// interface, the names of the folders of a package, the graph of crates, and no adapter. The same holds for the files it
-// may import, which would otherwise lead to one.
-const proofSystemNeutralPatterns: ImportPattern[] = [
-  forbidPastSurface({
-    folderExpression: '\\.',
-    surfaceFiles: ['proof-system.ts', 'source-folders.ts', 'crate/graph.ts'],
-    messageLead: 'This file serves every proof system: it imports of the src folder of its package only',
-  }),
-  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'A file of packages/proof-system that knows no adapter'),
-];
+const PROOF_SYSTEM_SOURCE_FOLDER = 'packages/proof-system/src';
+
+// The neutral files that another one may import, beside the interface: the names of the folders of a package and the
+// graph of crates.
+const sharedNeutralFiles = ['source-folders.ts', 'crate/graph.ts'];
+
+// What makes a project out of packages, or a document out of an answer, serves every proof system, so it knows no
+// adapter. The same holds for the files it may import, which would otherwise lead to one.
+const proofSystemNeutralFiles = [...sharedNeutralFiles, 'proof-project.ts', 'contracts-document.ts'];
+
+// The file and the paths are relative to the src folder of packages/proof-system.
+const buildProofSystemNeutralPatterns = (file: string): ImportPattern[] =>
+{
+  const allowedImports = ['proof-system.ts', ...sharedNeutralFiles]
+    .filter((allowedFile) => allowedFile !== file)
+    .map((allowedFile) => path.posix.relative(path.posix.dirname(file), allowedFile))
+    .map((relativePath) => relativePath.startsWith('.') ? relativePath : `./${relativePath}`);
+  const allowedExpression = allowedImports.map((allowedImport) => allowedImport.replaceAll('.', '\\.')).join('|');
+
+  return [
+    {
+      regex: `^(?!(?:${allowedExpression})$)\\.`,
+      message: `This file serves every proof system: it imports of its package only ${
+        fileNameListFormat.format(allowedImports)
+      }.`,
+    },
+    forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'A file of packages/proof-system that knows no adapter'),
+  ];
+};
 
 // The workflow Pull request title runs its script on a checkout without an install, so the script loads
 // ./pull-request-title.ts alone, and that module imports nothing.
@@ -333,17 +351,21 @@ const pureFiles: PureFile[] = [
   { file: 'packages/release/src/release-tag.ts' },
   { file: 'packages/release/src/third-party-notices.ts' },
   { file: 'packages/resolver/src/**' },
-  // Every file of each folder but those that touch the file system or start a program, and those of the specs.
-  { file: 'packages/proof-system/src/!(cargo-rattle|internal-crates|proof-crate|*.spec|*.fixtures).ts' },
-  { file: 'packages/proof-system/src/crate/!(folders|*.spec|*.fixtures).ts' },
-  { file: 'packages/proof-system/src/package/!(entries|programs|sources|tests|*.spec|*.fixtures).ts' },
-  { file: 'packages/proof-system/src/cargo-rattle/!(format-sources|project-folder|tool-run|*.spec|*.fixtures).ts' },
+  // Every file of each folder but those that touch the file system, start a program, or pass on a function that does, and
+  // those of the specs.
+  { file: `${PROOF_SYSTEM_SOURCE_FOLDER}/!(cargo-rattle|proof-crate|rattle-project|*.spec|*.fixtures).ts` },
+  { file: `${PROOF_SYSTEM_SOURCE_FOLDER}/crate/!(*.spec|*.fixtures).ts` },
+  {
+    file:
+      `${PROOF_SYSTEM_SOURCE_FOLDER}/package/!(crate-folders|entries|internal-crates|programs|sources|tests|*.spec|*.fixtures).ts`,
+  },
+  { file: `${PROOF_SYSTEM_SOURCE_FOLDER}/cargo-rattle/!(format-sources|project-folder|tool-run|*.spec|*.fixtures).ts` },
   // The last entry of a file wins, so these stand behind those of the folders.
-  { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
-  { file: 'packages/proof-system/src/proof-project.ts', patterns: proofSystemNeutralPatterns },
-  { file: 'packages/proof-system/src/contracts-document.ts', patterns: proofSystemNeutralPatterns },
-  { file: 'packages/proof-system/src/source-folders.ts', patterns: proofSystemNeutralPatterns },
-  { file: 'packages/proof-system/src/crate/graph.ts', patterns: proofSystemNeutralPatterns },
+  { file: `${PROOF_SYSTEM_SOURCE_FOLDER}/proof-system.ts`, patterns: proofSystemPortPatterns },
+  ...proofSystemNeutralFiles.map((file) =>
+  {
+    return { file: `${PROOF_SYSTEM_SOURCE_FOLDER}/${file}`, patterns: buildProofSystemNeutralPatterns(file) };
+  }),
   {
     file: 'apps/cli/src/command-line.ts',
     // Called with args, parseArgs reads the line it is given and not process.argv.

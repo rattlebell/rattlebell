@@ -1,9 +1,9 @@
 import type { InternalCrateFolderName, InternalCrateName, PackageName } from '@rattlebell/contract/names';
 
-import type { ReadCrateFolder } from './crate/folders.ts';
-import type { PackageEntry } from './package/entries.ts';
-import type { PackageRules } from './package/rules.ts';
-import type { CrateFolder, PackageEntries } from './proof-system.ts';
+import type { CrateFolder, PackageEntries } from '../proof-system.ts';
+import type { ReadCrateFolder } from './crate-folders.ts';
+import type { PackageEntry } from './entries.ts';
+import type { PackageRules } from './rules.ts';
 
 import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import {
@@ -12,9 +12,15 @@ import {
   internalCrateNameSchema,
 } from '@rattlebell/contract/names';
 
-import { findRootFileNames, loadCrateFolders } from './crate/folders.ts';
-import { buildEntryFault } from './package/entries.ts';
-import { CODE_FOLDER_NAME, INTERNAL_CRATES_FOLDER_NAME, packageCratesFolderNames } from './source-folders.ts';
+import { refuseSurplusEntries } from '../proof-project.ts';
+import {
+  CODE_FOLDER_NAME,
+  INTERNAL_CRATES_FOLDER_NAME,
+  packageCratesFolderNames,
+  PROGRAMS_FOLDER_NAME,
+} from '../source-folders.ts';
+import { findRootFileNames, loadCrateFolders } from './crate-folders.ts';
+import { buildEntryFault } from './entries.ts';
 
 const judgeInternalCrate = (params: {
   packageName: PackageName;
@@ -40,7 +46,7 @@ const judgeInternalCrate = (params: {
   if (programFileName !== undefined)
   {
     return buildEntryFault(
-      `the folder ${folderText} holds ${CODE_FOLDER_NAME}/${programFileName}, and an internal crate is a library, with ${CODE_FOLDER_NAME}/lib.rt`,
+      `the folder ${folderText} holds ${CODE_FOLDER_NAME}/${programFileName}, and an internal crate is a library, so a program belongs in a folder below ${PROGRAMS_FOLDER_NAME}/`,
     );
   }
 
@@ -79,18 +85,15 @@ export const loadInternalCrateFolders = async (params: {
     },
   });
   const crateCount = folders.found.length;
-  const crateMaxCount = params.rules.internalCrateMaxCount;
 
-  if (crateMaxCount === null || crateCount <= crateMaxCount)
+  if (params.rules.internalCrateMaxCount === null || crateCount <= params.rules.internalCrateMaxCount)
   {
     return folders;
   }
 
-  return {
-    found: [],
-    faults: [
-      ...folders.faults,
-      `the package has ${crateCount} internal crates, and at most ${crateMaxCount} are allowed`,
-    ],
-  };
+  return refuseSurplusEntries({
+    entries: folders,
+    countText: `${crateCount} internal crates`,
+    maxCount: params.rules.internalCrateMaxCount,
+  });
 };

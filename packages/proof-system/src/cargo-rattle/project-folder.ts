@@ -8,17 +8,14 @@ import type { SourcePathPredicate } from '../source-folders.ts';
 import type { ToolCrate, ToolProject } from './tool-project.ts';
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, posix } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
-import { findSourceLanguage } from '@rattlebell/contract/source-language';
 import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
-import { loadFolderEntries } from '../package/entries.ts';
-import { copyPackageFiles, findFolderFilePaths, findSourceFolderFilePaths } from '../package/sources.ts';
-import { TESTS_FOLDER_NAME } from '../package/tests.ts';
-import { crateRootFileNames, getFileName } from '../source-folders.ts';
+import { copyPackageFiles, findSourceFolderFilePaths } from '../package/sources.ts';
+import { findTestFolderFilePaths } from '../package/tests.ts';
 import { getRecipePath } from './proof-kit.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
 import { isProofSourcePath, listSourceCrates } from './tool-project.ts';
@@ -62,37 +59,6 @@ export const copyCrateSources = async (params: {
   });
 
   return sourcePaths;
-};
-
-// Whether the tool runs a file of tests/ as a test program, by its path relative to the package.
-const isTestProgramPath = (filePath: string): boolean =>
-{
-  const folderPath = posix.dirname(filePath);
-
-  if (folderPath === TESTS_FOLDER_NAME)
-  {
-    return findSourceLanguage(filePath) === 'rattle';
-  }
-
-  return posix.dirname(folderPath) === TESTS_FOLDER_NAME
-    && crateRootFileNames.program.includes(getFileName(filePath));
-};
-
-// The files of tests/, since a test can read any of them. A folder whose name starts with a dot is left out at any depth,
-// and so is a file the tool would run though loadPackageTestFiles names it nowhere: one with such a name directly below
-// tests/, and a test program of a nested package.
-const findTestFolderFilePaths = async (packageFolderPath: string): Promise<string[]> =>
-{
-  const filePaths = await findFolderFilePaths(packageFolderPath, [TESTS_FOLDER_NAME]);
-  const entries = await loadFolderEntries(packageFolderPath, TESTS_FOLDER_NAME);
-  const nestedPackages = entries.filter((entry) => entry.kind === 'nested-package');
-
-  return filePaths.filter((filePath) =>
-  {
-    const isOfNestedPackage = nestedPackages.some((nestedPackage) => filePath.startsWith(`${nestedPackage.path}/`));
-
-    return !filePath.startsWith(`${TESTS_FOLDER_NAME}/.`) && !(isOfNestedPackage && isTestProgramPath(filePath));
-  });
 };
 
 // Empties the folder of the project of what an earlier run left, makes the folders a program of the toolchain needs, and

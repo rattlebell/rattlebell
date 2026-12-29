@@ -5,8 +5,8 @@ import type { PackageRules } from './rules.ts';
 
 import { programNameSchema } from '@rattlebell/contract/names';
 
-import { loadCrateFolders } from '../crate/folders.ts';
 import { PROGRAMS_FOLDER_NAME } from '../source-folders.ts';
+import { loadCrateFolders } from './crate-folders.ts';
 
 export const noPackagePrograms: PackagePrograms = { found: [], faults: [] };
 

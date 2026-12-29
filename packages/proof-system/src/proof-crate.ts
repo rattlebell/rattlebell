@@ -16,7 +16,7 @@ import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
 import { orderByUses } from './crate/graph.ts';
 import { readCrateUses } from './crate/uses.ts';
-import { loadInternalCrateFolders } from './internal-crates.ts';
+import { loadInternalCrateFolders } from './package/internal-crates.ts';
 import { loadProgramFolders } from './package/programs.ts';
 import { findSourceFolderFilePaths } from './package/sources.ts';
 import { readManifestCrate, SAME_FOLDER_PATH } from './proof-project.ts';
