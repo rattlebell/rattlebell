@@ -17,7 +17,7 @@ Behind the score stand four metrics and the dimensions. Of each you see a level,
 
 ## The levels
 
-Contract coverage and each dimension take one of seven levels. The functions are the public ones the question concerns:
+Contract coverage and each dimension take one of seven levels. The functions are the public ones the question concerns, and in four dimensions also the methods you write for a trait:
 
 | Level          | What it means                                            |
 | -------------- | -------------------------------------------------------- |
