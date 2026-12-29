@@ -62,60 +62,59 @@ SECCOMP_FILTER_FLAG_SPEC_ALLOW = 4
 libc = ctypes.CDLL(None, use_errno=True)
 
 
+# The struct sock_fprog of linux/filter.h.
 class FilterProgram(ctypes.Structure):
-    """The struct sock_fprog of linux/filter.h."""
-
     _fields_ = [('instruction_count', ctypes.c_ushort), ('instructions', ctypes.c_char_p)]
 
 
 # An instruction is its operation, how many instructions it skips where its comparison holds and where it does not, and
 # its value.
-def load(offset):
+def build_load(offset):
     return [(LOAD_WORD, 0, 0, offset)]
 
 
-def answer(verdict):
+def build_answer(verdict):
     return [(RETURN, 0, 0, verdict)]
 
 
-def answer_when_equal(value, verdict):
-    return [(JUMP_IF_EQUAL, 0, 1, value), *answer(verdict)]
+def build_answer_when_equal(value, verdict):
+    return [(JUMP_IF_EQUAL, 0, 1, value), *build_answer(verdict)]
 
 
-def answer_unless_equal(value, verdict):
-    return [(JUMP_IF_EQUAL, 1, 0, value), *answer(verdict)]
+def build_answer_unless_equal(value, verdict):
+    return [(JUMP_IF_EQUAL, 1, 0, value), *build_answer(verdict)]
 
 
-def answer_when_at_least(value, verdict):
-    return [(JUMP_IF_AT_LEAST, 0, 1, value), *answer(verdict)]
+def build_answer_when_at_least(value, verdict):
+    return [(JUMP_IF_AT_LEAST, 0, 1, value), *build_answer(verdict)]
 
 
 def build_network_filter():
     refused_calls = [
         instruction
         for call_number in REFUSED_CALLS.values()
-        for instruction in answer_when_equal(call_number, REFUSE)
+        for instruction in build_answer_when_equal(call_number, REFUSE)
     ]
 
     return [
         # Each architecture numbers its calls anew, and an x86-64 kernel may take those of 32-bit x86 too.
-        *load(ARCHITECTURE),
-        *answer_unless_equal(AUDIT_ARCH_X86_64, KILL_PROCESS),
-        *load(CALL_NUMBER),
-        *answer_when_at_least(X32_CALLS_START, KILL_PROCESS),
+        *build_load(ARCHITECTURE),
+        *build_answer_unless_equal(AUDIT_ARCH_X86_64, KILL_PROCESS),
+        *build_load(CALL_NUMBER),
+        *build_answer_when_at_least(X32_CALLS_START, KILL_PROCESS),
         *refused_calls,
         # The two calls that make a socket skip the answer to every other call.
         (JUMP_IF_EQUAL, 2, 0, SOCKET),
         (JUMP_IF_EQUAL, 1, 0, SOCKETPAIR),
-        *answer(ALLOW),
-        *load(FIRST_ARGUMENT),
-        *answer_when_equal(AF_UNIX, ALLOW),
-        *answer(REFUSE),
+        *build_answer(ALLOW),
+        *build_load(FIRST_ARGUMENT),
+        *build_answer_when_equal(AF_UNIX, ALLOW),
+        *build_answer(REFUSE),
     ]
 
 
 def call_kernel(function, *arguments):
-    if function(*(ctypes.c_ulong(argument) for argument in arguments)) != 0:
+    if function(*(ctypes.c_ulong(argument) for argument in arguments)) == -1:
         error_number = ctypes.get_errno()
 
         raise OSError(error_number, os.strerror(error_number))
