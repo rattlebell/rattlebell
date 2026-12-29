@@ -72,10 +72,11 @@ Write `.mcp.json` at the root of the workspace:
 
 ### Any other client
 
-A client that starts an MCP server over stdio takes the command `bell` with the argument `mcp`. Two settings matter:
+A client that starts an MCP server over stdio takes the command `bell` with the argument `mcp`. Three settings matter:
 
 - **The folder.** Where the client starts a server in another folder than the project, add `--folder` and the absolute path of the project.
 - **The time limit of a call.** A proof takes from seconds to minutes, and the first one also downloads the toolchain. Allow 30 minutes where the client has a limit.
+- **The variables.** Some clients hand a server few variables of your shell. Where you set one that `bell` reads, such as `RATTLEBELL_HOME`, or one for a proxy, name it in the `env` of the server. See [Environment variables](/docs/environment-variables).
 
 ## The tools
 
@@ -90,11 +91,12 @@ A client that starts an MCP server over stdio takes the command `bell` with the 
 | `audit`            | The advisories and the yanked versions that reach the project                                                     | [bell audit](/docs/installing#bell-audit)                    |
 | `add_package`      | What it added to the manifest, locked, and installed; the one tool that changes the project                       | [bell add](/docs/dependencies#declaring-a-dependency)        |
 
-A result holds the fields of the [`--json` result](/docs/json-output) of its command, under the same names. An error is the error of `bell`, with its [code and its fix](/docs/errors).
+What a tool answers comes from the [`--json` result](/docs/json-output) of its command, and a field has the name it has there. Each result holds at most one long list: `prove` and `check` answer one entry for each open goal and one for each package without one. An error is the error of `bell`, with its [code and its fix](/docs/errors).
 
 - **`folder`**, on each tool, picks a project inside the folder of the server.
-- **`start`**, on each tool with a list, is the number of entries to skip.
-- **A package** is one of `rattlebell.lock`, or the project itself. For any other, a tool ends with `not-in-graph` before it runs anything, so no call makes `bell` compile a package you did not lock.
+- **`start`**, on each tool with a list, is the number of entries to skip. Each call of `prove` and `check` proves again, so naming a `function` is faster than reading on.
+- **`function`**, of `prove`, is the name a goal gives its function, such as `Point-scale` for `geometry::Point::scale`. The whole project is proved all the same.
+- **`package`** is one of `rattlebell.lock`, or for most tools the project itself. For any other, a tool ends with `not-in-graph` before it runs anything. `add_package` alone takes a new one, by the rules below.
 
 ### An answer has a bound
 
@@ -107,6 +109,72 @@ Everything below a key `untrusted` was written by package publishers or can quot
 This is a mark, not a barrier: how an agent treats a text is up to the agent and its client. Read what it writes before you commit it.
 
 ## Get a proof through
+
+This run went through the [MCP Inspector](https://github.com/modelcontextprotocol/inspector), a client for the command line, on the package `spikes` of [Proving](/docs/proving#a-first-run). It has no folder `proofs/`, and its `src/lib.rt` is:
+
+```text
+pub fn answer() -> u8
+    ensures { result ≡ 42 }
+{
+    42
+}
+```
+
+`prove` names the open goal and a text that proves it. The answer is shortened here, as the others below:
+
+```json
+{
+  "result": {
+    "isEveryPackageAccepted": false,
+    "openGoalCount": 1,
+    "answers": [
+      {
+        "name": "spikes",
+        "version": "1.0.0",
+        "state": "refused",
+        "cause": "goals-unproved",
+        "place": { "path": "src/lib.rt", "line": 4, "column": 5 },
+        "functionName": "answer",
+        "untrusted": {
+          "message": "returns : ⟦result ≡ 42⟧ where result = 42",
+          "facts": [{ "name": "this-call", "text": "ThisCall" }],
+          "pastes": [
+            {
+              "purpose": "answer",
+              "destination": { "kind": "folder", "path": "proofs" },
+              "text": "from RattleGenerated.Prelude use ThisTarget\nmod proofs ⦃this_target : ThisTarget⦄ where\nfrom Rattle.spikes.crate.needs use answer-returns-goal\npub answer-returns {𝓁} : answer-returns-goal {𝓁}\n-- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.\nanswer-returns known = grind_qf\n"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "leftOut": []
+}
+```
+
+The text goes into `proofs/Lib.antt` as it stands. The next `prove` finds no open goal, and `check` gives the verdict:
+
+```json
+{
+  "result": {
+    "isEveryPackageAccepted": true,
+    "openGoalCount": 0,
+    "answers": [
+      {
+        "name": "spikes",
+        "version": "1.0.0",
+        "state": "accepted",
+        "cause": "proved",
+        "assumed": { "functionNames": [], "isComplete": true }
+      }
+    ]
+  },
+  "leftOut": []
+}
+```
+
+Not every goal has a text that proves it. [Proving](/docs/proving#read-the-output) says how to read a goal, and [What is known of an open goal](/docs/json-output#what-is-known-of-an-open-goal) explains each of its fields.
 
 ## While a proof runs
 
