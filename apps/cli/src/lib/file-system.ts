@@ -1,5 +1,6 @@
 import type { Dirent, Stats } from 'node:fs';
 
+import { randomUUID } from 'node:crypto';
 import {
   chmod,
   chown,
@@ -9,6 +10,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readlink,
   realpath,
@@ -19,7 +21,7 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep, win32 } from 'node:path';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { attemptSystemCall, isSystemError, tolerateSystemCodes } from '@rattlebell/contract/system-call';
@@ -259,7 +261,23 @@ const copyFileAttributes = async (filePath: string, attributes: FileAttributes):
 };
 
 // Neither creates a file nor follows a link, should the file have gone or become one meanwhile.
-const IN_PLACE_WRITE_FLAGS = constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW;
+const IN_PLACE_WRITE_FLAGS = constants.O_WRONLY | constants.O_NOFOLLOW;
+
+const writeFileInPlace = async (filePath: string, content: string | Uint8Array): Promise<void> =>
+{
+  const file = await open(filePath, IN_PLACE_WRITE_FLAGS);
+
+  try
+  {
+    // Not through O_TRUNC, which Windows refuses with EINVAL in an open that may not create the file.
+    await file.truncate();
+    await writeFile(file, content);
+  }
+  finally
+  {
+    await file.close();
+  }
+};
 
 // For a file of the user, which keeps its mode, owner, group, and hard links. It is replaced whole where a new file can
 // have all of them, else written in place. The temporary file then only proves that the disk has room for the content,
@@ -285,7 +303,7 @@ export const replaceFileKeepingAttributes = async (params: {
       {
         // First, because the content needs the room this one takes.
         await rm(temporaryFilePath);
-        await writeFile(params.filePath, params.content, { flag: IN_PLACE_WRITE_FLAGS });
+        await writeFileInPlace(params.filePath, params.content);
       }
 
       return null;
@@ -542,14 +560,26 @@ export const linkFileOrCopy = async (params: {
   });
 };
 
-// The target as the link holds it; null for a missing entry (ENOENT) and for one that is no link (EINVAL).
+// Windows answers the target of a junction with a backslash at its end, which belongs to a root alone, of a drive or of a
+// share.
+export const trimWindowsLinkTarget = (target: string): string =>
+{
+  return target.endsWith('\\') && target !== win32.parse(target).root ? target.slice(0, -1) : target;
+};
+
+// The target as the link was given it; null for a missing entry (ENOENT) and for one that is no link (EINVAL).
 export const loadLinkTarget = async (path: string): Promise<BellResult<string | null>> =>
 {
   return attemptFileSystemCallTolerating({
     action: 'read the link',
     path: path,
     toleratedSystemCodes: ['ENOENT', 'EINVAL'],
-    call: () => readlink(path),
+    call: async () =>
+    {
+      const target = await readlink(path);
+
+      return process.platform === 'win32' ? trimWindowsLinkTarget(target) : target;
+    },
   });
 };
 
@@ -596,19 +626,101 @@ export const deleteEntry = async (params: {
   });
 };
 
-// A link written beside its place and renamed onto it replaces a link or a file in one step.
-export const saveLinkAtomically = async (params: {
-  linkPath: string;
+const renameLink = async (temporaryLinkPath: string, linkPath: string): Promise<BellResult<null>> =>
+{
+  return attemptFileSystemCall({
+    action: `move the link ${temporaryLinkPath} to`,
+    path: linkPath,
+    call: async () =>
+    {
+      await rename(temporaryLinkPath, linkPath);
+
+      return null;
+    },
+  });
+};
+
+// Windows refuses a rename onto a junction, so the entry goes first, and a crash before the rename leaves no link until
+// the same command runs again. Another process may save its link in between; one to the same target counts as moved.
+const replaceWindowsLink = async (params: {
   temporaryLinkPath: string;
+  linkPath: string;
   targetPath: string;
 }): Promise<BellResult<null>> =>
 {
+  const deleted = await deleteEntry({ action: 'delete the link', path: params.linkPath });
+  const moved = deleted.success ? await renameLink(params.temporaryLinkPath, params.linkPath) : deleted;
+
+  if (moved.success)
+  {
+    return moved;
+  }
+
+  const currentTarget = await loadLinkTarget(params.linkPath);
+
+  if (!currentTarget.success || currentTarget.value !== params.targetPath)
+  {
+    return moved;
+  }
+
+  await deleteLeftoverFile(params.temporaryLinkPath);
+
+  return { success: true, value: null };
+};
+
+// A link another process saves between the deletion and the rename fails the rename, and the next attempt deletes it too.
+// Windows answers that with the code of a refused right, so every failure is tried again. One that lasts leaves no link.
+const WINDOWS_LINK_MAX_ATTEMPTS = 10;
+
+// Puts the link in the place of a link or a file, which a rename does in one step everywhere but on Windows.
+const moveLinkIntoPlace = async (params: {
+  temporaryLinkPath: string;
+  linkPath: string;
+  targetPath: string;
+}): Promise<BellResult<null>> =>
+{
+  if (process.platform !== 'win32')
+  {
+    return renameLink(params.temporaryLinkPath, params.linkPath);
+  }
+
+  let moved = await replaceWindowsLink(params);
+
+  for (let attempt = 2; !moved.success && attempt <= WINDOWS_LINK_MAX_ATTEMPTS; attempt++)
+  {
+    moved = await replaceWindowsLink(params);
+  }
+
+  return moved;
+};
+
+// Makes the place hold a link to the target, and leaves a link that does so already untouched. An interrupted call may
+// leave its temporary link behind, whose name starts with a dot.
+export const saveLink = async (params: {
+  linkPath: string;
+  // Absolute, which a junction needs.
+  targetPath: string;
+}): Promise<BellResult<'unchanged' | 'saved'>> =>
+{
+  const currentTarget = await loadLinkTarget(params.linkPath);
+
+  if (!currentTarget.success)
+  {
+    return currentTarget;
+  }
+
+  if (currentTarget.value === params.targetPath)
+  {
+    return { success: true, value: 'unchanged' };
+  }
+
+  const temporaryLinkPath = join(dirname(params.linkPath), `.${basename(params.linkPath)}.${randomUUID()}`);
   const linked = await attemptFileSystemCall({
     action: 'create the link',
-    path: params.temporaryLinkPath,
-    // A junction on Windows needs no privilege and an absolute target, and leads to a folder alone, as every link bell
-    // saves there does; elsewhere the type is ignored.
-    call: () => symlink(params.targetPath, params.temporaryLinkPath, 'junction'),
+    path: temporaryLinkPath,
+    // On Windows a junction, which needs no privilege and leads to a folder alone. The link of a kept command leads to a
+    // program file, but no published program runs on Windows, so bell saves none there. Elsewhere the type is ignored.
+    call: () => symlink(params.targetPath, temporaryLinkPath, 'junction'),
   });
 
   if (!linked.success)
@@ -616,21 +728,18 @@ export const saveLinkAtomically = async (params: {
     return linked;
   }
 
-  const moved = await attemptFileSystemCall({
-    action: `move the link ${params.temporaryLinkPath} to`,
-    path: params.linkPath,
-    call: async () =>
-    {
-      await rename(params.temporaryLinkPath, params.linkPath);
-
-      return null;
-    },
+  const moved = await moveLinkIntoPlace({
+    temporaryLinkPath: temporaryLinkPath,
+    linkPath: params.linkPath,
+    targetPath: params.targetPath,
   });
 
   if (!moved.success)
   {
-    await deleteLeftoverFile(params.temporaryLinkPath);
+    await deleteLeftoverFile(temporaryLinkPath);
+
+    return moved;
   }
 
-  return moved;
+  return { success: true, value: 'saved' };
 };

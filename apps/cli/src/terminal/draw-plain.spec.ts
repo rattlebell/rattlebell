@@ -39,6 +39,19 @@ no contract  1,999  >99 %
 `);
   });
 
+  it('writes the details of a line one step deeper, each line of them', () =>
+  {
+    const lines = ['a line', { text: 'a goal', details: ['one\ntwo', 'three'] }];
+
+    expect(drawPlainBlocks([buildStatus({ state: 'broken', title: 'app', lines: lines })])).toBe(`app
+  a line
+  a goal
+    one
+    two
+    three
+`);
+  });
+
   it('names a command by the full name of bell, in backticks within a sentence', () =>
   {
     expect(drawPlainBlocks([buildNote(parseProse('Run `bell build` or `make`.'))])).toBe(

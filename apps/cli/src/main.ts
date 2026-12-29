@@ -337,7 +337,7 @@ const findRattlebellHomePath = (env: Record<string, string>): string =>
   return resolve(env['RATTLEBELL_HOME'] ?? join(homedir(), '.rattlebell'));
 };
 
-// The folder install.sh links bell into, by the same rule: an empty variable counts as not set.
+// The folder install.sh and install.ps1 put bell into, by the same rule: an empty variable counts as not set.
 const findCommandFolderPath = (env: Record<string, string>): string =>
 {
   const folderPath = env['RATTLEBELL_BIN_DIR'] ?? '';

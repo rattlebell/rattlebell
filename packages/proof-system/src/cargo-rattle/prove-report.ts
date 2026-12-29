@@ -1,6 +1,7 @@
-import type { SourcePlace, UnprovedGoal } from '@rattlebell/contract/checks';
+import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { PackageName } from '@rattlebell/contract/names';
 
+import type { GoalDetails, OpenGoal, ProofPaste } from '../proof-system.ts';
 import type {
   ToolErrorLine,
   ToolLineEffect,
@@ -12,6 +13,7 @@ import type {
 import type { ToolProject, UnsupportedSettingName } from './tool-project.ts';
 
 import { CHECK_GOAL_MAX_COUNT } from '@rattlebell/contract/limits';
+import { packagePathSchema } from '@rattlebell/contract/manifest';
 import { cutGoalMessage, cutMessage, toReportedName } from '@rattlebell/contract/reported-text';
 import { z } from 'zod';
 
@@ -24,7 +26,40 @@ import {
   toolErrorLineSchema,
   toolPlaceShape,
 } from './diagnostic-lines.ts';
-import { findAnsweringCrateName, findSourcePlace } from './tool-project.ts';
+import { findAnsweringCrateName, findPackagePath, findSourcePlace } from './tool-project.ts';
+
+const toPastePurpose = (toolPurpose: string): ProofPaste['purpose'] =>
+{
+  switch (toolPurpose)
+  {
+    case 'answer':
+    case 'invariants':
+      return toolPurpose;
+    case 'default_tactic':
+      return 'default-tactic';
+    default:
+      return 'other';
+  }
+};
+
+const brokenBySchema = z.object({
+  values: z.array(z.object({ name: z.string(), value: z.string() })).min(1),
+  caveat: z.string().nullable(),
+});
+
+const factSchema = z.object({
+  name: z.string(),
+  text: z.string(),
+  // Whether the author has to write it, so the text is its type.
+  given: z.boolean(),
+});
+
+const pasteSchema = z.object({
+  purpose: z.string().transform(toPastePurpose),
+  // Relative to the folder of the crate. With a slash at its end it is a folder, for any module in it.
+  file: packagePathSchema,
+  text: z.string(),
+});
 
 const goalLineSchema = z.object({
   reason: z.literal('goal'),
@@ -34,6 +69,11 @@ const goalLineSchema = z.object({
   message: z.string(),
   file: z.string(),
   ...toolPlaceShape,
+  // Each of these is a hint alone, so one in an unknown form is left out and costs no answer.
+  broken_by: brokenBySchema.nullable().optional().catch(undefined),
+  facts: z.array(factSchema).optional().catch(undefined),
+  notes: z.array(z.string()).optional().catch(undefined),
+  paste: z.array(pasteSchema).optional().catch(undefined),
 });
 
 type GoalLine = z.output<typeof goalLineSchema>;
@@ -71,7 +111,7 @@ export type CrateFindings = {
   // the machine.
   undecidedCause: string | null;
   // The first ones, within the bound of the contract.
-  goals: UnprovedGoal[];
+  goals: OpenGoal[];
   goalCount: number;
   // The functions of another language its errors name.
   foreignFunctionNames: string[];
@@ -204,6 +244,62 @@ const findAllocatorCrateName = (toolProject: ToolProject, message: string): Pack
 
 type ProveLineEffect = ToolLineEffect<ProveFindings, ProveEnd>;
 
+const toPasteDestination = (pastePath: string): ProofPaste['destination'] =>
+{
+  if (pastePath.endsWith('/'))
+  {
+    return { kind: 'folder', path: pastePath.slice(0, -1) };
+  }
+
+  return { kind: 'file', path: pastePath };
+};
+
+const readGoalDetails = (params: {
+  toolProject: ToolProject;
+  crateName: PackageName;
+  line: GoalLine;
+}): GoalDetails =>
+{
+  const details: GoalDetails = {};
+
+  if (params.line.broken_by !== undefined)
+  {
+    details.brokenBy = params.line.broken_by;
+  }
+
+  if (params.line.facts !== undefined)
+  {
+    details.facts = params.line.facts
+      .filter((fact) => !fact.given)
+      .map((fact) => ({ name: fact.name, text: fact.text }));
+    details.givens = params.line.facts
+      .filter((fact) => fact.given)
+      .map((fact) => ({ name: fact.name, type: fact.text }));
+  }
+
+  if (params.line.notes !== undefined)
+  {
+    details.notes = params.line.notes;
+  }
+
+  // Where the crate stands in its package, such as bins/serve/, and empty for the package itself. null for the generated
+  // program alone, which stands in no package, so no text is for the author to paste.
+  const crateFolderPrefix = findPackagePath(params.toolProject, params.crateName, `${params.line.crate}/`);
+
+  if (params.line.paste !== undefined)
+  {
+    details.pastes = crateFolderPrefix === null
+      ? []
+      : params.line.paste.map((toolPaste) => ({
+        purpose: toolPaste.purpose,
+        destination: toPasteDestination(`${crateFolderPrefix}${toolPaste.file}`),
+        text: toolPaste.text,
+      }));
+  }
+
+  return details;
+};
+
 const takeGoalLine = (params: {
   toolProject: ToolProject;
   findings: ProveFindings;
@@ -231,10 +327,11 @@ const takeGoalLine = (params: {
     };
   }
 
-  const goal: UnprovedGoal = {
+  const goal: OpenGoal = {
     place: place,
     functionName: toReportedName(params.line.declaration),
     message: cutGoalMessage(`${params.line.name} : ${params.line.message}`),
+    ...readGoalDetails({ toolProject: params.toolProject, crateName: crateName.value, line: params.line }),
   };
   const crates = buildChangedCrates({
     crates: params.findings.crates,

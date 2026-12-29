@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { devNull } from 'node:os';
 
 import { describe, expect, it } from 'vitest';
 
@@ -48,7 +47,8 @@ const buildEntries = (pullRequests: SpecPullRequest[]): ChangelogEntry[] =>
 // of the git variables of its own process, and sets the identity of no person and no configuration of the machine.
 const gitEnvironment = {
   ...Object.fromEntries(Object.entries(process.env).filter((entry) => !entry[0].startsWith('GIT_'))),
-  GIT_CONFIG_GLOBAL: devNull,
+  // Git knows this name on Windows too, and refuses the one Node.js has for the null device there.
+  GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 'spec',
   GIT_AUTHOR_EMAIL: 'spec@example.invalid',

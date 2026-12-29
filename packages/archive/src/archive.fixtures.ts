@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { Readable } from 'node:stream';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
 
@@ -7,6 +5,7 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import type { Integrity } from '@rattlebell/contract/versions';
 import { Header, Pax } from 'tar';
 
+import { writeFolderFiles } from './folder-files.ts';
 import { computeIntegrity } from './integrity.ts';
 
 export const PACKAGE_MANIFEST = {
@@ -110,30 +109,54 @@ export const refusedReadmes: RefusedReadme[] = [
   },
 ];
 
-export const writeFolderFiles = async (folderPath: string, files: Record<string, string | Uint8Array>): Promise<void> =>
-{
-  for (const [filePath, content] of Object.entries(files))
-  {
-    await fs.mkdir(path.dirname(path.join(folderPath, filePath)), { recursive: true });
-    await fs.writeFile(path.join(folderPath, filePath), content);
-  }
-};
-
 // For what reads the names of the files alone.
 export const writeEmptyFolderFiles = (folderPath: string, relativePaths: string[]): Promise<void> =>
 {
   return writeFolderFiles(folderPath, Object.fromEntries(relativePaths.map((relativePath) => [relativePath, ''])));
 };
 
-// Each file and link below the folder, relative to it and in order.
+// Each file and link below the folder, relative to it with forward slashes and in order.
 export const listFolderFilePaths = async (folderPath: string): Promise<string[]> =>
 {
   const entries = await fs.readdir(folderPath, { recursive: true, withFileTypes: true });
 
   return entries
     .filter((entry) => !entry.isDirectory())
-    .map((entry) => path.relative(folderPath, path.join(entry.parentPath, entry.name)))
+    .map((entry) => path.relative(folderPath, path.join(entry.parentPath, entry.name)).replaceAll(path.sep, '/'))
     .toSorted();
+};
+
+// Windows keeps no more of the mode of a file than whether it may be written, and answers that for everybody.
+export const toSystemFileMode = (mode: number): number =>
+{
+  if (process.platform !== 'win32')
+  {
+    return mode;
+  }
+
+  return (mode & 0o200) === 0 ? 0o444 : 0o666;
+};
+
+export type UnpackedArchiveLink = {
+  // Null for a file that is no symbolic link.
+  targetName: string | null;
+  content: string;
+};
+
+export const loadUnpackedArchiveLink = async (linkPath: string): Promise<UnpackedArchiveLink> =>
+{
+  const stats = await fs.lstat(linkPath);
+
+  return {
+    targetName: stats.isSymbolicLink() ? await fs.readlink(linkPath) : null,
+    content: await fs.readFile(linkPath, 'utf8'),
+  };
+};
+
+// On Windows a link of an archive becomes a hard link, which reads as a file and names no target.
+export const buildSystemArchiveLink = (targetName: string, content: string): UnpackedArchiveLink =>
+{
+  return { targetName: process.platform === 'win32' ? null : targetName, content: content };
 };
 
 const TAR_BLOCK_BYTE_COUNT = 512;

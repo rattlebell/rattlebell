@@ -2,30 +2,15 @@ import { spawnSync } from 'node:child_process';
 
 import { describe, expect, it } from 'vitest';
 
-import type { CommandDescription, CommandOptions } from '@rattlebell/contract/commands';
+import type { CommandOptions } from '@rattlebell/contract/commands';
 
+import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { commandCatalogue, COMPLETION_SHELLS, globalCommandOptions } from '@rattlebell/contract/commands';
 
 import type { CommandEntry } from '../command.ts';
 
-import { toCommandEntry } from '../command.ts';
+import { buildIdleCommandEntry, launchDescription } from '../testing/idle-command.ts';
 import { formatCompletionScript } from './completion-scripts.ts';
-
-// A script reads the name and the description of a command alone, so no command here does anything.
-const buildIdleCommandEntry = (name: string, description: CommandDescription): CommandEntry =>
-{
-  return toCommandEntry({
-    name: name,
-    description: description,
-    implementation: {
-      run: () =>
-      {
-        return Promise.resolve({ success: true, value: null });
-      },
-      blocks: () => [],
-    },
-  });
-};
 
 const commands = Object.entries(commandCatalogue).map(([name, description]) =>
 {
@@ -36,10 +21,9 @@ const buildSpecCommandEntry = (params: {
   name: string;
   summary: string;
   options: CommandOptions;
-  programArgumentsStart?: 'first-argument';
 }): CommandEntry =>
 {
-  const description: CommandDescription = {
+  return buildIdleCommandEntry(params.name, {
     group: 'project',
     alias: null,
     summary: params.summary,
@@ -48,14 +32,7 @@ const buildSpecCommandEntry = (params: {
     allowPositionals: true,
     guide: { title: 'Frobnicating', slug: 'frobnicating' },
     note: null,
-  };
-
-  if (params.programArgumentsStart !== undefined)
-  {
-    description.programArgumentsStart = params.programArgumentsStart;
-  }
-
-  return buildIdleCommandEntry(params.name, description);
+  });
 };
 
 // A command no generator line names, with an apostrophe in its summary and an option of each kind.
@@ -76,23 +53,14 @@ const frobnicateCommand = buildSpecCommandEntry({
 
 const tableWithFrobnicate = [...commands, frobnicateCommand];
 
-// A command whose first argument names a program, which takes everything behind it.
-const launchCommand = buildSpecCommandEntry({
-  name: 'launch',
-  summary: 'Launch a program of a package.',
-  options: {
-    bin: { type: 'string', default: null, valueName: 'program', description: 'The program.' },
-    yes: { type: 'boolean', default: false, description: 'Ask nothing.' },
-  },
-  programArgumentsStart: 'first-argument',
-});
-
-const tableWithLaunch = [...commands, launchCommand];
+const tableWithLaunch = [...commands, buildIdleCommandEntry('launch', { ...launchDescription, alias: null })];
 
 // The words of the command line up to the cursor, the last one the word being completed; answers COMPREPLY. As bash
 // does, COMP_WORDS breaks a word at each = : and @.
 const completeInBash = (script: string, words: string[]): string[] =>
 {
+  skipWithoutPosixShell();
+
   const driver = `eval "$BEL_COMPLETION_SCRIPT"
 COMP_LINE="$BEL_COMPLETION_LINE"
 COMP_POINT=\${#COMP_LINE}

@@ -1,8 +1,9 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
+import type { CrateAnswer, DetailedAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, ReportCommandEvent } from '../command.ts';
 import type { Block, OutputReader } from '../output/blocks.ts';
+import type { AnswerDescription } from '../resolve/answer-text.ts';
 import type { OpenedProofRun } from '../toolchain/project-run.ts';
 
 import { join } from 'node:path';
@@ -27,7 +28,7 @@ import { openProofRun } from '../toolchain/project-run.ts';
 
 export type ProveResult = {
   // One per package of the project, each after the packages it depends on, the project itself last.
-  packages: CrateAnswer[];
+  packages: CrateAnswer<DetailedAnswer>[];
 };
 
 const COMMAND_TEXT = 'bell prove';
@@ -143,13 +144,18 @@ const buildSummaryBlock = (packages: CrateAnswer[]): Block =>
     : buildUnprovedBlock(packages, [buildAside(formatGoalCounts(packages))]);
 };
 
-const listPackageBlocks = (packages: CrateAnswer[], reader: OutputReader): Block[] =>
+const listPackageBlocks = (packages: CrateAnswer<DetailedAnswer>[], reader: OutputReader): Block[] =>
 {
+  const describeAnswer = (answer: DetailedAnswer): AnswerDescription =>
+  {
+    return describeProofAnswer(answer, reader.isVerbose);
+  };
+
   if (reader.form === 'person')
   {
     return listPersonPackageBlocks({
       packages: packages,
-      describeAnswer: describeProofAnswer,
+      describeAnswer: describeAnswer,
       isVerbose: reader.isVerbose,
     });
   }
@@ -161,7 +167,7 @@ const listPackageBlocks = (packages: CrateAnswer[], reader: OutputReader): Block
       : !isUnreachedPackage(crate);
   });
 
-  return [...listPackageLines(named, describeProofAnswer), ...listUnreachedBlocks(packages, true)];
+  return [...listPackageLines(named, describeAnswer), ...listUnreachedBlocks(packages, true)];
 };
 
 const proveInWorkFolder = async (params: {
@@ -184,7 +190,7 @@ const proveInWorkFolder = async (params: {
 
   params.report({ kind: 'activity', label: 'Trying the goals of the project', progress: null });
 
-  const outcome = await params.opened.proofSystem.proveProject({
+  const outcome = await params.opened.proofSystem.proveProjectInDetail({
     ...params.opened.run,
     workFolderPath: params.workFolderPath,
     timeoutSeconds: null,

@@ -15,17 +15,20 @@ import {
   buildGzipArchive,
   buildPaxBlock,
   buildRawGzipTarball,
+  buildSystemArchiveLink,
   buildZstdArchive,
   buildZstdPolyglotTarball,
   compilerBuildFixtureEntries,
   compilerProofKitFixtureEntries,
   listFolderFilePaths,
+  loadUnpackedArchiveLink,
   PACKAGE_FILES,
   sumFixtureFileBodyBytes,
-  writeFolderFiles,
+  toSystemFileMode,
 } from './archive.fixtures.ts';
 import type { ArchiveFixtureEntry } from './archive.fixtures.ts';
 import { compilerArchiveRules } from './compiler-archive-rules.ts';
+import { writeFolderFiles } from './folder-files.ts';
 import { computeIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';
 import type { ArchiveRules } from './rules.ts';
@@ -148,7 +151,7 @@ describe('unpackArchive', () =>
     {
       const filePath = path.join(run.targetFolderPath, relativePath);
       expect(await fs.readFile(filePath, 'utf8')).toBe(content);
-      expect((await fs.stat(filePath)).mode & 0o777).toBe(0o644);
+      expect((await fs.stat(filePath)).mode & 0o777).toBe(toSystemFileMode(0o644));
     }
   });
 
@@ -303,10 +306,10 @@ describe('unpackArchive', () =>
       expect(run.result).toEqual({ success: true, value: null });
     }
 
-    expect((await fs.stat(path.join(targetFolderPath, 'rattle'))).mode & 0o777).toBe(0o755);
-    expect((await fs.stat(path.join(targetFolderPath, 'VERSION'))).mode & 0o777).toBe(0o644);
-    expect(await fs.readlink(path.join(targetFolderPath, 'std/core.rts'))).toBe('core.rto');
-    expect(await fs.readFile(path.join(targetFolderPath, 'std/core.rts'), 'utf8')).toBe('the object of core');
+    expect((await fs.stat(path.join(targetFolderPath, 'rattle'))).mode & 0o777).toBe(toSystemFileMode(0o755));
+    expect((await fs.stat(path.join(targetFolderPath, 'VERSION'))).mode & 0o777).toBe(toSystemFileMode(0o644));
+    expect(await loadUnpackedArchiveLink(path.join(targetFolderPath, 'std/core.rts')))
+      .toEqual(buildSystemArchiveLink('core.rto', 'the object of core'));
     expect(await fs.readFile(path.join(targetFolderPath, 'prove/linux_logic.hashes'), 'utf8')).toBe('hashes');
   });
 
@@ -322,7 +325,8 @@ describe('unpackArchive', () =>
     });
 
     expect(run.result).toEqual({ success: true, value: null });
-    expect(await fs.readlink(path.join(run.targetFolderPath, 'antt/bin/antt-4'))).toBe('antt');
+    expect(await loadUnpackedArchiveLink(path.join(run.targetFolderPath, 'antt/bin/antt-4')))
+      .toEqual(buildSystemArchiveLink('antt', '#!/bin/sh\necho antt\n'));
   }, 2000);
 
   // The extraction of tar waits for ever on such a file too, so the walk before it has to refuse the archive.

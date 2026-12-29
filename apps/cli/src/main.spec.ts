@@ -37,6 +37,7 @@ import { getSpecValue } from './testing/bell-result.ts';
 import { runSpecBell, startSpecBell } from './testing/bell-run.ts';
 import { buildSpecCommandContextFromFetch } from './testing/command-context.ts';
 import { specLockedRelease } from './testing/compiler-release.ts';
+import { buildIdleCommandEntry } from './testing/idle-command.ts';
 import { buildSpecPackageDocumentFromVersions } from './testing/package-documents.ts';
 import { createTemporaryFolder } from './testing/temporary-folder.ts';
 import { buildHeadlessTerminalOutput, buildRecordedTerminalOutput } from './testing/terminal-output.ts';
@@ -102,14 +103,6 @@ const pingDescription = {
   guide: { title: 'Greeting', slug: 'greeting' },
   note: null,
 } as const satisfies CommandDescription;
-
-const pingImplementation: CommandImplementation<typeof pingDescription, null> = {
-  run: () =>
-  {
-    return Promise.resolve({ success: true, value: null });
-  },
-  blocks: () => [],
-};
 
 const waitDescription = {
   group: 'project',
@@ -225,7 +218,7 @@ const playImplementation: CommandImplementation<typeof playDescription, PlayResu
 
 const specCommandEntries: CommandEntry[] = [
   toCommandEntry({ name: 'greet', description: greetDescription, implementation: greetImplementation }),
-  toCommandEntry({ name: 'ping', description: pingDescription, implementation: pingImplementation }),
+  buildIdleCommandEntry('ping', pingDescription),
   toCommandEntry({ name: 'team greet', description: teamGreetDescription, implementation: greetImplementation }),
   toCommandEntry({ name: 'wait', description: waitDescription, implementation: waitImplementation }),
   toCommandEntry({ name: 'grade', description: gradeDescription, implementation: gradeImplementation }),
@@ -914,7 +907,7 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
 
     expect(run.stdout).toContain(`Global options:
   --json            Print each event and the outcome as JSON. Default: false.
-  --verbose         Print every line of the compiler and every package, where a count stands otherwise. Default: false.
+  --verbose         Print every line of the compiler and every package, where a count stands otherwise, and each known fact of an open goal whole. Default: false.
   --registry <url>  The registry, by default RATTLEBELL_REGISTRY or https://rattlebell.com.
   --offline         Send no request and take everything from this machine, by default when RATTLEBELL_OFFLINE is set.
   --no-offline      Use the network, also when RATTLEBELL_OFFLINE is set.

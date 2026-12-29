@@ -1,5 +1,12 @@
-import type { CheckAnswer, CheckProvenance, ProofSystemIdentity, SourcePlace } from '@rattlebell/contract/checks';
+import type {
+  CheckAnswer,
+  CheckProvenance,
+  ProofSystemIdentity,
+  SourcePlace,
+  UnprovedGoal,
+} from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
+import type { OfferedFunction, OfferedType } from '@rattlebell/contract/contracts-document';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import type { ProofDeclaration } from '@rattlebell/contract/manifest';
@@ -88,12 +95,79 @@ export type BuildMode = 'development' | 'release';
 // Runs of both modes may share a work folder: each finds there what an earlier run of its own mode left.
 export type BuildRun = ProjectRun & { mode: BuildMode; };
 
-export type CrateAnswer = {
+export type CrateAnswer<TAnswer extends CheckAnswer = CheckAnswer> = {
   name: PackageName;
   version: Version;
   // Whole, within the limits of the contract, and with the causes that come from a crate below filled in.
-  answer: CheckAnswer;
+  answer: TAnswer;
 };
+
+type NamedValue = {
+  // As the author calls it, such as balance.old for a parameter or now.i for the variable of a loop.
+  name: string;
+  value: string;
+};
+
+// Values for which everything known at a goal holds and the goal does not. They hint that the code, its contract, or an
+// invariant lacks something, and are no counterexample: an invariant that says too little admits values no run reaches.
+export type BreakingValues = {
+  // At least one. The prover can have chosen more, which the proof system has no name for or cannot write as a number.
+  values: NamedValue[];
+  // Why they say less than that; null where the proof system names no reason.
+  caveat: string | null;
+};
+
+// What holds at a goal, so its proof may use it.
+export type KnownFact = {
+  name: string;
+  text: string;
+};
+
+// What the proof of a function takes from proofs/Invariants.antt, such as the invariant of a loop. It does not say
+// whether the author wrote it yet.
+type AuthorGiven = {
+  name: string;
+  // What it has to be, which is no statement that holds.
+  type: string;
+};
+
+// A text for the proofs of the package.
+export type ProofPaste = {
+  // What the text is. answer: a file with its header that states the answer to the goal, with a tactic to start from.
+  // default-tactic: one line to add to the file. invariants: a file with its header, and `..` where the author has to
+  // write. other: nothing more is known of it.
+  purpose: 'answer' | 'default-tactic' | 'invariants' | 'other';
+  // Relative to the folder of the package, without a slash at its end. In a folder, any module will do.
+  destination: { kind: 'file' | 'folder'; path: string; };
+  text: string;
+};
+
+// What the proof system says of an open goal beside it. A field is absent where it does not say it in a form its adapter
+// knows; null and an empty list say that it names none.
+export type GoalDetails = {
+  // null says nothing about the goal, also not that the prover found no such values, which notes may hold.
+  brokenBy?: BreakingValues | null;
+  facts?: KnownFact[];
+  givens?: AuthorGiven[];
+  // What the prover said of its attempt, in its own terms.
+  notes?: string[];
+  pastes?: ProofPaste[];
+};
+
+export type OpenGoal = UnprovedGoal & GoalDetails;
+
+type RefusedAnswer = Extract<CheckAnswer, { state: 'refused'; }>;
+
+type GoalsUnprovedCause = Extract<RefusedAnswer['cause'], { kind: 'goals-unproved'; }>;
+
+type DetailedGoalsUnprovedCause = Omit<GoalsUnprovedCause, 'goals'> & { goals: OpenGoal[]; };
+
+type DetailedRefusedAnswer = Omit<RefusedAnswer, 'cause'> & {
+  cause: Exclude<RefusedAnswer['cause'], GoalsUnprovedCause> | DetailedGoalsUnprovedCause;
+};
+
+// The answer with what the proof system says of each open goal. No check stores one.
+export type DetailedAnswer = Exclude<CheckAnswer, RefusedAnswer> | DetailedRefusedAnswer;
 
 // A program of the root whose proof a run made.
 export type ProvedProgram = {
@@ -111,6 +185,11 @@ export type ProofOutcome = {
   // undecided for every crate, also one it had found an open goal of; a run that ended at what it found in one crate
   // answers undecided with the cause not-reached for each crate it did not decide.
   crates: CrateAnswer[];
+};
+
+export type DetailedProofOutcome = {
+  // As in ProofOutcome.
+  crates: CrateAnswer<DetailedAnswer>[];
 };
 
 // An error of the compiler in the sources of a project.
@@ -159,62 +238,11 @@ type BuildOutcomeBuilt = {
 
 export type BuildOutcome = BuildOutcomeBuilt | SourcesRejected | ProjectRunTimedOut;
 
-export type ContractType = {
-  // As the source writes it; null where nothing is written, as for `&self`.
-  written: string | null;
-  // As the compiler takes it, with every alias and import followed.
-  resolved: string;
-};
-
-export type ContractParameter = {
-  // What a clause calls it; null for a pattern.
-  name: string | null;
-  // A clause reads a shared one as it is now, and a mutable one before and after the call.
-  passing: 'value' | 'shared' | 'mutable' | 'pinned' | 'variadic';
-  type: ContractType;
-};
-
-export type ContractClause = {
-  // The keyword of Rattle it starts with, such as requires or ensures. A text, since a newer compiler can know more.
-  keyword: string;
-  name: string | null;
-  // What stands between its braces, with what a macro filled in.
-  text: string;
-  // True for a clause on the raw memory a function takes and gives back, whose text is no fact about its arguments.
-  isAboutRawMemory: boolean;
-  // null for one inherited from a trait of another crate, in the project or outside it.
-  place: SourcePlace | null;
-};
-
-// What a function promises, as its source says it. It says nothing about whether that is proved.
-export type FunctionContract = {
-  crateName: PackageName;
-  // As the compiler names it, such as geometry::Point::scale; no other function of the project has it.
-  path: string;
-  place: SourcePlace;
-  // Its text up to the first clause or the body.
-  signature: string;
-  parameters: ContractParameter[];
-  resultType: ContractType;
-  // With those it inherits from a trait.
-  clauses: ContractClause[];
-  // False where a clause it inherits could not be read, so clauses is not its whole contract.
-  isComplete: boolean;
-  // Whether its source marks it as always ending, with the default of its crate applied. A clause can still limit the
-  // promise to a condition.
-  isTotal: boolean;
-  // Whether its source marks it as never panicking, with the same default and the same limit.
-  isPanicFree: boolean;
-  // Whether a proof takes its contract on trust, since its body is of another language.
-  isAssumed: boolean;
-  // Whether another crate can call it.
-  isExported: boolean;
-};
-
-type ContractsOutcomeLoaded = {
+// What the root offers to another package, each list in the order of its sources; nothing for a root that is a program.
+export type ContractsOutcomeLoaded = {
   kind: 'loaded';
-  // Of every crate of the project, in its order, and in the order of the source within one.
-  functions: FunctionContract[];
+  functions: OfferedFunction[];
+  types: OfferedType[];
 };
 
 export type ContractsOutcome = ContractsOutcomeLoaded | SourcesRejected | ProjectRunTimedOut;
@@ -262,6 +290,9 @@ export type ProofSystem = {
   // root is a library without a program, the proof system puts one above it itself. The answer of the root covers its
   // programs, so what refuses one of them refuses the root, at a place such as bins/serve/src/main.rt.
   proveProject: (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
+  // The same proof, for the author of the proofs. It also looks for the values that break an open goal, which takes
+  // longer, answers each open goal with what is known of it, and names no programs.
+  proveProjectInDetail: (run: ProofRun) => Promise<BellResult<DetailedProofOutcome>>;
   // Builds without a proof, in either mode.
   buildProject: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
   loadContracts: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
@@ -269,3 +300,6 @@ export type ProofSystem = {
   // kit lays out more sources than one without.
   formatSources: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
 };
+
+// What a check asks of the proof system.
+export type ProjectProver = Pick<ProofSystem, 'proveProject'>;

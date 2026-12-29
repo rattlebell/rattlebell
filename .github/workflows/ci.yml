@@ -69,6 +69,91 @@ jobs:
       - uses: ./.github/actions/install-workspace
       - run: pnpm --filter rattlebell exec vitest run src/commands/new-project.end-to-end.spec.ts
 
+  # Everything of the CLI but what needs the compiler, which no Windows runs. A script runs in the shell of Git for
+  # Windows, which the runner carries.
+  cli-on-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-workspace
+      # The TEMP of the runner holds a short name such as RUNNER~1, and a spec compares its paths with the real ones.
+      - run: Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP"
+      # The paths are absolute as in cli-on-lowest-node.
+      - run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/" "$PWD/packages/" --testTimeout=30000
+      - name: Install the packed CLI through npm
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          pnpm --filter rattlebell pack --pack-destination $env:RUNNER_TEMP
+          npm install --global (Get-Item -Path "$env:RUNNER_TEMP\rattlebell-*.tgz").FullName
+          Add-Content -Path $env:GITHUB_ENV -Value "SPEC_BELL_PATH=$(npm root --global)\rattlebell\dist\bell.mjs"
+      - name: Run the end-to-end cases with the installed CLI
+        run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/src/end-to-end.spec.ts"
+      # What a person types passes a launcher npm writes, one for each shell.
+      - name: Start the installed CLI from PowerShell and from cmd
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $projectFolder = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\launched project"
+          Set-Location -LiteralPath $projectFolder
+          Set-Content -LiteralPath rattlebell.json -Value (ConvertTo-Json @{
+            name = 'app'; version = '1.0.0'; description = 'A project.'; license = 'MIT'
+            scripts = @{ show = "printf '<%s>\n'" }
+          })
+          Set-Content -LiteralPath call.cmd -Value '@bell run show -- "a^b" "a b"'
+
+          function Assert-Printed([string[]] $Printed, [string] $Expected) {
+            $text = $Printed -join ' '
+            $text
+            if ($text -cne $Expected) { throw "Expected $Expected" }
+          }
+
+          $version = (Get-Content -Raw -LiteralPath "$env:GITHUB_WORKSPACE\apps\cli\package.json" | ConvertFrom-Json).version
+          Assert-Printed (bell --version) $version
+          Assert-Printed (b --version) $version
+          # PowerShell takes a bare -- for its own, so it stands in quotes.
+          Assert-Printed (bell run show '--' 'a^b' 'a b') '<--> <a^b> <a b>'
+          Assert-Printed (.\call.cmd) '<--> <a^b> <a b>'
+
+  # Claude Code itself reads the marketplace and the plugin, with no login and no key. A job of its own, because the
+  # package runs an install script, and no devDependency, because its executable takes over 200 MB of every install.
+  claude-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Of GitHub's shells, the one named bash alone fails a pipe whose first command fails.
+    defaults:
+      run:
+        shell: bash
+    env:
+      CLAUDE_CODE: pnpm --allow-build=@anthropic-ai/claude-code dlx @anthropic-ai/claude-code@2.1.352
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: ./.github/actions/setup-node
+      # The field `runs` lists what Claude Code would start on its own, such as a hook, and `contents` the faults it finds
+      # in the server and the skill. The one warning is the missing version, which is meant: without it, the commit is the
+      # version, so every merge to main reaches the users.
+      - name: Validate the marketplace
+        run: |
+          $CLAUDE_CODE plugin validate --json . | tee /dev/stderr | jq --exit-status '
+            [.manifest.warnings[].path] == ["plugins[0] plugin.json → version"]
+            and all(.runs[]; . == [])'
+      - name: Validate the plugin, which brings a skill and an MCP server alone
+        run: |
+          $CLAUDE_CODE plugin validate --json plugins/rattlebell | tee /dev/stderr | jq --exit-status '
+            [.manifest.warnings[].path] == ["version"]
+            and .contents == []
+            and all(.runs[]; . == [])
+            and (.provides | map_values(select(. != [])) | keys) == ["mcpServers", "skills"]'
+      # Finds a missing folder and a reserved name, which the validation passes.
+      - name: Install the plugin from the checkout
+        run: |
+          $CLAUDE_CODE plugin marketplace add ./
+          $CLAUDE_CODE plugin install rattlebell@rattlebell
+
   # The registry builds this image from the same source, so nothing here pushes it.
   image:
     runs-on: ubuntu-latest

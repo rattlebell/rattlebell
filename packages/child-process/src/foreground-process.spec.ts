@@ -17,7 +17,7 @@ const runSpecScript = (params: {
   return runForegroundProcess({
     command: ['/bin/sh', '-c', params.script],
     folderPath: params.folderPath,
-    env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin', GREETING: 'hello' },
+    env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
     isInterruptShared: params.isInterruptShared,
   });
 };
@@ -39,16 +39,64 @@ describe('runForegroundProcess', () =>
   {
     const folderPath = await createTemporaryFolder();
 
-    const outcome = await runSpecScript({
-      script: 'printf "%s %s" "$GREETING" "$HOME" > seen; exit 3',
+    const outcome = await runForegroundProcess({
+      command: [
+        process.execPath,
+        '-e',
+        `require('node:fs').writeFileSync('seen', process.env.GREETING + ' ' + process.env.HOME);
+process.exitCode = 3;`,
+      ],
       folderPath: folderPath,
+      env: { GREETING: 'hello' },
       isInterruptShared: false,
     });
 
     expect(outcome).toEqual({ kind: 'exited', exitCode: 3 });
-    expect(await readFile(join(folderPath, 'seen'), 'utf8')).toBe('hello ');
+    expect(await readFile(join(folderPath, 'seen'), 'utf8')).toBe('hello undefined');
   });
 
+  it('answers the error code of a missing program', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    const outcome = await runForegroundProcess({
+      command: [join(folderPath, 'missing')],
+      folderPath: folderPath,
+      env: {},
+      isInterruptShared: false,
+    });
+
+    expect(outcome).toEqual({ kind: 'not-started', errorCode: 'ENOENT' });
+  });
+
+  // The console of Windows gives the child the Ctrl+C, and a signal bell hands on would end the child at once.
+  it.runIf(process.platform === 'win32')('stays until the child ended, and hands no signal on, on Windows', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const listenersBefore = process.listenerCount('SIGINT');
+    const running = runForegroundProcess({
+      command: [
+        process.execPath,
+        '-e',
+        `require('node:fs').writeFileSync('signals', 'ready');
+setTimeout(() => { process.exitCode = 7; }, 300);`,
+      ],
+      folderPath: folderPath,
+      env: {},
+      isInterruptShared: false,
+    });
+
+    await vi.waitFor(async () => expect(await readSignals(folderPath)).toBe('ready'), 5000);
+    process.emit('SIGINT', 'SIGINT');
+    process.emit('SIGTERM', 'SIGTERM');
+
+    expect(await running).toEqual({ kind: 'exited', exitCode: 7 });
+    expect(process.listenerCount('SIGINT')).toBe(listenersBefore);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('runForegroundProcess with the signals and the rights of POSIX', () =>
+{
   it('answers the signal that ended the child', async () =>
   {
     const outcome = await runSpecScript({

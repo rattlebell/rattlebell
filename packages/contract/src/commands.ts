@@ -200,7 +200,8 @@ export const globalCommandOptions = {
   verbose: {
     type: 'boolean',
     default: false,
-    description: 'Print every line of the compiler and every package, where a count stands otherwise.',
+    description:
+      'Print every line of the compiler and every package, where a count stands otherwise, and each known fact of an open goal whole.',
   },
   registry: {
     type: 'string',

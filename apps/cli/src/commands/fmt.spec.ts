@@ -3,7 +3,8 @@ import type * as FileSystem from 'node:fs/promises';
 import { chmod, chown, link, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { toSystemFileMode } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { findSourceFolderFilePaths } from '@rattlebell/proof-system/package-sources';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -197,7 +198,7 @@ describe('fmtCommand on a project', () =>
     getSpecValue(await fmtCommand.run(formatInput, project.context));
 
     expect(await project.loadText('src/lib.rt')).toBe('loose');
-    expect(await loadPermissionBits(filePath)).toBe(0o777);
+    expect(await loadPermissionBits(filePath)).toBe(toSystemFileMode(0o777));
   });
 
   it('keeps a second hard link of a file it writes', async () =>
@@ -319,28 +320,32 @@ describe('fmtCommand on a project', () =>
     });
   });
 
-  it('answers file-system-failed for a file it cannot write, and keeps those written before', async () =>
-  {
-    let folderPath = '';
-    const project = await setUp({
-      files: { 'bins/one/src/main.rt': ' first', 'specs/z.antt': ' z', 'src/a.rt': ' a', 'src/b.rt': ' b' },
-      proofSystem: createFormatter(async () =>
-      {
-        // A link to itself on the way fails for each user, also for root, whom no mode stops.
-        await rm(join(folderPath, 'src/b.rt'));
-        await rm(join(folderPath, 'specs'), { recursive: true });
-        await symlink('specs', join(folderPath, 'specs'));
-      }),
-    });
-    folderPath = project.projectFolderPath;
+  // Windows answers ENOENT for a path through a link to itself, so there it counts as a missing entry.
+  it.skipIf(process.platform === 'win32')(
+    'answers file-system-failed for a file it cannot write, and keeps those written before',
+    async () =>
+    {
+      let folderPath = '';
+      const project = await setUp({
+        files: { 'bins/one/src/main.rt': ' first', 'specs/z.antt': ' z', 'src/a.rt': ' a', 'src/b.rt': ' b' },
+        proofSystem: createFormatter(async () =>
+        {
+          // A link to itself on the way fails for each user, also for root, whom no mode stops.
+          await rm(join(folderPath, 'src/b.rt'));
+          await rm(join(folderPath, 'specs'), { recursive: true });
+          await symlink('specs', join(folderPath, 'specs'));
+        }),
+      });
+      folderPath = project.projectFolderPath;
 
-    expect(getSpecError(await fmtCommand.run(formatInput, project.context))).toMatchObject({
-      code: 'file-system-failed',
-      message: expect.stringContaining('specs/z.antt') as unknown,
-    });
-    expect(await project.loadText('bins/one/src/main.rt')).toBe('first');
-    expect(await project.loadText('src/a.rt')).toBe(' a');
-  });
+      expect(getSpecError(await fmtCommand.run(formatInput, project.context))).toMatchObject({
+        code: 'file-system-failed',
+        message: expect.stringContaining('specs/z.antt') as unknown,
+      });
+      expect(await project.loadText('bins/one/src/main.rt')).toBe('first');
+      expect(await project.loadText('src/a.rt')).toBe(' a');
+    },
+  );
 
   it('formats a project whose install is stale', async () =>
   {

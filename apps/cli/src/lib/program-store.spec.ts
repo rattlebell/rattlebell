@@ -12,6 +12,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { buildBrokenSource } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { programNameSchema } from '@rattlebell/contract/names';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
@@ -66,6 +67,8 @@ describe('createProgramStore', () =>
 
   it('places a program that starts under its SHA-256, without the write right, and nothing beside it', async () =>
   {
+    skipWithoutPosixShell();
+
     const { store, rootFolderPath, programFilePath } = await createStoreFixture();
 
     expect(await addProgram(store)).toEqual({ success: true, value: programFilePath });
@@ -152,7 +155,8 @@ describe('createProgramStore', () =>
     expect(getSpecError(await store.loadProgram(PROGRAM)).code).toBe('integrity-mismatch');
   });
 
-  it('answers the path to both of two adds at once', async () =>
+  // Windows renames onto no file without the write right. bell stores no program there, since none is built for it.
+  it.skipIf(process.platform === 'win32')('answers the path to both of two adds at once', async () =>
   {
     const { store, rootFolderPath, programFilePath } = await createStoreFixture();
 
