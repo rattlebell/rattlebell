@@ -1,18 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
+import type { CheckerUser } from './user.ts';
+
+import { ownUid } from '../proved-program.fixtures.ts';
 import { endCheckerUserProcesses } from './user.ts';
 
 describe('endCheckerUserProcesses', () =>
 {
-  it('refuses to signal the processes of root', () =>
+  it('refuses to end the processes of its own user', () =>
   {
-    const root = { name: 'checker', uid: 0, gid: 0, home: '/root', startProgramPath: '/no-start-program' };
+    const ownUser: CheckerUser = {
+      name: 'checker',
+      uid: ownUid,
+      gid: 0,
+      home: '/no-home',
+      startCommand: ['/no-start-program'],
+    };
 
     expect(() =>
-      endCheckerUserProcesses(root, () =>
+      endCheckerUserProcesses(ownUser, () =>
       {
         // Nothing starts, so no line comes.
       })
-    ).toThrow('is root');
+    ).toThrow('is the user of the runner');
   });
 });

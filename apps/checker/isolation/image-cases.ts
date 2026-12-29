@@ -165,7 +165,7 @@ const holdRootFilesUnchangeable = async (user: CheckerUser): Promise<void> =>
 const holdProverDrop = async (user: CheckerUser): Promise<void> =>
 {
   const run = await runSpecCheck({
-    checkerUser: user,
+    processes: { kind: 'of-the-image', user: user },
     outputFields: {
       programs: [buildReportedProgram('migrate', 'a tool'), buildReportedProgram('serve', 'a server')],
     },

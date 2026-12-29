@@ -61,8 +61,7 @@ exit "$exit_code"
 
 // Stands for the start program of the image, which needs root and Linux: it starts the command where the ids it got are
 // the ones it runs as.
-const FAKE_START_PROGRAM_SCRIPT = `#!/bin/sh
-[ "$1" = "$(id -u)" ] && [ "$2" = "$(id -g)" ] || exit 1
+const FAKE_START_PROGRAM_SCRIPT = `[ "$1" = "$(id -u)" ] && [ "$2" = "$(id -g)" ] || exit 1
 shift 2
 exec "$@"
 `;
@@ -93,6 +92,20 @@ type SpecProver = UserIds & {
   // The file VERSION of the toolchain of the job.
   toolchainVersionText: string;
 };
+
+// The prover process runs as the user of the image, whose processes the run ends as a check does.
+type SpecProcessesOfImage = {
+  kind: 'of-the-image';
+  user: CheckerUser;
+};
+
+// It runs as the own user, whose processes live on, and the run takes the end as that of their end.
+type SpecProcessesOwn = {
+  kind: 'own';
+  end: ChildProcessOutcome;
+};
+
+type SpecProcesses = SpecProcessesOfImage | SpecProcessesOwn;
 
 type SpecRun = {
   end: PlatformCheckRunEnd;
@@ -149,6 +162,17 @@ const getOwnIds = (): UserIds =>
   return { uid: process.getuid(), gid: process.getgid() };
 };
 
+const buildOwnUser = (home: string): CheckerUser =>
+{
+  return {
+    ...getOwnIds(),
+    name: CHECKER_USER_NAME,
+    home: home,
+    // The shell takes the word after the script as $0, so the ids are $1 and $2.
+    startCommand: ['/bin/sh', '-c', FAKE_START_PROGRAM_SCRIPT, 'start'],
+  };
+};
+
 const hasProverRun = async (programFolderPath: string): Promise<boolean> =>
 {
   return (await readdir(programFolderPath)).includes('arguments');
@@ -196,8 +220,8 @@ const loadProver = async (programFolderPath: string): Promise<SpecProver | null>
 // Runs a check whose prover process is a script. It loads without vitest, since the image runs it too, so its folders
 // go with the run and not with a test.
 export const runSpecCheck = async (params: {
-  // The user of the image, whose processes the run ends as a check does; left out, the own user, whose processes live on.
-  checkerUser?: CheckerUser;
+  // Left out, those of the own user with a clean end.
+  processes?: SpecProcesses;
   // The answer the prover process prints.
   answer?: unknown;
   // What it prints beside its answer.
@@ -219,8 +243,6 @@ export const runSpecCheck = async (params: {
   // Runs at the moment the processes of the user end, with the folder the prover process left its programs in and what
   // takes a line the end writes to stderr.
   onProcessesEnd?: (programsFolderPath: string, onStderrLine: (line: string) => void) => Promise<void>;
-  // How the end of the processes of the own user ends.
-  processesEnd?: ChildProcessOutcome;
 }): Promise<SpecRun> =>
 {
   const folderPathPrefix = join(tmpdir(), 'rattlebell-checker-spec-');
@@ -228,9 +250,10 @@ export const runSpecCheck = async (params: {
   await using homeFolder = await mkdtempDisposable(folderPathPrefix);
   await using toolchainsFolder = await mkdtempDisposable(folderPathPrefix);
   const programPath = join(programFolder.path, 'program.sh');
-  const startProgramPath = join(programFolder.path, 'start.sh');
-  const ownUser = { ...getOwnIds(), name: CHECKER_USER_NAME, startProgramPath: startProgramPath };
-  const checkerUser: CheckerUser = { ...(params.checkerUser ?? ownUser), home: homeFolder.path };
+  const processes: SpecProcesses = params.processes ?? { kind: 'own', end: { kind: 'exited', exitCode: 0 } };
+  const checkerUser: CheckerUser = processes.kind === 'of-the-image'
+    ? { ...processes.user, home: homeFolder.path }
+    : buildOwnUser(homeFolder.path);
 
   for (const folder of [programFolder, homeFolder])
   {
@@ -238,7 +261,6 @@ export const runSpecCheck = async (params: {
   }
 
   await writeFile(programPath, FAKE_PROGRAM_SCRIPT);
-  await writeFile(startProgramPath, FAKE_START_PROGRAM_SCRIPT, { mode: 0o755 });
   const output = { answer: params.answer ?? acceptedAnswer, programs: [], ...params.outputFields };
 
   await writeFile(join(programFolder.path, 'output'), `${JSON.stringify(output)}\n`);
@@ -332,9 +354,9 @@ export const runSpecCheck = async (params: {
         onStderrLine,
       );
 
-      return params.checkerUser === undefined
-        ? params.processesEnd ?? { kind: 'exited', exitCode: 0 }
-        : endCheckerUserProcesses(checkerUser, onStderrLine);
+      return processes.kind === 'of-the-image'
+        ? endCheckerUserProcesses(checkerUser, onStderrLine)
+        : processes.end;
     },
     now: () => STARTED_AT_MS,
     log: (event, facts) =>

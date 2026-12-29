@@ -200,17 +200,6 @@ describe('runPlatformCheck', () =>
       run: { exitCode: 1 },
       reason: 'the prover process exited with the code 1',
     },
-    {
-      title: 'neither the prover process nor the end of the processes starts',
-      run: { exitCode: 1, processesEnd: { kind: 'exited', exitCode: 1 } },
-      reason:
-        'the prover process exited with the code 1, and the end of the processes of the checker user exited with the code 1',
-    },
-    {
-      title: 'the prover process timed out and its processes may live on',
-      run: { timeoutSeconds: 33, exitCode: null, processesEnd: { kind: 'exited', exitCode: 1 } },
-      reason: 'the end of the processes of the checker user exited with the code 1',
-    },
   ])('saves undecided with its reason, and logs that once, where $title', async (testCase) =>
   {
     const run = await runSpecCheck(testCase.run);

@@ -19,7 +19,6 @@ import { join } from 'node:path';
 
 import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
-import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { collectResults } from '@rattlebell/contract/errors';
@@ -35,7 +34,7 @@ import { buildCheckCombination, listCheckedVersions } from './check/versions.ts'
 import { buildCheckerHomePaths, createCheckerFolders, runAsCheckerUser } from './checker/user.ts';
 import { loadProvingToolchain } from './load-proving-toolchain.ts';
 import { loadProvedProgram } from './proved-program.ts';
-import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, parseProverReport } from './prover-job.ts';
+import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, decideProverReport } from './prover-job.ts';
 import { prepareToolchainFolder } from './toolchain-folder.ts';
 
 export type PlatformCheckRunEnd = 'result-saved' | 'result-not-saved' | 'toolchain-not-listed';
@@ -252,27 +251,12 @@ const runProver = async (check: ListedCheck): Promise<ProverReport> =>
   // The prover process has ended, but a process below it may live on.
   const processesEnd = await check.run.endCheckerProcesses(logStderrLine);
 
-  const isTimedOut = prover.end.kind === 'timed-out';
-  const faults: string[] = [];
-
-  if (!isTimedOut && !hasSucceeded(prover.end))
-  {
-    faults.push(`the prover process ${formatChildProcessOutcome(prover.end)}`);
-  }
-
-  if (!hasSucceeded(processesEnd))
-  {
-    faults.push(`the end of the processes of the checker user ${formatChildProcessOutcome(processesEnd)}`);
-  }
-
-  if (faults.length > 0)
-  {
-    return buildNoVerdictReport(faults.join(', and '));
-  }
-
-  return isTimedOut
-    ? buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds))
-    : parseProverReport(prover.stdoutLines);
+  return decideProverReport({
+    proverEnd: prover.end,
+    stdoutLines: prover.stdoutLines,
+    processesEnd: processesEnd,
+    timeoutSeconds: check.run.environment.timeoutSeconds,
+  });
 };
 
 const proveCheck = async (check: ListedCheck): Promise<ProverReport> =>

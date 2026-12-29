@@ -14,8 +14,8 @@ import { findPasswdEntry } from '../passwd-entry.ts';
 // environment of the runner, which alone holds the credentials of the task.
 export type CheckerUser = PasswdEntry & {
   name: string;
-  // Takes the uid, the gid, and a command, and starts the command as that user.
-  startProgramPath: string;
+  // What starts a command as that user, with the uid, the gid, and the command after it.
+  startCommand: [string, ...string[]];
 };
 
 export type CheckerHomePaths = {
@@ -63,7 +63,7 @@ export const findCheckerUser = async (): Promise<Result<CheckerUser, 'passwd-unr
     return { success: false, error: 'root' };
   }
 
-  return { success: true, value: { ...entry, name: CHECKER_USER_NAME, startProgramPath: START_PROGRAM_PATH } };
+  return { success: true, value: { ...entry, name: CHECKER_USER_NAME, startCommand: [START_PROGRAM_PATH] } };
 };
 
 export const buildCheckerHomePaths = (home: string): CheckerHomePaths =>
@@ -92,7 +92,7 @@ export const createCheckerFolders = async (user: CheckerUser): Promise<void> =>
 // package left alive could take it over, since both have one uid.
 const buildStartCommand = (user: CheckerUser, command: string[]): string[] =>
 {
-  return [user.startProgramPath, String(user.uid), String(user.gid), ...command];
+  return [...user.startCommand, String(user.uid), String(user.gid), ...command];
 };
 
 export const runAsCheckerUser = async (params: {
@@ -142,22 +142,22 @@ export const runAsCheckerUser = async (params: {
 
 // One signal to every process of the user, one that left the group of the prover process among them: run as that user,
 // kill -1 reaches only the processes of its UID, atomically against a fork. kill answers ESRCH when no process is left,
-// which is no fault, so the script exits 0 once kill ran. It writes no line, so a line is one of the start program, which
-// says why the script did not start.
+// which is no fault, so the script exits 0 once kill ran.
 export const endCheckerUserProcesses = (
   user: CheckerUser,
   onStderrLine: (line: string) => void,
 ): Promise<ChildProcessOutcome> =>
 {
-  if (user.uid === 0)
+  if (user.uid === process.getuid?.())
   {
-    throw new Error('The checker user is root, whose processes the runner never signals.');
+    throw new Error('The checker user is the user of the runner, whose processes the runner never ends.');
   }
 
   return runChildProcess({
     command: buildStartCommand(user, ['/bin/bash', '-c', 'kill -KILL -1 2>/dev/null; exit 0']),
     folderPath: user.home,
     env: {},
+    // The script writes no line, so a line is one of the start program, which says why the script did not start.
     onLine: (_stream, line) =>
     {
       onStderrLine(line);
