@@ -510,6 +510,25 @@ describe('parsePublishedManifestText', () =>
 
 describe('parsePackedManifestText', () =>
 {
+  it('refuses a duplicate before rewriting project fields, while an existing release stays readable', () =>
+  {
+    const text = JSON.stringify(PACKAGE_MANIFEST).slice(0, -1)
+      + ',\n"dependencies":{"alpha":"1.0.0"},\n"dependencies":{}}';
+    const packed = parsePackedManifestText(text.replace('{', '{"scripts":{"dev":"hello"},'));
+
+    expect(packed.success ? '' : packed.error.code).toBe('invalid-manifest');
+    expect(packed.success ? '' : packed.error.message).toContain('the key "dependencies" appears on lines 2 and 3');
+    expect(parsePublishedManifestText(text)).toMatchObject({ success: true, value: { dependencies: {} } });
+  });
+
+  it('leaves a leading byte order mark out of the packed manifest', () =>
+  {
+    const text = JSON.stringify(PACKAGE_MANIFEST);
+    const packed = parsePackedManifestText(`\uFEFF${text}`);
+
+    expect(packed.success && packed.value.text).toBe(text);
+  });
+
   it('keeps a text without a path dependency byte for byte', () =>
   {
     const text = `{"name":"acme__demo",\t"version": "1.0.0","description":"A demo package.","license":"MIT",

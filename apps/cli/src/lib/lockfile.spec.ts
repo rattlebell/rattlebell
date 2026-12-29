@@ -86,6 +86,20 @@ const validateFittingProjectWith = (params: {
 
 describe('loadLockfile', () =>
 {
+  it('reads past a byte order mark and names both lines of a repeated key', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const file = join(folderPath, 'rattlebell.lock');
+    await writeFile(file, '\uFEFF{"formatVersion":2, "packages":{}}');
+    expect(await loadLockfile(folderPath)).toMatchObject({ success: true, value: { packages: {} } });
+
+    await writeFile(file, '{"formatVersion":2,\r\n"packages":{},\r\n"packages":{}}');
+    const outcome = await loadLockfile(folderPath);
+
+    expect(outcome.success ? '' : outcome.error.code).toBe('invalid-lockfile');
+    expect(outcome.success ? '' : outcome.error.message).toContain('the key "packages" appears on lines 2 and 3');
+  });
+
   it('answers null when the project has no lockfile', async () =>
   {
     const folderPath = await createTemporaryFolder();

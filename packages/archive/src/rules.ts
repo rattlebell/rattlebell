@@ -17,6 +17,7 @@ import {
   publishedManifestSchema,
 } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
+import { findRepeatedJsonKey, stripByteOrderMark } from '@rattlebell/contract/project-json';
 import { sourceExtensions } from '@rattlebell/contract/source-language';
 
 import type { ArchiveCompression } from './decompress.ts';
@@ -647,9 +648,8 @@ const publishedManifestKeys = new Set(Object.keys(publishedManifestSchema.shape)
 // that builds, and each project that installs the package decides its own. A file with neither a ranged path
 // dependency nor a project-only key comes back byte for byte, so its tarball keeps its bytes and its integrity; so does
 // a private one, which the reading refuses.
-const preparePublishedManifestText = (fileText: string): string =>
+const preparePublishedManifestText = (fileText: string, json: unknown): string =>
 {
-  const json = parseJsonText(fileText);
   const local = projectManifestSchema.safeParse(json);
 
   if (!local.success || typeof json !== 'object' || json === null || local.data.private)
@@ -711,7 +711,22 @@ export type PackedManifest = {
 // The reading of rattlebell.json for a pack: the text the tarball carries, and the published manifest it holds.
 export const parsePackedManifestText = (fileText: string): BellResult<PackedManifest> =>
 {
-  const text = preparePublishedManifestText(fileText);
+  const original = stripByteOrderMark(fileText);
+  const json = parseJsonText(original);
+
+  if (json === undefined)
+  {
+    return { success: false, error: buildInvalidManifest('it is no JSON') };
+  }
+
+  const repeated = findRepeatedJsonKey(original);
+
+  if (repeated !== null)
+  {
+    return { success: false, error: buildInvalidManifest(repeated) };
+  }
+
+  const text = preparePublishedManifestText(original, json);
   const manifest = parsePublishedManifestText(text);
 
   if (!manifest.success)
