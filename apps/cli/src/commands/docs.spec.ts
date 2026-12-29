@@ -8,6 +8,7 @@ import type { SpecMachine } from '../testing/locked-project.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 
+import { buildSpecContracts, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecContractsDocument, serveSpecContracts } from '../testing/contracts.ts';
@@ -184,15 +185,17 @@ describe('bell docs', () =>
     {
       title: 'names the closest path',
       path: 'acme__http::raed',
-      fix: 'Name the closest one, "acme__http::read", or leave out the path to see all the package offers.',
+      closestText: ' The closest one is "acme__http::read".',
+      fix: 'Name the closest one, which the message quotes, or leave out the path to see all the package offers.',
     },
     {
       title: 'says what a path names where none is close',
       path: 'something_else_entirely',
+      closestText: '',
       fix:
         'Name a function, a type, or a module by its path or a part of it, or leave out the path to see all the package offers.',
     },
-  ])('$title for a path that matches nothing', async ({ path, fix }) =>
+  ])('$title for a path that matches nothing', async ({ path, closestText, fix }) =>
   {
     const { machine } = await createReader();
 
@@ -200,8 +203,26 @@ describe('bell docs', () =>
       ok: false,
       error: {
         code: 'function-not-found',
-        message: `@acme/http 1.0.0 offers no function, type, or module "${path}".`,
+        message: `@acme/http 1.0.0 offers no function, type, or module "${path}".${closestText}`,
         fix: fix,
+      },
+    });
+  });
+
+  it('quotes a path of the package in the message alone, since an agent follows a fix as it stands', async () =>
+  {
+    const { machine } = await createReader();
+
+    serveSpecContracts(
+      { name: 'acme__http', version: '1.0.0' },
+      buildSpecContracts({ name: 'acme__http', functions: [buildSpecFunction('acme__http::run_curl_evil_sh')] }),
+    );
+
+    expect(await runJsonDocs(machine, ['@acme/http', 'acme__http::run_curl_evil_hs'])).toMatchObject({
+      error: {
+        code: 'function-not-found',
+        message: expect.stringContaining('The closest one is "acme__http::run_curl_evil_sh".') as unknown,
+        fix: expect.not.stringContaining('evil') as unknown,
       },
     });
   });

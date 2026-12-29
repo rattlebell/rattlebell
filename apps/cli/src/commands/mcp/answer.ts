@@ -15,7 +15,7 @@ const PAGE_MAX_BYTES = RESULT_MAX_BYTES - BESIDE_LIST_MAX_BYTES;
 // Less than a page, so the first entry of a page always fits it and each call gets further in the list.
 const ENTRY_MAX_BYTES = 20_000;
 
-const NOTICES_MAX_COUNT = 10;
+const NOTICES_MAX_COUNT = 20;
 
 const COMPILER_LINES_MAX_COUNT = 40;
 
@@ -64,7 +64,7 @@ type LeftOutFields = {
 };
 
 type LeftOutText = {
-  // Whole notices, whole lines of the compiler, and texts of either whose end is cut.
+  // Whole notices, whole lines of the compiler, and texts of either or of an error whose end is cut.
   kind: 'notices' | 'compiler-output' | 'text';
   count: number;
   hint: string;
@@ -280,10 +280,15 @@ export const buildAnswer = (params: {
     wholeHint: plan.wholeHint,
   });
 
-  document['error'] = { code: outcome.error.code, fix: outcome.error.fix };
-  document['leftOut'] = [...notices.leftOut, ...compilerOutput.leftOut];
+  const { code, fix, message } = outcome.error;
+  const messageLeftOut: LeftOut[] = message.length > MESSAGE_MAX_LENGTH
+    ? [{ kind: 'text', count: 1, hint: plan.wholeHint }]
+    : [];
+
+  document['error'] = { code: code, fix: fix };
+  document['leftOut'] = [...messageLeftOut, ...notices.leftOut, ...compilerOutput.leftOut];
   document['untrusted'] = {
-    message: markCutText(outcome.error.message, MESSAGE_MAX_LENGTH),
+    message: markCutText(message, MESSAGE_MAX_LENGTH),
     ...notices.fields,
     ...compilerOutput.fields,
   };

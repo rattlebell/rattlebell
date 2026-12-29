@@ -1,4 +1,4 @@
-import type { BellError } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { DependencyListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -11,6 +11,7 @@ import { findOwnEntry, formatPackageDisplayName, listPackageNames } from '@rattl
 
 import type { Command } from '../command.ts';
 import type { DependencyChainLink } from '../lib/dependency-chains.ts';
+import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { TreeNode } from '../output/blocks.ts';
 
 import { isUnsafeList } from '../lib/dependency-lists.ts';
@@ -33,19 +34,33 @@ export type WhyResult = {
   chains: DependencyChainLink[][];
 };
 
-const buildNotInGraphError = (params: {
-  projectFolderPath: string;
+// The entry of a package a call names, for a command that takes none but those of the lockfile.
+export const findGraphPackage = (params: {
+  files: InstalledProjectFiles;
   name: PackageName;
-}): BellError =>
+  // What the fix runs again.
+  rerunCommandLine: string;
+}): BellResult<LockedPackage> =>
 {
+  const { project, lockfile } = params.files;
+  const locked = findOwnEntry(lockfile.packages, params.name);
+
+  if (locked !== null)
+  {
+    return { success: true, value: locked };
+  }
+
   const displayName = formatPackageDisplayName(params.name);
 
   return {
-    code: 'not-in-graph',
-    message:
-      `${LOCKFILE_FILE_NAME} in ${params.projectFolderPath} holds no package ${displayName}, so no dependency of the project leads to it.`,
-    fix:
-      `Check the spelling of ${displayName}; \`bell ls\` lists the direct dependencies of the project. If rattlebell.json declares ${displayName} already, run \`bell install\` in ${params.projectFolderPath} to lock it, then run \`bell why ${displayName}\` again.`,
+    success: false,
+    error: {
+      code: 'not-in-graph',
+      message:
+        `${LOCKFILE_FILE_NAME} in ${project.folderPath} holds no package ${displayName}, so no dependency of the project leads to it.`,
+      fix:
+        `Check the spelling of ${displayName}; \`bell ls\` lists the direct dependencies of the project. If rattlebell.json declares ${displayName} already, run \`bell install\` in ${project.folderPath} to lock it, then run \`${params.rerunCommandLine}\` again.`,
+    },
   };
 };
 
@@ -135,27 +150,22 @@ export const whyCommand: Command<'why', WhyResult> = {
       return name;
     }
 
-    const files = await loadInstalledProjectFiles(
-      context.cwd,
-      `bell why ${formatPackageDisplayName(name.value)}`,
-    );
+    const commandLine = `bell why ${formatPackageDisplayName(name.value)}`;
+    const files = await loadInstalledProjectFiles(context.cwd, commandLine);
 
     if (!files.success)
     {
       return files;
     }
 
-    const { project, lockfile } = files.value;
-    const locked = findOwnEntry(lockfile.packages, name.value);
+    const locked = findGraphPackage({ files: files.value, name: name.value, rerunCommandLine: commandLine });
 
-    if (locked === null)
+    if (!locked.success)
     {
-      return {
-        success: false,
-        error: buildNotInGraphError({ projectFolderPath: project.folderPath, name: name.value }),
-      };
+      return locked;
     }
 
+    const { project, lockfile } = files.value;
     const rootDependencyNames = listPackageNames(getDirectDependencies(project.manifest));
     const chains = findDependencyChains({
       rootDependencyNames: rootDependencyNames,
@@ -170,7 +180,7 @@ export const whyCommand: Command<'why', WhyResult> = {
       value: {
         projectName: project.manifest.name,
         name: name.value,
-        locked: locked,
+        locked: locked.value,
         list: list,
         isUnsafe: isUnsafeList(list),
         chains: chains,
