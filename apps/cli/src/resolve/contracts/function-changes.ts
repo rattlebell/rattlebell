@@ -15,10 +15,21 @@ type FunctionChange = JudgedChange<FunctionChangeDetail>;
 
 type ComparedPartKind = 'signature' | 'bound';
 
-const partTiers: Record<ComparedPartKind, PartTiers> = {
-  // A type of the signature decides what each clause says.
-  signature: { added: 'unknown', removed: 'unknown', changed: 'unknown' },
-  bound: { added: 'weaker', removed: 'note', changed: 'unknown' },
+const isVariadic = (offered: OfferedFunction): boolean =>
+{
+  return offered.parameters.some((parameter) => parameter.passing === 'variadic');
+};
+
+const buildPartTiers = (before: OfferedFunction, after: OfferedFunction): Record<ComparedPartKind, PartTiers> =>
+{
+  // A variadic function takes any further arguments.
+  const canCallsFit = before.parameters.length === after.parameters.length || isVariadic(before) || isVariadic(after);
+
+  return {
+    // A type of the signature decides what each clause says.
+    signature: { added: 'unknown', removed: 'unknown', changed: canCallsFit ? 'unknown' : 'breaking' },
+    bound: { added: 'weaker', removed: 'note', changed: 'unknown' },
+  };
 };
 
 // The signature with every alias followed, and with the parameters of an impl, which the source writes elsewhere.
@@ -84,7 +95,7 @@ export const compareFunctions = (params: {
   const partChanges = compareParts({
     before: listParts(params.before, generics.before),
     after: listParts(params.after, generics.after),
-    tiers: partTiers,
+    tiers: buildPartTiers(params.before, params.after),
     haveCompilersChanged: params.haveCompilersChanged,
   });
   const hasWrittenSignatureChanged = partChanges.some(({ detail }) =>
