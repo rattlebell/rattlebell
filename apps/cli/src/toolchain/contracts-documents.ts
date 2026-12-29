@@ -73,7 +73,6 @@ const buildDocumentTooLargeError = (params: {
 const buildDocument = async (
   params: CompilerRun<InstalledToolchain> & SourcesTexts & {
     context: CommandContext;
-    run: Pick<ProjectRun, 'isInterrupted'>;
     workFolderPath: string;
     // Where the document would pass its limit.
     tooLargeFix: string;
@@ -287,7 +286,6 @@ const buildVersionContracts = async (params: VersionContractsParams): Promise<Be
     return opened;
   }
 
-  const { proofSystem, run } = opened.value;
   const sourceFix = formatVersionSourceFix(params, resolved.value);
   const document = await runInStoreWorkFolder({
     store: params.context.store,
@@ -295,8 +293,7 @@ const buildVersionContracts = async (params: VersionContractsParams): Promise<Be
     run: (workFolderPath) =>
     {
       return buildDocument({
-        proofSystem: proofSystem,
-        run: params.isInterrupted === undefined ? run : { ...run, isInterrupted: params.isInterrupted },
+        ...opened.value,
         context: params.context,
         workFolderPath: workFolderPath,
         sourcesText: `the source of ${formatResolvedPackage(resolved.value)} or of a package below it`,
