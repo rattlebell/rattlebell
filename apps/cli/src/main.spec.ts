@@ -899,7 +899,7 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
 
     expect(run.stdout).toContain(`Global options:
   --json            Print each event and the outcome as JSON. Default: false.
-  --verbose         Print every line of the compiler and every package, where a count stands otherwise. Default: false.
+  --verbose         Print every line of the compiler and every package, where a count stands otherwise, and each known fact of an open goal whole. Default: false.
   --registry <url>  The registry, by default RATTLEBELL_REGISTRY or https://rattlebell.com.
   --help            Print the general help, or with a command its usage and its options. Default: false.
   --version         Print the version of bell, and name a newer one when npm holds it. Default: false.

@@ -290,6 +290,27 @@ describe('proveProject', () =>
   });
 });
 
+describe('proveProjectInDetail', () =>
+{
+  it.each<{ method: 'proveProject' | 'proveProjectInDetail'; options: string[]; }>([
+    { method: 'proveProject', options: ['--no-unfold', '--no-values'] },
+    { method: 'proveProjectInDetail', options: ['--no-unfold'] },
+  ])('starts the tool for $method with its own options', async (testCase) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const commands: string[][] = [];
+
+    await createSpecProofSystem((params) =>
+    {
+      commands.push(params.command.slice(3, params.command.indexOf('--offline')));
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    })[testCase.method](run);
+
+    expect(commands).toEqual([['prove', ...testCase.options, '--message-format', 'json']]);
+  });
+});
+
 describe('buildProject', () =>
 {
   it.each<{ mode: BuildMode; toolArguments: string[]; }>([

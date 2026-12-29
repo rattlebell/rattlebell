@@ -11,9 +11,11 @@ import type {
   BuildRun,
   BuiltProgram,
   CrateAnswer,
+  DetailedAnswer,
   FormatAnswer,
   FormatRun,
   FunctionCounts,
+  OpenGoal,
   ProofRun,
   ProofSystem,
 } from '@rattlebell/proof-system/proof-system';
@@ -64,6 +66,27 @@ export const specOpenGoal: UnprovedGoal = {
   message: 'returns : ⟦result ≡ x + x + 1⟧ where x = args.x',
 };
 
+// With all a proof system can say of a goal; two of its facts share a name, and one has two lines.
+export const specDetailedGoal: OpenGoal = {
+  place: { path: 'src/lib.rt', line: 8, column: 6 },
+  functionName: 'midpoint',
+  message: 'overflow_add-result : (args.a + args.b) < (2 ^ 32)',
+  brokenBy: { values: [{ name: 'a', value: '2147483648' }, { name: 'b', value: '2147483648' }], caveat: null },
+  facts: [
+    { name: 'this-call', text: 'ThisCall' },
+    { name: 'requires', text: '⟦a ≤ b⟧ where a = args.a, b = args.b' },
+    { name: 'requires', text: '{ a : ℕ;\n  b : ℕ; }' },
+  ],
+  givens: [{ name: 'loop-step', type: 'midpoint-loop-step → Type κ' }],
+  notes: ['does not hold'],
+  pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
+};
+
+export const buildSpecGoalsAnswer = (goals: OpenGoal[], goalCount: number = goals.length): DetailedAnswer =>
+{
+  return { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: goalCount } };
+};
+
 // Of a package above geometry.
 export const specDependencyRefusedAnswer: CheckAnswer = {
   state: 'refused',
@@ -78,6 +101,7 @@ export type SpecProofSystem = {
   buildProofSystem: CommandContext['buildProofSystem'];
   // What each command asked for, in order.
   starts: SpecProofSystemStart[];
+  // Of both kinds of proof.
   proofRuns: ProofRun[];
   buildRuns: BuildRun[];
   formatRuns: FormatRun[];
@@ -85,6 +109,7 @@ export type SpecProofSystem = {
 
 type SpecProofSystemAnswers = {
   proveProject?: (run: ProofRun) => Promise<BellResult<{ crates: CrateAnswer[]; }>>;
+  proveProjectInDetail?: ProofSystem['proveProjectInDetail'];
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
 };
@@ -112,6 +137,12 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
 
       // No command reads the proved programs.
       return outcome.success ? { success: true, value: { ...outcome.value, programs: [] } } : outcome;
+    },
+    proveProjectInDetail: (run) =>
+    {
+      proofRuns.push(run);
+
+      return (answers.proveProjectInDetail ?? refuseSpecRun)(run);
     },
     buildProject: (run) =>
     {

@@ -49,7 +49,7 @@ const loadReleaseVersion = async (folderPath: string): Promise<RecordedVersion> 
 
 const listProvedPrograms = (result: BellResult<SampleOutcome>): ProvedProgram[] =>
 {
-  return result.success && 'crates' in result.value ? result.value.programs : [];
+  return result.success && 'crates' in result.value && 'programs' in result.value ? result.value.programs : [];
 };
 
 const loadIntegrities = (programs: ProvedProgram[]): Promise<Integrity[]> =>
