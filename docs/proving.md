@@ -97,6 +97,8 @@ A `proofs/Lib.antt` that exists stays as it is, and a line on stderr says so; ad
 
 The default tactic holds for the crate of the root alone. A [program below `bins/`](/docs/manifest#programs) takes one of its own: copy the file to `bins/<program>/proofs/Lib.antt`.
 
+In `specs/`, `lemmas/` and `proofs/`, use files that end in lowercase `.antt`. A file or folder whose name starts with a dot stays out of the proof. `bell prove` and `bell check` name files such as `More.ANTT` and `Answers.antt.txt` that look like proofs but are skipped. This includes the files of each program below `bins/`.
+
 `bell` reads no link. When `proofs/Lib.antt` or the folder `proofs/` is a link, a line on stderr says so, no proof behind it counts, and `--default-tactic` writes nothing. Put the files themselves in its place.
 
 ## Exit status
