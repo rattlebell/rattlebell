@@ -35,7 +35,7 @@ A sentence for the reader, such as what `bell login` says when the environment a
 }
 ```
 
-A `bell run` that starts a [program of a dependency](/docs/running#a-program-of-a-dependency) writes one before the program starts, which says that the program is not the file the registry proved.
+A `bell run` that starts a [program of a dependency](/docs/running#a-program-of-a-dependency) writes one before the program starts, which says that the program is not the file the registry proved. The `text` can have several lines, such as the plan of [bell audit --fix](/docs/installing#bell-audit---fix) before it goes on.
 
 ### device-code
 
@@ -456,7 +456,7 @@ The result of [bell audit](/docs/installing#bell-audit) holds:
 
 A finding is one fact about one locked version, so a version that is yanked and waived gives two, and so does one that two advisories reach. Its `kind` says which fact, and some kinds have fields of their own:
 
-- `advisory`: a security advisory reaches the version. `advisory` holds its `id`, its `severity`, its summary as the `message`, `fixed`, and `publishedAt`. `fixedReleaseAge` is `null` unless the minimum release age alone holds the fixed version back. Else its `wait` holds `comesOfAgeAt` and `remainingMs`, and its `takingCommands` the calls of `bell add --allow-young` that take the version now, empty for a package `rattlebell.json` does not list.
+- `advisory`: a security advisory reaches the version. `advisory` holds its `id`, its `severity`, its summary as the `message`, `fixed`, and `publishedAt`. `fixedReleaseAge` is `null` unless the minimum release age alone holds the fixed version back, so also where another advisory reaches that version, or where the ranges on the package are not known to let it in. Else its `wait` holds `comesOfAgeAt` and `remainingMs`, and its `takingCommands` the calls of `bell add --allow-young` that take the version now, empty for a package `rattlebell.json` does not list.
 - `yanked`: the owner yanked the version. `yank` holds the `message` and the time as `yankedAt`.
 - `unpublished`: the owner unpublished the version.
 - `not-listed`: the registry does not list the version for its package.
