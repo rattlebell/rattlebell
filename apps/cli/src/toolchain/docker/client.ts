@@ -78,21 +78,36 @@ const toProbeTimeout = (timeoutMs: number): ChildProcessTimeout =>
   return { afterMs: timeoutMs, graceMs: 1000 };
 };
 
-// An optional detail after a stopped proof. Ask only for the memory figure and never hold up the error for long.
+// Optional details for a failure. Ask for the fields alone and never hold up the error for long.
+const readDockerInfo = (place: DockerClientPlace, fields: string): Promise<GatheredChildProcess> =>
+{
+  return runDockerCommand(
+    { ...place, timeout: { afterMs: 2000, graceMs: 200 } },
+    { name: 'info', arguments: ['--format', fields] },
+  );
+};
+
+// Only the docker command of Podman knows these fields. A remote engine has a different file system.
+export const isLocalRootlessPodman = async (place: DockerClientPlace): Promise<boolean> =>
+{
+  if (['DOCKER_HOST', 'DOCKER_CONTEXT', 'CONTAINER_HOST', 'CONTAINER_CONNECTION'].some((key) => place.env[key]))
+  {
+    return false;
+  }
+
+  const answer = await readDockerInfo(place, '{{.Host.Security.Rootless}} {{.Host.ServiceIsRemote}}');
+
+  return hasSucceeded(answer.outcome) && answer.outputLines.length === 1
+    && answer.outputLines[0]?.trim() === 'true false';
+};
+
 export const loadDockerMemory = async (place: DockerClientPlace): Promise<number | null> =>
 {
-  const read = (field: string): Promise<GatheredChildProcess> =>
-  {
-    return runDockerCommand(
-      { ...place, timeout: { afterMs: 2000, graceMs: 200 } },
-      { name: 'info', arguments: ['--format', field] },
-    );
-  };
-  const first = await read('{{.MemTotal}}');
+  const first = await readDockerInfo(place, '{{.MemTotal}}');
   // The docker command of Podman exposes the same count under Host. A timeout or another error warrants no retry.
   const answer = first.outcome.kind === 'exited' && first.outcome.exitCode !== 0
       && first.errorLines.some((line) => line.includes("can't evaluate field MemTotal"))
-    ? await read('{{.Host.MemTotal}}')
+    ? await readDockerInfo(place, '{{.Host.MemTotal}}')
     : first;
   const text = answer.outputLines[0]?.trim() ?? '';
 

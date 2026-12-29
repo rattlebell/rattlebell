@@ -114,6 +114,12 @@ The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux the co
 
 Without `--target`, a program `bell build` leaves is one for x86-64 Linux on every machine. Where the machine does not run it, `bell build` says so, and [bell run](/docs/running#where-the-program-runs) runs it in a container of its own, which has a network.
 
+### Rootless Podman on Linux
+
+If `docker` runs Podman and Python reports `Permission denied` opening `/rattlebell/toolchain/cargo-rattle`, check the [user mapping of Podman](https://docs.podman.io/en/latest/markdown/podman-run.1.html#userns-mode). With rootless Podman, the user ID you have on the host can belong to a different user inside the container. The user that `bell` names with `--user` needs to read the mounted toolchain and write to the work folder.
+
+Use an engine that maps that user to the owner of the two folders. On x86-64 Linux with AVX2, you can also put Python 3.11 or later on the `PATH` as `python3` and [run the compiler directly](#where-the-compiler-runs).
+
 ### Start an engine on a Mac
 
 When `docker version` reaches no engine, `bell` checks which engine your Docker client uses. A [Docker context](https://docs.docker.com/engine/manage-resources/contexts/) selected with [`DOCKER_CONTEXT`](https://docs.docker.com/reference/cli/docker/) takes precedence over `DOCKER_HOST`.

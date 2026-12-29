@@ -374,6 +374,95 @@ exit 1`);
 
 describe('createRouteProofSystem on the container route', () =>
 {
+  const toolDenied =
+    "/usr/bin/python3: can't open file '/rattlebell/toolchain/cargo-rattle': [Errno 13] Permission denied";
+  const startWithToolDenied = async (params: {
+    info?: string;
+    script?: string;
+    platform?: string;
+    env?: Record<string, string>;
+    commandText?: CompilerCommandText;
+  }) =>
+  {
+    const docker = await createSpecDocker(`if [ "$1" = info ]; then
+  [ -z "$RATTLEBELL_TOKEN" ] || exit 1
+  ${params.info ?? 'echo true false; exit 0'}
+fi
+${params.script ?? `echo "${toolDenied}" >&2; exit 2`}`);
+    const notices: string[] = [];
+    const proofSystem = createRouteProofSystem({
+      route: { ...containerRoute, pythonFault: { kind: 'missing' } },
+      commandText: params.commandText ?? 'bell build',
+      platform: params.platform ?? 'linux',
+      folderPath: docker.folderPath,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin`, ...specSecretEnv, ...params.env },
+      reportNotice: (text) => notices.push(text),
+    });
+
+    return {
+      proofSystem: proofSystem,
+      notices: notices,
+      probes: async () => (await loadSpecDockerCalls(docker.callsPath)).filter((call) => call.startsWith('info ')),
+    };
+  };
+
+  it('explains the user mapping once for a mounted tool a local rootless Podman could not open', async () =>
+  {
+    const { proofSystem, notices, probes } = await startWithToolDenied({});
+    const { run } = await setUpRun();
+
+    const first = getSpecError(await proofSystem.buildProject(run));
+    const next = getSpecError(await proofSystem.buildProject(run));
+
+    expect(first.code).toBe('build-failed');
+    expect(first.message).toContain(toolDenied);
+    expect(next).toEqual(first);
+    expect(await probes()).toEqual(['info --format {{.Host.Security.Rootless}} {{.Host.ServiceIsRemote}}']);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('Podman');
+    expect(notices[0]).toContain('--user 501:20');
+    expect(notices[0]).toContain('python3');
+  });
+
+  it('keeps the proof undecided beside the notice', async () =>
+  {
+    const { proofSystem, notices } = await startWithToolDenied({ commandText: 'bell prove' });
+    const proof = getSpecValue(await proofSystem.proveProject(await setUpProofRun()));
+
+    expect(proof.crates.map((crate) => crate.answer.state)).toEqual(['undecided', 'undecided']);
+    expect(notices[0]).toContain('bell prove');
+  });
+
+  it.each(['echo false false', 'echo true true', 'echo true false; exit 1', 'echo true false; echo more', 'exit 1'])(
+    'leaves the diagnostic alone without confirmation from the engine (%s)',
+    async (info) =>
+    {
+      const { proofSystem, notices } = await startWithToolDenied({ info: `${info}; exit 0` });
+      const { run } = await setUpRun();
+
+      expect(getSpecError(await proofSystem.buildProject(run)).message).toContain(toolDenied);
+      expect(notices).toEqual([]);
+    },
+  );
+
+  it.each([
+    { platform: 'darwin' },
+    { env: { DOCKER_HOST: 'ssh://other' } },
+    { env: { CONTAINER_CONNECTION: 'other' } },
+    { script: `echo "${toolDenied}" >&2; exit 130` },
+    { script: `echo "${toolDenied}"; exit 2` },
+    { script: 'echo "Permission denied" >&2; exit 2' },
+  ])('does not ask about Podman on another route or for another failure (%j)', async (params) =>
+  {
+    const { proofSystem, notices, probes } = await startWithToolDenied(params);
+    const { run } = await setUpRun();
+
+    await proofSystem.buildProject(run);
+
+    expect(await probes()).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
   const runProofInDocker = async (proofScript: string, infoScript: string) =>
   {
     const docker = await createSpecDocker(`if [ "$1" = info ]; then

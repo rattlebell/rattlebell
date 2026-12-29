@@ -8,10 +8,17 @@ import type { CompilerCommandText, CompilerRoute, CompilerRouteContainer } from 
 import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 import { stopSignals } from '@rattlebell/child-process/interrupt';
 import { createCargoRattle, isIllegalInstructionLine, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
+import { toolPythonText } from '@rattlebell/proof-system/tool-python';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { compilerImage } from './compiler-image.ts';
-import { buildFolderDigest, loadDockerMemory, loadMounts, runDockerContainer } from './docker/client.ts';
+import {
+  buildFolderDigest,
+  isLocalRootlessPodman,
+  loadDockerMemory,
+  loadMounts,
+  runDockerContainer,
+} from './docker/client.ts';
 import { findIllegalInstructionError } from './docker/faults.ts';
 import { compilerContainerFolders, isolatedDockerReach } from './docker/run.ts';
 import { buildToolchainVolumeNames } from './docker/toolchain-volume.ts';
@@ -68,9 +75,13 @@ const saysStepKilled = (stream: 'stdout' | 'stderr', line: string): boolean =>
     && (stream === 'stderr' ? line.startsWith('error: the ') : /"reason"\s*:\s*"prove-finished"/u.test(line));
 };
 
+const toolDeniedLine =
+  `${compilerImage.pythonPath}: can't open file '${compilerContainerFolders.toolchainFolderPath}/cargo-rattle': [Errno 13] Permission denied`;
+
 const buildContainerToolStart = (params: RouteProofSystemParams & { route: CompilerRouteContainer; }): StartTool =>
 {
   let hasReportedKill = false;
+  let hasCheckedUser = false;
 
   return async (tool) =>
   {
@@ -88,6 +99,7 @@ const buildContainerToolStart = (params: RouteProofSystemParams & { route: Compi
 
     let hasIllegalInstructionBelow = false;
     let hasKilledStep = false;
+    let toolDenied = false;
     const end = await runDockerContainer({
       run: {
         image: compilerImage.reference,
@@ -117,6 +129,11 @@ const buildContainerToolStart = (params: RouteProofSystemParams & { route: Compi
           hasIllegalInstructionBelow = true;
         }
 
+        if (stream === 'stderr' && line === toolDeniedLine)
+        {
+          toolDenied = true;
+        }
+
         tool.onLine(stream, line);
       },
     });
@@ -137,6 +154,27 @@ const buildContainerToolStart = (params: RouteProofSystemParams & { route: Compi
     if (illegalInstructionError !== null)
     {
       return { success: false, error: illegalInstructionError };
+    }
+
+    // Keep the tool's answer, including a proof without a verdict. A check can start it several times.
+    if (
+      toolDenied && end.value.kind === 'exited' && end.value.exitCode === 2 && params.platform === 'linux'
+      && !hasCheckedUser && params.reportNotice !== undefined && tool.isInterrupted?.() !== true
+    )
+    {
+      hasCheckedUser = true;
+
+      if (await isLocalRootlessPodman({ folderPath: params.folderPath, env: buildChildProcessEnv(params.env) }))
+      {
+        const { userId, groupId } = params.route.user;
+        const native = params.route.pythonFault === null
+          ? ''
+          : ` To run without Podman, put ${toolPythonText} on PATH as \`python3\`.`;
+
+        params.reportNotice(
+          `Rootless Podman could not read the mounted toolchain. Check how Podman maps \`--user ${userId}:${groupId}\` to your files. The container needs to read /rattlebell/toolchain and write to /rattlebell/work.${native} Then run \`${params.commandText}\` again.`,
+        );
+      }
     }
 
     // Docker reports SIGKILL as 128 + 9. Cargo-rattle exits with 102 where a step crashed below it.
