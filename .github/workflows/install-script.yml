@@ -69,6 +69,13 @@ jobs:
             env -i HOME="$RUNNER_TEMP" PATH=/usr/bin:/bin:/usr/sbin:/sbin sh < apps/cli/install.sh
           done
           env -i HOME="$RUNNER_TEMP" PATH=/usr/bin:/bin "$RUNNER_TEMP/.local/bin/bell" --version
+      # With the doubled slash ~/.profile writes into the PATH for a HOME that ends in one.
+      - name: Find its own bell in the PATH
+        run: |
+          path="$RUNNER_TEMP//.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          report="$(env -i HOME="$RUNNER_TEMP/" PATH="$path" sh < apps/cli/install.sh)"
+          echo "$report"
+          case "$report" in *PATH*) echo 'The script does not find its own bell in the PATH.'; exit 1 ;; esac
 
   install-on-alpine:
     runs-on: ubuntu-latest
@@ -97,13 +104,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Folders with a space and with a letter outside every code page, and a PATH without the Node.js of the runner.
+      # Folders with a space and with a letter outside every code page, and a PATH without the Node.js of the runner, which
+      # spells the folder of the commands with a doubled backslash.
       - name: Choose the folders and the PATH
         run: |
           $homeFolder = "$env:RUNNER_TEMP\rattlebell home $([char] 0x4E16)"
           $binFolder = "$env:RUNNER_TEMP\rattlebell commands"
           $otherFolders = $env:Path -split ';' | Where-Object { $_ -and -not (Test-Path -LiteralPath "$_\node.exe") }
-          $path = (@($binFolder) + $otherFolders) -join ';'
+          $path = (@("$env:RUNNER_TEMP\\rattlebell commands") + $otherFolders) -join ';'
           $lines = "RATTLEBELL_HOME=$homeFolder", "RATTLEBELL_BIN_DIR=$binFolder", "PATH=$path"
           [IO.File]::AppendAllLines($env:GITHUB_ENV, [string[]] $lines)
       - name: Leave a command of another install alone
@@ -143,7 +151,7 @@ jobs:
             "$name $version"
             if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+') { throw "$name printed no version." }
           }
-          if ((Get-Command b).Source -ne "$env:RATTLEBELL_BIN_DIR\b.exe") { throw 'Another b ran.' }
+          if ([IO.Path]::GetFullPath((Get-Command b).Source) -ne "$env:RATTLEBELL_BIN_DIR\b.exe") { throw 'Another b ran.' }
       # A program that prints its arguments stands in for bell, so the launcher is proved apart from it.
       - name: Hand on the arguments and the exit code
         run: |
