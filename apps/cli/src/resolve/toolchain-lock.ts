@@ -23,6 +23,8 @@ import {
 } from '@rattlebell/contract/listed-toolchains';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
+export type LoadToolchains = () => Promise<BellResult<ListedToolchain[]>>;
+
 export const NO_TOOLCHAIN_LISTED_TEXT = 'The registry lists no toolchain that bell can install yet.';
 
 // The locked entry while the pin picks it. Null asks the caller to read the list of the registry for

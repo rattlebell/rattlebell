@@ -5,6 +5,7 @@ import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contr
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import type { CommandContext } from '../command.ts';
+import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 
 import {
   buildMacToolchainNotListedError,
@@ -19,8 +20,6 @@ import {
   NO_TOOLCHAIN_LISTED_TEXT,
   toLockedToolchain,
 } from '../resolve/toolchain-lock.ts';
-
-export type LoadToolchains = () => Promise<BellResult<ListedToolchain[]>>;
 
 // One loader per run of a command, which reads the list of the registry at the first call alone.
 export const buildRunToolchainLoader = (context: CommandContext): LoadToolchains =>
