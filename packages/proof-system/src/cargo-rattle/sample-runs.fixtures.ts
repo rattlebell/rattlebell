@@ -327,7 +327,10 @@ const buildProjectSample = (params: {
 
 const buildSourcesRejected = (error: SourceError): BellResult<SourcesRejected> =>
 {
-  return { success: true, value: { kind: 'sources-rejected', errors: [error] } };
+  return {
+    success: true,
+    value: { kind: 'sources-rejected', errors: [{ ...error, unknownInternalCrateName: null }] },
+  };
 };
 
 const buildProvedAnswer = (assumedFunctionNames: string[]): CheckAnswer =>

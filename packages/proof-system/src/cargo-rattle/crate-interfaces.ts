@@ -1,3 +1,4 @@
+import type { PackageCrate } from '../proof-project.ts';
 import type { ProofCrate } from '../proof-system.ts';
 
 // What the compiler reads of a crate another one uses.
@@ -26,7 +27,7 @@ const buildCrateInterface = (folderPath: string, crateName: string): CrateInterf
 export const listCrateInterfaces = (params: {
   toolchainFolderPath: string;
   targetFolderPath: string;
-  crate: Pick<ProofCrate, 'kind' | 'dependencyNames'>;
+  crate: Pick<PackageCrate, 'kind' | 'dependencyNames'>;
 }): CrateInterface[] =>
 {
   const libraryFolderPath = `${params.toolchainFolderPath}/std`;

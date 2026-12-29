@@ -11,7 +11,12 @@ import {
   listSourceFilePaths,
   readContractsOutcome,
 } from './contracts-report.ts';
-import { buildSpecToolRun, specProgramProject, specProject } from './spec-project.fixtures.ts';
+import {
+  buildSpecToolRun,
+  specProgramProject,
+  specProject,
+  specProjectWithInternalCrates,
+} from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
 type LineFields = Record<string, unknown>;
@@ -233,6 +238,22 @@ describe('readContractsOutcome', () =>
       place: null,
     }]);
     expect(types[0]?.ghostFields).toEqual([{ name: 'bounded', text: 'size ≤ 1\uFFFD0' }]);
+  });
+
+  it('leaves out what an internal crate exports, and places a clause inherited from one within the package', () =>
+  {
+    const listing = readListing([
+      buildCrateLine('acme__top___codec'),
+      buildFunctionLine('encode', { at: buildPlace(1, 'acme__top___codec/src/lib.rt') }),
+      rootCrateLine,
+      buildFunctionLine('volume', {
+        clauses: [buildClause({ at: buildPlace(3, 'acme__top___codec/src/lib.rt') })],
+      }),
+    ], specProjectWithInternalCrates);
+
+    expect(listing.functions.map((listed) => listed.declaration)).toMatchObject([
+      { name: 'volume', clauses: [{ place: { path: 'crates/codec/src/lib.rt', line: 3, column: 1 } }] },
+    ]);
   });
 
   it('lists a variadic parameter without a type', () =>

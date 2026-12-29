@@ -204,7 +204,7 @@ describe('readStepLints', () =>
         'found 1 error',
       ],
       error: {
-        crateName: toolProject.rootCrate.name,
+        crateName: toolProject.rootPackage.name,
         message: 'computing this constant faulted: LossyCast',
         place: { path: 'src/lib.rt', line: 1, column: 1 },
       },
@@ -233,7 +233,7 @@ describe('readStepLints', () =>
         'found 1 error',
       ],
       error: {
-        crateName: toolProject.rootCrate.name,
+        crateName: toolProject.rootPackage.name,
         message: "a borrowed value doesn't live long enough",
         place: { path: 'src/lib.rt', line: 3, column: 7 },
       },
@@ -242,7 +242,7 @@ describe('readStepLints', () =>
   {
     expect(readLints({ subject: subject, lines: lines, exitCode: 1 })).toEqual({
       success: true,
-      value: { kind: 'sources-rejected', errors: [error] },
+      value: { kind: 'sources-rejected', errors: [{ ...error, unknownInternalCrateName: null }] },
     });
   });
 
@@ -353,7 +353,7 @@ describe('lintSteps', () =>
   const crate: LintedCrate = {
     name: 'acme__top',
     rootFilePath: 'acme__top/src/lib.rt',
-    otherCrates: [
+    cratesBelow: [
       { name: 'acme__base', rootFilePath: 'acme__base/src/lib.rt' },
       { name: 'acme__middle', rootFilePath: 'acme__middle/src/lib.rs' },
     ],
@@ -366,7 +366,7 @@ describe('lintSteps', () =>
     interfaces: [{ interfacePath: '/std/core.rti', codegenInterfacePath: '/std/core.rtc' }],
   };
 
-  it('lints the code of a crate by its root file, with those of the other crates', () =>
+  it('lints the code of a crate by its root file, with those of the crates below it', () =>
   {
     expect(lintSteps.code.buildArguments(crate)).toEqual([
       'lint',
