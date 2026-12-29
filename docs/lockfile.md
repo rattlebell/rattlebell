@@ -6,7 +6,7 @@ This page describes `rattlebell.lock`, the file that pins every package of the g
 
 `bell install` always writes `rattlebell.lock` beside `rattlebell.json`. Commit it with your project.
 
-The lockfile holds one entry per crate name of the whole graph of dependencies, since a build holds each crate name once. It holds no entry for the root package, the project itself. Each entry is one of:
+The lockfile holds one entry per package of the whole graph of dependencies, by its crate name, since a build holds each crate name once. It holds no entry for the root package, the project itself, and none for an [internal crate](/docs/manifest#internal-crates), which comes with its package. Each entry is one of:
 
 - a package of the registry, with its version, its integrity, and the names of its dependencies;
 - a path dependency, with its path relative to the folder of the lockfile and the names of its dependencies.

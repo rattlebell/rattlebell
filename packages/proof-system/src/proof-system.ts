@@ -532,8 +532,8 @@ export type ProofSystem = {
   // Answers one per source, in their order, and changes no file but those of the work folder. A toolchain with its proof
   // kit lays out more sources than one without.
   formatSources: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
-  // Every lint of the root and its programs, and none of a dependency. A run that could not read them all is an error,
-  // never an answer with a part of them.
+  // Every lint of the root, its internal crates, and its programs, and none of a dependency. A run that could not read
+  // them all is an error, never an answer with a part of them.
   lintProject: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
 };
 

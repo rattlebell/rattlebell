@@ -12,7 +12,7 @@ The checker starts as root and makes the proof as the user `checker`. One check 
 2. It loads the check from the registry, which must be running and name the same package, version, and compiler, and then what the registry lists of the version and of every version below it. The versions below are part of the check, each one exact.
 3. It puts the toolchain in place: the build archive and the proof kit, unpacked into one folder that belongs to root. A folder the image was built with serves as it stands; otherwise both archives come from the storage of the registry, each compared with the integrity the registry lists.
 4. It loads the tarball of every version from that storage and compares it with its integrity. As root, it opens none of them.
-5. It starts itself again as `checker`. This second process unpacks the tarballs, reads each `rattlebell.json`, writes one project in which every package is a crate with its dependencies by path, and so is each [program](/docs/manifest#programs) of the version under check, and runs `cargo-rattle prove` on it, with a deadline that leaves room for the steps after it. The tool gives its full verdict to a program alone, so a library without a program is proved below a small generated one that depends on it and does nothing else.
+5. It starts itself again as `checker`. This second process unpacks the tarballs, reads each `rattlebell.json`, writes one project in which every package is a crate with its dependencies by path, and runs `cargo-rattle prove` on it, with a deadline that leaves room for the steps after it. Each [program](/docs/manifest#programs) and each [internal crate](/docs/manifest#internal-crates) of the version under check is a crate there too, and so are the internal crates that the main crate of a package below it uses. The tool gives its full verdict to a program alone, so each library of the version that none of its programs uses, an internal crate included, is proved below a small generated one that depends on it and does nothing else.
 6. As root again, it kills every process of `checker`.
 7. It reads the one line the second process printed as text nobody vouches for.
 8. Where that line accepts the version, it stores the file the proof left of each program. It takes a regular file of the user `checker` alone, of at most 50 MB, and only one whose SHA-256 is that of the proof.
@@ -22,8 +22,8 @@ The checker starts as root and makes the proof as the user `checker`. One check 
 
 The checker reads the verdict of the tool, its exit status, and the record of what it proved. An output it does not know is never taken for an acceptance.
 
-- `accepted`: the verdict is `proved`, and the programs and crates the tool recorded as proved are exactly those of the project. The answer names each function of another language the packages declare, since the proof takes its contract on trust, and says where there may be more than it names.
-- `refused`: a goal of the version stayed open, the compiler rejects its source, or a package below it was refused. The answer lists the first open goals, each with its function and its place, and counts all of them, or names the error or the package.
+- `accepted`: the verdict is `proved`, and the programs and crates the tool recorded as proved are exactly those of the project. So the main crate, each program, and each internal crate of the version are proved, also an internal crate that nothing uses. The answer names each function of another language the packages declare, since the proof takes its contract on trust, and says where there may be more than it names.
+- `refused`: a goal of the version stayed open, the compiler rejects its source, or a package below it was refused. The answer lists the first open goals, each with its function and its place, and counts all of them, or names the error or the package. A fault in `crates/` or `bins/` counts as such an error, and so does a package of its own there: a version that holds a `rattlebell.json` in `crates/<name>/` or `bins/<name>/` is refused, since that folder would otherwise look proved and is not. `bell publish` packs no such folder.
 - `uncheckable`: the tool cannot judge the version, which is no fault found in it. The answer names the cause:
   - `setting-unsupported`, with the names of the settings: `axioms` and `unproved` for what the [proof](/docs/manifest#proof) of its `rattlebell.json` declares, `root` for a root file the tool does not know, `include` for a file the code includes and the proof cannot read, `language-feature` for valid code the proofs of the compiler do not support yet, and `global-allocator` for a library that sets an allocator of its own, since the program above it sets one too.
   - `foreign-call`, with the functions of another language its code calls.
@@ -125,7 +125,11 @@ Write `project/Rattle.json`, which names every crate with its folder and what it
 }
 ```
 
-A package whose root file is `src/main.rt` is a program itself, so leave `proof_root` out for it. Leave it out for a package with programs below `bins/` too, and add each of those as a crate, such as `serve` with the path `<package>/bins/serve`. Its `deps` are those of the package and, where that is a library, the package itself. Then prove the project, with the options the checker passes:
+A package whose root file is `src/main.rt` is a program itself, so leave `proof_root` out for it. Leave it out for a package with programs below `bins/` too, and add each of those as a crate, such as `serve` with the path `<package>/bins/serve`. Its `deps` are those of the package and, where that is a library, the package itself.
+
+Add each [internal crate](/docs/manifest#internal-crates) of the version as a crate too, such as `acme__http___codec` with the path `acme__http/crates/codec`, and of a package below it those its main crate uses. The `deps` of every crate of a package also name the internal crates its sources name. An internal crate the main crate does not use has the package itself in its `deps` as well, where that is a library. One that no program uses needs `proof_root` above it, also where the package has programs.
+
+Then prove the project, with the options the checker passes:
 
 ```sh
 cd project
@@ -141,4 +145,4 @@ The proof of this example takes about half a minute. Its last line on stdout giv
 
 The tool names each open goal and each error in a line of its own before that one. The file `target/prove/record.json` lists under `programs` each program with the crates the verdict covers and, as `verdict`, the SHA-256 of its file in `target/prove/bin/`. It also holds `compiler_sha256`, the SHA-256 of the compiler, which the provenance of a check names as the integrity of the compiler. For an `accepted`, the crates must be all of your `Rattle.json`.
 
-The checker hands the tool less of a package than its tarball holds: the folder `src`, and the `.antt` files of `specs`, `lemmas`, and `proofs`, without any file of Bazel. When the tool stops on another file of a package, delete that file and prove again.
+The checker hands the tool less of a package than its tarball holds: of each crate the folder `src`, and the `.antt` files of `specs`, `lemmas`, and `proofs`, without any file of Bazel. When the tool stops on another file of a package, delete that file and prove again.

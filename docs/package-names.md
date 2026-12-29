@@ -15,6 +15,10 @@ A package name is `[scope "__"] local`: an optional scope followed by two unders
 
 The package shown as `@scope/name` is the crate `scope__name`. The command line takes either form, so `bell add @acme/file_path` and `bell add acme__file_path` add the same package. `rattlebell.json` and `rattlebell.lock` always write the crate name, `acme__file_path`.
 
+## Names with three underscores
+
+A name with three underscores in a row, such as `acme__http___codec`, is no package name. It is the crate in the folder `crates/codec` of the package `@acme/http`, which only that package can use; see [Internal crates](/docs/manifest#internal-crates).
+
 ## Who owns a name
 
 - Every account owns the scope of its GitHub login, in lower case with each hyphen as an underscore: the login `Jane-Doe` owns the scope `jane_doe`.

@@ -28,7 +28,7 @@ Any number of checks of one project can run side by side, also beside another co
 
 Each package gets one answer, each after the packages it depends on, the project itself last. The library of Rattle belongs to the toolchain and gets none.
 
-- `accepted`: every function of the package is proved, those of its programs included. Where a proof rests on trust in the contract of a function of another language, the answer names that function.
+- `accepted`: every function of the package is proved, those of its programs and of its [internal crates](/docs/manifest#internal-crates) included. Where a proof rests on trust in the contract of a function of another language, the answer names that function.
 - `refused`: the proof found a fault, and will find it on each run:
   - goals stay unproved. The answer names each goal with its place, its function, and what it says, up to a limit, and how many there are;
   - the compiler rejects a source of the package; see [A rejected source](#a-rejected-source);
@@ -80,11 +80,11 @@ A misspelled name in `specs/`, a syntax error in `proofs/`, or a type error in `
 
 ## The verdict of a library
 
-What a package rests on shows only in a program that links it. So where the project itself is a library without a program, the proof puts a small program above it that does nothing but link it. The answer for the library is then as strong as one for a package below a program.
+What a package rests on shows only in a program that links it. So where the project itself is a library without a program, the proof puts a small program above it that does nothing but link it. The answer for the library is then as strong as one for a package below a program. The same program links each [internal crate](/docs/manifest#internal-crates) of the project that no program of it uses, so one that nothing uses is proved too.
 
 ## The programs of the project
 
-One check proves the project with every [program below `bins/`](/docs/manifest#programs), and gives one answer for all of it. So the project is `accepted` only when each of its programs is proved, and a goal that stays open in one of them refuses the project, at a place such as `bins/serve/src/main.rt`.
+One check proves the project with every [program below `bins/`](/docs/manifest#programs), and gives one answer for all of it. So the project is `accepted` only when each of its programs is proved, and a goal that stays open in one of them refuses the project, at a place such as `bins/serve/src/main.rt`. The same holds for an internal crate, at a place such as `crates/codec/src/lib.rt`.
 
 ## Exit status
 
@@ -123,8 +123,8 @@ With `--json`, the outcome says what the check was made with, and holds one entr
       "compilerIntegrity": "sha256-M1Jbpl23hklOGxNb0G1pN9/n0iJnJH5o9sCZgKZnbMU=",
       "buildIntegrity": "sha256-9S3dTIS9zMB+1hBepQjG5SikPk34H1w4z7Q9X0aIsJc=",
       "proofKitIntegrity": "sha256-w24Aw9R6IVdFM230dJjmN1JP8h0mWZQG1hwmKQZ0rUQ=",
-      "proofSystem": { "name": "cargo-rattle", "methodVersion": 2 },
-      "bellVersion": "0.11.0"
+      "proofSystem": { "name": "cargo-rattle", "methodVersion": 3 },
+      "bellVersion": "0.13.0"
     },
     "packages": [
       {
