@@ -18,6 +18,7 @@ import {
 } from '@rattlebell/contract/names';
 
 import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
+import type { PublishCheckResult } from './publish-check.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { fetchActionsOidcToken, findActionsEnvironment } from '../lib/github-actions.ts';
@@ -26,6 +27,7 @@ import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { buildRegistryClient } from '../lib/registry.ts';
 import { buildNext, buildNote, buildStatus } from '../output/blocks.ts';
 import { listArchiveLines } from '../output/packed-archive.ts';
+import { buildPublishCheckBlock, waitForPublishCheck } from './publish-check.ts';
 
 type PublishResultDryRun = {
   isDryRun: true;
@@ -43,6 +45,7 @@ type PublishResultPublished = {
   integrity: Integrity;
   sizeBytes: number;
   publishedAt: string;
+  platformCheck?: PublishCheckResult;
 };
 
 export type PublishResult = PublishResultDryRun | PublishResultPublished;
@@ -370,6 +373,18 @@ export const publishCommand: Command<'publish', PublishResult> = {
       return finalized;
     }
 
+    let check: PublishCheckResult | undefined;
+
+    if (input.options.wait)
+    {
+      context.report({ kind: 'notice', text: `Published ${label}. Waiting for the platform check.` });
+      check = await waitForPublishCheck(context, {
+        name: name,
+        version: version,
+        integrity: packed.value.integrity,
+      }, finalized.value);
+    }
+
     return {
       success: true,
       value: {
@@ -379,6 +394,7 @@ export const publishCommand: Command<'publish', PublishResult> = {
         integrity: finalized.value.integrity,
         sizeBytes: sizeBytes,
         publishedAt: finalized.value.publishedAt,
+        ...(check === undefined ? {} : { platformCheck: check }),
       },
     };
   },
@@ -388,7 +404,12 @@ export const publishCommand: Command<'publish', PublishResult> = {
 
     if (!result.isDryRun)
     {
-      return [buildStatus({ state: 'done', title: `Published ${label}`, lines: listArchiveLines(result) })];
+      return [
+        buildStatus({ state: 'done', title: `Published ${label}`, lines: listArchiveLines(result) }),
+        ...(result.platformCheck === undefined
+          ? []
+          : [buildPublishCheckBlock(result.platformCheck)]),
+      ];
     }
 
     return [
@@ -401,5 +422,9 @@ export const publishCommand: Command<'publish', PublishResult> = {
       }),
       buildNext({ command: 'publish', text: null }),
     ];
+  },
+  exitStatus: (result) =>
+  {
+    return result.isDryRun || result.platformCheck === undefined || result.platformCheck.state === 'accepted' ? 0 : 2;
   },
 };

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PackedArchive } from '@rattlebell/archive/pack';
 import type * as PackModule from '@rattlebell/archive/pack';
+import type { VersionCheckState } from '@rattlebell/contract/checks';
 import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { MockInstance } from 'vitest';
@@ -11,6 +12,10 @@ import { packPackageFolder } from '@rattlebell/archive/pack';
 import { bellErrorStatus } from '@rattlebell/contract/errors';
 import { projectManifestSchema, publishedManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import {
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+} from '@rattlebell/contract/package-document.fixtures';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
@@ -21,7 +26,7 @@ import type { PublishResult } from './publish.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { getSpecError } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
@@ -59,6 +64,7 @@ const UPLOAD_URL = 'https://bucket.rattlebell.test/tarballs/acme__file_path-1.2.
 const PUBLISHED_AT = '2026-01-01T00:00:05.000Z';
 const START_URL = `${SPEC_REGISTRY_URL}/api/v1/packages/acme__file_path/versions/1.2.0/upload`;
 const FINALIZE_URL = `${SPEC_REGISTRY_URL}/api/v1/packages/acme__file_path/versions/1.2.0/finalize`;
+const DOCUMENT_URL = `${SPEC_REGISTRY_URL}/api/v1/packages/acme__file_path/document`;
 
 const packageName = packageNameSchema.parse('acme__file_path');
 const version = versionSchema.parse('1.2.0');
@@ -97,7 +103,7 @@ type SpecLogEntry =
   | { kind: 'request'; request: RecordedRequest; }
   | { kind: 'event'; event: CommandEvent; };
 
-type SpecStep = 'github' | 'exchange' | 'start' | 'upload' | 'finalize';
+type SpecStep = 'github' | 'exchange' | 'start' | 'upload' | 'finalize' | 'document';
 
 type SpecAnswers = Record<SpecStep, () => Promise<Response>>;
 
@@ -120,7 +126,19 @@ const buildErrorResponse = (code: RouteErrorCode): () => Promise<Response> =>
   };
 };
 
+const answerDocument = (platform: VersionCheckState): Promise<Response> =>
+{
+  return buildJsonResponse(buildSpecPackageDocumentFromVersions({
+    name: packageName,
+    versions: [
+      buildSpecPackageVersion({ name: packageName, version: '2.0.0', platform: 'accepted' }),
+      buildSpecPackageVersion({ name: packageName, version: version, integrity: integrity, platform: platform }),
+    ],
+  }));
+};
+
 const defaultAnswers: SpecAnswers = {
+  document: () => answerDocument('accepted'),
   github: () =>
   {
     return buildJsonResponse({ value: OIDC_TOKEN });
@@ -150,6 +168,11 @@ const defaultAnswers: SpecAnswers = {
 
 const findSpecStep = (method: string, url: string): SpecStep =>
 {
+  if (method === 'GET' && url === DOCUMENT_URL)
+  {
+    return 'document';
+  }
+
   if (method === 'PUT')
   {
     return 'upload';
@@ -246,9 +269,9 @@ const arrangeSpecProject = (folderPath: string, ownFields: Record<string, unknow
   });
 };
 
-const runPublish = (run: SpecRun, isDryRun: boolean): Promise<BellResult<PublishResult>> =>
+const runPublish = (run: SpecRun, isDryRun: boolean, wait = false): Promise<BellResult<PublishResult>> =>
 {
-  return publishCommand.run({ options: { 'dry-run': isDryRun }, positionals: [] }, run.context);
+  return publishCommand.run({ options: { 'dry-run': isDryRun, 'wait': wait }, positionals: [] }, run.context);
 };
 
 const buildSpecError = (code: BellErrorCode): BellError =>
@@ -310,6 +333,197 @@ describe('publishCommand', () =>
     expect(loadProject).toHaveBeenCalledWith('/project/src');
     expect(packPackageFolder).toHaveBeenCalledWith('/project');
     expect(run.log).toEqual([]);
+  });
+
+  describe('--wait', () =>
+  {
+    afterEach(() =>
+    {
+      vi.useRealTimers();
+    });
+
+    it('never waits for a dry run and never reads the registry after a failed publish', async () =>
+    {
+      const dry = buildSpecRun({ token: null });
+      const failed = buildSpecRun({ token: TOKEN, answers: { finalize: buildErrorResponse('version-exists') } });
+
+      expect(getSpecValue(await runPublish(dry, true, true)).isDryRun).toBe(true);
+      expect(dry.requests()).toEqual([]);
+      expect(getSpecError(await runPublish(failed, false, true)).code).toBe('version-exists');
+      expect(failed.requests().map((request) => request.url)).toEqual([START_URL, UPLOAD_URL, FINALIZE_URL]);
+    });
+
+    it('polls only the package document after finalizing once, until this version is accepted', async () =>
+    {
+      vi.useFakeTimers();
+      const document = vi.fn(defaultAnswers.document)
+        .mockImplementationOnce(buildErrorResponse('not-found'))
+        .mockImplementationOnce(() => answerDocument('pending'));
+      const run = buildSpecRun({ token: TOKEN, answers: { document: document } });
+      const published = runPublish(run, false, true);
+
+      await vi.advanceTimersByTimeAsync(20_000);
+      const result = getSpecValue(await published);
+
+      expect(result).toMatchObject({ publishedAt: PUBLISHED_AT, platformCheck: { state: 'accepted' } });
+      expect(publishCommand.exitStatus?.(result)).toBe(0);
+      expect(drawSpecResult(publishCommand, result).plain).toContain('The platform accepted this version');
+      expect(run.requests().map((request) => request.url)).toEqual([
+        START_URL,
+        UPLOAD_URL,
+        FINALIZE_URL,
+        DOCUMENT_URL,
+        DOCUMENT_URL,
+        DOCUMENT_URL,
+      ]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each<VersionCheckState>(['refused', 'uncheckable', 'undecided', 'not-checked'])(
+      'keeps the published version and fails the job for a check that is %s',
+      async (state) =>
+      {
+        const run = buildSpecRun({ token: TOKEN, answers: { document: () => answerDocument(state) } });
+        const result = getSpecValue(await runPublish(run, false, true));
+
+        expect(result).toMatchObject({ publishedAt: PUBLISHED_AT, platformCheck: { state: state } });
+        expect(publishCommand.exitStatus?.(result)).toBe(2);
+        const { plain, person } = drawSpecResult(publishCommand, result);
+
+        expect(plain).toContain('Published @acme/file_path 1.2.0');
+        expect(plain).toContain('bell info --registry https://r.test @acme/file_path@1.2.0');
+        expect(person).toContain('b info --registry https://r.test @acme/file_path@1.2.0');
+        expect(run.requests()).toHaveLength(4);
+      },
+    );
+
+    it.each([
+      { title: 'another package', name: 'another', integrity: integrity, unpublished: false, state: 'mismatch' },
+      {
+        title: 'another archive',
+        name: packageName,
+        integrity: `sha256-${'B'.repeat(43)}=`,
+        unpublished: false,
+        state: 'mismatch',
+      },
+      {
+        title: 'a withdrawn version',
+        name: packageName,
+        integrity: integrity,
+        unpublished: true,
+        state: 'unpublished',
+      },
+    ])('ignores the acceptance of $title', async (entry) =>
+    {
+      const row = buildSpecPackageVersion({
+        name: entry.name,
+        version: version,
+        integrity: entry.integrity,
+        state: entry.unpublished ? 'unpublished' : 'published',
+      });
+      const run = buildSpecRun({
+        token: TOKEN,
+        answers: {
+          document: () =>
+            buildJsonResponse(buildSpecPackageDocumentFromVersions({ name: entry.name, versions: [row] })),
+        },
+      });
+      const result = getSpecValue(await runPublish(run, false, true));
+
+      expect(result).toMatchObject({ publishedAt: PUBLISHED_AT, platformCheck: { state: entry.state } });
+      expect(publishCommand.exitStatus?.(result)).toBe(2);
+    });
+
+    it('cannot confirm a receipt for a different version, even if the requested one is accepted', async () =>
+    {
+      const run = buildSpecRun({
+        token: TOKEN,
+        answers: {
+          finalize: () =>
+            buildJsonResponse({ name: packageName, version: '2.0.0', integrity: integrity, publishedAt: PUBLISHED_AT }),
+        },
+      });
+      const result = getSpecValue(await runPublish(run, false, true));
+
+      expect(result).toMatchObject({ publishedAt: PUBLISHED_AT, platformCheck: { state: 'mismatch' } });
+      expect(publishCommand.exitStatus?.(result)).toBe(2);
+      expect(run.requests()).toHaveLength(3);
+    });
+
+    it('reads the public document without the token exchanged for a trusted publish', async () =>
+    {
+      const run = buildSpecRun({ token: null, env: OIDC_OFFER_ENV });
+      const result = getSpecValue(await runPublish(run, false, true));
+      const last = run.requests().at(-1);
+
+      expect(result).toMatchObject({ platformCheck: { state: 'accepted' } });
+      expect(last?.url).toBe(DOCUMENT_URL);
+      expect(last?.headers['authorization']).toBeUndefined();
+    });
+
+    it('shows a lookup failure without losing the publication receipt', async () =>
+    {
+      const run = buildSpecRun({ token: TOKEN, answers: { document: buildErrorResponse('rate-limited') } });
+      const result = getSpecValue(await runPublish(run, false, true));
+
+      expect(result).toMatchObject({
+        publishedAt: PUBLISHED_AT,
+        platformCheck: { state: 'unavailable', error: { code: 'rate-limited' } },
+      });
+      expect(publishCommand.exitStatus?.(result)).toBe(2);
+      expect(drawSpecResult(publishCommand, result).plain).toContain('The registry answered rate-limited.');
+    });
+
+    it('aborts an unfinished read at the same deadline', async () =>
+    {
+      vi.useFakeTimers();
+      const run = buildSpecRun({ token: TOKEN });
+      const send = run.context.fetch;
+      const aborted = vi.fn<() => void>();
+
+      run.context.fetch = (input, init) =>
+      {
+        const url = input instanceof Request ? input.url : input.toString();
+
+        if (url !== DOCUMENT_URL || !init?.signal)
+        {
+          return send(input, init);
+        }
+
+        const signal = init.signal;
+
+        return new Promise<Response>((_resolve, reject) =>
+        {
+          signal.addEventListener('abort', () =>
+          {
+            aborted();
+            reject(new Error('Read aborted'));
+          }, { once: true });
+        });
+      };
+
+      const published = runPublish(run, false, true);
+
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(getSpecValue(await published)).toMatchObject({ platformCheck: { state: 'timed-out' } });
+      expect(aborted).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('stops polling after ten minutes with no request or timer left', async () =>
+    {
+      vi.useFakeTimers();
+      const run = buildSpecRun({ token: TOKEN, answers: { document: () => answerDocument('pending') } });
+      const published = runPublish(run, false, true);
+
+      await vi.advanceTimersByTimeAsync(600_000);
+      const result = getSpecValue(await published);
+
+      expect(result).toMatchObject({ publishedAt: PUBLISHED_AT, platformCheck: { state: 'timed-out' } });
+      expect(publishCommand.exitStatus?.(result)).toBe(2);
+      expect(run.requests().filter((request) => request.method !== 'GET')).toHaveLength(3);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it('names what it published in both forms, and with --dry-run each file it would publish', () =>
