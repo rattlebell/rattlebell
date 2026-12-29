@@ -89,7 +89,7 @@ memory=8GB
 
 ## A clock that is wrong
 
-After a sleep of the machine, the clock in WSL2 can be behind. A connection then fails with `registry-unreachable`, and the message says that a certificate is not valid by the clock of the machine. Where `date` shows a wrong time, start WSL2 anew from PowerShell:
+After a sleep of the machine, the clock in WSL2 can be behind. WSL2 sets it right by itself: a clock set 400 days behind was right again after a second. A command that is faster ends with `registry-unreachable`, and the message says that a certificate is not valid by the clock of the machine. Run it again. Where `date` goes on showing a wrong time, start WSL2 anew from PowerShell:
 
 ```powershell
 wsl --shutdown
@@ -97,11 +97,11 @@ wsl --shutdown
 
 ## What was run
 
-In December 2026, a Windows machine of GitHub went the way of this page from the install to the proof: with a `bell` of Windows on the `PATH`, with the project in both places, with a clone that holds LF, which was accepted, and with one that holds CRLF, which was refused. It ran Windows Server 2025 with WSL 3.0.5, Ubuntu 24.04, Python 3.12.3, and WSL2 held to 4 GB. [The same run](https://github.com/rattlebell/rattlebell/actions/workflows/wsl2.yml) starts again once a week.
+In December 2026, a Windows machine of GitHub went the way of this page from the install to the proof: with a `bell` of Windows on the `PATH`, with the project in both places, with a clone that holds LF, which was accepted, and with one that holds CRLF, which was refused until the commands above mended it. It ran Windows Server 2025 with WSL 3.0.5, Ubuntu 24.04, Python 3.12.3, and WSL2 held to 4 GB. [The same run](https://github.com/rattlebell/rattlebell/actions/workflows/wsl2.yml) starts again once a week.
 
 Nobody has run these yet:
 
-- the commands above that mend a clone with CRLF, and the new start of WSL2 for a wrong clock;
+- a sleep of the machine, and the new start of WSL2 for a clock that stays wrong;
 - `bell x` and `bell add -g` in WSL2;
 - Windows on an Arm processor, where WSL2 runs a Linux for Arm;
 - another Linux than Ubuntu 24.04.
