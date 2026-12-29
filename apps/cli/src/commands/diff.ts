@@ -1,4 +1,3 @@
-import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
@@ -9,9 +8,9 @@ import { findNewestResolvableVersion } from '@rattlebell/contract/package-docume
 
 import type { Command } from '../command.ts';
 import type { Block, NextStep } from '../output/blocks.ts';
-import type { ContractsComparison } from '../resolve/contracts/contract-change.ts';
+import type { VersionsComparison } from '../resolve/contracts/contract-change.ts';
 import type { RaiseTarget, VersionRaise } from '../resolve/contracts/version-raise.ts';
-import type { ContractsOrigin, LoadedContracts } from '../resolve/loaded-contracts.ts';
+import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { VersionFixes } from '../resolve/version-fixes.ts';
 
@@ -19,27 +18,20 @@ import { formatPackageArgument, parseVersionPairArguments } from '../lib/package
 import { loadProject } from '../lib/project.ts';
 import { buildNext, buildNote } from '../output/blocks.ts';
 import { getContractChangesExitStatus, listContractChangeBlocks } from '../output/contract-changes.ts';
-import { compareContracts } from '../resolve/contracts/compare-contracts.ts';
 import { findVersionRaise, isRaiseCertain } from '../resolve/contracts/version-raise.ts';
 import { buildNamedVersionFixes, formatCheckHint } from '../resolve/version-fixes.ts';
-import { loadProjectContracts, loadVersionContracts } from '../toolchain/contracts-documents.ts';
+import {
+  DIFF_COMMAND_TEXT,
+  loadContractsComparison,
+  loadProjectContracts,
+  loadVersionContracts,
+} from '../toolchain/contracts-documents.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
-const COMMAND_TEXT = 'bell diff';
-
-type ComparedVersion = {
-  version: Version;
-  // The one that read the version.
-  compiler: CompilerIdentity;
-  origin: ContractsOrigin;
-};
-
-type DiffResultCompared = ContractsComparison & {
+type DiffResultCompared = VersionsComparison & {
   kind: 'compared';
   name: PackageName;
-  before: ComparedVersion;
-  after: ComparedVersion;
   // Which version the changes of a project ask for; null for two published versions, whose numbers stand.
   versionRaise: VersionRaise | null;
   failsOnWeaker: boolean;
@@ -70,13 +62,13 @@ type ComparedPair = {
 
 const buildNamedSide = (name: PackageName, version: Version): PublishedSide =>
 {
-  return { version: version, fixes: buildNamedVersionFixes(COMMAND_TEXT, name) };
+  return { version: version, fixes: buildNamedVersionFixes(DIFF_COMMAND_TEXT, name) };
 };
 
 // The call that names the later version too, where the person named the earlier one alone.
 const formatPairCall = (name: PackageName, before: Version): string =>
 {
-  return `${COMMAND_TEXT} ${formatPackageArgument(name, before)} ${formatPackageDisplayName(name)}@<version>`;
+  return `${DIFF_COMMAND_TEXT} ${formatPackageArgument(name, before)} ${formatPackageDisplayName(name)}@<version>`;
 };
 
 const buildNewestLaterSide = (params: { name: PackageName; before: Version; newest: Version; }): PublishedSide =>
@@ -98,12 +90,12 @@ const buildNewestLaterSide = (params: { name: PackageName; before: Version; newe
 const buildProjectBaseSide = (name: PackageName, newest: Version): PublishedSide =>
 {
   const nameText = formatPackageDisplayName(name);
-  const callText = `\`${COMMAND_TEXT} ${nameText}@<version> ${nameText}@<version>\``;
+  const callText = `\`${DIFF_COMMAND_TEXT} ${nameText}@<version> ${nameText}@<version>\``;
 
   return {
     version: newest,
     fixes: {
-      notTaken: `Run \`${COMMAND_TEXT}\` again once the platform accepted ${
+      notTaken: `Run \`${DIFF_COMMAND_TEXT}\` again once the platform accepted ${
         formatPackageVersionDisplayName(name, newest)
       } or a newer version, together with the packages below it; ${
         formatCheckHint(name)
@@ -215,11 +207,6 @@ const loadProjectPair = async (
   };
 };
 
-const toComparedVersion = ({ document, origin }: LoadedContracts): ComparedVersion =>
-{
-  return { version: document.version, compiler: document.compiler, origin: origin };
-};
-
 const formatRaise = (target: RaiseTarget): string =>
 {
   return target.version === null
@@ -289,7 +276,7 @@ export const diffCommand: Command<'diff', DiffResult> = {
     {
       return loadVersionContracts({
         context: context,
-        commandText: COMMAND_TEXT,
+        commandText: DIFF_COMMAND_TEXT,
         name: name,
         version: side.version,
         fixes: side.fixes,
@@ -297,44 +284,38 @@ export const diffCommand: Command<'diff', DiffResult> = {
         loadToolchains: loadToolchains,
       });
     };
-    // One after the other, since the second one finds the toolchain and the packages the first one downloaded. The
-    // project comes first, since its faults are the ones its author can mend.
-    const after = pair.value.after === null
-      ? await loadProjectContracts({
-        context: context,
-        commandText: COMMAND_TEXT,
-        crateName: null,
-        workFolderName: 'contracts',
-      })
-      : await loadSide(pair.value.after);
+    const { before, after } = pair.value;
+    const comparison = await loadContractsComparison({
+      loadBefore: () => loadSide(before),
+      loadAfter: () =>
+      {
+        return after === null
+          ? loadProjectContracts({
+            context: context,
+            commandText: DIFF_COMMAND_TEXT,
+            crateName: null,
+            workFolderName: 'contracts',
+          })
+          : loadSide(after);
+      },
+    });
 
-    if (!after.success)
+    if (!comparison.success)
     {
-      return after;
+      return comparison;
     }
-
-    const before = await loadSide(pair.value.before);
-
-    if (!before.success)
-    {
-      return before;
-    }
-
-    const comparison = compareContracts(before.value.document, after.value.document);
 
     return {
       success: true,
       value: {
         kind: 'compared',
         name: name,
-        before: toComparedVersion(before.value),
-        after: toComparedVersion(after.value),
-        ...comparison,
-        versionRaise: pair.value.after === null
+        ...comparison.value,
+        versionRaise: after === null
           ? findVersionRaise({
-            publishedVersion: before.value.document.version,
-            nextVersion: after.value.document.version,
-            changes: comparison.changes,
+            publishedVersion: comparison.value.before.version,
+            nextVersion: comparison.value.after.version,
+            changes: comparison.value.changes,
           })
           : null,
         failsOnWeaker: input.options['fail-on-weaker'],
