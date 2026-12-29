@@ -18,25 +18,16 @@ import type { JsonRouteEntry, RouteGroup, TokenKind } from './entry.ts';
 
 const memberReadTokenKinds: TokenKind[] = ['session', 'cli', 'read'];
 
-type MemberRoute<TRequest extends z.ZodType, TResponse extends z.ZodType> =
-  & Omit<JsonRouteEntry, 'request' | 'response'>
-  & { request: TRequest; response: TResponse; };
-
-// The route that answers a member what the public one answers everybody.
-const buildMemberRoute = <TRequest extends z.ZodType, TResponse extends z.ZodType>(publicRoute: {
-  method: 'GET';
-  path: string;
-  request: TRequest;
-  response: TResponse;
-}): MemberRoute<TRequest, TResponse> =>
+// The route that answers a member what the public one answers everybody. The bound names maxAgeSeconds?: never, since
+// a cache time of a public entry must never reach a private answer.
+const buildMemberRoute = <TRoute extends JsonRouteEntry & { method: 'GET'; maxAgeSeconds?: never; }>(
+  publicRoute: TRoute,
+): Omit<TRoute, 'path' | 'accepts'> & Pick<JsonRouteEntry, 'path' | 'accepts'> =>
 {
   return {
-    kind: 'json',
-    method: publicRoute.method,
+    ...publicRoute,
     path: `/members${publicRoute.path}`,
     accepts: memberReadTokenKinds,
-    request: publicRoute.request,
-    response: publicRoute.response,
   };
 };
 
@@ -57,13 +48,9 @@ export type ReadTokenView = z.infer<typeof readTokenViewSchema>;
 // holds none: a scope is derived from it, and an underscore could spell the scope of another account.
 const githubLoginSchema = z.string().max(GITHUB_LOGIN_MAX_LENGTH).regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/u);
 
-// What the members of a scope call for its private packages: its owners, the accounts with a reader role, and its read
-// tokens. A route that takes session alone is for the owners.
-//
-// not-found stands for a scope, a package, or a version the caller has no right to as well as for one that does not
-// exist, so no answer tells the two apart. Only what depends on the caller alone is refused before: the kind of its token,
-// and with organization-check-due an add of a reader, a new read token, or a package to make public while its check is
-// older than ORGANIZATION_CHECK_LIFETIME_HOURS. Taking a right back waits for no check.
+// What the members of a scope call for its private packages: its owners, its readers, and its read tokens; a route
+// that takes session alone is for the owners. not-found stands for a scope, a package, or a version the caller has no
+// right to as well as for one that does not exist, so no answer tells the two apart.
 export const membersRoutes = {
   // The scopes the caller reads private packages of; empty when there is none. So not-found says here that the registry
   // has no member routes.
@@ -100,8 +87,9 @@ export const membersRoutes = {
     request: z.object({ name: packageNameSchema, version: versionSchema }),
     response: z.object({ url: z.url(), expiresAt: z.iso.datetime(), integrity: integritySchema }),
   },
-  // Makes every version of the package public, once and for good: no route makes a public package private. A second call
-  // changes nothing and answers the same.
+  // Makes every version of the package public, once and for good: no route makes a public package private.
+  // A second call changes nothing and answers the same. While the check of the caller is due it refuses with
+  // organization-check-due, before it weighs the right to the package.
   makePackagePublic: {
     kind: 'json',
     method: 'POST',
@@ -118,8 +106,9 @@ export const membersRoutes = {
     request: z.object({ scope: scopeSchema }),
     response: z.object({ readers: z.array(scopeReaderSchema) }),
   },
-  // Adding a reader again changes nothing and answers the same. invalid-request says that GitHub knows no account of the
-  // login, github-unreachable that it did not answer.
+  // Adding a reader again changes nothing and answers the same. organization-check-due comes before the right to
+  // the scope is weighed; invalid-request says that GitHub knows no account of the login, github-unreachable that it
+  // did not answer.
   addScopeReader: {
     kind: 'json',
     method: 'POST',
@@ -128,6 +117,7 @@ export const membersRoutes = {
     request: z.object({ scope: scopeSchema, githubLogin: githubLoginSchema }),
     response: z.object({ reader: scopeReaderSchema }),
   },
+  // Taking a right back waits for no check of the organizations, here and at revokeReadToken.
   removeScopeReader: {
     kind: 'json',
     method: 'DELETE',
@@ -144,6 +134,8 @@ export const membersRoutes = {
     request: z.object({ scope: scopeSchema }),
     response: z.object({ tokens: z.array(readTokenViewSchema) }),
   },
+  // The secret stands in this answer alone. While the check of the caller is due it refuses with
+  // organization-check-due, before it weighs the right to the scope.
   createReadToken: {
     kind: 'json',
     method: 'POST',

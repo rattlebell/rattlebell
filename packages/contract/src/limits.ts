@@ -107,9 +107,8 @@ export const DEVICE_CODE_LIFETIME_SECONDS = 900;
 export const DEVICE_CODE_POLL_INTERVAL_SECONDS = 5;
 export const UPLOAD_URL_LIFETIME_SECONDS = 900;
 
-// How long the organizations GitHub named at the last check of an account stand for a change that gives or takes a
-// right: the add of a trusted publisher or of an organization, the removal of another owner of a scope, and each route of
-// members.ts that gives a right.
+// How long the organizations GitHub named at the last check of an account stand. A route that needs a check within them
+// says so and refuses with organization-check-due.
 export const ORGANIZATION_CHECK_LIFETIME_HOURS = 24;
 // The packages of one addTrustedPublisherToPackages and the scopes of one addOrganizations.
 export const ACCOUNT_BATCH_MAX_COUNT = 100;
