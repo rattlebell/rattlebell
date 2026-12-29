@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { ARCHIVE_COMPRESSED_MAX_BYTES, VERSION_NOTICE_MESSAGE_MAX_LENGTH } from '../limits.ts';
+import { ARCHIVE_COMPRESSED_MAX_BYTES, SCOPE_MAX_LENGTH, VERSION_NOTICE_MESSAGE_MAX_LENGTH } from '../limits.ts';
 import { packageNameSchema } from '../names.ts';
 import { integritySchema, versionSchema } from '../versions.ts';
 import { packageVisibilities, publishRoutes } from './publish.ts';
@@ -74,11 +74,11 @@ describe.each([
 describe.each([
   { route: 'startPublish', request: startPublish.request, released: releasedStartRequest },
   { route: 'finalizePublish', request: finalizePublish.request, released: releasedFinalizeRequest },
-])('the request of $route for a name without a scope', (testCase) =>
+])('the request of $route by the scope of its name', (testCase) =>
 {
   const flatRequest = { ...testCase.released, name: 'file_path' };
 
-  it('refuses private', () =>
+  it('refuses private for a name without one', () =>
   {
     const parsed = testCase.request.safeParse({ ...flatRequest, visibility: 'private' });
 
@@ -87,9 +87,16 @@ describe.each([
     ]);
   });
 
-  it.each(['public', null])('takes %j', (visibility) =>
+  it.each(['public', null])('takes %j for a name without one', (visibility) =>
   {
     expect(testCase.request.safeParse({ ...flatRequest, visibility: visibility }).success).toBe(true);
+  });
+
+  it.each(['Acme__billing', `${'a'.repeat(SCOPE_MAX_LENGTH + 1)}__billing`])('refuses %s at the name', (name) =>
+  {
+    const parsed = testCase.request.safeParse({ ...testCase.released, name: name, visibility: 'private' });
+
+    expect(parsed.error?.issues).toMatchObject([{ path: ['name'], message: 'not a package name' }]);
   });
 });
 

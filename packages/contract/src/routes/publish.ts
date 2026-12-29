@@ -36,6 +36,11 @@ const isVisibilityOfName = (request: { name: PackageName; visibility: PackageVis
 const unscopedPrivateRefusal = {
   path: ['visibility'],
   message: 'private takes a name with a scope, such as @acme/billing',
+  // zod refines an object whose fields it refused too, and a refused name is no PackageName.
+  when: (payload: z.core.ParsePayload): boolean =>
+  {
+    return payload.issues.length === 0;
+  },
 };
 
 export const publishRoutes = {
