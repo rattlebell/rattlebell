@@ -102,6 +102,7 @@ With `--json`, both commands answer these fields:
     "root": "src/lib.rt",
     "files": {
       "written": [
+        ".gitattributes",
         "README.md",
         "AGENTS.md",
         ".github/workflows/package.yml",
