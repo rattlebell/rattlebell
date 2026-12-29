@@ -31,7 +31,17 @@ fn send() requires { acme__http___frame.isWhole } { acme__http___codec::send("ac
     ]);
   });
 
+  it('reads the block behind a name that elsewhere starts a clause as code', () =>
+  {
+    const text = `while !canceled {\n    print('"');\n    acme__http___codec::send();\n}\n`;
+
+    expect(readCrateUses({ text: text, language: 'rattle', packageName: packageName })).toEqual([
+      { name: 'acme__http___codec', line: 3 },
+    ]);
+  });
+
   it.each([
+    'if !canceled {\n    // acme__http___codec\n}\n',
     'use acme__http;',
     'use acme__log___codec;',
     'use acme__http___codec_more_;',

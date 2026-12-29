@@ -6,7 +6,7 @@ import type { ToolProject } from './tool-project.ts';
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { listFolderFilePaths } from '@rattlebell/archive/archive.fixtures';
+import { listFolderFilePaths, writeEmptyFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -295,6 +295,34 @@ describe('writeToolProject', () =>
 
     expect(testFiles.faults).toEqual(['"tests/deep/secrets" is a link, and no test run follows one']);
     expect(await listFolderFilePaths(join(folders.projectFolderPath, 'tests'))).toEqual(['deep/notes.txt']);
+  });
+
+  it.each([
+    {
+      title: 'a folder below tests/',
+      files: ['tests/volume.rt', 'tests/fixture/rattlebell.json', 'tests/fixture/main.rt', 'tests/fixture/src/main.rt'],
+      found: ['volume'],
+      copied: ['fixture/rattlebell.json', 'fixture/src/main.rt', 'volume.rt'],
+    },
+    {
+      title: 'tests/ itself',
+      files: ['tests/rattlebell.json', 'tests/volume.rt', 'tests/pitch.rs', 'tests/large/main.rs', 'tests/large/a.rt'],
+      found: [],
+      copied: ['large/a.rt', 'rattlebell.json'],
+    },
+  ])('copies no test program of $title where it is a package of its own', async ({ files, found, copied }) =>
+  {
+    const { project, packagesFolderPath, folders } = await createSpecProject();
+    const shoutFolderPath = join(packagesFolderPath, 'acme__shout');
+
+    await writeEmptyFolderFiles(shoutFolderPath, files);
+
+    const testFiles = await loadPackageTestFiles(shoutFolderPath);
+
+    await writeSpecProject(buildTestToolProject(project, testFiles), folders);
+
+    expect(testFiles).toEqual({ found: found, faults: [] });
+    expect(await listFolderFilePaths(join(folders.projectFolderPath, 'tests'))).toEqual(copied);
   });
 
   it('writes no tests/ for a package without one, and follows no link to one', async () =>

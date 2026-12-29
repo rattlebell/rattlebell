@@ -183,7 +183,7 @@ export const isOperandEnd = (token: CodeToken | undefined): boolean =>
 const reservedClauseWords = ['requires', 'ensures', 'ghost'];
 
 // Ordinary names but where a clause can follow: behind the result type of a function, the parameters of a closure, or
-// another clause.
+// another clause. In a head, as in `if !canceled {`, each is an ordinary name.
 const freeClauseWords = ['always', 'canceled', 'panics_only_if', 'spec', 'total_if'];
 
 // Such as `ensures io`, `requires*`, or `ghost limit:`.
@@ -194,8 +194,38 @@ const canClauseFollow = (token: CodeToken | undefined): boolean =>
   return isOperandEnd(token) || token?.kind === 'logic' || isCodeToken(token, '>', '>>', '|', '||', '!');
 };
 
+// Of an if, a for, a match, and a while. The one of a for is its in, since a for also starts a bound such as for<'a>.
+const headWords = ['if', 'in', 'match', 'while'];
+
+// Keeps for the text, and for each bracket open in it, whether its last token stands in a head, whose brace opens a
+// block. A bracket within a head starts anew, so a closure in the parentheses of a call can have a clause.
+const updateOpenHeads = (openHeads: boolean[], token: CodeToken): void =>
+{
+  if (isCodeToken(token, '(', '[', '{'))
+  {
+    openHeads.push(false);
+
+    return;
+  }
+
+  // Code that does not compile can close more brackets than it opens.
+  if (isCodeToken(token, ')', ']', '}') && openHeads.length > 1)
+  {
+    openHeads.pop();
+  }
+
+  if (isCodeToken(token, ...headWords))
+  {
+    openHeads[openHeads.length - 1] = true;
+  }
+  else if (isCodeToken(token, ';', '}', '=>'))
+  {
+    openHeads[openHeads.length - 1] = false;
+  }
+};
+
 // Whether a brace behind the tokens, which hold no gap and no comment, opens logic.
-const opensLogic = (tokens: CodeToken[]): boolean =>
+const opensLogic = (tokens: CodeToken[], isInHead: boolean): boolean =>
 {
   const [beforeLast, last] = [tokens.at(-2), tokens.at(-1)];
   const isProof = isCodeToken(beforeLast, 'prove') && isCodeToken(last, '!');
@@ -219,7 +249,7 @@ const opensLogic = (tokens: CodeToken[]): boolean =>
 
   return isClauseStart && (
     isCodeToken(lastTokens[wordIndex], ...reservedClauseWords)
-    || canClauseFollow(tokens[tokens.length - lastTokens.length + wordIndex - 1])
+    || (!isInHead && canClauseFollow(tokens[tokens.length - lastTokens.length + wordIndex - 1]))
   );
 };
 
@@ -259,13 +289,15 @@ export const listCodeTokens = (text: string): CodeToken[] =>
   const tokens: CodeToken[] = [];
   // Without the gaps and the comments, which say nothing about the braces behind them.
   const readTokens: CodeToken[] = [];
+  // Kept along the way, since a walk back from each brace takes the square of the time for a long run of clauses.
+  const openHeads = [false];
   let index = 0;
 
   while (index < text.length)
   {
     const match = matchAt(codePattern, text, index);
     const kind = codeTokenKinds.find((name) => match.groups?.[name] !== undefined) ?? 'sign';
-    const isLogic = match[0] === '{' && opensLogic(readTokens);
+    const isLogic = match[0] === '{' && opensLogic(readTokens, openHeads.at(-1) === true);
     const end = findCodeTokenEnd({ text: text, match: match, isLogic: isLogic });
     const token: CodeToken = {
       kind: isLogic ? 'logic' : kind,
@@ -280,6 +312,7 @@ export const listCodeTokens = (text: string): CodeToken[] =>
     if (kind !== 'gap' && kind !== 'comment')
     {
       readTokens.push(token);
+      updateOpenHeads(openHeads, token);
     }
 
     index = token.end;

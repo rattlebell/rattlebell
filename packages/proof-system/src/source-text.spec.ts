@@ -33,6 +33,43 @@ describe('listCodeTokens', () =>
     expect(tokens.at(-1)?.end).toBe(text.length);
     expect(tokens.map((token) => token.isClosed)).toEqual([...tokens.slice(1).map(() => true), false]);
   });
+
+  it.each([
+    { text: 'fn stop() -> ! canceled { a } { b }', logic: ['{ a }'] },
+    { text: 'fn list() -> Vec<u8> total_if { a } { b }', logic: ['{ a }'] },
+    { text: 'fn list() -> Vec<Vec<u8>> total_if { a } { b }', logic: ['{ a }'] },
+    { text: "fn call<F>(f: F) where F: for<'a> Fn(&'a u8) -> Vec<u8> spec { a } { b }", logic: ['{ a }'] },
+    { text: 'let f = |x| total_if { a } { b };', logic: ['{ a }'] },
+    { text: 'let f = || canceled { a } { b };', logic: ['{ a }'] },
+    { text: 'fn f() requires { a } canceled { b } always { c } { d }', logic: ['{ a }', '{ b }', '{ c }'] },
+    { text: 'if items.any(|x| total_if { a } { b }) || canceled { c }', logic: ['{ a }'] },
+    { text: 'match x { y if z => |x| total_if { a } { b }, _ => c }', logic: ['{ a }'] },
+    { text: 'if a { b } let f = || canceled { c } { d };', logic: ['{ c }'] },
+  ])('takes the brace of a clause for logic in %j', ({ text, logic }) =>
+  {
+    expect(listCodeTokens(text).filter((token) => token.kind === 'logic').map((token) => token.text)).toEqual(logic);
+  });
+
+  it.each([
+    'if !canceled { a }',
+    'if done || canceled { a } else if !always { b }',
+    'if (done || is_late(now)) || canceled { a }',
+    'if items.any(|x| { x }) || canceled { a }',
+    'while size > spec { a }',
+    'for x in left | spec { a }',
+    'match !canceled { _ => a }',
+    'match x { y if !canceled => { a } }',
+  ])('takes no brace for logic in %j', (text) =>
+  {
+    expect(listCodeTokens(text).filter((token) => token.kind === 'logic')).toEqual([]);
+  });
+
+  it('reads a long run of clauses in a moment', () =>
+  {
+    const tokens = listCodeTokens('! spec {} '.repeat(100_000));
+
+    expect(tokens.filter((token) => token.kind === 'logic')).toHaveLength(100_000);
+  });
 });
 
 describe('blankCommentsAndTexts', () =>
