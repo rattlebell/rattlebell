@@ -23,6 +23,11 @@ const answerLooks: Record<CheckAnswer['state'], { label: string; role: BarPart['
   uncheckable: { label: 'uncheckable', role: 'aside', rowState: 'attention' },
 };
 
+export const getAnswerRowState = (state: CheckAnswer['state']): StatusState =>
+{
+  return answerLooks[state].rowState;
+};
+
 const formatPackageName = (crate: CrateAnswer): string =>
 {
   return formatPackageVersionDisplayName(crate.name, crate.version);
@@ -35,7 +40,7 @@ export const countAnswers = (packages: CrateAnswer[], state: CheckAnswer['state'
 
 export const listPackageRowStates = (packages: CrateAnswer[]): StatusState[] =>
 {
-  return packages.map((crate) => answerLooks[crate.answer.state].rowState);
+  return packages.map((crate) => getAnswerRowState(crate.answer.state));
 };
 
 const listAnswerParts = (packages: CrateAnswer[]): BarPart[] =>
@@ -92,7 +97,7 @@ export const listPackageLines = (packages: CrateAnswer[], describeAnswer: Descri
     }
 
     return buildStatus({
-      state: answerLooks[crate.answer.state].rowState,
+      state: getAnswerRowState(crate.answer.state),
       title: `${packageText}:`,
       lines: description.goalLines,
     });
@@ -149,7 +154,7 @@ export const listPersonPackageBlocks = (params: {
       const description = params.describeAnswer(crate.answer);
 
       return buildStatusRow({
-        state: answerLooks[crate.answer.state].rowState,
+        state: getAnswerRowState(crate.answer.state),
         title: formatPackageName(crate),
         detail: description.clause,
         lines: description.goalLines,

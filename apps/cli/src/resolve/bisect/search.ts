@@ -3,7 +3,7 @@ export type BisectState = number[];
 
 // What moved, as the search knows it: by numbers alone.
 export type SearchedChange = {
-  // At least 1. The steps between are the versions published between the two ends.
+  // At least 1. The steps between are the versions tried between the two ends.
   lastStep: number;
   // The changes that have to stand at their last step for this one to stand at its own, by their index, each of them
   // before this one. Closed: what one of them needs stands here too.
@@ -27,11 +27,12 @@ export type FoundChange = {
   badState: BisectState;
 };
 
-type BisectEndCurrentAccepted = {
-  kind: 'current-accepted';
+// The current state is accepted.
+export type BisectEndNothingBroken = {
+  kind: 'nothing-broken';
 };
 
-type BisectEndCurrentUnanswered = {
+export type BisectEndCurrentUnanswered = {
   kind: 'current-unanswered';
 };
 
@@ -40,8 +41,9 @@ type BisectEndBaseRefused = {
   kind: 'base-refused';
 };
 
-type BisectEndBaseUnanswered = {
-  kind: 'base-unanswered';
+// The state with every change at step 0 has no answer.
+export type BisectEndEarlierUnanswered = {
+  kind: 'earlier-unanswered';
 };
 
 type BisectEndChangesUnanswered = {
@@ -59,33 +61,23 @@ export type BisectEndFound = {
 };
 
 export type BisectEnd =
-  | BisectEndCurrentAccepted
+  | BisectEndNothingBroken
   | BisectEndCurrentUnanswered
   | BisectEndBaseRefused
-  | BisectEndBaseUnanswered
+  | BisectEndEarlierUnanswered
   | BisectEndChangesUnanswered
   | BisectEndFound;
 
 type BisectMoveProve = {
   kind: 'prove';
-  state: BisectState;
-};
-
-type BisectMoveEnd = {
-  kind: 'end';
-  end: BisectEnd;
-};
-
-export type BisectMove = BisectMoveProve | BisectMoveEnd;
-
-// null for a state nobody was asked about yet.
-type FindAnswer = (state: BisectState) => StateAnswer | null;
-
-type TurnSearchOpen = {
-  kind: 'open';
   // The one to ask about next.
   state: BisectState;
 };
+
+export type BisectMove = BisectMoveProve | BisectEnd;
+
+// null for a state nobody was asked about yet.
+type FindAnswer = (state: BisectState) => StateAnswer | null;
 
 // Every state between the two, if any, has the answer none.
 type TurnSearchSettled = {
@@ -97,31 +89,21 @@ type TurnSearchSettled = {
   badState: BisectState;
 };
 
-type TurnSearch = TurnSearchOpen | TurnSearchSettled;
+type TurnSearch = BisectMoveProve | TurnSearchSettled;
 
-// A change whose arrival turned an accepted state into this refused one.
-type Culprit = {
+// A change whose arrival turned an accepted state into this refused one. Which of its steps does stays open.
+type TurningChange = {
   index: number;
   badState: BisectState;
 };
 
-type CulpritSearchOpen = {
-  kind: 'open';
-  state: BisectState;
-};
-
-type CulpritSearchUnanswered = {
-  kind: 'unanswered';
-  indexes: number[];
-};
-
-type CulpritSearchSettled = {
+type TurningChangeSearchSettled = {
   kind: 'settled';
-  culprits: [Culprit, ...Culprit[]];
+  turning: [TurningChange, ...TurningChange[]];
   openPartners: number[];
 };
 
-type CulpritSearch = CulpritSearchOpen | CulpritSearchUnanswered | CulpritSearchSettled;
+type TurningChangeSearch = BisectMoveProve | BisectEndChangesUnanswered | TurningChangeSearchSettled;
 
 export const isSameState = (left: BisectState, right: BisectState): boolean =>
 {
@@ -147,7 +129,7 @@ const findTurn = (states: BisectState[], findAnswer: FindAnswer): TurnSearch =>
 
   return middleState === undefined
     ? { kind: 'settled', goodAt: goodAt, goodState: goodState, badAt: badAt, badState: badState }
-    : { kind: 'open', state: middleState };
+    : { kind: 'prove', state: middleState };
 };
 
 // The changes at these indexes stand at their last step, and every other one at its start.
@@ -168,16 +150,16 @@ const listCandidateIndexes = (standing: Set<number>, beforeIndex: number): numbe
 };
 
 // Each round finds one change, on top of those the rounds before it found.
-const searchCulprits = (params: {
+const searchTurningChanges = (params: {
   changes: SearchedChange[];
   findAnswer: FindAnswer;
   // Together with what they need, they are accepted.
-  known: Culprit[];
+  known: TurningChange[];
   // With every change before this index beside them, they are refused.
   beforeIndex: number;
-}): CulpritSearch =>
+}): TurningChangeSearch =>
 {
-  const standing = collectStandingIndexes(params.changes, params.known.map((culprit) => culprit.index));
+  const standing = collectStandingIndexes(params.changes, params.known.map((change) => change.index));
   const candidates = listCandidateIndexes(standing, params.beforeIndex);
   const prefixStates = Array.from({ length: candidates.length + 1 }, (_, count) =>
   {
@@ -185,50 +167,50 @@ const searchCulprits = (params: {
   });
   const turn = findTurn(prefixStates, params.findAnswer);
 
-  if (turn.kind === 'open')
+  if (turn.kind === 'prove')
   {
     return turn;
   }
 
-  const turningIndexes = candidates.slice(turn.goodAt, turn.badAt);
-  const [index, ...furtherIndexes] = turningIndexes;
+  const openIndexes = candidates.slice(turn.goodAt, turn.badAt);
+  const [index, ...furtherIndexes] = openIndexes;
   const [firstKnown, ...furtherKnown] = params.known;
 
   if (index === undefined || furtherIndexes.length > 0)
   {
     return firstKnown === undefined
-      ? { kind: 'unanswered', indexes: turningIndexes }
-      : { kind: 'settled', culprits: [firstKnown, ...furtherKnown], openPartners: turningIndexes };
+      ? { kind: 'changes-unanswered', indexes: openIndexes }
+      : { kind: 'settled', turning: [firstKnown, ...furtherKnown], openPartners: openIndexes };
   }
 
-  const culprit: Culprit = { index: index, badState: turn.badState };
-  const culprits: [Culprit, ...Culprit[]] = firstKnown === undefined
-    ? [culprit]
-    : [firstKnown, ...furtherKnown, culprit];
-  const culpritsStanding = collectStandingIndexes(params.changes, culprits.map((found) => found.index));
-  const aloneState = buildStandingState(params.changes, culpritsStanding);
+  const found: TurningChange = { index: index, badState: turn.badState };
+  const turning: [TurningChange, ...TurningChange[]] = firstKnown === undefined
+    ? [found]
+    : [firstKnown, ...furtherKnown, found];
+  const turningStanding = collectStandingIndexes(params.changes, turning.map((change) => change.index));
+  const aloneState = buildStandingState(params.changes, turningStanding);
 
   switch (params.findAnswer(aloneState))
   {
     case null:
-      return { kind: 'open', state: aloneState };
+      return { kind: 'prove', state: aloneState };
     case 'refused':
-      return { kind: 'settled', culprits: culprits, openPartners: [] };
+      return { kind: 'settled', turning: turning, openPartners: [] };
     case 'none':
-      return { kind: 'settled', culprits: culprits, openPartners: listCandidateIndexes(culpritsStanding, index) };
+      return { kind: 'settled', turning: turning, openPartners: listCandidateIndexes(turningStanding, index) };
     case 'accepted':
-      return searchCulprits({ ...params, known: culprits, beforeIndex: index });
+      return searchTurningChanges({ ...params, known: turning, beforeIndex: index });
   }
 };
 
-// The states that differ from the refused one in the step of the culprit alone.
-const searchCulpritStep = (params: {
+// The states that differ from the refused one in the step of the turning change alone.
+const searchTurningStep = (params: {
   changes: SearchedChange[];
   findAnswer: FindAnswer;
-  culprit: Culprit;
+  turning: TurningChange;
 }): TurnSearch =>
 {
-  const { index, badState } = params.culprit;
+  const { index, badState } = params.turning;
   const stepStates = Array.from({ length: (params.changes[index]?.lastStep ?? 0) + 1 }, (_, step) =>
   {
     return badState.with(index, step);
@@ -237,62 +219,43 @@ const searchCulpritStep = (params: {
   return findTurn(stepStates, params.findAnswer);
 };
 
-const buildProveMove = (state: BisectState): BisectMove =>
-{
-  return { kind: 'prove', state: state };
-};
-
-const buildEndMove = (end: BisectEnd): BisectMove =>
-{
-  return { kind: 'end', end: end };
-};
-
 // Between a base that is accepted and a current state that is refused.
 const findMoveBetween = (changes: SearchedChange[], findAnswer: FindAnswer): BisectMove =>
 {
-  const search = searchCulprits({
+  const search = searchTurningChanges({
     changes: changes,
     findAnswer: findAnswer,
     known: [],
     beforeIndex: changes.length,
   });
 
-  switch (search.kind)
+  if (search.kind !== 'settled')
   {
-    case 'open':
-      return buildProveMove(search.state);
-    case 'unanswered':
-      return buildEndMove({ kind: 'changes-unanswered', indexes: search.indexes });
-    case 'settled':
-    {
-      const found: FoundChange[] = [];
-
-      for (const culprit of search.culprits)
-      {
-        const turn = searchCulpritStep({ changes: changes, findAnswer: findAnswer, culprit: culprit });
-
-        if (turn.kind === 'open')
-        {
-          return buildProveMove(turn.state);
-        }
-
-        found.push({ index: culprit.index, goodState: turn.goodState, badState: turn.badState });
-      }
-
-      const [firstFound, ...furtherFound] = found;
-
-      if (firstFound === undefined)
-      {
-        throw new Error('The search settled without a change that turns the answer.');
-      }
-
-      return buildEndMove({
-        kind: 'found',
-        found: [firstFound, ...furtherFound],
-        openPartners: search.openPartners,
-      });
-    }
+    return search;
   }
+
+  const found: FoundChange[] = [];
+
+  for (const turning of search.turning)
+  {
+    const turn = searchTurningStep({ changes: changes, findAnswer: findAnswer, turning: turning });
+
+    if (turn.kind !== 'settled')
+    {
+      return turn;
+    }
+
+    found.push({ index: turning.index, goodState: turn.goodState, badState: turn.badState });
+  }
+
+  const [firstFound, ...furtherFound] = found;
+
+  if (firstFound === undefined)
+  {
+    throw new Error('The search settled without a change that turns the answer.');
+  }
+
+  return { kind: 'found', found: [firstFound, ...furtherFound], openPartners: search.openPartners };
 };
 
 // Every change at its start.
@@ -320,11 +283,11 @@ export const findNextMove = (changes: SearchedChange[], answered: AnsweredState[
   switch (findAnswer(currentState))
   {
     case null:
-      return buildProveMove(currentState);
+      return { kind: 'prove', state: currentState };
     case 'accepted':
-      return buildEndMove({ kind: 'current-accepted' });
+      return { kind: 'nothing-broken' };
     case 'none':
-      return buildEndMove({ kind: 'current-unanswered' });
+      return { kind: 'current-unanswered' };
     case 'refused':
       break;
   }
@@ -332,11 +295,11 @@ export const findNextMove = (changes: SearchedChange[], answered: AnsweredState[
   switch (findAnswer(baseState))
   {
     case null:
-      return buildProveMove(baseState);
+      return { kind: 'prove', state: baseState };
     case 'refused':
-      return buildEndMove({ kind: 'base-refused' });
+      return { kind: 'base-refused' };
     case 'none':
-      return buildEndMove({ kind: 'base-unanswered' });
+      return { kind: 'earlier-unanswered' };
     case 'accepted':
       return findMoveBetween(changes, findAnswer);
   }
