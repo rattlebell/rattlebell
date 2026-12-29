@@ -157,6 +157,46 @@ describe('listProvedLockedVersions', () =>
     expect(listProvedLockedVersions({ locked: [mirrored], compiler: specCompiler }).proved).toEqual([]);
   });
 
+  it('names no version above a package whose locked archive is another one than the platform checked', () =>
+  {
+    const mirroredJson = { ...json, integrity: buildSpecIntegrity('json', 'of another registry') };
+
+    expect(listProvedLockedVersions({ locked: [http, mirroredJson], compiler: specCompiler }).proved).toEqual([]);
+  });
+
+  it('names no version above a package two levels below it whose locked archive is another one', () =>
+  {
+    const mid = buildAnsweredVersion(
+      'mid',
+      '1.0.0',
+      buildSpecPackageDocument('mid', ['1.0.0'], {
+        dependencies: { '1.0.0': { json: '^1.0.0' } },
+        platforms: { '1.0.0': [buildSpecAcceptedCheck([{ json: '1.0.0' }])] },
+      }),
+    );
+    const top = buildAnsweredVersion(
+      'top',
+      '1.0.0',
+      buildSpecPackageDocument('top', ['1.0.0'], {
+        dependencies: { '1.0.0': { mid: '^1.0.0' } },
+        platforms: { '1.0.0': [buildSpecAcceptedCheck([{ mid: '1.0.0', json: '1.0.0' }])] },
+      }),
+    );
+    const mirroredJson = { ...json, integrity: buildSpecIntegrity('json', 'of another registry') };
+
+    expect(listProvedLockedVersions({ locked: [top, mid, json], compiler: specCompiler }).proved)
+      .toEqual(['top', 'mid', 'json']);
+    expect(listProvedLockedVersions({ locked: [top, mid, mirroredJson], compiler: specCompiler }).proved)
+      .toEqual([]);
+  });
+
+  it('names no version above a package its document does not list at the locked version', () =>
+  {
+    const unlistedJson = buildAnsweredVersion('json', '1.0.0', buildSpecPackageDocument('json', ['1.1.0']));
+
+    expect(listProvedLockedVersions({ locked: [http, unlistedJson], compiler: specCompiler }).proved).toEqual([]);
+  });
+
   it('names none without a compiler', () =>
   {
     expect(listProvedLockedVersions({ locked: [http, json], compiler: null }).proved).toEqual([]);
