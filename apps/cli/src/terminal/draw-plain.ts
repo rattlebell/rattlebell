@@ -6,6 +6,7 @@ import { PROGRAM_NAME } from '../lib/program-name.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
 import { formatBarLegend } from './bar-legend.ts';
 import { stripTerminalControls } from './terminal-controls.ts';
+import { visitTree } from './tree-lines.ts';
 
 const INDENT = '  ';
 const COLUMN_GAP = '  ';
@@ -81,13 +82,24 @@ const formatStatusLines = (rows: StatusRow[]): string[] =>
 };
 
 // One line for each way from a root to a leaf.
-const formatChains = (node: TreeNode): string[] =>
+const formatChains = (roots: TreeNode[]): string[] =>
 {
-  const text = formatRichText(node.text);
+  const lines: string[] = [];
 
-  return node.children.length === 0
-    ? [text]
-    : node.children.flatMap(formatChains).map((chain) => `${text}${CHAIN_ARROW}${chain}`);
+  visitTree(roots, (node, prefix) =>
+  {
+    const text = formatRichText(node.text);
+    const chain = prefix === null ? text : `${prefix}${CHAIN_ARROW}${text}`;
+
+    if (node.children.length === 0)
+    {
+      lines.push(chain);
+    }
+
+    return chain;
+  });
+
+  return lines;
 };
 
 const formatBlockLines = (block: Block): string[] =>
@@ -111,7 +123,7 @@ const formatBlockLines = (block: Block): string[] =>
         ? formatBarLegend(block.parts).map((cells) => cells.join(COLUMN_GAP))
         : splitRichText(block.caption);
     case 'tree':
-      return block.roots.flatMap(formatChains);
+      return formatChains(block.roots);
     case 'next':
       return [];
     case 'verbatim':

@@ -41,9 +41,16 @@ const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
 {
   const packagesByName = new Map(result.packages.map((treePackage) => [treePackage.name, treePackage]));
   const expandedNames = new Set<PackageName>();
+  const roots: TreeNode[] = [];
+  // Taking the last pending name first preserves the order of the lockfile when siblings go on in reverse.
+  const pending = result.packages
+    .filter((treePackage) => treePackage.list !== null)
+    .toReversed()
+    .map(({ name }) => ({ name: name, level: 1, siblings: roots }));
 
-  const buildNode = (name: PackageName, level: number): TreeNode =>
+  for (let next = pending.pop(); next !== undefined; next = pending.pop())
   {
+    const { name, level, siblings } = next;
     const treePackage = packagesByName.get(name);
 
     if (treePackage === undefined)
@@ -53,35 +60,38 @@ const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
 
     const text = [...buildPackageText(name, treePackage.locked), buildWaivingListSpan(treePackage.list)];
     const dependencyNames = treePackage.locked?.dependencies ?? [];
+    const children: TreeNode[] = [];
+
+    siblings.push({ text: text, children: children });
 
     if (dependencyNames.length === 0)
     {
-      return { text: text, children: [] };
+      continue;
     }
 
     if (expandedNames.has(name))
     {
-      return { text: [...text, ...buildAside(' (shown above)')], children: [] };
+      text.push(...buildAside(' (shown above)'));
+      continue;
     }
 
     if (level === result.depth)
     {
       const dependencies = formatCount(dependencyNames.length, 'dependency', 'dependencies');
 
-      return { text: [...text, ...buildAside(` (${dependencies} not shown)`)], children: [] };
+      text.push(...buildAside(` (${dependencies} not shown)`));
+      continue;
     }
 
     expandedNames.add(name);
 
-    return {
-      text: text,
-      children: dependencyNames.map((dependencyName) => buildNode(dependencyName, level + 1)),
-    };
-  };
+    for (const dependencyName of dependencyNames.toReversed())
+    {
+      pending.push({ name: dependencyName, level: level + 1, siblings: children });
+    }
+  }
 
-  return result.packages
-    .filter((treePackage) => treePackage.list !== null)
-    .map((treePackage) => buildNode(treePackage.name, 1));
+  return roots;
 };
 
 export const treeCommand: Command<'tree', TreeResult> = {

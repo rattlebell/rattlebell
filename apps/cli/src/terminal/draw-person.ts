@@ -17,6 +17,7 @@ import { joinNeighbors } from '../lib/join-neighbors.ts';
 import { formatBarLegend, sumBarCounts } from './bar-legend.ts';
 import { stripTerminalControls } from './terminal-controls.ts';
 import { measureTextColumns, takeFittingStart } from './text-columns.ts';
+import { visitTree } from './tree-lines.ts';
 
 // What the drawing needs of the terminal and of the person before it.
 export type PersonView = {
@@ -401,19 +402,27 @@ const drawBar = (
   return [barLine, [], ...legendLines];
 };
 
-const drawTreeBranches = (nodes: TreeNode[], view: PersonView): Line[] =>
+const drawTree = (roots: TreeNode[], view: PersonView): Line[] =>
 {
-  return nodes.flatMap((node, index) =>
-  {
-    const isLast = index === nodes.length - 1;
-    const branch: LineSpan = { role: 'aside', text: isLast ? '└─ ' : '├─ ' };
-    const trunk: LineSpan = { role: 'aside', text: isLast ? '   ' : '│  ' };
+  const lines: Line[] = [];
 
-    return [
-      [branch, ...toLines(node.text, view).flat()],
-      ...drawTreeBranches(node.children, view).map((line) => [trunk, ...line]),
-    ];
+  visitTree(roots, (node, prefix, isLast) =>
+  {
+    const text = toLines(node.text, view).flat();
+
+    if (prefix === null)
+    {
+      lines.push(text);
+      return '';
+    }
+
+    const branch = isLast ? '└─ ' : '├─ ';
+    lines.push([{ role: 'aside', text: prefix + branch }, ...text]);
+
+    return prefix + (isLast ? '   ' : '│  ');
   });
+
+  return lines;
 };
 
 const drawNextSteps = (steps: NextStep[], view: PersonView): Line[] =>
@@ -494,7 +503,7 @@ const drawBlock = (block: Block, width: number, view: PersonView): Line[] =>
     case 'bar':
       return drawBar(block, width, view);
     case 'tree':
-      return block.roots.flatMap((root) => [toLines(root.text, view).flat(), ...drawTreeBranches(root.children, view)]);
+      return drawTree(block.roots, view);
     case 'next':
       return drawNextSteps(block.steps, view);
     case 'verbatim':
