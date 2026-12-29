@@ -4,7 +4,7 @@ This page explains the contract of `--json` for a script or an AI agent: which l
 
 ## Turn it on
 
-`--json` is a global option: it works with every command, before the command or after it.
+`--json` is a global option: it works with every command but one, before the command or after it. [bell mcp](/docs/mcp) refuses it, since it answers a client on stdout, in JSON of its own.
 
 ```sh
 bell --json install
