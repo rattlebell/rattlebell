@@ -542,7 +542,7 @@ describe('buildCommand --target aarch64-darwin', () =>
     });
     expect(await readFile(outputPath, 'utf8')).toBe('of the Mac');
     expect(project.proofSystem.buildRuns).toMatchObject([{
-      workFolderPath: expect.stringMatching(/\/build-aarch64-darwin$/u) as unknown,
+      workFolderPath: expect.stringMatching(buildSpecWorkFolderPattern('build-aarch64-darwin')) as unknown,
       toolchain: { compiler: { target: 'aarch64-darwin' } },
     }]);
     expect(drawSpecResult(buildCommand, { ...result, functions: null }, { platform: 'darwin' })).toEqual({
