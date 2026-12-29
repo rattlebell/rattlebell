@@ -2,6 +2,35 @@
 
 What changed for a user of `bell` in each release of the npm package `rattlebell`, the newest first. The releases up to 0.2.0 came without a changelog.
 
+## 0.14.0
+
+There is no 0.13.0.
+
+### Features
+
+- create a whole project with `bell new` and `bell init` (#133)
+- run the tests of a project with `bell test` (#151)
+- format the sources of a project with `bell fmt` (#140)
+- show the lints of the compiler with `bell lint` (#148)
+- add `bell mutate` (#152)
+- show what breaks an open goal and what is known at it in `bell prove` (#138)
+- manage packages natively on Windows (#136)
+- ship `bell` as one file that needs no installed Node.js (#134)
+- install `bell` with Scoop, mise, and Nix (#154)
+- work offline with `bell fetch` and `--offline` (#137)
+- draw the dependency tree with `bell tree` (#128)
+- add `bell audit`, which lists the locked packages known to be bad (#129)
+- file security advisories with `bell advisory` (#149)
+- deprecate a package or a range of its versions with `bell deprecate` (#132)
+- take a young version with `--allow-young`, and run `bell x` on a Mac through Docker (#135)
+- list only direct dependencies in `bell outdated` on a terminal (#143)
+- add a JSON Schema of `rattlebell.json` for completion in an editor (#130)
+
+### Fixes
+
+- start `bell` again after an install through the install script (#100)
+- leave a package undecided when a full disk stops its proof (#144)
+
 ## 0.12.0
 
 ### Breaking changes
