@@ -54,23 +54,29 @@ If the registry has no package by that name, `bell info` asks the same registry 
 - its weekly downloads, which count the current UTC day and the six days before it;
 - the repository and the keywords of its newest published version that is not yanked;
 - where its owner [deprecated](/docs/deprecating) published versions, whether that is every one or how many, with the message and the package to use instead;
-- every version, published or unpublished, with its state, the time it was published, in UTC, and its publisher: the GitHub login of the account that published it and the kind of token it used, `cli` or `ci`; then the [state of its platform check](/docs/platform-checks#the-states), as it reads for a project without a pin; a deprecated version also with the time of its deprecation, a yanked version with the time and the message of its yank, and a published version that is not yanked and younger than the [minimum release age](/docs/dependencies#minimum-release-age), deprecated or not, with the time it is old enough. Inside a project its `rattlebell.json` sets that age, outside one it is 72 hours.
+- each published and unpublished version, its state, the UTC time of publication, the publisher and the [state of its platform check](/docs/platform-checks#the-states) for a project without a pin.
 
-```sh
-$ bell info @acme/file_path
-@acme/file_path, owned by acme
-Weekly downloads: 1,204
-Repository: https://github.com/acme/file_path
-Keywords: path, file
-Versions:
-  1.1.0 published 2026-09-14T08:02:11.000Z, platform check: not-checked
-  1.1.1 unpublished 2026-09-15T10:40:57.000Z by octo-cat with a cli token, platform check: refused
-  1.2.0 published 2026-10-03T16:25:30.000Z by octo-cat with a ci token, platform check: accepted, yanked 2026-10-20T09:12:04.000Z: Breaks joins on Windows; use 1.2.1.
-  1.2.1 published 2026-10-21T11:03:48.000Z by octo-cat with a ci token, platform check: accepted
-  1.3.0 published 2026-11-02T08:30:00.000Z by octo-cat with a ci token, platform check: accepted, younger than the minimum release age until 2026-11-05T08:30:00.000Z, in 2 days
+The Publisher column identifies how each version reached the registry. A token shows the account's GitHub login and the kind of token, `cli` or `ci`. With [trusted publishing](/docs/trusted-publishing), it shows `GitHub Actions`. The repository, the workflow file and any environment of the job follow the platform check on the same row.
+
+For a deprecated version the line also gives the date of deprecation. For a yanked version it gives the date and message of the yank. For a published version that is still too young and has no yank it says when the version reaches the [minimum release age](/docs/dependencies#minimum-release-age). Inside a project its `rattlebell.json` sets that age. Outside a project the age is 72 hours.
+
+```text
+$ bell info @acme/file_path --plain
+@acme/file_path
+Owner             acme
+Newest            1.3.0
+Repository        https://github.com/acme/file_path
+Keywords          path, file
+Weekly downloads  1,204
+Version  State        Published                 Publisher             Platform check
+1.1.0    published    2026-09-14T08:02:11.000Z  -                     accepted
+1.1.1    unpublished  2026-09-15T10:40:57.000Z  octo-cat (cli token)  refused
+1.2.0    published    2026-10-03T16:25:30.000Z  octo-cat (ci token)   accepted        yanked 2026-10-20T09:12:04.000Z: Breaks joins on Windows. Use 1.2.1.
+1.2.1    published    2026-10-21T11:03:48.000Z  GitHub Actions        accepted        acme/file_path, publish.yml
+1.3.0    published    2026-11-02T08:30:00.000Z  GitHub Actions        accepted        acme/file_path, publish.yml, environment production
 ```
 
-The versions stand in the order of their numbers, the lowest first. A version published before the registry recorded publishers names none. A package without a published version that is not yanked shows no repository and no keywords. When the registry does not answer the weekly downloads, `bell info` shows the package without them. A name the registry does not hold fails with `not-found`.
+The versions stand in the order of their numbers, the lowest first. A dash in the Publisher column means that the registry recorded no publisher for that version. A package without a published version that is not yanked shows no repository and no keywords. When the registry does not answer the weekly downloads, `bell info` shows the package without them. A name the registry does not hold fails with `not-found`.
 
 An unpublished version keeps its line, because its number stays taken; see [Unpublishing](/docs/unpublishing).
 

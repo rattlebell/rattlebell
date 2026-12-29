@@ -748,6 +748,46 @@ Version  State        Published                 Publisher  Platform check
     );
   });
 
+  it('shows the GitHub Actions workflow beside each version and the environment where there is one', () =>
+  {
+    const versions = [
+      buildInfoVersion({
+        version: '1.0.0',
+        trustedPublisher: { repository: 'acme/tools', workflow: 'package.yml', environment: null },
+      }),
+      buildInfoVersion({
+        version: '2.0.0',
+        trustedPublisher: { repository: 'acme/files', workflow: 'release.yml', environment: 'production' },
+      }),
+      buildInfoVersion({ version: '2.0.1', publisher: { githubLogin: 'octo-cat', tokenKind: 'cli' } }),
+    ];
+    const { person, plain } = drawInfo(versions);
+
+    expect(plain).toMatch(/1\.0\.0 +published .*GitHub Actions +accepted +acme\/tools, package\.yml\n/u);
+    expect(plain).toMatch(
+      /2\.0\.0 +published .*GitHub Actions +accepted +acme\/files, release\.yml, environment production\n/u,
+    );
+    expect(plain).toMatch(/2\.0\.1 +published .*octo-cat \(cli token\) +accepted\n/u);
+    expect(person.replace(/\s+/gu, ' ')).toContain(
+      'GitHub Actions accepted acme/files, release.yml, environment production',
+    );
+    expect(person).not.toContain('null');
+  });
+
+  it('keeps the publisher and the notice of a yank on the same row for an exact version', () =>
+  {
+    const version = buildInfoVersion({
+      version: '1.0.0',
+      trustedPublisher: { repository: 'acme/tools', workflow: 'publish.yml', environment: 'release' },
+      yank: { yankedAt: '2026-01-03T00:00:00.000Z', message: 'Use 1.0.1.' },
+    });
+    const { plain } = drawInfo([version], { versionDetail: { version: version.version, latestCheck: null } });
+
+    expect(plain).toContain(
+      'acme/tools, publish.yml, environment release, yanked 2026-01-03T00:00:00.000Z: Use 1.0.1.',
+    );
+  });
+
   it('names the publisher of a version, and none for a version without one', () =>
   {
     const versions = [

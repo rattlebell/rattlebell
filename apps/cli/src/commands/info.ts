@@ -16,7 +16,7 @@ import {
   isSameCompiler,
   sortCompilersNewestFirst,
 } from '@rattlebell/contract/compilers';
-import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
+import { toOneLine, toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { formatChoices } from '@rattlebell/contract/format-choices';
 import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS, SIMILAR_PACKAGE_MAX_COUNT } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
@@ -36,7 +36,7 @@ import {
 } from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
-import type { Block, OutputReader, RichText } from '../output/blocks.ts';
+import type { Block, OutputReader, RichText, Span } from '../output/blocks.ts';
 
 import { buildEndingFetch } from '../lib/ending-fetch.ts';
 import { formatNumber } from '../lib/format-number.ts';
@@ -191,9 +191,33 @@ const listDeprecationBlocks = (versions: PackageVersion[], reader: OutputReader)
 
 const formatPublisher = (version: PackageVersion): string =>
 {
-  return version.publisher === null
-    ? '-'
-    : `${version.publisher.githubLogin} (${version.publisher.tokenKind} token)`;
+  if (version.publisher !== null)
+  {
+    return `${version.publisher.githubLogin} (${version.publisher.tokenKind} token)`;
+  }
+
+  return version.trustedPublisher === null ? '-' : 'GitHub Actions';
+};
+
+// Keep the variable-length workflow details in the last column, the one a terminal wraps.
+const listVersionDetails = (version: PackageVersion, note: string | null): Span[] =>
+{
+  const details: Span[] = [];
+  const workflow = version.trustedPublisher;
+
+  if (version.publisher === null && workflow !== null)
+  {
+    const environment = workflow.environment === null ? '' : `, environment ${workflow.environment}`;
+
+    details.push({ role: 'content', text: toOneLine(`${workflow.repository}, ${workflow.workflow}${environment}`) });
+  }
+
+  if (note !== null)
+  {
+    details.push({ role: 'attention', text: details.length === 0 ? note : `, ${note}` });
+  }
+
+  return details;
 };
 
 const formatPlatformCheck = (version: PackageVersion): RichText =>
@@ -243,7 +267,9 @@ const buildVersionTable = (result: InfoResult, reader: OutputReader): Block =>
       formatPlatformCheck(version),
     ];
 
-    return note === null ? cells : [...cells, [{ role: 'attention', text: note }]];
+    const details = listVersionDetails(version, note);
+
+    return details.length === 0 ? cells : [...cells, details];
   });
 
   return { kind: 'table', header: versionColumns, rows: rows };
