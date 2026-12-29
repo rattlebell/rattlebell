@@ -122,6 +122,7 @@ export const runBuiltProgram = async (params: {
     imagePull: params.context.offline === null ? params.route.imagePull : 'never',
     pythonPath: compilerImage.pythonPath,
     user: params.route.user,
+    hostSystem: params.route.hostSystem,
     folderPath: params.folderPath,
     programPath: params.programPath,
     programArguments: params.programArguments,

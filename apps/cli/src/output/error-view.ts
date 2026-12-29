@@ -10,7 +10,7 @@ import { buildNext, buildNote, buildStatus, parseAsideProse, parseProse } from '
 // An error as a person reads it, in place of its message and its fix, which speak to an agent.
 export type ErrorView = {
   headline: string;
-  // What to do, or what happened, in one sentence.
+  // What to do, or what happened, in a few sentences at most.
   sentence: string;
   // The command that follows, without the name of the program; null where none clearly does.
   next: string | null;
@@ -19,7 +19,6 @@ export type ErrorView = {
 type ErrorCall = {
   // The command the person ran, without the name of the program.
   command: string;
-  platform: string;
 };
 
 type BuildErrorView = (error: BellError, call: ErrorCall) => ErrorView;
@@ -29,6 +28,15 @@ const buildUnavailableView = (headline: string): BuildErrorView =>
   return (error, call) =>
   {
     return { headline: headline, sentence: error.message, next: call.command };
+  };
+};
+
+// For a fault whose advice differs from system to system, which its fix alone knows.
+const buildFixView = (headline: string): BuildErrorView =>
+{
+  return (error, call) =>
+  {
+    return { headline: headline, sentence: error.fix, next: call.command };
   };
 };
 
@@ -44,26 +52,9 @@ const TOOLCHAIN_INSTALL_COMMAND = 'toolchain install';
 
 // A code whose fix differs from case to case, such as docker-run-failed, has no entry, so its own fix stands.
 const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
-  'docker-not-found': (_, call) =>
-  {
-    return {
-      headline: 'Docker is not installed',
-      sentence: call.platform === 'linux'
-        ? 'Install Docker Engine, then run it again'
-        : 'Install Docker Desktop, then run it again',
-      next: call.command,
-    };
-  },
-  'docker-not-running': (_, call) =>
-  {
-    return {
-      headline: 'Docker is not running',
-      sentence: call.platform === 'linux'
-        ? 'Start Docker, or add your user to the group docker, then run it again'
-        : 'Start Docker Desktop, then run it again',
-      next: call.command,
-    };
-  },
+  'docker-not-found': buildFixView('Docker is not installed'),
+  // It stands for an engine that runs containers of Windows alone too.
+  'docker-not-running': buildFixView('Docker is not ready'),
   'toolchain-not-pinned': () =>
   {
     return {
@@ -169,7 +160,7 @@ export const buildErrorBlocks = (params: {
 }): Block[] =>
 {
   const view = params.view
-    ?? errorViews[params.error.code]?.(params.error, { command: params.command, platform: params.reader.platform })
+    ?? errorViews[params.error.code]?.(params.error, { command: params.command })
     ?? null;
 
   if (view === null)

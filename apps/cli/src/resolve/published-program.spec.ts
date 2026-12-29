@@ -31,7 +31,7 @@ import {
 const SOURCE_URL = 'https://rattlebell.com/packages/@acme/http/1.2.0/source';
 const BUILD_FIX = `Build the program from its source at ${SOURCE_URL} to run it on this machine.`;
 const BUILD_ELSEWHERE_FIX =
-  `Build the program from its source at ${SOURCE_URL} on a machine that runs the Rattle compiler: macOS or Linux, where x86-64 Linux needs AVX2.`;
+  `Build the program from its source at ${SOURCE_URL} on a machine that runs the Rattle compiler: macOS, Linux, or Windows on x86-64, where a processor of x86-64 needs AVX2.`;
 
 const linuxMachine: ProgramMachine = { kind: 'runs', targets: ['x86_64-linux'] };
 // One that starts its programs itself, as a kept program does.
@@ -45,7 +45,7 @@ const buildingMachine: ProgramMachine = {
 };
 const idleMachine: ProgramMachine = {
   kind: 'neither',
-  reason: 'this machine is Windows, for which there are no published programs',
+  reason: 'this machine is Windows, and no published program is one for Windows',
   runElsewhereFix: 'Run the command on another machine.',
 };
 
@@ -426,7 +426,7 @@ describe('findProgramSupply', () =>
     expect(error).toEqual({
       code: 'host-unsupported',
       message:
-        'bell x cannot run the program http of @acme/http 1.2.0 here: this machine is Windows, for which there are no published programs.',
+        'bell x cannot run the program http of @acme/http 1.2.0 here: this machine is Windows, and no published program is one for Windows.',
       fix: 'Run the command on another machine.',
     });
   });

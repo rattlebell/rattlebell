@@ -250,7 +250,8 @@ describe('bell as a process of its own', { timeout: CASE_TIMEOUT_MS }, () =>
     expect((await project.runBell(['run', 'fail'])).exitStatus).toBe(3);
   });
 
-  it.runIf(process.platform === 'win32')('says that the compiler does not run here', async () =>
+  // The Docker of a hosted runner has an engine for Windows containers alone, and the engine may not be up.
+  it.runIf(process.platform === 'win32')('asks for a Docker that runs the compiler', async () =>
   {
     const project = await setUpSpecProject({ rattle: SPEC_PIN });
 
@@ -261,7 +262,7 @@ describe('bell as a process of its own', { timeout: CASE_TIMEOUT_MS }, () =>
     expect((await project.runBell(['install'])).exitStatus).toBe(0);
     expect(await project.runBell(['check'])).toMatchObject({
       exitStatus: 1,
-      outcome: { ok: false, error: { code: 'host-unsupported' } },
+      outcome: { ok: false, error: { code: expect.stringMatching(/^docker-not-(?:running|found)$/u) as unknown } },
     });
   });
 

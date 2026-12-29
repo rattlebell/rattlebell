@@ -45,6 +45,9 @@ export type CompilerRouteContainer = {
   kind: 'container';
   user: HostUser;
   imagePull: ImagePull;
+  // Where the container finds the toolchain: in its folder on this machine, or in a volume that holds a copy of it. A
+  // run reads it so often that a folder of Windows makes it many times slower.
+  toolchainPlace: 'folder' | 'volume';
   // Why a machine of x86-64 Linux does not run the compiler itself; null on any other machine, which never does.
   pythonFault: PythonUnusable | null;
 };
@@ -55,10 +58,14 @@ type ProgramRouteNative = {
   kind: 'native';
 };
 
+// Whether a path and a variable of this machine mean something in a container too, which those of Windows do not.
+export type ContainerHostSystem = 'posix' | 'windows';
+
 type ProgramRouteContainer = {
   kind: 'container';
   user: HostUser;
   imagePull: ImagePull;
+  hostSystem: ContainerHostSystem;
 };
 
 // How this machine runs the program of a build. It may run one for x86-64 Linux itself where the compiler, for want of a
@@ -92,17 +99,26 @@ export const isNativeCompilerHost = (host: CompilerHost): boolean =>
   return host.platform === 'linux' && host.arch === 'x64';
 };
 
-// Whether bell runs the compiler of x86-64 Linux in Docker on this system, whatever the CPU.
-const isContainerCompilerPlatform = (platform: string): boolean =>
+// Whether bell runs the compiler of x86-64 Linux in Docker on this machine.
+const isContainerCompilerHost = (host: CompilerHost): boolean =>
 {
-  return platform === 'darwin' || platform === 'linux';
+  switch (host.platform)
+  {
+    case 'darwin':
+    case 'linux':
+      return true;
+    case 'win32':
+      return host.arch === 'x64';
+    default:
+      return false;
+  }
 };
 
 // Whether the hardware and the system of this machine let it build a program, whatever Python or Docker it lacks. x86-64
 // Linux needs AVX2 with Docker too, since the container shares its CPU.
 const canBuildProgram = (host: CompilerHost, cpuInfoText: string | null): boolean =>
 {
-  return isNativeCompilerHost(host) ? hasAvx2Flag(cpuInfoText) : isContainerCompilerPlatform(host.platform);
+  return isNativeCompilerHost(host) ? hasAvx2Flag(cpuInfoText) : isContainerCompilerHost(host);
 };
 
 const WSL2_NOTE = 'Linux in WSL2 on this machine may run it too, which nobody has tested yet.';
@@ -111,14 +127,29 @@ type ContainerHost = CompilerHost & {
   user: HostUser | null;
 };
 
+// The user `nonroot` of the image. Windows has no such ids, and Docker gives what the container writes into a mounted
+// folder to the person there, so any id but the one of root serves.
+const windowsContainerUser: HostUser = { userId: 65_532, groupId: 65_532 };
+
 // Whom a container for x86-64 Linux runs as on this machine; null where bell starts none.
 const findContainerUser = (host: ContainerHost): HostUser | null =>
 {
-  return isContainerCompilerPlatform(host.platform) ? host.user : null;
+  if (!isContainerCompilerHost(host))
+  {
+    return null;
+  }
+
+  return host.platform === 'win32' ? windowsContainerUser : host.user;
 };
 
-// The route the compiler of x86-64 Linux takes on this machine: native on x86-64 Linux with Python, a container on macOS, on
-// Linux of any other architecture, and on x86-64 Linux without Python, and else the error that says why it cannot run.
+const getContainerHostSystem = (host: CompilerHost): ContainerHostSystem =>
+{
+  return host.platform === 'win32' ? 'windows' : 'posix';
+};
+
+// The route the compiler of x86-64 Linux takes on this machine: native on x86-64 Linux with Python, a container on macOS,
+// on Windows on x86-64, on Linux of any other architecture, and on x86-64 Linux without Python, and else the error that
+// says why it cannot run.
 export const hostToCompilerRoute = (params: {
   host: ContainerHost;
   // Null where isNativeCompilerHost is false, since the container brings its own Python.
@@ -137,7 +168,13 @@ export const hostToCompilerRoute = (params: {
   {
     return {
       success: true,
-      value: { kind: 'container', user: containerUser, imagePull: 'missing', pythonFault: params.python },
+      value: {
+        kind: 'container',
+        user: containerUser,
+        imagePull: 'missing',
+        toolchainPlace: params.host.platform === 'win32' ? 'volume' : 'folder',
+        pythonFault: params.python,
+      },
     };
   }
 
@@ -148,7 +185,7 @@ export const hostToCompilerRoute = (params: {
       message:
         `${params.commandText} cannot run the Rattle compiler on this machine, which is ${params.host.platform}/${params.host.arch}.`,
       fix: params.host.platform === 'win32'
-        ? `Run \`${params.commandText}\` on macOS or on Linux. ${WSL2_NOTE}`
+        ? `Run \`${params.commandText}\` on macOS, on Linux, or on Windows on x86-64. ${WSL2_NOTE}`
         : `Run \`${params.commandText}\` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.`,
     },
   };
@@ -158,7 +195,12 @@ export const compilerRouteToProgramRoute = (route: CompilerRoute, host: Compiler
 {
   return route.kind === 'native' || isNativeCompilerHost(host)
     ? { kind: 'native' }
-    : { kind: 'container', user: route.user, imagePull: route.imagePull };
+    : {
+      kind: 'container',
+      user: route.user,
+      imagePull: route.imagePull,
+      hostSystem: getContainerHostSystem(host),
+    };
 };
 
 // How this machine runs a published program for the target, one of those findProgramMachine names.
@@ -176,7 +218,12 @@ export const targetToProgramRoute = (target: CompilerTarget, host: ContainerHost
     throw new Error(`This machine, ${host.platform}/${host.arch}, runs no program for ${target}.`);
   }
 
-  return { kind: 'container', user: containerUser, imagePull: 'missing' };
+  return {
+    kind: 'container',
+    user: containerUser,
+    imagePull: 'missing',
+    hostSystem: getContainerHostSystem(host),
+  };
 };
 
 const formatPythonFault = (python: PythonUnusable): string =>
@@ -190,18 +237,20 @@ const formatPythonFault = (python: PythonUnusable): string =>
   }
 };
 
-const formatMacHostFix = (platform: string): string =>
+const formatMacHostFix = (host: CompilerHost): string =>
 {
-  switch (platform)
+  if (host.platform === 'darwin')
   {
-    case 'darwin':
-      // A Node.js for Intel names its own processor, whatever the one of the Mac is.
-      return 'On a Mac with Apple silicon, run `bell` with a Node.js for arm64. On one with an Intel processor, leave out --target to build for x86-64 Linux in Docker.';
-    case 'win32':
-      return `Run the command on a Mac with Apple silicon, which nothing else replaces. Without --target it builds for x86-64 Linux, but on macOS or on Linux alone. ${WSL2_NOTE}`;
-    default:
-      return 'Leave out --target to build for x86-64 Linux, or run the command on a Mac with Apple silicon.';
+    // A Node.js for Intel names its own processor, whatever the one of the Mac is.
+    return 'On a Mac with Apple silicon, run `bell` with a Node.js for arm64. On one with an Intel processor, leave out --target to build for x86-64 Linux in Docker.';
   }
+
+  if (host.platform === 'win32' && !isContainerCompilerHost(host))
+  {
+    return `Run the command on a Mac with Apple silicon, which nothing else replaces. Without --target it builds for x86-64 Linux, but on macOS, on Linux, or on Windows on x86-64 alone. ${WSL2_NOTE}`;
+  }
+
+  return 'Leave out --target to build for x86-64 Linux, or run the command on a Mac with Apple silicon.';
 };
 
 // Null on a machine that runs the compiler of a Mac and what it builds, which nothing but such a Mac does.
@@ -216,7 +265,7 @@ export const findMacHostFault = (host: CompilerHost, commandText: CompilerComman
     code: 'host-unsupported',
     message:
       `${commandText} runs on a Mac with Apple silicon alone, and this machine is ${host.platform}/${host.arch}.`,
-    fix: formatMacHostFix(host.platform),
+    fix: formatMacHostFix(host),
   };
 };
 
@@ -302,7 +351,8 @@ const formatNoProgramReason = (host: CompilerHost): string =>
     case 'linux':
       return `this machine is Linux on ${host.arch}, and published programs for Linux run on x86-64 alone`;
     case 'win32':
-      return 'this machine is Windows, for which there are no published programs';
+      // One in Docker is a program for Linux, so this holds for a machine that runs one there too.
+      return 'this machine is Windows, and no published program is one for Windows';
     default:
       return `this machine is ${host.platform}/${host.arch}, for which there are no published programs`;
   }
@@ -332,10 +382,9 @@ export const findNativeProgramMachine = (host: CompilerHost, cpuInfoText: string
   return {
     kind: 'neither',
     reason: reason,
-    // On another processor, Linux in WSL2 runs no published program either.
-    runElsewhereFix: host.platform === 'win32' && host.arch === 'x64'
-      ? `${PROGRAM_MACHINE_FIX} ${WSL2_NOTE}`
-      : PROGRAM_MACHINE_FIX,
+    // Without WSL2_NOTE also on Windows, whose processor is another one than x86-64 here: Linux in WSL2 runs no
+    // published program on it either.
+    runElsewhereFix: PROGRAM_MACHINE_FIX,
   };
 };
 

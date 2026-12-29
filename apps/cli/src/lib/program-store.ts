@@ -180,7 +180,22 @@ const spoolAndPlaceProgram = async (params: {
     fileText: fileText,
   });
 
-  return spooled.success ? placeProgram(workFilePath, params.filePath) : spooled;
+  if (!spooled.success)
+  {
+    return spooled;
+  }
+
+  const placed = await placeProgram(workFilePath, params.filePath);
+
+  if (placed.success)
+  {
+    return placed;
+  }
+
+  // Windows renames onto no file without the write right, such as the one a bell added meanwhile.
+  const stored = await loadVerifiedProgram(params.filePath, program.integrity);
+
+  return stored.success && stored.value !== null ? { success: true, value: stored.value } : placed;
 };
 
 export const createProgramStore = (rootFolderPath: string): ProgramStore =>
