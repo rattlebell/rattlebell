@@ -1,4 +1,4 @@
-import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { createTemporaryFolder as createFolderOfTest } from '@rattlebell/child-process/temporary-folder.fixtures';
 
 import { deleteFolderTree } from '../lib/file-system.ts';

@@ -1,6 +1,8 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { quoteShortLine } from '@rattlebell/contract/foreign-text';
 import { listCrateRootFilePaths } from '@rattlebell/proof-system/proof-project';
+import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import { z } from 'zod';
 
 import type { KeyStatement } from '../foreign/keys.ts';
@@ -19,8 +21,6 @@ import type { ResolvedLabel } from './labels.ts';
 import type { BazelModule } from './module.ts';
 import type { StarlarkCall, StarlarkCalls } from './starlark-calls.ts';
 
-import { formatShortList } from '../../lib/format-limited-list.ts';
-import { quoteShortLine } from '../../resolve/foreign-text.ts';
 import { findForeignFile, parseForeignValue } from '../foreign/documents.ts';
 import { refuseNoCrateHere } from '../foreign/folders.ts';
 import { listLackedDependencyDecisions } from '../foreign/further-crates.ts';

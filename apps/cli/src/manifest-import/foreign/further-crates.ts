@@ -1,6 +1,6 @@
-import type { ForeignDependency, ImportDecision } from './package.ts';
+import { quoteShortLine } from '@rattlebell/contract/foreign-text';
 
-import { quoteShortLine } from '../../resolve/foreign-text.ts';
+import type { ForeignDependency, ImportDecision } from './package.ts';
 
 // A further crate in the folder of the package has no folder of its own to import it in, so the user learns here which
 // of its dependencies the package lacks: every one, since no other list of the report names them.

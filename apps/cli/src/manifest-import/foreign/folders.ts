@@ -1,12 +1,12 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { getFileName } from '@rattlebell/contract/file-name';
+import { quoteShortLine } from '@rattlebell/contract/foreign-text';
+import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import { posix } from 'node:path';
 
 import type { ForeignFile, ForeignFolder } from './package.ts';
 
-import { formatShortList } from '../../lib/format-limited-list.ts';
-import { quoteShortLine } from '../../resolve/foreign-text.ts';
 import { refuseForeignManifest } from './package.ts';
 
 const absolutePathExpression = /^(?:\/|[A-Za-z]:)/u;

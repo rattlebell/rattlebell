@@ -1,6 +1,7 @@
 import type { CheckAnswer } from './checks.ts';
 
 import { reportedNameRefusedCharacters } from './checks.ts';
+import { cutText } from './cut-text.ts';
 import {
   CHECK_SOURCE_MESSAGE_MAX_LENGTH,
   PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
@@ -10,18 +11,6 @@ import {
 
 // Brings what a tool says into the bounds of a check answer, and builds the answers that hold no verdict. Every cut is
 // between two characters, never inside one.
-
-export const cutText = (text: string, maxLength: number): string =>
-{
-  if (text.length <= maxLength)
-  {
-    return text;
-  }
-
-  const cut = text.slice(0, maxLength);
-
-  return cut.isWellFormed() ? cut : cut.slice(0, -1);
-};
 
 export const cutMessage = (message: string): string =>
 {
