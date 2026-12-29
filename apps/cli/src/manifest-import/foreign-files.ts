@@ -8,7 +8,7 @@ import { crateRootFilePaths } from '@rattlebell/proof-system/proof-project';
 
 import type { ForeignFile, ForeignFiles, ForeignFolder, ForeignPackage, ForeignRoot } from './foreign/package.ts';
 import type { ForeignFormat } from './formats.ts';
-import type { DiskFacts, PathPackage, ProbedFolder } from './import-draft.ts';
+import type { DiskFacts, ProbedFolder } from './import-draft.ts';
 
 import {
   ABSENT_SYSTEM_CODES,
@@ -192,14 +192,34 @@ const findFirstFile = async (cwd: string): Promise<BellResult<FoundForeignFile>>
     : named;
 };
 
+// null where none of the names stands in the folder.
+const loadFirstForeignFile = async (params: {
+  cwd: string;
+  folderPath: string;
+  fileNames: string[];
+}): Promise<BellResult<ForeignFile | null>> =>
+{
+  for (const fileName of params.fileNames)
+  {
+    const file = await loadForeignFile(params.cwd, join(params.folderPath, fileName));
+
+    if (!file.success || file.value !== null)
+    {
+      return file;
+    }
+  }
+
+  return { success: true, value: null };
+};
+
 const loadCompanionFiles = async (cwd: string, found: FoundForeignFile): Promise<BellResult<ForeignFile[]>> =>
 {
   const folderPath = dirname(found.filePath);
   const companions: ForeignFile[] = [];
 
-  for (const fileName of found.format.companionFileNames)
+  for (const fileNames of found.format.companionFileNames)
   {
-    const companion = await loadForeignFile(cwd, join(folderPath, fileName));
+    const companion = await loadFirstForeignFile({ cwd: cwd, folderPath: folderPath, fileNames: fileNames });
 
     if (!companion.success)
     {
@@ -283,20 +303,6 @@ const resolveForeignFolder = (cwd: string, folder: ForeignFolder): string =>
   return resolve(cwd, dirname(folder.file), folder.path);
 };
 
-const loadPathPackage = async (folderPath: string): Promise<PathPackage> =>
-{
-  const manifest = await loadPathManifest(folderPath);
-
-  if (manifest.success)
-  {
-    return { kind: 'found', name: manifest.value.name, version: manifest.value.version };
-  }
-
-  return manifest.error.code === 'manifest-not-found'
-    ? { kind: 'absent' }
-    : { kind: 'invalid', error: manifest.error };
-};
-
 const listStatedRootPaths = (root: ForeignRoot): string[] =>
 {
   if (root.kind === 'sought')
@@ -341,7 +347,7 @@ export const probeForeignFolder = async (cwd: string, folder: ForeignFolder): Pr
 {
   const folderPath = resolveForeignFolder(cwd, folder);
 
-  return { path: toProjectRelativePath(cwd, folderPath), pathPackage: await loadPathPackage(folderPath) };
+  return { path: toProjectRelativePath(cwd, folderPath), manifest: await loadPathManifest(folderPath) };
 };
 
 export const probeForeignPackage = async (

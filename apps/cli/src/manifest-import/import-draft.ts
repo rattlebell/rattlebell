@@ -14,6 +14,8 @@ import { crateRootFilePaths, getCrateKind } from '@rattlebell/proof-system/proof
 import type { DependencyMatch, RegistryDependency, UndecidedReason } from './dependency-match.ts';
 import type {
   ForeignDependency,
+  ForeignDependencySource,
+  ForeignFolder,
   ForeignKey,
   ForeignPackage,
   ForeignTool,
@@ -23,31 +25,14 @@ import type {
 
 import { quoteShortLine, toShortLine } from '../resolve/foreign-text.ts';
 import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
-import { toForeignPath } from './foreign/folders.ts';
+import { formatImportCall, toForeignPath } from './foreign/folders.ts';
 import { refuseForeignManifest } from './foreign/package.ts';
-
-type PathPackageFound = {
-  kind: 'found';
-  name: PackageName;
-  version: Version;
-};
-
-type PathPackageAbsent = {
-  kind: 'absent';
-};
-
-type PathPackageInvalid = {
-  kind: 'invalid';
-  error: BellError;
-};
-
-// What the rattlebell.json of a folder says.
-export type PathPackage = PathPackageFound | PathPackageAbsent | PathPackageInvalid;
 
 export type ProbedFolder = {
   // Relative to the current folder; empty for that folder itself.
   path: string;
-  pathPackage: PathPackage;
+  // What the rattlebell.json of the folder says.
+  manifest: BellResult<Pick<ProjectManifest, 'name' | 'version'>>;
 };
 
 type OtherCrate = {
@@ -69,9 +54,13 @@ export type DependencyCandidate = {
   addCall: string;
 };
 
+type PathDependency = ForeignDependency & {
+  source: Extract<ForeignDependencySource, { kind: 'path'; }>;
+};
+
 export type SettledDependencyPath = {
   kind: 'path';
-  dependency: ForeignDependency;
+  dependency: PathDependency;
   folder: ProbedFolder;
 };
 
@@ -448,31 +437,49 @@ const listOtherNameTexts = (crateName: string, name: PackageName): string[] =>
     : [`The crate ${quoteShortLine(crateName)} is the package ${name}, so the sources must name it ${name}`];
 };
 
-const formatPathPackageTexts = ({ dependency, folder }: SettledDependencyPath): string[] =>
+// A folder with a project file of its own needs no name of one.
+const formatFolderImportCall = (folder: ForeignFolder, otherCrates: ForeignPackage['otherCrates']): string =>
 {
-  const { pathPackage } = folder;
+  const isFolderOfOtherCrate = otherCrates.some((crate) =>
+  {
+    return crate.folder.file === folder.file && crate.folder.path === folder.path;
+  });
+
+  return isFolderOfOtherCrate ? formatImportCall(folder) : 'bell init --from';
+};
+
+const formatPathPackageTexts = (
+  { dependency, folder }: SettledDependencyPath,
+  otherCrates: ForeignPackage['otherCrates'],
+): string[] =>
+{
+  const { manifest } = folder;
   const pathText = quoteShortLine(folder.path);
 
-  switch (pathPackage.kind)
+  if (manifest.success)
   {
-    case 'found':
-      return [
-        ...listOtherNameTexts(dependency.crateName, pathPackage.name),
-        ...(dependency.range === null || isVersionSatisfying(pathPackage.version, dependency.range)
-          ? []
-          : [
-            `The package in ${pathText} is version ${pathPackage.version}, which the range ${
-              quoteShortLine(dependency.range)
-            } does not take`,
-          ]),
-      ];
-    case 'absent':
-      return [`The folder ${pathText} holds no rattlebell.json yet, so run \`bell init --from\` in it`];
-    case 'invalid':
-      return [
-        `The rattlebell.json in ${pathText} needs a repair: ${pathPackage.error.message.replace(/\.$/u, '')}`,
-      ];
+    return [
+      ...listOtherNameTexts(dependency.crateName, manifest.value.name),
+      ...(dependency.range === null || isVersionSatisfying(manifest.value.version, dependency.range)
+        ? []
+        : [
+          `The package in ${pathText} is version ${manifest.value.version}, which the range ${
+            quoteShortLine(dependency.range)
+          } does not take`,
+        ]),
+    ];
   }
+
+  if (manifest.error.code === 'manifest-not-found')
+  {
+    return [
+      `The folder ${pathText} holds no rattlebell.json yet, so run \`${
+        formatFolderImportCall(dependency.source.folder, otherCrates)
+      }\` in it`,
+    ];
+  }
+
+  return [`The rattlebell.json in ${pathText} needs a repair: ${manifest.error.message.replace(/\.$/u, '')}`];
 };
 
 const buildUndecidedPath = (
@@ -492,7 +499,10 @@ const buildUndecidedPath = (
   };
 };
 
-const draftPathDependency = (settled: SettledDependencyPath): DraftedDependency =>
+const draftPathDependency = (
+  settled: SettledDependencyPath,
+  otherCrates: ForeignPackage['otherCrates'],
+): DraftedDependency =>
 {
   const { dependency, folder } = settled;
 
@@ -501,8 +511,8 @@ const draftPathDependency = (settled: SettledDependencyPath): DraftedDependency 
     return buildUndecidedPath(settled, 'same-folder');
   }
 
-  const name: BellResult<PackageName> = folder.pathPackage.kind === 'found'
-    ? { success: true, value: folder.pathPackage.name }
+  const name: BellResult<PackageName> = folder.manifest.success
+    ? { success: true, value: folder.manifest.value.name }
     : parsePackageName(dependency.crateName);
 
   if (!name.success)
@@ -510,7 +520,7 @@ const draftPathDependency = (settled: SettledDependencyPath): DraftedDependency 
     return buildUndecidedPath(settled, 'no-package-name');
   }
 
-  const texts = formatPathPackageTexts(settled);
+  const texts = formatPathPackageTexts(settled, otherCrates);
 
   if (dependency.requirement !== null && dependency.range === null)
   {
@@ -580,12 +590,15 @@ const draftRegistryDependency = (settled: SettledDependencyRegistry): DraftedDep
   };
 };
 
-const draftDependency = (settled: SettledDependency): DraftedDependency =>
+const draftDependency = (
+  settled: SettledDependency,
+  otherCrates: ForeignPackage['otherCrates'],
+): DraftedDependency =>
 {
   switch (settled.kind)
   {
     case 'path':
-      return draftPathDependency(settled);
+      return draftPathDependency(settled, otherCrates);
     case 'registry':
       return draftRegistryDependency(settled);
   }
@@ -633,7 +646,7 @@ const draftDependencies = (params: DraftParams): DraftedDependencies =>
 
   for (const settled of params.dependencies)
   {
-    const draft = draftDependency(settled);
+    const draft = draftDependency(settled, params.foreignPackage.otherCrates);
 
     if (draft.kind === 'undecided')
     {

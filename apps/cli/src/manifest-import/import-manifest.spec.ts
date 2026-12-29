@@ -139,6 +139,28 @@ describe('importManifest', () =>
     });
   });
 
+  it('names the call that imports each folder without a rattlebell.json', async () =>
+  {
+    const root = await createTemporaryFolderOfFiles({
+      'app/Rattle.json': JSON.stringify({
+        version: '0.3.0',
+        crates: {
+          app: { path: '.', deps: ['app_greet', 'http'] },
+          app_greet: { path: 'crates/app_greet' },
+        },
+        packages: { http: { version: '1.0.0', path: '../http' } },
+      }),
+      'http/Rattle.json': '{"crates":{"http":{}}}',
+    });
+    const { report } = await importSpecFolder(join(root, 'app'));
+    const texts = report.decisions.flatMap((decision) => decision.key === 'dependencies' ? [decision.text] : []);
+
+    expect(texts).toEqual([
+      'The folder "crates/app_greet" holds no rattlebell.json yet, so run `bell init --from ../../Rattle.json` in it',
+      'The folder "../http" holds no rattlebell.json yet, so run `bell init --from` in it',
+    ]);
+  });
+
   it('imports a package of Rattlery whose BUILD.bazel names the crate', async () =>
   {
     const cwd = await createTemporaryFolderOfFiles({
