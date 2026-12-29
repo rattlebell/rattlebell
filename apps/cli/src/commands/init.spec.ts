@@ -360,6 +360,79 @@ describe('bell init where a link stands in the place of a source', () =>
 
 describe('bell init --from', () =>
 {
+  it('writes and installs the project of another tool without the files of a new one, and changes no file', async () =>
+  {
+    const folderPath = await createSpecProjectFolder('my_thing');
+    const foreignFiles = {
+      'Rattle.json': JSON.stringify({ version: '0.3.0', crates: { app: { path: '.', deps: ['std', 'paths'] } } }),
+      'rattle.toml': '[package]\ndescription = "An app."\nlicense = "MIT"\n',
+      'src/main.rt': 'fn main() {}\n',
+    };
+
+    await writeFolderFiles(folderPath, foreignFiles);
+    fakeRegistry.answerRoute('GET /api/v1/package-search', [
+      buildJsonAnswer(200, { packages: [], similarPackages: [], nextCursor: null }),
+    ]);
+
+    const result = getSpecValue(await runSpecInit(await buildSpecContext(folderPath), { from: true, positionals: [] }));
+
+    expect(result).toMatchObject({
+      name: 'app',
+      version: '0.3.0',
+      root: 'src/main.rt',
+      files: { written: PROJECT_FILE_PATHS, kept: [] },
+      rattle: SPEC_PIN,
+      installError: null,
+      imported: {
+        tool: 'cargo-rattle',
+        readFiles: ['Rattle.json', 'rattle.toml'],
+        libraryCrates: ['std'],
+        undecidedDependencies: [{ crateName: 'paths', reason: 'no-owner-named' }],
+      },
+    });
+    expect(getSpecValue(await loadManifest(folderPath))).toMatchObject({
+      name: 'app',
+      description: 'An app.',
+      license: 'MIT',
+      rattle: SPEC_PIN,
+      dependencies: {},
+    });
+    expect(await listSpecProjectFiles(folderPath)).toEqual([...Object.keys(foreignFiles), ...PROJECT_FILE_PATHS]
+      .toSorted());
+
+    for (const [path, text] of Object.entries(foreignFiles))
+    {
+      expect(await readFile(join(folderPath, path), 'utf8')).toBe(text);
+    }
+
+    expect(drawSpecResult(initCommand, result).plain).toBe(`Created the project app 0.3.0
+  Compiler ${SPEC_PIN}
+  Wrote rattlebell.json, rattlebell.lock
+Read Rattle.json, rattle.toml of cargo-rattle
+Took 0 dependencies
+  Part of the toolchain: std
+warning  Left out until you decide: 1 dependency
+  paths: the files name no owner on GitHub, and a name alone proves no package
+`);
+  });
+
+  it('writes nothing where a link stands in the place of the sources', async () =>
+  {
+    const folderPath = await createSpecProjectFolder('my_thing');
+    const elsewherePath = await createTemporaryFolder();
+
+    await writeFolderFiles(elsewherePath, { 'main.rt': 'fn main() {}\n' });
+    await writeFolderFiles(folderPath, { 'Rattle.json': '{"crates":{"app":{}}}' });
+    await symlink(elsewherePath, join(folderPath, 'src'));
+
+    const spec = await buildSpecContext(folderPath);
+    const error = getSpecError(await runSpecInit(spec, { from: true, positionals: ['Rattle.json'] }));
+
+    expect(error.code).toBe('project-folder-linked');
+    expect(error.message).toContain(join(folderPath, 'src'));
+    expect(await listSpecProjectFiles(folderPath)).toEqual(['Rattle.json', 'src']);
+  });
+
   it.each([
     { from: false, positionals: ['Rattle.json'], problem: 'only behind --from' },
     { from: true, positionals: ['Rattle.json', 'BUILD'], problem: 'one file, but got: Rattle.json BUILD' },
