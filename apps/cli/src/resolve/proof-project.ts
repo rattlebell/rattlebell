@@ -11,7 +11,6 @@ import { listSortedPackageEntries } from '@rattlebell/contract/names';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import { collectReachableNames } from '../lib/locked-packages.ts';
-import { buildCrateLinkFolderPath } from './crate-links.ts';
 import { buildNotInstalledError } from './installed-packages.ts';
 
 const buildCycleError = (cycleNames: PackageName[]): BellError =>
@@ -24,22 +23,19 @@ const buildCycleError = (cycleNames: PackageName[]): BellError =>
   };
 };
 
-// The project as the proof system takes it, each crate of the lockfile in the folder of its link; rerunCommandLine is the
-// command a fix runs after the install.
+// The project as the proof system takes it; rerunCommandLine is the command a fix runs after the install.
 export const buildInstalledProofProject = (
   installed: InstalledCrates,
   rerunCommandLine: string,
 ): BellResult<ProofProject> =>
 {
-  const { project, crateManifests, programs } = installed;
-  const lockedPackages = listSortedPackageEntries(crateManifests).map(([name, manifest]) =>
-  {
-    return { manifest: manifest, folderPath: buildCrateLinkFolderPath(project.folderPath, name) };
-  });
+  const { project, root, crates, programs } = installed;
+  // Two folders can bear one name, which findCrateNameError refuses; a project takes each name once.
+  const cratesByName = new Map(listSortedPackageEntries(crates).map(([, crate]) => [crate.name, crate]));
   const result = buildProofProject({
-    rootName: project.manifest.name,
-    packages: [...lockedPackages, { manifest: project.manifest, folderPath: project.folderPath }],
+    root: root,
     programs: programs,
+    dependencies: [...cratesByName.values()],
   });
 
   switch (result.kind)

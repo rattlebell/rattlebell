@@ -10,7 +10,9 @@ import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { programNameSchema } from '@rattlebell/contract/names';
-import { describe, expect, it } from 'vitest';
+import { loadProofCrate, loadProofPrograms } from '@rattlebell/proof-system/proof-crate';
+import { buildSpecInternalCrate, buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   acceptedAnswer,
@@ -26,6 +28,8 @@ import {
 import { proveJob } from './prove-package.ts';
 import { createSpecProverJob } from './prover-job.fixtures.ts';
 import { buildProvedProgramPath } from './prover-job.ts';
+
+vi.mock('@rattlebell/proof-system/proof-crate', { spy: true });
 
 const NOW_MS = Date.UTC(2026, 11, 21, 9, 0);
 
@@ -153,7 +157,7 @@ describe('proveJob', () =>
     });
 
     expect(proof.runs[0]?.project.programs).toEqual({
-      found: [{ name: 'serve', folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
+      found: [buildSpecProgram('serve')],
       faults: [expect.stringMatching(/^"bins\/tool\.rt" belongs to no program/u)],
     });
     expect(proof.programs).toEqual([
@@ -162,6 +166,90 @@ describe('proveJob', () =>
     ]);
     expect(await readFile(buildProvedProgramPath(proof.job, serveName), 'utf8')).toBe('the program');
     expect(proof.reportedLines).toEqual(['the file of the program gone could not be moved: ENOENT']);
+  });
+
+  it('hands over the internal crates of each package, and which ones its crates and programs use', async () =>
+  {
+    const dependency = buildCheckedPackage({
+      name: textName,
+      version: textVersion,
+      dependencies: {},
+      extraFiles: { 'src/trim.rt': 'use core_text___table::rows;\n', 'crates/table/src/lib.rt': '' },
+    });
+    const parser = buildCheckedPackage({
+      name: parserName,
+      version: parserVersion,
+      dependencies: { [textName]: '^2.0.0' },
+      extraFiles: {
+        'crates/codec/src/lib.rt': '',
+        'bins/serve/src/main.rt': 'use acme__parser___codec::decode;\n',
+      },
+    });
+    const proof = await proveSpecPackages({ packages: [parser, dependency] });
+
+    expect(proof.runs[0]?.project).toMatchObject({
+      crates: [
+        {
+          name: textName,
+          usedCrateNames: ['core_text___table'],
+          internalCrates: { found: [buildSpecInternalCrate('core_text___table')], faults: [] },
+        },
+        {
+          name: parserName,
+          usedCrateNames: [],
+          internalCrates: { found: [buildSpecInternalCrate('acme__parser___codec')], faults: [] },
+        },
+      ],
+      programs: { found: [buildSpecProgram('serve', ['acme__parser___codec'])], faults: [] },
+    });
+  });
+
+  it('hands over a package inside the version under check as a fault, since it would read as proved', async () =>
+  {
+    const parser = buildCheckedPackage({
+      name: parserName,
+      version: parserVersion,
+      dependencies: {},
+      extraFiles: {
+        'crates/codec/rattlebell.json': '{}',
+        'crates/codec/src/lib.rt': '',
+        'bins/serve/rattlebell.json': '{}',
+        'bins/serve/src/main.rt': 'fn main() {}\n',
+      },
+    });
+    const proof = await proveSpecPackages({ packages: [parser] });
+    const project = proof.runs[0]?.project;
+
+    expect(project?.crates[0]?.internalCrates).toEqual({
+      found: [],
+      faults: [expect.stringMatching(/^the folder "crates\/codec" holds a rattlebell\.json/u)],
+    });
+    expect(project?.programs).toEqual({
+      found: [],
+      faults: [expect.stringMatching(/^the folder "bins\/serve" holds a rattlebell\.json/u)],
+    });
+  });
+
+  it('answers no verdict where the system does not let it read a crate, and starts no proof', async () =>
+  {
+    const parser = buildCheckedPackage({ name: parserName, version: parserVersion, dependencies: {} });
+    const readError = Object.assign(new Error('The disk failed.'), { code: 'EIO' });
+
+    vi.mocked(loadProofCrate).mockRejectedValueOnce(readError);
+
+    const crateProof = await proveSpecPackages({ packages: [parser] });
+
+    vi.mocked(loadProofPrograms).mockRejectedValueOnce(readError);
+
+    const programsProof = await proveSpecPackages({ packages: [parser] });
+
+    expect(crateProof.answer).toEqual(
+      buildExpectedNoVerdict('the internal crates of the tarball of acme__parser 1.4.0 could not be read: EIO'),
+    );
+    expect(programsProof.answer).toEqual(
+      buildExpectedNoVerdict('the programs of acme__parser 1.4.0 could not be read: EIO'),
+    );
+    expect([...crateProof.runs, ...programsProof.runs]).toEqual([]);
   });
 
   it('names the timeout of the check for a proof that ran out of its own', async () =>

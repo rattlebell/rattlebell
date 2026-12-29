@@ -19,6 +19,7 @@ import { buildSpecCrateManifest, specAppMacLockfile, specAppManifest } from '../
 import {
   buildSpecProgram,
   buildSpecPrograms,
+  buildSpecRejectedError,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specFunctionCounts,
@@ -34,7 +35,6 @@ const RELEASE_INPUT = { options: { release: true, target: null }, positionals: [
 const MAC_INPUT = { options: { release: false, target: 'aarch64-darwin' }, positionals: [] };
 const MAC_RELEASE_INPUT = { options: { release: true, target: 'aarch64-darwin' }, positionals: [] };
 const APP = packageNameSchema.parse('app');
-const GEOMETRY = packageNameSchema.parse('geometry');
 
 const dockerProgramResult: BuildResult = {
   name: APP,
@@ -317,12 +317,12 @@ describe('buildCommand', () =>
           value: {
             kind: 'sources-rejected',
             errors: [
-              {
-                crateName: GEOMETRY,
+              buildSpecRejectedError({
+                crateName: 'geometry',
                 message: 'expected `;`\nfound `}`',
                 place: { path: 'src/lib.rt', line: 3, column: 7 },
-              },
-              { crateName: APP, message: 'no such crate', place: null },
+              }),
+              buildSpecRejectedError({ crateName: 'app', message: 'no such crate' }),
             ],
           },
         });

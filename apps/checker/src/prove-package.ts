@@ -1,8 +1,14 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { ToolHost } from '@rattlebell/proof-system/cargo-rattle';
-import type { ProofPackage, ProofProjectResult } from '@rattlebell/proof-system/proof-project';
-import type { CrateAnswer, ProjectProver, ProofSystem, ProvedProgram } from '@rattlebell/proof-system/proof-system';
+import type { ProofProjectResult } from '@rattlebell/proof-system/proof-project';
+import type {
+  CrateAnswer,
+  ProjectProver,
+  ProofCrate,
+  ProofSystem,
+  ProvedProgram,
+} from '@rattlebell/proof-system/proof-system';
 
 import type { ProverJob, ProverReport } from './prover-job.ts';
 
@@ -17,7 +23,8 @@ import { installedManifestSchema, MANIFEST_FILE_NAME } from '@rattlebell/contrac
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { createCargoRattle, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
-import { loadPackagePrograms } from '@rattlebell/proof-system/package-programs';
+import { checkedRules } from '@rattlebell/proof-system/package-rules';
+import { loadProofCrate, loadProofPrograms } from '@rattlebell/proof-system/proof-crate';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, proverJobSchema } from './prover-job.ts';
@@ -27,10 +34,10 @@ const PYTHON_PATH = '/usr/bin/python3';
 
 type JobPackage = ProverJob['packages'][number];
 
-const unpackPackage = async (
+const loadUnpackedCrate = async (
   jobPackage: JobPackage,
   workFolderPath: string,
-): Promise<Result<ProofPackage, string>> =>
+): Promise<Result<ProofCrate, string>> =>
 {
   const tarballText = `the tarball of ${jobPackage.name} ${jobPackage.version}`;
   const packageFolderPath = join(workFolderPath, 'packages', jobPackage.name);
@@ -71,7 +78,14 @@ const unpackPackage = async (
     return { success: false, error: `${tarballText} holds ${manifest.data.name} ${manifest.data.version}` };
   }
 
-  return { success: true, value: { manifest: manifest.data, folderPath: packageFolderPath } };
+  const crate = await attemptSystemCall(() =>
+  {
+    return loadProofCrate({ manifest: manifest.data, folderPath: packageFolderPath, rules: checkedRules });
+  });
+
+  return crate.success
+    ? crate
+    : { success: false, error: `the internal crates of ${tarballText} could not be read: ${crate.error.code}` };
 };
 
 const formatProjectFault = (fault: Exclude<ProofProjectResult, { kind: 'built'; }>): string =>
@@ -174,31 +188,40 @@ export const proveJob = async (params: {
   reportLine: (line: string) => void;
 }): Promise<ProverReport> =>
 {
-  const proofPackages: ProofPackage[] = [];
+  const crates: ProofCrate[] = [];
 
   for (const jobPackage of params.job.packages)
   {
-    const unpacked = await unpackPackage(jobPackage, params.job.workFolderPath);
+    const crate = await loadUnpackedCrate(jobPackage, params.job.workFolderPath);
 
-    if (!unpacked.success)
+    if (!crate.success)
     {
-      return buildNoVerdictReport(unpacked.error);
+      return buildNoVerdictReport(crate.error);
     }
 
-    proofPackages.push(unpacked.value);
+    crates.push(crate.value);
   }
 
-  const rootPackage = proofPackages.find((proofPackage) => proofPackage.manifest.name === params.job.rootName);
+  const root = crates.find((crate) => crate.name === params.job.rootName);
 
-  if (rootPackage === undefined)
+  if (root === undefined)
   {
     throw new Error(`The job names no package ${params.job.rootName}, its root.`);
   }
 
+  const programs = await attemptSystemCall(() => loadProofPrograms(root, checkedRules));
+
+  if (!programs.success)
+  {
+    return buildNoVerdictReport(
+      `the programs of ${root.name} ${root.version} could not be read: ${programs.error.code}`,
+    );
+  }
+
   const built = buildProofProject({
-    rootName: params.job.rootName,
-    packages: proofPackages,
-    programs: await loadPackagePrograms(rootPackage.folderPath),
+    root: root,
+    programs: programs.value,
+    dependencies: crates.filter((crate) => crate !== root),
   });
 
   if (built.kind !== 'built')

@@ -1,6 +1,8 @@
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { ProofCrate } from '@rattlebell/proof-system/proof-system';
 
+import type { InstalledCrates } from '../lib/crate-manifests.ts';
 import type { Project } from '../lib/project.ts';
 
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
@@ -9,6 +11,8 @@ import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integritySchema } from '@rattlebell/contract/versions';
+import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
+import { readManifestCrate } from '@rattlebell/proof-system/proof-project';
 import { vi } from 'vitest';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
@@ -88,6 +92,42 @@ export const specTestingPin = compilerPinSchema.parse('rattle-foundation@0.1.0-p
 export const specTestingAppLockfile: LockfileFormat2 = {
   ...specAppLockfile,
   toolchain: specLockedTestingRelease,
+};
+
+// The crate of a package without internal crates, for a spec that writes no file.
+export const buildSpecManifestCrate = (manifest: ProjectManifest, folderPath: string): ProofCrate =>
+{
+  return {
+    ...readManifestCrate(manifest),
+    folderPath: folderPath,
+    usedCrateNames: [],
+    internalCrates: { found: [], faults: [] },
+  };
+};
+
+const SPEC_INSTALLED_FOLDER_PATH = '/work/app';
+
+// As loadInstalledCrates answers it for a project in SPEC_INSTALLED_FOLDER_PATH without a program below bins/.
+export const buildSpecInstalledCrates = (
+  projectManifest: ProjectManifest,
+  // By the name the lockfile gives each.
+  crateManifests: Record<string, ProjectManifest>,
+): InstalledCrates =>
+{
+  const crates = Object.entries(crateManifests).map(([name, manifest]) =>
+  {
+    const linkFolderPath = buildCrateLinkFolderPath(SPEC_INSTALLED_FOLDER_PATH, packageNameSchema.parse(name));
+
+    return [name, buildSpecManifestCrate(manifest, linkFolderPath)] as const;
+  });
+
+  return {
+    project: { folderPath: SPEC_INSTALLED_FOLDER_PATH, manifest: projectManifest },
+    lockfile: specAppLockfile,
+    root: buildSpecManifestCrate(projectManifest, SPEC_INSTALLED_FOLDER_PATH),
+    crates: Object.fromEntries(crates),
+    programs: noPackagePrograms,
+  };
 };
 
 // Answers as the spec project installed in projectFolderPath; the spec mocks ../lib/project.ts and

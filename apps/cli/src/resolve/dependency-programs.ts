@@ -48,26 +48,23 @@ type ProgramCall = {
 // Refuses a crate whose folder bears the name of another package, since a project for the compiler goes by the names in
 // the folders and would take the one for the other. Null where the lockfile and each folder agree.
 export const findCrateNameError = (params: {
-  installed: Pick<InstalledCrates, 'project' | 'crateManifests'>;
+  installed: Pick<InstalledCrates, 'project' | 'crates'>;
   // The command a fix runs after the install.
   rerunCommandLine: string;
 }): BellError | null =>
 {
-  const renamed = listSortedPackageEntries(params.installed.crateManifests).find(([name, manifest]) =>
-  {
-    return manifest.name !== name;
-  });
+  const renamed = listSortedPackageEntries(params.installed.crates).find(([name, crate]) => crate.name !== name);
 
   if (renamed === undefined)
   {
     return null;
   }
 
-  const [lockedName, manifest] = renamed;
+  const [lockedName, crate] = renamed;
 
   return buildNotInstalledError({
     message:
-      `${LOCKFILE_FILE_NAME} holds the crate ${lockedName}, and the ${MANIFEST_FILE_NAME} in its folder names it ${manifest.name}.`,
+      `${LOCKFILE_FILE_NAME} holds the crate ${lockedName}, and the ${MANIFEST_FILE_NAME} in its folder names it ${crate.name}.`,
     projectFolderPath: params.installed.project.folderPath,
     rerunCommandLine: params.rerunCommandLine,
   });
@@ -81,12 +78,13 @@ export const listDirectDependencyCrates = (project: ProofProject): ProofCrate[] 
 
 export const nameDependencyPrograms = (
   crate: ProofCrate,
-  // As loadFolderPrograms of lib/crate-manifests.ts reads them.
+  // As loadPackagePrograms of lib/crate-manifests.ts reads them.
   loadedPrograms: PackagePrograms,
 ): DependencyPrograms =>
 {
   const { programs } = namePackagePrograms({
-    manifest: { name: crate.name, root: crate.rootFilePath },
+    packageName: crate.name,
+    rootFilePath: crate.rootFilePath,
     programs: loadedPrograms,
   });
 

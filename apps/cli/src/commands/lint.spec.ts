@@ -10,7 +10,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import { buildSpecRejectedError, createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
 import { lintCommand } from './lint.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -106,11 +106,11 @@ describe('lintCommand', () =>
     const project = await setUpSpecCompilerProject({
       proofSystem: createAnsweringProofSystem({
         kind: 'sources-rejected',
-        errors: [{
-          crateName: packageNameSchema.parse('geometry'),
+        errors: [buildSpecRejectedError({
+          crateName: 'geometry',
           message: 'expected `;`',
           place: { path: 'src/lib.rt', line: 3, column: 7 },
-        }],
+        })],
       }),
     });
 
