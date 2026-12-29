@@ -101,7 +101,7 @@ For a project, `bell diff` also says which part of the version number the change
 - Something new or stronger asks for the largest raise that stays inside it.
 - Everything else, also no change at all, asks for a `patch`.
 
-An unknown change can break a caller or not. Where that decides the part, the text names both, and the choice is yours. When the version in `rattlebell.json` is high enough already, the text says so.
+An unknown change can break a caller or not. Where that decides the version, the text names both, and the choice is yours. When the version in `rattlebell.json` is high enough already, the text says so.
 
 ## Where the contracts come from
 
@@ -109,7 +109,7 @@ An unknown change can break a caller or not. Where that decides the part, the te
 
 The compiler that proved a version also reads it, and the pinned one reads the project. Where the registry no longer lists that compiler, the newest one takes its place. So two compilers can read the two versions. They can print the same source in different ways, so the output then names both, and marks each change that no text of the source shows as one that can stem from the compiler alone.
 
-A version the [platform](/docs/platform-checks) has not accepted cannot be read: the command ends with `version-not-accepted`. That holds for a version whose check still runs too.
+A version the [platform](/docs/platform-checks) has not accepted cannot be read: the command ends with `version-not-accepted`. That holds for a version whose check still runs too. In a project, run `bell diff` again once the platform accepted the newest version; until then, name two published versions to compare those.
 
 ## Exit status
 
