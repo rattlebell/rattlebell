@@ -40,6 +40,23 @@ describe('findClosestPath', () =>
 
 describe('splitPathParts', () =>
 {
+  it('keeps the modules of a name in one part and distinguishes a colon from a separator', () =>
+  {
+    expect(splitPathParts('α::β: ::a::b<T>::Item, c::')).toEqual([
+      { isPath: true, text: 'α::β' },
+      { isPath: false, text: ':' },
+      { isPath: false, text: ' ' },
+      { isPath: false, text: '::a::b' },
+      { isPath: false, text: '<' },
+      { isPath: true, text: 'T' },
+      { isPath: false, text: '>' },
+      { isPath: false, text: '::Item' },
+      { isPath: false, text: ',' },
+      { isPath: false, text: ' ' },
+      { isPath: false, text: 'c::' },
+    ]);
+  });
+
   it('tells the names from what stands around them', () =>
   {
     const parts = splitPathParts("&'a fmt::Error, <T as Tr>::Item, ::std::X, Vec::<u8>");
@@ -57,6 +74,9 @@ describe('splitPathParts', () =>
 it.each([
   { type: 'a::Grid<a::b::Square, 3>', short: 'Grid<Square, 3>' },
   { type: '&[core::fmt::Error]', short: '&[Error]' },
+  { type: '&mut α::Grid<β::Square, [u8; 3]>', short: '&mut Grid<Square, [u8; 3]>' },
+  { type: '<T as a::Trait>::Item, ::b::C, d::E::<F>', short: '<T as Trait>::Item, ::b::C, d::E::<F>' },
+  { type: '&mut Grid<(T, U)>', short: '&mut Grid<(T, U)>' },
 ])('writes $type as $short', (testCase) =>
 {
   expect(formatWithoutModules(testCase.type)).toBe(testCase.short);
@@ -65,6 +85,11 @@ it.each([
 it.each([
   { type: 'a::Grid<T, WIDTH>', path: 'a::Grid' },
   { type: '&mut a::Square', path: 'a::Square' },
+  { type: '&&mut α::Grid<β::Cell<u8>>', path: 'α::Grid' },
+  { type: '<a::T as b::Trait>::Item', path: null },
+  { type: 'a::Grid <b::Cell>', path: null },
+  { type: 'a::Grid::<b::Cell>', path: null },
+  { type: 'a::Grid<', path: 'a::Grid' },
   { type: 'u32', path: 'u32' },
   { type: '[a::Square]', path: null },
   { type: 'dyn a::Shape', path: null },

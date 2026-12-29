@@ -74,57 +74,15 @@ export type RattleTextPart = {
 };
 
 const wordExpression = /^\p{XID_Continue}/u;
-const textTokenExpression = /\p{XID_Continue}+|\s+|::|[^]/gu;
-
-type PathRun = {
-  start: number;
-  end: number;
-  endsInSeparator: boolean;
-};
+// Read the word and its modules together. An incomplete path such as a trailing separator stays one part too.
+const textTokenExpression = /(?:\p{XID_Continue}|::)+|\s+|[^]/gu;
 
 // The names of a signature, a declaration, or a type, apart from everything around them. The parts joined are the text.
 export const visitPathParts = (text: string, visit: (part: RattleTextPart) => void): void =>
 {
-  let run: PathRun | null = null;
-
-  const pushRun = (ended: PathRun): void =>
+  for (const [part] of text.matchAll(textTokenExpression))
   {
-    const runText = text.slice(ended.start, ended.end);
-
-    visit({ isPath: !ended.endsInSeparator && !runText.startsWith(PATH_SEPARATOR), text: runText });
-  };
-
-  for (const { 0: token, index } of text.matchAll(textTokenExpression))
-  {
-    const end = index + token.length;
-    const isSeparator = token === PATH_SEPARATOR;
-    const isWord = wordExpression.test(token);
-
-    if (run !== null && (isSeparator || (isWord && run.endsInSeparator)))
-    {
-      run = { start: run.start, end: end, endsInSeparator: isSeparator };
-      continue;
-    }
-
-    if (run !== null)
-    {
-      pushRun(run);
-      run = null;
-    }
-
-    if (isSeparator || isWord)
-    {
-      run = { start: index, end: end, endsInSeparator: isSeparator };
-    }
-    else
-    {
-      visit({ isPath: false, text: token });
-    }
-  }
-
-  if (run !== null)
-  {
-    pushRun(run);
+    visit({ isPath: wordExpression.test(part) && !part.endsWith(PATH_SEPARATOR), text: part });
   }
 };
 
@@ -146,7 +104,19 @@ export const getLastSegment = (path: string): string =>
 // `Grid<Square>` for `acme__shapes::Grid<acme__shapes::Square>`.
 export const formatWithoutModules = (typeText: string): string =>
 {
-  return splitPathParts(typeText).map((part) => part.isPath ? getLastSegment(part.text) : part.text).join('');
+  if (!typeText.includes(PATH_SEPARATOR))
+  {
+    return typeText;
+  }
+
+  const parts: string[] = [];
+
+  visitPathParts(typeText, (part) =>
+  {
+    parts.push(part.isPath ? getLastSegment(part.text) : part.text);
+  });
+
+  return parts.join('');
 };
 
 const referenceStartExpression = /^(?:&|mut )+/u;
@@ -155,7 +125,10 @@ const referenceStartExpression = /^(?:&|mut )+/u;
 // for `&acme__shapes::Grid<T, WIDTH>`. null for one that no path names, such as `[u8]`.
 export const findBasePath = (typeText: string): string | null =>
 {
-  const [name, next] = splitPathParts(typeText.replace(referenceStartExpression, ''));
+  // The first angle bracket ends a path. There is no need to read every type in its arguments.
+  const opening = typeText.indexOf('<');
+  const before = opening === -1 ? typeText : typeText.slice(0, opening);
+  const [name, next] = splitPathParts(before.replace(referenceStartExpression, ''));
 
-  return name?.isPath === true && (next === undefined || next.text === '<') ? name.text : null;
+  return name?.isPath === true && next === undefined ? name.text : null;
 };
