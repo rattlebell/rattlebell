@@ -79,7 +79,7 @@ A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at mos
 
 ### The folder of the package
 
-`bell pack` and `bell publish` read `crates/` and `bins/` before they pack, without a compiler, and refuse with `invalid-package-folder` what the platform would refuse, before a version number is spent:
+`bell pack` and `bell publish` read `crates/` and `bins/` before they pack, without a compiler, and refuse with `invalid-package-folder` what a published package may not hold, before a version number is spent:
 
 - a folder in `crates/` or `bins/` without a root file or with two, or with a name no internal crate and no [program](/docs/manifest#programs) can have;
 - a link in one of them, or a source file right in it;

@@ -30,7 +30,7 @@ describe('findCrateFaultsRefusal', () =>
       programs: { found: [], faults: ['three'] },
     })).toMatchObject({
       code: 'invalid-package-folder',
-      message: `@acme/http is not packed, since the platform would refuse it:
+      message: `@acme/http is not packed, since its folder breaks the rules of a published package:
   one
   two
   three`,
@@ -79,7 +79,7 @@ describe('findMissingRootFilesRefusal', () =>
       archive: { entryPaths: ['rattlebell.json'], nestedPackagePaths: ['bins/serve/src', 'crates/codec/src'] },
     })).toMatchObject({
       code: 'invalid-package-folder',
-      message: `@acme/http is not packed, since the platform would refuse it:
+      message: `@acme/http is not packed, since its folder breaks the rules of a published package:
   the package would lack "src/lib.rt", the root file of the package
   the package would lack "crates/codec/src/lib.rt", the root file of the internal crate acme__http___codec, since the folder "crates/codec/src" holds a rattlebell.json of its own and is left out as another package
   the package would lack "bins/serve/src/main.rt", the root file of the program serve, since the folder "bins/serve/src" holds a rattlebell.json of its own and is left out as another package`,

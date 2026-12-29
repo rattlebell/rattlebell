@@ -16,7 +16,9 @@ const buildInvalidPackageFolderError = (params: {
 {
   return {
     code: 'invalid-package-folder',
-    message: `${formatPackageDisplayName(params.packageName)} is not packed, since the platform would refuse it:
+    message: `${
+      formatPackageDisplayName(params.packageName)
+    } is not packed, since its folder breaks the rules of a published package:
 ${params.faults.map((fault) => `  ${fault}`).join('\n')}`,
     fix: params.fix,
   };
