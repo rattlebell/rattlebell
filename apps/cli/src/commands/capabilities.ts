@@ -10,7 +10,7 @@ import { buildCapabilitiesResult } from '../resolve/capabilities/capability-list
 import { listLockedSources } from '../resolve/capabilities/locked-sources.ts';
 import { listAcceptedNames } from '../resolve/known-proof.ts';
 import { listProvedLockedVersions } from '../resolve/locked-versions.ts';
-import { readProjectCapabilities } from '../toolchain/capability-readings.ts';
+import { loadProjectCapabilities } from '../toolchain/capability-readings.ts';
 import { CAPABILITIES_COMMAND_TEXT, openBuildRun } from '../toolchain/project-run.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
 
@@ -30,11 +30,18 @@ export const capabilitiesCommand: Command<'capabilities', CapabilitiesResult> = 
 
     const { lockfile, project, run } = opened.value;
     const toolchain = lockfile.toolchain ?? null;
-    const { proofInputDigest, readings } = await readProjectCapabilities({
+    const capabilities = await loadProjectCapabilities({
       context: context,
       opened: opened.value,
       sources: listLockedSources(lockfile, toolchain?.compilerIntegrity ?? null),
     });
+
+    if (!capabilities.success)
+    {
+      return capabilities;
+    }
+
+    const { proofInputDigest, readings } = capabilities.value;
     const knownProof = proofInputDigest === null ? null : await findKnownProof({
       store: context.store,
       projectFolderPath: project.folderPath,

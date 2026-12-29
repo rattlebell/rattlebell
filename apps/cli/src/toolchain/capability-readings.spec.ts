@@ -16,7 +16,7 @@ import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-syst
 import type { LockedGraph, LockedGraphReadings, ProjectCapabilityReadings } from './capability-readings.ts';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { capabilityReadingSchema } from '@rattlebell/contract/capabilities';
+import { buildCapabilityReading } from '@rattlebell/contract/capabilities';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { listPackageNames, packageNameSchema } from '@rattlebell/contract/names';
@@ -25,7 +25,7 @@ import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { loadInstalledManifest } from '../lib/project.ts';
 import { listLockedSources } from '../resolve/capabilities/locked-sources.ts';
-import { getSpecValue, specWriteError } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue, specWriteError } from '../testing/bell-result.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import {
   buildSpecAppLockfile,
@@ -33,9 +33,13 @@ import {
   buildSpecRegistryEntry,
   specAppManifest,
 } from '../testing/project-crates.ts';
-import { buildSpecLoadedCrateFunctions, createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import {
+  buildSpecLoadedCrateFunctions,
+  createSpecProofSystem,
+  setUpSpecCompilerProject,
+} from '../testing/proof-system.ts';
 import { saveSpecStoredManifest, toSpecStoredVersion } from '../testing/stored-packages.ts';
-import { loadLockedReadings, readProjectCapabilities } from './capability-readings.ts';
+import { loadLockedReadings, loadProjectCapabilities } from './capability-readings.ts';
 import { openBuildRun } from './project-run.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -52,13 +56,7 @@ const buildIoFunction = (crateName: string): CrateFunction =>
 
 const buildIoReading = (crateName: string): CapabilityReading =>
 {
-  return capabilityReadingSchema.parse({
-    uses: [{
-      capability: 'any-io',
-      functions: [{ path: `${crateName}::open`, place: { path: 'src/lib.rt', line: 1, column: 1 } }],
-    }],
-    isComplete: true,
-  });
+  return buildCapabilityReading([buildIoFunction(crateName)]);
 };
 
 type LoadCrateFunctions = (run: ProjectRun) => Promise<BellResult<CrateFunctionsOutcome>>;
@@ -69,11 +67,27 @@ const listCrateNames = (run: Pick<ProjectRun, 'project'>): string[] =>
 };
 
 // Every json does any IO, and no other package does.
-const loadSpecFunctions: LoadCrateFunctions =(run) =>
+const loadSpecFunctions: LoadCrateFunctions = (run) =>
 {
   const functions = listCrateNames(run).includes('json') ? [buildIoFunction('json')] : [];
 
   return Promise.resolve({ success: true, value: buildSpecLoadedCrateFunctions(functions) });
+};
+
+// As a tool that Ctrl-C ended.
+const interruptSpecRun: LoadCrateFunctions = () =>
+{
+  process.emit('SIGINT');
+
+  return Promise.resolve({ success: false, error: machineError });
+};
+
+// Ctrl-C at the end of a run, which still answers.
+const interruptAnsweredSpecRun: LoadCrateFunctions = (run) =>
+{
+  process.emit('SIGINT');
+
+  return loadSpecFunctions(run);
 };
 
 const rejectSpecCrate = (crateName: string): LoadCrateFunctions =>
@@ -141,7 +155,7 @@ const buildLockfile = (manifests: ProjectManifest[], further: Record<string, unk
 
 const chainLockfile = buildLockfile(chainManifests);
 
-describe('readProjectCapabilities', () =>
+describe('loadProjectCapabilities', () =>
 {
   const appManifest = buildSpecCrateManifest({
     name: 'app',
@@ -150,8 +164,8 @@ describe('readProjectCapabilities', () =>
     rattle: specAppManifest.rattle,
   });
 
-  const readSpecProject = async (loadCrateFunctions: LoadCrateFunctions): Promise<{
-    result: ProjectCapabilityReadings;
+  const loadSpecProject = async (loadCrateFunctions: LoadCrateFunctions): Promise<{
+    result: BellResult<ProjectCapabilityReadings>;
     proofSystem: SpecProofSystem;
     project: SpecCompilerProject;
   }> =>
@@ -166,7 +180,7 @@ describe('readProjectCapabilities', () =>
     const opened = getSpecValue(
       await openBuildRun({ context: project.context, commandText: 'bell capabilities', target: 'x86_64-linux' }),
     );
-    const result = await readProjectCapabilities({
+    const result = await loadProjectCapabilities({
       context: project.context,
       opened: opened,
       sources: listLockedSources(chainLockfile, specLockedRelease.compilerIntegrity),
@@ -175,6 +189,17 @@ describe('readProjectCapabilities', () =>
     expect(proofSystem.crateFunctionsRuns[0]?.project).toBe(opened.run.project);
 
     return { result: result, proofSystem: proofSystem, project: project };
+  };
+
+  const readSpecProject = async (loadCrateFunctions: LoadCrateFunctions): Promise<{
+    result: ProjectCapabilityReadings;
+    proofSystem: SpecProofSystem;
+    project: SpecCompilerProject;
+  }> =>
+  {
+    const loaded = await loadSpecProject(loadCrateFunctions);
+
+    return { ...loaded, result: getSpecValue(loaded.result) };
   };
 
   it('reads every package and the project in one run without a bound, and keeps what has a key', async () =>
@@ -241,19 +266,19 @@ describe('readProjectCapabilities', () =>
     expect(findError(result.readings, 'text')).toEqual(machineError);
   });
 
-  it('takes an answer with a function of a crate it did not ask for as none', async () =>
+  it.each([
+    { title: 'ends the compiler', loadCrateFunctions: interruptSpecRun },
+    { title: 'comes as the last run answers', loadCrateFunctions: interruptAnsweredSpecRun },
+  ])('fails for an interrupt that $title', async ({ loadCrateFunctions }) =>
   {
-    const { result, project } = await readSpecProject(() =>
-    {
-      return Promise.resolve({ success: true, value: buildSpecLoadedCrateFunctions([buildIoFunction('stranger')]) });
-    });
+    const { result, proofSystem } = await loadSpecProject(loadCrateFunctions);
 
-    expect(result.proofInputDigest).toBeNull();
-    expect(findError(result.readings, 'json')).toMatchObject({
+    expect(getSpecError(result)).toEqual({
       code: 'build-failed',
-      message: 'The compiler names a function of stranger, which is no package it was to read.',
+      message: 'The reading of what the packages may do was interrupted.',
+      fix: 'Run `bell capabilities` again.',
     });
-    expect(await readdir(project.context.store.rootFolderPath)).not.toContain('.capabilities');
+    expect(proofSystem.crateFunctionsRuns).toHaveLength(1);
   });
 });
 
@@ -270,6 +295,8 @@ describe('loadLockedReadings', () =>
     context: CommandContext;
     project: SpecCompilerProject;
     proofSystem: SpecProofSystem;
+    load: (changes?: Partial<SpecReviewCall>) => Promise<BellResult<LockedGraphReadings>>;
+    // The readings of a load nobody interrupts.
     read: (changes?: Partial<SpecReviewCall>) => Promise<LockedGraphReadings>;
   };
 
@@ -308,29 +335,38 @@ describe('loadLockedReadings', () =>
       await saveSpecStoredManifest(project.context.store, manifest);
     }
 
+    const load: SpecReview['load'] = (changes = {}) =>
+    {
+      const nextLockfile = changes.nextLockfile ?? laterLockfile;
+      const locals = changes.locals ?? {};
+
+      return loadLockedReadings({
+        context: changes.context ?? project.context,
+        commandText: 'bell update',
+        files: {
+          project: { folderPath: project.projectFolderPath, manifest: changes.manifest ?? specAppManifest },
+          lockfile: nextLockfile,
+        },
+        names: (changes.names ?? ['json', 'http']).map((name) => packageNameSchema.parse(name)),
+        previous: buildGraph(changes.previousLockfile ?? chainLockfile, locals),
+        next: buildGraph(nextLockfile, locals),
+        timeoutSeconds: 20,
+      });
+    };
+
     return {
       context: project.context,
       project: project,
       proofSystem: proofSystem,
-      read: (changes = {}) =>
-      {
-        const nextLockfile = changes.nextLockfile ?? laterLockfile;
-        const locals = changes.locals ?? {};
-
-        return loadLockedReadings({
-          context: changes.context ?? project.context,
-          commandText: 'bell update',
-          files: {
-            project: { folderPath: project.projectFolderPath, manifest: changes.manifest ?? specAppManifest },
-            lockfile: nextLockfile,
-          },
-          names: (changes.names ?? ['json', 'http']).map((name) => packageNameSchema.parse(name)),
-          previous: buildGraph(changes.previousLockfile ?? chainLockfile, locals),
-          next: buildGraph(nextLockfile, locals),
-          timeoutSeconds: 20,
-        });
-      },
+      load: load,
+      read: async (changes) => getSpecValue(await load(changes)),
     };
+  };
+
+  const interruptError: BellError = {
+    code: 'build-failed',
+    message: 'The reading of what the packages may do was interrupted, and `bell update` wrote no file of the project.',
+    fix: 'Run `bell update` again.',
   };
 
   const toReadAgainFix = (review: SpecReview): string =>
@@ -430,6 +466,75 @@ describe('loadLockedReadings', () =>
       folderPath: join(review.project.projectFolderPath, '..', 'text'),
     });
     expect(await readdir(review.context.store.rootFolderPath)).not.toContain('.capabilities');
+  });
+
+  it('knows nothing of the packages above a path package that stood in another folder before', async () =>
+  {
+    const review = await setUpReview();
+    const buildPathLockfile = (path: string): LockfileFormat2 =>
+    {
+      return buildLockfile([jsonManifest], { text: { source: 'path', path: path, dependencies: [] } });
+    };
+
+    const readings = await review.read({
+      names: ['json'],
+      previousLockfile: buildPathLockfile('../old-text'),
+      nextLockfile: buildPathLockfile('../text'),
+      locals: { text: { manifest: textManifest, path: '../text' } },
+    });
+
+    expect(listOutcomes(readings.next)).toEqual({ json: buildIoReading('json') });
+    expect(findError(readings.previous, 'json')).toEqual({
+      code: 'manifest-not-found',
+      message: 'The project no longer reads text from ../old-text.',
+      fix: toReadAgainFix(review),
+    });
+    expect(review.proofSystem.crateFunctionsRuns).toHaveLength(1);
+  });
+
+  it('leaves a package the old graph took from a path out of its readings', async () =>
+  {
+    const review = await setUpReview();
+
+    const readings = await review.read({
+      names: ['text'],
+      previousLockfile: buildLockfile([], { text: { source: 'path', path: '../text', dependencies: [] } }),
+      nextLockfile: buildLockfile([textManifest]),
+    });
+
+    expect(listOutcomes(readings.next)).toEqual({ text: emptyReading });
+    expect(listOutcomes(readings.previous)).toEqual({});
+  });
+
+  it.each([
+    { title: 'ends the compiler', loadCrateFunctions: interruptSpecRun },
+    { title: 'comes as a run answers', loadCrateFunctions: interruptAnsweredSpecRun },
+  ])('fails for an interrupt that $title, and starts no further run', async ({ loadCrateFunctions }) =>
+  {
+    const review = await setUpReview(loadCrateFunctions);
+
+    expect(getSpecError(await review.load())).toEqual(interruptError);
+    expect(review.proofSystem.crateFunctionsRuns).toHaveLength(1);
+  });
+
+  it('fails for an interrupt while the toolchain opens, and starts no run', async () =>
+  {
+    const review = await setUpReview();
+    const { host } = review.context;
+    const interruptedHost: CommandContext['host'] = {
+      ...host,
+      loadPythonProbe: () =>
+      {
+        process.emit('SIGINT');
+
+        return host.loadPythonProbe();
+      },
+    };
+
+    const loaded = await review.load({ context: { ...review.context, host: interruptedHost } });
+
+    expect(getSpecError(loaded)).toEqual(interruptError);
+    expect(review.proofSystem.crateFunctionsRuns).toEqual([]);
   });
 
   it('settles a version the store lacks or that is another package before the first run, and reads the rest', async () =>

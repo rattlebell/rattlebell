@@ -68,6 +68,8 @@ export const CAPABILITIES_COMMAND_TEXT = 'bell capabilities';
 type RunParams = {
   context: CommandContext;
   commandText: CompilerCommandText;
+  // What the probes of Docker may take of a bound; a run without a bound on its opening leaves it out.
+  getLeftSeconds?: () => number;
 };
 
 type TargetedRunParams = RunParams & {
@@ -248,11 +250,7 @@ export const loadCompilerRoute = async (
     return route;
   }
 
-  const dockerFault = await prepareDocker({
-    context: params.context,
-    commandText: params.commandText,
-    folderPath: folderPath,
-  });
+  const dockerFault = await prepareDocker({ ...params, folderPath: folderPath });
   const pythonFault = route.value.pythonFault;
 
   if (pythonFault === null)
@@ -464,9 +462,7 @@ type AbsentRunParts = {
 const findAbsentRunParts = async (params: SettledRunParams): Promise<BellResult<AbsentRunParts>> =>
 {
   const imageState = params.route.kind === 'native' ? null : await loadDockerImageState({
-    context: params.context,
-    commandText: params.commandText,
-    folderPath: params.folderPath,
+    ...params,
     image: compilerImage.reference,
   });
 
@@ -593,10 +589,8 @@ export const openLockedToolchain = async <TKey extends LockedArchives, TToolchai
   const route = refuseAbsent === null
     ? machineRoute
     : await findStoredRoute({
-      context: params.context,
-      commandText: params.commandText,
+      ...params,
       route: machineRoute.value,
-      folderPath: params.folderPath,
       findMissingFileTexts: () => params.findMissingFileTexts(key.value),
       refuseAbsent: refuseAbsent,
     });
@@ -740,6 +734,7 @@ export const openStoredToolchain = async (params: {
   commandText: ReviewingCommandText;
   // Those the command is about to write.
   files: InstalledProjectFiles;
+  getLeftSeconds: () => number;
 }): Promise<BellResult<ToolchainRun<InstalledToolchain>>> =>
 {
   const quietContext: CommandContext = {
@@ -756,6 +751,7 @@ export const openStoredToolchain = async (params: {
   const pinned = await openPinnedToolchain(params.files, {
     context: quietContext,
     commandText: CAPABILITIES_COMMAND_TEXT,
+    getLeftSeconds: params.getLeftSeconds,
     target: PROVING_COMPILER_TARGET,
     firstCompilerVersion: null,
     toKey: toBuildKey,

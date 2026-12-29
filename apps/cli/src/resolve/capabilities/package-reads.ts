@@ -21,6 +21,7 @@ export const startPackageReads = (params: {
   dependencyNames: Map<PackageName, PackageName[]>;
 }): PackageReads =>
 {
+  // Not by listCratesFrom, since a lockfile can hold a cycle or lack a package, and no built project does.
   const listNamesBelow = (name: PackageName): Set<PackageName> =>
   {
     const reachedNames = collectReachableNames({

@@ -5,6 +5,7 @@ import type { BellError } from '@rattlebell/contract/errors';
 
 import type { CapabilityReview, ReviewedGraph } from './capability-review.ts';
 
+import { listLockedRegistryVersions } from '../../lib/locked-packages.ts';
 import { buildSpecReading, buildSpecReadings, specUnreadError } from '../../testing/capability-readings.ts';
 import { toSpecName } from '../../testing/dependency-commands.ts';
 import { buildSpecAppLockfile, buildSpecRegistryEntry } from '../../testing/project-crates.ts';
@@ -20,18 +21,20 @@ type SpecHeldJson = {
 const buildGraph = (held: SpecHeldJson): ReviewedGraph =>
 {
   return {
-    packages: buildSpecAppLockfile(held.entry === undefined ? {} : { json: held.entry }).packages,
     readings: buildSpecReadings(held.reading === undefined ? {} : { json: held.reading }),
     provedNames: new Set(held.isProved === false ? [] : [toSpecName('json')]),
   };
 };
 
-const reviewJson = (previous: SpecHeldJson, next: SpecHeldJson): CapabilityReview =>
+const reviewJson = (previous: SpecHeldJson, next: Omit<SpecHeldJson, 'entry'>): CapabilityReview =>
 {
   return buildCapabilityReview({
-    names: [toSpecName('json')],
-    previous: buildGraph(previous),
-    next: buildGraph({ entry: buildSpecRegistryEntry([], '1.5.0'), ...next }),
+    versions: listLockedRegistryVersions(buildSpecAppLockfile({ json: buildSpecRegistryEntry([], '1.5.0') })),
+    previous: {
+      ...buildGraph(previous),
+      packages: buildSpecAppLockfile(previous.entry === undefined ? {} : { json: previous.entry }).packages,
+    },
+    next: buildGraph(next),
   });
 };
 

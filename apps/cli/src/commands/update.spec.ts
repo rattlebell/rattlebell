@@ -148,6 +148,28 @@ warning  Could not read what 1 package may do
 `);
   });
 
+  it.each([
+    { title: 'the project stays as it was', edit: null },
+    {
+      title: 'the project is edited meanwhile',
+      edit: () =>
+      {
+        specWorld.manifest = { ...specWorld.manifest, description: 'Edited while the review ran.' };
+      },
+    },
+  ])('fails and writes no file of the project where the review fails and $title', async ({ edit }) =>
+  {
+    setUpTwoOutdatedDependencies();
+    specWorld.capabilityReviewFailure = specUnreadError;
+    specWorld.editDuringReview = edit;
+
+    expect(await runUpdate([])).toEqual({ success: false, error: specUnreadError });
+    expect(specWorld.reviews).toHaveLength(1);
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([]);
+    expect(specWorld.savedLinks).toEqual([]);
+  });
+
   it('moves a dependency of the named package with the newer version that needs it', async () =>
   {
     publishSpecPackage('http', ['1.0.0', '1.1.0'], {
