@@ -11,6 +11,7 @@ export const docNavigation: DocNavigationGroup[] = [
       'getting-started',
       'starting-a-project',
       'install-the-cli',
+      'windows',
       'moving-to-rattlebell',
       'published-programs',
       'security',

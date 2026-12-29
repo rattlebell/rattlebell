@@ -46,9 +46,14 @@ describe('dockerProbeOutcomeToError', () =>
   });
 
   it.each([
-    { platform: 'darwin', product: 'Docker Desktop' },
-    { platform: 'linux', product: 'Docker Engine' },
-    { platform: 'win32', product: 'Docker Desktop with its WSL2 engine' },
+    { platform: 'darwin', product: 'Docker Desktop', otherWay: '' },
+    { platform: 'linux', product: 'Docker Engine', otherWay: '' },
+    {
+      platform: 'win32',
+      product: 'Docker Desktop with its WSL2 engine',
+      otherWay:
+        ' Linux in WSL2 on this machine needs no Docker: `wsl --install -d Ubuntu-24.04` installs it, and https://rattlebell.com/docs/windows#the-compiler-in-wsl2 shows the way from there.',
+    },
   ])('answers docker-not-found on $platform with $product when docker is not on the PATH', (testCase) =>
   {
     expect(dockerProbeOutcomeToError({
@@ -59,7 +64,8 @@ describe('dockerProbeOutcomeToError', () =>
     })).toEqual({
       code: 'docker-not-found',
       message: '`bell check` needs Docker on this machine, and no `docker` is on the PATH.',
-      fix: `Install ${testCase.product}, so that \`docker\` is on the PATH, then run \`bell check\` again.`,
+      fix:
+        `Install ${testCase.product}, so that \`docker\` is on the PATH, then run \`bell check\` again.${testCase.otherWay}`,
     });
   });
 

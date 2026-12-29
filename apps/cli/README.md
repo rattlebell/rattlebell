@@ -17,7 +17,7 @@ npm install --global rattlebell
 
 Or as [one file](https://rattlebell.com/docs/install-the-cli#standalone-binary) for Linux, macOS, and Windows, which needs no Node.js.
 
-Each gives the commands `bell`, `b`, and `rattlebell`, which are the same.
+Each gives the commands `bell`, `b`, and `rattlebell`, which are the same. On Windows, the compiler runs in WSL2; [Windows](https://rattlebell.com/docs/windows) shows the way.
 
 ## Commands
 
