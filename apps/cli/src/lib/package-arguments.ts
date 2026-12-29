@@ -354,7 +354,7 @@ export const parsePackageArgument = (positionals: string[], usage: string): Bell
             code: 'invalid-request',
             message: `The argument "${text}" names "${fault.versionText}", which is not one exact version.`,
             fix:
-              `Write an exact version after the last @, such as ${fault.displayName}@1.2.0, and no range, or leave out the @ to take the newest version.`,
+              `Write an exact version after the last @, such as ${fault.displayName}@1.2.0, and no range, or leave out the @ to name no version.`,
           };
         },
       });

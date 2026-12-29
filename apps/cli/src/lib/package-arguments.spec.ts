@@ -285,7 +285,7 @@ describe('parsePackageArgument', () =>
         code: 'invalid-request',
         message: `The argument "@acme/http@${versionText}" names "${versionText}", which is not one exact version.`,
         fix:
-          'Write an exact version after the last @, such as @acme/http@1.2.0, and no range, or leave out the @ to take the newest version.',
+          'Write an exact version after the last @, such as @acme/http@1.2.0, and no range, or leave out the @ to name no version.',
       },
     });
   });

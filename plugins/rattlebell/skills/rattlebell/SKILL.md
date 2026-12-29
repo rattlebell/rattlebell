@@ -77,6 +77,8 @@ See [Publishing](https://rattlebell.com/docs/publishing) and [Logging in](https:
 
 The MCP server of the registry, `https://rattlebell.com/mcp`, answers what is in it: it finds packages, and shows the versions, the README, the files, the score, and the platform checks of one. It only reads, and needs no login. Take its tools when they are connected, else `bell search <word>` and `bell info <name>`.
 
+Before you call a package, read what it offers: `bell docs <name>` shows each function with its signature, its contract, and its comment, and what Rattle proved about it where that is known. It takes the version the project locks, and a path behind the name shows one function, type, or module alone.
+
 ## More
 
 [llms.txt](https://rattlebell.com/llms.txt) lists every page of the docs with a sentence on each. Read the page of a command before you guess.

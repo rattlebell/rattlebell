@@ -88,9 +88,12 @@ export const findDocsSubject = (argument: PackageArgument | null, files: Project
     return { kind: 'installed', name: null };
   }
 
+  const declared = findOwnEntry(files?.project.manifest.dependencies ?? {}, argument.name);
   const locked = findOwnEntry(files?.lockfile?.packages ?? {}, argument.name);
+  // Also before an install locks it, since a package of a stranger can bear the name of a folder.
+  const isDeclaredByPath = declared !== null && typeof declared !== 'string';
 
-  return locked?.source === 'path'
+  return isDeclaredByPath || locked?.source === 'path'
     ? { kind: 'installed', name: argument.name }
     : { kind: 'published', name: argument.name, version: findRegistryVersion(locked) };
 };

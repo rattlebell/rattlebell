@@ -6,7 +6,12 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { getSpecError, getSpecValue } from '../../testing/bell-result.ts';
-import { buildSpecAppLockfile, buildSpecRegistryEntry, specAppManifest } from '../../testing/project-crates.ts';
+import {
+  buildSpecAppLockfile,
+  buildSpecCrateManifest,
+  buildSpecRegistryEntry,
+  specAppManifest,
+} from '../../testing/project-crates.ts';
 import { findDocsSubject, parseDocsArguments } from './subject.ts';
 
 const projectFiles: ProjectFiles = {
@@ -83,6 +88,18 @@ describe('findDocsSubject', () =>
       title: 'the folder of a path dependency',
       name: 'shapes',
       files: projectFiles,
+      expected: { kind: 'installed', name: packageNameSchema.parse('shapes') },
+    },
+    {
+      title: 'the folder of a path dependency no install locked yet, not a package of the registry with its name',
+      name: 'shapes',
+      files: {
+        project: {
+          ...projectFiles.project,
+          manifest: buildSpecCrateManifest({ name: 'app', dependencies: { shapes: { path: '../shapes' } } }),
+        },
+        lockfile: null,
+      },
       expected: { kind: 'installed', name: packageNameSchema.parse('shapes') },
     },
     {
