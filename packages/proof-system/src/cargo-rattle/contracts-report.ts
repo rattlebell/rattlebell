@@ -6,7 +6,6 @@ import type { ContractsOutcomeLoaded, ProjectRunUnanswered } from '../proof-syst
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
-import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import {
   compilerPathSchema,
   fieldSchema,
@@ -20,11 +19,10 @@ import { foreignLineSchema, foreignTextSchema } from '@rattlebell/contract/forei
 import { buildKnownKindSchema } from '@rattlebell/contract/known-values';
 import { z } from 'zod';
 
-import { readSourcesRejected } from './build-answer.ts';
+import { readContractsRun, sortBySource } from './contracts-run.ts';
 import {
   buildReportReader,
   buildUnknownFormCause,
-  readReportEnd,
   takeSourceError,
   toolErrorLineSchema,
   toolPlaceShape,
@@ -441,83 +439,37 @@ export const buildContractsReportReader = (
   });
 };
 
-type SortedDeclaration = {
-  declaration: Pick<OfferedFunction, 'path' | 'place'>;
-};
-
-// The tool lists the declarations of a file in an order of its own.
-const sortBySource = <TListed extends SortedDeclaration>(listed: TListed[]): TListed[] =>
+const isWholeList = (findings: ContractsFindings, end: ContractsEnd): boolean =>
 {
-  const filePaths = [...new Set(listed.map((entry) => entry.declaration.place.path))];
-  const filePositions = new Map(filePaths.map((filePath, position) => [filePath, position]));
-  const getFilePosition = (entry: TListed): number =>
-  {
-    return filePositions.get(entry.declaration.place.path) ?? 0;
-  };
-
-  return listed.toSorted((left, right) =>
-  {
-    return getFilePosition(left) - getFilePosition(right)
-      || left.declaration.place.line - right.declaration.place.line
-      || left.declaration.place.column - right.declaration.place.column
-      // Those one macro wrote share its place.
-      || compareCodeUnits(left.declaration.path, right.declaration.path);
-  });
+  return end.functions === findings.lineCounts.function && end.types === findings.lineCounts.type;
 };
-
-const LIST_CUT_OFF_TEXT = 'the list of contracts was cut off';
 
 // Fails with the fault of the machine or of the tool.
 export const readContractsOutcome = (
   run: ContractsRun,
 ): Result<ContractsOutcomeListed | ProjectRunUnanswered, string> =>
 {
-  if (run.end.kind === 'timed-out')
+  const contracts = readContractsRun(run, isWholeList);
+
+  if (!contracts.success)
   {
-    return { success: true, value: run.end };
+    return contracts;
   }
 
-  const findings = run.report.findings;
-  const endLine = readReportEnd(run.end, run.report);
-
-  if (!endLine.success)
+  if (contracts.value.kind !== 'whole')
   {
-    return endLine;
+    return { success: true, value: contracts.value };
   }
 
-  if (endLine.value === null)
-  {
-    return { success: false, error: LIST_CUT_OFF_TEXT };
-  }
-
-  const rejected = readSourcesRejected(findings.errors);
-
-  if (!rejected.success)
-  {
-    return rejected;
-  }
-
-  if (rejected.value !== null)
-  {
-    return { success: true, value: rejected.value };
-  }
-
-  if (endLine.value.functions !== findings.lineCounts.function || endLine.value.types !== findings.lineCounts.type)
-  {
-    return { success: false, error: LIST_CUT_OFF_TEXT };
-  }
-
-  if (endLine.value.exit_status !== 0)
-  {
-    return {
-      success: false,
-      error: endLine.value.message ?? `cargo-rattle exited with the code ${endLine.value.exit_status}`,
-    };
-  }
+  const { functions, types } = contracts.value.findings;
 
   return {
     success: true,
-    value: { kind: 'listed', functions: sortBySource(findings.functions), types: sortBySource(findings.types) },
+    value: {
+      kind: 'listed',
+      functions: sortBySource(functions, (listed) => listed.declaration),
+      types: sortBySource(types, (listed) => listed.declaration),
+    },
   };
 };
 

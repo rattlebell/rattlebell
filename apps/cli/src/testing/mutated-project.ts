@@ -7,17 +7,17 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type {
   BuildOutcome,
   CrateAnswer,
-  FunctionContract,
   ProofFinding,
   ProofFindings,
   ProofRun,
+  SourceFunction,
 } from '@rattlebell/proof-system/proof-system';
 
 import type { SpecCompilerProject, SpecProofSystem } from './proof-system.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { buildSpecFunctionContract } from '@rattlebell/proof-system/function-contract.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
+import { buildSpecSourceFunction } from '@rattlebell/proof-system/source-function.fixtures';
 
 import {
   buildSpecCrateAnswer,
@@ -36,41 +36,31 @@ fn scale(x: u8, y: u8) -> Point { x * y }
 fn bare(x: u8, y: u8) -> Point { x + y }
 `;
 
-const buildSpecMutatedFunction = (params: {
-  name: string;
-  crateName: string;
-  hasContract: boolean;
-}): FunctionContract =>
+const buildSpecMutatedFunction = (name: string, fields: Pick<SourceFunction, 'hasContract'>): SourceFunction =>
 {
-  const functionStart = SPEC_MUTATED_SOURCE.indexOf(`fn ${params.name}(`);
+  const functionStart = SPEC_MUTATED_SOURCE.indexOf(`fn ${name}(`);
   const place = {
     path: SPEC_MUTATED_PATH,
     line: SPEC_MUTATED_SOURCE.slice(0, functionStart).split('\n').length,
     column: 1,
   };
 
-  return buildSpecFunctionContract({
-    crateName: packageNameSchema.parse(params.crateName),
-    path: `${params.crateName}::${params.name}`,
-    proofName: params.name,
+  return buildSpecSourceFunction({
+    path: `app::${name}`,
     place: place,
     body: {
       startByte: SPEC_MUTATED_SOURCE.indexOf('{', functionStart),
       endByte: SPEC_MUTATED_SOURCE.indexOf('}', functionStart) + 1,
     },
-    signature: `fn ${params.name}(x: u8, y: u8) -> Point`,
-    resultType: { written: 'Point', resolved: 'app::Point' },
-    clauses: params.hasContract
-      ? [{ keyword: 'ensures', name: null, text: 'result ≡ x', isAboutRawMemory: false, place: place }]
-      : [],
+    resultType: 'app::Point',
+    hasContract: fields.hasContract,
   });
 };
 
 const specMutatedFunctions = [
-  buildSpecMutatedFunction({ name: 'add', crateName: 'geometry', hasContract: true }),
-  buildSpecMutatedFunction({ name: 'add', crateName: 'app', hasContract: true }),
-  buildSpecMutatedFunction({ name: 'scale', crateName: 'app', hasContract: true }),
-  buildSpecMutatedFunction({ name: 'bare', crateName: 'app', hasContract: false }),
+  buildSpecMutatedFunction('add', { hasContract: true }),
+  buildSpecMutatedFunction('scale', { hasContract: true }),
+  buildSpecMutatedFunction('bare', { hasContract: false }),
 ];
 
 export const loadSpecMutatedText = (run: Pick<ProofRun, 'project'>): Promise<string> =>

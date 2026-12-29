@@ -1,19 +1,16 @@
 import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
 
-import type { ContractClause, FunctionContract, FunctionsOutcome, SourceRange } from '../proof-system.ts';
+import type { FunctionsOutcome, SourceFunction, SourceRange } from '../proof-system.ts';
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
-import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { z } from 'zod';
 
-import { readSourcesRejected } from './build-answer.ts';
+import { readContractsRun, sortBySource } from './contracts-run.ts';
 import {
   buildReportReader,
   readCrateName,
-  readReportEnd,
   takeSourceError,
   toolErrorLineSchema,
   toolPlaceShape,
@@ -22,17 +19,7 @@ import { findSourcePlace } from './tool-project.ts';
 
 const placeSchema = z.object({ file: z.string(), ...toolPlaceShape });
 
-const clauseSchema = z.object({
-  kind: z.string(),
-  name: z.string().nullable(),
-  text: z.string(),
-  // What each `$name` of a text that a macro wrote stands for, by that name.
-  values: z.record(z.string(), z.string()),
-  starred: z.boolean(),
-  at: placeSchema.nullable(),
-});
-
-type ClauseLine = z.output<typeof clauseSchema>;
+const typeSchema = z.object({ written: z.string().nullable(), resolved: z.string() });
 
 const crateLineSchema = z.object({
   reason: z.literal('crate'),
@@ -54,13 +41,10 @@ const functionLineSchema = z.object({
   // How the proofs name it.
   antt: z.object({ name: z.string() }),
   const: z.boolean(),
-  header: z.string(),
   from_macro: z.boolean(),
-  exported: z.boolean(),
-  // A text, since a newer tool can know more of them.
-  implementation: z.string(),
-  result: z.object({ written: z.string().nullable(), resolved: z.string() }),
-  clauses: z.array(clauseSchema),
+  result: typeSchema,
+  clauses: z.array(z.unknown()),
+  // False where a clause it inherits could not be read.
   clauses_complete: z.boolean(),
 });
 
@@ -86,9 +70,9 @@ const contractsLineSchema = z.discriminatedUnion('reason', [
 type ContractsFindings = {
   // The crate the next functions belong to; null before the first one.
   crateLine: CrateLine | null;
-  // An entry for each crate of the project, in its order.
-  functionsByCrate: Map<PackageName, FunctionContract[]>;
-  // Those the project does not hold among them.
+  // Of the root and its programs.
+  functions: SourceFunction[];
+  // Of every crate, also those the sources do not hold.
   functionLineCount: number;
   errors: ToolSourceError[];
 };
@@ -96,24 +80,6 @@ type ContractsFindings = {
 type ContractsRun = ToolReportRun<ContractsFindings, ContractsEnd>;
 
 type ContractsLineEffect = ToolLineEffect<ContractsFindings, ContractsEnd>;
-
-const toContractClause = (params: {
-  toolProject: ToolProject;
-  crateName: PackageName;
-  clause: ClauseLine;
-}): ContractClause =>
-{
-  const clause = params.clause;
-
-  return {
-    keyword: clause.kind,
-    name: clause.name,
-    text: clause.text.replaceAll(/\$\w+/gu, (name) => clause.values[name] ?? name),
-    isAboutRawMemory: clause.starred,
-    // Also null for one inherited from another crate of the project, since a place names no crate.
-    place: clause.at === null ? null : findSourcePlace({ ...params, toolPlace: clause.at }),
-  };
-};
 
 const toBodyRange = (line: FunctionLine): SourceRange | null =>
 {
@@ -123,29 +89,17 @@ const toBodyRange = (line: FunctionLine): SourceRange | null =>
     : { startByte: line.body.byte_start, endByte: line.body.byte_end };
 };
 
-const toFunctionContract = (params: {
-  toolProject: ToolProject;
-  crateName: PackageName;
-  place: SourcePlace;
-  line: FunctionLine;
-}): FunctionContract =>
+const toSourceFunction = (place: SourcePlace, line: FunctionLine): SourceFunction =>
 {
   return {
-    crateName: params.crateName,
-    path: params.line.path,
-    proofName: params.line.antt.name,
-    place: params.place,
-    body: toBodyRange(params.line),
-    isConst: params.line.const,
-    signature: params.line.header,
-    resultType: params.line.result,
-    clauses: params.line.clauses.map((clause) =>
-    {
-      return toContractClause({ toolProject: params.toolProject, crateName: params.crateName, clause: clause });
-    }),
-    isComplete: params.line.clauses_complete,
-    isAssumed: params.line.implementation === 'foreign',
-    isExported: params.line.exported,
+    path: line.path,
+    proofName: line.antt.name,
+    place: place,
+    body: toBodyRange(line),
+    isConst: line.const,
+    // The compiler gives a main without a written type that of its exit code, which its body does not answer.
+    resultType: line.result.written === null ? '()' : line.result.resolved,
+    hasContract: line.clauses.length > 0 || !line.clauses_complete,
   };
 };
 
@@ -196,29 +150,24 @@ const takeFunctionLine = (params: {
     return { kind: 'unreadable', cause: `it places the function ${params.line.path} at ${params.line.at.file}` };
   }
 
-  const functionContract = toFunctionContract({
-    toolProject: params.toolProject,
-    crateName: crateName.value,
-    place: place,
-    line: params.line,
-  });
+  // The crates beside the root have a proof of their own to answer for.
+  if (crateName.value !== params.toolProject.rootCrate.name)
+  {
+    return { kind: 'found', findings: counted };
+  }
 
-  const crateFunctions = counted.functionsByCrate.get(crateName.value) ?? [];
-  const functionsByCrate = new Map(counted.functionsByCrate)
-    .set(crateName.value, [...crateFunctions, functionContract]);
+  const sourceFunction = toSourceFunction(place, params.line);
 
-  return { kind: 'found', findings: { ...counted, functionsByCrate: functionsByCrate } };
+  return { kind: 'found', findings: { ...counted, functions: [...counted.functions, sourceFunction] } };
 };
 
 export const buildFunctionsReportReader = (
   toolProject: ToolProject,
 ): ToolReportReader<ContractsFindings, ContractsEnd> =>
 {
-  const noFunctions = new Map(toolProject.crates.map((crate) => [crate.name, []]));
-
   return buildReportReader({
     schema: contractsLineSchema,
-    noFindings: { crateLine: null, functionsByCrate: noFunctions, functionLineCount: 0, errors: [] },
+    noFindings: { crateLine: null, functions: [], functionLineCount: 0, errors: [] },
     readLine: (findings: ContractsFindings, line): ContractsLineEffect =>
     {
       switch (line.reason)
@@ -236,75 +185,27 @@ export const buildFunctionsReportReader = (
   });
 };
 
-// The tool lists the functions of a file in an order of its own.
-const sortBySource = (crateFunctions: FunctionContract[]): FunctionContract[] =>
+const isWholeList = (findings: ContractsFindings, end: ContractsEnd): boolean =>
 {
-  const filePaths = [...new Set(crateFunctions.map((entry) => entry.place.path))];
-  const filePositions = new Map(filePaths.map((filePath, position) => [filePath, position]));
-  const getFilePosition = (entry: FunctionContract): number =>
-  {
-    return filePositions.get(entry.place.path) ?? 0;
-  };
-
-  return crateFunctions.toSorted((left, right) =>
-  {
-    return getFilePosition(left) - getFilePosition(right)
-      || left.place.line - right.place.line
-      || left.place.column - right.place.column
-      // Those one macro wrote share its place.
-      || compareCodeUnits(left.path, right.path);
-  });
+  return end.functions === findings.functionLineCount;
 };
-
-const LIST_CUT_OFF_TEXT = 'the list of contracts was cut off';
 
 // Fails with the fault of the machine or of the tool.
 export const readFunctionsOutcome = (run: ContractsRun): Result<FunctionsOutcome, string> =>
 {
-  if (run.end.kind === 'timed-out')
+  const contracts = readContractsRun(run, isWholeList);
+
+  if (!contracts.success)
   {
-    return { success: true, value: run.end };
+    return contracts;
   }
 
-  const findings = run.report.findings;
-  const endLine = readReportEnd(run.end, run.report);
-
-  if (!endLine.success)
+  if (contracts.value.kind !== 'whole')
   {
-    return endLine;
+    return { success: true, value: contracts.value };
   }
 
-  if (endLine.value === null)
-  {
-    return { success: false, error: LIST_CUT_OFF_TEXT };
-  }
-
-  const rejected = readSourcesRejected(findings.errors);
-
-  if (!rejected.success)
-  {
-    return rejected;
-  }
-
-  if (rejected.value !== null)
-  {
-    return { success: true, value: rejected.value };
-  }
-
-  if (endLine.value.functions !== findings.functionLineCount)
-  {
-    return { success: false, error: LIST_CUT_OFF_TEXT };
-  }
-
-  if (endLine.value.exit_status !== 0)
-  {
-    return {
-      success: false,
-      error: endLine.value.message ?? `cargo-rattle exited with the code ${endLine.value.exit_status}`,
-    };
-  }
-
-  const functions = [...findings.functionsByCrate.values()].flatMap(sortBySource);
+  const functions = sortBySource(contracts.value.findings.functions, (sourceFunction) => sourceFunction);
 
   return { success: true, value: { kind: 'loaded', functions: functions } };
 };

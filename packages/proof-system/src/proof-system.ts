@@ -200,7 +200,7 @@ export type SourceError = {
 
 // An unproved goal of a run, or an error of it.
 export type ProofFinding = SourceError & {
-  // That of the FunctionContract a goal is of; null for an error, which names none.
+  // Of the function a goal is of, as in SourceFunction; null for an error, which names none.
   proofName: string | null;
   // False where it leaves open whether the code is right: a goal whose proof ran into a limit, a limit or a bug of the
   // compiler, a fault of the machine, or code the proof system does not support.
@@ -375,34 +375,14 @@ export type SourceLint = {
   place: SourcePlace | null;
 };
 
-export type ContractType = {
-  // As the source writes it; null where nothing is written, as for `&self`.
-  written: string | null;
-  // As the compiler takes it, with every alias and import followed.
-  resolved: string;
-};
-
-export type ContractClause = {
-  // The keyword of Rattle it starts with, such as requires or ensures. A text, since a newer compiler can know more.
-  keyword: string;
-  name: string | null;
-  // What stands between its braces, with what a macro filled in.
-  text: string;
-  // True for a clause on the raw memory a function takes and gives back, whose text is no fact about its arguments.
-  isAboutRawMemory: boolean;
-  // null for one inherited from a trait of another crate, in the project or outside it.
-  place: SourcePlace | null;
-};
-
 // In bytes of the file, the end excluded.
 export type SourceRange = {
   startByte: number;
   endByte: number;
 };
 
-// What a function promises, as its source says it. It says nothing about whether that is proved.
-export type FunctionContract = {
-  crateName: PackageName;
+// A function as its source has it, and nothing about whether its contract is proved.
+export type SourceFunction = {
   // As the compiler names it, such as geometry::Point::scale; no other function of the project has it.
   path: string;
   // As a proof names it, such as Point-scale. The root and a program beside it can each have a function of the same one.
@@ -412,17 +392,10 @@ export type FunctionContract = {
   // trait only requires, one a macro wrote, or a function of another language.
   body: SourceRange | null;
   isConst: boolean;
-  // Its text up to the first clause or the body.
-  signature: string;
-  resultType: ContractType;
-  // With those it inherits from a trait.
-  clauses: ContractClause[];
-  // False where a clause it inherits could not be read, so clauses is not its whole contract.
-  isComplete: boolean;
-  // Whether a proof takes its contract on trust, since its body is of another language.
-  isAssumed: boolean;
-  // Whether another crate can call it.
-  isExported: boolean;
+  // As the compiler takes it, with every alias and import followed; `()` where the source writes none.
+  resultType: string;
+  // Whether it has a clause, its own or one it inherits from a trait. True too where one it inherits could not be read.
+  hasContract: boolean;
 };
 
 export type LintOutcomeLinted = {
@@ -435,8 +408,8 @@ export type LintOutcome = LintOutcomeLinted | ProjectRunUnanswered;
 
 type FunctionsOutcomeLoaded = {
   kind: 'loaded';
-  // Of every crate of the project, in its order, and in the order of the source within one.
-  functions: FunctionContract[];
+  // Of the root package, its programs included, in the order of its sources.
+  functions: SourceFunction[];
 };
 
 export type FunctionsOutcome = FunctionsOutcomeLoaded | ProjectRunUnanswered;
@@ -493,7 +466,7 @@ export type ProofSystem = {
   // for a compiler that runs no tests, before anything starts.
   testProject: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   loadContracts: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
-  // Every function of every crate of the project, with where its body stands.
+  // Every function of the root package and its programs, with where its body stands, and none of a dependency.
   loadFunctions: (run: ProjectRun) => Promise<BellResult<FunctionsOutcome>>;
   // Answers one per source, in their order, and changes no file but those of the work folder. A toolchain with its proof
   // kit lays out more sources than one without.

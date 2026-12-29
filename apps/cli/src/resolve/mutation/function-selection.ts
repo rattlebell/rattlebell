@@ -1,6 +1,5 @@
 import type { Result } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
-import type { FunctionContract } from '@rattlebell/proof-system/proof-system';
+import type { SourceFunction } from '@rattlebell/proof-system/proof-system';
 
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
@@ -33,29 +32,23 @@ export const parseFunctionSelector = (argument: string): FunctionSelector =>
   return { kind: findSourceLanguage(argument) === 'rattle' ? 'file' : 'function', path: argument };
 };
 
-// The crates beside the root have a proof of their own to answer for.
-export const listOwnFunctions = (functions: FunctionContract[], rootName: PackageName): FunctionContract[] =>
-{
-  return functions.filter((functionContract) => functionContract.crateName === rootName);
-};
-
-const isSelected = (functionContract: FunctionContract, selector: FunctionSelector): boolean =>
+const isSelected = (sourceFunction: SourceFunction, selector: FunctionSelector): boolean =>
 {
   switch (selector.kind)
   {
     case 'file':
-      return functionContract.place.path === selector.path;
+      return sourceFunction.place.path === selector.path;
     case 'function':
-      return functionContract.path === selector.path
-        || functionContract.path.endsWith(`${PATH_SEPARATOR}${selector.path}`);
+      return sourceFunction.path === selector.path
+        || sourceFunction.path.endsWith(`${PATH_SEPARATOR}${selector.path}`);
   }
 };
 
-const findClosestPath = (functions: FunctionContract[], selector: FunctionSelector): string | null =>
+const findClosestPath = (functions: SourceFunction[], selector: FunctionSelector): string | null =>
 {
   if (selector.kind === 'file')
   {
-    return findClosestName(selector.path, functions.map((functionContract) => functionContract.place.path));
+    return findClosestName(selector.path, functions.map((sourceFunction) => sourceFunction.place.path));
   }
 
   // A path is only close to an end of as many segments.
@@ -72,13 +65,13 @@ const findClosestPath = (functions: FunctionContract[], selector: FunctionSelect
 // Those that at least one selector names, in the order of the source; every one where there is no selector. The first
 // selector that names none is the error.
 export const selectFunctions = (
-  functions: FunctionContract[],
+  functions: SourceFunction[],
   selectors: FunctionSelector[],
-): Result<FunctionContract[], UnmatchedSelector> =>
+): Result<SourceFunction[], UnmatchedSelector> =>
 {
   const unmatched = selectors.find((selector) =>
   {
-    return !functions.some((functionContract) => isSelected(functionContract, selector));
+    return !functions.some((sourceFunction) => isSelected(sourceFunction, selector));
   });
 
   if (unmatched !== undefined)
@@ -93,6 +86,6 @@ export const selectFunctions = (
     success: true,
     value: selectors.length === 0
       ? functions
-      : functions.filter((functionContract) => selectors.some((selector) => isSelected(functionContract, selector))),
+      : functions.filter((sourceFunction) => selectors.some((selector) => isSelected(sourceFunction, selector))),
   };
 };
