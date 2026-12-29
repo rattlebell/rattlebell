@@ -46,7 +46,7 @@ export type ToolHost = {
   // The PATH of the tool, on which it finds a C compiler for a program with C code.
   pathVariable: string;
   // Where the tool finds the folders of a run; null where it finds each at its path of this machine.
-  folders: ContainerFolders | null;
+  containerFolders: ContainerFolders | null;
   startTool: StartTool;
 };
 

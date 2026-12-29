@@ -257,7 +257,7 @@ export const createCheckerProofSystem = (host: Pick<ToolHost, 'pathVariable' | '
   return createCargoRattle({
     pythonPath: PYTHON_PATH,
     pathVariable: host.pathVariable,
-    folders: null,
+    containerFolders: null,
     startTool: host.startTool,
   });
 };

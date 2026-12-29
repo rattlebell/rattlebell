@@ -55,9 +55,9 @@ type ToolPlaces = {
 };
 
 // The places of a run as the programs of the toolchain name them.
-export const getToolPlaces = (host: { folders: ContainerFolders | null; }, run: RunFolders): ToolPlaces =>
+export const getToolPlaces = (host: { containerFolders: ContainerFolders | null; }, run: RunFolders): ToolPlaces =>
 {
-  const { toolchainFolderPath, workFolderPath } = host.folders ?? {
+  const { toolchainFolderPath, workFolderPath } = host.containerFolders ?? {
     toolchainFolderPath: run.toolchain.folderPath,
     workFolderPath: run.workFolderPath,
   };

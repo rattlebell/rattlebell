@@ -22,7 +22,7 @@ const buildSpecParams = (
     host: {
       pythonPath: '/usr/bin/python3',
       pathVariable: '/usr/bin:/bin',
-      folders: containerFolders,
+      containerFolders: containerFolders,
       startTool: async (params) => ({ success: true, value: await runSpecTool(params) }),
     },
     run: { toolchain: buildSampleToolchain('/toolchain'), workFolderPath: '/work' },

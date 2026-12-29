@@ -382,8 +382,7 @@ export const findNativeProgramMachine = (host: CompilerHost, cpuInfoText: string
   return {
     kind: 'neither',
     reason: reason,
-    // Without WSL2_NOTE also on Windows, whose processor is another one than x86-64 here: Linux in WSL2 runs no
-    // published program on it either.
+    // A machine of Windows that comes here is not x86-64, so Linux in WSL2 runs no published program on it either.
     runElsewhereFix: PROGRAM_MACHINE_FIX,
   };
 };
