@@ -7,16 +7,20 @@ import type { VersionCheckState } from '@rattlebell/contract/checks';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
 
+import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
   buildSpecVersionAdvisory,
+  specCompiler,
   specDeprecation,
+  specOtherCompiler,
 } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { InfoResult } from './info.ts';
 
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -75,6 +79,161 @@ const runInfo = async (positionals: string[], answers: Response[], cwd = '/proje
 
 describe('bell info', () =>
 {
+  const exact = '@acme/file_path@1.2.3';
+  const refused = buildInfoDocument([
+    buildInfoVersion({ version: '1.2.3', platform: 'refused' }),
+    buildInfoVersion({ version: '1.4.0', platform: 'accepted' }),
+  ]);
+  const latest = {
+    name: 'acme__file_path',
+    version: '1.2.3',
+    compiler: specCompiler,
+    queuedAt: '2026-01-01T00:00:00.000Z',
+    progress: 'queued',
+  };
+  const checkUrl = `https://r.test/api/v1/packages/acme__file_path/versions/1.2.3/checks/${
+    encodeURIComponent(formatCompilerKey(specCompiler))
+  }`;
+
+  it('shows the latest refusal of one version, with the goal, its place and the unlisted count', async () =>
+  {
+    const finished = {
+      ...latest,
+      progress: 'finished',
+      finishedAt: '2026-01-01T00:00:10.000Z',
+      dependencies: {},
+      answer: {
+        state: 'refused',
+        cause: {
+          kind: 'goals-unproved',
+          goalCount: 3,
+          goals: [{
+            place: { path: 'src/lib.rt', line: 12, column: 5 },
+            functionName: 'sum_positive',
+            message: 'postcondition might not hold',
+          }],
+        },
+      },
+      provenance: null,
+      checkerImage: null,
+    };
+    const run = await runInfo([exact], [Response.json(refused), Response.json(downloads), Response.json(finished)]);
+    const info = getSpecValue(run.outcome);
+    const text = drawSpecResult(infoCommand, info).plain;
+
+    expect(run.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL, checkUrl]);
+    expect(info.document.versions.map((version) => version.version)).toEqual(['1.2.3']);
+    expect(info.tooYoung).toEqual([youngVersion]);
+    expect(info).toMatchObject({ versionDetail: { version: '1.2.3', latestCheck: finished } });
+    expect(text).toContain('src/lib.rt:12:5 in sum_positive');
+    expect(text).toContain('postcondition might not hold');
+    expect(text).toContain('2 more goals not listed');
+    expect(text).not.toContain('Newest');
+    expect(text).not.toContain('1.4.0');
+  });
+
+  it('keeps the listed verdict distinct from a later run still in the queue', async () =>
+  {
+    const run = await runInfo(['acme__file_path@1.2.3'], [
+      Response.json(refused),
+      Response.json(downloads),
+      Response.json(latest),
+    ]);
+    const text = drawSpecResult(infoCommand, getSpecValue(run.outcome)).plain;
+
+    expect(text).toContain('refused');
+    expect(text).toContain('queued');
+  });
+
+  it.each([
+    new Response('temporarily unavailable', { status: 503 }),
+    Response.json({ ...latest, name: 'other' }),
+    Response.json({ ...latest, version: '1.0.0' }),
+    Response.json({ ...latest, compiler: specOtherCompiler }),
+  ])('retains the document without a detail that failed to load or belongs to another check %#', async (answer) =>
+  {
+    const run = await runInfo([exact], [Response.json(refused), Response.json(downloads), answer]);
+
+    expect(getSpecValue(run.outcome)).toMatchObject({ versionDetail: { version: '1.2.3', latestCheck: null } });
+    expect(run.noticeTexts).toHaveLength(1);
+  });
+
+  it('asks for no check when the version has none', async () =>
+  {
+    const unchecked = buildInfoDocument([buildInfoVersion({ version: '1.2.3', platform: 'not-checked' })]);
+    const run = await runInfo([exact], [Response.json(unchecked), Response.json(downloads)]);
+
+    expect(getSpecValue(run.outcome)).toMatchObject({ versionDetail: { version: '1.2.3', latestCheck: null } });
+    expect(run.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
+    expect(run.noticeTexts).toEqual([]);
+  });
+
+  it('names the missing version and suggests listing the package', async () =>
+  {
+    const run = await runInfo(['@acme/file_path@2.0.0'], [Response.json(refused), Response.json(downloads)]);
+
+    expect(getSpecError(run.outcome).code).toBe('version-unsatisfied');
+    expect(getSpecError(run.outcome).message).toContain('@acme/file_path@2.0.0');
+    expect(getSpecError(run.outcome).fix).toContain('bell info --registry https://r.test @acme/file_path');
+    expect(run.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
+  });
+
+  it('refuses a range without asking the registry', async () =>
+  {
+    const run = await runInfo(['@acme/file_path@^1.0.0'], []);
+
+    expect(getSpecError(run.outcome).code).toBe('invalid-request');
+    expect(run.requestedUrls).toEqual([]);
+  });
+
+  it('uses the check that decides the listed state even with a newer pending one', async () =>
+  {
+    const several = buildInfoDocument([buildInfoVersion({
+      version: '1.2.3',
+      platform: [{ compiler: specOtherCompiler, state: 'refused' }, { compiler: specCompiler, state: 'pending' }],
+    })]);
+    const run = await runInfo([exact], [
+      Response.json(several),
+      Response.json(downloads),
+      Response.json({ ...latest, compiler: specOtherCompiler }),
+    ]);
+
+    expect(run.requestedUrls.at(-1)).toContain(encodeURIComponent(formatCompilerKey(specOtherCompiler)));
+    expect(run.noticeTexts).toEqual([]);
+  });
+
+  it('shows a running check for a version without a verdict', async () =>
+  {
+    const pending = buildInfoDocument([buildInfoVersion({ version: '1.2.3', platform: 'pending' })]);
+    const run = await runInfo([exact], [
+      Response.json(pending),
+      Response.json(downloads),
+      Response.json({ ...latest, progress: 'running', startedAt: latest.queuedAt, dependencies: {} }),
+    ]);
+
+    expect(drawSpecResult(infoCommand, getSpecValue(run.outcome)).plain).toContain('running');
+    expect(run.requestedUrls.at(-1)).toBe(checkUrl);
+  });
+
+  it('uses the recorded verdict alone offline', async () =>
+  {
+    const spec = buildRecordingSpecContext({
+      cwd: '/project',
+      answers: [Response.json(refused), Response.json(downloads)],
+    });
+    const info = getSpecValue(
+      await infoCommand.run({ options: {}, positionals: [exact] }, {
+        ...spec.context,
+        offline: { getOldestLoadTime: () => null },
+      }),
+    );
+
+    expect(info.versionDetail).toEqual({ version: '1.2.3', latestCheck: null });
+    expect(drawSpecResult(infoCommand, info).plain).toContain('refused');
+    expect(spec.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
+    expect(listSpecNoticeTexts(spec.reportedEvents)).toEqual([]);
+  });
+
   it.each(['@acme/file_path', 'acme__file_path', '@Acme/File_Path'])(
     'asks the registry for %s as acme__file_path and answers its document with its weekly downloads',
     async (name) =>

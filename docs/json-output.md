@@ -263,6 +263,8 @@ The result of `bell install`, of `bell fetch`, of `bell update`, and of `bell ou
 
 In the result of `bell info`, each version of the `document` holds its `deprecation`, or `null`.
 
+With an [exact version](/docs/finding-packages#the-check-of-one-version), `bell info` limits `document.versions` and `tooYoung` to that version. It adds `versionDetail` with the requested `version` and the `latestCheck`. Its `progress` is `queued`, `running` or `finished`. Only a finished run holds an `answer` with the state and cause. The field `latestCheck` is `null` if the version has no matching check, the run is unavailable or the command is offline. The count in `weeklyDownloads` is for the whole package.
+
 The result of `bell deprecate` holds the `name` of the package, the `versions` it marked, and the `deprecation` they hold now. The result of `bell undeprecate` holds the same with `null` as the `deprecation`.
 
 ## Security advisories

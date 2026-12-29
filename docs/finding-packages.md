@@ -72,6 +72,16 @@ The versions stand in the order of their numbers, the lowest first. A version pu
 
 An unpublished version keeps its line, because its number stays taken; see [Unpublishing](/docs/unpublishing).
 
+### The check of one version
+
+```sh
+bell info @acme/file_path@1.2.3
+```
+
+Give an exact version to see its row and the latest run of the platform check for that row. For a refused proof, the report names the unproved goals the registry lists, with their functions and source locations. Weekly downloads still count the whole package.
+
+The table gives the state used to decide whether to take the version. A later run can be queued or running while an earlier verdict still counts. With `--offline`, only the saved table is available. If the registry cannot supply the latest run, `bell` says so and keeps the table. A version missing from the package document ends the command with `version-unsatisfied`.
+
 To see the functions a package offers, with their contracts, run `bell docs <name>`; see [Documenting](/docs/documenting).
 
 ## The website
