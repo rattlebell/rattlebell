@@ -8,7 +8,7 @@ This page explains how to try the extension of rattlebell for VS Code, which hel
 
 The extension is in no store yet, neither the Visual Studio Marketplace nor Open VSX. You install it from a file, `rattlebell-vscode.vsix`, and there are two ways to get it.
 
-**Download it.** Sign in to GitHub, open the newest successful [run of CI on main](https://github.com/rattlebell/rattlebell/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess), and download the artifact `rattlebell-vscode`. It is a zip archive with the file in it. GitHub deletes an artifact after some time, so take a recent run.
+**Download it.** Sign in to GitHub, open the newest successful [run of Publish CLI](https://github.com/rattlebell/rattlebell/actions/workflows/publish-cli.yml?query=is%3Asuccess), and download the artifact `rattlebell-vscode`. It is a zip archive with the file in it. GitHub deletes an artifact after some time, so take a recent run.
 
 **Build it.** In a checkout of [the repository](https://github.com/rattlebell/rattlebell), with the Node.js and the pnpm its `.tool-versions` pins:
 

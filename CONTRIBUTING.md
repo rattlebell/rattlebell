@@ -153,7 +153,7 @@ Then run the specs again without `--update`, since one document has to hold for 
 
 To add a release, first give it an entry on top of the table `recordedCompilerIntegrities` in `src/cargo-rattle/recorded-runs.fixtures.ts`, then record every case against it. The run without an entry fails, and its message names the hash.
 
-The specs named `*.end-to-end.spec.ts` in `apps/cli` run `bell` against the real compiler, with the toolchain of the real registry; the comment at the top of each says what it does. `pnpm test` leaves them out, and CI runs them on every pull request. To run them yourself:
+The specs named `*.end-to-end.spec.ts` in `apps/cli` run `bell` against the real compiler, with the toolchain of the real registry; the comment at the top of each says what it does. `pnpm test` leaves them out, and CI runs them for the tag of a release. To run them yourself:
 
 ```sh
 pnpm --filter rattlebell run test:real-toolchain
@@ -189,7 +189,7 @@ The description of a key stands word for word in the section of its top-level ke
   pnpm --filter @rattlebell/checker exec vitest run isolation/recipe.spec.ts --update
   ```
 
-- `check-watched-files.ts` fails a pull request that changes a file the isolation rests on and leaves the recipe as it was. Add a case for what changed, which changes the recipe, or say in a line of `apps/checker/isolation/still-valid.md` why the results from before stay valid. A new file below `apps/checker/src` is watched too, until an exemption in `watched-files.ts` names what holds it instead. A `.spec.ts` there is never watched, since the image holds none.
+- `check-watched-files.ts` fails the tag of a release that changes a file the isolation rests on since the release before and leaves the recipe as it was. Run it on your commits with `node apps/checker/isolation/check-watched-files.ts origin/main`. Add a case for what changed, which changes the recipe, or say in a line of `apps/checker/isolation/still-valid.md` why the results from before stay valid. A new file below `apps/checker/src` is watched too, until an exemption in `watched-files.ts` names what holds it instead. A `.spec.ts` there is never watched, since the image holds none.
 
 A case that promises something else than before takes a new name. The cases of the image run in CI, as root in the built image; to run them yourself:
 
@@ -220,9 +220,9 @@ To try a change, add your checkout as a marketplace in Claude Code and install t
 
 ## Pull requests
 
-Anyone may open a pull request, from a fork into `main`. No check is required on it: the workflows of a pull request from outside run only once a maintainer approves them, so run `pnpm run check` before you open it.
+Anyone may open a pull request, from a fork into `main`. No workflow runs on it, nor on a push to `main`: all checks run for the tag of a release. So run `pnpm run check` before you open it. A maintainer can start a workflow for a branch of this repository by hand, such as `gh workflow run ci.yml --ref <branch>`.
 
-Its title has the form `<type>(<scope>): <summary>`, such as `fix(cli): name the package that holds an install back`, since the changelog is written from the titles. [The changelog](apps/cli/RELEASING.md#the-changelog) says which scope a title takes and which types reach it.
+Its title has the form `<type>(<scope>): <summary>`, such as `fix(cli): name the package that holds an install back`, since the changelog is written from the titles. `node apps/cli/release/check-pull-request-title.ts '<title>'` checks it. [The changelog](apps/cli/RELEASING.md#the-changelog) says which scope a title takes and which types reach it.
 
 ## Conduct and license
 

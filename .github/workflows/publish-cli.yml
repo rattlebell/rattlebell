@@ -1,8 +1,8 @@
 name: Publish CLI
 
-# A tag builds the binaries of bell, publishes it to npm, makes its release on GitHub, points the other package managers
-# at that release, and starts the update of the Homebrew tap. Each step is a job of its own, so one that failed runs
-# again alone, and each token reaches the one job that needs it.
+# A tag runs every check of the repository, builds the binaries of bell, publishes it to npm, makes its release on
+# GitHub, points the other package managers at that release, and starts the update of the Homebrew tap. Each step is a
+# job of its own, so one that failed runs again alone, and each token reaches the one job that needs it.
 # The trusted publisher of rattlebell on npmjs.com names this file, so a rename breaks the publish.
 on:
   push:
@@ -44,6 +44,29 @@ jobs:
           path: ${{ runner.temp }}/npm-package
           if-no-files-found: error
 
+  # No pull request and no push to main runs a check, so all of them run here. The two that test this commit hold npm
+  # back.
+  ci:
+    needs: pack
+    uses: ./.github/workflows/ci.yml
+
+  docker-on-windows:
+    needs: pack
+    uses: ./.github/workflows/docker-on-windows.yml
+
+  # These three also rest on what is published already or on other services, so they report and hold nothing back.
+  install-script:
+    needs: pack
+    uses: ./.github/workflows/install-script.yml
+
+  nix:
+    needs: pack
+    uses: ./.github/workflows/nix.yml
+
+  wsl2:
+    needs: pack
+    uses: ./.github/workflows/wsl2.yml
+
   # Before npm, so a target that fails holds the publish back, which nobody can take back.
   binaries:
     needs: pack
@@ -59,6 +82,8 @@ jobs:
     needs:
       - pack
       - binaries
+      - ci
+      - docker-on-windows
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The OIDC token npm trusts goes to this job and to the job attest of the binaries alone. Neither installs a package

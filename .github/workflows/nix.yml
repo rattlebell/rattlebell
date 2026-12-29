@@ -1,15 +1,10 @@
 name: Nix
 
-# Builds the package of flake.nix and starts bell from it. The commit in which Publish CLI writes
-# packaging/nix/release.json starts no run here, since a push with the token of a run starts none.
+# Builds the package of flake.nix and starts bell from it. Publish CLI calls this for a tag, where it still reads the
+# release before, since Publish CLI writes packaging/nix/release.json only later. Start it by hand after a change of
+# flake.nix or flake.lock: gh workflow run nix.yml --ref <branch>.
 on:
-  pull_request:
-    paths:
-      - .github/workflows/nix.yml
-      - apps/cli/package.json
-      - flake.lock
-      - flake.nix
-      - packaging/nix/**
+  workflow_call:
   workflow_dispatch:
 
 permissions:

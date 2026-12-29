@@ -67,7 +67,13 @@ Where `CHANGELOG.md` already holds the section of the version, the script writes
 
 Push no tag for a `bell` that takes a key of a published `rattlebell.json` the registry in production does not know yet, such as `readme`. That registry refuses a manifest with a key it does not know, so every publish of a package that names the key would fail.
 
-While the repository variable `SKIP_MACOS_RUNS` is `true`, start the build of [the binaries](#5-the-binaries) by hand on main first, and push the tag once that run passed: no pull request built those of macOS.
+No pull request and no push to main runs a check, so the tag is the first to run them all. To find a fault before the tag, start the two that hold a publish back, and the build of [the binaries](#5-the-binaries), by hand on main:
+
+```sh
+gh workflow run ci.yml --ref main
+gh workflow run docker-on-windows.yml --ref main
+gh workflow run binaries.yml --ref main
+```
 
 On main, at the merged commit of the version, from the root of the repository:
 
@@ -79,6 +85,8 @@ git push origin cli-v<version>
 The tag starts a run of `Publish CLI` under Actions of the repository. Its jobs:
 
 - `pack` runs `pnpm run check`, checks the tag, and packs the version.
+- `ci` and `docker-on-windows` call the workflows `CI` and `Docker on Windows`, which test the commit of the tag.
+- `install-script`, `nix`, and `wsl2` call the workflows of these names. They also rest on what is published already, so they hold nothing back.
 - `binaries` calls the workflow `Binaries`, `.github/workflows/binaries.yml`, which builds and checks [the binaries](#5-the-binaries), writes `SHA256SUMS`, and attests the archives.
 - `npm` publishes the package of `pack`.
 - `github-release` makes the release `bell <version>` on GitHub, with the section of the version in `CHANGELOG.md` as its text, and attaches the archives and `SHA256SUMS`.
@@ -86,9 +94,9 @@ The tag starts a run of `Publish CLI` under Actions of the repository. Its jobs:
 - `package-managers` waits until npm serves the package, and commits those files to `packaging` on main.
 - `homebrew-tap` waits until npm serves the version, and starts the update of [the tap](#3-the-tap).
 
-The binary of one system that fails holds the whole publish back: nothing reaches npm before all five pass. The last three jobs hold nothing back.
+A failure in `ci` or `docker-on-windows`, or of the binary of one system, holds the whole publish back: nothing reaches npm before all of them pass. The last three jobs hold nothing back.
 
-When a job after `pack` fails, run it again through "Re-run failed jobs". Where a binary fails because of the code, that does not help: delete the tag, fix the code through a pull request, and tag its merged commit. Once npm holds the version, "Re-run all jobs" ends at the check of the tag.
+When a job after `pack` fails, run it again through "Re-run failed jobs". Where a check or a binary fails because of the code, that does not help: delete the tag, fix the code through a pull request, and tag its merged commit. Once npm holds the version, "Re-run all jobs" ends at the check of the tag.
 
 A version with a prerelease part, such as `0.2.0-beta.1`, takes the dist-tag `next`; every other version takes `latest`, which npm installs when no version is named. On GitHub, the first is marked as a prerelease, and the other as the latest release.
 
@@ -165,30 +173,31 @@ The job `homebrew-tap` starts that workflow. Its hourly schedule is the fallback
 
 The website has to serve `/install.ps1` before a release of `bell` or a deploy of `install.sh` or the docs names it: on Windows, the update notice of `bell` and its error for an unsupported Node.js print that address, and so do `install.sh` and [Install the CLI](../../docs/install-the-cli.md#powershell). The two READMEs, which GitHub shows from the merge on, name npm alone for Windows until the address answers.
 
-Both scripts pin the Node.js they install. When `.tool-versions` moves to another Node.js, change both in the same pull request, with the lines of the same archives in `https://nodejs.org/dist/v<version>/SHASUMS256.txt`: `NODE_VERSION` and `NODE_CHECKSUMS` in `install.sh`, `$nodeVersion` and `$nodeChecksum` in `install.ps1`. The workflow `Install script`, `.github/workflows/install-script.yml`, fails while they differ, and runs the scripts on macOS, Linux, and Windows. A pull request leaves macOS out while the repository variable `SKIP_MACOS_RUNS` is `true`; a start by hand, `gh workflow run install-script.yml --ref <branch>`, never does.
+Both scripts pin the Node.js they install. When `.tool-versions` moves to another Node.js, change both in the same pull request, with the lines of the same archives in `https://nodejs.org/dist/v<version>/SHASUMS256.txt`: `NODE_VERSION` and `NODE_CHECKSUMS` in `install.sh`, `$nodeVersion` and `$nodeChecksum` in `install.ps1`. The workflow `Install script`, `.github/workflows/install-script.yml`, fails while they differ, and runs the scripts on macOS, Linux, and Windows. It runs for a tag, once a week, and by hand: `gh workflow run install-script.yml --ref <branch>`.
 
 ## 5. The binaries
 
-`build:binary` makes `bell` one file as a [single executable application](https://nodejs.org/docs/latest-v24.x/api/single-executable-applications.html) of Node.js: it holds the bundle and the Node.js that `.tool-versions` pins. `check:binary` unpacks the archive and holds its output to that of the npm bundle. The workflow `Binaries` runs both on each system, for a pull request that touches the CLI too, which leaves macOS out while `SKIP_MACOS_RUNS` is `true`. A release and a start by hand, `gh workflow run binaries.yml --ref <branch>`, always build all five.
+`build:binary` makes `bell` one file as a [single executable application](https://nodejs.org/docs/latest-v24.x/api/single-executable-applications.html) of Node.js: it holds the bundle and the Node.js that `.tool-versions` pins. `check:binary` unpacks the archive and holds its output to that of the npm bundle. The workflow `Binaries` runs both on each of the five systems, for a release and for a start by hand, `gh workflow run binaries.yml --ref <branch>`.
 
 `bun build --compile` was the other way. Both binaries ran `install`, `add`, and `check` like the npm package, but the one of Bun 1.4.5 runs `bell` on another runtime: `bell pack` gave a tarball of another integrity, and four specs failed. The one of Node.js runs on what the npm package runs on, starts about as fast, and its archive is smaller.
 
-When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel`, by a start by hand where the pull request leaves it out. Node.js skips its own tests of the feature on Intel Macs. The program goes into a segment of its own, whose load command needs 152 bytes of free room in the header of the executable. A Node.js without that room gives a `bell` that crashes at its start, as the Intel build of 24.24.0 would, and the job fails: stay with a Node.js whose job passes.
+When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel`, by a start by hand. Node.js skips its own tests of the feature on Intel Macs. The program goes into a segment of its own, whose load command needs 152 bytes of free room in the header of the executable. A Node.js without that room gives a `bell` that crashes at its start, as the Intel build of 24.24.0 would, and the job fails: stay with a Node.js whose job passes.
 
 ## 6. The package managers
 
 `write-package-manifests.ts` writes every file a package manager reads of a release into `packaging`, from the version and the checksums of the release, so nobody copies a hash. The release commits them to main itself. When the job `package-managers` fails, main keeps the files of the release before, which still install; run it again through "Re-run failed jobs". It fails on purpose when a newer release came out since.
 
-`check:package-managers` installs and updates the archive of `build:binary` through the real mise, Scoop, and winget, from a stand-in of the release on the same machine. It cannot try `winget upgrade`, which finds only what came from a source of winget. The workflow `Binaries` runs it on each system for a pull request, and never for a tag, so no package manager holds a publish back.
+`check:package-managers` installs and updates the archive of `build:binary` through the real mise, Scoop, and winget, from a stand-in of the release on the same machine. It cannot try `winget upgrade`, which finds only what came from a source of winget. The workflow `Binaries` runs it on each system for a start by hand, and never for a tag, so no package manager holds a publish back.
 
 ### Nix
 
 `flake.nix` builds the npm package that `packaging/nix/release.json` names. It takes neither the binary, which would need a patch on NixOS, nor the sources, whose build would start code no release holds.
 
-A release needs no step. `flake.lock` pins nixpkgs, and with it the Node.js that runs `bell`; renew it now and then through a pull request, which the workflow `Nix`, `.github/workflows/nix.yml`, checks:
+A release needs no step. `flake.lock` pins nixpkgs, and with it the Node.js that runs `bell`; renew it now and then through a pull request, and check its branch with the workflow `Nix`, `.github/workflows/nix.yml`:
 
 ```sh
 nix flake update
+gh workflow run nix.yml --ref <branch>
 ```
 
 ### Scoop
@@ -219,9 +228,9 @@ winget install --manifest manifests/r/rattlebell/rattlebell/<version>
 
 Where a rebase left no number, add the full id on main of the commit that carries the title and the pull request number to `rebasedPullRequestNumbers` in [changelog.ts](release/changelog.ts). The id before the rebase may differ. The script can then find it offline, including when a release left the change for a later one.
 
-A title has the form `<type>(<scope>): <summary>` with exactly one scope, and the workflow `Pull request title`, `.github/workflows/pull-request-title.yml`, refuses any other; `release/pull-request-title.ts` holds the form and its types. The scope `cli` says that a user of `bell` notices the change, wherever its code lies: a fix in `packages/archive` that a user notices is `fix(cli): ...`. Work on the CLI that no user notices takes a type the changelog does not read, such as `refactor(cli): ...`; `release/changelog.ts` holds which types it reads and the heading of each. A `!` before the colon puts a title of the scope `cli` under the breaking changes, whatever its type.
+A title has the form `<type>(<scope>): <summary>` with exactly one scope, and `node apps/cli/release/check-pull-request-title.ts '<title>'` refuses any other. No workflow runs it, so look at the title before you merge; `release/pull-request-title.ts` holds the form and its types. The scope `cli` says that a user of `bell` notices the change, wherever its code lies: a fix in `packages/archive` that a user notices is `fix(cli): ...`. Work on the CLI that no user notices takes a type the changelog does not read, such as `refactor(cli): ...`; `release/changelog.ts` holds which types it reads and the heading of each. A `!` before the colon puts a title of the scope `cli` under the breaking changes, whatever its type.
 
-GitHub proposes `Revert "..."` as the title of a revert, which the workflow refuses: write it as `revert(<scope>): ...`, or, where a user of `bell` notices the revert, as the `fix(cli): ...` or `feat(cli): ...` that says what changes for them.
+GitHub proposes `Revert "..."` as the title of a revert, which that check refuses: write it as `revert(<scope>): ...`, or, where a user of `bell` notices the revert, as the `fix(cli): ...` or `feat(cli): ...` that says what changes for them.
 
 ## The licence
 

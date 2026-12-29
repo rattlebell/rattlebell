@@ -1,20 +1,14 @@
 name: CI
 
-# A pull request from a fork runs this with a read-only token and no secret. Keep it so: no pull_request_target, no
-# secret, and every action pinned by its commit SHA.
+# On no pull request and on no push to main. Publish CLI calls this for a tag, and npm gets nothing before it passed. By
+# hand for a branch: gh workflow run ci.yml --ref <branch>. It gets no secret, and every action is pinned by its commit
+# SHA.
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
-
-# A push to a pull request cancels the run of its commit before. A run of main has a group of its own, the id of the
-# run, so nothing cancels it.
-concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 
 jobs:
   check:
@@ -24,12 +18,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # A pull request runs on its merge commit, whose first parent is the base the watched files compare with.
-          fetch-depth: 2
+          # The whole history with its tags, since the watched files compare with the release before.
+          fetch-depth: 0
       - uses: ./.github/actions/check-workspace
       - name: Hold a change of the isolation to a new recipe or a reason
-        if: github.event_name == 'pull_request'
-        run: node apps/checker/isolation/check-watched-files.ts HEAD^1
+        run: node apps/checker/isolation/check-watched-files.ts "$(git describe --tags --match 'cli-v*' --abbrev=0 HEAD^)"
       # The build fails when a bundled package has no notice to ship, so it runs here and not first at the tag.
       - run: pnpm --filter rattlebell run build
 
