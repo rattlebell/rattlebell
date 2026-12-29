@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -7,8 +7,6 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
-import type { Version } from '@rattlebell/contract/versions';
-import type { ContractsOutcome, ProofRun } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
@@ -16,12 +14,12 @@ import type { BisectOutcome, BisectResult } from '../resolve/bisect/bisect-resul
 import type { BisectInputs } from '../resolve/bisect/changes.ts';
 import type { SpecMachine } from '../testing/locked-project.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
+import type { SpecVersions } from '../testing/version-prover.ts';
 
 import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
-import { compareVersions } from '@rattlebell/contract/versions';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
@@ -30,14 +28,22 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specListedRelease, specLockedRelease } from '../testing/compiler-release.ts';
 import { toSpecVersion } from '../testing/dependency-commands.ts';
+import { loadSpecFolderContents } from '../testing/folder-contents.ts';
 import { createSpecMachine } from '../testing/locked-project.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { buildSpecAppLockfile, buildSpecCrateManifest } from '../testing/project-crates.ts';
-import { createSpecProofSystem, specAcceptedAnswer, specOpenGoal } from '../testing/proof-system.ts';
+import { specAcceptedAnswer } from '../testing/proof-system.ts';
 import { listLeftWorkFolders } from '../testing/resolved-packages.ts';
 import { serveSpecArchives, serveSpecToolchainList, serveSpecVersions } from '../testing/served-answers.ts';
 import { serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolderOfFiles } from '../testing/temporary-folder.ts';
+import {
+  createSpecVersionProver,
+  isSpecVersionAtLeast,
+  specEmptyContracts,
+  specRefusedAnswer,
+  specUndecidedAnswer,
+} from '../testing/version-prover.ts';
 import { bisectProject } from './bisect-run.ts';
 
 type SpecServedVersion = {
@@ -60,18 +66,6 @@ type SpecMoves = {
   locals?: Record<string, { path: string; dependencies: Record<string, string>; }>;
 };
 
-type SpecVersions = Record<string, Version>;
-
-const refusedAnswer: CheckAnswer = {
-  state: 'refused',
-  cause: { kind: 'goals-unproved', goals: [specOpenGoal], goalCount: 1 },
-};
-
-const undecidedAnswer: CheckAnswer = {
-  state: 'undecided',
-  cause: { kind: 'no-verdict', message: 'the prover stopped' },
-};
-
 const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 90 } };
 
 const machineError: BellError = { code: 'docker-run-failed', message: 'Docker refused.', fix: 'Start Docker.' };
@@ -83,60 +77,16 @@ const listServed = (...versions: string[]): SpecServedVersion[] =>
   return versions.map((version) => ({ version: version }));
 };
 
-const getSpecVersions = (run: ProofRun): SpecVersions =>
-{
-  return Object.fromEntries(run.project.crates.map((crate) => [crate.name, crate.version]));
-};
-
-const isAtLeast = (version: Version | undefined, least: string): boolean =>
-{
-  return version !== undefined && compareVersions(version, toSpecVersion(least)) >= 0;
-};
-
 const isSpecVersions = (versions: SpecVersions, expected: Record<string, string>): boolean =>
 {
   return Object.entries(expected).every(([name, version]) => versions[name] === version);
 };
 
-const emptyContracts: BellResult<ContractsOutcome> = {
-  success: true,
-  value: { kind: 'loaded', functions: [], types: [] },
-};
-
-// Every package is accepted but the project, whose answer follows from the versions below it. An error is one of the run.
-const createProver = (params: {
-  answerProject: (versions: SpecVersions, run: ProofRun) => CheckAnswer | BellError | Promise<CheckAnswer | BellError>;
-  loadContracts?: (version: string) => BellResult<ContractsOutcome>;
-}): SpecProofSystem =>
-{
-  return createSpecProofSystem({
-    proveProject: async (run) =>
-    {
-      const answer = await params.answerProject(getSpecVersions(run), run);
-
-      if ('code' in answer)
-      {
-        return { success: false, error: answer };
-      }
-
-      const root = getRootCrate(run.project);
-      const crates = run.project.crates.map((crate) =>
-      {
-        return { name: crate.name, version: crate.version, answer: crate === root ? answer : specAcceptedAnswer };
-      });
-
-      return { success: true, value: { crates: crates } };
-    },
-    loadContracts: (run) =>
-    {
-      return Promise.resolve(params.loadContracts?.(getRootCrate(run.project).version) ?? emptyContracts);
-    },
-  });
-};
-
 const proveBroken = (isBroken: (versions: SpecVersions) => boolean): SpecProofSystem =>
 {
-  return createProver({ answerProject: (versions) => isBroken(versions) ? refusedAnswer : specAcceptedAnswer });
+  return createSpecVersionProver({
+    answerProject: (versions) => isBroken(versions) ? specRefusedAnswer : specAcceptedAnswer,
+  });
 };
 
 const serveSpecMoves = (packages: SpecMoves['packages']): LockedRegistryVersion[] =>
@@ -308,7 +258,7 @@ const buildFiveMoves = (): SpecMoves =>
 
 const isGeometryBroken = (versions: SpecVersions): boolean =>
 {
-  return isAtLeast(versions['geometry'], '2.1.0');
+  return isSpecVersionAtLeast(versions['geometry'], '2.1.0');
 };
 
 // Without the one of a machine that downloads the toolchain first.
@@ -340,16 +290,6 @@ const getFoundOutcome = (result: BisectResult): Extract<BisectOutcome, { kind: '
   return result.outcome;
 };
 
-const loadFolderContents = async (folderPath: string): Promise<Record<string, string>> =>
-{
-  const entries = await readdir(folderPath, { withFileTypes: true, recursive: true });
-  const filePaths = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
-
-  return Object.fromEntries(
-    await Promise.all(filePaths.toSorted().map(async (path) => [path, await readFile(path, 'base64')] as const)),
-  );
-};
-
 const expectNoWorkFolder = async (project: SpecBisectProject): Promise<void> =>
 {
   expect(await listLeftWorkFolders(project.getStore())).toEqual([]);
@@ -379,8 +319,8 @@ describe('bisectProject', () =>
   {
     const scale = buildSpecFunction('geometry::scale');
     const guardedScale = buildSpecFunction('geometry::scale', { clauses: [buildSpecClause('requires', 'n > 0')] });
-    const proofSystem = createProver({
-      answerProject: (versions) => isGeometryBroken(versions) ? refusedAnswer : specAcceptedAnswer,
+    const proofSystem = createSpecVersionProver({
+      answerProject: (versions) => isGeometryBroken(versions) ? specRefusedAnswer : specAcceptedAnswer,
       loadContracts: (version) =>
       {
         const functions = version === '2.1.0' ? [guardedScale] : [scale];
@@ -389,7 +329,7 @@ describe('bisectProject', () =>
       },
     });
     const project = await createSpecBisectProject(proofSystem, { 'app/rattlebell.json': '{}', 'app/notes.txt': 'n' });
-    const contentsBefore = await loadFolderContents(dirname(project.projectFolderPath));
+    const contentsBefore = await loadSpecFolderContents(dirname(project.projectFolderPath));
 
     const result = getSpecValue(await project.run(geometryAmongThree, { timeoutSeconds: 90 }));
 
@@ -411,7 +351,7 @@ describe('bisectProject', () =>
               changes: [{ tier: 'weaker', path: 'geometry::scale' }],
             },
           }],
-          unproved: [{ name: 'app', answer: refusedAnswer }],
+          unproved: [{ name: 'app', answer: specRefusedAnswer }],
           leftOut: [],
         }],
         openPartners: [],
@@ -437,7 +377,7 @@ describe('bisectProject', () =>
       label: 'Comparing the contracts of geometry 2.0.0 and 2.1.0',
       progress: null,
     });
-    expect(await loadFolderContents(dirname(project.projectFolderPath))).toEqual(contentsBefore);
+    expect(await loadSpecFolderContents(dirname(project.projectFolderPath))).toEqual(contentsBefore);
     await expectNoWorkFolder(project);
   });
 
@@ -543,7 +483,7 @@ describe('bisectProject', () =>
   it.each<{ title: string; answer: CheckAnswer; text: string; }>([
     {
       title: 'an undecided version',
-      answer: undecidedAnswer,
+      answer: specUndecidedAnswer,
       text: 'app 1.0.0 is undecided, since the proof system ended without a verdict: the prover stopped.',
     },
     {
@@ -553,7 +493,7 @@ describe('bisectProject', () =>
     },
   ])('steps over $title between, and names it beside the finding', async (testCase) =>
   {
-    const project = await createSpecBisectProject(createProver({
+    const project = await createSpecBisectProject(createSpecVersionProver({
       answerProject: (versions) =>
       {
         if (versions['geometry'] === '2.1.0')
@@ -561,7 +501,7 @@ describe('bisectProject', () =>
           return testCase.answer;
         }
 
-        return versions['geometry'] === '3.0.0' ? refusedAnswer : specAcceptedAnswer;
+        return versions['geometry'] === '3.0.0' ? specRefusedAnswer : specAcceptedAnswer;
       },
     }));
 
@@ -575,15 +515,15 @@ describe('bisectProject', () =>
 
   it('says that states without an answer cost more proofs than announced', async () =>
   {
-    const project = await createSpecBisectProject(createProver({
+    const project = await createSpecBisectProject(createSpecVersionProver({
       answerProject: (versions) =>
       {
         if (versions['geometry'] === '3.0.0')
         {
-          return refusedAnswer;
+          return specRefusedAnswer;
         }
 
-        return versions['geometry'] === '1.0.0' ? specAcceptedAnswer : undecidedAnswer;
+        return versions['geometry'] === '1.0.0' ? specAcceptedAnswer : specUndecidedAnswer;
       },
     }));
     const versions = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '2.0.0', '3.0.0'];
@@ -602,8 +542,8 @@ describe('bisectProject', () =>
     { title: 'earlier', version: '1.0.0', outcome: { kind: 'earlier-unanswered' }, proofCount: 2 },
   ])('finds nothing where the $title versions get no verdict', async (testCase) =>
   {
-    const project = await createSpecBisectProject(createProver({
-      answerProject: (versions) => versions['geometry'] === testCase.version ? undecidedAnswer : refusedAnswer,
+    const project = await createSpecBisectProject(createSpecVersionProver({
+      answerProject: (versions) => versions['geometry'] === testCase.version ? specUndecidedAnswer : specRefusedAnswer,
     }));
 
     const result = getSpecValue(await project.run(geometryAlone));
@@ -734,7 +674,7 @@ describe('bisectProject', () =>
   {
     const answerFailing = (failingVersion: string): SpecProofSystem =>
     {
-      return createProver({
+      return createSpecVersionProver({
         answerProject: (versions) =>
         {
           if (versions['geometry'] === failingVersion)
@@ -742,7 +682,7 @@ describe('bisectProject', () =>
             return machineError;
           }
 
-          return versions['geometry'] === '3.0.0' ? refusedAnswer : specAcceptedAnswer;
+          return versions['geometry'] === '3.0.0' ? specRefusedAnswer : specAcceptedAnswer;
         },
       });
     };
@@ -767,7 +707,7 @@ describe('bisectProject', () =>
     };
     const provedTexts: Record<string, string>[] = [];
     const project = await createSpecBisectProject(
-      createProver({
+      createSpecVersionProver({
         answerProject: async (versions, run) =>
         {
           const ownCrates = run.project.crates.filter((crate) => crate.name !== 'geometry');
@@ -781,7 +721,7 @@ describe('bisectProject', () =>
           await writeFile(join(project.projectFolderPath, 'src/main.rt'), '// edited\n');
           await writeFile(join(project.projectFolderPath, '../shapes/src/lib.rt'), '// edited\n');
 
-          return isGeometryBroken(versions) ? refusedAnswer : specAcceptedAnswer;
+          return isGeometryBroken(versions) ? specRefusedAnswer : specAcceptedAnswer;
         },
       }),
       files,
@@ -807,7 +747,7 @@ describe('bisectProject', () =>
   it('answers with the states so far where an interrupt ends a proof between the ends', async () =>
   {
     const interrupts: unknown[] = [];
-    const proofSystem = createProver({
+    const proofSystem = createSpecVersionProver({
       answerProject: (versions, run) =>
       {
         if (proofSystem.proofRuns.length === 3)
@@ -819,7 +759,7 @@ describe('bisectProject', () =>
           return machineError;
         }
 
-        return isGeometryBroken(versions) ? refusedAnswer : specAcceptedAnswer;
+        return isGeometryBroken(versions) ? specRefusedAnswer : specAcceptedAnswer;
       },
     });
     const project = await createSpecBisectProject(proofSystem);
@@ -835,13 +775,13 @@ describe('bisectProject', () =>
 
   it('keeps the finding and the way back where an interrupt ends the comparison', async () =>
   {
-    const proofSystem = createProver({
-      answerProject: (versions) => isGeometryBroken(versions) ? refusedAnswer : specAcceptedAnswer,
+    const proofSystem = createSpecVersionProver({
+      answerProject: (versions) => isGeometryBroken(versions) ? specRefusedAnswer : specAcceptedAnswer,
       loadContracts: () =>
       {
         interruptProcess();
 
-        return emptyContracts;
+        return specEmptyContracts;
       },
     });
     const project = await createSpecBisectProject(proofSystem);
@@ -888,8 +828,8 @@ describe('bisectProject', () =>
   it('keeps the finding where the way back and the comparison fail', async () =>
   {
     const documentError: BellError = { code: 'registry-unreachable', message: 'No answer.', fix: 'Try again.' };
-    const project = await createSpecBisectProject(createProver({
-      answerProject: (versions) => isGeometryBroken(versions) ? refusedAnswer : specAcceptedAnswer,
+    const project = await createSpecBisectProject(createSpecVersionProver({
+      answerProject: (versions) => isGeometryBroken(versions) ? specRefusedAnswer : specAcceptedAnswer,
       loadContracts: () => ({ success: false, error: machineError }),
     }));
     let isRegistryGone = false;
