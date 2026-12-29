@@ -12,6 +12,7 @@ import type { FetchResult } from './fetch.ts';
 import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
+import { buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.fixtures';
 import { buildCompilerArchivePath } from '@rattlebell/contract/registry-layout';
 
 import { saveManifest } from '../lib/project.ts';
@@ -35,6 +36,7 @@ import {
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import {
   buildSpecDocumentRoute,
+  serveSpecPackage,
   serveSpecToolchainList,
   SPEC_TOOLCHAIN_LIST_ROUTE,
 } from '../testing/served-answers.ts';
@@ -119,6 +121,25 @@ Proof kit                          downloaded
 `);
     expect((await readdir(folderPath)).toSorted()).toEqual(['rattlebell.json', 'rattlebell.lock', 'src']);
     expect(await readFile(join(folderPath, 'rattlebell.lock'), 'utf8')).toBe(lockfileText);
+  });
+
+  it('fetches a version an advisory reaches, and warns of it', async () =>
+  {
+    const advisory = buildSpecVersionAdvisory();
+    const { machine } = await createSpecCheckout();
+
+    serveSpecPackage('geometry', { advisories: [advisory] });
+
+    const fetched = getSpecValue(await runFetchOn(machine));
+
+    expect(fetched.downloaded).toEqual(['geometry', 'shapes']);
+    expect(fetched.advisories).toEqual({
+      affected: [{ name: 'geometry', version: '1.0.0', advisory: advisory }],
+      unserved: [],
+    });
+    expect(drawSpecResult(fetchCommand, fetched).plain).toContain(`warning  Reached by a security advisory: 1 package
+  geometry 1.0.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it is joined to.
+`);
   });
 
   it('loads the documents and the list alone again, since what they say can change', async () =>

@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { VersionYank } from '@rattlebell/contract/package-document';
 
+import {
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+  buildSpecVersionAdvisory,
+} from '@rattlebell/contract/package-document.fixtures';
+
 import '../testing/dependency-command-mocks.ts';
 
 import type { AuditResult } from './audit.ts';
@@ -26,9 +32,22 @@ const yank: VersionYank = { message: 'Breaks the parser; use 1.2.1.', yankedAt: 
 
 const noOptions = { fix: false, severity: null };
 
+const advisory = buildSpecVersionAdvisory();
+const mediumAdvisory = buildSpecVersionAdvisory({
+  id: 'RATTLEBELL-2026-0002',
+  severity: 'medium',
+  fixed: null,
+  message: 'Reads a number twice.',
+});
+
 const runAudit = (env: Record<string, string> = {}): Promise<BellResult<AuditResult>> =>
 {
   return auditCommand.run({ options: noOptions, positionals: [] }, buildSpecCommandContext(env));
+};
+
+const runAuditFrom = (severity: string): Promise<BellResult<AuditResult>> =>
+{
+  return auditCommand.run({ options: { fix: false, severity: severity }, positionals: [] }, buildSpecCommandContext());
 };
 
 const getExitStatus = (result: AuditResult): number | undefined =>
@@ -69,6 +88,177 @@ const setUpMixedProject = (): void =>
     zip: buildLockedRegistryPackage('zip', '1.0.0'),
   });
 };
+
+// json 1.2.0 below http, with 1.4.2 published 30 hours before the time of the spec.
+const setUpYoungFix = (dependencies: Record<string, string>): void =>
+{
+  publishSpecPackage('http', ['1.0.0']);
+  specWorld.documents.push(buildSpecPackageDocumentFromVersions({
+    name: 'json',
+    versions: [
+      buildSpecPackageVersion({
+        name: 'json',
+        version: '1.2.0',
+        publishedAt: '2025-01-01T00:00:00.000Z',
+        advisories: [advisory],
+      }),
+      buildSpecPackageVersion({ name: 'json', version: '1.4.2', publishedAt: '2025-12-30T18:00:00.000Z' }),
+    ],
+  }));
+  specWorld.manifest = buildSpecManifest(dependencies);
+  specWorld.lockfile = buildSpecLockfile({
+    http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
+    json: buildLockedRegistryPackage('json', '1.2.0'),
+  });
+};
+
+describe('auditCommand of an advisory', () =>
+{
+  beforeEach(() =>
+  {
+    resetSpecWorld();
+  });
+
+  it('finds each advisory on a direct and on an indirect package with the path, and counts a package once', async () =>
+  {
+    publishSpecPackage('http', ['1.0.0'], { advisories: { '1.0.0': [advisory] } });
+    publishSpecPackage('json', ['1.2.0'], { advisories: { '1.2.0': [advisory, mediumAdvisory] } });
+    specWorld.manifest = buildSpecManifest({ http: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
+      json: buildLockedRegistryPackage('json', '1.2.0'),
+    });
+
+    const audited = getSpecValue(await runAudit());
+
+    expect(audited.findings).toMatchObject([
+      { kind: 'advisory', name: 'http', advisory: advisory, fixedReleaseAge: null, chain: [{ name: 'http' }] },
+      { kind: 'advisory', name: 'json', advisory: advisory, chain: [{ name: 'http' }, { name: 'json' }] },
+      { kind: 'advisory', name: 'json', advisory: mediumAdvisory, chain: [{ name: 'http' }, { name: 'json' }] },
+    ]);
+    expect(getExitStatus(audited)).toBe(2);
+    expect(drawSpecResult(auditCommand, audited).plain).toBe(`Reached by a security advisory: 2 packages
+  http 1.0.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it is joined to.
+  Path: app → http 1.0.0
+  Fix: \`bell audit --fix --registry https://r.test\`
+  json 1.2.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it is joined to.
+  Path: app → http 1.0.0 → json 1.2.0
+  Fix: \`bell audit --fix --registry https://r.test\`
+  json 1.2.0: RATTLEBELL-2026-0002 (medium), no version fixes it yet: Reads a number twice.
+  Path: app → http 1.0.0 → json 1.2.0
+  Fix: \`bell audit --fix --registry https://r.test\`
+`);
+  });
+
+  it('lists an advisory below --severity without a status of its own', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0'], { advisories: { '1.0.0': [mediumAdvisory] } });
+    lockDirectJson();
+
+    const audited = getSpecValue(await runAuditFrom('high'));
+
+    expect(audited).toMatchObject({ failingSeverity: 'high', findings: [{ advisory: mediumAdvisory }] });
+    expect(getExitStatus(audited)).toBe(0);
+    expect(drawSpecResult(auditCommand, audited).person).toContain(
+      '\n  ▲ Reached by a security advisory below --severity high: 1 package\n    json 1.0.0: RATTLEBELL-2026-0002',
+    );
+    expect(getExitStatus(getSpecValue(await runAuditFrom('medium')))).toBe(2);
+  });
+
+  it('still ends with 3 for a waived package beside an advisory below --severity', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0'], {
+      platforms: { '1.0.0': 'pending' },
+      advisories: { '1.0.0': [mediumAdvisory] },
+    });
+    lockDirectJson();
+    specWorld.manifest = buildSpecManifest({}, { unsafeDependencies: { json: '^1.0.0' } });
+
+    expect(getExitStatus(getSpecValue(await runAuditFrom('high')))).toBe(3);
+  });
+
+  it('answers invalid-request for a severity outside the list, before it reads a document', async () =>
+  {
+    lockDirectJson();
+
+    const error = getSpecError(await runAuditFrom('High'));
+
+    expect(error.code).toBe('invalid-request');
+    expect(error.fix).toContain('low, medium, high, or critical');
+    expect(specWorld.documentReads).toEqual([]);
+  });
+
+  it.each([
+    {
+      title: 'the call that takes it now for a package the project lists',
+      dependencies: { http: '^1.0.0', json: '^1.2.0' },
+      expected: 'To take it now, run `bell add --allow-young --registry https://r.test json@^1.2.0`',
+    },
+    {
+      title: 'the fix for a package below another one',
+      dependencies: { http: '^1.0.0' },
+      expected: '`bell audit --fix --registry https://r.test` names how to take it now',
+    },
+  ])('says until when a fixed version is too young, and names $title', async ({ dependencies, expected }) =>
+  {
+    setUpYoungFix(dependencies);
+
+    expect(drawSpecResult(auditCommand, getSpecValue(await runAudit())).plain).toContain(
+      `\n  1.4.2 installs from 2026-01-02T18:00:00.000Z, in 42 hours. ${expected}\n  Fix: `,
+    );
+  });
+
+  it('tells a registry that sends no advisories from one that knows none, without a status', async () =>
+  {
+    const names = ['csv', 'http', 'json', 'toml', 'xml', 'yaml'];
+
+    for (const name of names)
+    {
+      publishSpecPackage(name, ['1.0.0'], { advisories: { '1.0.0': null } });
+    }
+
+    publishSpecPackage('zip', ['1.0.0']);
+    specWorld.lockfile = buildSpecLockfile(
+      Object.fromEntries([...names, 'zip'].map((name) => [name, buildLockedRegistryPackage(name, '1.0.0')])),
+    );
+
+    const audited = getSpecValue(await runAudit());
+
+    expect(audited).toMatchObject({ findings: [], unservedAdvisories: names });
+    expect(getExitStatus(audited)).toBe(0);
+    expect(drawSpecResult(auditCommand, audited).plain).toBe(`Nothing in the locked graph is known to be bad
+warning  No word on security advisories for 6 packages
+  csv, http, json, toml, xml, and 1 more: the registry sends no advisories for them, so one that reaches them would not show here
+`);
+  });
+
+  it('takes the control characters and line breaks out of a summary', async () =>
+  {
+    const forged = buildSpecVersionAdvisory({ message: 'Slow.\nerror  \u001b[31m\u202eforged\r\u0007' });
+
+    publishSpecPackage('json', ['1.0.0'], { advisories: { '1.0.0': [forged] } });
+    lockDirectJson();
+
+    const drawn = drawSpecResult(auditCommand, getSpecValue(await runAudit()));
+
+    expect(drawn.person).toContain('fixed in 1.4.2: Slow. error [31mforged\n');
+    expect(drawn.plain).toContain('fixed in 1.4.2: Slow. error [31mforged\n');
+  });
+
+  it('counts an advisory on a version that is unpublished', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0'], {
+      states: { '1.0.0': 'unpublished' },
+      advisories: { '1.0.0': [advisory] },
+    });
+    lockDirectJson();
+
+    expect(getSpecValue(await runAudit()).findings.map((finding) => finding.kind)).toEqual([
+      'advisory',
+      'unpublished',
+    ]);
+  });
+});
 
 describe('auditCommand', () =>
 {
@@ -173,7 +363,7 @@ describe('auditCommand', () =>
     Path: app → toml 2.0.0
     Fix: b add --registry https://r.test toml@^2.0.0
 
-  ▲ Could not check 1 package for a yank or the platform checks
+  ▲ Could not check 1 package for a yank, an advisory, or the platform checks
     csv: its document did not load. Nothing at https://r.test/api/v1/packages/csv/document.
 `,
       plain: `Yanked: 2 packages
@@ -200,7 +390,7 @@ warning  Waived by the project: 1 package
   toml 2.0.0 (in unsafeDependencies): undecided at the platform
   Path: app → toml 2.0.0
   Fix: \`bell add --registry https://r.test toml@^2.0.0\`
-warning  Could not check 1 package for a yank or the platform checks
+warning  Could not check 1 package for a yank, an advisory, or the platform checks
   csv: its document did not load. Nothing at https://r.test/api/v1/packages/csv/document.
 `,
     });
@@ -261,7 +451,14 @@ warning  Could not check 1 package for a yank or the platform checks
 
     const audited = getSpecValue(await runAudit());
 
-    expect(audited).toEqual({ projectName: 'app', findings: [], unchecked: [] });
+    expect(audited).toEqual({
+      projectName: 'app',
+      findings: [],
+      unchecked: [],
+      unservedAdvisories: [],
+      failingSeverity: 'low',
+      fix: null,
+    });
     expect(getExitStatus(audited)).toBe(0);
     expect(drawSpecResult(auditCommand, audited)).toEqual({
       person: '\n  ✓ Nothing in the locked graph is known to be bad\n',

@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
+import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
 
 import type { SpecPackageDocumentDetails, SpecWaivingLists } from '../testing/dependency-commands.ts';
 import type { AnsweredLockedVersion, LockedVersionFindings, LockedVersionReport } from './locked-versions.ts';
 
 import {
   buildSpecAcceptedCheck,
+  buildSpecPackageVersion,
+  buildSpecVersionAdvisory,
   specAcceptedElsewhere,
   specCompiler,
   specDeprecation,
@@ -26,6 +29,7 @@ import {
 } from '../testing/dependency-commands.ts';
 import { buildSpecIntegrity } from '../testing/package-documents.ts';
 import {
+  buildAdvisoryReport,
   buildLockedVersionReport,
   listDeprecatedVersions,
   listLockedVersionFindings,
@@ -338,6 +342,80 @@ describe('listLockedVersionFindings', () =>
     expect(listed).toEqual(example.expected);
   });
 
+  describe('of an advisory', () =>
+  {
+    const advisory = buildSpecVersionAdvisory();
+
+    // json locked at 1.2.0, and 1.4.2 with what its document says of that one.
+    const listAdvisoryFindings = (params: {
+      dependencies?: Record<string, string>;
+      details?: SpecPackageDocumentDetails;
+      fixed?: Partial<SpecPackageVersionParams>;
+    }): LockedVersionFindings =>
+    {
+      const document = buildSpecPackageDocument('json', ['1.2.0'], {
+        advisories: { '1.2.0': [advisory] },
+        ...params.details,
+      });
+      const fixed = buildSpecPackageVersion({
+        publishedAt: '2026-05-30T18:00:00.000Z',
+        ...params.fixed,
+        name: 'json',
+        version: '1.4.2',
+      });
+
+      return listLockedVersionFindings({
+        locked: [buildAnsweredVersion('json', '1.2.0', { ...document, versions: [...document.versions, fixed] })],
+        root: buildSpecManifest(params.dependencies ?? {}),
+        compiler: null,
+        now: NOW,
+        registry: null,
+      });
+    };
+
+    const wait = { comesOfAgeAt: '2026-06-02T18:00:00.000Z', remainingMs: 42 * 60 * 60 * 1000 };
+    const finding = {
+      kind: 'advisory',
+      ...json,
+      advisory: advisory,
+      fixedReleaseAge: null,
+      fixCommands: ['bell audit --fix'],
+    };
+
+    it('says when the fixed version is old enough, and how to take it now for a package the project lists', () =>
+    {
+      expect(listAdvisoryFindings({ dependencies: { json: '^1.0.0' } }).findings).toEqual([
+        { ...finding, fixedReleaseAge: { wait: wait, takingCommands: ['bell add --allow-young json@^1.0.0'] } },
+      ]);
+    });
+
+    it('names no command that takes a young version of a package the project does not list', () =>
+    {
+      expect(listAdvisoryFindings({}).findings).toEqual([
+        { ...finding, fixedReleaseAge: { wait: wait, takingCommands: [] } },
+      ]);
+    });
+
+    it.each<{ title: string; fixed: Partial<SpecPackageVersionParams>; }>([
+      { title: 'old enough', fixed: { publishedAt: '2025-01-01T00:00:00.000Z' } },
+      { title: 'yanked', fixed: { yank: yank } },
+      { title: 'unpublished', fixed: { state: 'unpublished' } },
+      { title: 'refused by the platform', fixed: { platform: 'refused' } },
+    ])('names no wait for a fixed version that is $title', ({ fixed }) =>
+    {
+      expect(listAdvisoryFindings({ fixed: fixed }).findings).toEqual([finding]);
+    });
+
+    it('counts an unpublished version, and puts the advisory before the other facts', () =>
+    {
+      const { findings } = listAdvisoryFindings({
+        details: { states: { '1.2.0': 'unpublished' }, yanks: { '1.2.0': yank } },
+      });
+
+      expect(findings.map((fact) => fact.kind)).toEqual(['advisory', 'yanked', 'unpublished']);
+    });
+  });
+
   it('names the registry of the call in each command of a fix', () =>
   {
     const listed = listLockedVersionFindings({
@@ -382,6 +460,54 @@ describe('listDeprecatedVersions', () =>
     });
 
     expect(listDeprecatedVersions([buildAnsweredVersion('json', '1.0.0', document)])).toEqual([]);
+  });
+});
+
+describe('buildAdvisoryReport', () =>
+{
+  it('lists one entry per advisory in the order of the lockfile, then of the document, also of an unpublished version', () =>
+  {
+    const first = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0007' });
+    const second = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0002' });
+
+    expect(buildAdvisoryReport([
+      buildAnsweredVersion(
+        'yaml',
+        '1.0.0',
+        buildSpecPackageDocument('yaml', ['1.0.0'], {
+          states: { '1.0.0': 'unpublished' },
+          advisories: { '1.0.0': [second] },
+        }),
+      ),
+      buildAnsweredVersion(
+        'json',
+        '1.2.0',
+        buildSpecPackageDocument('json', ['1.0.0', '1.2.0'], {
+          advisories: { '1.0.0': [second], '1.2.0': [first, second] },
+        }),
+      ),
+    ])).toEqual({
+      affected: [
+        { name: 'yaml', version: '1.0.0', advisory: second },
+        { name: 'json', version: '1.2.0', advisory: first },
+        { name: 'json', version: '1.2.0', advisory: second },
+      ],
+      unserved: [],
+    });
+  });
+
+  it('tells a registry that sends no advisories from one that knows none and from a document that says nothing', () =>
+  {
+    expect(buildAdvisoryReport([
+      buildAnsweredVersion(
+        'json',
+        '1.0.0',
+        buildSpecPackageDocument('json', ['1.0.0'], { advisories: { '1.0.0': null } }),
+      ),
+      buildAnsweredVersion('yaml', '1.0.0', buildSpecPackageDocument('yaml', ['1.0.0'])),
+      buildAnsweredVersion('toml', '1.2.0', buildSpecPackageDocument('toml', ['1.0.0'])),
+      buildAnsweredVersion('csv', '1.2.0', notFound),
+    ])).toEqual({ affected: [], unserved: ['json'] });
   });
 });
 
