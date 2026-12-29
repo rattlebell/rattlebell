@@ -43,7 +43,7 @@ import {
 import type { HeldFix, HeldFixAge, HeldFixReason } from './held-fix.ts';
 import type { AffectedVersion } from './locked-versions.ts';
 import type { TakingCall } from './release-age-exclusion.ts';
-import type { ProjectGraph, ResolutionInputs } from './resolve.ts';
+import type { ProjectGraph, ProjectGraphSearch, ResolutionInputs } from './resolve.ts';
 
 import { collectNamesLeadingTo } from '../lib/locked-packages.ts';
 import { findYoungCall, listFixSteps } from './held-fix.ts';
@@ -102,12 +102,6 @@ type TargetFix = {
   graph: ProjectGraph | null;
   // The targets that stay locked or go back because a search ran out of tries.
   givenUpNames: Set<PackageName>;
-};
-
-type ReachSearch = {
-  graph: ProjectGraph | null;
-  // Whether it found no graph because it ran out of tries.
-  hasGivenUp: boolean;
 };
 
 type TargetsSearchFound = {
@@ -316,7 +310,7 @@ const arrangeFixVersions = (params: {
 const searchFixGraph = async (
   params: AdvisoryFixParams,
   search: FixSearch,
-): Promise<BellResult<ProjectGraph | null>> =>
+): Promise<BellResult<ProjectGraphSearch>> =>
 {
   return await searchProjectGraph({
     ...params,
@@ -340,7 +334,7 @@ const searchReachGraph = async (params: {
   budget: SearchBudget;
   // This one and those that may follow it on the same budget.
   searchesLeft: number;
-}): Promise<BellResult<ReachSearch>> =>
+}): Promise<BellResult<ProjectGraphSearch>> =>
 {
   const share = takeShare({
     budget: params.budget,
@@ -348,7 +342,7 @@ const searchReachGraph = async (params: {
     lockfile: params.fix.lockfile,
     searchCount: 1,
   });
-  const graph = await searchFixGraph(params.fix, {
+  const search = await searchFixGraph(params.fix, {
     lockfile: params.fix.lockfile,
     targets: params.targets,
     reach: params.reach,
@@ -357,16 +351,9 @@ const searchReachGraph = async (params: {
     budget: share,
   });
 
-  if (!graph.success)
-  {
-    return graph;
-  }
-
-  const hasGivenUp = graph.value === null && hasRunOut(share);
-
   returnShare(params.budget, share);
 
-  return { success: true, value: { graph: graph.value, hasGivenUp: hasGivenUp } };
+  return search;
 };
 
 // Takes the leave to go back from each target that can do without it, the most severe first, so the fewest go back that
@@ -404,7 +391,7 @@ const bringTargetsForward = async (params: {
       return found;
     }
 
-    if (found.value.graph !== null)
+    if (found.value.kind === 'found')
     {
       graph = found.value.graph;
 
@@ -413,7 +400,7 @@ const bringTargetsForward = async (params: {
 
     namesAllowedBack.add(target.name);
 
-    if (found.value.hasGivenUp)
+    if (found.value.kind === 'gave-up')
     {
       givenUpNames.add(target.name);
     }
@@ -453,7 +440,7 @@ const searchTargetsGraph = async (params: {
       return found;
     }
 
-    if (found.value.graph !== null)
+    if (found.value.kind === 'found')
     {
       const forward = await bringTargetsForward({
         fix: params.fix,
@@ -465,7 +452,7 @@ const searchTargetsGraph = async (params: {
       return forward.success ? { success: true, value: { kind: 'found', fix: forward.value } } : forward;
     }
 
-    hasGivenUp = found.value.hasGivenUp;
+    hasGivenUp = found.value.kind === 'gave-up';
   }
 
   return { success: true, value: { kind: 'none', hasGivenUp: hasGivenUp } };
@@ -563,7 +550,7 @@ const loadLockedRequirements = async (
   budget: SearchBudget,
 ): Promise<BellResult<RangeRequirement[]>> =>
 {
-  const graph = await searchFixGraph(fix, {
+  const search = await searchFixGraph(fix, {
     lockfile: fix.lockfile,
     targets: [],
     reach: targetsAloneReach,
@@ -572,7 +559,12 @@ const loadLockedRequirements = async (
     budget: budget,
   });
 
-  return graph.success ? { success: true, value: graph.value?.requirements ?? [] } : graph;
+  if (!search.success)
+  {
+    return search;
+  }
+
+  return { success: true, value: search.value.kind === 'found' ? search.value.graph.requirements : [] };
 };
 
 // Less the path dependencies, which have no document to load.
@@ -676,7 +668,7 @@ const searchReason = async (params: {
 {
   for (const search of reasonSearches)
   {
-    const graph = await searchFixGraph(params.fix, {
+    const found = await searchFixGraph(params.fix, {
       lockfile: params.fixed.lockfile,
       targets: [params.target],
       reach: {
@@ -690,22 +682,28 @@ const searchReason = async (params: {
       budget: params.budget,
     });
 
-    if (!graph.success)
+    if (!found.success)
     {
-      return graph;
+      return found;
     }
 
-    const version = graph.value === null ? null : findLockedVersion(graph.value.lockfile, params.target.name);
-
-    if (graph.value !== null && version !== null)
+    if (found.value.kind !== 'found')
     {
-      const reason = buildGraphReason(graph.value, version);
+      continue;
+    }
+
+    const { graph } = found.value;
+    const version = findLockedVersion(graph.lockfile, params.target.name);
+
+    if (version !== null)
+    {
+      const reason = buildGraphReason(graph, version);
       const youngCall = await loadYoungCall({
         fix: params.fix,
         lockfile: params.fixed.lockfile,
         name: params.target.name,
         reason: reason,
-        youngVersions: graph.value.youngVersions,
+        youngVersions: graph.youngVersions,
         budget: params.budget,
       });
 

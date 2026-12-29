@@ -1199,7 +1199,23 @@ const loadLiftingOverrides = async (
   return { success: true, value: overrides };
 };
 
-// null when no graph stands or the budget ran out, which the caller tells apart by what is left of the budget.
+type ProjectGraphSearchFound = {
+  kind: 'found';
+  graph: ProjectGraph;
+};
+
+// No graph stands.
+type ProjectGraphSearchNoGraph = {
+  kind: 'no-graph';
+};
+
+// The search ran out of tries, so a graph may still exist.
+type ProjectGraphSearchGaveUp = {
+  kind: 'gave-up';
+};
+
+export type ProjectGraphSearch = ProjectGraphSearchFound | ProjectGraphSearchNoGraph | ProjectGraphSearchGaveUp;
+
 export const searchProjectGraph = async (
   params: Omit<ResolutionInputs, 'young' | 'released' | 'registry'> & {
     // Whether a version that is too young is taken where the graph needs it.
@@ -1213,7 +1229,7 @@ export const searchProjectGraph = async (
     // Counted down by this search, beside the bound it has of its own.
     budget: SearchBudget;
   },
-): Promise<BellResult<ProjectGraph | null>> =>
+): Promise<BellResult<ProjectGraphSearch>> =>
 {
   const fixed = buildFixedGraph({ root: params.root, locals: params.locals });
 
@@ -1261,18 +1277,20 @@ export const searchProjectGraph = async (
     case 'aborted':
       return { success: false, error: outcome.error };
     case 'conflict':
+      return { success: true, value: { kind: 'no-graph' } };
     case 'gave-up':
-      return { success: true, value: null };
+      return { success: true, value: { kind: 'gave-up' } };
     case 'resolved':
-      return {
-        success: true,
-        value: {
-          lockfile: buildResolvedLockfile({ root: params.root, fixed: fixed.value, decisions: outcome.decisions }),
-          requirements: outcome.requirements,
-          rangeChanges: listGraphChanges(context, outcome.decisions),
-          youngVersions: listYoungDecisions(context, outcome.decisions),
-        },
+    {
+      const graph: ProjectGraph = {
+        lockfile: buildResolvedLockfile({ root: params.root, fixed: fixed.value, decisions: outcome.decisions }),
+        requirements: outcome.requirements,
+        rangeChanges: listGraphChanges(context, outcome.decisions),
+        youngVersions: listYoungDecisions(context, outcome.decisions),
       };
+
+      return { success: true, value: { kind: 'found', graph: graph } };
+    }
   }
 };
 

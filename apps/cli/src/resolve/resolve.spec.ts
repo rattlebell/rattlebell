@@ -18,6 +18,7 @@ import type {
   NeededReleaseAgeExclusions,
   PassedOverPackage,
   ProjectGraph,
+  ProjectGraphSearch,
   Resolution,
 } from './resolve.ts';
 
@@ -2059,7 +2060,7 @@ describe('searchProjectGraph', () =>
     budget?: SearchBudget;
   };
 
-  const loadGraph = (fixture: GraphFixture): Promise<BellResult<ProjectGraph | null>> =>
+  const loadGraph = (fixture: GraphFixture): Promise<BellResult<ProjectGraphSearch>> =>
   {
     return searchProjectGraph({
       root: buildManifest(fixture.root),
@@ -2078,14 +2079,14 @@ describe('searchProjectGraph', () =>
 
   const getGraph = async (fixture: GraphFixture): Promise<ProjectGraph> =>
   {
-    const graph = getSpecValue(await loadGraph(fixture));
+    const search = getSpecValue(await loadGraph(fixture));
 
-    if (graph === null)
+    if (search.kind !== 'found')
     {
-      throw new Error('Expected a graph, and the search found none.');
+      throw new Error(`Expected a graph, and the search ended with ${search.kind}.`);
     }
 
-    return graph;
+    return search.graph;
   };
 
   const twoMajorsDocument = buildPackageDocument('json', [{ version: '1.0.0' }, { version: '2.0.0' }]);
@@ -2124,8 +2125,11 @@ describe('searchProjectGraph', () =>
     const oldest = await searchProjectGraph({ ...search, arrangeVersions: (versions) => versions.toReversed() });
     const none = await searchProjectGraph({ ...search, arrangeVersions: () => [] });
 
-    expect(getSpecValue(oldest)?.lockfile.packages).toMatchObject({ json: { version: '1.0.0' } });
-    expect(getSpecValue(none)).toBeNull();
+    expect(getSpecValue(oldest)).toMatchObject({
+      kind: 'found',
+      graph: { lockfile: { packages: { json: { version: '1.0.0' } } } },
+    });
+    expect(getSpecValue(none)).toEqual({ kind: 'no-graph' });
   });
 
   it('names the declared range of the root and of a path dependency for a lifted name', async () =>
@@ -2196,12 +2200,12 @@ describe('searchProjectGraph', () =>
     };
     const graph = await getGraph({ ...fixture, young: { kind: 'take' } });
 
-    expect(getSpecValue(await loadGraph(fixture))).toBeNull();
+    expect(getSpecValue(await loadGraph(fixture))).toEqual({ kind: 'no-graph' });
     expect(graph.lockfile.packages).toMatchObject({ json: { version: '1.0.0' }, yaml: { version: '1.0.0' } });
     expect(graph.youngVersions).toMatchObject([{ name: 'json', version: '1.0.0', reason: { kind: 'too-young' } }]);
   });
 
-  it('counts the budget of the caller down, and finds nothing once it is spent', async () =>
+  it('counts the budget of the caller down, and gives up once it is spent', async () =>
   {
     const budget: SearchBudget = { versionTriesLeft: 1 };
     const fixture: GraphFixture = {
@@ -2210,9 +2214,9 @@ describe('searchProjectGraph', () =>
       budget: budget,
     };
 
-    expect(getSpecValue(await loadGraph(fixture))).not.toBeNull();
+    expect(getSpecValue(await loadGraph(fixture)).kind).toBe('found');
     expect(budget.versionTriesLeft).toBe(0);
-    expect(getSpecValue(await loadGraph(fixture))).toBeNull();
+    expect(getSpecValue(await loadGraph(fixture))).toEqual({ kind: 'gave-up' });
   });
 
   it.each([{ title: 'a package of the graph', liftedNames: [] }, { title: 'a lifted one', liftedNames: ['json'] }])(
