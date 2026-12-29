@@ -117,6 +117,8 @@ A command that succeeds prints `ok: true` and its `result`, the data of the comm
 }
 ```
 
+With [`bell search --sort`](/docs/finding-packages#bell-search), the result also holds `ranking` and every package includes `firstPublishedAt`, the UTC time of its first publication. `query` is empty and `similarPackages` holds no suggestions. `hasMorePackages` says whether the registry offers another page.
+
 A command that fails prints `ok: false` and its `error`, with a stable `code`, a `message`, and a `fix`, the ready prompt that names the fix:
 
 ```json

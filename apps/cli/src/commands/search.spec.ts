@@ -43,6 +43,7 @@ const buildFoundAnswer = (result: Partial<PackageSearchResult>): Response =>
 const runSearch = async (params: {
   positionals: string[];
   keyword?: string;
+  sort?: string;
   all?: boolean;
   answers: Response[];
 }): Promise<{
@@ -52,7 +53,7 @@ const runSearch = async (params: {
 {
   const spec = buildRecordingSpecContext({ cwd: '/project', answers: params.answers });
   const input = {
-    options: { keyword: params.keyword ?? null, all: params.all ?? false },
+    options: { keyword: params.keyword ?? null, sort: params.sort ?? null, all: params.all ?? false },
     positionals: params.positionals,
   };
   const outcome = await searchCommand.run(input, spec.context);
@@ -67,6 +68,120 @@ const buildSearchResult = (result: Partial<SearchResult>): SearchResult =>
 
 describe('bell search', () =>
 {
+  const firstPublishedAt = '2025-03-09T15:40:00.000Z';
+  const ranked = { ...fileListing, firstPublishedAt: firstPublishedAt, score: 88, scoreTenths: 882, starCount: 6 };
+
+  it.each([
+    ['newest', 'First published', '2025-03-09'],
+    ['weekly-downloads', 'Downloads (7d)', '42'],
+    ['stars', 'Stars', '6'],
+    ['score', 'Score', '88.2'],
+  ])('shows the first page by %s with its deciding column in either form', async (sort, column, figure) =>
+  {
+    const { outcome, requestedUrls } = await runSearch({
+      positionals: [],
+      sort: sort,
+      answers: [Response.json({ packages: [ranked], nextCursor: '50' })],
+    });
+
+    expect(requestedUrls).toEqual([`https://r.test/api/v1/package-rankings?ranking=${sort}`]);
+    expect(outcome).toEqual({
+      success: true,
+      value: {
+        query: '',
+        keyword: null,
+        ranking: sort,
+        packages: [ranked],
+        hasMorePackages: true,
+        similarPackages: [],
+      },
+    });
+    if (!outcome.success)
+    {
+      throw new Error(outcome.error.message);
+    }
+
+    const output = drawSpecResult(searchCommand, outcome.value);
+    for (const text of [output.plain, output.person])
+    {
+      expect(text).toContain(column);
+      expect(text).toContain(figure);
+      expect(text).toContain('--all');
+      expect(text).not.toContain('another word');
+    }
+  });
+
+  it('keeps the score column when no package has a score', () =>
+  {
+    const result = buildSearchResult({
+      query: '',
+      ranking: 'score',
+      packages: [{ ...fileListing, firstPublishedAt: firstPublishedAt }],
+    });
+    const output = drawSpecResult(searchCommand, result);
+
+    for (const text of [output.plain, output.person])
+    {
+      expect(text).toContain('Score');
+      expect(text).toMatch(/1\.2\.3 +- +Paths/u);
+    }
+  });
+
+  it('carries the keyword and ranking to the next page in registry order with --all', async () =>
+  {
+    const first = { ...fileWatchListing, firstPublishedAt: '2025-09-10T00:00:00.000Z' };
+    const { outcome, requestedUrls } = await runSearch({
+      positionals: [],
+      sort: 'newest',
+      keyword: 'Machine Learning',
+      all: true,
+      answers: [
+        Response.json({ packages: [first], nextCursor: '50' }),
+        Response.json({ packages: [ranked], nextCursor: null }),
+      ],
+    });
+    const url = 'https://r.test/api/v1/package-rankings?ranking=newest&keyword=machine-learning';
+    expect(requestedUrls).toEqual([url, `${url}&cursor=50`]);
+    expect(outcome).toEqual({
+      success: true,
+      value: {
+        query: '',
+        keyword: 'machine-learning',
+        ranking: 'newest',
+        packages: [first, ranked],
+        hasMorePackages: false,
+        similarPackages: [],
+      },
+    });
+  });
+
+  it.each([
+    { sort: 'name', positionals: [] },
+    { sort: 'stars', positionals: ['file'] },
+  ])('refuses an unavailable order before a request ($sort, $positionals)', async (params) =>
+  {
+    const run = await runSearch({ ...params, answers: [] });
+
+    expect(run.outcome).toMatchObject({ success: false, error: { code: 'invalid-request' } });
+    expect(run.requestedUrls).toEqual([]);
+  });
+
+  it.each(['50', '20', '10001', 'bad'])('stops at a ranking cursor that cannot advance (%s)', async (cursor) =>
+  {
+    const run = await runSearch({
+      positionals: [],
+      sort: 'score',
+      all: true,
+      answers: [
+        Response.json({ packages: [ranked], nextCursor: '50' }),
+        Response.json({ packages: [ranked], nextCursor: cursor }),
+      ],
+    });
+
+    expect(run.outcome).toMatchObject({ success: false, error: { code: 'internal' } });
+    expect(run.requestedUrls).toHaveLength(2);
+  });
+
   it.each<{
     title: string;
     positionals: string[];
@@ -168,21 +283,27 @@ describe('bell search', () =>
     ]);
   });
 
-  it('passes on the error of a later page without a partial result', async () =>
-  {
-    const error = { code: 'rate-limited', message: 'Too many requests.', fix: 'Wait a minute.' };
-    const run = await runSearch({
-      positionals: ['file'],
-      all: true,
-      answers: [
-        buildFoundAnswer({ packages: [fileListing], nextCursor: '20' }),
-        Response.json(error, { status: 429 }),
-      ],
-    });
+  it.each([
+    { input: { positionals: ['file'] }, first: buildFoundAnswer({ packages: [fileListing], nextCursor: '20' }) },
+    { input: { positionals: [], sort: 'stars' }, first: Response.json({ packages: [ranked], nextCursor: '50' }) },
+  ])(
+    'passes on the error of a later page without a partial result ($input)',
+    async ({ input, first }) =>
+    {
+      const error = { code: 'rate-limited', message: 'Too many requests.', fix: 'Wait a minute.' };
+      const run = await runSearch({
+        ...input,
+        all: true,
+        answers: [
+          first,
+          Response.json(error, { status: 429 }),
+        ],
+      });
 
-    expect(run.outcome).toEqual({ success: false, error: error });
-    expect(run.requestedUrls).toHaveLength(2);
-  });
+      expect(run.outcome).toEqual({ success: false, error: error });
+      expect(run.requestedUrls).toHaveLength(2);
+    },
+  );
 
   it.each(['20', '10', 'page-3', '201'])('stops at a search cursor "%s" that cannot lead on from 20', async (cursor) =>
   {
@@ -267,7 +388,7 @@ describe('bell search', () =>
         code: 'invalid-request',
         message: `The registry cannot search for "${text}", because it holds too many words or characters.`,
         fix:
-          'Run `bell search [<word>...] [--keyword <keyword>] [--all]` with at most 8 words of at most 105 characters together.',
+          'Run `bell search [<word>...] [--keyword <keyword>] [--sort <ranking>] [--all]` with at most 8 words of at most 105 characters together.',
       },
     });
     expect(run.requestedUrls).toEqual([]);
@@ -329,6 +450,12 @@ More packages match. Add --all to see the rest or another word to narrow the sea
 Similar names:
   @acme/file_path  1.2.3  Paths of files.
 `,
+    },
+    {
+      title: 'reports an empty registry without quoting an empty query',
+      result: { query: '', keyword: null },
+      person: '\n  The registry has no packages\n',
+      plain: 'The registry has no packages\n',
     },
     {
       title: 'names the words when no package matches them',

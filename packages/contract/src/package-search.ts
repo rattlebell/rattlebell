@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
+import { formatChoices } from './format-choices.ts';
 import { PACKAGE_SEARCH_TEXT_MAX_LENGTH, PACKAGE_SEARCH_WORD_MAX_COUNT } from './limits.ts';
 import { toPackageNamePrefix } from './names.ts';
+
+// In the order the website shows them.
+export const packageRankings = ['stars', 'score', 'newest', 'weekly-downloads'] as const;
+export const packageRankingChoices = formatChoices(packageRankings);
 
 const whitespaceRunExpression = /\s+/u;
 const leadingAtSignsExpression = /^@+/u;
