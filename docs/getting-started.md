@@ -29,7 +29,7 @@ To run a program someone published, such as `ratwc`, you need neither a project 
    ```
 
 5. See the open goals with `bell prove` while you work. `proofs/Lib.antt` sets a tactic that tries every goal, so you write only the proofs it does not find. See [Proving](/docs/proving).
-6. Add a dependency with `bell add <name>`, which writes it to `rattlebell.json`, installs it, and locks it in `rattlebell.lock`. See [Dependencies](/docs/dependencies) and [Lockfile](/docs/lockfile). After a pull, `bell install` installs what the project locks; see [Installing](/docs/installing).
+6. Add a dependency with `bell add <name>`, which writes it to `rattlebell.json`, installs it, and locks it in `rattlebell.lock`. See [Dependencies](/docs/dependencies) and [Lockfile](/docs/lockfile). After a pull, `bell install` installs what the project locks; see [Installing](/docs/installing). `bell docs <name>` shows what the package offers; see [Documenting](/docs/documenting).
 7. Build the project and its dependencies with `bell build`, and a program for production with `bell build --release`. See [Building](/docs/building). In a project whose root file is `src/main.rt`, `bell run` also starts the program; see [Running](/docs/running). `bell test` runs your tests, which try the code on the inputs they name; see [Testing](/docs/testing).
 8. Log in to the registry with `bell login`. See [Logging in](/docs/logging-in).
 9. Run `bell check` once more, and publish the package with `bell publish`. See [Publishing](/docs/publishing).

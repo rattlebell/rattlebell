@@ -252,7 +252,7 @@ const buildProjectGraph = (project: ProofProject, sources: ReadingGraph['sources
         : buildDependencySourcesTexts({
           name: rootCrate.name,
           version: rootCrate.version,
-          command: { text: CAPABILITIES_COMMAND_TEXT },
+          commandText: CAPABILITIES_COMMAND_TEXT,
         });
     },
   };
@@ -516,7 +516,7 @@ const prepareLockedGraph = async (params: LockedReadingParams, graph: LockedGrap
       return buildDependencySourcesTexts({
         name: rootCrate.name,
         version: rootCrate.version,
-        command: { text: CAPABILITIES_COMMAND_TEXT },
+        commandText: CAPABILITIES_COMMAND_TEXT,
       });
     },
   };

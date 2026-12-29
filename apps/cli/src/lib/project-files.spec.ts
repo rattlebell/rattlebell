@@ -18,6 +18,7 @@ import { specLockedRelease } from '../testing/compiler-release.ts';
 import { buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import {
+  findNearestProjectFiles,
   loadInstalledProjectFiles,
   loadProjectFiles,
   loadProjectFilesToMove,
@@ -48,6 +49,35 @@ const createSpecProjectFolder = async (lockfileText: string | null): Promise<str
 
   return folderPath;
 };
+
+describe('findNearestProjectFiles', () =>
+{
+  it('answers the files of the nearest project upward, and null outside a project', async () =>
+  {
+    const folderPath = await createSpecProjectFolder(null);
+    const startFolderPath = join(folderPath, 'src');
+
+    await mkdir(startFolderPath);
+
+    expect(getSpecValue(await findNearestProjectFiles(startFolderPath))).toEqual({
+      project: { folderPath: folderPath, manifest: manifest },
+      lockfile: null,
+    });
+    expect(getSpecValue(await findNearestProjectFiles(await createTemporaryFolder()))).toBeNull();
+  });
+
+  it('passes on every other error', async () =>
+  {
+    const brokenFolderPath = await createTemporaryFolder();
+
+    await writeFile(join(brokenFolderPath, 'rattlebell.json'), '{');
+
+    expect(getSpecError(await findNearestProjectFiles(brokenFolderPath)).code).toBe('invalid-manifest');
+    expect(getSpecError(await findNearestProjectFiles(await createSpecProjectFolder('not json'))).code).toBe(
+      'invalid-lockfile',
+    );
+  });
+});
 
 describe('loadInstalledProjectFiles', () =>
 {

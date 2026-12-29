@@ -502,7 +502,7 @@ const runPackageProgram = async (params: {
           ...buildDependencySourcesTexts({
             name: dependency.name,
             version: dependency.version,
-            command: namedRun.value.command,
+            commandText: namedRun.value.command.text,
           }),
           errors: listEntryErrors(dependency.name, dependency.programs),
         }),

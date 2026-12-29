@@ -4,6 +4,8 @@ This page describes the contracts document of a published version, for somebody 
 
 The document repeats what the sources state. What is proved of a function stands in its [findings](#the-findings) alone, and whether the platform accepted the version stands in its [platform checks](/docs/platform-checks).
 
+[bell docs](/docs/documenting) shows this document to a person, and `bell docs --json` [prints it](/docs/json-output#what-a-package-offers), also for a project and for a version the registry has no document of.
+
 ## The route
 
 ```text
