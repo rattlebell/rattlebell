@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 
 import { chmod, lstat, rename, rm, stat } from 'node:fs/promises';
@@ -80,16 +81,17 @@ const removeEntryWriteRights = async (entryPath: string, mode: number): Promise<
 // its `..`, and APFS refuses it within one parent too; so the folder gets its write right back first.
 export const moveStoreFolderAside = async (params: {
   folderPath: string;
-  mode: number;
+  stats: Stats;
   asideFolderPath: string;
 }): Promise<BellResult<null>> =>
 {
+  const { mode, dev, ino } = params.stats;
   const writable = await attemptFileSystemCall({
     action: 'restore the write rights of',
     path: params.folderPath,
     call: async () =>
     {
-      await chmod(params.folderPath, params.mode | 0o200);
+      await chmod(params.folderPath, mode | 0o200);
 
       return null;
     },
@@ -100,7 +102,7 @@ export const moveStoreFolderAside = async (params: {
     return writable;
   }
 
-  return attemptFileSystemCall({
+  const moved = await attemptFileSystemCall({
     action: `move the folder ${params.folderPath} to`,
     path: params.asideFolderPath,
     call: async () =>
@@ -110,6 +112,33 @@ export const moveStoreFolderAside = async (params: {
       return null;
     },
   });
+
+  if (moved.success || (mode & 0o200) !== 0)
+  {
+    return moved;
+  }
+
+  // The added write right belongs to this move alone. A concurrent prune can have taken the folder
+  // away and an install can have put another one in its place.
+  const current = await loadEntryStats(params.folderPath);
+
+  if (!current.success || !current.value?.isDirectory() || current.value.dev !== dev || current.value.ino !== ino)
+  {
+    return moved;
+  }
+
+  const restored = await attemptFileSystemCall({
+    action: 'restore the rights of',
+    path: params.folderPath,
+    call: async () =>
+    {
+      await chmod(params.folderPath, mode);
+
+      return null;
+    },
+  });
+
+  return restored.success ? moved : restored;
 };
 
 // Move the tree off its public name before deleting any file. An interrupted removal leaves the same work
@@ -128,7 +157,7 @@ export const deleteUnpackedFolder = async (folderPath: string): Promise<BellResu
     return { success: true, value: null };
   }
 
-  const mode = entry.value.mode;
+  const stats = entry.value;
 
   return runInNewWorkFolder({
     parentFolderPath: dirname(folderPath),
@@ -136,7 +165,7 @@ export const deleteUnpackedFolder = async (folderPath: string): Promise<BellResu
     run: async (workFolderPath) =>
     {
       const aside = join(workFolderPath, 'tree');
-      const moved = await moveStoreFolderAside({ folderPath: folderPath, mode: mode, asideFolderPath: aside });
+      const moved = await moveStoreFolderAside({ folderPath: folderPath, stats: stats, asideFolderPath: aside });
 
       return moved.success ? deleteFolder(aside) : moved;
     },

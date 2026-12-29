@@ -1118,6 +1118,43 @@ describe('deleteStoredEntry', () =>
     expect(await readdir(join(testFolderPath, 'file_path'))).toEqual([`1.0.0+${goodHexDigest}`]);
   });
 
+  it('puts back the original rights of a version a prune could not move', async () =>
+  {
+    const store = createPackageStore(testFolderPath);
+    await addGoodVersion(store, '1.0.0');
+    const folderPath = store.getPackageFolderPath({
+      name: filePathName,
+      version: firstVersion,
+      integrity: goodIntegrity,
+    });
+    const mode = (await lstat(folderPath)).mode;
+    vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error('rename failed'), { code: 'EACCES' }));
+
+    expect(getSpecError(await store.deleteStoredEntry(firstEntry)).code).toBe('file-system-failed');
+    expect((await lstat(folderPath)).mode).toBe(mode);
+    expect(await store.deleteStoredEntry(firstEntry)).toEqual({ success: true, value: 'deleted' });
+  });
+
+  it('leaves the rights of a different folder in the same place alone when a move fails', async () =>
+  {
+    const store = createPackageStore(testFolderPath);
+    await addGoodVersion(store, '1.0.0');
+    const folderPath = store.getPackageFolderPath({
+      name: filePathName,
+      version: firstVersion,
+      integrity: goodIntegrity,
+    });
+    vi.mocked(rename).mockImplementationOnce(async (from) =>
+    {
+      await actualFileSystem.rename(from, join(testFolderPath, 'moved'));
+      await mkdir(folderPath, { mode: 0o700 });
+      throw Object.assign(new Error('rename failed'), { code: 'EACCES' });
+    });
+
+    expect(getSpecError(await store.deleteStoredEntry(firstEntry)).code).toBe('file-system-failed');
+    expect((await lstat(folderPath)).mode & 0o700).toBe(0o700);
+  });
+
   it('recognises a version another process moved just before the rename', async () =>
   {
     const store = createPackageStore(testFolderPath);
