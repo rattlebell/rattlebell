@@ -52,6 +52,7 @@ export const docNavigation: DocNavigationGroup[] = [
       'ci',
       'trusted-publishing',
       'cargo-index',
+      'contracts-document',
     ],
   },
   { title: 'Reference', slugs: ['commands', 'environment-variables', 'errors', 'json-output'] },
