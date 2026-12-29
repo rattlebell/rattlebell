@@ -9,6 +9,7 @@ import {
 } from '@rattlebell/contract/names';
 import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
+import type { LeftOutReason, LeftOutVersion, ReplacedStart } from '../resolve/bisect/bisect-plan.ts';
 import type {
   BisectOutcome,
   BisectOutcomeFound,
@@ -16,7 +17,6 @@ import type {
   Culprit,
   CulpritPackage,
 } from '../resolve/bisect/bisect-result.ts';
-import type { LeftOutReason, LeftOutVersion, ReplacedStart } from '../resolve/bisect/changes.ts';
 import type { BisectStateRecord } from '../resolve/bisect/found-culprits.ts';
 import type { Restore, RestoreNone } from '../resolve/bisect/restore.ts';
 import type { Block, OutputReader, RichText, StatusRow } from './blocks.ts';
@@ -59,19 +59,32 @@ const formatBadVersions = (culprit: Culprit): string =>
   return formatVersions(culprit.packages, (found) => found.firstBadVersion);
 };
 
+const listBroughtAlongLines = (culprit: Culprit): string[] =>
+{
+  return culprit.broughtAlong.map(({ name, version }) =>
+  {
+    return `${formatPackageVersionDisplayName(name, version)} came into the project only with ${
+      formatBadVersions(culprit)
+    }, so it can be at fault as well`;
+  });
+};
+
 const buildSingleCulpritBlock = (culprit: Culprit): Block =>
 {
   const isJoint = culprit.packages.length > 1;
   const breaksText = isJoint ? 'break the proof' : 'breaks the proof';
   const leftOutText = isJoint ? ', or versions left out before them,' : ', or a version left out before it,';
+  // No single proof has to have held the last good versions of several packages together.
   const lines: RichText[] = [
-    `The last ${isJoint ? 'versions that prove are' : 'version that proves is'} ${formatGoodVersions(culprit)}`,
+    `The last ${isJoint ? 'versions a proof accepted are' : 'version that proves is'} ${formatGoodVersions(culprit)}`,
   ];
 
   if (isJoint)
   {
     lines.push('No proof told these packages apart, so nothing tells which of them is at fault');
   }
+
+  lines.push(...listBroughtAlongLines(culprit));
 
   return buildStatus({
     state: 'broken',
@@ -85,13 +98,14 @@ const buildSeveralCulpritsBlock = (culprits: Culprit[]): Block =>
   const namesText = culprits
     .map((culprit) => culprit.packages.map(({ name }) => formatPackageDisplayName(name)).join(' with '))
     .join(' and ');
-  const culpritLines = culprits.map((culprit) =>
+  const culpritLines = culprits.flatMap((culprit) =>
   {
     const jointText = culprit.packages.length > 1 ? '; no proof told these packages apart' : '';
 
-    return `First without a proof: ${formatBadVersions(culprit)}, last with one: ${
-      formatGoodVersions(culprit)
-    }${jointText}`;
+    return [
+      `First without a proof: ${formatBadVersions(culprit)}, last with one: ${formatGoodVersions(culprit)}${jointText}`,
+      ...listBroughtAlongLines(culprit),
+    ];
   });
 
   return buildStatus({
@@ -163,14 +177,22 @@ const buildComparisonBlock = (found: CulpritPackage, reader: OutputReader): Bloc
 
 const formatLeftOutReason = (reason: LeftOutReason): string =>
 {
-  if (reason.kind === 'unanswered')
+  switch (reason.kind)
   {
-    return `no answer. ${toOneLine(reason.text)}`;
+    case 'unanswered':
+      return `no answer. ${toOneLine(reason.text)}`;
+    case 'passed-over':
+      return 'not tried, since no versions of the other packages were found that fit beside it';
+    case 'not-held':
+      return 'not tried, since the last set of versions that proves does not hold the package';
+    case 'yanked':
+    case 'too-young':
+    case 'not-accepted':
+    case 'combinations-unlisted':
+    case 'not-listed':
+    case 'unpublished':
+      return formatVersionRefusal(reason);
   }
-
-  return reason.kind === 'passed-over'
-    ? 'not tried, since no versions of the other packages were found that fit beside it'
-    : formatVersionRefusal(reason);
 };
 
 const listLeftOutBlocks = (leftOut: LeftOutVersion[]): Block[] =>
@@ -213,7 +235,7 @@ const formatRestoreRefusal = (refusal: RestoreNone['refusal']): string =>
   switch (refusal.kind)
   {
     case 'no-graph':
-      return 'No versions were found that fit together with the last one that proves';
+      return 'None was found that leads to versions that fit together and that a proof accepted';
     case 'gave-up':
       return 'The search for versions that fit together with the last one that proves gave up; it found none, and it did not prove that there are none';
     case 'yanked':

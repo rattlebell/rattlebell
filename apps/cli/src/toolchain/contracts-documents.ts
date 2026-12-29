@@ -1,8 +1,7 @@
 import type { ContractsDocument } from '@rattlebell/contract/contracts-document';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
-import type { PackageName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
+import type { PackageAtVersion, PackageName } from '@rattlebell/contract/names';
 import type { InstalledToolchain, ProjectRun, ProofCrate } from '@rattlebell/proof-system/proof-system';
 
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
@@ -41,17 +40,12 @@ import { findMissingBuildTexts, loadPublishedProject, resolveReportedPackage } f
 
 export const DIFF_COMMAND_TEXT = 'bell diff';
 
-type PublishedVersion = {
-  name: PackageName;
-  version: Version;
-};
-
 type ContractsParams = {
   context: CommandContext;
   commandText: CompilerCommandText;
 };
 
-type VersionContractsParams = ContractsParams & PublishedVersion & Pick<ProjectRun, 'isInterrupted'> & {
+type VersionContractsParams = ContractsParams & PackageAtVersion & Pick<ProjectRun, 'isInterrupted'> & {
   fixes: VersionFixes;
   // Both built once per run of a command, so what they load is read once.
   loadDocument: LoadDocument;
@@ -225,7 +219,7 @@ const openVersionRun = async (
 
 // null offline, and where the registry has none, which a registry without the route says too.
 export const loadServedContracts = async (
-  params: PublishedVersion & { context: CommandContext; },
+  params: PackageAtVersion & { context: CommandContext; },
 ): Promise<BellResult<LoadedContracts | null>> =>
 {
   if (params.context.offline !== null)

@@ -3,7 +3,7 @@ import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { Overrides, ProjectManifest } from '@rattlebell/contract/manifest';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageAtVersion, PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
 import type {
@@ -98,7 +98,7 @@ export type Resolution = {
 // What the project would take newly without its minimum release age.
 export type ReleaseAgeHold = {
   // The proved versions above the ones it took, by name, never empty.
-  versions: { name: PackageName; version: Version; }[];
+  versions: PackageAtVersion[];
   // What that graph holds that is too young, so an exclusion of each name lets it stand.
   youngVersions: YoungVersions;
   // The names of versions that bell add --allow-young moves off their locks when one call names all of them.
@@ -1039,6 +1039,7 @@ const buildProjectContext = (params: ResolutionInputs, fixed: FixedGraph): Proje
     young: params.young,
     yanked: 'refuse',
     ageMetVersions: {},
+    yankLiftedVersions: {},
     locked: params.locked,
     released: params.released,
     fixedNames: new Set([params.root.name, ...fixed.paths.keys()]),
@@ -1229,6 +1230,8 @@ export const searchProjectGraph = async (
     targets: Set<PackageName>;
     // The names every range on is lifted from.
     liftedNames: Set<PackageName>;
+    // Left out for a project of one lockfile.
+    yankLiftedVersions?: CandidateContext['yankLiftedVersions'];
     arrangeVersions: ArrangeVersions;
     // Counted down by this search, beside the bound it has of its own.
     budget: SearchBudget;
@@ -1249,6 +1252,7 @@ export const searchProjectGraph = async (
       { ...params, young: { kind: 'wait' }, released: params.targets, registry: null },
       fixed.value,
     ),
+    yankLiftedVersions: params.yankLiftedVersions ?? {},
     budget: params.budget,
   };
   const liftingOverrides = await loadLiftingOverrides(params.loadDocument, params.liftedNames);
@@ -1301,6 +1305,8 @@ export const searchProjectGraph = async (
 // Takes only what bell install takes: a young version waits, and no lock is released and no range lifted.
 export const searchWaitingGraph = async (
   params: Pick<ResolutionInputs, 'root' | 'compiler' | 'locals' | 'loadDocument' | 'now' | 'locked'> & {
+    // As for searchProjectGraph.
+    yankLiftedVersions?: CandidateContext['yankLiftedVersions'];
     arrangeVersions: ArrangeVersions;
   },
 ): Promise<BellResult<ProjectGraphSearch>> =>
@@ -1315,6 +1321,7 @@ export const searchWaitingGraph = async (
     young: { kind: 'wait' },
     targets: new Set(),
     liftedNames: new Set(),
+    yankLiftedVersions: params.yankLiftedVersions ?? {},
     arrangeVersions: params.arrangeVersions,
     budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
   });

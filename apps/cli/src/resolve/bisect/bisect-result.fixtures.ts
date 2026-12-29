@@ -2,6 +2,7 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 
+import type { LeftOutReason, LeftOutVersion, ReplacedStart } from './bisect-plan.ts';
 import type {
   BisectOutcome,
   BisectOutcomeFound,
@@ -10,7 +11,6 @@ import type {
   CulpritComparison,
   CulpritPackage,
 } from './bisect-result.ts';
-import type { LeftOutReason, LeftOutVersion, ReplacedStart } from './changes.ts';
 import type { BisectStateRecord } from './found-culprits.ts';
 import type { Restore } from './restore.ts';
 
@@ -50,28 +50,30 @@ const buildComparison = (before: string, after: string): CulpritComparison =>
   };
 };
 
-// Without a reason, the two versions are compared.
-export const buildSpecCulpritPackage = (
-  [name, lastGoodVersion, firstBadVersion]: [name: string, lastGoodVersion: string, firstBadVersion: string],
-  notComparedReason: string | null = null,
-): CulpritPackage =>
+export const buildSpecCulpritPackage = (params: {
+  name: string;
+  lastGoodVersion: string;
+  firstBadVersion: string;
+  // Left out, the two versions are compared.
+  notComparedReason?: string;
+}): CulpritPackage =>
 {
   return {
-    name: toSpecName(name),
-    lastGoodVersion: toSpecVersion(lastGoodVersion),
-    firstBadVersion: toSpecVersion(firstBadVersion),
-    comparison: notComparedReason === null
-      ? buildComparison(lastGoodVersion, firstBadVersion)
-      : { kind: 'not-compared', reason: notComparedReason },
+    name: toSpecName(params.name),
+    lastGoodVersion: toSpecVersion(params.lastGoodVersion),
+    firstBadVersion: toSpecVersion(params.firstBadVersion),
+    comparison: params.notComparedReason === undefined
+      ? buildComparison(params.lastGoodVersion, params.firstBadVersion)
+      : { kind: 'not-compared', reason: params.notComparedReason },
   };
 };
 
 export const buildSpecCulprit = (
   packages: Culprit['packages'],
-  leftOut: LeftOutVersion[] = [],
+  changes: Partial<Pick<Culprit, 'broughtAlong' | 'leftOut'>> = {},
 ): Culprit =>
 {
-  return { packages: packages, unproved: [specRefusedCrate], leftOut: leftOut };
+  return { packages: packages, broughtAlong: [], unproved: [specRefusedCrate], leftOut: [], ...changes };
 };
 
 export const buildSpecLeftOut = (name: string, version: string, reason: LeftOutReason): LeftOutVersion =>
@@ -79,16 +81,18 @@ export const buildSpecLeftOut = (name: string, version: string, reason: LeftOutR
   return { name: toSpecName(name), version: toSpecVersion(version), reason: reason };
 };
 
-export const buildSpecReplacedStart = (
-  [name, earlierVersion, startVersion]: [name: string, earlierVersion: string, startVersion: string],
-  refusal: ReplacedStart['refusal'],
-): ReplacedStart =>
+export const buildSpecReplacedStart = (params: {
+  name: string;
+  earlierVersion: string;
+  startVersion: string;
+  refusal: ReplacedStart['refusal'];
+}): ReplacedStart =>
 {
   return {
-    name: toSpecName(name),
-    earlierVersion: toSpecVersion(earlierVersion),
-    startVersion: toSpecVersion(startVersion),
-    refusal: refusal,
+    name: toSpecName(params.name),
+    earlierVersion: toSpecVersion(params.earlierVersion),
+    startVersion: toSpecVersion(params.startVersion),
+    refusal: params.refusal,
   };
 };
 

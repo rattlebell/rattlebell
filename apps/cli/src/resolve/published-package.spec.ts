@@ -17,13 +17,12 @@ import {
 } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { buildContradictingVersions } from '@rattlebell/resolver/contradicting-packages.fixtures';
+import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
 import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecAgedPackageDocument, buildSpecIntegrity } from '../testing/package-documents.ts';
 import { isVersionRefusalError, resolvePublishedPackage } from './published-package.ts';
-
-const NOW = new Date('2026-06-01T00:00:00.000Z');
 
 const buildYank = (message: string): VersionYank =>
 {
@@ -32,7 +31,7 @@ const buildYank = (message: string): VersionYank =>
 
 const buildDocument = (name: string, versions: SpecAgedVersion[]): PackageDocument =>
 {
-  return buildSpecAgedPackageDocument({ name: name, now: NOW, versions: versions });
+  return buildSpecAgedPackageDocument({ name: name, now: SPEC_NOW, versions: versions });
 };
 
 const resolveWithFix = (params: {
@@ -57,7 +56,7 @@ const resolveWithFix = (params: {
           : { success: true, value: document },
       );
     },
-    context: buildCandidateContext({ now: NOW, ...params.context }),
+    context: buildCandidateContext({ now: SPEC_NOW, ...params.context }),
   });
 };
 
