@@ -283,8 +283,8 @@ export const installBuildToolchain = async (
   return { success: true, value: { toolchain: toolchain, isBuildDownloaded: true } };
 };
 
-// The whole release, which a proof needs. Both archives are compared with the list before either is downloaded, and a
-// failure of the proof kit leaves the build part in the store.
+// The whole release, for a command that needs the proof kit. Both archives are compared with the list before either is
+// downloaded, and a failure of the proof kit leaves the build part in the store.
 export const installProofToolchain = async (
   params: ToolchainInstallParams<LockedRelease>,
 ): Promise<BellResult<ProofToolchainInstall>> =>
