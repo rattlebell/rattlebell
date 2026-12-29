@@ -3,12 +3,12 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofPackage, ProofProjectResult } from './proof-project.ts';
 import type { ProofCrate } from './proof-system.ts';
 
+import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
 import { buildSpecProgram } from './cargo-rattle/spec-project.fixtures.ts';
 import { noPackagePrograms } from './package-programs.ts';
-import { buildSpecManifest } from './project-manifest.fixtures.ts';
 import {
   buildProofProject,
   crateRootFilePaths,
@@ -23,9 +23,9 @@ const toPackageName = (name: string): PackageName =>
   return packageNameSchema.parse(name);
 };
 
-const buildSpecPackage = (...manifestArguments: Parameters<typeof buildSpecManifest>): ProofPackage =>
+const buildSpecPackage = (...manifestArguments: Parameters<typeof buildSpecProjectManifest>): ProofPackage =>
 {
-  const manifest = buildSpecManifest(...manifestArguments);
+  const manifest = buildSpecProjectManifest(...manifestArguments);
 
   return { manifest: manifest, folderPath: `/packages/${manifest.name}` };
 };
