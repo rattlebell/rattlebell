@@ -201,6 +201,30 @@ env > "\${0%/*}/env"`,
     expect(await countStarts()).toBe(1);
   });
 
+  it.each(['SIGTERM', 'SIGHUP'] as const)('hands %s to a running build and starts no further step', async (signal) =>
+  {
+    const listeners = process.listenerCount(signal);
+    const { proofSystem, countStarts } = await setUpNativeProofSystem('echo ready >&2; exec sleep 1');
+    const { run } = await setUpRun();
+
+    const result = await proofSystem.buildProject({
+      ...run,
+      reportLine: (line) =>
+      {
+        if (line === 'ready')
+        {
+          process.emit(signal, signal);
+        }
+      },
+    });
+
+    const error = getSpecError(result);
+    expect(error.message).toContain(`was killed by the signal ${signal}`);
+    expect(error.message).toContain('interrupted');
+    expect(await countStarts()).toBe(1);
+    expect(process.listenerCount(signal)).toBe(listeners);
+  });
+
   it('starts no program for a run whose interrupt was noted before', async () =>
   {
     const { proofSystem, countStarts } = await setUpNativeProofSystem('exit 0');

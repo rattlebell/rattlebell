@@ -119,13 +119,13 @@ export const isIllegalInstructionLine = (line: string): boolean =>
   return line.startsWith(ERROR_LINE_PREFIX) && line.includes('(signal: 4, SIGILL)');
 };
 
-// The status the tool ends with once a SIGINT stopped it, as a shell names it.
-const TOOL_INTERRUPTED_EXIT_CODE = 130;
+// A shell or a container can report SIGHUP, SIGINT or SIGTERM as 128 plus the signal number.
+const interruptedExitCodes = [129, 130, 143];
 
 // Whether something outside the tool stopped it, so its end says nothing about the project.
 export const isToolInterrupted = (end: ToolRunEndFinished): boolean =>
 {
-  return end.kind === 'killed' || end.exitCode === TOOL_INTERRUPTED_EXIT_CODE;
+  return end.kind === 'killed' || interruptedExitCodes.includes(end.exitCode);
 };
 
 export type ToolRun = {

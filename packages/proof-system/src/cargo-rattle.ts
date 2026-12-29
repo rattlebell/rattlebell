@@ -47,6 +47,7 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { stopSignals } from '@rattlebell/child-process/interrupt';
 import { compareVersions, versionSchema } from '@rattlebell/contract/versions';
 
 import { readBuildRefusal, readCheckOutcome, readTestRefusal, toSourcesRejected } from './cargo-rattle/build-answer.ts';
@@ -227,6 +228,25 @@ const reportToolLine = (run: Pick<ProjectRun, 'reportLine'>, line: string): void
   run.reportLine(line, isRoutineLine(line));
 };
 
+const findInterruptionError = (commandText: string, end: ToolRunEndFinished): BellError | null =>
+{
+  if (!isToolInterrupted(end))
+  {
+    return null;
+  }
+
+  if (end.kind === 'killed' && !stopSignals.some((signal) => signal === end.signal))
+  {
+    return buildToolError(commandText, `it ${formatChildProcessOutcome(end)}`);
+  }
+
+  return {
+    code: 'build-failed',
+    message: `${commandText} was interrupted. It ${formatChildProcessOutcome(end)}.`,
+    fix: 'Run the command again when you are ready to continue.',
+  };
+};
+
 // How a command that something stopped from outside ends the whole run; null for one that ended by itself.
 const findRunStop = (commandText: string, end: ToolRunEnd): BellResult<ProjectRunTimedOut> | null =>
 {
@@ -235,9 +255,9 @@ const findRunStop = (commandText: string, end: ToolRunEnd): BellResult<ProjectRu
     return { success: true, value: end };
   }
 
-  return isToolInterrupted(end)
-    ? { success: false, error: buildToolError(commandText, `it ${formatChildProcessOutcome(end)}`) }
-    : null;
+  const error = findInterruptionError(commandText, end);
+
+  return error === null ? null : { success: false, error: error };
 };
 
 const CHECK_COMMAND_TEXT = 'cargo-rattle check';
@@ -478,12 +498,6 @@ const listBuiltPrograms = (toolProject: ToolProject, folders: ToolFolders, mode:
   {
     return name === null ? [] : [{ name: name, filePath: join(programFolderPath, crateName) }];
   });
-};
-
-// null where the command ended by itself, whatever its status says.
-const findInterruptionError = (commandText: string, end: ToolRunEndFinished): BellError | null =>
-{
-  return isToolInterrupted(end) ? buildToolError(commandText, `it ${formatChildProcessOutcome(end)}`) : null;
 };
 
 // Why a command of a build did not end well: the errors of the sources, the timeout, or an error of the machine.

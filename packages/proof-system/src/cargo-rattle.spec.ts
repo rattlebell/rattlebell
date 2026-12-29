@@ -406,6 +406,8 @@ describe('buildProject', () =>
   it.each<{ title: string; end: ChildProcessEnd; }>([
     { title: 'a signal', end: { kind: 'killed', signal: 'SIGKILL' } },
     { title: 'an interrupt the tool took itself', end: { kind: 'exited', exitCode: 130 } },
+    { title: 'a shell reporting SIGHUP', end: { kind: 'exited', exitCode: 129 } },
+    { title: 'a container reporting SIGTERM', end: { kind: 'exited', exitCode: 143 } },
   ])('fails where $title ended the build, and checks no sources after it', async (testCase) =>
   {
     const run = await createSpecRun([greetingPackage]);
