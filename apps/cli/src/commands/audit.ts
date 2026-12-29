@@ -9,6 +9,7 @@ import type { ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
 import { advisorySeverities, compareSeverities } from '@rattlebell/contract/advisories';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { compareVersions } from '@rattlebell/contract/versions';
 import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 import { formatReleaseAgeEnd, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
@@ -166,11 +167,16 @@ const listReleaseAgeLines = (finding: AuditFinding): RichText[] =>
   }
 
   const { version, wait, steps } = finding.fixedReleaseAge;
-  const stepsText = steps.map(formatFixStep).join(' ');
+  const texts = [`${version} installs from ${formatReleaseAgeEnd(wait)}.`];
 
-  return [
-    parseAsideProse(`${version} installs from ${formatReleaseAgeEnd(wait)}. To take it now: ${stepsText}`),
-  ];
+  if (compareVersions(version, finding.version) < 0)
+  {
+    texts.push('It is an older version.');
+  }
+
+  texts.push(`To take it now: ${steps.map(formatFixStep).join(' ')}`);
+
+  return [parseAsideProse(texts.join(' '))];
 };
 
 const listFixLines = (finding: AuditFinding, fix: AuditFix | null): RichText[] =>

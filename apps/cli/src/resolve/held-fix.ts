@@ -6,7 +6,7 @@ import type { AcceptanceRefusal, RefusedVersion, ReleaseAgeWait } from '@rattleb
 
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
-import { buildCaretRange } from '@rattlebell/contract/versions';
+import { buildCaretRange, compareVersions } from '@rattlebell/contract/versions';
 import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import {
   formatRefusedVersion,
@@ -55,6 +55,8 @@ type HeldFixReasonYanked = {
 
 type HeldFixReasonNotAccepted = {
   kind: 'not-accepted';
+  // The one the command of the waiver is about.
+  version: Version;
   versions: RefusedVersion<AcceptanceRefusal>[];
   // For the user alone, who decides to build with such a version, so it never stands among the steps.
   waiver: HeldBackWaiver;
@@ -271,27 +273,36 @@ const formatRangesKeepingOut = (requirements: RangeRequirement[]): string =>
   return `the ${requirements.length === 1 ? 'range' : 'ranges'} ${formatKeepingOut(requirements)}`;
 };
 
+const formatUnaffectedVersion = (version: Version, lockedVersion: Version): string =>
+{
+  return compareVersions(version, lockedVersion) < 0
+    ? `${version}, an older version no advisory reaches`
+    : `${version}, which no advisory reaches`;
+};
+
 // What follows "because".
 const formatHeldFixReason = (held: HeldFix): string =>
 {
-  const { reason } = held;
+  const { reason, lockedVersion } = held;
 
   switch (reason.kind)
   {
     case 'too-young':
-      return `the minimum release age keeps out ${reason.version}, which no advisory reaches, until ${
+      return `the minimum release age keeps out ${formatUnaffectedVersion(reason.version, lockedVersion)}, until ${
         formatReleaseAgeEnd(reason.releaseAge.wait)
       }`;
     case 'out-of-range':
     {
-      const rangesText = `the ranges of the dependencies keep out ${reason.version}, which no advisory reaches`;
+      const rangesText = `the ranges of the dependencies keep out ${
+        formatUnaffectedVersion(reason.version, lockedVersion)
+      }`;
 
       return reason.releaseAge === null
         ? rangesText
         : `${rangesText}, and so does the minimum release age until ${formatReleaseAgeEnd(reason.releaseAge.wait)}`;
     }
     case 'kept-out':
-      return `${formatRangesKeepingOut(reason.requirements)} ${reason.version}, which no advisory reaches`;
+      return `${formatRangesKeepingOut(reason.requirements)} ${formatUnaffectedVersion(reason.version, lockedVersion)}`;
     case 'yanked':
       return `every version without an advisory that this project could take is yanked: ${
         formatShortList(reason.versions)
@@ -305,9 +316,13 @@ const formatHeldFixReason = (held: HeldFix): string =>
         ? 'an advisory reaches every published version'
         : 'an advisory reaches every newer published version';
     case 'no-graph':
+    {
+      const versionText = formatUnaffectedVersion(reason.version, lockedVersion);
+
       return reason.hasGivenUp
-        ? `the search for versions that fit together with ${reason.version}, which no advisory reaches, gave up; it found none, and it did not prove that there are none`
-        : `no versions were found that fit together with ${reason.version}, which no advisory reaches`;
+        ? `the search for versions that fit together with ${versionText}, gave up; it found none, and it did not prove that there are none`
+        : `no versions were found that fit together with ${versionText}`;
+    }
   }
 };
 
@@ -320,9 +335,9 @@ const formatHeldFixCause = (held: HeldFix): string =>
   return `${outcomeText}, because ${formatHeldFixReason(held)}.`;
 };
 
-const formatWaiver = (name: PackageName, reason: HeldFixReasonNotAccepted): string =>
+const formatWaiver = (held: HeldFix, reason: HeldFixReasonNotAccepted): string =>
 {
-  const texts = [formatWaiverCommand(name, reason.waiver)];
+  const texts = [formatWaiverCommand(held.name, reason.waiver)];
 
   if (reason.requirements.length > 0)
   {
@@ -331,6 +346,13 @@ const formatWaiver = (name: PackageName, reason: HeldFixReasonNotAccepted): stri
         formatRangesKeepingOut(reason.requirements)
       } that version as well, and the command does not change this.`,
     );
+  }
+
+  // No more than that it can, since a caret range admits other versions beside this one, also a newer one where the
+  // locked version is a prerelease.
+  if (compareVersions(reason.version, held.lockedVersion) < 0)
+  {
+    texts.push('The command can take an older version.');
   }
 
   return [...texts, reason.waiver.warningText].join(' ');
@@ -346,7 +368,7 @@ export const formatFixStep = (step: FixStep): string =>
 // with every command in backticks.
 export const listHeldFixTexts = (held: HeldFix): string[] =>
 {
-  const waiverTexts = held.reason.kind === 'not-accepted' ? [formatWaiver(held.name, held.reason)] : [];
+  const waiverTexts = held.reason.kind === 'not-accepted' ? [formatWaiver(held, held.reason)] : [];
 
   return [formatHeldFixCause(held), ...waiverTexts, ...held.steps.map(formatFixStep)];
 };

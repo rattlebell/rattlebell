@@ -177,7 +177,7 @@ What it does not do:
 - **It starts for advisories alone.** Where none reaches a locked version, it moves nothing, and a yank or a refusal stays a finding with a command of its own. But a fix locks only versions an install may take, so beside its own moves it also moves a package locked at one that is refused, unpublished, or too young. The plan shows that move too.
 - **It brings in no new affected version.** No package moves to a version an advisory reaches.
 
-A package it cannot fix is listed under `Not fixed`, in the plan and in the result, with the reason and, where you can do something about it, the steps in their order. Its advisory stays a finding, which names no command of its own then. One it took to an older version is listed under `Moved to an older version`, with the reason why no newer one came. The reasons are:
+A package it cannot fix is listed under `Not fixed`, in the plan and in the result, with the reason and, where you can do something about it, the steps in their order. A reason that names a version older than the locked one says so. Its advisory stays a finding, which names no command of its own then. One it took to an older version is listed under `Moved to an older version`, with the reason why no newer one came. The reasons are:
 
 - The newer version is too young: the step is the call of `bell add --allow-young`, or, where that call would not take the version, the entry for `minimumReleaseAgeExclude`. Or wait, and run `bell audit --fix` again.
 - A range or an override of your project keeps it out: the step is the call of `bell add` that changes the range, or the line to edit.

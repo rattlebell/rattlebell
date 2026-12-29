@@ -768,6 +768,7 @@ const buildNotAcceptedReason = (params: {
 
   return {
     kind: 'not-accepted',
+    version: version,
     versions: params.refused,
     waiver: buildHeldBackWaiver(
       {

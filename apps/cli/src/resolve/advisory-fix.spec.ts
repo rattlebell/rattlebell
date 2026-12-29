@@ -25,6 +25,7 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { buildSpecAgedPackageDocument, buildSpecIntegrity } from '../testing/package-documents.ts';
 import { planAdvisoryFix } from './advisory-fix.ts';
+import { listHeldFixTexts } from './held-fix.ts';
 import { buildAdvisoryReport } from './locked-versions.ts';
 import { resolveDependencies } from './resolve.ts';
 
@@ -1063,7 +1064,30 @@ describe('planAdvisoryFix on a package it holds', () =>
     expect(fix.held).toMatchObject([{ reason: { kind: 'none-published' }, steps: [] }]);
   });
 
-  it.each<{ title: string; project: SpecProjectManifestFields; versions: SpecAgedVersion[]; command: string; }>([
+  it('says of the only version without an advisory that it is an older one', async () =>
+  {
+    const fix = await plan({
+      project: { dependencies: { json: '^2.0.0' } },
+      packages: { json: [{ version: '1.5.0' }, buildAffected('2.0.0')] },
+      locked: { json: '2.0.0' },
+    });
+
+    expect(fix.held).toMatchObject([{ tookVersion: null, reason: { kind: 'out-of-range', version: '1.5.0' } }]);
+    expect(fix.held.flatMap(listHeldFixTexts)).toEqual([
+      'Stays locked, because the ranges of the dependencies keep out 1.5.0, an older version no advisory reaches.',
+      'Run `bell add json@^1.5.0`.',
+      'Run `bell audit --fix`.',
+    ]);
+  });
+
+  it.each<{
+    title: string;
+    project: SpecProjectManifestFields;
+    versions: SpecAgedVersion[];
+    lockedVersion?: string;
+    waivedVersion: string;
+    command: string;
+  }>([
     {
       title: 'a caret range on the nearest version',
       project: { dependencies: { json: '^1.0.0' } },
@@ -1072,12 +1096,14 @@ describe('planAdvisoryFix on a package it holds', () =>
         { version: '1.1.0', platform: 'pending' },
         { version: '1.2.0', platform: 'pending' },
       ],
+      waivedVersion: '1.1.0',
       command: 'bell add json@^1.1.0 --unsafe',
     },
     {
       title: 'the exact version where the caret range admits an affected one',
       project: { dependencies: { json: '^1.0.0' } },
       versions: [buildAffected('1.0.0'), { version: '1.1.0', platform: 'pending' }, buildAffected('1.2.0')],
+      waivedVersion: '1.1.0',
       command: 'bell add json@1.1.0 --unsafe',
     },
     {
@@ -1088,6 +1114,7 @@ describe('planAdvisoryFix on a package it holds', () =>
         { version: '1.1.0', platform: 'refused' },
         { version: '1.2.0', platform: 'refused' },
       ],
+      waivedVersion: '1.1.0',
       command: 'bell add json@1.1.0 --allow-failed-proof',
     },
     {
@@ -1098,26 +1125,37 @@ describe('planAdvisoryFix on a package it holds', () =>
         { version: '1.1.0', platform: 'refused' },
         { version: '1.2.0', platform: 'uncheckable' },
       ],
+      waivedVersion: '1.2.0',
       command: 'bell add json@^1.2.0 --unsafe',
     },
     {
       title: '--allow-young for a version that is too young as well',
       project: { dependencies: { json: '^1.0.0' } },
       versions: [buildAffected('1.0.0'), { version: '1.1.0', platform: 'pending', hoursAgo: 1 }],
+      waivedVersion: '1.1.0',
       command: 'bell add --allow-young json@^1.1.0 --unsafe',
     },
     {
       title: 'a version outside the range of the project, which the call replaces',
       project: { dependencies: { json: '^1.0.0' } },
       versions: [buildAffected('1.0.0'), { version: '2.0.0', platform: 'pending' }],
+      waivedVersion: '2.0.0',
       command: 'bell add json@^2.0.0 --unsafe',
     },
-  ])('waives $title', async ({ project, versions, command }) =>
+    {
+      title: 'an older version where no newer one is left',
+      project: { dependencies: { json: '^2.0.0' } },
+      versions: [{ version: '1.5.0', platform: 'pending' }, buildAffected('2.0.0')],
+      lockedVersion: '2.0.0',
+      waivedVersion: '1.5.0',
+      command: 'bell add json@^1.5.0 --unsafe',
+    },
+  ])('waives $title', async ({ project, versions, lockedVersion = '1.0.0', waivedVersion, command }) =>
   {
-    const fix = await plan({ project: project, packages: { json: versions }, locked: { json: '1.0.0' } });
+    const fix = await plan({ project: project, packages: { json: versions }, locked: { json: lockedVersion } });
 
     expect(fix.held).toMatchObject([{
-      reason: { kind: 'not-accepted', waiver: { command: command }, requirements: [] },
+      reason: { kind: 'not-accepted', version: waivedVersion, waiver: { command: command }, requirements: [] },
       steps: [],
     }]);
   });
