@@ -254,6 +254,7 @@ const comparingContractsGuide = {
   title: 'Comparing contracts',
   slug: 'comparing-contracts',
 } as const satisfies CommandGuide;
+const capabilitiesGuide = { title: 'Capabilities', slug: 'capabilities' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
@@ -431,6 +432,17 @@ export const commandCatalogue = {
     guide: installingGuide,
     note:
       'Without --fix, it changes nothing. It exits with 0 when nothing is found, 2 when a security advisory reaches a locked version, or one is yanked, unpublished, not listed by its registry, or not accepted by the platform, 3 when the project only waives the platform check of a package, and 1 when nothing of status 2 is found and a package could not be checked, or when the command failed. With --fix, the status tells what is left after it.',
+  },
+  capabilities: {
+    group: 'packages',
+    alias: null,
+    summary: 'List what each package of the project may do to the machine, as the Rattle compiler reads it.',
+    usage: 'bell capabilities',
+    options: {},
+    allowPositionals: false,
+    guide: capabilitiesGuide,
+    note:
+      'It names any IO, IO under a contract, and foreign code, each with the first function it comes from, and with --verbose with every one. What nobody can tell is shown as unknown. It changes no file of the project, and exits with 0 whatever a package may do.',
   },
   ls: {
     group: 'packages',

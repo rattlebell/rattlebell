@@ -13,6 +13,8 @@ import type {
   BuiltProgram,
   ContractsOutcome,
   CrateAnswer,
+  CrateFunction,
+  CrateFunctionsOutcome,
   DetailedAnswer,
   FormatAnswer,
   FormatRun,
@@ -31,6 +33,7 @@ import type {
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 
+import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -96,6 +99,14 @@ export const specDetailedGoal: OpenGoal = {
   pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
 };
 
+export const buildSpecLoadedCrateFunctions = (
+  functions: CrateFunction[],
+  proofInputDigest: Integrity = computeIntegrity(Buffer.from('the sources of the spec')),
+): CrateFunctionsOutcome =>
+{
+  return { kind: 'loaded', functions: functions, proofInputDigest: proofInputDigest };
+};
+
 export const buildSpecGoalsAnswer = (goals: OpenGoal[], goalCount: number = goals.length): DetailedAnswer =>
 {
   return { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: goalCount } };
@@ -120,6 +131,7 @@ export type SpecProofSystem = {
   buildRuns: BuildRun[];
   contractsRuns: ProjectRun[];
   functionsRuns: ProjectRun[];
+  crateFunctionsRuns: ProjectRun[];
   testRuns: TestRun[];
   formatRuns: FormatRun[];
   lintRuns: ProofRun[];
@@ -143,6 +155,7 @@ type SpecProofSystemAnswers = {
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
   loadContracts?: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
   loadFunctions?: (run: ProjectRun) => Promise<BellResult<FunctionsOutcome>>;
+  loadCrateFunctions?: (run: ProjectRun) => Promise<BellResult<CrateFunctionsOutcome>>;
   testProject?: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
   lintProject?: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
@@ -174,6 +187,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const buildRuns: BuildRun[] = [];
   const contractsRuns: ProjectRun[] = [];
   const functionsRuns: ProjectRun[] = [];
+  const crateFunctionsRuns: ProjectRun[] = [];
   const testRuns: TestRun[] = [];
   const formatRuns: FormatRun[] = [];
   const lintRuns: ProofRun[] = [];
@@ -209,6 +223,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     testProject: answerRecorded(testRuns, answers.testProject),
     loadContracts: answerRecorded(contractsRuns, answers.loadContracts),
     loadFunctions: answerRecorded(functionsRuns, answers.loadFunctions),
+    loadCrateFunctions: answerRecorded(crateFunctionsRuns, answers.loadCrateFunctions),
     formatSources: answerRecorded(formatRuns, answers.formatSources),
     lintProject: answerRecorded(lintRuns, answers.lintProject),
   };
@@ -225,6 +240,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     buildRuns: buildRuns,
     contractsRuns: contractsRuns,
     functionsRuns: functionsRuns,
+    crateFunctionsRuns: crateFunctionsRuns,
     testRuns: testRuns,
     formatRuns: formatRuns,
     lintRuns: lintRuns,

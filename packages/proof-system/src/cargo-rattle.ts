@@ -22,6 +22,7 @@ import type {
   BuiltProgram,
   ContractsOutcome,
   CrateAnswer,
+  CrateFunctionsOutcome,
   DetailedProofOutcome,
   FunctionsOutcome,
   InstalledProofToolchain,
@@ -65,7 +66,11 @@ import {
 import { listCrateInterfaces } from './cargo-rattle/crate-interfaces.ts';
 import { NO_MORE_TEXT } from './cargo-rattle/diagnostic-lines.ts';
 import { formatSources } from './cargo-rattle/format-sources.ts';
-import { buildFunctionsReportReader, readFunctionsOutcome } from './cargo-rattle/function-report.ts';
+import {
+  buildFunctionsReportReader,
+  readCrateFunctionsOutcome,
+  readFunctionsOutcome,
+} from './cargo-rattle/function-report.ts';
 import { buildLintReportReader, lintSteps, readStepLints } from './cargo-rattle/lint-steps.ts';
 import { buildOutsideCauseError } from './cargo-rattle/outside-cause-error.ts';
 import { findFunctionCounts, isRoutineLine } from './cargo-rattle/printed-lines.ts';
@@ -776,7 +781,7 @@ const loadListing = async <TFindings, TEnd, TOutcome>(params: {
   host: ToolHost;
   run: ProjectRun;
   buildReader: (toolProject: ToolProject) => ToolReportReader<TFindings, TEnd>;
-  readOutcome: (listing: ToolReportRun<TFindings, TEnd>) => Result<TOutcome, string>;
+  readOutcome: (listing: ToolReportRun<TFindings, TEnd>, prepared: PreparedProject) => Result<TOutcome, string>;
 }): Promise<BellResult<TOutcome | SourcesRejected>> =>
 {
   const bound = startRunBound(params.run.timeoutSeconds);
@@ -801,7 +806,7 @@ const loadListing = async <TFindings, TEnd, TOutcome>(params: {
     return listing;
   }
 
-  const outcome = params.readOutcome(listing.value);
+  const outcome = params.readOutcome(listing.value, opened.prepared);
 
   return outcome.success
     ? outcome
@@ -841,7 +846,20 @@ const loadFunctions = async (host: ToolHost, run: ProjectRun): Promise<BellResul
     host: host,
     run: run,
     buildReader: buildFunctionsReportReader,
-    readOutcome: readFunctionsOutcome,
+    readOutcome: (listing, prepared) => readFunctionsOutcome(listing, prepared.toolProject),
+  });
+};
+
+const loadCrateFunctions = async (
+  host: ToolHost,
+  run: ProjectRun,
+): Promise<BellResult<CrateFunctionsOutcome>> =>
+{
+  return loadListing({
+    host: host,
+    run: run,
+    buildReader: buildFunctionsReportReader,
+    readOutcome: readCrateFunctionsOutcome,
   });
 };
 
@@ -1017,6 +1035,7 @@ export const createCargoRattle = (host: ToolHost): ProofSystem =>
     testProject: (run) => testProject(buildRunHost(host, run), run),
     loadContracts: (run) => loadContracts(buildRunHost(host, run), run),
     loadFunctions: (run) => loadFunctions(buildRunHost(host, run), run),
+    loadCrateFunctions: (run) => loadCrateFunctions(buildRunHost(host, run), run),
     formatSources: (run) => formatSources(host, run),
     lintProject: (run) => lintProject(buildRunHost(host, run), run),
   };

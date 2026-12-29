@@ -1,6 +1,6 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { FunctionsOutcome, SourceFunction } from '../proof-system.ts';
+import type { FunctionsOutcome, ProofProject, SourceFunction } from '../proof-system.ts';
 
 import { describe, expect, it } from 'vitest';
 
@@ -10,7 +10,7 @@ import { buildToolProject } from './tool-project.ts';
 
 const buildCrateLine = (crate: string): Record<string, unknown> =>
 {
-  return { reason: 'crate', crate: crate };
+  return { reason: 'crate', crate: crate, marks: [], unconfined: false };
 };
 
 const buildFunctionLine = (
@@ -28,6 +28,8 @@ const buildFunctionLine = (
     antt: { name: 'volume' },
     const: false,
     from_macro: false,
+    implementation: 'written',
+    marks: [],
     result: { written: null, resolved: '()' },
     clauses: [],
     clauses_complete: true,
@@ -40,11 +42,15 @@ const buildFinishedLine = (functionCount: number): Record<string, unknown> =>
   return { reason: 'contracts-finished', exit_status: 0, functions: functionCount, message: null };
 };
 
-const readSpecOutcome = (lines: Record<string, unknown>[]): Result<FunctionsOutcome, string> =>
+const readSpecOutcome = (
+  lines: Record<string, unknown>[],
+  project: ProofProject = specProject,
+): Result<FunctionsOutcome, string> =>
 {
-  const reader = buildFunctionsReportReader(buildToolProject(specProject));
+  const toolProject = buildToolProject(project);
+  const reader = buildFunctionsReportReader(toolProject);
 
-  return readFunctionsOutcome(buildSpecToolRun({ reader: reader, lines: lines, end: null }));
+  return readFunctionsOutcome(buildSpecToolRun({ reader: reader, lines: lines, end: null }), toolProject);
 };
 
 // The functions of the lines and of a last line that counts them.
@@ -96,19 +102,15 @@ describe('readFunctionsOutcome', () =>
     },
   ])('leaves out the allocator the compiler writes into $title', (testCase) =>
   {
-    const outcome = readFunctionsOutcome(buildSpecToolRun({
-      reader: buildFunctionsReportReader(buildToolProject(testCase.project)),
-      lines: [
-        buildCrateLine(testCase.crateName),
-        buildFunctionLine(`${testCase.crateName}::main`, { file: testCase.file }),
-        buildFunctionLine(`${testCase.crateName}::__default_allocator::unnamed-definition-2`, {
-          file: testCase.file,
-          from_macro: true,
-        }),
-        buildFinishedLine(2),
-      ],
-      end: null,
-    }));
+    const outcome = readSpecOutcome([
+      buildCrateLine(testCase.crateName),
+      buildFunctionLine(`${testCase.crateName}::main`, { file: testCase.file }),
+      buildFunctionLine(`${testCase.crateName}::__default_allocator::unnamed-definition-2`, {
+        file: testCase.file,
+        from_macro: true,
+      }),
+      buildFinishedLine(2),
+    ], testCase.project);
 
     expect(outcome).toMatchObject({
       success: true,
@@ -147,7 +149,7 @@ describe('readFunctionsOutcome', () =>
   });
 
   it.each([
-    { title: 'a clause', fields: { clauses: [{ kind: 'ensures' }] }, hasContract: true },
+    { title: 'a clause', fields: { clauses: [{ kind: 'ensures', name: null }] }, hasContract: true },
     { title: 'no clause', fields: { clauses: [] }, hasContract: false },
     { title: 'a clause that could not be read', fields: { clauses: [], clauses_complete: false }, hasContract: true },
   ])('says of a function with $title whether it has a contract', ({ fields, hasContract }) =>
