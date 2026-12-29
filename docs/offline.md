@@ -81,6 +81,7 @@ A command that has no use without the registry ends with `network-required` and 
 | `bell install`, `bell add`, `bell remove`, `bell update`     | Resolve from the saved documents and link the packages of the store.                                  |
 | `bell outdated`, `bell info`, `bell toolchain ls`            | Answer from the saved documents and the saved list. `bell info` leaves out the weekly downloads.      |
 | `bell audit`                                                 | Finds what the saved documents say, and lists a package without one as not checked.                   |
+| `bell capabilities`                                          | Takes the toolchain and the image of the machine, and the state of each version as it was saved.      |
 | `bell build`, `bell run`, `bell check`, `bell prove`         | Take the toolchain, the proof kit, and the image of the machine, and pull no image.                   |
 | `bell fmt`                                                   | Takes the toolchain and the image of the machine, with the proof kit where the store holds it.        |
 | `bell new`, `bell init`                                      | Take the pin from the saved list, and write the project without one where no list is saved.           |
@@ -93,6 +94,8 @@ A command that has no use without the registry ends with `network-required` and 
 | `bell advisory file`, `bell add --allow-failed-proof`        | End with `network-required`, or with `not-stored` where the document of the package is missing.       |
 | `bell logout`                                                | Deletes the token on this machine, but does not revoke it at the registry.                            |
 | `bell ls`, `bell tree`, `bell why`, `bell pack`              | Work as always, since they ask no registry.                                                           |
+
+`bell add` and `bell update` also [read what the changed packages may do](/docs/capabilities#the-warning-of-bell-add-and-bell-update), with the toolchain and the image of the machine. They download neither for it, with a network or without one, and go on where one is missing.
 
 After a `bell logout` offline, the token stays valid at the registry until it expires. To end it sooner, revoke it on the page `/account`.
 

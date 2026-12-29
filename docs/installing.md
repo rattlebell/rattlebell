@@ -52,6 +52,8 @@ bell update [<name>...]
 
 The dependencies a newer version needs move with it. Where the locked range of another package is in the way, that package can move too, to a newer or an older version. The command lists every package that moved, with the version it left and the one it took, and says so when nothing moved. It also names a package it was asked to update that did not move, when a newer version of it was held back only because the platform did not accept it together with the rest of the graph. A package locked at a yanked version moves to the newest version that is not yanked, an older one too, and stays where its ranges admit no other; each package that stays locked at a yanked version is reported as `bell install` reports it.
 
+Before it writes the lockfile, `bell update` also reads what the changed packages may do to your machine, where the toolchain is on it, and warns when one gained a capability, such as IO. It refuses nothing. See [Capabilities](/docs/capabilities#the-warning-of-bell-add-and-bell-update).
+
 ## bell outdated
 
 ```sh
@@ -122,7 +124,7 @@ See [CI](/docs/ci#auditing-the-locked-packages) for a step of a workflow, and [J
 
 Fetched packages live in a global store under `RATTLEBELL_HOME`, by default `~/.rattlebell`. The store holds one read-only folder per package name, version, and tarball integrity, `<RATTLEBELL_HOME>/store/<name>/<version>+<sha256>/`, with `<sha256>` the SHA-256 of the tarball in hex, so a package is fetched once for every project on the machine. A lockfile reaches only the folder of the integrity it pins: a version the store holds from a tarball with another integrity, such as one of another registry, is never taken for it. Each package is linked from the store into `.rattlebell/crates/` of the project.
 
-The store also keeps what the registry last said about each package, in `<RATTLEBELL_HOME>/store/.registry/`. Only a run with [--offline](/docs/offline) reads it.
+The store also keeps what the registry last said about each package, in `<RATTLEBELL_HOME>/store/.registry/`. Only a run with [--offline](/docs/offline) reads it. Beside a package version it keeps [what the compiler read of its capabilities](/docs/capabilities#what-bell-keeps), which goes when the version is removed.
 
 `bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So does each command whose [work folder](/docs/building#where-it-keeps-its-files) stands in the store as well, such as `bell build`. So does `bell check`, which only keeps [its answers](/docs/testing#read-the-output) there.
 
@@ -166,11 +168,11 @@ Below them stands a `▲` block for each kind of thing that needs you, with a li
 - **Passed over versions**: each package whose locked version the install added or changed, with the newer versions of its range that it did not take and the reason, as `took foo 1.2.0, passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (proved, but younger than the minimum release age until <time>, in 2 days)`. A version held back because the platform has not accepted it together with another package is listed too, as `(the platform accepted http 1.0.0 only with json 1.0.0)`. A version that only the lockfile or a conflict of ranges kept out is not listed.
 - **Younger than the minimum release age**: a newer proved version was left out for its age alone, and the block says how to take it now; see [Minimum release age](/docs/dependencies#minimum-release-age).
 
-A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `deprecated`, `platform`, and `passedOver` included, as `install`; see [JSON output](/docs/json-output#versions-held-back). See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
+A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `deprecated`, `platform`, and `passedOver` included, as `install`; see [JSON output](/docs/json-output#versions-held-back). `bell add` and `bell update` also name each package that [gained a capability](/docs/capabilities#the-warning-of-bell-add-and-bell-update), and each one they could not read. See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
 
 ## Nothing runs
 
-Installing executes nothing. Rattle has no build scripts, so a package can carry no code that runs when it is installed. The [scripts](/docs/running#scripts) of your own `rattlebell.json` do not run either: only `bell run <name>` starts one.
+Installing executes nothing. Rattle has no build scripts, so a package can carry no code that runs when it is installed. The [scripts](/docs/running#scripts) of your own `rattlebell.json` do not run either: only `bell run <name>` starts one. `bell add` and `bell update` can start the compiler of the pinned toolchain, which reads the sources of the changed packages and runs none of their code; see [Security](/docs/security#nothing-runs-on-install).
 
 ## bell ls
 

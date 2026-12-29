@@ -36,6 +36,8 @@ It protects against an install script that runs the code of a package on your ma
 
 `bell install` downloads, checks, unpacks, and links; it runs nothing. Rattle has no build scripts. `rattlebell.json` has a key for [scripts](/docs/manifest#scripts), and no install, build, pack, or publish runs one: a script runs only when you call it with `bell run <name>`. The scripts of a dependency never count, and a published package does not even hold them. See [Installing](/docs/installing#nothing-runs).
 
+`bell add` and `bell update` run no code of a package either. But where the pinned toolchain is on the machine, they start its compiler, which reads the sources of the changed packages to [warn of a gained capability](/docs/capabilities#the-warning-of-bell-add-and-bell-update). [Building and proving a package](#building-and-proving-a-package) says what a source written to exploit the compiler could do. `bell install` and `bell remove` start no compiler.
+
 A script you call runs with the rights of your user, and everything it starts can read `RATTLEBELL_TOKEN`. So read the scripts of a project you cloned before you run one; see [Variables of a script](/docs/running#variables-of-a-script).
 
 ## The project folder
@@ -48,7 +50,7 @@ The packages are taken as they are linked in `.rattlebell/crates/`, and `bell` d
 
 ## Building and proving a package
 
-Here the protection ends where the trust in a package does: each command that builds, proves, or lints hands the sources of every package to the compiler, and `bell check`, `bell prove`, and `bell mutate` hand them to the prover as well.
+Here the protection ends where the trust in a package does: each command that builds, proves, or lints hands the sources of every package to the compiler, and `bell check`, `bell prove`, and `bell mutate` hand them to the prover as well. [bell capabilities](/docs/capabilities) hands the sources of every package to the compiler too. `bell add` and `bell update` hand it those of the changed packages and of everything below them, where the toolchain is on the machine, and they do so before they write `rattlebell.json` and `rattlebell.lock`.
 
 None of these commands starts a program of a package. They run the tool, the compiler, and the prover of the pinned toolchain alone, whose archives `bell` checked against the integrities of the lockfile. But these programs read whatever a package holds, and the publisher of Rattle calls the release an early preview that nobody audited, to be used only on code you trust. A source written to exploit a fault in them can make them do what its author wants.
 
@@ -149,7 +151,7 @@ An install asks the registry about every locked package, and one it cannot ask a
 
 - **The declared proof of a package.** The platform proves a package itself, and takes no claim of the `proof` of `rattlebell.json`, which its publisher declares, as proved. The registry verifies none of it, and the website shows it as declared. A declared axiom or unproved module makes the package `uncheckable`. See [Manifest](/docs/manifest#proof).
 - **Look-alike names.** A new name is not compared with the names it could be mistaken for: `file_path` and `filepath` are two packages of maybe two owners. See the [roadmap](/roadmap) and [Package names](/docs/package-names#collisions).
-- **The code of a package.** Nobody and no program reviews it, and no scan looks for malware. A publish checks the files against the rules above, the manifest, the dependencies, and the owner of the name.
+- **The code of a package.** Nobody and no program reviews it, and no scan looks for malware. [bell capabilities](/docs/capabilities) lists which packages may do IO or hold foreign code, but [not what they do with it](/docs/capabilities#what-this-does-not-catch). A publish checks the files against the rules above, the manifest, the dependencies, and the owner of the name.
 - **The origin of a package.** A version carries no signature and is not tied to a commit of its repository; `repository` is the URL its publisher wrote.
 - **Path dependencies.** A path dependency comes from its folder as it is, with no registry, no file rules, and no integrity.
 

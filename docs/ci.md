@@ -151,7 +151,7 @@ To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is 
 
 To find what the contracts leave open, a job of its own can run `bell mutate --fail-on-survivors`; see [Mutating](/docs/mutating#use-in-ci).
 
-Building, proving, and linting hand the source of every package to the compiler, with the rights of the job, and a test runs code of those packages. So give a job that runs on a pull request from a fork no secret and no `id-token: write`; see [Security](/docs/security#building-and-proving-a-package).
+Building, proving, linting, and [bell capabilities](/docs/capabilities) hand the source of every package to the compiler, with the rights of the job, and a test runs code of those packages. `bell add` and `bell update` hand it the changed packages where the runner holds the toolchain. So give a job that runs on a pull request from a fork no secret and no `id-token: write`; see [Security](/docs/security#building-and-proving-a-package).
 
 ## Linting
 
