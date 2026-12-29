@@ -117,7 +117,7 @@ Every advisory fails the job by default, whatever its severity. To fail only fro
   run: bell audit --severity high
 ```
 
-An advisory below `high` is then still listed and does not change the status, so the step can accept the status 3 as well.
+An advisory below `high` is then still listed and does not change the status. To let waived packages pass too, add `|| test $? -eq 3` here as well.
 
 An owner can yank a version or file an advisory at any time, so run the step on a schedule too, not only on a push.
 
