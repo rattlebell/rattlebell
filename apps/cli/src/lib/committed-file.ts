@@ -68,13 +68,22 @@ type GitCommand = {
   arguments: string[];
 };
 
+// Git reads these before the folder it runs in. A hook of git sets GIT_DIR alone, and then takes the folder for the top
+// of the repository.
+const repositoryVariableNames = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR'];
+
+const removeRepositoryVariables = (env: Record<string, string>): Record<string, string> =>
+{
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !repositoryVariableNames.includes(name)));
+};
+
 const runGitCommand = (place: GitPlace, command: GitCommand): Promise<GatheredChildProcess> =>
 {
   return gatherChildProcess({
     command: ['git', command.name, ...command.arguments],
     folderPath: place.folderPath,
     env: {
-      ...buildChildProcessEnv(place.env),
+      ...removeRepositoryVariables(buildChildProcessEnv(place.env)),
       // The untranslated messages.
       LC_ALL: 'C',
       // A partial clone would download a missing object into the repository.
