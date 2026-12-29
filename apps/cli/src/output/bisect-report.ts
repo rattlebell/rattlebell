@@ -11,19 +11,20 @@ import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type {
   BisectOutcome,
+  BisectOutcomeFound,
   BisectResult,
-  BisectStateRecord,
   Culprit,
   CulpritPackage,
 } from '../resolve/bisect/bisect-result.ts';
-import type { LaterStart, LeftOutReason, LeftOutVersion } from '../resolve/bisect/changes.ts';
-import type { Restore } from '../resolve/bisect/restore.ts';
-import type { Block, OutputReader, RichText, StatusRow, StatusState } from './blocks.ts';
+import type { LeftOutReason, LeftOutVersion, ReplacedStart } from '../resolve/bisect/changes.ts';
+import type { BisectStateRecord } from '../resolve/bisect/found-culprits.ts';
+import type { Restore, RestoreNone } from '../resolve/bisect/restore.ts';
+import type { Block, OutputReader, RichText, StatusRow } from './blocks.ts';
 
 import { formatCount } from '../lib/format-count.ts';
 import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { describeCheckAnswer } from '../resolve/answer-text.ts';
-import { recordToAnswer } from '../resolve/bisect/bisect-result.ts';
+import { recordToAnswer } from '../resolve/bisect/found-culprits.ts';
 import { isTimedOutPackage, listReachedPackages } from '../resolve/package-answers.ts';
 import {
   buildNext,
@@ -36,18 +37,9 @@ import {
   shouldShowDetail,
 } from './blocks.ts';
 import { listContractChangeBlocks } from './contract-changes.ts';
+import { listFindingBlocks } from './finding-blocks.ts';
 import { buildChangeTable } from './package-changes.ts';
-import { listPackageLines, listPersonPackageBlocks } from './proof-report.ts';
-
-type FoundOutcome = Extract<BisectOutcome, { kind: 'found'; }>;
-
-type RestoreNone = Extract<Restore, { kind: 'none'; }>;
-
-const answerRowStates: Record<ReturnType<typeof recordToAnswer>, StatusState> = {
-  accepted: 'done',
-  refused: 'broken',
-  none: 'attention',
-};
+import { getAnswerRowState, listPackageLines, listPersonPackageBlocks } from './proof-report.ts';
 
 const formatVersions = (
   packages: CulpritPackage[],
@@ -78,7 +70,7 @@ const buildSingleCulpritBlock = (culprit: Culprit): Block =>
 
   if (isJoint)
   {
-    lines.push('These packages only fit together, so nothing tells which of them is at fault');
+    lines.push('No proof told these packages apart, so nothing tells which of them is at fault');
   }
 
   return buildStatus({
@@ -95,7 +87,7 @@ const buildSeveralCulpritsBlock = (culprits: Culprit[]): Block =>
     .join(' and ');
   const culpritLines = culprits.map((culprit) =>
   {
-    const jointText = culprit.packages.length > 1 ? '; these packages only fit together' : '';
+    const jointText = culprit.packages.length > 1 ? '; no proof told these packages apart' : '';
 
     return `First without a proof: ${formatBadVersions(culprit)}, last with one: ${
       formatGoodVersions(culprit)
@@ -145,13 +137,7 @@ const buildComparisonBlock = (found: CulpritPackage, reader: OutputReader): Bloc
         title: title,
         body: listContractChangeBlocks({
           comparison: comparison,
-          sides: {
-            before: { text: comparison.before.version, compiler: comparison.before.compiler },
-            after: {
-              text: formatPackageVersionDisplayName(name, comparison.after.version),
-              compiler: comparison.after.compiler,
-            },
-          },
+          sides: { before: lastGoodVersion, after: formatPackageVersionDisplayName(name, firstBadVersion) },
           reader: reader,
         }),
       };
@@ -177,30 +163,33 @@ const buildComparisonBlock = (found: CulpritPackage, reader: OutputReader): Bloc
 
 const formatLeftOutReason = (reason: LeftOutReason): string =>
 {
-  return reason.kind === 'unanswered' ? `no answer. ${toOneLine(reason.text)}` : formatVersionRefusal(reason);
+  if (reason.kind === 'unanswered')
+  {
+    return `no answer. ${toOneLine(reason.text)}`;
+  }
+
+  return reason.kind === 'passed-over'
+    ? 'not tried, since no versions of the other packages were found that fit beside it'
+    : formatVersionRefusal(reason);
 };
 
 const listLeftOutBlocks = (leftOut: LeftOutVersion[]): Block[] =>
 {
-  if (leftOut.length === 0)
-  {
-    return [];
-  }
-
-  const versionLines = leftOut.map(({ name, version, reason }): RichText =>
-  {
-    return parseProse(`${formatPackageVersionDisplayName(name, version)}: ${formatLeftOutReason(reason)}`);
+  return listFindingBlocks({
+    state: 'attention',
+    items: leftOut,
+    formatTitle: (count) =>
+    {
+      return `Left out: ${
+        formatCount(count, 'version', 'versions')
+      } between the last that proves and the first that does not`;
+    },
+    buildLines: ({ name, version, reason }) =>
+    {
+      return [parseProse(`${formatPackageVersionDisplayName(name, version)}: ${formatLeftOutReason(reason)}`)];
+    },
+    note: 'The first version that breaks the proof can be one of them',
   });
-
-  return [
-    buildStatus({
-      state: 'attention',
-      title: `Left out: ${
-        formatCount(leftOut.length, 'version', 'versions')
-      } between the last that proves and the first that does not`,
-      lines: [...versionLines, 'The first version that breaks the proof can be one of them'],
-    }),
-  ];
 };
 
 const listOpenPartnerBlocks = (names: PackageName[]): Block[] =>
@@ -299,7 +288,7 @@ const listNextBlocks = (restore: Restore): Block[] =>
     : [];
 };
 
-const listFoundBlocks = (outcome: FoundOutcome, reader: OutputReader): Block[] =>
+const listFoundBlocks = (outcome: BisectOutcomeFound, reader: OutputReader): Block[] =>
 {
   const { culprits } = outcome;
 
@@ -312,10 +301,9 @@ const listFoundBlocks = (outcome: FoundOutcome, reader: OutputReader): Block[] =
   ];
 };
 
-const buildProjectBlock = (result: BisectResult): Block =>
+const buildProjectBlock = (hasMovedPackages: boolean): Block =>
 {
-  // The base is the current state where nothing moved, so one proof settles it.
-  const causeText = result.states.length > 1
+  const causeText = hasMovedPackages
     ? 'The project is refused with the earlier versions too, so no update is at fault'
     : 'No package moved since the earlier lockfile, so no update is at fault';
 
@@ -338,7 +326,7 @@ const listOutcomeBlocks = (result: BisectResult, reader: OutputReader): Block[] 
         buildStatus({ state: 'verdict', title: 'Nothing is broken', lines: ['The project proves as it stands'] }),
       ];
     case 'project':
-      return [buildProjectBlock(result)];
+      return [buildProjectBlock(outcome.hasMovedPackages)];
     case 'found':
       return listFoundBlocks(outcome, reader);
     case 'current-unanswered':
@@ -359,7 +347,7 @@ const listOutcomeBlocks = (result: BisectResult, reader: OutputReader): Block[] 
       return [
         buildUnansweredBlock(
           'the project could not be tried with all of its earlier versions',
-          'It is refused with the nearest versions that can be taken, which does not say how it stood with the earlier ones',
+          'It is refused with the versions it could take instead, which does not say how it stood with the earlier ones',
         ),
       ];
     case 'packages-unanswered':
@@ -379,7 +367,7 @@ const listOutcomeBlocks = (result: BisectResult, reader: OutputReader): Block[] 
   }
 };
 
-const formatLaterStart = (start: LaterStart): string =>
+const formatReplacedStart = (start: ReplacedStart): string =>
 {
   const reasonText = start.refusal === null
     ? 'the ranges of the packages, or what the platform accepted them with, keep it out'
@@ -390,17 +378,15 @@ const formatLaterStart = (start: LaterStart): string =>
   } instead of ${start.earlierVersion}: ${reasonText}`;
 };
 
-const listLaterStartBlocks = (laterStarts: LaterStart[]): Block[] =>
+const listReplacedStartBlocks = (replacedStarts: ReplacedStart[]): Block[] =>
 {
-  return laterStarts.length === 0
-    ? []
-    : [
-      buildStatus({
-        state: 'attention',
-        title: `Not tried at the earlier version: ${formatCount(laterStarts.length, 'package', 'packages')}`,
-        lines: laterStarts.map(formatLaterStart),
-      }),
-    ];
+  return listFindingBlocks({
+    state: 'attention',
+    items: replacedStarts,
+    formatTitle: (count) => `Not tried at the earlier version: ${formatCount(count, 'package', 'packages')}`,
+    buildLines: (start) => [formatReplacedStart(start)],
+    note: null,
+  });
 };
 
 const formatStateVersions = (record: BisectStateRecord): string =>
@@ -428,7 +414,7 @@ const buildStateRow = (record: BisectStateRecord): StatusRow =>
   const answer = recordToAnswer(record);
 
   return buildStatusRow({
-    state: answerRowStates[answer],
+    state: record.kind === 'proved' ? getAnswerRowState(record.answer) : 'attention',
     title: `${formatStateVersions(record)}: ${answer === 'none' ? 'no answer' : answer}`,
     lines: answer === 'none' ? listMissingAnswerLines(record) : [],
   });
@@ -503,7 +489,7 @@ export const listBisectBlocks = (result: BisectResult, reader: OutputReader): Bl
 {
   return [
     ...listOutcomeBlocks(result, reader),
-    ...listLaterStartBlocks(result.laterStarts),
+    ...listReplacedStartBlocks(result.replacedStarts),
     ...listStateBlocks(result, reader),
     ...listTimeoutBlocks(result),
     ...listClosingBlocks(result.outcome, reader),

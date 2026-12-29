@@ -10,9 +10,9 @@ import {
   buildSpecCulprit,
   buildSpecCulpritPackage,
   buildSpecFoundOutcome,
-  buildSpecLaterStart,
   buildSpecLeftOut,
   buildSpecProvedState,
+  buildSpecReplacedStart,
   buildSpecUnprovedState,
   specTimedOutAnswer,
   specWideRestore,
@@ -137,7 +137,7 @@ ${NEXT_PERSON}
 `);
   });
 
-  it('can be several that only fit together', () =>
+  it('can be several that no proof told apart', () =>
   {
     const result = buildSpecBisectResult(
       buildSpecFoundOutcome([buildSpecCulprit([uncomparedGeometry, uncomparedHttp])]),
@@ -146,7 +146,7 @@ ${NEXT_PERSON}
     expect(drawSpecBisect(result)).toEqual({
       plain: `geometry 2.1.0 and @acme/http 3.0.0 break the proof
   The last versions that prove are geometry 2.0.0 and @acme/http 2.0.0
-  These packages only fit together, so nothing tells which of them is at fault
+  No proof told these packages apart, so nothing tells which of them is at fault
 
 Not proved with geometry 2.1.0 and @acme/http 3.0.0:
   app 1.0.0: refused, with 1 unproved goal:
@@ -164,7 +164,7 @@ ${REST_PLAIN}
       person: `
   ✗ geometry 2.1.0 and @acme/http 3.0.0 break the proof
     The last versions that prove are geometry 2.0.0 and @acme/http 2.0.0
-    These packages only fit together, so nothing tells which of them is at fault
+    No proof told these packages apart, so nothing tells which of them is at fault
 
   Not proved with geometry 2.1.0 and @acme/http 3.0.0
     ✗ app 1.0.0   refused, with 1 unproved goal
@@ -237,6 +237,7 @@ ${NEXT_PERSON}
     const culprit = buildSpecCulprit([uncomparedGeometry], [
       buildSpecLeftOut('geometry', '2.0.1', { kind: 'yanked' }),
       buildSpecLeftOut('geometry', '2.0.2', { kind: 'unanswered', text: 'The download failed.' }),
+      buildSpecLeftOut('geometry', '2.0.3', { kind: 'passed-over' }),
     ]);
     const result = buildSpecBisectResult(
       buildSpecFoundOutcome([culprit], {
@@ -254,9 +255,10 @@ ${GEOMETRY_GOAL_PLAIN}
 
 ${GEOMETRY_UNCOMPARED_PLAIN}
 
-warning  Left out: 2 versions between the last that proves and the first that does not
+warning  Left out: 3 versions between the last that proves and the first that does not
   geometry 2.0.1: yanked
   geometry 2.0.2: no answer. The download failed.
+  geometry 2.0.3: not tried, since no versions of the other packages were found that fit beside it
   The first version that breaks the proof can be one of them
 warning  One more package may belong to it
   It can be one of these: yaml, @acme/http
@@ -288,9 +290,11 @@ ${GEOMETRY_GOAL_PERSON}
 
 ${GEOMETRY_UNCOMPARED_PERSON}
 
-  ▲ Left out: 2 versions between the last that proves and the first that does not
+  ▲ Left out: 3 versions between the last that proves and the first that does not
     geometry 2.0.1: yanked
     geometry 2.0.2: no answer. The download failed.
+    geometry 2.0.3: not tried, since no versions of the other packages were found that fit beside
+    it
     The first version that breaks the proof can be one of them
 
   ▲ One more package may belong to it
@@ -405,7 +409,7 @@ Versions tried:
 \x07`,
     },
     {
-      outcome: { kind: 'project' },
+      outcome: { kind: 'project', hasMovedPackages: true },
       states: [refusedState, { ...refusedState, versions: acceptedState.versions }],
       plain: `The change lies in the project itself
   The project is refused with the earlier versions too, so no update is at fault
@@ -423,7 +427,7 @@ Versions tried:
 `,
     },
     {
-      outcome: { kind: 'project' },
+      outcome: { kind: 'project', hasMovedPackages: false },
       states: [{ ...refusedState, versions: [] }],
       plain: `The change lies in the project itself
   No package moved since the earlier lockfile, so no update is at fault
@@ -543,15 +547,15 @@ Versions tried:
   {
     const result = buildSpecBisectResult({ kind: 'earlier-unreachable' }, {
       states: [refusedState, { ...refusedState, versions: acceptedState.versions }],
-      laterStarts: [
-        buildSpecLaterStart(['geometry', '1.9.0', '2.0.0'], null),
-        buildSpecLaterStart(['yaml', '1.2.0', '1.3.0'], { kind: 'yanked' }),
+      replacedStarts: [
+        buildSpecReplacedStart(['geometry', '1.9.0', '2.0.0'], null),
+        buildSpecReplacedStart(['yaml', '1.2.0', '1.3.0'], { kind: 'yanked' }),
       ],
     });
 
     expect(drawSpecBisect(result)).toEqual({
       plain: `warning  No answer: the project could not be tried with all of its earlier versions
-  It is refused with the nearest versions that can be taken, which does not say how it stood with the earlier ones
+  It is refused with the versions it could take instead, which does not say how it stood with the earlier ones
 warning  Not tried at the earlier version: 2 packages
   geometry 2.0.0 instead of 1.9.0: the ranges of the packages, or what the platform accepted them with, keep it out
   yaml 1.3.0 instead of 1.2.0: yanked
@@ -562,8 +566,8 @@ Versions tried:
 `,
       person: `
   ▲ No answer: the project could not be tried with all of its earlier versions
-    It is refused with the nearest versions that can be taken, which does not say how it stood with
-    the earlier ones
+    It is refused with the versions it could take instead, which does not say how it stood with the
+    earlier ones
 
   ▲ Not tried at the earlier version: 2 packages
     geometry 2.0.0 instead of 1.9.0: the ranges of the packages, or what the platform accepted them

@@ -1,4 +1,5 @@
 import type { DependencyListName, ManifestAddition, ProjectManifest } from '@rattlebell/contract/manifest';
+import type { PackageName } from '@rattlebell/contract/names';
 
 import { findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
@@ -59,10 +60,18 @@ const findOutgrownList = (manifest: ProjectManifest, taken: TakenVersion): Depen
   return isVersionSatisfying(taken.version, range) ? null : findDependencyList(manifest, taken.name);
 };
 
+// null for a package the project does not list, which the call makes a new dependency.
+export const findTakingList = (manifest: ProjectManifest, name: PackageName): TakingCall['list'] | null =>
+{
+  const list = findDependencyList(manifest, name);
+
+  return list === 'failedProofDependencies' ? 'dependencies' : list;
+};
+
 // null for a package the project takes from no registry by itself, which bell add would make a new dependency.
 const findListedPackage = (manifest: ProjectManifest, taken: TakenVersion): ListedPackage | null =>
 {
-  const list = findDependencyList(manifest, taken.name);
+  const list = findTakingList(manifest, taken.name);
   const range = findOwnEntry(getDirectDependencies(manifest), taken.name);
 
   if (list === null || typeof range !== 'string')
@@ -70,15 +79,10 @@ const findListedPackage = (manifest: ProjectManifest, taken: TakenVersion): List
     return null;
   }
 
-  if (list === 'failedProofDependencies')
-  {
-    return { list: 'dependencies', entry: [taken.name, buildCaretRange(taken.version)] };
-  }
+  // A package that moves to another list takes a new range there.
+  const isRangeKept = findDependencyList(manifest, taken.name) === list && findOutgrownList(manifest, taken) === null;
 
-  return {
-    list: list,
-    entry: [taken.name, findOutgrownList(manifest, taken) === null ? range : buildCaretRange(taken.version)],
-  };
+  return { list: list, entry: [taken.name, isRangeKept ? range : buildCaretRange(taken.version)] };
 };
 
 // The calls of bell add that together let the project take the proved versions, one per list of the manifest. null where
