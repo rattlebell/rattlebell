@@ -25,7 +25,7 @@ import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { getRootProgramName, listSortedPackageNames, splitInternalCrateName } from '@rattlebell/contract/names';
 
 import { buildCrateClosures, orderByUses } from './crate/graph.ts';
-import { crateRootFileNames, getFileName } from './source-folders.ts';
+import { crateRootFileNames } from './source-folders.ts';
 
 // What a proof takes from rattlebell.json, as the package or the project states it there.
 export type PackageManifest = Pick<ProjectManifest, 'name' | 'version' | 'root' | 'proof' | DependencyListName>;

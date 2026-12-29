@@ -2,7 +2,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { quoteShortLine } from '@rattlebell/contract/foreign-text';
 import { findOwnEntry, isLibraryCrateName } from '@rattlebell/contract/names';
-import { crateRootFilePaths } from '@rattlebell/proof-system/proof-project';
+import { crateRootFilePaths } from '@rattlebell/proof-system/source-folders';
 import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import { z } from 'zod';
 

@@ -247,10 +247,10 @@ const belowCommandsPattern: ImportPattern = {
 };
 
 // The files of the folder import each other by paths that never name manifest-import, so the expression matches none.
-const manifestImportSurfacePattern = forbidPastSurface({
-  folderExpression: '(\\.\\./)+manifest-import',
-  surfaceFiles: ['import-manifest.ts', 'import-draft.ts'],
-  message: 'The other folders import of the folder manifest-import only import-manifest.ts and import-draft.ts.',
+const manifestImportSurfacePattern = forbidAllBut({
+  placeExpression: '(\\.\\./)+manifest-import/',
+  allowedImports: ['import-manifest.ts', 'import-draft.ts'],
+  messageLead: 'The other folders import of the folder manifest-import only',
 });
 
 const checkerIsolationPattern: ImportPattern = {

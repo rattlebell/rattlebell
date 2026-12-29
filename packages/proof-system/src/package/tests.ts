@@ -7,11 +7,12 @@ import { posix } from 'node:path';
 
 import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { getFileName } from '@rattlebell/contract/file-name';
 import { TEST_FILE_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { testFileNameSchema } from '@rattlebell/contract/names';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { crateRootFileNames, getFileName, INTERNAL_CRATES_FOLDER_NAME } from '../source-folders.ts';
+import { crateRootFileNames, INTERNAL_CRATES_FOLDER_NAME } from '../source-folders.ts';
 import { buildEntryFault, loadFolderEntries, loadOwnFolders, loadPackageEntries } from './entries.ts';
 import { findFolderFilePaths, findFolderLinkPaths } from './sources.ts';
 
