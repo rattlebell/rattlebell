@@ -12,8 +12,9 @@ export type SpecDocker = {
 
 const VOLUMES_FOLDER_NAME = 'volumes';
 
-// A fake `docker` whose engine answers for Linux containers: `version` and `rm` exit with 0, `volume` keeps the names of
-// its volumes, and for every other command, such as `run`, it runs the shell script with all arguments of the call.
+// A fake `docker` whose engine answers for Linux containers: `version` and `rm` exit with 0, `volume` keeps the names and
+// the labels of its volumes and lists those with the label of its last argument, name and value, and for every other
+// command, such as `run`, it runs the shell script with all arguments of the call.
 export const createSpecDocker = async (runScript: string): Promise<SpecDocker> =>
 {
   const folderPath = await createSpecProgram(
@@ -24,14 +25,19 @@ case "$1 $2" in
   'version '*) echo linux; exit 0 ;;
   'rm '*) exit 0 ;;
   'volume ls')
+    for filter; do :; done
     for volume in "$folder/${VOLUMES_FOLDER_NAME}"/*
     do
-      [ -e "$volume" ] && echo "\${volume##*/}"
+      [ -e "$volume" ] || continue
+      while IFS= read -r line
+      do
+        [ "label=$line" = "$filter" ] && echo "\${volume##*/}"
+      done < "$volume"
     done
     exit 0 ;;
   'volume create')
     for name; do :; done
-    : > "$folder/${VOLUMES_FOLDER_NAME}/$name"
+    printf '%s\\n' "$@" > "$folder/${VOLUMES_FOLDER_NAME}/$name"
     exit 0 ;;
   'volume rm')
     shift 3
@@ -52,11 +58,11 @@ export const loadSpecDockerCalls = async (callsPath: string): Promise<string[]> 
   return (await readFile(callsPath, 'utf8')).trimEnd().split('\n');
 };
 
-export const addSpecDockerVolumes = async (docker: SpecDocker, names: string[]): Promise<void> =>
+export const addSpecDockerVolumes = async (docker: SpecDocker, names: string[], label: string): Promise<void> =>
 {
   for (const name of names)
   {
-    await writeFile(join(docker.folderPath, VOLUMES_FOLDER_NAME, name), '');
+    await writeFile(join(docker.folderPath, VOLUMES_FOLDER_NAME, name), `${label}\n`);
   }
 };
 

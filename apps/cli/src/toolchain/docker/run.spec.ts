@@ -107,7 +107,7 @@ describe('planDockerRun', () =>
   it.each([
     { title: 'a drive', sourcePath: String.raw`D:\work\app` },
     { title: 'a space', sourcePath: String.raw`C:\Users\Ada Lovelace\my app` },
-    { title: 'more than 260 characters', sourcePath: String.raw`C:\${'folder\\'.repeat(40)}app` },
+    { title: 'more than 260 characters', sourcePath: `C:\\${'folder\\'.repeat(40)}app` },
     { title: 'a folder of WSL2', sourcePath: String.raw`\\wsl.localhost\Ubuntu\home\me` },
     { title: 'a network share', sourcePath: String.raw`\\server\share\my app` },
   ])('hands Docker a path of Windows with $title as Windows writes it', ({ sourcePath }) =>

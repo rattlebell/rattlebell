@@ -737,7 +737,12 @@ exit 1`);
         // The fake Docker compiles nothing, so the spec leaves the program in its place.
         buildProofSystem: (start) =>
         {
-          const proofSystem = createRouteProofSystem({ ...start, platform: 'darwin', env: env });
+          const proofSystem = createRouteProofSystem({
+            ...start,
+            platform: 'darwin',
+            folderPath: project.projectFolderPath,
+            env: env,
+          });
 
           return {
             ...proofSystem,

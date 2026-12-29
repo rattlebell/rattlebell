@@ -6,18 +6,18 @@ export const compilerContainerFolders = {
   workFolderPath: '/rattlebell/work',
 } as const;
 
-type DockerMountTarget = {
+export type DockerMountTarget = {
   containerPath: string;
   isReadOnly: boolean;
 };
 
-export type DockerMountBind = DockerMountTarget & {
+type DockerMountBind = DockerMountTarget & {
   kind: 'bind';
   // The real path of a folder or a file of the host, as the host writes it.
   sourcePath: string;
 };
 
-type DockerMountVolume = DockerMountTarget & {
+export type DockerMountVolume = DockerMountTarget & {
   kind: 'volume';
   volumeName: string;
 };
@@ -127,13 +127,12 @@ const planReachArguments = (reach: DockerReach): string[] =>
   ];
 };
 
-// The arguments of docker that create a container which never runs: `docker cp` fills its mount.
+// The arguments of `docker create` for a container which never runs: `docker cp` fills its mount.
 export const planDockerCopy = (
   copy: Pick<DockerRun, 'image' | 'imagePull' | 'containerName'> & { mount: DockerMount; },
 ): string[] =>
 {
   return [
-    'create',
     '--name',
     copy.containerName,
     '--quiet',

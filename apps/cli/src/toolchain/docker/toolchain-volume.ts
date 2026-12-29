@@ -1,21 +1,26 @@
+import { stat } from 'node:fs/promises';
 import { sep } from 'node:path';
 
 import type { ChildProcessLineReporter, ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { ImagePull } from '../host.ts';
-import type { DockerCall } from './client.ts';
-import type { DockerCommandText } from './faults.ts';
+import type { DockerCall, DockerCommand } from './client.ts';
 
 import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
 
+import { attemptFileSystemCall } from '../../lib/file-system.ts';
 import { runInClaimedFolder } from '../../lib/folder-claim.ts';
 import { buildFolderDigest, removeDockerContainer, runDockerCommand } from './client.ts';
 import { dockerTaskOutcomeToError } from './faults.ts';
 import { compilerContainerFolders, planDockerCopy } from './run.ts';
 
-// Each volume of bell carries it, with the folder of the toolchain as its value.
+// Each volume of bell carries it, with the path of the toolchain folder as its value, so a person finds them all by it.
 const TOOLCHAIN_LABEL = 'com.rattlebell.toolchain';
+
+// Beside it, with the identity of the folder the volume was copied from. A toolchain that is installed again has the
+// same path, and its volumes the same names.
+const FOLDER_IDENTITY_LABEL = 'com.rattlebell.toolchain-identity';
 
 // The engine answers for a volume within a second, and takes longer to delete one of gigabytes.
 const volumeCommandTimeout: ChildProcessTimeout = { afterMs: 120_000, graceMs: 1000 };
@@ -33,6 +38,22 @@ export const buildToolchainVolumeNames = (toolchainFolderPath: string): Toolchai
   return { toolchain: name, whole: `${name}-whole` };
 };
 
+// Neither part tells a folder from the one made again at its path alone: Linux may give the inode again, and Windows
+// gives the birth time again within 15 seconds.
+const loadFolderIdentity = (folderPath: string): Promise<BellResult<string>> =>
+{
+  return attemptFileSystemCall({
+    action: 'read the identity of',
+    path: folderPath,
+    call: async () =>
+    {
+      const stats = await stat(folderPath, { bigint: true });
+
+      return `${stats.ino}-${stats.birthtimeNs}`;
+    },
+  });
+};
+
 type ToolchainVolumeParams = DockerCall & {
   toolchainFolderPath: string;
   // Of the container that takes the copy and never runs.
@@ -45,12 +66,12 @@ type ToolchainVolumeParams = DockerCall & {
 
 type VolumeWork = ToolchainVolumeParams & {
   names: ToolchainVolumeNames;
+  // Read before the copy, so a folder that is replaced meanwhile leads to a new copy.
+  folderIdentity: string;
   isInterrupted: () => boolean;
 };
 
-type DockerStep = {
-  commandText: DockerCommandText;
-  arguments: string[];
+type DockerStep = DockerCommand & {
   // null where the disk or the network alone says how long it takes.
   timeout: ChildProcessTimeout | null;
 };
@@ -58,10 +79,10 @@ type DockerStep = {
 // Answers what the step wrote on stdout. A SIGINT ends the work as an error, whatever the docker client made of it.
 const runDockerStep = async (work: VolumeWork, step: DockerStep): Promise<BellResult<string[]>> =>
 {
-  const end = work.isInterrupted() ? null : await runDockerCommand({ ...work, timeout: step.timeout }, step.arguments);
+  const end = work.isInterrupted() ? null : await runDockerCommand({ ...work, timeout: step.timeout }, step);
   const error = dockerTaskOutcomeToError({
     task: 'toolchain-copy',
-    dockerCommandText: step.commandText,
+    dockerCommandName: step.name,
     outcome: end === null || work.isInterrupted() ? { kind: 'killed', signal: 'SIGINT' } : end.outcome,
     errorLines: end?.errorLines ?? [],
     commandText: work.commandText,
@@ -74,8 +95,8 @@ const runDockerStep = async (work: VolumeWork, step: DockerStep): Promise<BellRe
 const loadVolumeWholeness = async (work: VolumeWork): Promise<BellResult<boolean>> =>
 {
   const volumeNames = await runDockerStep(work, {
-    commandText: 'docker volume ls',
-    arguments: ['volume', 'ls', '--quiet', '--filter', `label=${TOOLCHAIN_LABEL}`],
+    name: 'volume ls',
+    arguments: ['--quiet', '--filter', `label=${FOLDER_IDENTITY_LABEL}=${work.folderIdentity}`],
     timeout: volumeCommandTimeout,
   });
 
@@ -102,8 +123,8 @@ const removeCopyContainer = (work: VolumeWork): Promise<boolean> =>
 const planVolumeRemoval = (names: ToolchainVolumeNames): DockerStep =>
 {
   return {
-    commandText: 'docker volume rm',
-    arguments: ['volume', 'rm', '--force', names.whole, names.toolchain],
+    name: 'volume rm',
+    arguments: ['--force', names.whole, names.toolchain],
     timeout: volumeCommandTimeout,
   };
 };
@@ -111,8 +132,14 @@ const planVolumeRemoval = (names: ToolchainVolumeNames): DockerStep =>
 const planVolumeCreation = (work: VolumeWork, volumeName: string): DockerStep =>
 {
   return {
-    commandText: 'docker volume create',
-    arguments: ['volume', 'create', '--label', `${TOOLCHAIN_LABEL}=${work.toolchainFolderPath}`, volumeName],
+    name: 'volume create',
+    arguments: [
+      '--label',
+      `${TOOLCHAIN_LABEL}=${work.toolchainFolderPath}`,
+      '--label',
+      `${FOLDER_IDENTITY_LABEL}=${work.folderIdentity}`,
+      volumeName,
+    ],
     timeout: volumeCommandTimeout,
   };
 };
@@ -125,7 +152,7 @@ const fillVolume = async (work: VolumeWork): Promise<BellError | null> =>
     planVolumeRemoval(work.names),
     planVolumeCreation(work, work.names.toolchain),
     {
-      commandText: 'docker create',
+      name: 'create',
       arguments: planDockerCopy({
         image: work.image,
         imagePull: work.imagePull,
@@ -140,9 +167,9 @@ const fillVolume = async (work: VolumeWork): Promise<BellError | null> =>
       timeout: null,
     },
     {
-      commandText: 'docker cp',
+      name: 'cp',
       // The dot copies what the folder holds, and not the folder itself.
-      arguments: ['cp', `${work.toolchainFolderPath}${sep}.`, `${containerName}:${containerFolderPath}/`],
+      arguments: [`${work.toolchainFolderPath}${sep}.`, `${containerName}:${containerFolderPath}/`],
       timeout: null,
     },
   ];
@@ -179,7 +206,7 @@ const copyToolchain = async (work: VolumeWork): Promise<BellError | null> =>
     // The error says what went wrong, and the next copy removes what stays here.
     const removal = planVolumeRemoval(work.names);
 
-    await runDockerCommand({ ...work, timeout: removal.timeout }, removal.arguments);
+    await runDockerCommand({ ...work, timeout: removal.timeout }, removal);
   }
 
   return error;
@@ -200,14 +227,23 @@ const copyMissingToolchain = async (work: VolumeWork): Promise<BellResult<null>>
   return error === null ? { success: true, value: null } : { success: false, error: error };
 };
 
-// Null once the volume of the toolchain folder holds the whole toolchain, which it does from its first copy on.
+// Null once the volume of the toolchain folder holds the whole toolchain, which it does from its first copy on, until
+// another folder stands at the path.
 export const prepareToolchainVolume = async (params: ToolchainVolumeParams): Promise<BellError | null> =>
 {
+  const folderIdentity = await loadFolderIdentity(params.toolchainFolderPath);
+
+  if (!folderIdentity.success)
+  {
+    return folderIdentity.error;
+  }
+
   return runNotingInterrupt(async (isInterrupted) =>
   {
     const work: VolumeWork = {
       ...params,
       names: buildToolchainVolumeNames(params.toolchainFolderPath),
+      folderIdentity: folderIdentity.value,
       isInterrupted: isInterrupted,
     };
     const wholeness = await loadVolumeWholeness(work);

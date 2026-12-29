@@ -160,7 +160,7 @@ describe('buildProgramView', () =>
       ...['windir', 'ComSpec', 'APPDATA', 'LOCALAPPDATA', 'ALLUSERSPROFILE', 'ProgramData', 'ProgramFiles'],
       ...['ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432'],
       ...['PUBLIC', 'PSModulePath', 'OS', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OneDrive'],
-      ...['OneDriveConsumer', 'DriverData', '=C:', 'docker_host', 'SHELL'],
+      ...['OneDriveConsumer', 'DriverData', '=C:', 'docker_host', 'SHELL', 'USERDNSDOMAIN', 'CLIENTNAME'],
     ];
     const programNames = ['PORT', 'Database_Url', 'HOMEPAGE', 'USER_ID', 'OS_REGION', 'TEMPERATURE'];
     const env = Object.fromEntries([...machineNames, ...programNames].map((name) => [name, 'value']));

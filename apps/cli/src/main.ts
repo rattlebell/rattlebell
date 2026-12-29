@@ -363,11 +363,12 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
 
   const storeFolderPath = join(rattlebellHomePath, STORE_FOLDER_NAME);
   const readClock = (): Date => new Date();
+  const cwd = process.cwd();
 
   return {
     success: true,
     value: {
-      cwd: process.cwd(),
+      cwd: cwd,
       env: params.env,
       bellVersion: runningVersion,
       registryUrl: params.registryUrl,
@@ -394,6 +395,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
           route: run.route,
           commandText: run.commandText,
           platform: process.platform,
+          folderPath: cwd,
           env: params.env,
         });
       },
