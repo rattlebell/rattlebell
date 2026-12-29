@@ -29,3 +29,19 @@ export const buildContradictingDependencies = (
     return [name, Object.fromEntries(rangesByVersion)];
   }));
 };
+
+// The same packages, each as the list of its versions.
+export const buildContradictingVersions = (
+  packageCount: number,
+): Record<string, { version: string; dependencies: Record<string, string>; }[]> =>
+{
+  return Object.fromEntries(
+    Object.entries(buildContradictingDependencies(packageCount)).map(([name, versions]) =>
+    {
+      return [
+        name,
+        Object.entries(versions).map(([version, dependencies]) => ({ version: version, dependencies: dependencies })),
+      ];
+    }),
+  );
+};

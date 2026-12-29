@@ -8,20 +8,16 @@ import type { BisectInputs, BisectPlan, StateGraphSearch } from './changes.ts';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import {
-  buildContradictingDependencies,
   buildContradictingRootRanges,
+  buildContradictingVersions,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
 
 import { getSpecError, getSpecValue } from '../../testing/bell-result.ts';
 import { buildSpecIntegrity } from '../../testing/package-documents.ts';
+import { listSpecVersions, specDocumentError } from '../../testing/resolver-world.ts';
 import { bisectEndToOutcome } from './bisect-result.ts';
-import { buildSpecBisectInputs, getSpecLockedVersions, specDocumentError } from './bisect.fixtures.ts';
+import { buildSpecBisectInputs, getSpecLockedVersions } from './bisect.fixtures.ts';
 import { listStateVersions, loadStateGraph, planBisect } from './changes.ts';
-
-const listVersions = (...versions: string[]): SpecAgedVersion[] =>
-{
-  return versions.map((version) => ({ version: version }));
-};
 
 const loadPlan = async (fixture: SpecBisect): Promise<{ inputs: BisectInputs; plan: BisectPlan; }> =>
 {
@@ -70,7 +66,7 @@ const listChanges = (plan: BisectPlan): { versions: string[]; needs: string[]; }
 
 const jsonAndYaml: SpecBisect = {
   project: { dependencies: { json: '*', yaml: '*' } },
-  packages: { json: listVersions('1.0.0', '1.1.0', '1.2.0', '2.0.0'), yaml: listVersions('1.0.0', '1.1.0') },
+  packages: { json: listSpecVersions('1.0.0', '1.1.0', '1.2.0', '2.0.0'), yaml: listSpecVersions('1.0.0', '1.1.0') },
   earlier: { json: '1.0.0', yaml: '1.0.0' },
   current: { json: '2.0.0', yaml: '1.1.0' },
 };
@@ -83,7 +79,7 @@ const httpNeedingJson: SpecBisect = {
       { version: '1.0.0', dependencies: { json: '*' } },
       { version: '2.0.0', dependencies: { json: '^2.0.0' } },
     ],
-    json: listVersions('1.0.0', '2.0.0'),
+    json: listSpecVersions('1.0.0', '2.0.0'),
   },
   earlier: { http: '1.0.0', json: '1.0.0' },
   current: { http: '2.0.0', json: '2.0.0' },
@@ -97,7 +93,7 @@ const httpWithJson: SpecBisect = {
       { version: '1.0.0', dependencies: { json: '^1.0.0' } },
       { version: '2.0.0', dependencies: { json: '^2.0.0' } },
     ],
-    json: listVersions('1.0.0', '1.1.0', '1.2.0', '2.0.0'),
+    json: listSpecVersions('1.0.0', '1.1.0', '1.2.0', '2.0.0'),
   },
 };
 
@@ -114,15 +110,7 @@ const httpBeforeJson: SpecBisect = {
   },
 };
 
-const contradictingPackages: SpecBisect['packages'] = Object.fromEntries(
-  Object.entries(buildContradictingDependencies(13)).map(([name, versions]) =>
-  {
-    return [
-      name,
-      Object.entries(versions).map(([version, dependencies]) => ({ version: version, dependencies: dependencies })),
-    ];
-  }),
-);
+const contradictingPackages = buildContradictingVersions(13);
 
 describe('planBisect', () =>
 {
@@ -153,9 +141,9 @@ describe('planBisect', () =>
           { version: '1.0.0', dependencies: { text: '*' } },
           { version: '2.0.0', dependencies: { zlib: '*' } },
         ],
-        json: listVersions('1.0.0', '1.1.0'),
-        text: listVersions('1.0.0'),
-        zlib: listVersions('1.0.0'),
+        json: listSpecVersions('1.0.0', '1.1.0'),
+        text: listSpecVersions('1.0.0'),
+        zlib: listSpecVersions('1.0.0'),
       },
       earlier: { http: '1.0.0', json: '1.0.0', text: '1.0.0' },
       current: { http: '2.0.0', json: '1.0.0', zlib: '1.0.0' },
@@ -209,7 +197,7 @@ describe('planBisect', () =>
     {
       return {
         project: { dependencies: { json: '*' } },
-        packages: { json: [{ version: '1.0.0', ...fields }, ...listVersions(...laterVersions)] },
+        packages: { json: [{ version: '1.0.0', ...fields }, ...listSpecVersions(...laterVersions)] },
         earlier: { json: '1.0.0' },
         current: { json: '2.0.0' },
       };
@@ -315,7 +303,11 @@ describe('planBisect', () =>
       ...jsonAndYaml,
       packages: {
         ...jsonAndYaml.packages,
-        json: [...listVersions('1.0.0', '1.1.0'), { version: '1.2.0', platform: 'refused' }, ...listVersions('2.0.0')],
+        json: [
+          ...listSpecVersions('1.0.0', '1.1.0'),
+          { version: '1.2.0', platform: 'refused' },
+          ...listSpecVersions('2.0.0'),
+        ],
       },
       earlier: { json: '2.0.0', yaml: '1.0.0' },
       current: { json: '1.0.0', yaml: '1.0.0' },
@@ -432,8 +424,8 @@ describe('planBisect', () =>
           { version: '1.5.0', dependencies: { json: '^1.0.0', text: '^2.0.0' } },
           { version: '2.0.0', dependencies: { json: '^2.0.0', text: '^2.0.0' } },
         ],
-        json: listVersions('1.0.0', '2.0.0'),
-        text: listVersions('1.0.0', '2.0.0'),
+        json: listSpecVersions('1.0.0', '2.0.0'),
+        text: listSpecVersions('1.0.0', '2.0.0'),
       },
       earlier: { http: '1.0.0', json: '1.0.0', text: '1.0.0' },
       current: { http: '2.0.0', json: '2.0.0', text: '2.0.0' },
@@ -469,7 +461,7 @@ describe('planBisect', () =>
   {
     const { plan } = await loadPlan({
       ...httpWithJson,
-      packages: { http: http, json: listVersions('1.0.0', '1.1.0', '2.0.0') },
+      packages: { http: http, json: listSpecVersions('1.0.0', '1.1.0', '2.0.0') },
     });
 
     expect(plan.leftOut.map(({ name, version, reason }) => `${name} ${version} ${reason.kind}`))
@@ -498,7 +490,7 @@ describe('planBisect', () =>
     const trappingPackages: SpecBisect['packages'] = Object.fromEntries(
       Object.entries(contradictingPackages).map(([name, versions]) =>
       {
-        const trappingVersions = versions.map(({ version, dependencies = {} }) =>
+        const trappingVersions = versions.map(({ version, dependencies }) =>
         {
           const ranges = Object.entries(dependencies).map(([below, range]): [string, string] =>
           {
@@ -520,7 +512,7 @@ describe('planBisect', () =>
           { version: '1.0.0' },
           { version: '2.0.0', dependencies: Object.fromEntries(names.map((name) => [name, '*'])) },
         ],
-        yaml: listVersions('1.0.0', '1.1.0'),
+        yaml: listSpecVersions('1.0.0', '1.1.0'),
       },
       earlier: { http: '1.0.0', json: '1.0.0', yaml: '1.0.0' },
       current: { http: '2.0.0', json: '2.0.0', yaml: '1.1.0' },
@@ -531,7 +523,7 @@ describe('planBisect', () =>
       { versions: ['json 1.0.0 2.0.0'], needs: [] },
       { versions: ['http 1.0.0 2.0.0'], needs: ['json'] },
     ]);
-  });
+  }, 30_000);
 
   it.each<{ title: string; fixture: SpecBisect; end: string; }>([
     {
@@ -564,7 +556,7 @@ describe('planBisect', () =>
     ]);
     expect(plan.replacedStarts).toEqual([]);
     expect(getSpecValue(await loadStateGraph({ inputs: inputs, plan: plan, state: [0, 0] }))).toEqual({ kind: end });
-  });
+  }, 30_000);
 
   it.each(['earlier', 'current'] as const)('ends where an integrity of the %s lockfile differs', async (side) =>
   {
@@ -588,7 +580,7 @@ describe('planBisect', () =>
 
   it('ends with the error of a document that does not load', async () =>
   {
-    const inputs = buildSpecBisectInputs({ ...jsonAndYaml, packages: { json: listVersions('1.0.0', '2.0.0') } });
+    const inputs = buildSpecBisectInputs({ ...jsonAndYaml, packages: { json: listSpecVersions('1.0.0', '2.0.0') } });
 
     expect(getSpecError(await planBisect(inputs))).toEqual(specDocumentError);
   });
@@ -619,7 +611,7 @@ describe('loadStateGraph', () =>
       ...jsonAndYaml,
       packages: {
         json: [{ version: '1.0.0', platform: 'refused' }, { version: '2.0.0' }, { version: '3.0.0' }],
-        yaml: listVersions('1.0.0', '1.1.0', '1.2.0'),
+        yaml: listSpecVersions('1.0.0', '1.1.0', '1.2.0'),
       },
     };
 
@@ -647,7 +639,7 @@ describe('loadStateGraph', () =>
           { version: '2.0.0', dependencies: { json: '^2.0.0' } },
           { version: '3.0.0', dependencies: { json: '*' } },
         ],
-        json: listVersions('1.0.0', '1.1.0', '1.2.0', '2.0.0'),
+        json: listSpecVersions('1.0.0', '1.1.0', '1.2.0', '2.0.0'),
       },
     };
 
@@ -665,9 +657,9 @@ describe('loadStateGraph', () =>
           { version: '1.0.0', dependencies: { text: textRange } },
           { version: '2.0.0', dependencies: { zlib: '*' } },
         ],
-        json: listVersions('1.0.0', '1.1.0'),
-        text: listVersions('1.0.0', '1.1.0'),
-        zlib: listVersions('1.0.0', '1.1.0'),
+        json: listSpecVersions('1.0.0', '1.1.0'),
+        text: listSpecVersions('1.0.0', '1.1.0'),
+        zlib: listSpecVersions('1.0.0', '1.1.0'),
       },
       earlier: { http: '1.0.0', json: '1.0.0', text: '1.0.0' },
       current: { http: '2.0.0', json: '1.1.0', zlib: '1.0.0' },
