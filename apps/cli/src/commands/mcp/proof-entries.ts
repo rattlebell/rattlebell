@@ -1,44 +1,33 @@
-import type { PackageName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
+import type { VersionIdentity } from '@rattlebell/contract/version-identity';
 import type { CrateAnswer, DetailedAnswer, OpenGoal } from '@rattlebell/proof-system/proof-system';
 
 import { listFittingEntries } from '@rattlebell/contract/json-text';
 
-import { countUnprovedGoals } from '../../resolve/answer-text.ts';
+import { countOpenGoals, countUnprovedGoals, listNamedGoals } from '../../resolve/answer-text.ts';
 import { isEveryPackageAccepted } from '../../resolve/package-answers.ts';
 
 type ProvedPackage = CrateAnswer<DetailedAnswer>;
 
-type PackageIdentity = {
-  name: PackageName;
-  version: Version;
-};
-
-type CauseOf<TState extends DetailedAnswer['state']> = Extract<DetailedAnswer, { state: TState; }>['cause'];
-
-type CauseKind = DetailedAnswer['cause']['kind'];
-
 // Under the names of the --json result, beside the package the goal stands in.
-type ProofEntryGoal = PackageIdentity & OpenGoal & {
+type ProofEntryGoal = VersionIdentity & OpenGoal & {
   state: 'refused';
   cause: 'goals-unproved';
 };
 
-// A package without an open goal. The fields of its cause stand flat, so a text of a stranger among them stands apart
-// from what bell computed.
-type ProofEntryPackage = PackageIdentity & {
-  state: DetailedAnswer['state'];
-  cause: CauseKind;
-  // What an accepted proof takes on trust.
-  assumed?: CauseOf<'accepted'>['assumed'];
-  message?: string;
-  place?: OpenGoal['place'] | null;
-  // The one below whose answer decides this one.
-  dependency?: PackageIdentity;
-  timeoutSeconds?: number;
-  settings?: string[];
-  functionNames?: string[];
-};
+// The fields of a cause stand flat, so a text of a stranger among them stands apart from what bell computed. The package
+// below that decides an answer stands as dependency, since the entry has a name and a version of its own.
+type FlatCause<TCause extends DetailedAnswer['cause']> = TCause extends { kind: 'goals-unproved'; }
+  ? { cause: TCause['kind']; }
+  : TCause extends { kind: 'dependency-refused' | 'dependency-uncheckable'; }
+    ? { cause: TCause['kind']; dependency: VersionIdentity; } & Omit<TCause, 'kind' | keyof VersionIdentity>
+  : { cause: TCause['kind']; } & Omit<TCause, 'kind'>;
+
+type PackageEntryOf<TAnswer extends DetailedAnswer> = TAnswer extends unknown
+  ? VersionIdentity & { state: TAnswer['state']; } & FlatCause<TAnswer['cause']>
+  : never;
+
+// A package without a named open goal, one member per cause.
+type ProofEntryPackage = PackageEntryOf<DetailedAnswer>;
 
 export type ProofEntry = ProofEntryGoal | ProofEntryPackage;
 
@@ -94,57 +83,45 @@ export type FunctionSelection = {
 // An answer leaves out a whole field that does not fit beside its list, and the state stands in the field of the names.
 const OPEN_FUNCTION_NAMES_MAX_BYTES = 1500;
 
-const listGoals = (crate: ProvedPackage): OpenGoal[] =>
-{
-  return crate.answer.state === 'refused' && crate.answer.cause.kind === 'goals-unproved'
-    ? crate.answer.cause.goals
-    : [];
-};
-
 const listGoalEntries = (crate: ProvedPackage): ProofEntry[] =>
 {
-  return listGoals(crate).map((goal) =>
+  return listNamedGoals(crate.answer).map((goal) =>
   {
     return { name: crate.name, version: crate.version, state: 'refused', cause: 'goals-unproved', ...goal };
   });
 };
 
-type CauseFields = Omit<ProofEntryPackage, keyof PackageIdentity | 'state' | 'cause'>;
-
-const buildCauseFields = (cause: DetailedAnswer['cause']): CauseFields =>
+// Without a declared return type: FlatCause would need a cast here beside the one of the entry.
+const flattenCause = (cause: DetailedAnswer['cause']) =>
 {
-  switch (cause.kind)
+  if (cause.kind === 'goals-unproved')
   {
-    case 'proved':
-      return { assumed: cause.assumed };
-    case 'source-rejected':
-      return { message: cause.message, place: cause.place };
-    case 'no-verdict':
-      return { message: cause.message };
-    case 'timed-out':
-      return { timeoutSeconds: cause.timeoutSeconds };
-    case 'setting-unsupported':
-      return { settings: cause.settings };
-    case 'foreign-call':
-      return { functionNames: cause.functionNames };
-    case 'dependency-refused':
-    case 'dependency-uncheckable':
-      return { dependency: { name: cause.name, version: cause.version } };
-    case 'goals-unproved':
-    case 'not-reached':
-      return {};
+    return { cause: cause.kind };
   }
+
+  if (cause.kind === 'dependency-refused' || cause.kind === 'dependency-uncheckable')
+  {
+    const { kind, name, version, ...fields } = cause;
+
+    return { cause: kind, dependency: { name: name, version: version }, ...fields };
+  }
+
+  const { kind, ...fields } = cause;
+
+  return { cause: kind, ...fields };
 };
 
-const buildPackageEntry = (crate: ProvedPackage): ProofEntry =>
+const buildPackageEntry = (crate: ProvedPackage): ProofEntryPackage =>
 {
-  return {
+  const entry = {
     name: crate.name,
     version: crate.version,
     state: crate.answer.state,
-    cause: crate.answer.cause.kind,
-    ...buildCauseFields(crate.answer.cause),
+    ...flattenCause(crate.answer.cause),
   };
+
+  // The compiler reads the state, the kind, and the other fields of a union apart, so it loses which belong together.
+  return entry as ProofEntryPackage;
 };
 
 // The project stands last in the result of a proof, and first here.
@@ -158,18 +135,13 @@ const listProjectFirst = (packages: ProvedPackage[]): ProvedPackage[] =>
 export const listProofEntries = (packages: ProvedPackage[]): ProofEntry[] =>
 {
   const ordered = listProjectFirst(packages);
-  const goalless = ordered.filter((crate) => listGoals(crate).length === 0);
+  const goalless = ordered.filter((crate) => listNamedGoals(crate.answer).length === 0);
 
   return [
     ...ordered.flatMap(listGoalEntries),
     ...goalless.filter((crate) => crate.answer.state !== 'accepted').map(buildPackageEntry),
     ...goalless.filter((crate) => crate.answer.state === 'accepted').map(buildPackageEntry),
   ];
-};
-
-const countOpenGoals = (packages: ProvedPackage[]): number =>
-{
-  return packages.reduce((count, crate) => count + countUnprovedGoals(crate.answer), 0);
 };
 
 export const buildProofSummary = (packages: ProvedPackage[]): ProofSummary =>
@@ -179,20 +151,22 @@ export const buildProofSummary = (packages: ProvedPackage[]): ProofSummary =>
   return {
     isEveryPackageAccepted: isEveryPackageAccepted(packages),
     openGoalCount: openGoalCount,
-    unlistedGoalCount: openGoalCount - packages.flatMap(listGoals).length,
+    unlistedGoalCount: openGoalCount - packages.flatMap((crate) => listNamedGoals(crate.answer)).length,
   };
 };
 
 // Whether the answer names each open goal the package has. One that ended for another cause can hide goals.
 const isEachGoalNamed = (crate: ProvedPackage): boolean =>
 {
+  const namedCount = listNamedGoals(crate.answer).length;
+
   return crate.answer.state === 'accepted'
-    || (listGoals(crate).length > 0 && listGoals(crate).length === countUnprovedGoals(crate.answer));
+    || (namedCount > 0 && namedCount === countUnprovedGoals(crate.answer));
 };
 
 const buildOpenFunctionNames = (packages: ProvedPackage[]): OpenFunctionNames =>
 {
-  const goals = listProjectFirst(packages).flatMap(listGoals);
+  const goals = listProjectFirst(packages).flatMap((crate) => listNamedGoals(crate.answer));
   const names = [...new Set(goals.map((goal) => goal.functionName))];
 
   return {

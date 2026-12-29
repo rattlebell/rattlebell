@@ -1,5 +1,11 @@
 import type { ListedCheckAnswer, SourcePlace, UnprovedGoal } from '@rattlebell/contract/checks';
-import type { BreakingValues, DetailedAnswer, KnownFact, OpenGoal } from '@rattlebell/proof-system/proof-system';
+import type {
+  BreakingValues,
+  CrateAnswer,
+  DetailedAnswer,
+  KnownFact,
+  OpenGoal,
+} from '@rattlebell/proof-system/proof-system';
 
 import { removeUnseenCharacters, toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
@@ -68,6 +74,17 @@ export const countUnprovedGoals = (answer: ListedCheckAnswer): number =>
     : 0;
 };
 
+export const countOpenGoals = (packages: CrateAnswer[]): number =>
+{
+  return packages.reduce((count, crate) => count + countUnprovedGoals(crate.answer), 0);
+};
+
+// The goals without a proof that the answer names, which can be fewer than countUnprovedGoals counts.
+export const listNamedGoals = (answer: ListedCheckAnswer | DetailedAnswer): OpenGoal[] =>
+{
+  return answer.state === 'refused' && answer.cause?.kind === 'goals-unproved' ? answer.cause.goals : [];
+};
+
 const formatBreakingValues = (brokenBy: BreakingValues): string =>
 {
   const valueTexts = brokenBy.values.map((entry) => `${toOneLine(entry.name)} = ${toOneLine(entry.value)}`);
@@ -110,12 +127,7 @@ const listGoalLines = (
   listDetails: (goal: OpenGoal) => string[],
 ): GoalLine[] =>
 {
-  if (answer.state !== 'refused' || answer.cause?.kind !== 'goals-unproved')
-  {
-    return [];
-  }
-
-  const goals: OpenGoal[] = answer.cause.goals;
+  const goals = listNamedGoals(answer);
   const goalLines = goals.map((goal): GoalLine => ({ text: formatUnprovedGoal(goal), details: listDetails(goal) }));
   const unlistedCount = countUnprovedGoals(answer) - goals.length;
 

@@ -1,4 +1,3 @@
-import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { CrateAnswer, DetailedAnswer } from '@rattlebell/proof-system/proof-system';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
@@ -14,15 +13,11 @@ import {
   specAcceptedAnswer,
   specDetailedGoal,
   specOpenGoal,
+  specRejectedAnswer,
   specTrustingAnswer,
 } from '../../testing/proof-system.ts';
 import { createSpecInstalledCheckout, runSpecTool } from '../../testing/tool-answers.ts';
 import { checkTool, proveTool } from './proof-tools.ts';
-
-const rejectedAnswer: CheckAnswer = {
-  state: 'refused',
-  cause: { kind: 'source-rejected', message: 'expected `;`', place: specOpenGoal.place },
-};
 
 const createAnsweringProofSystem = (geometry: DetailedAnswer, app: DetailedAnswer): SpecProofSystem =>
 {
@@ -65,7 +60,7 @@ describe('prove', () =>
   it('answers the open goals first, each text of the prover below untrusted', async () =>
   {
     const answer = await runProve(
-      createAnsweringProofSystem(rejectedAnswer, buildSpecGoalsAnswer([specDetailedGoal])),
+      createAnsweringProofSystem(specRejectedAnswer, buildSpecGoalsAnswer([specDetailedGoal])),
     );
     const { place, functionName, ...foreignFields } = specDetailedGoal;
 
@@ -128,7 +123,7 @@ describe('prove', () =>
     {
       state: 'not-known',
       name: 'scale',
-      geometry: rejectedAnswer,
+      geometry: specRejectedAnswer,
       app: buildSpecGoalsAnswer([specDetailedGoal]),
       entryNames: ['geometry'],
     },
@@ -177,9 +172,7 @@ describe('check', () =>
             {
               return buildSpecCrateAnswer(
                 crate.name,
-                crate.name === 'app'
-                  ? { state: 'refused', cause: { kind: 'goals-unproved', goals: [specOpenGoal], goalCount: 1 } }
-                  : specAcceptedAnswer,
+                crate.name === 'app' ? buildSpecGoalsAnswer([specOpenGoal]) : specAcceptedAnswer,
               );
             }),
           },
