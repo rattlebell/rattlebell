@@ -5,6 +5,7 @@ import type { Version } from './versions.ts';
 
 import { compareCodeUnits } from './code-unit-order.ts';
 import {
+  CRATE_NAME_READ_MAX_LENGTH,
   PACKAGE_LOCAL_NAME_MAX_LENGTH,
   SCOPE_MAX_LENGTH,
   SCRIPT_NAME_MAX_LENGTH,
@@ -16,6 +17,8 @@ const SEGMENTS_PATTERN = '[a-z0-9]+(?:_[a-z0-9]+)*';
 // that starts with a digit.
 const FLAT_CRATE_NAME_PATTERN = '[a-z][a-z0-9]*(?:_[a-z0-9]+)*';
 const SCOPE_SEPARATOR = '__';
+// No package name holds three underscores in a row, so no internal crate bears the name of a package.
+const INTERNAL_CRATE_SEPARATOR = '___';
 
 const flatCrateNameExpression = new RegExp(`^${FLAT_CRATE_NAME_PATTERN}$`, 'u');
 const packageNameGrammarExpression = new RegExp(
@@ -69,16 +72,21 @@ export const removePackageScope = (text: string): string =>
   return splitPackageScope(text).local;
 };
 
-const programNameExpression = new RegExp(`^${SEGMENTS_PATTERN}$`, 'u');
+// The name of a folder that holds one crate of a package. It is safe as the name of a file.
+const crateFolderNameSchema = z.string()
+  .max(PACKAGE_LOCAL_NAME_MAX_LENGTH)
+  .regex(new RegExp(`^${SEGMENTS_PATTERN}$`, 'u'));
 
 // A program of a package, as a person types it: serve for bins/serve, and for a package whose root is a program the
-// name of the package within its scope. It is safe as the name of a file.
-export const programNameSchema = z.string()
-  .max(PACKAGE_LOCAL_NAME_MAX_LENGTH)
-  .regex(programNameExpression)
-  .brand<'ProgramName'>();
+// name of the package within its scope.
+export const programNameSchema = crateFolderNameSchema.brand<'ProgramName'>();
 
 export type ProgramName = z.infer<typeof programNameSchema>;
+
+// An internal crate of a package by its folder: codec for crates/codec.
+export const internalCrateFolderNameSchema = crateFolderNameSchema.brand<'InternalCrateFolderName'>();
+
+export type InternalCrateFolderName = z.infer<typeof internalCrateFolderNameSchema>;
 
 const testFileNameExpression = /^[A-Za-z0-9_][-A-Za-z0-9_.]*$/u;
 
@@ -157,6 +165,41 @@ export const packageNameSchema = z.string()
   .brand<'PackageName'>();
 
 export type PackageName = z.infer<typeof packageNameSchema>;
+
+const internalCrateNamePartsSchema = z.tuple([packageNameSchema, internalCrateFolderNameSchema]);
+
+// The name of an internal crate for the compiler: acme__http___codec for crates/codec of acme__http.
+export const internalCrateNameSchema = z.string()
+  .max(CRATE_NAME_READ_MAX_LENGTH)
+  .refine(
+    (text) => internalCrateNamePartsSchema.safeParse(text.split(INTERNAL_CRATE_SEPARATOR)).success,
+    'not the name of an internal crate',
+  )
+  .brand<'InternalCrateName'>();
+
+export type InternalCrateName = z.infer<typeof internalCrateNameSchema>;
+
+export const crateNameSchema = z.union([packageNameSchema, internalCrateNameSchema]);
+
+export type CrateName = z.infer<typeof crateNameSchema>;
+
+// A text and no InternalCrateName yet, since it can be longer than any crate name.
+export const buildInternalCrateName = (params: {
+  packageName: PackageName;
+  folderName: InternalCrateFolderName;
+}): string =>
+{
+  return `${params.packageName}${INTERNAL_CRATE_SEPARATOR}${params.folderName}`;
+};
+
+export const splitInternalCrateName = (
+  name: InternalCrateName,
+): { packageName: PackageName; folderName: InternalCrateFolderName; } =>
+{
+  const [packageName, folderName] = internalCrateNamePartsSchema.parse(name.split(INTERNAL_CRATE_SEPARATOR));
+
+  return { packageName: packageName, folderName: folderName };
+};
 
 // The program of a package whose root is one: http for acme__http.
 export const getRootProgramName = (packageName: PackageName): ProgramName =>

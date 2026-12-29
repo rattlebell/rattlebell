@@ -36,6 +36,23 @@ describe('findSourceFolderFilePaths', () =>
       'src/texts/.banner',
     ]);
   });
+
+  it('keeps the files of a folder with a rattlebell.json of its own', async () =>
+  {
+    const folderPath = await createSpecPackage([
+      'src/rattlebell.json',
+      'src/main.rt',
+      'specs/extra/rattlebell.json',
+      'specs/extra/Lib.antt',
+    ]);
+
+    expect((await findSourceFolderFilePaths(folderPath)).toSorted()).toEqual([
+      'specs/extra/Lib.antt',
+      'specs/extra/rattlebell.json',
+      'src/main.rt',
+      'src/rattlebell.json',
+    ]);
+  });
 });
 
 describe('copyPackageFiles', () =>

@@ -19,6 +19,7 @@ import {
   checkCompressedArchiveSize,
   checkReadmeFile,
   createArchiveLedger,
+  holdsPackageManifest,
   isPackableFileName,
   packageArchiveRules,
   parsePackedManifestText,
@@ -29,6 +30,8 @@ export type PackedArchive = {
   integrity: Integrity;
   manifest: PublishedManifest;
   entryPaths: string[];
+  // The folders the pack left out because each is a package of its own, relative to the package folder.
+  nestedPackagePaths: string[];
 };
 
 // One mtime for every entry, so the bytes of a pack never depend on the clock or the disk.
@@ -90,11 +93,13 @@ const loadPackedManifest = async (folderPath: string): Promise<BellResult<Packed
 };
 
 // Walks below the folder without following a link, children in code-unit order, and admits each packable file to the
-// ledger. Answers the first refusal or failed read.
+// ledger. A package below the root is not walked, and its path joins nestedPackagePaths. Answers the first refusal or
+// failed read.
 const admitPackableFiles = async (params: {
   folderPath: string;
   relativeFolderPath: string;
   ledger: ArchiveLedger;
+  nestedPackagePaths: string[];
   manifestSizeBytes: number;
 }): Promise<BellError | null> =>
 {
@@ -107,6 +112,13 @@ const admitPackableFiles = async (params: {
   if (!entries.success)
   {
     return entries.error;
+  }
+
+  if (params.relativeFolderPath !== '' && holdsPackageManifest(entries.value))
+  {
+    params.nestedPackagePaths.push(params.relativeFolderPath);
+
+    return null;
   }
 
   for (const entry of entries.value.toSorted((left, right) => compareCodeUnits(left.name, right.name)))
@@ -243,10 +255,12 @@ export const packPackageFolder = async (folderPath: string): Promise<BellResult<
 
   const manifestBytes = Buffer.from(packedManifest.value.text, 'utf8');
   const ledger = createArchiveLedger();
+  const nestedPackagePaths: string[] = [];
   const refusal = await admitPackableFiles({
     folderPath: folderPath,
     relativeFolderPath: '',
     ledger: ledger,
+    nestedPackagePaths: nestedPackagePaths,
     manifestSizeBytes: manifestBytes.byteLength,
   }) ?? checkReadmeFile(packedManifest.value.manifest, ledger.filePaths);
 
@@ -282,6 +296,7 @@ export const packPackageFolder = async (folderPath: string): Promise<BellResult<
       integrity: computeIntegrity(bytes),
       manifest: packedManifest.value.manifest,
       entryPaths: entryPaths,
+      nestedPackagePaths: nestedPackagePaths,
     },
   };
 };

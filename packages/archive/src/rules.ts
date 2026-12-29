@@ -130,6 +130,13 @@ export const isPackableFileName = (fileName: string): boolean =>
   return PACKABLE_FILE_EXTENSIONS.some((extension) => fileName.endsWith(extension) && fileName !== extension);
 };
 
+// Whether the folder that lists these entries is the root of a package. The rule is that of the pack alone, which takes
+// nothing of such a folder below its own root.
+export const holdsPackageManifest = (entries: { name: string; isFile: () => boolean; }[]): boolean =>
+{
+  return entries.some((entry) => entry.name === MANIFEST_FILE_NAME && entry.isFile());
+};
+
 // The tar header and the padding of each allowed entry take at most 4096 bytes beside its content.
 export const getDecompressedMaxBytes = (limits: ArchiveLimits): number =>
 {
@@ -560,7 +567,7 @@ export const checkReadmeFile = (manifest: PublishedManifest, filePaths: Set<stri
 
   return buildInvalidManifest(
     `${shown} names no file of the archive`,
-    `Write as "readme" in ${MANIFEST_FILE_NAME} the path of a Markdown file from the root of the package folder, through no file or folder whose name starts with a dot, which a pack leaves out. Or ${README_KEY_REMOVAL_TEXT}`,
+    `Write as "readme" in ${MANIFEST_FILE_NAME} the path of a Markdown file from the root of the package folder, through no file or folder whose name starts with a dot and no folder with a ${MANIFEST_FILE_NAME} of its own, which a pack leaves out. Or ${README_KEY_REMOVAL_TEXT}`,
   );
 };
 
