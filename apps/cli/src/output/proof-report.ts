@@ -2,13 +2,13 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { AnswerDescription } from '../resolve/answer-text.ts';
-import type { BarPart, Block, RichText, StatusState } from './blocks.ts';
+import type { BarPart, Block, OutputReader, RichText, StatusState } from './blocks.ts';
 
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
-import { formatTrust } from '../resolve/answer-text.ts';
+import { describeCheckAnswer, formatTrust } from '../resolve/answer-text.ts';
 import { isUnreachedPackage } from '../resolve/package-answers.ts';
 import { buildAside, buildNote, buildStatus, buildStatusRow, listBarParts } from './blocks.ts';
 
@@ -167,4 +167,16 @@ export const listPersonPackageBlocks = (params: {
     // With --verbose it stands beside the name of the package.
     ...(params.isVerbose ? [] : listTrustBlocks(params.packages)),
   ];
+};
+
+// The answers of a check of a project, as its reader takes them.
+export const listCheckedPackageBlocks = (packages: CrateAnswer[], reader: OutputReader): Block[] =>
+{
+  return reader.form === 'plain'
+    ? listPackageLines(packages, describeCheckAnswer)
+    : listPersonPackageBlocks({
+      packages: packages,
+      describeAnswer: describeCheckAnswer,
+      isVerbose: reader.isVerbose,
+    });
 };

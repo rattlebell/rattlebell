@@ -67,6 +67,7 @@ const prepareSpecVolume = async (params: {
   toolchainFolderPath: string;
   imagePull: ImagePull;
   openingBound?: OpeningBound;
+  isInterrupted?: () => boolean;
 }): Promise<SpecPreparation> =>
 {
   let copyCount = 0;
@@ -80,6 +81,7 @@ const prepareSpecVolume = async (params: {
     image: IMAGE,
     imagePull: params.imagePull,
     openingBound: params.openingBound ?? null,
+    isInterrupted: params.isInterrupted ?? null,
     reportCopy: () =>
     {
       copyCount += 1;
@@ -298,6 +300,22 @@ exit 0`;
     expect(await listSpecDockerVolumes(docker)).toEqual([]);
     expect(await readdir(toolchain.storeFolderPath)).toEqual(['digest']);
     expect(process.listenerCount('SIGINT')).toBe(listenerCount);
+  });
+
+  it('starts nothing where the interrupt of the command came before', async () =>
+  {
+    const { toolchain, docker } = await setUpVolume();
+
+    const { error, copyCount } = await prepareSpecVolume({
+      dockerFolderPath: docker.folderPath,
+      toolchainFolderPath: toolchain.folderPath,
+      imagePull: 'missing',
+      isInterrupted: () => true,
+    });
+
+    expect(error).toMatchObject({ code: 'docker-run-failed' });
+    expect(copyCount).toBe(0);
+    await expect(loadSpecDockerCalls(docker.callsPath)).rejects.toThrow('ENOENT');
   });
 
   it('names the process that copies the same toolchain, and touches nothing of it', async () =>

@@ -10,7 +10,6 @@ import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type { AddResult } from './add.ts';
 
 import { overridesSchema } from '@rattlebell/contract/manifest';
-import { listPackageEntries } from '@rattlebell/contract/names';
 import { buildSpecAcceptedCheck } from '@rattlebell/contract/package-document.fixtures';
 
 import '../testing/dependency-command-mocks.ts';
@@ -33,6 +32,7 @@ import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildFinishedDetail, FILE_PATH_VERSION, runFailedProofAdd } from '../testing/failed-proof-adds.ts';
 import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import { runSpecAdd } from '../testing/project-adds.ts';
+import { getSpecLockedVersions } from '../testing/resolver-world.ts';
 import { addCommand } from './add.ts';
 import { installCommand } from './install.ts';
 import { updateCommand } from './update.ts';
@@ -98,9 +98,7 @@ const publishTls = (hoursAgo: number | undefined): void =>
 
 const listLockedVersions = (): Record<string, string> =>
 {
-  const entries = listPackageEntries(specWorld.lockfile?.packages ?? {});
-
-  return Object.fromEntries(entries.map(([name, entry]) => [name, entry.source === 'registry' ? entry.version : '']));
+  return specWorld.lockfile === null ? {} : getSpecLockedVersions(specWorld.lockfile);
 };
 
 describe('addCommand with --allow-young', () =>

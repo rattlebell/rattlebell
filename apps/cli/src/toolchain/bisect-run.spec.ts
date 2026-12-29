@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
@@ -26,12 +27,12 @@ import {
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
+import { buildInterruptibleContext } from '../lib/interruptible-context.ts';
 import { buildSpecPublishedBisectInputs } from '../resolve/bisect/bisect.fixtures.ts';
 import { buildSpecClause, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specListedRelease, specLockedRelease } from '../testing/compiler-release.ts';
-import { buildSpecContractsDocument, serveSpecContracts } from '../testing/contracts.ts';
 import { toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
 import { loadSpecFolderContents } from '../testing/folder-contents.ts';
 import { createSpecMachine } from '../testing/locked-project.ts';
@@ -44,7 +45,7 @@ import { serveSpecArchives, serveSpecReleases, serveSpecToolchainList } from '..
 import { createTemporaryFolderOfFiles } from '../testing/temporary-folder.ts';
 import {
   createSpecVersionProver,
-  isSpecVersionAtLeast,
+  isGeometryBroken,
   specEmptyContracts,
   specUndecidedAnswer,
 } from '../testing/version-prover.ts';
@@ -75,11 +76,22 @@ const isSpecVersions = (versions: SpecVersions, expected: Record<string, string>
   return Object.entries(expected).every(([name, version]) => versions[name] === version);
 };
 
-const proveBroken = (isBroken: (versions: SpecVersions) => boolean): SpecProofSystem =>
+const proveBroken = (
+  isBroken: (versions: SpecVersions) => boolean,
+  contracts: Pick<Parameters<typeof createSpecVersionProver>[0], 'loadContracts'> = {},
+): SpecProofSystem =>
 {
   return createSpecVersionProver({
+    ...contracts,
     answerProject: (versions) => isBroken(versions) ? specRefusedAnswer : specAcceptedAnswer,
   });
+};
+
+const failSpecTarball = (version: string): void =>
+{
+  fakeRegistry.answerRoute(`GET ${buildTarballPath(toSpecName('geometry'), toSpecVersion(version))}`, [
+    UNREACHABLE_ANSWER,
+  ]);
 };
 
 const serveSpecMoves = (packages: SpecMoves['packages']): SpecPublishedVersion[] =>
@@ -96,8 +108,9 @@ const serveSpecMoves = (packages: SpecMoves['packages']): SpecPublishedVersion[]
 type SpecBisectRun = {
   isOffline?: boolean;
   timeoutSeconds?: number;
-  // Runs right after each event.
-  onEvent?: (event: CommandEvent) => void;
+  // Each runs right after the event.
+  onActivity?: (label: string) => void;
+  onNotice?: (text: string) => void;
   // In the place of the one of the registry, where it answers one.
   loadDocument?: () => BellResult<PackageDocument> | null;
 };
@@ -132,14 +145,23 @@ const createSpecBisectProject = async (
     run: (moves, options = {}) =>
     {
       const published = serveSpecMoves(moves.packages);
-      const context: CommandContext = {
+      const { context, interrupt } = buildInterruptibleContext({
         ...machine.buildContext({ isOffline: options.isOffline ?? false }),
         report: (event) =>
         {
           events.push(event);
-          options.onEvent?.(event);
+
+          if (event.kind === 'activity')
+          {
+            options.onActivity?.(event.label);
+          }
+
+          if (event.kind === 'notice')
+          {
+            options.onNotice?.(event.text);
+          }
         },
-      };
+      });
       const loadServedDocument = memoizeLoad((name) => context.registry.packages.getPackageDocument({ name: name }));
       const locals = Object.entries(moves.locals ?? {});
       const inputs = buildSpecPublishedBisectInputs({
@@ -172,6 +194,7 @@ const createSpecBisectProject = async (
 
       return bisectProject({
         context: context,
+        interrupt: interrupt,
         projectFolderPath: projectFolderPath,
         inputs: inputs,
         earlierOrigin: { kind: 'file', path: '/earlier/rattlebell.lock' },
@@ -209,11 +232,6 @@ const buildFiveMoves = (): SpecMoves =>
     earlier: Object.fromEntries(names.map((name) => [name, '1.0.0'])),
     current: Object.fromEntries(names.map((name) => [name, '1.1.0'])),
   };
-};
-
-const isGeometryBroken = (versions: SpecVersions): boolean =>
-{
-  return isSpecVersionAtLeast(versions['geometry'], '2.1.0');
 };
 
 // Without the one of a machine that downloads the toolchain first.
@@ -274,8 +292,7 @@ describe('bisectProject', () =>
   {
     const scale = buildSpecFunction('geometry::scale');
     const guardedScale = buildSpecFunction('geometry::scale', { clauses: [buildSpecClause('requires', 'n > 0')] });
-    const proofSystem = createSpecVersionProver({
-      answerProject: (versions) => isGeometryBroken(versions) ? specRefusedAnswer : specAcceptedAnswer,
+    const proofSystem = proveBroken(isGeometryBroken, {
       loadContracts: (version) =>
       {
         const functions = version === '2.1.0' ? [guardedScale] : [scale];
@@ -385,6 +402,43 @@ describe('bisectProject', () =>
     expect(listProvedGraphs(project.proofSystem)).toHaveLength(4);
     expect(new Set(listProvedGraphs(project.proofSystem)).size).toBe(4);
     expect(result.states).toHaveLength(4);
+  });
+
+  it('starts no second proof of a graph whose proof failed, where another state leads to it', async () =>
+  {
+    // Without the move of parser, no package needs base, so the states with and without its move are one graph.
+    const proofSystem = createSpecVersionProver({
+      answerProject: (versions) =>
+      {
+        if (proofSystem.proofRuns.length === 3)
+        {
+          return machineError;
+        }
+
+        return versions['parser'] === '1.1.0' ? specRefusedAnswer : specAcceptedAnswer;
+      },
+    });
+    const project = await createSpecBisectProject(proofSystem);
+
+    const result = getSpecValue(
+      await project.run({
+        packages: {
+          alpha: [{ version: '1.0.0', dependencies: { base: '*' } }, { version: '2.0.0' }],
+          base: listSpecVersions('1.0.0', '1.1.0'),
+          parser: [{ version: '1.0.0' }, { version: '1.1.0', dependencies: { base: '*' } }],
+        },
+        earlier: { alpha: '1.0.0', base: '1.0.0', parser: '1.0.0' },
+        current: { alpha: '2.0.0', base: '1.1.0', parser: '1.1.0' },
+        dependencies: { alpha: '*', parser: '*' },
+      }),
+    );
+    const provedGraphs = listProvedGraphs(proofSystem);
+    const triedVersions = result.states.map((record) => JSON.stringify(record.versions));
+
+    expect(provedGraphs[2]).toBe('alpha@2.0.0 app@1.0.0 parser@1.0.0');
+    expect(new Set(provedGraphs).size).toBe(provedGraphs.length);
+    expect(new Set(triedVersions).size).toBe(triedVersions.length);
+    expect(result.states[2]).toMatchObject({ kind: 'not-proved', reason: 'Docker refused.' });
   });
 
   it('keeps the work folder of the run in the store, and each proof in a folder of its own', async () =>
@@ -546,17 +600,9 @@ describe('bisectProject', () =>
   it('steps over a version whose download fails', async () =>
   {
     const project = await createSpecBisectProject(proveBroken((versions) => versions['geometry'] === '3.0.0'));
-    const geometryName = toSpecName('geometry');
 
     const result = getSpecValue(
-      await project.run(geometryAlone, {
-        onEvent: () =>
-        {
-          fakeRegistry.answerRoute(`GET ${buildTarballPath(geometryName, toSpecVersion('2.1.0'))}`, [
-            UNREACHABLE_ANSWER,
-          ]);
-        },
-      }),
+      await project.run(geometryAlone, { onActivity: () => failSpecTarball('2.1.0') }),
     );
 
     expect(getFoundOutcome(result).culprits).toMatchObject([{
@@ -620,17 +666,9 @@ describe('bisectProject', () =>
   it('ends with the error of a download at an end, before any proof', async () =>
   {
     const project = await createSpecBisectProject(proveBroken(() => true));
-    const geometryName = toSpecName('geometry');
 
     const error = getSpecError(
-      await project.run(geometryAlone, {
-        onEvent: () =>
-        {
-          fakeRegistry.answerRoute(`GET ${buildTarballPath(geometryName, toSpecVersion('1.0.0'))}`, [
-            UNREACHABLE_ANSWER,
-          ]);
-        },
-      }),
+      await project.run(geometryAlone, { onActivity: () => failSpecTarball('1.0.0') }),
     );
 
     expect(error.code).toBe('registry-unreachable');
@@ -712,6 +750,35 @@ describe('bisectProject', () =>
     expect(provedTexts[0]).toEqual({ app: 'fn main() {}\n', forms: '// other shapes\n', shapes: '// shapes\n' });
   });
 
+  it('proves the sources from before an edit made once the number of proofs stands', async () =>
+  {
+    const provedTexts: string[] = [];
+    const project = await createSpecBisectProject(
+      createSpecVersionProver({
+        answerProject: async (versions, run) =>
+        {
+          provedTexts.push(await readFile(join(getRootCrate(run.project).folderPath, 'src/main.rt'), 'utf8'));
+
+          return isGeometryBroken(versions) ? specRefusedAnswer : specAcceptedAnswer;
+        },
+      }),
+    );
+
+    getSpecValue(
+      await project.run(geometryAlone, {
+        onNotice: (text) =>
+        {
+          if (text.startsWith('At most '))
+          {
+            writeFileSync(join(project.projectFolderPath, 'src/main.rt'), '// edited\n');
+          }
+        },
+      }),
+    );
+
+    expect(provedTexts).toEqual(Array.from({ length: 4 }, () => 'fn main() {}\n'));
+  });
+
   it('hands each proof the faults of the programs of the project, which no copy of its sources shows', async () =>
   {
     const project = await createSpecBisectProject(
@@ -768,9 +835,9 @@ describe('bisectProject', () =>
 
     const result = getSpecValue(
       await project.run(geometryAlone, {
-        onEvent: (event) =>
+        onActivity: (label) =>
         {
-          if (event.kind === 'activity' && event.label.startsWith('Proof 1 '))
+          if (label.startsWith('Proof 1 '))
           {
             interruptProcess();
           }
@@ -785,8 +852,7 @@ describe('bisectProject', () =>
 
   it('keeps the finding and the way back where an interrupt ends the comparison', async () =>
   {
-    const proofSystem = createSpecVersionProver({
-      answerProject: (versions) => isGeometryBroken(versions) ? specRefusedAnswer : specAcceptedAnswer,
+    const proofSystem = proveBroken(isGeometryBroken, {
       loadContracts: () =>
       {
         interruptProcess();
@@ -811,20 +877,16 @@ describe('bisectProject', () =>
     await expectNoWorkFolder(project);
   });
 
-  it('asks the registry for no second document where an interrupt comes after the first', async () =>
+  it('asks the registry for no contracts once an interrupt came', async () =>
   {
     const project = await createSpecBisectProject(proveBroken(isGeometryBroken));
 
     const outcome = getFoundOutcome(getSpecValue(
       await project.run(geometryAlone, {
-        onEvent: (event) =>
+        onActivity: (label) =>
         {
-          if (event.kind === 'activity' && event.label.startsWith('Asking the registry for the contracts of '))
+          if (label.startsWith('Asking the registry for the contracts of '))
           {
-            serveSpecContracts(
-              { name: 'geometry', version: '2.1.0' },
-              buildSpecContractsDocument({ name: 'geometry', version: '2.1.0' }),
-            );
             interruptProcess();
           }
         },
@@ -832,9 +894,7 @@ describe('bisectProject', () =>
     ));
 
     expect(outcome.culprits[0].packages[0].comparison).toEqual({ kind: 'not-compared', reason: INTERRUPTED_REASON });
-    expect(fakeRegistry.requests.map(({ path }) => path).filter((path) => path.endsWith('/contracts'))).toEqual([
-      '/api/v1/packages/geometry/versions/2.1.0/contracts',
-    ]);
+    expect(fakeRegistry.requests.filter(({ path }) => path.endsWith('/contracts'))).toEqual([]);
     expect(project.proofSystem.contractsRuns).toEqual([]);
   });
 
@@ -844,9 +904,9 @@ describe('bisectProject', () =>
 
     const outcome = getFoundOutcome(getSpecValue(
       await project.run(geometryAlone, {
-        onEvent: (event) =>
+        onActivity: (label) =>
         {
-          if (event.kind === 'activity' && event.label === 'Looking for the way back')
+          if (label === 'Looking for the way back')
           {
             interruptProcess();
           }
@@ -865,20 +925,16 @@ describe('bisectProject', () =>
   it('keeps the finding where the way back and the comparison fail', async () =>
   {
     const documentError: BellError = { code: 'registry-unreachable', message: 'No answer.', fix: 'Try again.' };
-    const project = await createSpecBisectProject(createSpecVersionProver({
-      answerProject: (versions) => isGeometryBroken(versions) ? specRefusedAnswer : specAcceptedAnswer,
-      loadContracts: () => ({ success: false, error: machineError }),
-    }));
+    const project = await createSpecBisectProject(
+      proveBroken(isGeometryBroken, { loadContracts: () => ({ success: false, error: machineError }) }),
+    );
     let isRegistryGone = false;
 
     const outcome = getFoundOutcome(getSpecValue(
       await project.run(geometryAlone, {
-        onEvent: (event) =>
+        onActivity: (label) =>
         {
-          if (event.kind === 'activity')
-          {
-            isRegistryGone = event.label === 'Looking for the way back';
-          }
+          isRegistryGone = label === 'Looking for the way back';
         },
         loadDocument: () => isRegistryGone ? { success: false, error: documentError } : null,
       }),

@@ -1,6 +1,30 @@
 import { describe, expect, it } from 'vitest';
 
-import { runNotingInterrupt } from './interrupt.ts';
+import { runAbortingOnInterrupt, runNotingInterrupt } from './interrupt.ts';
+
+describe('runAbortingOnInterrupt', () =>
+{
+  it('aborts at a SIGINT while the work runs, and at none after it', async () =>
+  {
+    const interrupt = new AbortController();
+    const laterInterrupt = new AbortController();
+
+    const answers = await runAbortingOnInterrupt(interrupt, () =>
+    {
+      const before = interrupt.signal.aborted;
+
+      process.emit('SIGINT', 'SIGINT');
+
+      return Promise.resolve([before, interrupt.signal.aborted]);
+    });
+
+    await runAbortingOnInterrupt(laterInterrupt, () => Promise.resolve());
+    process.emit('SIGINT', 'SIGINT');
+
+    expect(answers).toEqual([false, true]);
+    expect(laterInterrupt.signal.aborted).toBe(false);
+  });
+});
 
 describe('runNotingInterrupt', () =>
 {

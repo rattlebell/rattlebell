@@ -2,10 +2,15 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageAtVersion } from '@rattlebell/contract/names';
 import type { ProofPackage } from '@rattlebell/proof-system/proof-project';
-import type { CrateAnswer, InstalledProofToolchain, PackagePrograms } from '@rattlebell/proof-system/proof-system';
+import type {
+  CrateAnswer,
+  InstalledProofToolchain,
+  PackagePrograms,
+  ProofProject,
+} from '@rattlebell/proof-system/proof-system';
 
-import type { CommandContext } from '../command.ts';
 import type { EarlierLockfileOrigin } from '../lib/earlier-lockfile.ts';
+import type { InterruptibleContext } from '../lib/interruptible-context.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { BisectPlan } from '../resolve/bisect/bisect-plan.ts';
 import type {
@@ -32,7 +37,7 @@ import type { ToolchainRun } from './project-run.ts';
 
 import { join, resolve } from 'node:path';
 
-import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
+import { runAbortingOnInterrupt } from '@rattlebell/child-process/interrupt';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
@@ -57,8 +62,9 @@ import {
 } from '../resolve/bisect/found-culprits.ts';
 import { loadRestore } from '../resolve/bisect/restore.ts';
 import { buildBaseState, countProofsAtMost, findNextMove, findStateEnd } from '../resolve/bisect/search.ts';
+import { DIFF_COMMAND_TEXT } from '../resolve/contracts/diff-command.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
-import { DIFF_COMMAND_TEXT, loadContractsComparison, loadVersionContracts } from './contracts-documents.ts';
+import { loadContractsComparison, loadVersionContracts } from './contracts-documents.ts';
 import { openLockedProofRun } from './project-run.ts';
 import { loadStoredProject } from './stored-project.ts';
 
@@ -75,8 +81,8 @@ const interruptedError: BellError = {
   fix: `Run \`${BISECT_COMMAND_TEXT}\` again.`,
 };
 
-type BisectParams = {
-  context: CommandContext;
+// The loaders of the inputs and loadToolchains are built from the same context, so an interrupt ends their requests too.
+type BisectParams = InterruptibleContext & {
   projectFolderPath: string;
   inputs: BisectInputs;
   earlierOrigin: EarlierLockfileOrigin;
@@ -102,9 +108,8 @@ type CopiedSources = {
 };
 
 type BisectRun = CopiedSources & {
-  params: Omit<BisectParams, 'inputs'>;
-  // Their documents load no more after an interrupt.
-  inputs: BisectInputs;
+  // With the inputs whose documents load no more after an interrupt.
+  params: BisectParams;
   plan: BisectPlan;
   proofMaxCount: number;
   opened: ToolchainRun<InstalledProofToolchain>;
@@ -115,8 +120,8 @@ type BisectRun = CopiedSources & {
 // What the search adds to with each state.
 type SearchProgress = {
   recorded: RecordedState[];
-  // The record of each graph a proof answered.
-  provedRecords: Map<string, BisectStateRecord>;
+  // The record of each graph whose proof started, also of one that failed.
+  graphRecords: Map<string, BisectStateRecord>;
   startedProofCount: number;
 };
 
@@ -124,13 +129,6 @@ type FinishedSearch = {
   recorded: RecordedState[];
   // null for a search an interrupt ended.
   end: BisectEnd | null;
-};
-
-// A state with a graph.
-type StateGraph = {
-  state: BisectState;
-  lockfile: LockfileFormat2;
-  versions: PackageAtVersion[];
 };
 
 const planEnds = async (inputs: BisectInputs): Promise<BellResult<PlannedBisect>> =>
@@ -241,20 +239,26 @@ const formatMoreProofsNotice = (recorded: RecordedState[]): string =>
     : 'More proofs than announced: the packages at fault fail only together.';
 };
 
-const reportProofStart = (run: BisectRun, progress: SearchProgress, versions: PackageAtVersion[]): void =>
+const reportProofStart = (params: {
+  run: BisectRun;
+  progress: SearchProgress;
+  versions: PackageAtVersion[];
+}): void =>
 {
-  const proofNumber = progress.startedProofCount;
+  const proofNumber = params.progress.startedProofCount;
 
-  if (proofNumber === run.proofMaxCount + 1)
+  if (proofNumber === params.run.proofMaxCount + 1)
   {
-    run.params.context.report({ kind: 'notice', text: formatMoreProofsNotice(progress.recorded) });
+    params.run.params.context.report({ kind: 'notice', text: formatMoreProofsNotice(params.progress.recorded) });
   }
 
-  const boundText = proofNumber > run.proofMaxCount ? '' : ` of at most ${formatNumber(run.proofMaxCount)}`;
+  const boundText = proofNumber > params.run.proofMaxCount
+    ? ''
+    : ` of at most ${formatNumber(params.run.proofMaxCount)}`;
 
-  run.params.context.report({
+  params.run.params.context.report({
     kind: 'activity',
-    label: `Proof ${formatNumber(proofNumber)}${boundText}: ${formatMovedPackages(run.plan, versions)}`,
+    label: `Proof ${formatNumber(proofNumber)}${boundText}: ${formatMovedPackages(params.run.plan, params.versions)}`,
     progress: null,
   });
 };
@@ -272,30 +276,33 @@ const formatMismatchFix = (plan: BisectPlan, state: BisectState): string =>
   }
 };
 
+const loadStateProject = async (params: {
+  run: BisectRun;
+  state: BisectState;
+  lockfile: LockfileFormat2;
+}): Promise<BellResult<ProofProject>> =>
+{
+  return loadStoredProject({
+    context: params.run.params.context,
+    versions: listLockedRegistryVersions(params.lockfile),
+    ownPackages: params.run.ownPackages,
+    rootName: params.run.params.inputs.root.name,
+    loadPrograms: () => Promise.resolve({ success: true, value: params.run.programs }),
+    commandText: BISECT_COMMAND_TEXT,
+    sourceText: `A package below ${formatPackageDisplayName(params.run.params.inputs.root.name)}`,
+    mismatchFix: formatMismatchFix(params.run.plan, params.state),
+  });
+};
+
 const proveState = async (params: {
   run: BisectRun;
   progress: SearchProgress;
-  graph: StateGraph;
+  versions: PackageAtVersion[];
+  project: ProofProject;
 }): Promise<BellResult<CrateAnswer[]>> =>
 {
-  const project = await loadStoredProject({
-    context: params.run.params.context,
-    versions: listLockedRegistryVersions(params.graph.lockfile),
-    ownPackages: params.run.ownPackages,
-    rootName: params.run.inputs.root.name,
-    loadPrograms: () => Promise.resolve({ success: true, value: params.run.programs }),
-    commandText: BISECT_COMMAND_TEXT,
-    sourceText: `A package below ${formatPackageDisplayName(params.run.inputs.root.name)}`,
-    mismatchFix: formatMismatchFix(params.run.plan, params.graph.state),
-  });
-
-  if (!project.success)
-  {
-    return project;
-  }
-
   params.progress.startedProofCount += 1;
-  reportProofStart(params.run, params.progress, params.graph.versions);
+  reportProofStart({ run: params.run, progress: params.progress, versions: params.versions });
 
   const outcome = await runInNewWorkFolder({
     parentFolderPath: params.run.workFolderPath,
@@ -304,7 +311,7 @@ const proveState = async (params: {
     {
       return params.run.opened.proofSystem.proveProject({
         ...params.run.opened.run,
-        project: project.value,
+        project: params.project,
         workFolderPath: workFolderPath,
         timeoutSeconds: params.run.params.timeoutSeconds,
         isInterrupted: params.run.isInterrupted,
@@ -345,19 +352,27 @@ const formatGraphKey = (lockfile: LockfileFormat2): string =>
   return listLockedRegistryVersions(lockfile).map(({ name, version }) => `${name}@${version}`).toSorted().join(' ');
 };
 
-const loadStateRecord = async (
-  run: BisectRun,
-  progress: SearchProgress,
-  state: BisectState,
-): Promise<BellResult<BisectStateRecord>> =>
+const loadStateRecord = async (params: {
+  run: BisectRun;
+  progress: SearchProgress;
+  state: BisectState;
+}): Promise<BellResult<BisectStateRecord>> =>
 {
-  const search = await loadStateGraph({ inputs: run.inputs, plan: run.plan, state: state });
+  const search = await loadStateGraph({
+    inputs: params.run.params.inputs,
+    plan: params.run.plan,
+    state: params.state,
+  });
   const lockfile = search.success && search.value.kind === 'found' ? search.value.lockfile : null;
-  const versions = listStateVersions({ plan: run.plan, state: state, lockfile: lockfile });
+  const versions = listStateVersions({ plan: params.run.plan, state: params.state, lockfile: lockfile });
+  const settleError = (error: BellError): BellResult<BisectStateRecord> =>
+  {
+    return settleFailedState({ run: params.run, state: params.state, versions: versions, error: error });
+  };
 
   if (!search.success)
   {
-    return settleFailedState({ run: run, state: state, versions: versions, error: search.error });
+    return settleError(search.error);
   }
 
   if (search.value.kind !== 'found')
@@ -369,34 +384,46 @@ const loadStateRecord = async (
   }
 
   const graphKey = formatGraphKey(search.value.lockfile);
-  const provedRecord = progress.provedRecords.get(graphKey);
+  const knownRecord = params.progress.graphRecords.get(graphKey);
 
-  if (provedRecord !== undefined)
+  if (knownRecord !== undefined)
   {
-    return { success: true, value: provedRecord };
+    return { success: true, value: knownRecord };
+  }
+
+  const project = await loadStateProject({
+    run: params.run,
+    state: params.state,
+    lockfile: search.value.lockfile,
+  });
+
+  // No proof started, so a later state of this graph may try the download again.
+  if (!project.success)
+  {
+    return settleError(project.error);
   }
 
   const crates = await proveState({
-    run: run,
-    progress: progress,
-    graph: { state: state, lockfile: search.value.lockfile, versions: versions },
+    run: params.run,
+    progress: params.progress,
+    versions: versions,
+    project: project.value,
   });
+  const record: BellResult<BisectStateRecord> = crates.success
+    ? { success: true, value: buildProvedRecord(versions, crates.value) }
+    : settleError(crates.error);
 
-  if (!crates.success)
+  if (record.success)
   {
-    return settleFailedState({ run: run, state: state, versions: versions, error: crates.error });
+    params.progress.graphRecords.set(graphKey, record.value);
   }
 
-  const record = buildProvedRecord(versions, crates.value);
-
-  progress.provedRecords.set(graphKey, record);
-
-  return { success: true, value: record };
+  return record;
 };
 
 const searchChanges = async (run: BisectRun): Promise<BellResult<FinishedSearch>> =>
 {
-  const progress: SearchProgress = { recorded: [], provedRecords: new Map(), startedProofCount: 0 };
+  const progress: SearchProgress = { recorded: [], graphRecords: new Map(), startedProofCount: 0 };
 
   while (!run.isInterrupted())
   {
@@ -408,7 +435,7 @@ const searchChanges = async (run: BisectRun): Promise<BellResult<FinishedSearch>
       return { success: true, value: { recorded: progress.recorded, end: move } };
     }
 
-    const record = await loadStateRecord(run, progress, move.state);
+    const record = await loadStateRecord({ run: run, progress: progress, state: move.state });
 
     // What an interrupt cut short is neither an answer nor an error.
     if (run.isInterrupted())
@@ -427,7 +454,7 @@ const searchChanges = async (run: BisectRun): Promise<BellResult<FinishedSearch>
   return { success: true, value: { recorded: progress.recorded, end: null } };
 };
 
-// A program an interrupt ended answers with an error of its own, which says nothing about its work.
+// A program or a request an interrupt ended answers with an error of its own, which says nothing about its work.
 const formatUnknownReason = (run: BisectRun, error: BellError): string =>
 {
   return run.isInterrupted() ? INTERRUPTED_REASON : error.message;
@@ -437,7 +464,11 @@ const loadSettledRestore = async (run: BisectRun, changes: RestoredChange[]): Pr
 {
   run.params.context.report({ kind: 'activity', label: 'Looking for the way back', progress: null });
 
-  const restore = await loadRestore({ inputs: run.inputs, changes: changes, registry: run.params.registry });
+  const restore = await loadRestore({
+    inputs: run.params.inputs,
+    changes: changes,
+    registry: run.params.registry,
+  });
 
   return restore.success ? restore.value : { kind: 'unsettled', reason: formatUnknownReason(run, restore.error) };
 };
@@ -459,14 +490,13 @@ const compareFoundVersions = async (run: BisectRun, found: FoundPackage): Promis
 
   const loadSide = async (version: FoundPackage['lastGoodVersion']): Promise<BellResult<LoadedContracts>> =>
   {
-    // The registry can hold the contracts of the first side, and then no build ends with the interrupt.
-    return run.isInterrupted() ? { success: false, error: interruptedError } : loadVersionContracts({
+    return loadVersionContracts({
       context: run.params.context,
       commandText: BISECT_COMMAND_TEXT,
       name: found.name,
       version: version,
       fixes: buildNamedVersionFixes(DIFF_COMMAND_TEXT, found.name),
-      loadDocument: run.inputs.loadDocument,
+      loadDocument: run.params.inputs.loadDocument,
       loadToolchains: run.params.loadToolchains,
       isInterrupted: run.isInterrupted,
     });
@@ -496,20 +526,20 @@ const mapEachInTurn = async <TItem, TMapped>(
   return mapped;
 };
 
-const loadFoundOutcome = async (
-  run: BisectRun,
-  recorded: RecordedState[],
-  end: BisectEndFound,
-): Promise<BisectOutcome> =>
+const loadFoundOutcome = async (params: {
+  run: BisectRun;
+  recorded: RecordedState[];
+  end: BisectEndFound;
+}): Promise<BisectOutcome> =>
 {
-  const search: FoundSearch = { plan: run.plan, found: end.found, recorded: recorded };
+  const search: FoundSearch = { plan: params.run.plan, found: params.end.found, recorded: params.recorded };
   const foundCulprits = listFoundCulprits(search);
-  const restore = await loadSettledRestore(run, listRestoredChanges(search));
+  const restore = await loadSettledRestore(params.run, listRestoredChanges(search));
   const culprits = await mapEachInTurn(foundCulprits, async (culprit): Promise<Culprit> =>
   {
     const packages = await mapEachInTurn(culprit.packages, async (found): Promise<CulpritPackage> =>
     {
-      return { ...found, comparison: await compareFoundVersions(run, found) };
+      return { ...found, comparison: await compareFoundVersions(params.run, found) };
     });
 
     return { ...culprit, packages: packages };
@@ -518,7 +548,7 @@ const loadFoundOutcome = async (
   return {
     kind: 'found',
     culprits: culprits,
-    openPartners: listOpenPartnerNames({ plan: run.plan, end: end, culprits: foundCulprits }),
+    openPartners: listOpenPartnerNames({ plan: params.run.plan, end: params.end, culprits: foundCulprits }),
     restore: restore,
   };
 };
@@ -531,7 +561,7 @@ const loadOutcome = async (run: BisectRun, search: FinishedSearch): Promise<Bise
   }
 
   return search.end.kind === 'found'
-    ? loadFoundOutcome(run, search.recorded, search.end)
+    ? loadFoundOutcome({ run: run, recorded: search.recorded, end: search.end })
     : bisectEndToOutcome(run.plan, search.end);
 };
 
@@ -557,6 +587,7 @@ const runBisect = async (run: BisectRun): Promise<BellResult<BisectResult>> =>
   };
 };
 
+// The aborted requests alone would not end a resolution whose documents were all loaded before.
 const buildInterruptibleInputs = (inputs: BisectInputs, isInterrupted: () => boolean): BisectInputs =>
 {
   return {
@@ -608,11 +639,9 @@ export const bisectProject = async (params: BisectParams): Promise<BellResult<Bi
     return downloaded;
   }
 
-  const proofMaxCount = countProofsAtMost(plan.changes);
+  const isInterrupted = (): boolean => params.interrupt.signal.aborted;
 
-  params.context.report({ kind: 'notice', text: formatProofBound(plan, proofMaxCount) });
-
-  return runNotingInterrupt((isInterrupted) =>
+  return runAbortingOnInterrupt(params.interrupt, () =>
   {
     return runInStoreWorkFolder({
       store: params.context.store,
@@ -621,25 +650,25 @@ export const bisectProject = async (params: BisectParams): Promise<BellResult<Bi
       {
         const copied = await copyOwnPackages(params, workFolderPath);
 
-        return copied.success
-          ? runBisect({
-            ...copied.value,
-            params: {
-              context: params.context,
-              projectFolderPath: params.projectFolderPath,
-              earlierOrigin: params.earlierOrigin,
-              loadToolchains: params.loadToolchains,
-              registry: params.registry,
-              timeoutSeconds: params.timeoutSeconds,
-            },
-            inputs: buildInterruptibleInputs(params.inputs, isInterrupted),
-            plan: plan,
-            proofMaxCount: proofMaxCount,
-            opened: opened.value,
-            workFolderPath: workFolderPath,
-            isInterrupted: isInterrupted,
-          })
-          : copied;
+        if (!copied.success)
+        {
+          return copied;
+        }
+
+        const proofMaxCount = countProofsAtMost(plan.changes);
+
+        // Tells a person that the project may change from here on, so it waits for the copy.
+        params.context.report({ kind: 'notice', text: formatProofBound(plan, proofMaxCount) });
+
+        return runBisect({
+          ...copied.value,
+          params: { ...params, inputs: buildInterruptibleInputs(params.inputs, isInterrupted) },
+          plan: plan,
+          proofMaxCount: proofMaxCount,
+          opened: opened.value,
+          workFolderPath: workFolderPath,
+          isInterrupted: isInterrupted,
+        });
       },
     });
   });

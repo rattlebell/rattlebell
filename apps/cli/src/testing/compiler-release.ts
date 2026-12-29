@@ -56,7 +56,14 @@ export const specListedRelease: ImportedToolchain = {
   archives: listedArchives,
 };
 
-// The same compiler for a Mac, which has no proof kit, as a lockfile locks it beside specLockedRelease.
+// The release of specLockedTestingRelease as the registry lists it.
+export const specListedTestingRelease: ImportedToolchain = {
+  ...specListedRelease,
+  compiler: specLockedTestingRelease.compiler,
+  compilerIntegrity: specLockedTestingRelease.compilerIntegrity,
+};
+
+// The compiler of specLockedRelease for a Mac, which has no proof kit, as a lockfile locks it beside specLockedRelease.
 export const specLockedMacBuild: LockedBuild = {
   compiler: { ...specLockedRelease.compiler, target: 'aarch64-darwin' },
   compilerIntegrity: buildSpecIntegrity('m'),
