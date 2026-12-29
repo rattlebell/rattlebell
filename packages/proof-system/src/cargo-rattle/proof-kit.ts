@@ -16,10 +16,11 @@ export const getProofKitPath = <TPath extends string>(
   return joinPath(toolchainFolderPath, RELEASE_PROOF_KIT_FOLDER_PATH);
 };
 
-// Holds how each part of the kit was made, as a list of the steps with their arguments. Only bell reads it.
-export const getRecipePath = (proofKitPath: string): string =>
+// Holds how each part of the kit was made, as a list of the steps with their arguments. Only bell reads it, so the path is
+// one of this machine.
+export const getRecipePath = (proofKitPath: string, joinPath: JoinPath<string>): string =>
 {
-  return `${proofKitPath}/recipe.json`;
+  return joinPath(proofKitPath, 'recipe.json');
 };
 
 const getKitSourcePath = (proofKitPath: ToolPath, relativePath: string): ToolPath =>

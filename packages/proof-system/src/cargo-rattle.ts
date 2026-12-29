@@ -944,7 +944,7 @@ const lintProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<Li
 
   if (logic === null)
   {
-    const cause = `its proof kit does not say in ${getRecipePath(proofKitPath)} what its logic is`;
+    const cause = `its proof kit does not say in ${getRecipePath(proofKitPath, join)} what its logic is`;
 
     return { success: false, error: buildToolchainError(cause) };
   }

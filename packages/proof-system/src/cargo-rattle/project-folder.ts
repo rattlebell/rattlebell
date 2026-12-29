@@ -346,5 +346,5 @@ export const loadToolText = async (params: {
 // null for a toolchain without a proof kit, or with one that holds no recipe.
 export const loadRecipeText = async (proofKitPath: string): Promise<BellResult<string | null>> =>
 {
-  return loadToolText({ subject: 'the recipe of the proof kit', path: getRecipePath(proofKitPath) });
+  return loadToolText({ subject: 'the recipe of the proof kit', path: getRecipePath(proofKitPath, join) });
 };

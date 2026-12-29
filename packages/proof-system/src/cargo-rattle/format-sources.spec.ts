@@ -325,7 +325,7 @@ describe('formatSources', () =>
   it('fails where the recipe of the proof kit cannot be read', async () =>
   {
     const run = await createSpecRun([buildSource('antt', 'a\n')]);
-    const recipePath = `${join(run.toolchain.folderPath, 'prove')}/recipe.json`;
+    const recipePath = join(run.toolchain.folderPath, 'prove', 'recipe.json');
 
     await mkdir(recipePath, { recursive: true });
 
