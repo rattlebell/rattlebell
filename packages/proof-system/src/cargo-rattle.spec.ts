@@ -767,11 +767,33 @@ describe('testProject', () =>
     const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
     const watched = watchTests();
 
-    await createSpecProofSystem(watched.startTool).testProject({ ...run, nameFilter: 'loud', includesIgnored: true });
+    await createSpecProofSystem(watched.startTool).testProject({ ...run, nameFilter: 'loud', ignored: 'include' });
 
     expect(watched.commands).toEqual([
       ['test', 'loud', '--no-fail-fast', '--json', '--no-doc', '--', '--include-ignored'],
       ['test', '--doc', 'loud'],
+    ]);
+  });
+
+  it.each<{ exact: boolean; ignored: TestRun['ignored']; options: string[]; }>([
+    { exact: true, ignored: 'exclude', options: ['--exact'] },
+    { exact: false, ignored: 'only', options: ['--ignored'] },
+    { exact: true, ignored: 'only', options: ['--ignored', '--exact'] },
+    { exact: true, ignored: 'include', options: ['--include-ignored', '--exact'] },
+  ])('passes $options to the functions without running examples', async ({ exact, ignored, options }) =>
+  {
+    const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
+    const watched = watchTests();
+
+    await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      nameFilter: 'loud',
+      exact: exact,
+      ignored: ignored,
+    });
+
+    expect(watched.commands).toEqual([
+      ['test', 'loud', '--no-fail-fast', '--json', '--no-doc', '--', ...options],
     ]);
   });
 

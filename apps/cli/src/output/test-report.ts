@@ -171,26 +171,27 @@ const buildProofLine = (report: TestResult): RichText =>
 
 const formatNoTestTitle = (report: TestResult): string =>
 {
+  const test = report.ignoredOnly === true ? 'ignored test' : 'test';
+
   if (report.nameFilter !== null)
   {
     const targetText = report.target === null ? '' : ` of ${formatTarget(report.target)}`;
+    const name = quoteForeignText(report.nameFilter);
 
-    return `No test${targetText} has ${quoteForeignText(report.nameFilter)} in its name`;
+    return report.exact === true
+      ? `No ${test}${targetText} is named ${name}`
+      : `No ${test}${targetText} has ${name} in its name`;
   }
 
-  if (report.target === null)
-  {
-    return 'The project has no test yet';
-  }
-
-  if (report.target.kind === 'documentation')
+  if (report.target?.kind === 'documentation')
   {
     return 'The library has no example in its docs yet';
   }
 
-  const targetText = formatTarget(report.target);
+  const targetText = report.target === null ? 'the project' : formatTarget(report.target);
+  const title = targetText.replace(/^the /u, 'The ');
 
-  return `${targetText.replace(/^the /u, 'The ')} has no test yet`;
+  return report.ignoredOnly === true ? `${title} has no ignored test` : `${title} has no test yet`;
 };
 
 type Headline = {

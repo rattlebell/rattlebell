@@ -321,15 +321,18 @@ type TestTargetDocumentation = {
 export type TestFunctionTarget = TestTargetLibrary | TestTargetProgram | TestTargetFile;
 export type TestTarget = TestFunctionTarget | TestTargetDocumentation;
 
-export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & {
+export type TestFilter = {
+  // null keeps every name. A full name and a selection of ignored tests alone apply to functions only.
+  nameFilter: string | null;
+  exact: boolean;
+  ignored: 'exclude' | 'include' | 'only';
+};
+
+export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & TestFilter & {
   // Of the root.
   testFiles: PackageTestFiles;
-  // null for every target and for the examples in the docs of the library.
+  // null for every target the filter applies to.
   target: TestTarget | null;
-  // Leaves out each test whose name does not hold the text; null keeps every one.
-  nameFilter: string | null;
-  // Whether a test its source marks as ignored runs too.
-  includesIgnored: boolean;
 };
 
 // An adapter cuts neither the message nor printedText, so who shows them bounds them. The proof system itself may keep
