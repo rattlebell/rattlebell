@@ -44,6 +44,7 @@ import {
   buildExactRange,
   compareVersions,
   isVersionSatisfying,
+  rangeSchema,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
 import { getPlatformTierRank, orderCandidates } from '@rattlebell/resolver/range-judgment';
@@ -1117,6 +1118,31 @@ const listGraphChanges = (
   ];
 };
 
+// Overrides that lift every range on the names. Each lists the published versions, because * leaves out a prerelease and
+// with it a locked one that has to stand.
+const loadLiftingOverrides = async (
+  loadDocument: LoadDocument,
+  names: Set<PackageName>,
+): Promise<BellResult<Overrides>> =>
+{
+  const loadedDocuments = await Promise.all([...names].map((name) => loadDocument(name)));
+  const overrides: Overrides = {};
+
+  for (const loaded of loadedDocuments)
+  {
+    if (!loaded.success)
+    {
+      return loaded;
+    }
+
+    const versions = listPublishedVersions(loaded.value).map((version) => version.version);
+
+    overrides[loaded.value.name] = versions.length === 0 ? anyVersionRange : rangeSchema.parse(versions.join(' || '));
+  }
+
+  return { success: true, value: overrides };
+};
+
 // null when no graph stands or the budget ran out, which the caller tells apart by what is left of the budget.
 export const searchProjectGraph = async (
   params: Omit<ResolutionInputs, 'young' | 'released' | 'registry'> & {
@@ -1147,13 +1173,17 @@ export const searchProjectGraph = async (
     ),
     budget: params.budget,
   };
-  const liftedOverrides: Overrides = Object.fromEntries(
-    [...params.liftedNames].map((name) => [name, anyVersionRange]),
-  );
+  const liftingOverrides = await loadLiftingOverrides(params.loadDocument, params.liftedNames);
+
+  if (!liftingOverrides.success)
+  {
+    return liftingOverrides;
+  }
+
   const outcome = await searchGraph(
     {
       ...context,
-      root: { ...context.root, overrides: { ...context.root.overrides, ...liftedOverrides } },
+      root: { ...context.root, overrides: { ...context.root.overrides, ...liftingOverrides.value } },
       young: { kind: params.young },
     },
     (candidates, name) =>

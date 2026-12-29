@@ -3,6 +3,7 @@ import type { PackageVersion } from '@rattlebell/contract/package-document';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import {
   buildSpecPackageDocumentFromVersions,
+  buildSpecVersionAdvisory,
   specAcceptedElsewhere,
   specCompiler,
 } from '@rattlebell/contract/package-document.fixtures';
@@ -140,6 +141,20 @@ describe('orderCandidates', () =>
       '5.0.0',
       '6.0.0',
     ]);
+  });
+
+  it('moves no version for an advisory that reaches it', () =>
+  {
+    const advisories = [buildSpecVersionAdvisory()];
+    const candidates = [
+      { ...buildVersion({ version: '1.0.0' }), advisories: advisories },
+      buildVersion({ version: '2.0.0' }),
+      { ...buildVersion({ version: '3.0.0' }), advisories: advisories },
+      buildVersion({ version: '4.0.0', platform: 'pending' }),
+    ];
+    const ordered = orderCandidates({ candidates: candidates, keptLockedVersion: null, compiler: specCompiler });
+
+    expect(ordered.map((candidate) => candidate.version)).toEqual(['3.0.0', '2.0.0', '1.0.0', '4.0.0']);
   });
 });
 
