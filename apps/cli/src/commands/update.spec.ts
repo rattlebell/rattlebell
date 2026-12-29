@@ -14,6 +14,7 @@ import {
 import '../testing/dependency-command-mocks.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
+import { specUnreadError } from '../testing/capability-readings.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -21,6 +22,7 @@ import {
   buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
+  emptyCapabilityReview,
   emptyInstallReport,
   publishSpecPackage,
   resetSpecWorld,
@@ -79,6 +81,7 @@ describe('updateCommand', () =>
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      capabilities: emptyCapabilityReview,
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
       lockfileChanged: true,
     });
@@ -120,6 +123,29 @@ Lockfile  written
 json             1.0.0 → 1.2.0
 `,
     });
+  });
+
+  it('reviews what the packages may do between their download and the lockfile, and says it last', async () =>
+  {
+    setUpTwoOutdatedDependencies();
+    const previousLockfile = specWorld.lockfile;
+    specWorld.capabilityReview = { gained: [], unread: [{ name: toSpecName('json'), error: specUnreadError }] };
+
+    const updated = getSpecValue(await runUpdate(['json']));
+
+    expect(specWorld.reviews).toMatchObject([{
+      commandText: 'bell update',
+      change: { previous: { lockfile: previousLockfile }, plan: { lockfile: specWorld.savedLockfiles[0] } },
+      writesBefore: ['record', 'package', 'package'],
+    }]);
+    expect(updated.capabilities).toEqual(specWorld.capabilityReview);
+    expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  1 changed
+Lockfile  written
+json  1.0.0 → 1.2.0
+warning  Could not read what 1 package may do
+  json: The compiler ended early.
+  Fix: Run \`bell capabilities\` again.
+`);
   });
 
   it('moves a dependency of the named package with the newer version that needs it', async () =>
@@ -182,6 +208,7 @@ json             1.0.0 → 1.2.0
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      capabilities: emptyCapabilityReview,
       changes: [],
       lockfileChanged: false,
     });
@@ -206,6 +233,7 @@ Lockfile  unchanged
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      capabilities: emptyCapabilityReview,
       changes: [{ kind: 'added', name: 'json', tookVersion: '1.2.0' }],
       lockfileChanged: true,
     });
@@ -219,6 +247,7 @@ Lockfile  unchanged
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      capabilities: emptyCapabilityReview,
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.2.0', tookVersion: '1.1.0' }],
       lockfileChanged: true,
       passedOver: [{ name: 'json', version: '1.1.0', passedOver: [{ version: '1.2.0', reason: { kind: 'yanked' } }] }],
@@ -271,6 +300,7 @@ Lockfile  unchanged
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      capabilities: emptyCapabilityReview,
       changes: [],
       lockfileChanged: false,
       passedOver: [{
@@ -333,6 +363,7 @@ warning  Yanked, but still locked: 1 package
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      capabilities: emptyCapabilityReview,
       changes: [],
       lockfileChanged: false,
       yanks: { yanked: [{ name: 'json', version: '1.2.0', yank: jsonYank }], unchecked: [] },
@@ -350,6 +381,7 @@ warning  Yanked, but still locked: 1 package
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      capabilities: emptyCapabilityReview,
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
       lockfileChanged: true,
       deprecated: [{ name: 'json', version: '1.2.0', deprecation: specDeprecation }],

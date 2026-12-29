@@ -31,16 +31,19 @@ import {
 import { vi } from 'vitest';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
-import type { InstallReport } from '../commands/install.ts';
+import type { InstallReport, PlannedChange } from '../commands/install.ts';
+import type * as ReviewCapabilitiesModule from '../commands/review-capabilities.ts';
 import type { JsonFileOutcome } from '../lib/json-file.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
 import type * as LinksModule from '../lib/links.ts';
 import type * as LockfileModule from '../lib/lockfile.ts';
 import type * as ProjectModule from '../lib/project.ts';
 import type { PackageStore } from '../lib/store.ts';
+import type { CapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import type { LockedVersionReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
 import type { LocalPackage, PassedOverPackage, ReleaseAgeHold } from '../resolve/resolve.ts';
+import type { ReviewingCommandText } from '../toolchain/host.ts';
 
 import { buildNotStoredError, formatDocumentText } from '../lib/offline.ts';
 import { createPackageStore } from '../lib/store.ts';
@@ -60,6 +63,12 @@ type SpecStoreAdd = {
   version: Version;
   expectedIntegrity: Integrity;
   archiveText: string;
+};
+
+type SpecReview = {
+  commandText: ReviewingCommandText;
+  change: PlannedChange;
+  writesBefore: SpecWrite[];
 };
 
 // The disk, the registry, and the store of one spec, behind the fakes of the modules the commands call.
@@ -97,6 +106,9 @@ type SpecWorld = {
   linkedProjectFailure: BellError | null;
   // What the fake of saveCrateLinks answers, since the rule of the changes has its home in lib/links.ts.
   linkChanges: CrateLinkChanges;
+  // What the fake of reviewCapabilities answers, since its rule has its home in commands/review-capabilities.ts.
+  capabilityReview: CapabilityReview;
+  reviews: SpecReview[];
   writes: SpecWrite[];
   events: CommandEvent[];
 };
@@ -125,6 +137,8 @@ export const emptyInstallReport: InstallReport = {
   passedOver: [],
   releaseAgeExclusion: null,
 };
+
+export const emptyCapabilityReview: CapabilityReview = { gained: [], unread: [] };
 
 export type SpecWaivingLists = {
   unsafeDependencies?: Record<string, string>;
@@ -186,6 +200,8 @@ const buildEmptySpecWorld = (): SpecWorld =>
     linkedProjectFolderPaths: [],
     linkedProjectFailure: null,
     linkChanges: buildEmptyCrateLinkChanges(),
+    capabilityReview: emptyCapabilityReview,
+    reviews: [],
     writes: [],
     events: [],
   };
@@ -585,6 +601,15 @@ export const fakeLinkFunctions: Pick<typeof LinksModule, 'saveCrateLinks'> = {
     specWorld.writes.push('links');
 
     return Promise.resolve({ success: true, value: specWorld.linkChanges });
+  },
+};
+
+export const fakeReviewModule: typeof ReviewCapabilitiesModule = {
+  reviewCapabilities: ({ change, commandText }) =>
+  {
+    specWorld.reviews.push({ commandText: commandText, change: change, writesBefore: [...specWorld.writes] });
+
+    return Promise.resolve(specWorld.capabilityReview);
   },
 };
 

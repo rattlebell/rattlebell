@@ -9,6 +9,7 @@ import { formatPackageDisplayName, formatPackageDisplayNames } from '@rattlebell
 import type { Command } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
 import type { Block } from '../output/blocks.ts';
+import type { CapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import type { InstallReport } from './install.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
@@ -16,12 +17,15 @@ import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-pa
 import { findAbsentPackagesError, parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildStatusRow } from '../output/blocks.ts';
+import { listCapabilityReviewBlocks } from '../output/capability-blocks.ts';
 import { buildLockfileRow, formatLockfileState, listInstallAttentionBlocks } from '../output/install-report.ts';
-import { installProject } from './install.ts';
+import { installReviewedProject } from './install.ts';
+import { reviewCapabilities } from './review-capabilities.ts';
 
 export type UpdateResult = InstallReport & {
   lockfileChanged: boolean;
   changes: PackageChange[];
+  capabilities: CapabilityReview;
 };
 
 // null when no name is given, which releases every package.
@@ -118,9 +122,10 @@ export const updateCommand: Command<'update', UpdateResult> = {
       return project;
     }
 
-    const installed = await installProject({
+    const installed = await installReviewedProject({
       context: context,
       projectFolderPath: project.value.folderPath,
+      reviewChange: (change) => reviewCapabilities({ context: context, commandText: 'bell update', change: change }),
       buildDraft: (manifest) => manifest,
       planInstall: async (inputs, resolveInstall) =>
       {
@@ -144,7 +149,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
       return installed;
     }
 
-    const { previous, report, result } = installed.value;
+    const { previous, report, result, review } = installed.value;
 
     return {
       success: true,
@@ -152,6 +157,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
         changes: listPackageChanges(previous.lockfile, result.packages),
         lockfileChanged: result.lockfileChanged,
         ...report,
+        capabilities: review,
       },
     };
   },
@@ -170,6 +176,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
       },
       buildChangeTable(result.changes),
       ...listInstallAttentionBlocks(result),
+      ...listCapabilityReviewBlocks(result.capabilities),
     ];
   },
 };
