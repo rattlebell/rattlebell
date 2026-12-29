@@ -6,17 +6,17 @@ import type {
   BuildMode,
   BuildOutcome,
   FunctionCounts,
-  InstalledToolchain,
   ProjectRunUnanswered,
   ProofCrate,
   SourceError,
+  UnpackedToolchain,
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
 import type { BuildCommand, BuildVariant } from '../resolve/build-command.ts';
 import type { CompilerCommandText } from './host.ts';
-import type { CompilerRun, OpenedBuildRun } from './project-run.ts';
+import type { CompilerRun, OpenedProgramRun } from './project-run.ts';
 
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
@@ -152,11 +152,16 @@ export const deriveSourcesTexts = (params: {
 type BuildPlaces = {
   // Below the output folder of the variant, each step behind a slash; empty for that folder itself.
   outputSubfolderPath: string;
-  // Its holder is a call for development, since both modes share the folder.
   workFolder: ProjectWorkFolder;
 };
 
 type BuildSubject = SourcesTexts & BuildPlaces;
+
+// The calls that share a work folder differ in their mode and compiler, so name its holder without either.
+const toHolderVariant = (command: BuildCommand): BuildVariant =>
+{
+  return { mode: 'development', target: command.target, compilerFolderPath: null };
+};
 
 const buildProjectPlaces = (command: BuildCommand): BuildPlaces =>
 {
@@ -164,7 +169,7 @@ const buildProjectPlaces = (command: BuildCommand): BuildPlaces =>
     outputSubfolderPath: '',
     workFolder: {
       name: `build${folderEndingsByTarget[command.target].workFolderEnding}`,
-      holderText: `bell ${toBuildCall('build', { mode: 'development', target: command.target })}`,
+      holderText: `bell ${toBuildCall('build', toHolderVariant(command))}`,
     },
   };
 };
@@ -172,7 +177,7 @@ const buildProjectPlaces = (command: BuildCommand): BuildPlaces =>
 const buildDependencyPlaces = (dependency: ProofCrate, command: BuildCommand): BuildPlaces =>
 {
   const holder = buildNamedRunCommand({
-    variant: { mode: 'development', target: command.target },
+    variant: toHolderVariant(command),
     options: { package: formatPackageDisplayName(dependency.name) },
     words: [],
   });
@@ -186,7 +191,7 @@ const buildDependencyPlaces = (dependency: ProofCrate, command: BuildCommand): B
   };
 };
 
-const deriveBuildSubject = (opened: OpenedBuildRun, command: BuildCommand): BuildSubject =>
+const deriveBuildSubject = (opened: OpenedProgramRun, command: BuildCommand): BuildSubject =>
 {
   const rootCrate = getRootCrate(opened.run.project);
   const projectName = opened.project.manifest.name;
@@ -229,7 +234,7 @@ export const buildUnansweredRunError = (outcome: ProjectRunUnanswered, texts: So
 
 // Builds the programs of the crates of the run, wherever they come from, and leaves them in the work folder.
 export const buildPrograms = async (
-  params: CompilerRun<InstalledToolchain> & SourcesTexts & {
+  params: CompilerRun<UnpackedToolchain> & SourcesTexts & {
     mode: BuildMode;
     workFolderPath: string;
     // What else helps where the build fails for another reason, as a sentence; null where nothing does.
@@ -291,7 +296,7 @@ const saveProgram = async (builtFilePath: string, programPath: string): Promise<
 };
 
 const buildInWorkFolder = async (params: {
-  opened: OpenedBuildRun;
+  opened: OpenedProgramRun;
   command: BuildCommand;
   sourcesTexts: SourcesTexts;
   workFolderPath: string;
@@ -333,7 +338,7 @@ const buildInWorkFolder = async (params: {
 // Builds the root of the run, the project or a dependency of it, in the work folder the store keeps for it, and puts its
 // programs into the project.
 export const buildOpenedProject = async (params: {
-  opened: OpenedBuildRun;
+  opened: OpenedProgramRun;
   context: CommandContext;
   command: BuildCommand;
 }): Promise<BellResult<ProjectBuild>> =>

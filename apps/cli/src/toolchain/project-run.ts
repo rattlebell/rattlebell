@@ -8,6 +8,7 @@ import type {
   ProjectRun,
   ProofProject,
   ProofSystem,
+  UnpackedToolchain,
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
@@ -56,6 +57,7 @@ import {
   isNativeCompilerHost,
   pythonToMacRoute,
 } from './host.ts';
+import { formatLocalCompilerNotice, loadLocalCompiler } from './local-compiler.ts';
 import {
   findFormatArchives,
   findMissingArchiveTexts,
@@ -88,14 +90,14 @@ type PinnedRunParams = TargetedRunParams & {
 };
 
 // The proof system with a toolchain, before anything says what it works on.
-export type ToolchainRun<TToolchain extends InstalledToolchain> = {
+export type ToolchainRun<TToolchain extends UnpackedToolchain> = {
   proofSystem: ProofSystem;
   // The fields every run of the command shares.
   run: Pick<ProjectRun, 'reportLine' | 'isInterrupted'> & { toolchain: TToolchain; };
 };
 
 // What a command calls the proof system with, beside the work folder and the timeout, which are its own.
-export type CompilerRun<TToolchain extends InstalledToolchain> = ToolchainRun<TToolchain> & {
+export type CompilerRun<TToolchain extends UnpackedToolchain> = ToolchainRun<TToolchain> & {
   run: { project: ProofProject; };
 };
 
@@ -105,13 +107,15 @@ type LoadToolchain<TKey extends LockedArchives, TToolchain extends InstalledTool
 ) => Promise<BellResult<{ toolchain: TToolchain; }>>;
 
 // The run of a command on an installed project.
-type OpenedRun<TToolchain extends InstalledToolchain> = CompilerRun<TToolchain> & {
+type OpenedRun<TToolchain extends UnpackedToolchain> = CompilerRun<TToolchain> & {
   project: Project;
   // What the last install linked.
   lockfile: LockfileFormat2;
   // For the program a build leaves.
   programRoute: ProgramRoute;
 };
+
+export type OpenedProgramRun = OpenedRun<UnpackedToolchain>;
 
 export type OpenedBuildRun = OpenedRun<InstalledToolchain>;
 
@@ -410,10 +414,17 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
     return loaded;
   }
 
+  return prepareRun({ ...params, toolchain: loaded.value.toolchain });
+};
+
+const prepareRun = async <TToolchain extends UnpackedToolchain>(
+  params: RunParams & { route: CompilerRoute; toolchain: TToolchain; },
+): Promise<BellResult<ToolchainRun<TToolchain>>> =>
+{
   const output = createCompilerOutput(params.context);
   const placeFault = await prepareToolchainPlace({
     ...params,
-    toolchainFolderPath: loaded.value.toolchain.folderPath,
+    toolchainFolderPath: params.toolchain.folderPath,
     reportLine: output.reportLine,
   });
 
@@ -429,7 +440,7 @@ export const openToolchainRun = async <TKey extends LockedArchives, TToolchain e
     value: {
       proofSystem: settleHeldLinesAfterRun(proofSystem, output),
       run: {
-        toolchain: loaded.value.toolchain,
+        toolchain: params.toolchain,
         reportLine: output.reportLine,
         isInterrupted: params.isInterrupted,
       },
@@ -572,7 +583,7 @@ type RunSteps<TKey extends LockedArchives, TToolchain extends InstalledToolchain
   & PinnedRunParams
   & ToolchainSteps<TKey, TToolchain>;
 
-type LockedToolchainRun<TToolchain extends InstalledToolchain> = ToolchainRun<TToolchain> & {
+type RoutedToolchainRun<TToolchain extends UnpackedToolchain> = ToolchainRun<TToolchain> & {
   route: CompilerRoute;
 };
 
@@ -587,7 +598,7 @@ export const openLockedToolchain = async <TKey extends LockedArchives, TToolchai
     // What an error calls each file the run needs and this machine lacks, those of the toolchain among them.
     findMissingFileTexts: (key: TKey) => Promise<string[]>;
   },
-): Promise<BellResult<LockedToolchainRun<TToolchain>>> =>
+): Promise<BellResult<RoutedToolchainRun<TToolchain>>> =>
 {
   const machineRoute = await loadCompilerRoute(params, params.folderPath);
 
@@ -630,7 +641,7 @@ export const openLockedToolchain = async <TKey extends LockedArchives, TToolchai
 const openPinnedToolchain = async <TKey extends LockedArchives, TToolchain extends InstalledToolchain>(
   files: InstalledProjectFiles,
   params: RunSteps<TKey, TToolchain>,
-): Promise<BellResult<LockedToolchainRun<TToolchain>>> =>
+): Promise<BellResult<RoutedToolchainRun<TToolchain>>> =>
 {
   const locked = findPinnedToolchain(files, params);
 
@@ -647,8 +658,9 @@ const openPinnedToolchain = async <TKey extends LockedArchives, TToolchain exten
   });
 };
 
-const openRun = async <TKey extends LockedArchives, TToolchain extends InstalledToolchain>(
-  params: RunSteps<TKey, TToolchain>,
+const openProjectRun = async <TToolchain extends UnpackedToolchain>(
+  params: TargetedRunParams,
+  open: (files: InstalledProjectFiles) => Promise<BellResult<RoutedToolchainRun<TToolchain>>>,
 ): Promise<BellResult<OpenedRun<TToolchain>>> =>
 {
   // Before the project, since nothing in it helps a machine that is no Mac.
@@ -669,23 +681,30 @@ const openRun = async <TKey extends LockedArchives, TToolchain extends Installed
   }
 
   const { installed, proofProject } = runProject.value;
-  const pinned = await openPinnedToolchain(installed, params);
+  const opened = await open(installed);
 
-  if (!pinned.success)
+  if (!opened.success)
   {
-    return pinned;
+    return opened;
   }
 
   return {
     success: true,
     value: {
-      proofSystem: pinned.value.proofSystem,
-      run: { ...pinned.value.run, project: proofProject },
+      proofSystem: opened.value.proofSystem,
+      run: { ...opened.value.run, project: proofProject },
       project: installed.project,
       lockfile: installed.lockfile,
-      programRoute: compilerRouteToProgramRoute(pinned.value.route, params.context.host),
+      programRoute: compilerRouteToProgramRoute(opened.value.route, params.context.host),
     },
   };
+};
+
+const openRun = async <TKey extends LockedArchives, TToolchain extends InstalledToolchain>(
+  params: RunSteps<TKey, TToolchain>,
+): Promise<BellResult<OpenedRun<TToolchain>>> =>
+{
+  return openProjectRun(params, (files) => openPinnedToolchain(files, params));
 };
 
 // For a run that needs no proof kit.
@@ -740,6 +759,48 @@ export const openStoredBuildRun = async (params: TargetedRunParams): Promise<Bel
   });
 };
 
+type ProgramBuildParams = TargetedRunParams & {
+  // Absolute. Only build and run take a local compiler, and only for a Mac.
+  compilerFolderPath: string | null;
+};
+
+const openLocalBuild = (params: TargetedRunParams, folderPath: string): Promise<BellResult<OpenedProgramRun>> =>
+{
+  return openProjectRun({ ...params, target: 'aarch64-darwin' }, async (files) =>
+  {
+    const local = await loadLocalCompiler(folderPath);
+
+    if (!local.success)
+    {
+      return local;
+    }
+
+    const route = await loadCompilerRoute({ ...params, target: 'aarch64-darwin' }, files.project.folderPath);
+
+    if (!route.success)
+    {
+      return route;
+    }
+
+    params.context.report({ kind: 'notice', text: formatLocalCompilerNotice(local.value) });
+    const run = await prepareRun({ ...params, route: route.value, toolchain: local.value });
+
+    return run.success ? { success: true, value: { ...run.value, route: route.value } } : run;
+  });
+};
+
+export const openProgramBuild = (params: ProgramBuildParams): Promise<BellResult<OpenedProgramRun>> =>
+{
+  return params.compilerFolderPath === null ? openBuildRun(params) : openLocalBuild(params, params.compilerFolderPath);
+};
+
+export const openStoredProgramBuild = (params: ProgramBuildParams): Promise<BellResult<OpenedProgramRun>> =>
+{
+  return params.compilerFolderPath === null
+    ? openStoredBuildRun(params)
+    : openLocalBuild(params, params.compilerFolderPath);
+};
+
 // For a command that reads what the packages of the files may do, on its way to something else: it downloads nothing for
 // that, asks nobody, and shows its activity alone. Each error leads to bell capabilities, which reads the same.
 export const openStoredToolchain = async (params: {
@@ -791,10 +852,10 @@ export const openStoredToolchain = async (params: {
 };
 
 // The opened run with a crate below the project as the root of what it compiles.
-export const rootRunAtCrate = (
-  opened: OpenedBuildRun,
+export const rootRunAtCrate = <TToolchain extends UnpackedToolchain>(
+  opened: OpenedRun<TToolchain>,
   crate: Pick<DependencyPrograms, 'name' | 'programs'>,
-): OpenedBuildRun =>
+): OpenedRun<TToolchain> =>
 {
   return {
     ...opened,
@@ -804,10 +865,10 @@ export const rootRunAtCrate = (
 
 // As openStoredBuildRun, with a direct dependency of the project as the root.
 export const openStoredDependencyRun = async (
-  params: TargetedRunParams & { dependency: DependencyPrograms; },
-): Promise<BellResult<OpenedBuildRun>> =>
+  params: ProgramBuildParams & { dependency: DependencyPrograms; },
+): Promise<BellResult<OpenedProgramRun>> =>
 {
-  const opened = await openStoredBuildRun(params);
+  const opened = await openStoredProgramBuild(params);
 
   return opened.success
     ? { success: true, value: rootRunAtCrate(opened.value, params.dependency) }

@@ -170,7 +170,10 @@ const prepareProject = async (toolProject: ToolProject, run: RunFolders): Promis
   const written = await writeToolProject({
     toolProject: toolProject,
     folders: folders,
-    basis: { compilerIntegrity: run.toolchain.integrities.compilerIntegrity, proofSystem: cargoRattleIdentity },
+    basis: {
+      compilerIntegrity: run.toolchain.integrities?.compilerIntegrity ?? null,
+      proofSystem: cargoRattleIdentity,
+    },
   });
 
   if (!written.success)
@@ -489,7 +492,7 @@ const findInterruptionError = (commandText: string, end: ToolRunEndFinished): Be
 // Why a command of a build did not end well: the errors of the sources, the timeout, or an error of the machine.
 const explainFailedBuild = async (params: {
   host: ToolHost;
-  run: ProjectRun;
+  run: BuildRun;
   toolProject: ToolProject;
   bound: RunBound;
   // The one that did not end well.

@@ -68,11 +68,17 @@ export type ProofProject = {
 };
 
 // A toolchain as it stands unpacked on this machine, enough to build and to read contracts; one for a Mac builds alone.
-export type InstalledToolchain = {
+export type UnpackedToolchain = {
+  // A local compiler for a Mac has no archives the registry has checked.
+  integrities: ToolchainIntegrities | null;
   compiler: CompilerIdentity;
-  integrities: ToolchainIntegrities;
   // Absolute. Every archive of the toolchain is unpacked into it.
   folderPath: string;
+};
+
+// One whose archives were compared with these integrities.
+export type InstalledToolchain = UnpackedToolchain & {
+  integrities: ToolchainIntegrities;
 };
 
 // A toolchain with its proof kit, which a proof needs. With the identity of the proof system and the version of bell,
@@ -98,7 +104,10 @@ export type ProjectRun = {
 };
 
 // The part of a run that says which folders of this machine it works on.
-export type RunFolders = Pick<ProjectRun, 'toolchain' | 'workFolderPath'>;
+export type RunFolders = {
+  toolchain: UnpackedToolchain;
+  workFolderPath: string;
+};
 
 export type ProofRun = ProjectRun & { toolchain: InstalledProofToolchain; };
 
@@ -106,7 +115,7 @@ export type ProofRun = ProjectRun & { toolchain: InstalledProofToolchain; };
 export type BuildMode = 'development' | 'release';
 
 // Runs of both modes may share a work folder: each finds there what an earlier run of its own mode left.
-export type BuildRun = ProjectRun & { mode: BuildMode; };
+export type BuildRun = Omit<ProjectRun, 'toolchain'> & { toolchain: UnpackedToolchain; mode: BuildMode; };
 
 export type CrateAnswer<TAnswer extends CheckAnswer = CheckAnswer> = {
   name: PackageName;

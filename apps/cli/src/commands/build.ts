@@ -8,6 +8,7 @@ import type { BarPart, Block, NextStep, OutputReader } from '../output/blocks.ts
 import { compilerTargetTexts } from '@rattlebell/contract/compilers';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
+import { resolveBuildOptions } from '../lib/build-options.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatDuration } from '../lib/format-duration.ts';
 import { formatNumber } from '../lib/format-number.ts';
@@ -15,7 +16,7 @@ import { buildAside, buildNext, buildNote, buildStatus } from '../output/blocks.
 import { parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
 import { findDefaultProgramName } from '../resolve/program-choice.ts';
 import { buildOpenedProject, getProgramRelativePath } from '../toolchain/project-build.ts';
-import { openBuildRun } from '../toolchain/project-run.ts';
+import { openProgramBuild } from '../toolchain/project-run.ts';
 
 type BuildResultBase = {
   // Of the package at the root of the project.
@@ -23,6 +24,8 @@ type BuildResultBase = {
   // release for bell build --release.
   mode: BuildMode;
   target: CompilerTarget;
+  // Absolute, the folder of --compiler; null for a build with the toolchain the project pins.
+  compilerFolderPath: string | null;
   // Of the build alone, without what bell downloaded or waited for before it.
   durationMs: number;
   // null where the compiler did not say them in a form bell knows.
@@ -155,7 +158,7 @@ const listNextSteps = (result: BuildResult, reader: OutputReader): NextStep[] =>
 export const buildCommand: Command<'build', BuildResult> = {
   run: async (input, context) =>
   {
-    const parsed = parseBuildCommand('build', input.options);
+    const parsed = parseBuildCommand('build', resolveBuildOptions(input.options, context.cwd));
 
     if (!parsed.success)
     {
@@ -163,7 +166,12 @@ export const buildCommand: Command<'build', BuildResult> = {
     }
 
     const command = parsed.value;
-    const opened = await openBuildRun({ context: context, commandText: command.text, target: command.target });
+    const opened = await openProgramBuild({
+      context: context,
+      commandText: command.text,
+      target: command.target,
+      compilerFolderPath: command.compilerFolderPath,
+    });
 
     if (!opened.success)
     {
@@ -182,6 +190,7 @@ export const buildCommand: Command<'build', BuildResult> = {
       name: opened.value.project.manifest.name,
       mode: command.mode,
       target: command.target,
+      compilerFolderPath: command.compilerFolderPath,
       durationMs: context.now().getTime() - startedAtMs,
       functions: build.value.functions,
     };

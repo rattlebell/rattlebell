@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { BuildRun, ProofRun, ProofSystem } from '@rattlebell/proof-system/proof-system';
+import type { BuildRun, ProjectRun, ProofRun, ProofSystem } from '@rattlebell/proof-system/proof-system';
 
 import type { CompilerCommandText, CompilerRouteContainer } from './host.ts';
 
@@ -30,7 +30,7 @@ const containerRoute: CompilerRouteContainer = {
 const specSecretEnv = { RATTLEBELL_TOKEN: 'secret-of-the-spec' };
 
 type SpecRun = {
-  run: BuildRun;
+  run: ProjectRun & BuildRun;
   reportedLines: string[];
 };
 

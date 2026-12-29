@@ -72,13 +72,13 @@ const json = buildDependency({ name: 'json' });
 const tool = buildDependency({ name: 'tool', root: 'src/main.rt', programNames: ['serve'], faults: ['a fault'] });
 
 const plainCall: RunCallRest = {
-  variant: { mode: 'development', target: 'x86_64-linux' },
+  variant: { mode: 'development', target: 'x86_64-linux', compilerFolderPath: null },
   registry: null,
   hasProgramArguments: false,
 };
 
 const fullCall: RunCallRest = {
-  variant: { mode: 'release', target: 'aarch64-darwin' },
+  variant: { mode: 'release', target: 'aarch64-darwin', compilerFolderPath: null },
   registry: 'https://registry.example.com',
   hasProgramArguments: true,
 };

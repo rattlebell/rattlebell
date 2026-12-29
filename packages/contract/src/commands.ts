@@ -556,8 +556,8 @@ export const commandCatalogue = {
   build: {
     group: 'project',
     alias: null,
-    summary: 'Build the project and its dependencies with the pinned toolchain.',
-    usage: 'bell build [--release] [--target <target>]',
+    summary: 'Build the project and its dependencies.',
+    usage: 'bell build [--release] [--target <target>] [--compiler <folder>]',
     options: {
       release: {
         type: 'boolean',
@@ -572,6 +572,13 @@ export const commandCatalogue = {
         description:
           'Build for this target: x86_64-linux, which is the default, or aarch64-darwin, which builds the programs of the project natively on a Mac with Apple silicon. They are tested, not proved.',
       },
+      compiler: {
+        type: 'string',
+        default: null,
+        valueName: 'folder',
+        description:
+          'Use an unpacked Rattle Foundation compiler for --target aarch64-darwin. Only use a trusted folder. bell does not verify its contents against the registry.',
+      },
     },
     allowPositionals: false,
     guide: buildingGuide,
@@ -582,7 +589,7 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Run a script of rattlebell.json, or build and run a program of the project or of a direct dependency.',
     usage:
-      'bell run [--release] [--bin <program>] [--package <package>] [--target <target>] [<name> [<argument>...] | -- <argument>...]',
+      'bell run [--release] [--bin <program>] [--package <package>] [--target <target>] [--compiler <folder>] [<name> [<argument>...] | -- <argument>...]',
     options: {
       release: {
         type: 'boolean',
@@ -610,12 +617,19 @@ export const commandCatalogue = {
         description:
           'Build and run for this target: x86_64-linux, which is the default and runs in Docker on a Mac, or aarch64-darwin, which a Mac with Apple silicon runs itself. A program for a Mac is tested, not proved.',
       },
+      compiler: {
+        type: 'string',
+        default: null,
+        valueName: 'folder',
+        description:
+          'Use an unpacked Rattle Foundation compiler for --target aarch64-darwin. Only use a trusted folder. bell does not verify its contents against the registry.',
+      },
     },
     allowPositionals: true,
     programArgumentsStart: 'first-argument-or-separator',
     guide: runningGuide,
     note:
-      'The name is a script of rattlebell.json, a program of the project, or a program of a direct dependency, and the first of them that has it wins. A script takes neither --release nor --target. A program of a dependency is built on this machine from its installed source, and is not the file the registry proved. Everything after the name, or after a -- in its place, reaches the script or the program unread, also --help and --json. With a name, bell run downloads nothing, so a toolchain that is not installed ends it. It exits with the status of what it started, 128 plus the number of the signal where one ended it, and with 1 when nothing started.',
+      'The name is a script of rattlebell.json, a program of the project, or a program of a direct dependency, and the first of them that has it wins. A script takes none of --release, --target, and --compiler. A program of a dependency is built on this machine from its installed source, and is not the file the registry proved. Everything after the name, or after a -- in its place, reaches the script or the program unread, also --help and --json. With a name, bell run downloads nothing, so a toolchain that is not installed ends it. It exits with the status of what it started, 128 plus the number of the signal where one ended it, and with 1 when nothing started.',
   },
   test: {
     group: 'project',

@@ -641,6 +641,7 @@ The result of `bell build` holds:
 - `programs`: each program of the project with its `name` and its `outputPath`, the path of its file; empty for a library without a program.
 - `outputPath`: the path of the program `bell run` starts [without a name and without `--bin`](/docs/running#several-programs). It is `null` where `bell run` would ask for a name, and where the project has no program.
 - `target`: the target of the build, `x86_64-linux` or `aarch64-darwin`.
+- `compilerFolderPath` holds the absolute path of the [local compiler](/docs/building#with-a-compiler-from-a-folder) or `null` for the pinned toolchain.
 - `isRunnableOnHost`: whether this machine runs the programs; absent where there is none.
 - `assurance`: `tested-not-proved` for programs [for a Mac](/docs/building#build-natively-on-a-mac), which no proof covers, and `null` for those for x86-64 Linux, on which `bell check` gives the verdict; absent where there is no program.
 - `name`: the name of the project.
