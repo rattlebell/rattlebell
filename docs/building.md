@@ -84,13 +84,15 @@ Without a pin it ends with `toolchain-not-pinned`, whose fix is `bell toolchain 
 
 The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for every command that runs the toolchain of a project: `bell build`, `bell run`, `bell test`, `bell check`, `bell prove`, `bell lint`, `bell mutate`, [bell bisect](/docs/finding-a-broken-update), [bell capabilities](/docs/capabilities), [bell diff](/docs/comparing-contracts#where-the-contracts-come-from) and [bell docs](/docs/documenting#where-the-document-comes-from) where they build a document, and [bell fmt](/docs/formatting), which runs its formatters:
 
-- On x86-64 Linux with AVX2 and a `python3` of version 3.11 or later on the `PATH`, they run directly, with the rights of your user.
+- On x86-64 Linux with AVX2 and Python 3.11 or later on the `PATH`, they run directly, with the rights of your user.
 - On x86-64 Linux with AVX2 and without such a Python, they run in Docker, and a line says so. Where Docker does not answer either, the command ends with `host-unsupported` and names both ways.
 - On macOS, on Linux on any other processor, and on Windows on x86-64, they run in Docker; see [On Windows](#on-windows) for what differs there.
 - On x86-64 Linux without AVX2, the command ends with `host-unsupported`. A container shares the processor of the machine, so it brings no AVX2.
 - On Windows on ARM, the command ends with `host-unsupported` too. Linux in WSL2 may run it, but nobody has tested that yet. The commands that manage packages need no compiler and work there all the same, all but `bell capabilities`, and `bell diff` and `bell docs` where they build a document.
 
-On a Mac with Apple silicon, `bell build` and `bell run` can take a compiler for the Mac instead; see [Build natively on a Mac](#build-natively-on-a-mac).
+For a native build, `bell` tries `python3` first. If it is missing or too old, `bell` looks for `python3.15` through `python3.11` in descending order on the same `PATH`. It checks the version each interpreter reports. You can keep an older system Python as your default.
+
+On a Mac with Apple silicon, `bell build` and `bell run` can take a compiler for the Mac instead. See [Build natively on a Mac](#build-natively-on-a-mac).
 
 `bell add`, `bell update`, and `bell audit --fix` run the compiler in the same places to [read what the changed packages may do](/docs/capabilities#the-warning-of-a-gained-capability). They download no toolchain and no image for it, and where the compiler cannot run, they say so and go on.
 
@@ -152,7 +154,7 @@ On a Mac with Apple silicon, `bell build --target aarch64-darwin` compiles witho
 The Mac needs:
 
 - Apple silicon with macOS 15 or later;
-- a `python3` of version 3.11 or later on the `PATH`;
+- Python 3.11 or later on the `PATH`, for example `python3.13`;
 - a Node.js for arm64 that runs `bell`, since one for Intel processors tells `bell` that the machine has such a processor.
 
 On another machine, and without such a Python, the command ends with `host-unsupported`. It never goes on in Docker, since that would leave a program for x86-64 Linux.
