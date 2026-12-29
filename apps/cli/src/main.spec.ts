@@ -476,6 +476,30 @@ describe('runBell', () =>
     expect(rows).toEqual(['Waiting', 'Still waiting.', 'Waited']);
   });
 
+  it.each([
+    { argv: ['--plain', 'wait'], env: {} },
+    { argv: ['wait', '--plain'], env: { RATTLEBELL_PLAIN: 'off' } },
+    { argv: ['wait'], env: { RATTLEBELL_PLAIN: '1' } },
+    { argv: ['wait', '--no-plain'], env: { CI: 'true' } },
+  ])('prints plain activities, notices and results for $argv with $env', async (params) =>
+  {
+    expect(await runSpecBellOnScreen(params)).toEqual(['Waiting', 'Still waiting.', 'Waited']);
+  });
+
+  it.each(['', '0', 'false', 'OFF'])('keeps the usual terminal form with RATTLEBELL_PLAIN=%s', async (value) =>
+  {
+    const rows = await runSpecBellOnScreen({ argv: ['wait'], env: { RATTLEBELL_PLAIN: value } });
+
+    expect(rows).toEqual(['', '  ▲ Still waiting.', '', '  ✓ Waited']);
+  });
+
+  it('lets --no-plain override a request for plain lines in the environment', async () =>
+  {
+    const rows = await runSpecBellOnScreen({ argv: ['wait', '--no-plain'], env: { RATTLEBELL_PLAIN: '1' } });
+
+    expect(rows).toEqual(['', '  ▲ Still waiting.', '', '  ✓ Waited']);
+  });
+
   it('erases the line of an activity when the command throws, and passes the error on', async () =>
   {
     const recorded = buildRecordedTerminalOutput();
@@ -494,6 +518,14 @@ describe('runBell', () =>
   it.each([
     { argv: ['ask'], screen: specScreen, stdout: '\n  Answered ada.\n', stderr: '\n  ? Who is there? ' },
     { argv: ['ask'], screen: null, stdout: 'Nobody to ask.\n', stderr: '' },
+    { argv: ['ask', '--plain'], screen: specScreen, stdout: 'Answered ada.\n', stderr: 'Who is there? ' },
+    { argv: ['ask', '--plain'], screen: null, stdout: 'Nobody to ask.\n', stderr: '' },
+    {
+      argv: ['ask', '--plain', '--json'],
+      screen: specScreen,
+      stdout: '{"ok":true,"result":{"answer":null}}\n',
+      stderr: '',
+    },
     { argv: ['ask', '--json'], screen: specScreen, stdout: '{"ok":true,"result":{"answer":null}}\n', stderr: '' },
   ])('hands the command a person to ask for $argv on the screen $screen only where one is there', async (testCase) =>
   {
@@ -986,6 +1018,8 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
 
     expect(run.stdout).toContain(`Global options:
   --json            Print each event and the outcome as JSON. Default: false.
+  --plain           Use plain lines on a terminal and keep questions interactive.
+  --no-plain        Use the usual terminal display even when RATTLEBELL_PLAIN is set.
   --verbose         Print every line of the compiler and every package, where a count stands otherwise, and each known fact of an open goal whole. Default: false.
   --registry <url>  The registry, by default RATTLEBELL_REGISTRY or https://rattlebell.com.
   --offline         Send no request and take everything from this machine, by default when RATTLEBELL_OFFLINE is set.
@@ -1005,6 +1039,7 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
   RATTLEBELL_HOME           The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.
   RATTLEBELL_BIN_DIR        The folder of the commands bell add -g keeps, by default ~/.local/bin.
   RATTLEBELL_OFFLINE        Set to 1 to send no request, as with --offline.
+  RATTLEBELL_PLAIN          Set to 1 for plain lines on a terminal, as with --plain.
   RATTLEBELL_ANIMATION      Set to off for plain lines on a terminal, in place of the animated line.
   RATTLEBELL_UPDATE_NOTICE  Set to off to stop the check for a newer bell and its notice.
 `);

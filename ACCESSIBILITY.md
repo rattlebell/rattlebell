@@ -6,7 +6,7 @@
 
 - **No meaning in a color alone**, but for the bar [named below](#what-we-know-is-missing). What a color says also stands there as a sign, such as `✓` or `✗`, or as a word. `NO_COLOR` takes the colors away and keeps the rest.
 - **Motion you can switch off.** `RATTLEBELL_ANIMATION=off` or `TERM=dumb` prints a plain line for each step, in place of the animated line.
-- **A plain form.** In a pipe, `bell` prints short lines without a color, a sign, or a bar. `bell install 2>&1 | cat` shows it on a terminal.
+- **Plain lines on a terminal.** Run `bell install --plain` or set `RATTLEBELL_PLAIN=1` for short lines without colors, signs, bars or animation. You can still answer questions. Use `--no-plain` to restore the usual terminal display for one call.
 - **Data.** `--json` prints each event and the outcome as [JSON](https://rattlebell.com/docs/json-output), for a tool that reads it out in its own way.
 
 [Commands](https://rattlebell.com/docs/commands#output) describes both forms, and [Environment variables](https://rattlebell.com/docs/environment-variables) every switch.

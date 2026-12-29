@@ -96,6 +96,7 @@ type SpecQuestion = {
 const setUpSpecQuestion = (params: {
   screen: TerminalScreen | null;
   input: TerminalInput | null;
+  isPlain?: boolean;
 }): SpecQuestion =>
 {
   const recorded = buildRecordedTerminalOutput();
@@ -109,7 +110,13 @@ const setUpSpecQuestion = (params: {
   });
 
   return {
-    askPerson: createAskPerson({ ...params, output: recorded.output, programName: 'b', renderer: renderer }),
+    askPerson: createAskPerson({
+      ...params,
+      isPlain: params.isPlain ?? false,
+      output: recorded.output,
+      programName: 'b',
+      renderer: renderer,
+    }),
     renderer: renderer,
     recorded: recorded,
   };
@@ -149,6 +156,23 @@ describe('createAskPerson', () =>
     expect(question.recorded.stderr.slice(-2)).toEqual(['\r\x1b[K', '\n  ▲ A change\n\n  ? Go on? [Y/n] ']);
     expect(await question.askPerson?.({ blocks: blocks, question: null })).toBe('no');
     expect(question.recorded.stderr.at(-1)).toBe('\n  ▲ A change\n');
+  });
+
+  it('reads plain questions and their details on a color terminal, including one with no prompt', async () =>
+  {
+    const question = setUpSpecQuestion({
+      screen: { ...screen, hasColors: true },
+      input: buildSpecInput('yes\nno\n'),
+      isPlain: true,
+    });
+    const blocks = [buildStatus({ state: 'attention', title: 'A \x1b[2Jchange', lines: ['One package'] })];
+
+    expect(await question.askPerson?.({ blocks: blocks, question: 'Go on? [Y/n]' })).toBe('yes');
+    expect(await question.askPerson?.({ blocks: blocks, question: null })).toBe('no');
+    expect(question.recorded.stderr).toEqual([
+      'warning  A change\n  One package\nGo on? [Y/n] ',
+      'warning  A change\n  One package\n',
+    ]);
   });
 
   it('answers null for an input that ends, and starts a new line behind the question', async () =>

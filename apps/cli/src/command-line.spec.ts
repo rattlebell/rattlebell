@@ -26,6 +26,7 @@ const entriesWithLaunch = [...commands, launchEntry];
 const noGlobals: CommandLine['globals'] = {
   json: false,
   verbose: false,
+  plain: null,
   help: false,
   version: false,
   offline: null,
@@ -116,6 +117,18 @@ describe('readCommandLine', () =>
       globals: { offline: false },
     },
     { argv: ['play', '--'], own: ['play'], program: [], globals: {} },
+    {
+      argv: ['--plain', 'launch', 'ratwc', '--no-plain'],
+      own: ['--plain', 'launch', 'ratwc'],
+      program: ['--no-plain'],
+      globals: { plain: true },
+    },
+    {
+      argv: ['play', '--no-plain', '--', '--plain'],
+      own: ['play', '--no-plain'],
+      program: ['--plain'],
+      globals: { plain: false },
+    },
     { argv: ['play'], own: ['play'], program: [], globals: {} },
   ])('cuts $argv where the arguments of the program start', (testCase) =>
   {

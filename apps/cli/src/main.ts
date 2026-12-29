@@ -54,6 +54,7 @@ import {
   createTerminalRenderer,
   drawPlainBlocks,
   findPersonScreens,
+  isPlainChosen,
   toDocumentedEvent,
 } from './terminal/index.ts';
 import {
@@ -278,6 +279,9 @@ export const runBell = async (params: {
   const { globals, commandWords } = commandLine;
   const isOffline = isOfflineChosen(globals.offline, params.env);
   const personScreens = findPersonScreens({ isJson: globals.json, screens: params.screens, env: params.env });
+  // A plain terminal still has a person who can read a question and type the answer.
+  const isPlain = isPlainChosen(globals.plain, params.env);
+  const displayScreens = isPlain ? { stdout: null, stderr: null } : personScreens;
   const noticeWanted = personScreens.stderr !== null
     && !hasUnexpandedHome(params.env)
     && isUpdateNoticeWanted({ env: params.env, commandWords: commandWords, isOffline: isOffline });
@@ -291,7 +295,7 @@ export const runBell = async (params: {
     : null;
   const renderer = createTerminalRenderer({
     isJson: globals.json,
-    screens: personScreens,
+    screens: displayScreens,
     env: params.env,
     output: params.output,
     call: {
@@ -303,6 +307,7 @@ export const runBell = async (params: {
     seed: params.animationSeed,
   });
   const askPerson = createAskPerson({
+    isPlain: isPlain,
     screen: personScreens.stderr,
     input: params.terminalInput,
     output: params.output,
@@ -325,7 +330,7 @@ export const runBell = async (params: {
       ? null
       : createProgramTerminal({
         streams: params.programStreams,
-        personScreen: personScreens.stderr,
+        personScreen: displayScreens.stderr,
         screen: params.screens.stderr,
         output: params.output,
         renderer: renderer,
