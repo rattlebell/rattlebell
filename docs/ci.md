@@ -151,11 +151,18 @@ To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is 
 
 To find what the contracts leave open, a job of its own can run `bell mutate --fail-on-survivors`; see [Mutating](/docs/mutating#use-in-ci).
 
+Building, proving, linting, and comparing contracts hand the source of every package to the compiler, with the rights of the job, and a test runs code of those packages. So give a job that runs on a pull request from a fork no secret and no `id-token: write`; see [Security](/docs/security#building-and-proving-a-package).
+
 ## Comparing the contracts
 
-`bell diff --fail-on-weaker` fails the job of a library when a contract promises less than in the newest published version, or asks for more; see [Comparing contracts](/docs/comparing-contracts#in-ci).
+`bell diff --fail-on-weaker` fails the job of a library when a contract promises less than in the newest published version, or asks for more. It exits with 3 when only unknown changes are left, which no comparison of texts can call safe. To let these pass, accept the status 3:
 
-Building, proving, and linting hand the source of every package to the compiler, with the rights of the job, and a test runs code of those packages. So give a job that runs on a pull request from a fork no secret and no `id-token: write`; see [Security](/docs/security#building-and-proving-a-package).
+```yaml
+- name: Compare the contracts
+  run: bell diff --fail-on-weaker || test $? -eq 3
+```
+
+See [Comparing contracts](/docs/comparing-contracts#in-ci).
 
 ## Linting
 
