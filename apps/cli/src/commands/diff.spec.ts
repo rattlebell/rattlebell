@@ -16,10 +16,11 @@ import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import { buildSpecClause, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
+import { buildSpecClause, buildSpecContracts, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
+import { serveSpecContracts } from '../testing/contracts.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createSpecMachine, createSpecProjectFolder } from '../testing/locked-project.ts';
@@ -52,6 +53,7 @@ const buildSpecShapesManifest = (version: string): ProjectManifest =>
   return buildSpecCrateManifest({ name: 'acme__shapes', version: version, root: 'src/lib.rt', rattle: SPEC_PIN });
 };
 
+// The registry holds the contracts of none of them.
 const serveSpecShapes = (versions: Record<string, Pick<SpecPackageVersionParams, 'platform' | 'yank'>>): void =>
 {
   const servedVersions = Object.entries(versions).map(([version, fields]) =>
@@ -60,6 +62,8 @@ const serveSpecShapes = (versions: Record<string, Pick<SpecPackageVersionParams,
       manifest: buildSpecShapesManifest(version),
       files: { 'src/lib.rt': `// ${version}\n` },
     });
+
+    serveSpecContracts({ name: 'acme__shapes', version: version }, null);
 
     return { ...fields, ...served };
   });
@@ -156,6 +160,21 @@ describe('bell diff of two published versions', () =>
     });
     expect(failingRun.exitStatus).toBe(testCase.exitStatus);
     expect(parseResult(failingRun)).toMatchObject({ failsOnWeaker: true });
+  });
+
+  it('compares a document of the registry with one built on this machine', async () =>
+  {
+    serveSpecShapes({ '1.0.0': {}, '1.1.0': {} });
+    serveSpecContracts({ name: 'acme__shapes', version: '1.0.0' }, buildSpecContracts({ functions: [looseScale] }));
+    const machine = await createSpecDiffMachine({ '1.1.0': [looseScale, area] }, '/nowhere');
+
+    const run = await machine.runDiff(['@acme/shapes@1.0.0', '@acme/shapes@1.1.0', '--json']);
+
+    expect(parseResult(run)).toMatchObject({
+      before: { version: '1.0.0', origin: 'registry' },
+      after: { version: '1.1.0', origin: 'version-build' },
+      changes: [{ tier: 'added', path: 'acme__shapes::area' }],
+    });
   });
 
   it('takes the newest version that is not yanked for the later one', async () =>

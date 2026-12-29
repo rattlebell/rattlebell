@@ -1,8 +1,13 @@
 import type { z } from 'zod';
 
-import type { BuiltContractsDocument, OfferedFunction, OfferedType } from '@rattlebell/contract/contracts-document';
+import type {
+  BuiltContractsDocument,
+  OfferedFunction,
+  OfferedType,
+  TypeUse,
+} from '@rattlebell/contract/contracts-document';
 
-import { builtContractsDocumentSchema } from '@rattlebell/contract/contracts-document';
+import { builtContractsDocumentSchema, typeUseSchema } from '@rattlebell/contract/contracts-document';
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 
 import type { FunctionPartKind, PartChange, TypePartKind } from './contract-change.ts';
@@ -79,6 +84,11 @@ export const buildSpecClause = (
 export const buildSpecField = (name: string, written: string, resolved = written): FieldInput =>
 {
   return { name: name, type: { written: written, resolved: resolved } };
+};
+
+export const buildSpecTypeUse = (written: string | null, resolved: string): TypeUse =>
+{
+  return typeUseSchema.parse({ written: written, resolved: resolved });
 };
 
 const buildSpecType = (input: TypeInput): OfferedType =>

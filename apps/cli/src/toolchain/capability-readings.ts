@@ -43,7 +43,7 @@ import {
   startPackageReads,
 } from '../resolve/capabilities/package-reads.ts';
 import { buildCycleError, buildDependencyProofProject, formatProjectFault } from '../resolve/proof-project.ts';
-import { buildDependencySourcesTexts, buildProjectSourcesTexts, buildRejectedSourcesError } from './project-build.ts';
+import { buildDependencySourcesTexts, buildRejectedSourcesError, deriveSourcesTexts } from './project-build.ts';
 import { CAPABILITIES_COMMAND_TEXT, openStoredToolchain } from './project-run.ts';
 
 const reportReading = (context: CommandContext): void =>
@@ -247,13 +247,11 @@ const buildProjectGraph = (project: ProofProject, sources: ReadingGraph['sources
     },
     getSourcesTexts: (rootCrate) =>
     {
-      return rootCrate.name === projectName
-        ? buildProjectSourcesTexts(CAPABILITIES_COMMAND_TEXT)
-        : buildDependencySourcesTexts({
-          name: rootCrate.name,
-          version: rootCrate.version,
-          command: { text: CAPABILITIES_COMMAND_TEXT },
-        });
+      return deriveSourcesTexts({
+        rootCrate: rootCrate,
+        projectName: projectName,
+        commandText: CAPABILITIES_COMMAND_TEXT,
+      });
     },
   };
 };
@@ -516,7 +514,7 @@ const prepareLockedGraph = async (params: LockedReadingParams, graph: LockedGrap
       return buildDependencySourcesTexts({
         name: rootCrate.name,
         version: rootCrate.version,
-        command: { text: CAPABILITIES_COMMAND_TEXT },
+        commandText: CAPABILITIES_COMMAND_TEXT,
       });
     },
   };

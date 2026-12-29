@@ -856,7 +856,7 @@ The result of [bell mutate](/docs/mutating) holds:
 The result of [bell diff](/docs/comparing-contracts) has a `kind`. `no-published-version` stands for a project with nothing to compare with, and holds its `name` and its `version` alone. `compared` holds:
 
 - `name`: the package.
-- `before` and `after`: the two versions, each with its `version`, the `compiler` that read it, and its `origin`: `version-build` for a published version and `project-build` for the project, both read on this machine.
+- `before` and `after`: the two versions, each with its `version`, the `compiler` that read it, and its `origin`: `registry` for a version whose [contracts document](/docs/contracts-document) the registry holds, `version-build` for one this machine built from the published source, and `project-build` for the project.
 - `changes`: every change, the ones that ask for the most care first. Each holds:
   - `subject`: `function` or `type`.
   - `path`: its path in the later version, or in the earlier one for what is gone.
@@ -923,6 +923,15 @@ The `kind` of a `detail` is one of these:
 ```
 
 A newer `bell` can tell more kinds apart, so let a script pass over a `kind` it does not know.
+
+## What a package offers
+
+The result of [bell docs](/docs/documenting) holds:
+
+- `document`: the [contracts document](/docs/contracts-document#the-fields-of-the-document), whose page explains each of its fields. The `state` of the route is not among them.
+- `origin`: `registry` for the document of the registry, `version-build` for one this machine built from the published source, and `project-build` for one it built through the project, of the project itself or of a package it has installed. In a built one every function has empty `findings`, since [nobody was asked](/docs/documenting#where-the-document-comes-from).
+- `path`: the path of the call, `null` without one. `document` then holds only what the path names, with everything below it.
+- `file`: the absolute path of the file `--format` wrote, `null` without the option.
 
 ## Exit status
 

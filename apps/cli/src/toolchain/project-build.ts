@@ -111,7 +111,7 @@ export const buildProjectSourcesTexts = (commandText: CompilerCommandText): Sour
 export const buildDependencySourcesTexts = (params: {
   name: PackageName;
   version: Version;
-  command: { text: CompilerCommandText; };
+  commandText: CompilerCommandText;
 }): SourcesTexts =>
 {
   return {
@@ -119,22 +119,48 @@ export const buildDependencySourcesTexts = (params: {
       formatPackageVersionDisplayName(params.name, params.version)
     } or of a package below it`,
     rejectedFix:
-      `Install another version of the package each error names, or, where that one is a path dependency, fix the error at its place, then run \`${params.command.text}\` again.`,
+      `Install another version of the package each error names, or, where that one is a path dependency, fix the error at its place, then run \`${params.commandText}\` again.`,
   };
 };
 
-// Whose programs a build of a project makes, and where they and the work on them go.
-type BuildSubject = SourcesTexts & {
+// The root of a run where it is a crate below the project; null where it is the project itself.
+const findRootDependency = (rootCrate: ProofCrate, projectName: PackageName): ProofCrate | null =>
+{
+  // No package below a project can bear its name, because that would be a cycle.
+  return rootCrate.name === projectName ? null : rootCrate;
+};
+
+export const deriveSourcesTexts = (params: {
+  // Of the run, the project or a crate below it.
+  rootCrate: ProofCrate;
+  projectName: PackageName;
+  commandText: CompilerCommandText;
+}): SourcesTexts =>
+{
+  const dependency = findRootDependency(params.rootCrate, params.projectName);
+
+  return dependency === null
+    ? buildProjectSourcesTexts(params.commandText)
+    : buildDependencySourcesTexts({
+      name: dependency.name,
+      version: dependency.version,
+      commandText: params.commandText,
+    });
+};
+
+// Where the programs of a build of a project and the work on them go.
+type BuildPlaces = {
   // Below the output folder of the variant, each step behind a slash; empty for that folder itself.
   outputSubfolderPath: string;
   // Its holder is a call for development, since both modes share the folder.
   workFolder: ProjectWorkFolder;
 };
 
-const buildProjectSubject = (command: BuildCommand): BuildSubject =>
+type BuildSubject = SourcesTexts & BuildPlaces;
+
+const buildProjectPlaces = (command: BuildCommand): BuildPlaces =>
 {
   return {
-    ...buildProjectSourcesTexts(command.text),
     outputSubfolderPath: '',
     workFolder: {
       name: `build${folderEndingsByTarget[command.target].workFolderEnding}`,
@@ -143,7 +169,7 @@ const buildProjectSubject = (command: BuildCommand): BuildSubject =>
   };
 };
 
-const buildDependencySubject = (dependency: ProofCrate, command: BuildCommand): BuildSubject =>
+const buildDependencyPlaces = (dependency: ProofCrate, command: BuildCommand): BuildPlaces =>
 {
   const holder = buildNamedRunCommand({
     variant: { mode: 'development', target: command.target },
@@ -152,7 +178,6 @@ const buildDependencySubject = (dependency: ProofCrate, command: BuildCommand): 
   });
 
   return {
-    ...buildDependencySourcesTexts({ name: dependency.name, version: dependency.version, command: command }),
     outputSubfolderPath: `/${DEPENDENCY_PROGRAMS_FOLDER_NAME}/${dependency.name}`,
     workFolder: {
       name: `dependency-build${folderEndingsByTarget[command.target].workFolderEnding}/${dependency.name}`,
@@ -164,11 +189,16 @@ const buildDependencySubject = (dependency: ProofCrate, command: BuildCommand): 
 const deriveBuildSubject = (opened: OpenedBuildRun, command: BuildCommand): BuildSubject =>
 {
   const rootCrate = getRootCrate(opened.run.project);
+  const projectName = opened.project.manifest.name;
+  const dependency = findRootDependency(rootCrate, projectName);
+  const places = dependency === null ? buildProjectPlaces(command) : buildDependencyPlaces(dependency, command);
+  const sourcesTexts = deriveSourcesTexts({
+    rootCrate: rootCrate,
+    projectName: projectName,
+    commandText: command.text,
+  });
 
-  // No package below a project can bear its name, because that would be a cycle.
-  return rootCrate.name === opened.project.manifest.name
-    ? buildProjectSubject(command)
-    : buildDependencySubject(rootCrate, command);
+  return { ...sourcesTexts, ...places };
 };
 
 export const buildRejectedSourcesError = (params: SourcesTexts & { errors: SourceError[]; }): BellError =>

@@ -35,7 +35,7 @@ A build ends with how many functions have a proof, a contract that no proof of t
 
 `bell build` works with the packages that `rattlebell.lock` locks. When the project holds others, such as after a pull without `bell install`, it ends with `not-installed` before it downloads or compiles anything, and names the packages that differ. Run `bell install`, then build again; `bell build` never installs a package by itself. [Install errors](/docs/errors#install-errors) lists every cause and shows the message.
 
-Each other command that [runs the compiler](#where-the-compiler-runs) for the project stops in the same way.
+Each other command that [runs the compiler](#where-the-compiler-runs) for the project stops in the same way, `bell docs` also for a package the project has installed.
 
 ## Development and release
 
@@ -82,13 +82,13 @@ Without a pin it ends with `toolchain-not-pinned`, whose fix is `bell toolchain 
 
 ## Where the compiler runs
 
-The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for every command that runs the toolchain of a project: `bell build`, `bell run`, `bell test`, `bell check`, `bell prove`, `bell lint`, `bell mutate`, [bell diff](/docs/comparing-contracts), [bell capabilities](/docs/capabilities), and [bell fmt](/docs/formatting), which runs its formatters:
+The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for every command that runs the toolchain of a project: `bell build`, `bell run`, `bell test`, `bell check`, `bell prove`, `bell lint`, `bell mutate`, [bell capabilities](/docs/capabilities), [bell diff](/docs/comparing-contracts#where-the-contracts-come-from) and [bell docs](/docs/documenting#where-the-document-comes-from) where they build a document, and [bell fmt](/docs/formatting), which runs its formatters:
 
 - On x86-64 Linux with AVX2 and a `python3` of version 3.11 or later on the `PATH`, they run directly, with the rights of your user.
 - On x86-64 Linux with AVX2 and without such a Python, they run in Docker, and a line says so. Where Docker does not answer either, the command ends with `host-unsupported` and names both ways.
 - On macOS, on Linux on any other processor, and on Windows on x86-64, they run in Docker; see [On Windows](#on-windows) for what differs there.
 - On x86-64 Linux without AVX2, the command ends with `host-unsupported`. A container shares the processor of the machine, so it brings no AVX2.
-- On Windows on ARM, the command ends with `host-unsupported` too. Linux in WSL2 may run it, but nobody has tested that yet. The commands that manage packages, all but `bell capabilities`, need no compiler and work there all the same.
+- On Windows on ARM, the command ends with `host-unsupported` too. Linux in WSL2 may run it, but nobody has tested that yet. The commands that manage packages need no compiler and work there all the same, all but `bell capabilities`, and `bell diff` and `bell docs` where they build a document.
 
 On a Mac with Apple silicon, `bell build` and `bell run` can take a compiler for the Mac instead; see [Build natively on a Mac](#build-natively-on-a-mac).
 
@@ -115,7 +115,7 @@ Without `--target`, a program `bell build` leaves is one for x86-64 Linux on eve
 
 On Windows on x86-64, `bell` needs Docker Desktop with its WSL2 engine, set to Linux containers. An engine for Windows containers ends the command with `docker-not-running`, and the fix names the switch. Without Docker, take a `bell` in Linux on the same machine, as [Windows](/docs/windows#the-compiler-in-wsl2) shows.
 
-What was run: the commands of a new project, `bell prove`, `bell lint`, `bell mutate`, `bell run`, also with a program that listens on a port, and `bell x`, on Windows Server with a Linux engine of Docker in WSL2. What was not run: Docker Desktop itself, `bell diff`, `bell capabilities`, a program at an interactive terminal, a path of more than 260 characters, and a link in the project folder.
+What was run: the commands of a new project, `bell prove`, `bell lint`, `bell mutate`, `bell run`, also with a program that listens on a port, and `bell x`, on Windows Server with a Linux engine of Docker in WSL2. What was not run: Docker Desktop itself, `bell diff`, `bell docs`, `bell capabilities`, a program at an interactive terminal, a path of more than 260 characters, and a link in the project folder.
 
 - **The user.** The container runs as `nonroot`, the user 65532 of the image. The files it writes belong to you all the same.
 - **The toolchain.** `bell` copies it into a volume of Docker before its first use, since a folder of Windows is slow for the many small files of a toolchain: with both folders mounted from Windows, a proof took more than ten times as long. The build part and the whole toolchain with its proof kit, about 3.3 GB, [stand in a folder each](/docs/toolchains#the-store), and each folder is copied once, or anew after it was deleted from the store and installed again.
@@ -175,6 +175,6 @@ The project holds the programs alone, in `.rattlebell/build/` and `.rattlebell/r
 
 With `--target aarch64-darwin`, it works in `build-aarch64-darwin/` beside that folder, so a build for each target can run at the same time. The build of a [program of a dependency](#programs-of-a-dependency) has a folder for each dependency and target there too, so it holds up no `bell build` of the project.
 
-[bell run](/docs/running) shares these folders, since it builds as `bell build` does. [bell prove](/docs/proving#where-it-keeps-its-files), [bell lint](/docs/linting#where-it-keeps-its-files), [bell mutate](/docs/mutating#where-it-keeps-its-files), [bell diff](/docs/comparing-contracts#where-it-keeps-its-files), and [bell test](/docs/testing#where-a-test-runs) each keep a folder of their own beside it, and [bell check](/docs/checking#bell-check) works in a new one of the store on each run. So these six run beside a build and beside one another. Only one build of `bell build` or `bell run` for a target at a time works on a project, with `--release` or without it: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
+[bell run](/docs/running) shares these folders, since it builds as `bell build` does. [bell prove](/docs/proving#where-it-keeps-its-files), [bell lint](/docs/linting#where-it-keeps-its-files), [bell mutate](/docs/mutating#where-it-keeps-its-files), [bell diff](/docs/comparing-contracts#where-it-keeps-its-files), and [bell test](/docs/testing#where-a-test-runs) each keep a folder of their own beside it, [bell docs](/docs/documenting#where-it-keeps-its-files) one for each package it builds the document of, and [bell check](/docs/checking#bell-check) works in a new one of the store on each run. So these seven run beside a build and beside one another. Only one build of `bell build` or `bell run` for a target at a time works on a project, with `--release` or without it: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
 
 On an x86-64 Linux machine with 4 CPUs, the first build of a small program with two dependencies took about 0.4 s, and one with nothing changed about 0.1 s.

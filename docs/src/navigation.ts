@@ -37,6 +37,7 @@ export const docNavigation: DocNavigationGroup[] = [
       'mutating',
       'formatting',
       'linting',
+      'documenting',
       'toolchains',
       'offline',
     ],

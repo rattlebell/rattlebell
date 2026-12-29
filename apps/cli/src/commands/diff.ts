@@ -11,8 +11,9 @@ import type { Command } from '../command.ts';
 import type { Block, NextStep } from '../output/blocks.ts';
 import type { ContractsComparison } from '../resolve/contracts/contract-change.ts';
 import type { RaiseTarget, VersionRaise } from '../resolve/contracts/version-raise.ts';
+import type { ContractsOrigin, LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { LoadedContracts, VersionFixes } from '../toolchain/contracts-documents.ts';
+import type { VersionFixes } from '../resolve/version-fixes.ts';
 
 import { formatPackageArgument, parseVersionPairArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
@@ -20,6 +21,7 @@ import { buildNext, buildNote } from '../output/blocks.ts';
 import { getContractChangesExitStatus, listContractChangeBlocks } from '../output/contract-changes.ts';
 import { compareContracts } from '../resolve/contracts/compare-contracts.ts';
 import { findVersionRaise, isRaiseCertain } from '../resolve/contracts/version-raise.ts';
+import { buildNamedVersionFixes, formatCheckHint } from '../resolve/version-fixes.ts';
 import { loadProjectContracts, loadVersionContracts } from '../toolchain/contracts-documents.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
@@ -30,7 +32,7 @@ type ComparedVersion = {
   version: Version;
   // The one that read the version.
   compiler: CompilerIdentity;
-  origin: LoadedContracts['origin'];
+  origin: ContractsOrigin;
 };
 
 type DiffResultCompared = ContractsComparison & {
@@ -66,22 +68,9 @@ type ComparedPair = {
   after: PublishedSide | null;
 };
 
-const formatCheckHint = (name: PackageName): string =>
-{
-  return `\`bell info ${formatPackageDisplayName(name)}\` shows the check of each`;
-};
-
 const buildNamedSide = (name: PackageName, version: Version): PublishedSide =>
 {
-  const nameText = formatPackageDisplayName(name);
-
-  return {
-    version: version,
-    fixes: {
-      notTaken: `Name another version of ${nameText}, one the platform proved; ${formatCheckHint(name)}.`,
-      sourceAtFault: `Run \`${COMMAND_TEXT}\` with another version of ${nameText}`,
-    },
-  };
+  return { version: version, fixes: buildNamedVersionFixes(COMMAND_TEXT, name) };
 };
 
 // The call that names the later version too, where the person named the earlier one alone.
@@ -311,7 +300,12 @@ export const diffCommand: Command<'diff', DiffResult> = {
     // One after the other, since the second one finds the toolchain and the packages the first one downloaded. The
     // project comes first, since its faults are the ones its author can mend.
     const after = pair.value.after === null
-      ? await loadProjectContracts({ context: context, commandText: COMMAND_TEXT })
+      ? await loadProjectContracts({
+        context: context,
+        commandText: COMMAND_TEXT,
+        crateName: null,
+        workFolderName: 'contracts',
+      })
       : await loadSide(pair.value.after);
 
     if (!after.success)
