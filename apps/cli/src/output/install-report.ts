@@ -16,7 +16,7 @@ import type {
   AdvisoryReport,
   AffectedVersion,
   DeprecatedVersion,
-  UncheckedPackage,
+  UnansweredPackage,
   WaivedLockedVersion,
 } from '../resolve/locked-versions.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
@@ -107,12 +107,12 @@ export const listDeprecatedBlocks = (deprecated: DeprecatedVersion[]): Block[] =
   });
 };
 
-const formatUncheckedLine = (unchecked: UncheckedPackage): string =>
+const formatUncheckedLine = (unchecked: UnansweredPackage): string =>
 {
   return `${formatPackageDisplayName(unchecked.name)}: its document did not load. ${unchecked.error.message}`;
 };
 
-export const listUncheckedBlocks = (unchecked: UncheckedPackage[]): Block[] =>
+export const listUncheckedBlocks = (unchecked: UnansweredPackage[]): Block[] =>
 {
   return listFindingBlocks({
     state: 'attention',
