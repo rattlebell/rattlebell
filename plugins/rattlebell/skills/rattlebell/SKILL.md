@@ -55,7 +55,7 @@ The first build downloads a compiler of several gigabytes, so say so before you 
 
 ### Prove and check
 
-1. `bell prove` lists the open goals, and is the one to repeat while you work. `bell prove --default-tactic` writes the `proofs/Lib.antt` of the project and of each [internal crate](https://rattlebell.com/docs/manifest#internal-crates) that has none, with a tactic that tries every goal.
+1. `bell prove` lists the open goals, and is the one to repeat while you work. `bell prove --default-tactic` writes `proofs/Lib.antt` when the project has none, with a tactic that tries every goal.
 2. Close each goal by a proof, or by a fix of the code. A contract is a promise to its callers: change it only when the user agrees.
 3. `bell check` gives the verdict on the project and every dependency. Only `accepted` means proved: `undecided` and `uncheckable` do not.
 

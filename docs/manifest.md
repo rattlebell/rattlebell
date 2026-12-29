@@ -202,7 +202,7 @@ bins/serve/proofs/Lib.antt
 - A package whose root file is `src/main.rt` is a program too, named like the package without its scope, so `http` for `@acme/http`. No folder below `bins/` can take that name.
 - A package has at most 32 programs, the one of its root file included.
 
-Each command that [runs the compiler](/docs/building#where-the-compiler-runs), and the platform, take every program of the package, and [bell run](/docs/running#several-programs) starts one of them. So what looks like a program and is none is an error of the package: a folder without a root file, a `.rt` or `.rs` file right in `bins/`, a name no program can have, or a link. Any other file, such as a `README.md`, and a name that starts with a dot are left alone.
+Each command that [runs the compiler](/docs/building#where-the-compiler-runs), and the platform, take every program of the package, and [bell run](/docs/running#several-programs) starts one of them. So what looks like a program and is none is an error of the package: a folder without a root file, or with both, a `.rt` or `.rs` file right in `bins/`, a name no program can have, or a link. Any other file, such as a `README.md`, and a name that starts with a dot are left alone.
 
 The programs of a package you depend on are no part of your project, so a build, a proof, a lint run, a mutation run, and a publish leave them out. `bell run <name>` builds and starts [one of a direct dependency](/docs/running#a-program-of-a-dependency). [bell x](/docs/published-programs) runs a program of a published package.
 
@@ -235,7 +235,7 @@ use acme__http___codec as codec;
 
 Each command that [runs the compiler](/docs/building#where-the-compiler-runs), and the platform, take every internal crate of the package, also one that nothing uses. An internal crate has no version, no check, and no answer of its own: it belongs to its package in all of them.
 
-A `bell` before version 0.13.0 knows no internal crates. It installs a version whose main crate uses one, and the build then ends with an error of the compiler.
+A `bell` before version 0.15.0 knows no internal crates. It installs a version whose main crate uses one, and the build then ends with an error of the compiler.
 
 ### Which crate can use which
 

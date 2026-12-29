@@ -3,10 +3,9 @@ import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofPackage } from '@rattlebell/proof-system/proof-crate';
 
-import { formatAsciiJsonString } from '@rattlebell/archive/rules';
+import { formatAsciiJsonString, removeRedundantPathSegments } from '@rattlebell/archive/rules';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
-import { namePackagePrograms } from '@rattlebell/proof-system/proof-project';
 
 const buildInvalidPackageFolderError = (params: {
   packageName: PackageName;
@@ -27,12 +26,7 @@ ${params.faults.map((fault) => `  ${fault}`).join('\n')}`,
 // The refusal of a package with a fault below crates/ or bins/, null for one without.
 export const findCrateFaultsRefusal = (params: ProofPackage): BellError | null =>
 {
-  const { programs } = namePackagePrograms({
-    packageName: params.crate.name,
-    rootFilePath: params.crate.rootFilePath,
-    programs: params.programs,
-  });
-  const faults = [...params.crate.internalCrates.faults, ...programs.faults];
+  const faults = [...params.crate.internalCrates.faults, ...params.programs.faults];
 
   return faults.length === 0 ? null : buildInvalidPackageFolderError({
     packageName: params.crate.name,
@@ -83,23 +77,34 @@ const formatMissingRootFile = (rootFile: RootFile, nestedPackagePaths: string[])
     } holds a ${MANIFEST_FILE_NAME} of its own and is left out as another package`;
 };
 
-// The refusal of an archive without the root file of a crate of its package, null for one that holds them all.
+// The refusal of an archive without the root file of a crate of its package, or whose manifest spells the root in another
+// way; null for one that holds them all.
 export const findMissingRootFilesRefusal = (
   params: ProofPackage & { archive: Pick<PackedArchive, 'entryPaths' | 'nestedPackagePaths'>; },
 ): BellError | null =>
 {
+  const { entryPaths, nestedPackagePaths } = params.archive;
+  const { rootFilePath } = params.crate;
+  const archiveRootPath = removeRedundantPathSegments(rootFilePath);
+  const isRootMisspelled = !entryPaths.includes(rootFilePath) && entryPaths.includes(archiveRootPath);
   const missingRootFiles = listRootFiles(params).filter((rootFile) =>
   {
-    return !params.archive.entryPaths.includes(rootFile.path);
+    return !entryPaths.includes(rootFile.path) && !(isRootMisspelled && rootFile.path === rootFilePath);
   });
+  const faults = missingRootFiles.map((rootFile) => formatMissingRootFile(rootFile, nestedPackagePaths));
+  const fixes = missingRootFiles.length === 0 ? [] : [
+    `Put each file the message says the package would lack at its path. Where a folder is left out as another package, move that package out of it, or delete its ${MANIFEST_FILE_NAME} if it is none.`,
+  ];
 
-  return missingRootFiles.length === 0 ? null : buildInvalidPackageFolderError({
+  if (isRootMisspelled)
+  {
+    faults.unshift(`the root ${formatAsciiJsonString(rootFilePath)} is not the path as the archive spells it`);
+    fixes.unshift(`Write "root": ${formatAsciiJsonString(archiveRootPath)} in ${MANIFEST_FILE_NAME}.`);
+  }
+
+  return faults.length === 0 ? null : buildInvalidPackageFolderError({
     packageName: params.crate.name,
-    faults: missingRootFiles.map((rootFile) =>
-    {
-      return formatMissingRootFile(rootFile, params.archive.nestedPackagePaths);
-    }),
-    fix:
-      `Put each file the message names at its path. Where a folder is left out as another package, move that package out of it, or delete its ${MANIFEST_FILE_NAME} if it is none. Then run the command again.`,
+    faults: faults,
+    fix: [...fixes, 'Then run the command again.'].join(' '),
   });
 };

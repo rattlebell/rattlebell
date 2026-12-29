@@ -350,6 +350,37 @@ echo "${run.mode} $1"`,
   });
 
   it.each([
+    { title: 'without a name', input: INPUT },
+    { title: 'by its name', input: { ...INPUT, positionals: ['serve'] } },
+  ])('says that a program in crates/ belongs below bins/ for a run $title', async ({ input }) =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        buildProject: (run) =>
+        {
+          const [fault] = getRootCrate(run.project).internalCrates.faults;
+
+          return Promise.resolve(buildSpecSourcesRejected({ crateName: 'app', message: fault ?? 'no fault' }));
+        },
+      }),
+      projectManifest: buildSpecCrateManifest({
+        name: 'app',
+        root: 'src/lib.rt',
+        dependencies: { geometry: '^1.0.0' },
+        rattle: specAppManifest.rattle ?? null,
+      }),
+    });
+
+    await writeEmptyFolderFiles(project.projectFolderPath, ['src/lib.rt', 'crates/serve/src/main.rt']);
+
+    const error = getSpecError(await runCommand.run(input, project.context));
+
+    expect(error.code).toBe('build-failed');
+    expect(error.message).toContain('"crates/serve"');
+    expect(error.message).toContain('bins/');
+  });
+
+  it.each([
     {
       title: 'a name no program has',
       machine: {},

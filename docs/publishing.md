@@ -81,11 +81,7 @@ A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at mos
 
 `bell pack` and `bell publish` read `crates/` and `bins/` before they pack, without a compiler, and refuse with `invalid-package-folder` what a published package may not hold, before a version number is spent:
 
-- a folder in `crates/` or `bins/` without a root file or with two, or with a name no internal crate and no [program](/docs/manifest#programs) can have;
-- a link in one of them, or a source file right in it;
-- an internal crate whose whole name, such as `acme__http___codec` for `crates/codec` of `@acme/http`, has more than 64 characters;
-- more than 32 internal crates, or more than 32 programs;
-- internal crates that use each other in a circle;
+- anything in `crates/` that [is no internal crate](/docs/manifest#what-is-no-internal-crate), anything in `bins/` that is no [program](/docs/manifest#programs), and a package over the limits of [internal crates](/docs/manifest#internal-crates) or of programs;
 - a package that would lack the root file of the package itself, of a program, or of an internal crate.
 
 The message names every fault found. These checks prove nothing: run [bell prove](/docs/proving) before you publish.

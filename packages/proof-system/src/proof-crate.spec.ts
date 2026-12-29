@@ -1,6 +1,6 @@
 import type { PackageRules } from './package/rules.ts';
 import type { ProofCrateSource } from './proof-crate.ts';
-import type { ProofCrate } from './proof-system.ts';
+import type { PackagePrograms, ProofCrate } from './proof-system.ts';
 
 import { rm } from 'node:fs/promises';
 
@@ -254,6 +254,48 @@ describe('loadProofPrograms', () =>
         '"bins/watch.rt" belongs to no program, since each one is a folder, such as bins/serve with src/main.rt',
       ],
     });
+  });
+
+  it.each([
+    { kind: 'library' as const, rootFilePath: 'src/lib.rt', mostBeside: 32 },
+    { kind: 'program' as const, rootFilePath: 'src/main.rt', mostBeside: 31 },
+  ])('takes $mostBeside programs beside $rootFilePath, and none of more', async ({ mostBeside, ...rootFields }) =>
+  {
+    const loadPrograms = async (count: number): Promise<PackagePrograms> =>
+    {
+      const programPaths = Array.from({ length: count }, (_, i) => `bins/tool_${i}/src/main.rt`);
+      const folderPath = await createSpecPackage([rootFields.rootFilePath, 'bins/watch.rt', ...programPaths]);
+
+      return loadProofPrograms(buildSpecCrate('acme__http', { ...rootFields, folderPath: folderPath }), projectRules);
+    };
+    const folderFault = expect.stringContaining('"bins/watch.rt" belongs to no program') as unknown;
+    const most = await loadPrograms(mostBeside);
+
+    expect(most.found).toHaveLength(mostBeside);
+    expect(most.faults).toEqual([folderFault]);
+    expect(await loadPrograms(mostBeside + 1)).toEqual({
+      found: [],
+      faults: [folderFault, 'the package has 33 programs, and at most 32 are allowed'],
+    });
+  });
+
+  it.each([
+    {
+      title: 'a program beside a root program of its name is a fault',
+      rootFields: { kind: 'program' as const, rootFilePath: 'src/main.rt' },
+      faults: ['src/main.rt and bins/http are both the program http, and each needs a name of its own'],
+    },
+    {
+      title: 'a program beside a library of its name is none',
+      rootFields: { kind: 'library' as const, rootFilePath: 'src/lib.rt' },
+      faults: [],
+    },
+  ])('says that $title', async ({ rootFields, faults }) =>
+  {
+    const folderPath = await createSpecPackage([rootFields.rootFilePath, 'bins/http/src/main.rt']);
+    const crate = buildSpecCrate('acme__http', { ...rootFields, folderPath: folderPath });
+
+    expect(await loadProofPrograms(crate, projectRules)).toEqual({ found: [buildSpecProgram('http')], faults: faults });
   });
 });
 

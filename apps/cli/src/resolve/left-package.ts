@@ -27,10 +27,17 @@ export const formatLeftPackageNotice = (params: {
   }
 
   const outerText = formatPackageDisplayName(params.outerPackageName);
+  const leavingText = `${params.folderPath} leaves ${outerText} and is a package of its own from now on.`;
+
+  if (params.packageName === params.outerPackageName)
+  {
+    return `${leavingText} Both packages bear the name ${outerText}, and no package can depend on one of its own name. For the outer one to use it, first give the new package another name in ${params.folderPath}/${MANIFEST_FILE_NAME}.`;
+  }
+
   const internalName = buildInternalCrateName({
     packageName: params.outerPackageName,
     folderName: folderName.data,
   });
 
-  return `${params.folderPath} leaves ${outerText} and is a package of its own from now on. For ${outerText} to use it, add "${params.packageName}": { "path": "${params.folderPath}" } to the dependencies in its ${MANIFEST_FILE_NAME}, and name it ${params.packageName} in its sources, in place of ${internalName}.`;
+  return `${leavingText} For ${outerText} to use it, add "${params.packageName}": { "path": "${params.folderPath}" } to the dependencies in its ${MANIFEST_FILE_NAME}, and name it ${params.packageName} in its sources, in place of ${internalName}.`;
 };

@@ -87,6 +87,9 @@ export type ProofProject = {
   programs: PackagePrograms;
 };
 
+// The packages of a project alone, for what asks nothing of the programs of its root.
+export type ProjectCrates = Pick<ProofProject, 'crates'>;
+
 // A toolchain as it stands unpacked on this machine, enough to build and to read contracts; one for a Mac builds alone.
 export type InstalledToolchain = {
   compiler: CompilerIdentity;

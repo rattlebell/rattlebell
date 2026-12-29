@@ -21,6 +21,19 @@ describe('formatLeftPackageNotice', () =>
     );
   });
 
+  it('asks for another name, and names no dependency, where both packages bear one name', () =>
+  {
+    const packageName = packageNameSchema.parse('codec');
+
+    expect(formatLeftPackageNotice({
+      outerPackageName: packageName,
+      folderPath: 'crates/codec',
+      packageName: packageName,
+    })).toBe(
+      'crates/codec leaves codec and is a package of its own from now on. Both packages bear the name codec, and no package can depend on one of its own name. For the outer one to use it, first give the new package another name in crates/codec/rattlebell.json.',
+    );
+  });
+
   it.each([
     { title: 'another folder', folderPath: 'tools/codec' },
     { title: 'the folder of the crates itself', folderPath: 'crates' },

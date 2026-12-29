@@ -17,12 +17,12 @@ import {
   buildSpecLockedPackages,
 } from '../testing/project-crates.ts';
 import {
+  buildDependencyPrograms,
   chooseDependencyProgram,
   findCrateNameError,
   findDependencyProgram,
   formatDependencyProgramNotice,
   listDirectDependencyCrates,
-  nameDependencyPrograms,
 } from './dependency-programs.ts';
 
 const buildLoadedPrograms = (names: string[], faults: string[] = []): PackagePrograms =>
@@ -44,7 +44,7 @@ const buildDependency = (params: {
     root: params.root ?? 'src/lib.rt',
   });
 
-  return nameDependencyPrograms(
+  return buildDependencyPrograms(
     getRootCrate(buildSpecInstalledProject(manifest, [])),
     buildLoadedPrograms(params.programNames ?? [], params.faults),
   );
@@ -121,7 +121,7 @@ describe('listDirectDependencyCrates', () =>
   });
 });
 
-describe('nameDependencyPrograms', () =>
+describe('buildDependencyPrograms', () =>
 {
   it('takes the programs and the faults of a library', () =>
   {
@@ -136,16 +136,6 @@ describe('nameDependencyPrograms', () =>
       name: 'acme__http',
       version: '1.2.0',
       programs: buildLoadedPrograms(['serve'], ['bins/old is a link']),
-    });
-  });
-
-  it('counts the programs as a build does', () =>
-  {
-    const programNames = Array.from({ length: 33 }, (_, index) => `tool_${index}`);
-
-    expect(buildDependency({ name: 'json', programNames: programNames }).programs).toEqual({
-      found: [],
-      faults: ['the package has 33 programs, and at most 32 are allowed'],
     });
   });
 

@@ -20,6 +20,7 @@ import { specInternalCratesProject, writeSpecInternalCrates } from '../testing/i
 import { buildSpecCrateManifest, specAppLockfile, specAppManifest } from '../testing/project-crates.ts';
 import {
   buildSpecCrateAnswer,
+  buildSpecGoalsAnswer,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specAcceptedAnswer,
@@ -38,10 +39,7 @@ const INPUT = { options: { timeout: null }, positionals: [] };
 
 const proofInputDigest = buildSpecIntegrity('s');
 
-const refusedAnswer: CheckAnswer = {
-  state: 'refused',
-  cause: { kind: 'goals-unproved', goals: [specOpenGoal], goalCount: 1 },
-};
+const refusedAnswer = buildSpecGoalsAnswer([specOpenGoal]);
 const undecidedAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 5 } };
 const uncheckableAnswer: CheckAnswer = {
   state: 'uncheckable',
@@ -125,7 +123,7 @@ describe('checkCommand', () =>
     const goal = { ...specOpenGoal, place: { path: 'crates/codec/src/lib.rt', line: 4, column: 5 } };
     const crates = [
       buildSpecCrateAnswer('geometry', specAcceptedAnswer),
-      buildSpecCrateAnswer('app', { state: 'refused', cause: { kind: 'goals-unproved', goals: [goal], goalCount: 1 } }),
+      buildSpecCrateAnswer('app', buildSpecGoalsAnswer([goal])),
     ];
     const proofSystem = createSpecProofSystem({
       proveProject: () => Promise.resolve({ success: true, value: { crates: crates } }),

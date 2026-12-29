@@ -19,18 +19,18 @@ import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, listPackageNames, scriptNameSchema } from '@rattlebell/contract/names';
 import { getRootCrate, listProgramNames, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
 
-import { loadDependencyPrograms, loadFolderPrograms } from '../lib/installed-crates.ts';
+import { loadDependencyPrograms, loadFolderInternalCrates, loadFolderPrograms } from '../lib/installed-crates.ts';
 import { formatPackageCall, parsePackageArgument, parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNamedRunCommand, parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
 import {
+  buildDependencyPrograms,
   chooseDependencyProgram,
   findCrateNameError,
   findDependencyProgram,
   formatDependencyProgramNotice,
   listDirectDependencyCrates,
-  nameDependencyPrograms,
 } from '../resolve/dependency-programs.ts';
 import { chooseProgram } from '../resolve/program-choice.ts';
 import {
@@ -240,12 +240,14 @@ const runChosenProgram = async (params: {
     });
   }
 
-  if (run.project.programs.faults.length === 0)
+  const folders = [getRootCrate(run.project).internalCrates, run.project.programs];
+
+  if (!folders.some((entries) => entries.faults.length > 0))
   {
     return programName;
   }
 
-  // A fault below bins/ can be why the program is missing, and the build names it.
+  // A fault below bins/, or a program that stands below crates/, can be why it is missing, and the build names it.
   const build = await buildOpenedProject({
     opened: opened.value,
     context: params.context,
@@ -396,7 +398,7 @@ const loadInstalledDependencies = async (namedRun: NamedRun): Promise<BellResult
       const programs = await loadDependencyPrograms(crate);
 
       return programs.success
-        ? { success: true, value: nameDependencyPrograms(crate, programs.value) }
+        ? { success: true, value: buildDependencyPrograms(crate, programs.value) }
         : programs;
     },
   );
@@ -570,14 +572,23 @@ const runByName = async (params: {
     return runStoredProgram({ ...namedRun.value, programName: programName });
   }
 
-  if (programs.faults.length > 0)
+  const internalCrates = await loadFolderInternalCrates(folderPath, manifest.name);
+
+  if (!internalCrates.success)
+  {
+    return internalCrates;
+  }
+
+  const folders = [internalCrates.value, programs];
+
+  if (folders.some((entries) => entries.faults.length > 0))
   {
     return {
       success: false,
       error: buildFolderFaultsError({
         ...buildProjectSourcesTexts(namedRun.value.command.text),
         packageName: manifest.name,
-        folders: [programs],
+        folders: folders,
       }),
     };
   }

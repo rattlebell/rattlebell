@@ -32,15 +32,20 @@ describe('listOpenProofsRootPaths', () =>
       paths: ['crates/codec/proofs/Lib.antt'],
     },
     {
-      title: 'several crates, each once',
+      title: 'several crates, one for each goal',
       goalPaths: ['crates/code/src/lib.rt', 'src/lib.rt', 'crates/code/src/net.rt'],
-      paths: ['proofs/Lib.antt', 'crates/code/proofs/Lib.antt'],
+      paths: ['crates/code/proofs/Lib.antt', 'proofs/Lib.antt', 'crates/code/proofs/Lib.antt'],
     },
   ])('answers the file for the goals of $title', ({ goalPaths, paths }) =>
   {
     const goals = goalPaths.map((path) => ({ ...specOpenGoal, place: { ...specOpenGoal.place, path: path } }));
 
     expect(listOpenProofsRootPaths(crate, buildSpecGoalsAnswer(goals))).toEqual(paths);
+  });
+
+  it('answers the file of every crate where the answer lists fewer goals than are open', () =>
+  {
+    expect(listOpenProofsRootPaths(crate, buildSpecGoalsAnswer([specOpenGoal], 2))).toEqual(listProofsRootPaths(crate));
   });
 
   it('answers none for an answer without an open goal', () =>

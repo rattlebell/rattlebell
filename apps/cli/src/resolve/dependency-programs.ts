@@ -13,7 +13,7 @@ import {
   formatPackageVersionDisplayName,
 } from '@rattlebell/contract/names';
 import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
-import { getRootCrate, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
+import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { formatAddCommand } from '../lib/dependency-lists.ts';
 import { buildNotInstalledError } from './installed-packages.ts';
@@ -76,18 +76,13 @@ export const listDirectDependencyCrates = (project: ProofProject): ProofCrate[] 
   return getRootCrate(project).dependencyNames.flatMap((name) => project.crates.filter((crate) => crate.name === name));
 };
 
-export const nameDependencyPrograms = (
+// The programs a dependency brings to the project: those of a library alone, since a program package brings none.
+export const buildDependencyPrograms = (
   crate: ProofCrate,
   // As loadDependencyPrograms of lib/installed-crates.ts reads them.
-  loadedPrograms: PackagePrograms,
+  programs: PackagePrograms,
 ): DependencyPrograms =>
 {
-  const { programs } = namePackagePrograms({
-    packageName: crate.name,
-    rootFilePath: crate.rootFilePath,
-    programs: loadedPrograms,
-  });
-
   return {
     name: crate.name,
     version: crate.version,

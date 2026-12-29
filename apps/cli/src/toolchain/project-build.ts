@@ -8,9 +8,9 @@ import type {
   FunctionCounts,
   InstalledToolchain,
   PackageEntries,
+  ProjectCrates,
   ProjectRunUnanswered,
   ProofCrate,
-  ProofProject,
   RejectedSourceError,
   SourceError,
 } from '@rattlebell/proof-system/proof-system';
@@ -187,7 +187,7 @@ ${params.errors.map(formatSourceError).join('\n')}`,
 
 type RejectedSources = SourcesTexts & {
   // What the run compiled.
-  project: Pick<ProofProject, 'crates'>;
+  project: ProjectCrates;
 };
 
 export const buildRejectedSourcesError = (

@@ -59,6 +59,12 @@ const formatUnprovedGoal = (goal: UnprovedGoal): string =>
   return `${formatSourcePlace(goal.place)} in ${goal.functionName}: ${formatSourceMessage(goal.message)}`;
 };
 
+// The goals the answer lists, which countUnprovedGoals can exceed; none for an answer of another cause.
+export const listUnprovedGoals = (answer: ListedCheckAnswer | DetailedAnswer): OpenGoal[] =>
+{
+  return answer.state === 'refused' && answer.cause?.kind === 'goals-unproved' ? answer.cause.goals : [];
+};
+
 // The goals of the answer without a proof; 0 for an answer of another cause.
 export const countUnprovedGoals = (answer: ListedCheckAnswer): number =>
 {
@@ -110,12 +116,7 @@ const listGoalLines = (
   listDetails: (goal: OpenGoal) => string[],
 ): GoalLine[] =>
 {
-  if (answer.state !== 'refused' || answer.cause?.kind !== 'goals-unproved')
-  {
-    return [];
-  }
-
-  const goals: OpenGoal[] = answer.cause.goals;
+  const goals = listUnprovedGoals(answer);
   const goalLines = goals.map((goal): GoalLine => ({ text: formatUnprovedGoal(goal), details: listDetails(goal) }));
   const unlistedCount = countUnprovedGoals(answer) - goals.length;
 

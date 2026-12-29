@@ -1,22 +1,27 @@
 import type { InternalCrateName, PackageName } from '@rattlebell/contract/names';
-import type { ProofProject, RejectedSourceError } from '@rattlebell/proof-system/proof-system';
+import type { ProjectCrates, ProofCrate, RejectedSourceError } from '@rattlebell/proof-system/proof-system';
 
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, splitInternalCrateName } from '@rattlebell/contract/names';
+import { findInternalCrateOfPath } from '@rattlebell/proof-system/proof-project';
 import {
   CODE_FOLDER_NAME,
   crateRootFileNames,
   INTERNAL_CRATES_FOLDER_NAME,
 } from '@rattlebell/proof-system/source-folders';
 
-type ProjectCrates = Pick<ProofProject, 'crates'>;
-
-const hasInternalCrate = (project: ProjectCrates, packageName: PackageName, name: InternalCrateName): boolean =>
+const findCrateWithInternal = (
+  project: ProjectCrates,
+  packageName: PackageName,
+  name: InternalCrateName,
+): ProofCrate | null =>
 {
-  return project.crates.some((crate) =>
+  const packageCrate = project.crates.find((crate) =>
   {
     return crate.name === packageName && crate.internalCrates.found.some((entry) => entry.name === name);
   });
+
+  return packageCrate ?? null;
 };
 
 const explainUnknownCrate = (params: {
@@ -27,21 +32,24 @@ const explainUnknownCrate = (params: {
 {
   const { packageName, folderName } = splitInternalCrateName(params.name);
   const packageText = formatPackageDisplayName(packageName);
-  const folderPath = `${INTERNAL_CRATES_FOLDER_NAME}/${folderName}`;
 
   if (packageName !== params.error.crateName)
   {
     return `The crate ${params.name} is internal to ${packageText}: only that package can use it, and any other one uses what the main crate ${packageName} offers.`;
   }
 
-  if (!hasInternalCrate(params.project, packageName, params.name))
+  const packageCrate = findCrateWithInternal(params.project, packageName, params.name);
+
+  if (packageCrate === null)
   {
-    return `${packageText} has no internal crate ${params.name}: it would be the folder ${folderPath} with ${CODE_FOLDER_NAME}/${
+    return `${packageText} has no internal crate ${params.name}: it would be the folder ${INTERNAL_CRATES_FOLDER_NAME}/${folderName} with ${CODE_FOLDER_NAME}/${
       crateRootFileNames.library[0]
     } and without a ${MANIFEST_FILE_NAME} of its own.`;
   }
 
-  if (params.error.place !== null && params.error.place.path.startsWith(`${folderPath}/`))
+  const { place } = params.error;
+
+  if (place !== null && findInternalCrateOfPath(packageCrate, place.path)?.name === params.name)
   {
     return `The sources of ${params.name} name their own crate \`crate\`: its whole name holds in the crates that use it alone.`;
   }

@@ -1,6 +1,9 @@
 import type { DetailedAnswer, ProofCrate, ProofInternalCrate } from '@rattlebell/proof-system/proof-system';
 
+import { findInternalCrateOfPath } from '@rattlebell/proof-system/proof-project';
 import { PROOFS_ROOT_PATH } from '@rattlebell/proof-system/proofs-root';
+
+import { countUnprovedGoals, listUnprovedGoals } from './answer-text.ts';
 
 const getInternalProofsRootPath = (internalCrate: ProofInternalCrate): string =>
 {
@@ -13,24 +16,22 @@ export const listProofsRootPaths = (rootCrate: ProofCrate): string[] =>
   return [PROOFS_ROOT_PATH, ...rootCrate.internalCrates.found.map(getInternalProofsRootPath)];
 };
 
-// Of those, each one whose crate has an open goal the answer lists. A goal of a program below bins/ counts for the main
-// crate.
+// Of those, the one of the crate of each open goal, in the order of the goals, so one can stand several times. A goal of
+// a program below bins/ counts for the main crate.
 export const listOpenProofsRootPaths = (rootCrate: ProofCrate, answer: DetailedAnswer): string[] =>
 {
-  if (answer.state !== 'refused' || answer.cause.kind !== 'goals-unproved')
+  const goals = listUnprovedGoals(answer);
+
+  // A list that is cut does not say which crates its other goals are of, so each crate can have one.
+  if (countUnprovedGoals(answer) > goals.length)
   {
-    return [];
+    return listProofsRootPaths(rootCrate);
   }
 
-  const openPaths = answer.cause.goals.map((goal) =>
+  return goals.map((goal) =>
   {
-    const internalCrate = rootCrate.internalCrates.found.find((crate) =>
-    {
-      return goal.place.path.startsWith(`${crate.folderPath}/`);
-    });
+    const internalCrate = findInternalCrateOfPath(rootCrate, goal.place.path);
 
-    return internalCrate === undefined ? PROOFS_ROOT_PATH : getInternalProofsRootPath(internalCrate);
+    return internalCrate === null ? PROOFS_ROOT_PATH : getInternalProofsRootPath(internalCrate);
   });
-
-  return listProofsRootPaths(rootCrate).filter((path) => openPaths.includes(path));
 };

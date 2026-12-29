@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
 import {
   buildSpecCrate,
@@ -36,28 +35,6 @@ describe('findCrateFaultsRefusal', () =>
   three`,
     });
   });
-
-  it('counts the program of the root file into the programs a package may have', () =>
-  {
-    const found = Array.from({ length: PACKAGE_PROGRAM_MAX_COUNT }, (_, i) => buildSpecProgram(`tool${i}`));
-    const fullPrograms = { found: found, faults: [] };
-    const programCrate = buildSpecCrate('acme__http', { kind: 'program', rootFilePath: 'src/main.rt' });
-
-    expect(findCrateFaultsRefusal({ crate: crate, programs: fullPrograms })).toBeNull();
-    expect(findCrateFaultsRefusal({ crate: programCrate, programs: fullPrograms })?.message).toContain(
-      `the package has ${PACKAGE_PROGRAM_MAX_COUNT + 1} programs`,
-    );
-  });
-
-  it('refuses a program that bears the name of the root program', () =>
-  {
-    const programCrate = buildSpecCrate('acme__http', { kind: 'program', rootFilePath: 'src/main.rt' });
-
-    expect(
-      findCrateFaultsRefusal({ crate: programCrate, programs: { found: [buildSpecProgram('http')], faults: [] } })
-        ?.message,
-    ).toContain('src/main.rt and bins/http are both the program http');
-  });
 });
 
 describe('findMissingRootFilesRefusal', () =>
@@ -84,6 +61,36 @@ describe('findMissingRootFilesRefusal', () =>
   the package would lack "crates/codec/src/lib.rt", the root file of the internal crate acme__http___codec, since the folder "crates/codec/src" holds a rattlebell.json of its own and is left out as another package
   the package would lack "bins/serve/src/main.rt", the root file of the program serve, since the folder "bins/serve/src" holds a rattlebell.json of its own and is left out as another package`,
     });
+  });
+
+  it.each(['./src/lib.rt', 'src//lib.rt'])('names the spelling of the archive for the root %s', (rootFilePath) =>
+  {
+    const error = findMissingRootFilesRefusal({
+      crate: buildSpecCrate('acme__http', { rootFilePath: rootFilePath }),
+      programs: noPackagePrograms,
+      archive: { entryPaths: ['rattlebell.json', 'src/lib.rt'], nestedPackagePaths: [] },
+    });
+
+    expect(error).toEqual({
+      code: 'invalid-package-folder',
+      message: `@acme/http is not packed, since its folder breaks the rules of a published package:
+  the root "${rootFilePath}" is not the path as the archive spells it`,
+      fix: 'Write "root": "src/lib.rt" in rattlebell.json. Then run the command again.',
+    });
+  });
+
+  it('names the spelling of the root and the files that are missing in one refusal', () =>
+  {
+    const error = findMissingRootFilesRefusal({
+      crate: buildSpecCrate('acme__http', { rootFilePath: './src/lib.rt' }),
+      programs: programs,
+      archive: { entryPaths: ['src/lib.rt'], nestedPackagePaths: [] },
+    });
+
+    expect(error?.message).toContain(`
+  the root "./src/lib.rt" is not the path as the archive spells it
+  the package would lack "bins/serve/src/main.rt", the root file of the program serve`);
+    expect(error?.fix).toMatch(/^Write "root": "src\/lib\.rt" in rattlebell\.json\. Put each file .* Then run/u);
   });
 
   it('blames no package whose path only starts like that of the root file', () =>

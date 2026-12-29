@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import type { CheckAnswer, UnprovedGoal } from '@rattlebell/contract/checks';
+import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
@@ -45,12 +45,7 @@ const NO_PROOFS_NOTICE =
 
 const proofInputDigest = buildSpecIntegrity('s');
 
-const buildGoalsOpenAnswer = (goals: UnprovedGoal[]): CheckAnswer =>
-{
-  return { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: goals.length } };
-};
-
-const goalsOpenAnswer = buildGoalsOpenAnswer([
+const goalsOpenAnswer = buildSpecGoalsAnswer([
   specOpenGoal,
   {
     place: { ...specOpenGoal.place, line: 9 },
@@ -326,7 +321,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
       return { ...specOpenGoal, place: { ...specOpenGoal.place, path: path } };
     });
     const project = await setUpSpecCompilerProject({
-      proofSystem: createAnsweringProofSystem(buildCrateAnswers(specAcceptedAnswer, buildGoalsOpenAnswer(goals))),
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(specAcceptedAnswer, buildSpecGoalsAnswer(goals))),
     });
     await writeSpecInternalCrates(project.projectFolderPath);
     await writeFolderFiles(project.projectFolderPath, {

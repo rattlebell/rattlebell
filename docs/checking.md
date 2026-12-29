@@ -124,7 +124,7 @@ With `--json`, the outcome says what the check was made with, and holds one entr
       "buildIntegrity": "sha256-9S3dTIS9zMB+1hBepQjG5SikPk34H1w4z7Q9X0aIsJc=",
       "proofKitIntegrity": "sha256-w24Aw9R6IVdFM230dJjmN1JP8h0mWZQG1hwmKQZ0rUQ=",
       "proofSystem": { "name": "cargo-rattle", "methodVersion": 3 },
-      "bellVersion": "0.13.0"
+      "bellVersion": "0.15.0"
     },
     "packages": [
       {
