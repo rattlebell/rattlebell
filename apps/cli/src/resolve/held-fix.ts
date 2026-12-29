@@ -7,11 +7,11 @@ import type { AcceptanceRefusal, RefusedVersion, ReleaseAgeWait } from '@rattleb
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 import { buildCaretRange } from '@rattlebell/contract/versions';
+import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import {
   formatRefusedVersion,
   formatReleaseAgeEnd,
   formatReleaseAgeExclusions,
-  formatVersionList,
 } from '@rattlebell/resolver/version-refusals';
 
 import type { TakingCall } from './release-age-exclusion.ts';
@@ -294,11 +294,11 @@ const formatHeldFixReason = (held: HeldFix): string =>
       return `${formatRangesKeepingOut(reason.requirements)} ${reason.version}, which no advisory reaches`;
     case 'yanked':
       return `every version without an advisory that this project could take is yanked: ${
-        formatVersionList(reason.versions)
+        formatShortList(reason.versions)
       }`;
     case 'not-accepted':
       return `every version without an advisory that this project could take is held back: ${
-        formatVersionList(reason.versions.map(formatRefusedVersion))
+        formatShortList(reason.versions.map(formatRefusedVersion))
       }`;
     case 'none-published':
       return held.tookVersion === null
