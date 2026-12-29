@@ -966,7 +966,9 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
     const rows = await runSpecBellOnScreen({ argv: [], commandEntries: commands });
 
     expect(help.stdout).toMatch(/^ {2}add -g, install -g +Keep the programs/mu);
-    expect(rows).toContainEqual(expect.stringMatching(/^ {2}Machine +add -g {2}ls -g {2}update -g {2}remove -g {2}/u));
+    expect(rows).toContainEqual(
+      expect.stringMatching(/^ {2}Machine +add -g {2}ls -g {2}outdated -g {2}update -g {2}remove -g {2}/u),
+    );
   });
 
   it('names a command with the flag as the closest one, and lists it whole', async () =>
@@ -974,7 +976,7 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
     const run = await runShippedCommand(['ls-g']);
 
     expect(run.stderr).toContain('fix    Run `bell ls -g`, the closest one, or call bell as');
-    expect(run.stderr).toContain('whoami, add -g, ls -g, update -g, remove -g, store prune');
+    expect(run.stderr).toContain('whoami, add -g, ls -g, outdated -g, update -g, remove -g, store prune');
     expect((await runShippedCommand(['ad', '-g', 'x'])).stderr).toContain('Run `bell add`, the closest one');
   });
 

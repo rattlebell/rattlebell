@@ -1129,13 +1129,29 @@ export const commandCatalogue = {
     guide: publishedProgramsGuide,
     note: 'It asks no registry.',
   },
+  'outdated -g': {
+    group: 'machine',
+    alias: null,
+    summary: 'List the kept packages that are not up to date, with the version bell update -g would move them to.',
+    usage: 'bell outdated -g [<name>...]',
+    options: machineFormOptions,
+    allowPositionals: true,
+    guide: publishedProgramsGuide,
+    note:
+      'Without a name, every kept package is checked. It changes nothing: no command, no program, no record. It exits with 1 when bell update -g would fail for one of them.',
+  },
   'update -g': {
     group: 'machine',
     alias: null,
     summary: 'Move the kept packages to the newest version bell takes now.',
-    usage: 'bell update -g [--yes] [<name>...]',
+    usage: 'bell update -g [--dry-run] [--yes] [<name>...]',
     options: {
       ...machineFormOptions,
+      'dry-run': {
+        type: 'boolean',
+        default: false,
+        description: 'Show what the update would do to each package and its commands, ask nothing, and change nothing.',
+      },
       yes: {
         type: 'boolean',
         default: false,

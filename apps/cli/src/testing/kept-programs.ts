@@ -65,10 +65,11 @@ export const updateSpecPrograms = (params: {
   names?: string[];
   // Confirmed when left out.
   yes?: boolean;
+  dryRun?: boolean;
 }): Promise<BellResult<UpdateGlobalResult>> =>
 {
   return updateGlobalCommand.run({
-    options: { global: true, yes: params.yes ?? true },
+    options: { 'global': true, 'dry-run': params.dryRun ?? false, 'yes': params.yes ?? true },
     positionals: params.names ?? [],
   }, params.context);
 };

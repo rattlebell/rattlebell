@@ -120,15 +120,21 @@ export type TakenCommand = {
   holder: CommandHolder;
 };
 
+// Who holds which command names. A plan speaks of commands whose files no record names yet.
+export type CommandOwner = {
+  name: PackageName;
+  commands: Pick<KeptCommand, 'name'>[];
+};
+
 type CommandsToKeep = {
   // null for a package that is not kept yet.
   keptPackage: KeptPackage | null;
   // Every other package with a record.
-  otherPackages: KeptPackage[];
+  otherPackages: CommandOwner[];
   looks: CommandLook[];
 };
 
-export const isCommandHeld = (keptPackage: KeptPackage | null, name: ProgramName): boolean =>
+export const isCommandHeld = (keptPackage: CommandOwner | null, name: ProgramName): boolean =>
 {
   return keptPackage !== null && keptPackage.commands.some((command) => command.name === name);
 };

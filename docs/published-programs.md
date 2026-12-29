@@ -86,11 +86,12 @@ bell add -g ratwc
 ratwc notes.txt
 ```
 
-Four commands work on what is kept. They read and change no project:
+Five commands work on what is kept. They read and change no project:
 
 ```sh
 bell add -g [--allow-young] [--bin <program>] [--yes] <name>[@<version>]
-bell update -g [--yes] [<name>...]
+bell outdated -g [<name>...]
+bell update -g [--dry-run] [--yes] [<name>...]
 bell remove -g <name>...
 bell ls -g
 ```
@@ -149,6 +150,30 @@ It asks [the question](#the-question) for each new version, unless the call hold
 - **A package kept with `--bin`** keeps the programs you named that the new version still has. One it dropped comes back with a later version that has it again. Where the new version has none of them, the package fails and nothing of it changes.
 
 Each package is updated on its own. One that fails, such as for a name that is taken or for a download that broke off, stops no other, and the command then exits with 1. A name that is not kept ends the command with `not-found` before anything starts.
+
+#### See what an update would do
+
+`bell update -g --dry-run` shows what the update of the same packages would do, and changes nothing: it asks no question, downloads no program, builds none, and writes no link and no record. For each package it names the version the update would move it to, the commands it would remove, whether it would ask [the question](#the-question), and how each command would change:
+
+- `added`: the package gets a command it did not have.
+- `updated`: the command gets another file.
+- `restored`: the command gets the file it is kept with again, since the file or the link to it is gone or leads elsewhere.
+- `unchanged`: the command stays as it stands.
+
+A package can change at the same version too: its programs were proved with newer versions of its dependencies, or a command has to be restored. Several packages are planned one after another as the update takes them, so a name one package gives up counts as free for the next one.
+
+What stops an update before its question stops the dry run of that package with the same error, such as a name that is taken, and the command exits with 1. What comes later no dry run can foresee: your answer to the question, a download that breaks off, or a build on a Mac that fails. It takes no lock, so it shows the moment it runs in, and the update decides anew.
+
+### bell outdated -g
+
+`bell outdated -g` lists the kept packages that are not up to date, all of them or those you name:
+
+- **Kept**: the version that is kept.
+- **Update**: the version `bell update -g` would leave the package at. `(its commands change)` stands behind the kept version where the update would change commands or their record at that version; `bell update -g --dry-run` shows which.
+- **Programs**: whether the programs after the update are proved, or "tested, not proved" as on [a Mac with Apple silicon](#where-a-program-runs).
+- **Newest**: the newest release that is published and not yanked. Where `bell` does not take it now, the reason stands behind it, such as `(proved, but younger than the minimum release age until 2026-12-28T09:57:00.922Z, in 42 hours)`. A prerelease is taken by its name alone, so a newer one is no news here.
+
+It decides as `bell update -g` does and changes nothing, so a package an update would fail for stands below the list with that error. The command then exits with 1, else with 0, whatever it lists.
 
 ### bell remove -g
 
@@ -215,7 +240,7 @@ On a Mac with Apple silicon, `bell x --target aarch64-darwin` builds the program
 A command `bell add -g` keeps is a link to the file of the program, which starts without `bell`, and so without Docker. So `bell add -g` and `bell update -g`, which take no `--target`, bring what the machine starts itself:
 
 - **On x86-64 Linux with AVX2**, the proved file.
-- **On a Mac with Apple silicon**, a program they build from its source when they bring it, not when you start it. They and `bell ls -g` name such a program "tested, not proved" each time.
+- **On a Mac with Apple silicon**, a program they build from its source when they bring it, not when you start it. They, `bell outdated -g`, and `bell ls -g` name such a program "tested, not proved" each time.
 - **Everywhere else**, on Windows too, nothing: they end with `host-unsupported`.
 
 Where they bring nothing on a machine that runs the proved file in Docker, the error names the call of `bell x` that does.

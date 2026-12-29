@@ -698,7 +698,7 @@ The result of `bell test` holds the `counts` of the tests that passed, failed, a
 
 ## The kept programs
 
-The results of the four commands that [keep programs as commands](/docs/published-programs#keep-a-program-as-a-command) describe a command in the same words:
+The results of the five commands that [keep programs as commands](/docs/published-programs#keep-a-program-as-a-command) describe a command in the same words:
 
 - `name`: the name of the program, and so of its command.
 - `path`: where the command stands.
@@ -735,11 +735,51 @@ The result of `bell add -g` holds:
 }
 ```
 
-The result of `bell update -g` holds in `packages` an entry for each package, with its `name` and its `outcome`:
+The result of `bell update -g` holds `isDryRun`, `true` with `--dry-run`, and in `packages` an entry for each package, with its `name` and its `outcome`:
 
 - `updated`: with the `previousVersion`, the `version`, the `commands`, and the `removedCommands`. Both versions are the same where only the versions of its dependencies or its programs changed.
 - `unchanged`: with the `version` and the `commands`.
 - `failed`: with the `error`, in the shape of [every error](/docs/errors#the-shape-of-an-error).
+
+With `--dry-run`, the entries say in the same words what the update would leave, with these differences:
+
+- Each command also holds its `change`: `added`, `updated`, `restored`, or `unchanged`; see [Published programs](/docs/published-programs#see-what-an-update-would-do).
+- The `integrity` of a command is `null` for a program a Mac has yet to build, since nobody knows its file before.
+- An `updated` entry also holds `needsConfirmation`: whether the update would ask a person before it brings code of the version. An update without a person at a terminal then needs `--yes`.
+
+```json
+{
+  "isDryRun": true,
+  "packages": [
+    {
+      "outcome": "updated",
+      "name": "ratwc",
+      "previousVersion": "1.2.0",
+      "version": "1.3.0",
+      "commands": [
+        {
+          "name": "ratwc",
+          "path": "/home/jane/.local/bin/ratwc",
+          "origin": "proved",
+          "integrity": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+          "change": "updated"
+        }
+      ],
+      "removedCommands": [],
+      "needsConfirmation": true
+    }
+  ]
+}
+```
+
+The result of `bell outdated -g` holds `checkedPackageCount`, how many kept packages it looked at, and in `packages` an entry for each that is not up to date, with its `name` and a `kind`:
+
+- `outdated`: with
+  - the `keptVersion`, and the `updateVersion` that `bell update -g` would leave the package at;
+  - `hasUpdate`: whether that update would change anything, which it can at the same version too;
+  - the `newestVersion`, and in `newestRefusal` why `bell` does not take it now, a `reason` as in [Versions held back](#versions-held-back). It is `null` where `newestVersion` is the `updateVersion`, and where `bell` finds no versions of its dependencies to take the newest one with;
+  - the `commands` and the `removedCommands` as `bell update -g --dry-run` names them.
+- `failed`: with the `keptVersion`, `null` where `bell` cannot read its record of the package, and the `error` the update would end with.
 
 The result of `bell remove -g` holds in `packages` an entry for each package, with its `name`, the `removedCommands`, and in `leftPaths` the paths where something else stood in the place of a command, which `bell` left alone.
 
@@ -1093,6 +1133,6 @@ A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a 
 
 Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell diff](/docs/comparing-contracts#exit-status), [bell bisect](/docs/finding-a-broken-update#exit-status), and [bell audit](/docs/installing#bell-audit). Such a status stands for what the command found. The command then prints `ok: true` and its result; `ok: false` stands for an error of the command alone.
 
-`bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
+`bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. With `--dry-run` it does so when a package would fail, and `bell outdated -g` does the same. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 
 `bell run` and `bell x` exit with the status of the program or the script they started, and print `ok: true` whatever that status is; see [Running](/docs/running#streams-signals-and-the-exit-status).

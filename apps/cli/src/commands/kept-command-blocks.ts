@@ -1,13 +1,15 @@
 import type { BellError } from '@rattlebell/contract/errors';
-import type { ProgramName } from '@rattlebell/contract/names';
+import type { PackageName, ProgramName } from '@rattlebell/contract/names';
+
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { KeptCommand } from '../lib/kept-programs.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 
-import { buildNote, buildStatus, parseAsideProse, parseProse } from '../output/blocks.ts';
+import { buildNext, buildNote, buildStatus, parseAsideProse, parseProse } from '../output/blocks.ts';
 import { formatProofState } from './published-program.ts';
 
-export const listCommandCells = (command: KeptCommand): RichText[] =>
+export const listCommandCells = (command: Pick<KeptCommand, 'name' | 'origin' | 'path'>): RichText[] =>
 {
   return [command.name, formatProofState(command.origin), command.path];
 };
@@ -32,6 +34,14 @@ export const buildFailedPackageBlock = (title: string, error: BellError): Block 
     lines: [parseProse(error.message)],
     body: [buildNote(parseAsideProse(error.fix))],
   });
+};
+
+// The update of the packages it would change, so one the call did not name is in no suggested call.
+export const listUpdateSteps = (names: PackageName[]): Block[] =>
+{
+  return names.length === 0
+    ? []
+    : [buildNext({ command: `update -g ${names.map(formatPackageDisplayName).join(' ')}`, text: null })];
 };
 
 export const nothingKeptBlock: Block = buildNote(

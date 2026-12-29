@@ -36,6 +36,7 @@ import { lsCommand } from './ls.ts';
 import { mcpCommand } from './mcp.ts';
 import { mutateCommand } from './mutate.ts';
 import { newCommand } from './new.ts';
+import { outdatedGlobalCommand } from './outdated-global.ts';
 import { outdatedCommand } from './outdated.ts';
 import { packCommand } from './pack.ts';
 import { proveCommand } from './prove.ts';
@@ -98,6 +99,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   'toolchain ls': bindCatalogueCommand('toolchain ls', toolchainLsCommand),
   'add -g': bindCatalogueCommand('add -g', addGlobalCommand),
   'ls -g': bindCatalogueCommand('ls -g', lsGlobalCommand),
+  'outdated -g': bindCatalogueCommand('outdated -g', outdatedGlobalCommand),
   'update -g': bindCatalogueCommand('update -g', updateGlobalCommand),
   'remove -g': bindCatalogueCommand('remove -g', removeGlobalCommand),
   'store prune': bindCatalogueCommand('store prune', storePruneCommand),

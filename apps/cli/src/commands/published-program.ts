@@ -16,7 +16,7 @@ import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
 import { formatRefusedVersion, projectlessRoot } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
-import type { ApprovalState, ApprovedFiles, NeededFiles } from '../lib/program-approvals.ts';
+import type { ApprovalState, ApprovedFiles, NeededFiles, VersionToApprove } from '../lib/program-approvals.ts';
 import type { Fact } from '../output/blocks.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { FindOtherWay, ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
@@ -338,7 +338,7 @@ const listFilesToApprove = (params: VersionToConfirm, needed: NeededFiles): Appr
   };
 };
 
-const listNeededFiles = (params: VersionToConfirm): NeededFiles =>
+const listNeededFiles = (params: Pick<VersionToConfirm, 'loaded' | 'supplies'>): NeededFiles =>
 {
   const sourceVersions = listSourceVersions(params.loaded.resolved);
 
@@ -350,15 +350,38 @@ const listNeededFiles = (params: VersionToConfirm): NeededFiles =>
   };
 };
 
+const getVersionToApprove = (context: CommandContext, loaded: LoadedPackage): VersionToApprove =>
+{
+  return {
+    registryUrl: context.registryUrl,
+    name: loaded.resolved.name,
+    version: loaded.resolved.version.version,
+  };
+};
+
+// A preview checks the same files on the same route as the command it describes.
+export const isVersionApproved = async (
+  context: CommandContext,
+  loaded: LoadedPackage,
+  prepared: PreparedPrograms | null,
+): Promise<boolean> =>
+{
+  if (prepared === null)
+  {
+    return true;
+  }
+
+  const needed = listNeededFiles({ loaded: loaded, supplies: prepared.supplies });
+
+  return await context.approvals.findApproval(getVersionToApprove(context, loaded), needed, prepared.routeKind)
+    === 'approved';
+};
+
 // Ends the command unless a person agrees to the files of the version, or did so before.
 const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null>> =>
 {
   const { resolved } = params.loaded;
-  const version = {
-    registryUrl: params.context.registryUrl,
-    name: resolved.name,
-    version: resolved.version.version,
-  };
+  const version = getVersionToApprove(params.context, params.loaded);
   const needed = listNeededFiles(params);
   const approvalState = await params.context.approvals.findApproval(version, needed, params.routeKind);
 
@@ -529,24 +552,31 @@ const findOfflineFault = async (params: {
   ]);
 };
 
-// Brings the programs into the store of this machine, in no order. What can refuse them without a download of a file,
-// Docker included, does so before the question, and no byte of a program or of its source comes before the answer.
-export const bringPublishedPrograms = async (params: {
+type ProgramsToPrepare = {
   context: CommandContext;
   loaded: LoadedPackage;
-  // Of the names of the loaded package.
   names: ProgramName[];
-  // As a person typed it; null takes the one of the machine.
   wantedTarget: string | null;
-  // Whether the caller holds an answer to the question already.
-  isConfirmed: boolean;
-  // Whether the caller holds programs of this version already, others than it brings now.
-  isVersionKept: boolean;
   commandText: CompilerCommandText;
-  // The whole call that passes without the question, such as `bell x --bin migrate --yes @acme/http@1.0.0`.
-  confirmedCallText: string;
   findOtherWay: FindOtherWay;
-}): Promise<BellResult<ReadyProgram[]>> =>
+};
+
+type ProgramConfirmation = {
+  isConfirmed: boolean;
+  isVersionKept: boolean;
+  confirmedCallText: string;
+};
+
+export type PreparedPrograms = {
+  supplies: ProgramSupply[];
+  build: PreparedBuild | null;
+  routeKind: ProgramRouteKind;
+};
+
+// Refuse what the machine, the registry or the offline store cannot supply before asking about any program.
+export const preparePublishedPrograms = async (
+  params: ProgramsToPrepare,
+): Promise<BellResult<PreparedPrograms | null>> =>
 {
   const { resolved, machine, sourceUrl } = params.loaded;
   const supplies = collectResults(params.names.map((name) =>
@@ -571,7 +601,7 @@ export const bringPublishedPrograms = async (params: {
 
   if (firstSupply === undefined)
   {
-    return { success: true, value: [] };
+    return { success: true, value: null };
   }
 
   // The machine and the wanted target alone decide the target, so every program of the call has this one.
@@ -619,13 +649,35 @@ export const bringPublishedPrograms = async (params: {
     return prepared;
   }
 
+  return {
+    success: true,
+    value: { supplies: supplies.value, build: prepared?.value ?? null, routeKind: route.kind },
+  };
+};
+
+// No byte of a program or of its source comes before the answer.
+export const bringPreparedPrograms = async (
+  params: Omit<ProgramsToPrepare, 'names' | 'wantedTarget'> & ProgramConfirmation & {
+    prepared: PreparedPrograms | null;
+  },
+): Promise<BellResult<ReadyProgram[]>> =>
+{
+  if (params.prepared === null)
+  {
+    return { success: true, value: [] };
+  }
+
+  const { resolved } = params.loaded;
+  const { supplies, routeKind, build } = params.prepared;
+  const servedPrograms = supplies.flatMap((supply) => supply.kind === 'proved' ? [supply.program] : []);
+  const builtNames = supplies.flatMap((supply) => supply.kind === 'built' ? [supply.name] : []);
   const confirmed: BellResult<null> = params.isConfirmed
     ? { success: true, value: null }
     : await confirmVersion({
       context: params.context,
       loaded: params.loaded,
-      supplies: supplies.value,
-      routeKind: route.kind,
+      supplies: supplies,
+      routeKind: routeKind,
       isVersionKept: params.isVersionKept,
       confirmedCallText: params.confirmedCallText,
     });
@@ -646,13 +698,13 @@ export const bringPublishedPrograms = async (params: {
   }
 
   // Each call builds anew: the store finds a program by the SHA-256 the registry lists, and it lists none for a build.
-  const builtPrograms: BellResult<ReadyProgram[]> = prepared === null
+  const builtPrograms: BellResult<ReadyProgram[]> = build === null
     ? { success: true, value: [] }
     : await buildPublishedPrograms({
       context: params.context,
       resolved: resolved,
       names: builtNames,
-      prepared: prepared.value,
+      prepared: build,
       commandText: params.commandText,
       findOtherWay: params.findOtherWay,
     });
@@ -663,4 +715,13 @@ export const bringPublishedPrograms = async (params: {
   }
 
   return { success: true, value: [...provedPrograms.value, ...builtPrograms.value] };
+};
+
+export const bringPublishedPrograms = async (
+  params: ProgramsToPrepare & ProgramConfirmation,
+): Promise<BellResult<ReadyProgram[]>> =>
+{
+  const prepared = await preparePublishedPrograms(params);
+
+  return prepared.success ? bringPreparedPrograms({ ...params, prepared: prepared.value }) : prepared;
 };
