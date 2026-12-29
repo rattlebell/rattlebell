@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AnsweredState, BisectEnd, BisectState, SearchedChange, StateAnswer } from './search.ts';
 
-import { countProofsAtMost, findNextMove } from './search.ts';
+import { countProofsAtMost, findNextMove, findStateEnd } from './search.ts';
 
 // A change and the first step of it that is at fault.
 type Fault = {
@@ -344,6 +344,19 @@ describe('findNextMove', () =>
     const { end } = runSearch(needingChanges, buildAnswerer(faults));
 
     expect(listFoundSteps(end)).toEqual(toFoundSteps(faults));
+  });
+});
+
+describe('findStateEnd', () =>
+{
+  it.each<{ title: string; lastSteps: number[]; state: BisectState; end: string | null; }>([
+    { title: 'the current state', lastSteps: [2, 1], state: [2, 1], end: 'current' },
+    { title: 'the base state', lastSteps: [2, 1], state: [0, 0], end: 'base' },
+    { title: 'a state between', lastSteps: [2, 1], state: [2, 0], end: null },
+    { title: 'the one state where nothing moved', lastSteps: [], state: [], end: 'current' },
+  ])('reads $title', ({ lastSteps, state, end }) =>
+  {
+    expect(findStateEnd(buildChanges(lastSteps), state)).toBe(end);
   });
 });
 

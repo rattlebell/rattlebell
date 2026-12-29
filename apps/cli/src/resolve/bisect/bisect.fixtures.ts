@@ -1,22 +1,31 @@
+import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { SpecProjectManifestFields } from '@rattlebell/contract/manifest.fixtures';
+import type { PackageAtVersion } from '@rattlebell/contract/names';
 
 import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures';
+import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
 
 import type { SpecAgedVersion } from '../../testing/package-documents.ts';
 import type { SpecLockedToolchains, SpecPublishedVersion } from '../../testing/resolver-world.ts';
-import type { BisectedVersion, BisectInputs, BisectPlan } from './changes.ts';
+import type { BisectPlan, StepVersions } from './bisect-plan.ts';
+import type { BisectInputs } from './changes.ts';
+import type { FoundSearch, RecordedState } from './found-culprits.ts';
 
-import { listLockedRegistryVersions } from '../../lib/locked-packages.ts';
+import { getSpecValue } from '../../testing/bell-result.ts';
 import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
+import { buildSpecCrateAnswer, specAcceptedAnswer, specRefusedAnswer } from '../../testing/proof-system.ts';
 import {
   buildSpecDocumentLoader,
   buildSpecDocuments,
   buildSpecLocals,
   buildSpecVersionsLockfile,
   listSpecPublishedVersions,
-  specResolverNow,
+  listSpecVersions,
 } from '../../testing/resolver-world.ts';
+import { listStateVersions, loadStateGraph, planBisect } from './changes.ts';
+import { buildProvedRecord, recordToAnswer } from './found-culprits.ts';
+import { findNextMove } from './search.ts';
 
 export type SpecBisect = {
   project: SpecProjectManifestFields;
@@ -70,7 +79,7 @@ export const buildSpecBisectInputs = (fixture: SpecBisect): BisectInputs =>
     compiler: null,
     locals: buildSpecLocals(fixture.locals),
     loadDocument: buildSpecDocumentLoader(documents),
-    now: specResolverNow,
+    now: SPEC_NOW,
     published: listSpecPublishedVersions(documents),
     toolchains: {},
     earlier: fixture.earlier,
@@ -79,12 +88,18 @@ export const buildSpecBisectInputs = (fixture: SpecBisect): BisectInputs =>
 };
 
 // Of the version of each package, by name.
-export const listSpecBisectedVersions = (versions: Record<string, string>): BisectedVersion[] =>
+export const listSpecBisectedVersions = (versions: Record<string, string>): PackageAtVersion[] =>
 {
   return Object.entries(versions).map(([name, version]) =>
   {
     return { name: toSpecName(name), version: toSpecVersion(version) };
   });
+};
+
+// As listSpecBisectedVersions.
+export const buildSpecStep = (versions: Record<string, string>): StepVersions =>
+{
+  return new Map(listSpecBisectedVersions(versions).map(({ name, version }) => [name, version]));
 };
 
 // http and json only fit together, and yaml stands behind them.
@@ -93,40 +108,17 @@ export const specBisectPlan: BisectPlan = {
     {
       lastStep: 3,
       needs: [],
-      packages: [
-        {
-          kind: 'moved',
-          name: toSpecName('http'),
-          leftVersion: toSpecVersion('1.0.0'),
-          tookVersion: toSpecVersion('3.0.0'),
-        },
-        {
-          kind: 'moved',
-          name: toSpecName('json'),
-          leftVersion: toSpecVersion('1.0.0'),
-          tookVersion: toSpecVersion('2.0.0'),
-        },
-      ],
       steps: [
-        new Map([[toSpecName('http'), toSpecVersion('1.0.0')], [toSpecName('json'), toSpecVersion('1.0.0')]]),
-        new Map([[toSpecName('http'), toSpecVersion('1.0.0')], [toSpecName('json'), toSpecVersion('1.2.0')]]),
-        new Map([[toSpecName('http'), toSpecVersion('1.0.0')], [toSpecName('json'), toSpecVersion('1.4.0')]]),
-        new Map([[toSpecName('http'), toSpecVersion('3.0.0')], [toSpecName('json'), toSpecVersion('2.0.0')]]),
+        buildSpecStep({ http: '1.0.0', json: '1.0.0' }),
+        buildSpecStep({ http: '1.0.0', json: '1.2.0' }),
+        buildSpecStep({ http: '1.0.0', json: '1.4.0' }),
+        buildSpecStep({ http: '3.0.0', json: '2.0.0' }),
       ],
     },
     {
       lastStep: 1,
       needs: [],
-      packages: [{
-        kind: 'moved',
-        name: toSpecName('yaml'),
-        leftVersion: toSpecVersion('2.0.0'),
-        tookVersion: toSpecVersion('1.0.0'),
-      }],
-      steps: [
-        new Map([[toSpecName('yaml'), toSpecVersion('2.0.0')]]),
-        new Map([[toSpecName('yaml'), toSpecVersion('1.0.0')]]),
-      ],
+      steps: [buildSpecStep({ yaml: '2.0.0' }), buildSpecStep({ yaml: '1.0.0' })],
     },
   ],
   replacedStarts: [],
@@ -138,7 +130,88 @@ export const specBisectPlan: BisectPlan = {
   ],
 };
 
-export const getSpecLockedVersions = (lockfile: LockfileFormat2): Record<string, string> =>
+// Each http takes the json of its own major version alone, and http moves by a version of its own before that.
+export const specHttpBeforeJson: SpecBisect = {
+  project: { dependencies: { http: '*', json: '*' } },
+  packages: {
+    http: [
+      { version: '1.0.0', dependencies: { json: '^1.0.0' } },
+      { version: '1.5.0', dependencies: { json: '^1.0.0' } },
+      { version: '2.0.0', dependencies: { json: '^2.0.0' } },
+    ],
+    json: listSpecVersions('1.0.0', '1.1.0', '1.2.0', '2.0.0'),
+  },
+  earlier: { http: '1.0.0', json: '1.0.0' },
+  current: { http: '2.0.0', json: '2.0.0' },
+};
+
+// json leaves the graph with api 2.0.0, and comes back with web 2.0.0 or zip 2.0.0.
+export const specJsonComingBack: SpecBisect = {
+  project: { dependencies: { api: '*', web: '*', zip: '*' } },
+  packages: {
+    api: [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }, { version: '2.0.0' }],
+    json: listSpecVersions('1.0.0', '2.0.0'),
+    web: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { json: '^2.0.0' } }],
+    zip: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { json: '^2.0.0' } }],
+  },
+  earlier: { api: '1.0.0', json: '1.0.0', web: '1.0.0', zip: '1.0.0' },
+  current: { api: '2.0.0', json: '2.0.0', web: '2.0.0', zip: '2.0.0' },
+};
+
+// Without api 2.0.0 no graph holds json.
+export const buildSpecApiBringingJson = (jsonRange: string): SpecBisect =>
 {
-  return Object.fromEntries(listLockedRegistryVersions(lockfile).map(({ name, version }) => [name, version]));
+  return {
+    project: { dependencies: { api: '*' } },
+    packages: {
+      api: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { json: jsonRange } }],
+      json: listSpecVersions('1.0.0', '2.0.0'),
+    },
+    earlier: { api: '1.0.0', json: '1.0.0' },
+    current: { api: '2.0.0', json: '2.0.0' },
+  };
+};
+
+// The whole search without a proof system: the project gets its answer from the versions of each state.
+export const searchSpecBisect = async (
+  fixture: SpecBisect,
+  answerProject: (versions: Record<string, string>) => CheckAnswer,
+): Promise<{ inputs: BisectInputs; search: FoundSearch; }> =>
+{
+  const inputs = buildSpecBisectInputs(fixture);
+  const plan = getSpecValue(await planBisect(inputs));
+  const recorded: RecordedState[] = [];
+
+  for (;;)
+  {
+    const answered = recorded.map(({ state, record }) => ({ state: state, answer: recordToAnswer(record) }));
+    const move = findNextMove(plan.changes, answered);
+
+    if (move.kind === 'found')
+    {
+      return { inputs: inputs, search: { plan: plan, found: move.found, recorded: recorded } };
+    }
+
+    if (move.kind !== 'prove')
+    {
+      throw new Error(`Expected a culprit, and the search ended with ${move.kind}.`);
+    }
+
+    const search = getSpecValue(await loadStateGraph({ inputs: inputs, plan: plan, state: move.state }));
+
+    if (search.kind !== 'found')
+    {
+      throw new Error(`Expected a graph for the state ${move.state.join(', ')}.`);
+    }
+
+    const versions = listStateVersions({ plan: plan, state: move.state, lockfile: search.lockfile });
+    const answer = answerProject(Object.fromEntries(versions.map(({ name, version }) => [name, version])));
+
+    recorded.push({ state: move.state, record: buildProvedRecord(versions, [buildSpecCrateAnswer('app', answer)]) });
+  }
+};
+
+export const refuseSpecNewestJson = (versions: Record<string, string>): CheckAnswer =>
+{
+  return versions['json'] === '2.0.0' ? specRefusedAnswer : specAcceptedAnswer;
 };

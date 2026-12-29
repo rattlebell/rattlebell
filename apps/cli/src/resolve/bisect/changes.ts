@@ -1,84 +1,39 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageAtVersion, PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 import type { CandidateContext, CombinedVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { collectEachResult } from '@rattlebell/contract/errors';
 import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
-import { compareVersions } from '@rattlebell/contract/versions';
 import { buildCandidateContext, findCombinedVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { PackageChangeMoved } from '../../lib/locked-packages.ts';
-import type { LoadDocument, ProjectGraphSearch, ProjectGraphSearchUnsuccessful, ResolutionInputs } from '../resolve.ts';
-import type { BisectState, SearchedChange } from './search.ts';
+import type { ProjectGraphSearch, ProjectGraphSearchUnsuccessful, ResolutionInputs } from '../resolve.ts';
+import type {
+  BisectChange,
+  BisectPlan,
+  ChangeGroup,
+  LeftOutVersion,
+  PackageNeeds,
+  ReplacedStart,
+  SteppedPackage,
+  StepVersions,
+} from './bisect-plan.ts';
+import type { BisectState } from './search.ts';
 
-import { collectReachableNames, listLockedRegistryVersions, listPackageChanges } from '../../lib/locked-packages.ts';
+import { listLockedRegistryVersions, listPackageChanges } from '../../lib/locked-packages.ts';
 import { findIntegrityMismatchError } from '../resolution-errors.ts';
 import { searchWaitingGraph } from '../resolve.ts';
+import { buildChangeGroups, getStepVersions, listVersionsBetween, orderChangeGroups } from './bisect-plan.ts';
+import { findStateEnd } from './search.ts';
 
 export type BisectInputs = Pick<ResolutionInputs, 'root' | 'compiler' | 'locals' | 'loadDocument' | 'now'> & {
   earlier: LockfileFormat2;
   // Of the project as it stands.
   current: LockfileFormat2;
-};
-
-export type BisectedVersion = {
-  name: PackageName;
-  version: Version;
-};
-
-// The version of every package of a change at one step, by the name of the package.
-export type StepVersions = Map<PackageName, Version>;
-
-// A package that moved, or several that only fit together.
-export type BisectChange = SearchedChange & {
-  // By name. leftVersion is where the package starts, which a replaced start puts behind that of the earlier lockfile.
-  packages: [PackageChangeMoved, ...PackageChangeMoved[]];
-  // One entry for each step, both ends among them. No package goes back from one to the next.
-  steps: StepVersions[];
-};
-
-// A package that cannot stand at the version of the earlier lockfile today.
-export type ReplacedStart = {
-  name: PackageName;
-  earlierVersion: Version;
-  // The one it starts at instead: on the way to its current version, or any other one, also a lower one, where the
-  // current lockfile lacks the package.
-  startVersion: Version;
-  // null where only the ranges or the graphs the platform accepted keep the earlier version out.
-  refusal: CombinedVersionRefusal | null;
-};
-
-// The proof with the version gave no answer, or none was possible.
-type LeftOutReasonUnanswered = {
-  kind: 'unanswered';
-  // A sentence.
-  text: string;
-};
-
-// No step holds the version, since no versions of the other packages of its change were found that fit beside it.
-type LeftOutReasonPassedOver = {
-  kind: 'passed-over';
-};
-
-export type LeftOutReason = CombinedVersionRefusal | LeftOutReasonUnanswered | LeftOutReasonPassedOver;
-
-// A version between the two ends of a change that says nothing about it.
-export type LeftOutVersion = {
-  name: PackageName;
-  version: Version;
-  reason: LeftOutReason;
-};
-
-export type BisectPlan = {
-  // In the order of the search: each behind what it needs.
-  changes: BisectChange[];
-  // By name.
-  replacedStarts: ReplacedStart[];
-  // Those no step holds, known before any proof.
-  leftOut: LeftOutVersion[];
 };
 
 type StateGraphSearchFound = {
@@ -103,35 +58,11 @@ type JudgedVersion = {
   refusal: CombinedVersionRefusal | null;
 };
 
-// A moved package that does not start at its current version.
-type SteppedPackage = {
-  // From its start.
-  change: PackageChangeMoved;
-  // From its start to its current version, without the refused ones between.
-  versions: Version[];
-  // The refused ones between.
-  leftOut: LeftOutVersion[];
-};
-
 type PlannedPackage = {
   // null for a package that starts at its earlier version.
   replacedStart: ReplacedStart | null;
   // null for a package that starts at its current version.
   stepped: SteppedPackage | null;
-};
-
-type NeedsSearch = {
-  neededNames: PackageName[];
-  // Whether no graph was found with the package alone at its current version and what it needs.
-  isTiedToCurrent: boolean;
-};
-
-type ChangeGroup = {
-  // By name.
-  packages: [SteppedPackage, ...SteppedPackage[]];
-  // Outside the group, those they need in turn among them.
-  neededNames: PackageName[];
-  isTiedToCurrent: boolean;
 };
 
 // The packages of a group that step along a path together, and the versions of the moved ones outside of it.
@@ -140,21 +71,17 @@ type GroupPath = {
   outsideVersions: VersionsByName;
 };
 
-// Strictly between the two versions, in the order from the first one to the second one, which can be the lower one.
-export const listVersionsBetween = <TEntry extends { version: Version; }>(
-  entries: TEntry[],
-  ends: { from: Version; to: Version; },
-): TEntry[] =>
-{
-  const isDowngrade = compareVersions(ends.from, ends.to) > 0;
-  const compareAlong = (left: Version, right: Version): number =>
-  {
-    return isDowngrade ? compareVersions(right, left) : compareVersions(left, right);
-  };
+type StepSearch = {
+  // null where the resolver found none.
+  step: StepVersions | null;
+  // The versions whose search ended with an error, which says nothing about whether others fit beside them.
+  failed: LeftOutVersion[];
+};
 
-  return entries
-    .filter(({ version }) => compareAlong(ends.from, version) < 0 && compareAlong(version, ends.to) < 0)
-    .toSorted((left, right) => compareAlong(left.version, right.version));
+type PlannedChange = {
+  change: BisectChange;
+  // Of the searches for its steps.
+  failed: LeftOutVersion[];
 };
 
 const listVersionsAlong = (change: PackageChangeMoved, document: PackageDocument): Version[] =>
@@ -170,27 +97,10 @@ const buildHeldLockfile = (inputs: BisectInputs): LockfileFormat2 =>
   return { formatVersion: 2, packages: { ...inputs.earlier.packages, ...inputs.current.packages } };
 };
 
-// A lock lifts the yank of its own version, and a search takes one lock for each name. A package that moved has two, so
-// its document lifts the yank of the earlier one.
-const buildHeldDocumentLoader = (inputs: BisectInputs): LoadDocument =>
+// A search takes one lock for each name, and a package that moved has two.
+const buildEarlierVersions = (inputs: BisectInputs): CandidateContext['yankLiftedVersions'] =>
 {
-  return async (name) =>
-  {
-    const loaded = await inputs.loadDocument(name);
-    const earlierVersion = findLockedRegistryPackage(inputs.earlier, name)?.version ?? null;
-
-    if (!loaded.success || earlierVersion === null)
-    {
-      return loaded;
-    }
-
-    const versions = loaded.value.versions.map((version) =>
-    {
-      return version.version === earlierVersion ? { ...version, yank: null } : version;
-    });
-
-    return { success: true, value: { ...loaded.value, versions: versions } };
-  };
+  return Object.fromEntries(listLockedRegistryVersions(inputs.earlier).map(({ name, version }) => [name, version]));
 };
 
 // A name in both lockfiles stands at its current version, unless versionsByName holds it. One in a single lockfile
@@ -209,9 +119,10 @@ const searchBoundGraph = async (
     root: inputs.root,
     compiler: inputs.compiler,
     locals: inputs.locals,
-    loadDocument: buildHeldDocumentLoader(inputs),
+    loadDocument: inputs.loadDocument,
     now: inputs.now,
     locked: buildHeldLockfile(inputs),
+    yankLiftedVersions: buildEarlierVersions(inputs),
     arrangeVersions: (versions, name) =>
     {
       const bound = boundVersions.get(name);
@@ -257,27 +168,15 @@ const validateIntegrities = async (inputs: BisectInputs): Promise<BellResult<nul
 
 const loadMovedPackages = async (inputs: BisectInputs): Promise<BellResult<MovedPackage[]>> =>
 {
-  const loadDocument = buildHeldDocumentLoader(inputs);
-  const moved: MovedPackage[] = [];
+  const moved = listPackageChanges(inputs.earlier, inputs.current.packages)
+    .filter((change) => change.kind === 'moved');
 
-  for (const change of listPackageChanges(inputs.earlier, inputs.current.packages))
+  return await collectEachResult(moved, async (change): Promise<BellResult<MovedPackage>> =>
   {
-    if (change.kind !== 'moved')
-    {
-      continue;
-    }
+    const document = await inputs.loadDocument(change.name);
 
-    const document = await loadDocument(change.name);
-
-    if (!document.success)
-    {
-      return document;
-    }
-
-    moved.push({ change: change, document: document.value });
-  }
-
-  return { success: true, value: moved };
+    return document.success ? { success: true, value: { change: change, document: document.value } } : document;
+  });
 };
 
 const buildHeldContext = (inputs: BisectInputs): CandidateContext =>
@@ -287,6 +186,7 @@ const buildHeldContext = (inputs: BisectInputs): CandidateContext =>
     compiler: inputs.compiler,
     now: inputs.now,
     locked: buildHeldLockfile(inputs),
+    yankLiftedVersions: buildEarlierVersions(inputs),
   });
 };
 
@@ -355,46 +255,40 @@ const loadRemovedStarts = async (params: {
   base: LockfileFormat2;
 }): Promise<BellResult<ReplacedStart[]>> =>
 {
-  const loadDocument = buildHeldDocumentLoader(params.inputs);
-  const starts: ReplacedStart[] = [];
-
-  for (const change of listPackageChanges(params.inputs.earlier, params.inputs.current.packages))
+  const starts = listPackageChanges(params.inputs.earlier, params.inputs.current.packages).flatMap((change) =>
   {
     const startVersion = findLockedRegistryPackage(params.base, change.name)?.version ?? null;
 
-    if (change.kind !== 'removed' || startVersion === null || startVersion === change.leftVersion)
-    {
-      continue;
-    }
+    return change.kind !== 'removed' || startVersion === null || startVersion === change.leftVersion
+      ? []
+      : [{ name: change.name, earlierVersion: change.leftVersion, startVersion: startVersion }];
+  });
 
-    const document = await loadDocument(change.name);
+  return await collectEachResult(starts, async (start): Promise<BellResult<ReplacedStart>> =>
+  {
+    const document = await params.inputs.loadDocument(start.name);
 
     if (!document.success)
     {
       return document;
     }
 
-    starts.push({
-      name: change.name,
-      earlierVersion: change.leftVersion,
-      startVersion: startVersion,
-      refusal: findCombinedVersionRefusal({
-        context: params.context,
-        name: change.name,
-        document: document.value,
-        version: change.leftVersion,
-      }),
+    const refusal = findCombinedVersionRefusal({
+      context: params.context,
+      name: start.name,
+      document: document.value,
+      version: start.earlierVersion,
     });
-  }
 
-  return { success: true, value: starts };
+    return { success: true, value: { ...start, refusal: refusal } };
+  });
 };
 
 const searchNeeds = async (params: {
   inputs: BisectInputs;
   packages: SteppedPackage[];
   name: PackageName;
-}): Promise<BellResult<NeedsSearch>> =>
+}): Promise<BellResult<PackageNeeds>> =>
 {
   const versionsByName: VersionsByName = new Map(params.packages.map(({ change }) =>
   {
@@ -430,95 +324,19 @@ const searchNeeds = async (params: {
 const loadNeeds = async (
   inputs: BisectInputs,
   packages: SteppedPackage[],
-): Promise<BellResult<Map<PackageName, NeedsSearch>>> =>
+): Promise<BellResult<Map<PackageName, PackageNeeds>>> =>
 {
-  const needsByName = new Map<PackageName, NeedsSearch>();
-
-  for (const { change } of packages)
-  {
-    const needs = await searchNeeds({ inputs: inputs, packages: packages, name: change.name });
-
-    if (!needs.success)
+  const needs = await collectEachResult(
+    packages,
+    async ({ change }): Promise<BellResult<[PackageName, PackageNeeds]>> =>
     {
-      return needs;
-    }
+      const search = await searchNeeds({ inputs: inputs, packages: packages, name: change.name });
 
-    needsByName.set(change.name, needs.value);
-  }
+      return search.success ? { success: true, value: [change.name, search.value] } : search;
+    },
+  );
 
-  return { success: true, value: needsByName };
-};
-
-// The packages that need each other form one group.
-const buildChangeGroups = (
-  packages: SteppedPackage[],
-  needsByName: Map<PackageName, NeedsSearch>,
-): ChangeGroup[] =>
-{
-  const reachedByName = new Map(packages.map(({ change }) =>
-  {
-    const reachedNames = collectReachableNames({
-      startNames: [change.name],
-      getNextNames: (name) => needsByName.get(name)?.neededNames ?? [],
-    });
-
-    return [change.name, new Set(reachedNames.keys())];
-  }));
-  const isReaching = (from: PackageName, to: PackageName): boolean =>
-  {
-    return reachedByName.get(from)?.has(to) ?? false;
-  };
-
-  return packages.flatMap((stepped, i): ChangeGroup[] =>
-  {
-    const { name } = stepped.change;
-    const isMember = (other: SteppedPackage): boolean =>
-    {
-      return isReaching(name, other.change.name) && isReaching(other.change.name, name);
-    };
-
-    if (packages.slice(0, i).some(isMember))
-    {
-      return [];
-    }
-
-    const furtherMembers = packages.slice(i + 1).filter(isMember);
-    const memberNames = new Set([stepped, ...furtherMembers].map((member) => member.change.name));
-
-    return [{
-      packages: [stepped, ...furtherMembers],
-      neededNames: [...reachedByName.get(name) ?? []].filter((neededName) => !memberNames.has(neededName)),
-      isTiedToCurrent: needsByName.get(name)?.isTiedToCurrent ?? false,
-    }];
-  });
-};
-
-// Each behind what it needs, then those tied to the current graph last, then by name.
-const orderChangeGroups = (groups: ChangeGroup[]): ChangeGroup[] =>
-{
-  const waiting = groups.toSorted((left, right) =>
-  {
-    return Number(left.isTiedToCurrent) - Number(right.isTiedToCurrent)
-      || compareCodeUnits(left.packages[0].change.name, right.packages[0].change.name);
-  });
-  const ordered: ChangeGroup[] = [];
-  const orderedNames = new Set<PackageName>();
-
-  while (waiting.length > 0)
-  {
-    const nextAt = waiting.findIndex((group) => group.neededNames.every((name) => orderedNames.has(name)));
-    const [next] = waiting.splice(nextAt, 1);
-
-    if (nextAt === -1 || next === undefined)
-    {
-      throw new Error('Two changes of a bisect need each other, and stand as two.');
-    }
-
-    ordered.push(next);
-    next.packages.forEach(({ change }) => orderedNames.add(change.name));
-  }
-
-  return ordered;
+  return needs.success ? { success: true, value: new Map(needs.value) } : needs;
 };
 
 // From the version the package stands at to its current one.
@@ -530,16 +348,17 @@ const listVersionsAhead = (stepped: SteppedPackage, standing: StepVersions): Ver
 };
 
 // The first step that moves the package ahead, with the others of the group as near to where they stand as the resolver
-// finds them; null where it finds none. A version whose search fails, such as for a document that does not load, is passed
-// over too, since a version between the ends never ends the command.
+// finds them. It goes on behind a version whose search fails, such as for a document that does not load, since a version
+// between the ends never ends the command.
 const searchPackageStep = async (params: {
   inputs: BisectInputs;
   path: GroupPath;
   standing: StepVersions;
   stepped: SteppedPackage;
-}): Promise<StepVersions | null> =>
+}): Promise<StepSearch> =>
 {
   const { name } = params.stepped.change;
+  const failed: LeftOutVersion[] = [];
   const versionsAhead = params.path.packages.map((stepped): [PackageName, Version[]] =>
   {
     return [stepped.change.name, listVersionsAhead(stepped, params.standing)];
@@ -552,7 +371,14 @@ const searchPackageStep = async (params: {
       new Map([...params.path.outsideVersions, ...versionsAhead, [name, [version]]]),
     );
 
-    if (search.success && search.value.kind === 'found')
+    if (!search.success)
+    {
+      failed.push({ name: name, version: version, reason: { kind: 'unanswered', text: search.error.message } });
+
+      continue;
+    }
+
+    if (search.value.kind === 'found')
     {
       const { lockfile } = search.value.graph;
       const foundVersions = [...params.standing].map(([otherName, standingVersion]): [PackageName, Version] =>
@@ -561,11 +387,11 @@ const searchPackageStep = async (params: {
       });
 
       // The graph can lack the package itself, which stands at the version all the same.
-      return new Map([...foundVersions, [name, version]]);
+      return { step: new Map([...foundVersions, [name, version]]), failed: failed };
     }
   }
 
-  return null;
+  return { step: null, failed: failed };
 };
 
 const countMovedPackages = (from: StepVersions, to: StepVersions): number =>
@@ -573,38 +399,45 @@ const countMovedPackages = (from: StepVersions, to: StepVersions): number =>
   return [...to].filter(([name, version]) => from.get(name) !== version).length;
 };
 
-// Of the steps that move one of the packages ahead the one that moves the fewest, then that of the first package; null
-// where the resolver finds none.
+// Of the steps that move one of the packages ahead the one that moves the fewest, then that of the first package.
 const searchNearestStep = async (params: {
   inputs: BisectInputs;
   path: GroupPath;
   standing: StepVersions;
-}): Promise<StepVersions | null> =>
+}): Promise<StepSearch> =>
 {
-  const steps = await Promise.all(params.path.packages.map((stepped) =>
+  const searches = await Promise.all(params.path.packages.map((stepped) =>
   {
     return searchPackageStep({ ...params, stepped: stepped });
   }));
-  const [nearest] = steps
+  const [nearest] = searches
+    .map(({ step }) => step)
     .filter((step) => step !== null)
     .toSorted((left, right) => countMovedPackages(params.standing, left) - countMovedPackages(params.standing, right));
 
-  return nearest ?? null;
+  return { step: nearest ?? null, failed: searches.flatMap(({ failed }) => failed) };
 };
 
-const searchGroupSteps = async (inputs: BisectInputs, path: GroupPath): Promise<StepVersions[]> =>
+const searchGroupSteps = async (
+  inputs: BisectInputs,
+  path: GroupPath,
+): Promise<{ steps: StepVersions[]; failed: LeftOutVersion[]; }> =>
 {
   const current: StepVersions = new Map(path.packages.map(({ change }) => [change.name, change.tookVersion]));
   let standing: StepVersions = new Map(path.packages.map(({ change }) => [change.name, change.leftVersion]));
   const steps = [standing];
+  const failed: LeftOutVersion[] = [];
 
   while (countMovedPackages(standing, current) > 0)
   {
-    standing = await searchNearestStep({ inputs: inputs, path: path, standing: standing }) ?? current;
+    const search = await searchNearestStep({ inputs: inputs, path: path, standing: standing });
+
+    standing = search.step ?? current;
     steps.push(standing);
+    failed.push(...search.failed);
   }
 
-  return steps;
+  return { steps: steps, failed: failed };
 };
 
 // What the group needs stands at its current version, and every other change at its start, as for its needs.
@@ -620,33 +453,31 @@ const buildGroupPath = (group: ChangeGroup, packages: SteppedPackage[]): GroupPa
   return { packages: group.packages, outsideVersions: new Map(outsideVersions) };
 };
 
-const searchBisectChanges = async (inputs: BisectInputs, groups: ChangeGroup[]): Promise<BisectChange[]> =>
+const searchPlannedChanges = async (inputs: BisectInputs, groups: ChangeGroup[]): Promise<PlannedChange[]> =>
 {
   const packages = groups.flatMap((group) => group.packages);
 
-  return await Promise.all(groups.map(async (group): Promise<BisectChange> =>
+  return await Promise.all(groups.map(async (group): Promise<PlannedChange> =>
   {
     const [first, ...further] = group.packages;
     // A package that moves alone tries each of its versions, and the search of the state tells whether a graph holds it.
-    const steps: StepVersions[] = further.length === 0
-      ? first.versions.map((version) => new Map([[first.change.name, version]]))
+    const { steps, failed } = further.length === 0
+      ? { steps: first.versions.map((version): StepVersions => new Map([[first.change.name, version]])), failed: [] }
       : await searchGroupSteps(inputs, buildGroupPath(group, packages));
+    const needs = groups.flatMap((other, i) =>
+    {
+      return other.packages.some(({ change }) => group.neededNames.includes(change.name)) ? [i] : [];
+    });
 
-    return {
-      lastStep: steps.length - 1,
-      needs: groups.flatMap((other, i) =>
-      {
-        return other.packages.some(({ change }) => group.neededNames.includes(change.name)) ? [i] : [];
-      }),
-      packages: [first.change, ...further.map(({ change }) => change)],
-      steps: steps,
-    };
+    return { change: { lastStep: steps.length - 1, needs: needs, steps: steps }, failed: failed };
   }));
 };
 
-const listPassedOverVersions = (packages: SteppedPackage[], changes: BisectChange[]): LeftOutVersion[] =>
+// One failed search is enough to leave open whether other versions fit beside a version.
+const listSteplessVersions = (packages: SteppedPackage[], planned: PlannedChange[]): LeftOutVersion[] =>
 {
-  const steps = changes.flatMap((change) => change.steps);
+  const steps = planned.flatMap(({ change }) => change.steps);
+  const failed = planned.flatMap((plannedChange) => plannedChange.failed);
 
   return packages.flatMap(({ change, versions }) =>
   {
@@ -654,7 +485,8 @@ const listPassedOverVersions = (packages: SteppedPackage[], changes: BisectChang
       .filter((version) => !steps.some((step) => step.get(change.name) === version))
       .map((version): LeftOutVersion =>
       {
-        return { name: change.name, version: version, reason: { kind: 'passed-over' } };
+        return failed.find((leftOut) => leftOut.name === change.name && leftOut.version === version)
+          ?? { name: change.name, version: version, reason: { kind: 'passed-over' } };
       });
   });
 };
@@ -694,7 +526,7 @@ export const planBisect = async (inputs: BisectInputs): Promise<BellResult<Bisec
   const packages = planned.flatMap(({ stepped }) => stepped ?? []);
 
   // Without a graph for the base nothing says what a package needs, and the search of the states ends at the base.
-  const needsByName: BellResult<Map<PackageName, NeedsSearch>> = baseLockfile === null
+  const needsByName: BellResult<Map<PackageName, PackageNeeds>> = baseLockfile === null
     ? { success: true, value: new Map() }
     : await loadNeeds(inputs, packages);
 
@@ -713,29 +545,17 @@ export const planBisect = async (inputs: BisectInputs): Promise<BellResult<Bisec
   }
 
   const groups = orderChangeGroups(buildChangeGroups(packages, needsByName.value));
-  const changes = await searchBisectChanges(inputs, groups);
+  const plannedChanges = await searchPlannedChanges(inputs, groups);
   const replacedStarts = [...planned.flatMap(({ replacedStart }) => replacedStart ?? []), ...removedStarts.value];
 
   return {
     success: true,
     value: {
-      changes: changes,
+      changes: plannedChanges.map(({ change }) => change),
       replacedStarts: replacedStarts.toSorted((left, right) => compareCodeUnits(left.name, right.name)),
-      leftOut: [...packages.flatMap(({ leftOut }) => leftOut), ...listPassedOverVersions(packages, changes)],
+      leftOut: [...packages.flatMap(({ leftOut }) => leftOut), ...listSteplessVersions(packages, plannedChanges)],
     },
   };
-};
-
-export const getStepVersions = (change: BisectChange, step: number | undefined): StepVersions =>
-{
-  const versions = change.steps[step ?? 0];
-
-  if (versions === undefined)
-  {
-    throw new Error(`A change of the bisect holds no step ${step}.`);
-  }
-
-  return versions;
 };
 
 const buildStateVersions = (plan: BisectPlan, state: BisectState): VersionsByName =>
@@ -752,7 +572,7 @@ export const loadStateGraph = async (params: {
   state: BisectState;
 }): Promise<BellResult<StateGraphSearch>> =>
 {
-  if (params.plan.changes.every((change, i) => params.state[i] === change.lastStep))
+  if (findStateEnd(params.plan.changes, params.state) === 'current')
   {
     return { success: true, value: { kind: 'found', lockfile: params.inputs.current } };
   }
@@ -780,7 +600,7 @@ export const listStateVersions = (params: {
   state: BisectState;
   // null for a state without a graph.
   lockfile: LockfileFormat2 | null;
-}): BisectedVersion[] =>
+}): PackageAtVersion[] =>
 {
   const { lockfile } = params;
   const versions = params.plan.changes.flatMap((change, i) =>

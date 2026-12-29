@@ -7,14 +7,14 @@ import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures';
 import { listPackageNames } from '@rattlebell/contract/names';
+import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
 
 import type { LoadDocument, LocalPackage } from '../resolve/resolve.ts';
 import type { SpecAgedVersion } from './package-documents.ts';
 
+import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { toSpecName } from './dependency-commands.ts';
 import { buildSpecAgedPackageDocument, buildSpecIntegrity } from './package-documents.ts';
-
-export const specResolverNow = new Date('2026-06-01T00:00:00.000Z');
 
 export const specDocumentError: BellError = {
   code: 'registry-unreachable',
@@ -32,7 +32,7 @@ export const buildSpecDocuments = (packages: Record<string, SpecAgedVersion[]>):
 {
   return Object.entries(packages).map(([name, versions]) =>
   {
-    return buildSpecAgedPackageDocument({ name: name, now: specResolverNow, versions: versions });
+    return buildSpecAgedPackageDocument({ name: name, now: SPEC_NOW, versions: versions });
   });
 };
 
@@ -120,4 +120,10 @@ export const buildSpecVersionsLockfile = (params: {
     ...params.toolchains,
     packages: Object.fromEntries([...registryEntries, ...pathEntries]),
   });
+};
+
+// The locked version of each package of the registry, by name.
+export const getSpecLockedVersions = (lockfile: LockfileFormat2): Record<string, string> =>
+{
+  return Object.fromEntries(listLockedRegistryVersions(lockfile).map(({ name, version }) => [name, version]));
 };

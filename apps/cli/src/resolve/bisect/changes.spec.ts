@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
 import type { SpecAgedVersion } from '../../testing/package-documents.ts';
+import type { BisectPlan, LeftOutVersion } from './bisect-plan.ts';
 import type { SpecBisect } from './bisect.fixtures.ts';
-import type { BisectInputs, BisectPlan, StateGraphSearch } from './changes.ts';
+import type { BisectInputs, StateGraphSearch } from './changes.ts';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import {
@@ -14,9 +15,10 @@ import {
 
 import { getSpecError, getSpecValue } from '../../testing/bell-result.ts';
 import { buildSpecIntegrity } from '../../testing/package-documents.ts';
-import { listSpecVersions, specDocumentError } from '../../testing/resolver-world.ts';
+import { getSpecLockedVersions, listSpecVersions, specDocumentError } from '../../testing/resolver-world.ts';
+import { buildSpecLeftOut } from './bisect-result.fixtures.ts';
 import { bisectEndToOutcome } from './bisect-result.ts';
-import { buildSpecBisectInputs, getSpecLockedVersions } from './bisect.fixtures.ts';
+import { buildSpecBisectInputs, specHttpBeforeJson } from './bisect.fixtures.ts';
 import { listStateVersions, loadStateGraph, planBisect } from './changes.ts';
 
 const loadPlan = async (fixture: SpecBisect): Promise<{ inputs: BisectInputs; plan: BisectPlan; }> =>
@@ -52,14 +54,16 @@ const listSteps = (plan: BisectPlan): Record<string, string>[][] =>
   return plan.changes.map((change) => change.steps.map((versions) => Object.fromEntries(versions)));
 };
 
-// Each change as the versions of its packages, with the names of the packages it needs.
+// Each change as the first and the last version of its packages, with the first package of each change it needs.
 const listChanges = (plan: BisectPlan): { versions: string[]; needs: string[]; }[] =>
 {
-  return plan.changes.map((change) =>
+  const names = listSteps(plan).map(([start = {}]) => Object.keys(start));
+
+  return listSteps(plan).map((steps, i) =>
   {
     return {
-      versions: change.packages.map(({ name, leftVersion, tookVersion }) => `${name} ${leftVersion} ${tookVersion}`),
-      needs: change.needs.map((index) => plan.changes[index]?.packages[0].name ?? 'none'),
+      versions: Object.entries(steps[0] ?? {}).map(([name, start]) => `${name} ${start} ${steps.at(-1)?.[name]}`),
+      needs: (plan.changes[i]?.needs ?? []).map((index) => names[index]?.[0] ?? 'none'),
     };
   });
 };
@@ -97,19 +101,6 @@ const httpWithJson: SpecBisect = {
   },
 };
 
-// http moves by a version of its own before the two have to move together.
-const httpBeforeJson: SpecBisect = {
-  ...httpWithJson,
-  packages: {
-    ...httpWithJson.packages,
-    http: [
-      { version: '1.0.0', dependencies: { json: '^1.0.0' } },
-      { version: '1.5.0', dependencies: { json: '^1.0.0' } },
-      { version: '2.0.0', dependencies: { json: '^2.0.0' } },
-    ],
-  },
-};
-
 const contradictingPackages = buildContradictingVersions(13);
 
 describe('planBisect', () =>
@@ -119,10 +110,7 @@ describe('planBisect', () =>
     const { plan } = await loadPlan(jsonAndYaml);
 
     expect(plan).toMatchObject({
-      changes: [
-        { lastStep: 3, needs: [], packages: [{ name: 'json' }] },
-        { lastStep: 1, needs: [], packages: [{ name: 'yaml' }] },
-      ],
+      changes: [{ lastStep: 3, needs: [] }, { lastStep: 1, needs: [] }],
       replacedStarts: [],
       leftOut: [],
     });
@@ -360,7 +348,7 @@ describe('planBisect', () =>
 
   it('steps through the versions of packages that only fit together, the nearest that fit first', async () =>
   {
-    const { inputs, plan } = await loadPlan(httpBeforeJson);
+    const { inputs, plan } = await loadPlan(specHttpBeforeJson);
     const stepNumbers = Array.from({ length: (plan.changes[0]?.lastStep ?? 0) + 1 }, (_, step) => step);
     const steps = await Promise.all(stepNumbers.map(async (step) =>
     {
@@ -382,9 +370,9 @@ describe('planBisect', () =>
   it('steps down through a downgrade of packages that only fit together', async () =>
   {
     const { plan } = await loadPlan({
-      ...httpBeforeJson,
-      earlier: httpBeforeJson.current,
-      current: httpBeforeJson.earlier,
+      ...specHttpBeforeJson,
+      earlier: specHttpBeforeJson.current,
+      current: specHttpBeforeJson.earlier,
     });
 
     expect(listSteps(plan)).toEqual([[
@@ -439,14 +427,14 @@ describe('planBisect', () =>
     expect(getSpecLockedVersions(getLockfile(middle))).toEqual({ http: '1.5.0', json: '1.0.0', text: '2.0.0' });
   });
 
-  it.each<{ title: string; http: SpecAgedVersion[]; passedOver: string; }>([
+  it.each<{ title: string; http: SpecAgedVersion[]; leftOut: LeftOutVersion; }>([
     {
       title: 'that no version of the others fits beside',
       http: [
         { version: '1.0.0', dependencies: { json: '~1.0.0' } },
         { version: '2.0.0', dependencies: { json: '^2.0.0' } },
       ],
-      passedOver: 'json 1.1.0',
+      leftOut: buildSpecLeftOut('json', '1.1.0', { kind: 'passed-over' }),
     },
     {
       title: 'whose dependency does not load',
@@ -455,17 +443,16 @@ describe('planBisect', () =>
         { version: '1.5.0', dependencies: { json: '^1.0.0', zlib: '*' } },
         { version: '2.0.0', dependencies: { json: '^2.0.0' } },
       ],
-      passedOver: 'http 1.5.0',
+      leftOut: buildSpecLeftOut('http', '1.5.0', { kind: 'unanswered', text: specDocumentError.message }),
     },
-  ])('passes over a version of a group $title, and lists it', async ({ http, passedOver }) =>
+  ])('steps over a version of a group $title, and says why', async ({ http, leftOut }) =>
   {
     const { plan } = await loadPlan({
       ...httpWithJson,
       packages: { http: http, json: listSpecVersions('1.0.0', '1.1.0', '2.0.0') },
     });
 
-    expect(plan.leftOut.map(({ name, version, reason }) => `${name} ${version} ${reason.kind}`))
-      .toEqual([`${passedOver} passed-over`]);
+    expect(plan.leftOut).toEqual([leftOut]);
     expect(listSteps(plan)[0]?.at(-1)).toEqual({ http: '2.0.0', json: '2.0.0' });
   });
 
@@ -481,49 +468,6 @@ describe('planBisect', () =>
       { versions: ['json 1.0.0 2.0.0'], needs: [] },
     ]);
   });
-
-  it('puts a change whose search gave up behind every other one but those that need it', async () =>
-  {
-    const names = Object.keys(contradictingPackages);
-    const oldestVersions = Object.fromEntries(names.map((name) => [name, '0.1.0']));
-    // Beside a contradicting version none of the others stands at its oldest one, so only all of the oldest fit.
-    const trappingPackages: SpecBisect['packages'] = Object.fromEntries(
-      Object.entries(contradictingPackages).map(([name, versions]) =>
-      {
-        const trappingVersions = versions.map(({ version, dependencies }) =>
-        {
-          const ranges = Object.entries(dependencies).map(([below, range]): [string, string] =>
-          {
-            return [below, `>=1.0.0 ${range}`];
-          });
-
-          return { version: version, dependencies: Object.fromEntries(ranges) };
-        });
-
-        return [name, [...trappingVersions, { version: '0.1.0' }]];
-      }),
-    );
-    const { plan } = await loadPlan({
-      project: { dependencies: { http: '*', json: '*', yaml: '*' } },
-      packages: {
-        ...trappingPackages,
-        http: [{ version: '1.0.0' }, { version: '2.0.0', dependencies: { json: '^2.0.0', ...oldestVersions } }],
-        json: [
-          { version: '1.0.0' },
-          { version: '2.0.0', dependencies: Object.fromEntries(names.map((name) => [name, '*'])) },
-        ],
-        yaml: listSpecVersions('1.0.0', '1.1.0'),
-      },
-      earlier: { http: '1.0.0', json: '1.0.0', yaml: '1.0.0' },
-      current: { http: '2.0.0', json: '2.0.0', yaml: '1.1.0' },
-    });
-
-    expect(listChanges(plan)).toEqual([
-      { versions: ['yaml 1.0.0 1.1.0'], needs: [] },
-      { versions: ['json 1.0.0 2.0.0'], needs: [] },
-      { versions: ['http 1.0.0 2.0.0'], needs: ['json'] },
-    ]);
-  }, 30_000);
 
   it.each<{ title: string; fixture: SpecBisect; end: string; }>([
     {

@@ -1,7 +1,7 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageAtVersion, PackageName } from '@rattlebell/contract/names';
 import type { CombinedVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
@@ -12,7 +12,7 @@ import { buildCandidateContext, findCombinedVersionRefusal } from '@rattlebell/r
 import type { PackageChange } from '../../lib/locked-packages.ts';
 import type { TakingCall } from '../release-age-exclusion.ts';
 import type { ProjectGraphSearch, ProjectGraphSearchUnsuccessful } from '../resolve.ts';
-import type { BisectedVersion, BisectInputs } from './changes.ts';
+import type { BisectInputs } from './changes.ts';
 import type { RestoredChange } from './found-culprits.ts';
 
 import { listPackageChanges } from '../../lib/locked-packages.ts';
@@ -51,7 +51,7 @@ type RestoreCall = {
   change: RestoredChange;
   list: TakingCall['list'];
   // Those of the change that the call names.
-  packages: BisectedVersion[];
+  packages: PackageAtVersion[];
 };
 
 const getCallList = (root: ProjectManifest, name: PackageName): TakingCall['list'] =>
@@ -124,6 +124,9 @@ const isChangeRestored = (lockfile: LockfileFormat2, change: RestoredChange): bo
   return change.packages.every(({ name, version }) =>
   {
     return (findLockedRegistryPackage(lockfile, name)?.version ?? version) === version;
+  }) && change.broughtAlong.every(({ name, version }) =>
+  {
+    return findLockedRegistryPackage(lockfile, name)?.version !== version;
   });
 };
 

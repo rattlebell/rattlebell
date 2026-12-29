@@ -3,18 +3,19 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import type { EarlierLockfileOrigin } from '../../lib/earlier-lockfile.ts';
 import type { VersionsComparison } from '../contracts/contract-change.ts';
-import type { BisectPlan, ReplacedStart } from './changes.ts';
+import type { BisectPlan, ReplacedStart } from './bisect-plan.ts';
 import type { BisectStateRecord, FoundCulprit, FoundPackage } from './found-culprits.ts';
 import type { Restore } from './restore.ts';
 import type {
-  BisectEnd,
   BisectEndCurrentUnanswered,
   BisectEndEarlierUnanswered,
   BisectEndFound,
   BisectEndNothingBroken,
+  BisectEndWithoutFind,
 } from './search.ts';
 
 import { INTERRUPTED_EXIT_STATUS } from '../../lib/interrupted-exit-status.ts';
+import { getStepVersions } from './bisect-plan.ts';
 
 type CulpritComparisonCompared = VersionsComparison & {
   kind: 'compared';
@@ -89,16 +90,36 @@ export type BisectResult = {
   outcome: BisectOutcome;
 };
 
-// Of every package of the changes, such as those of openPartners.
+// Of every package of the changes.
 export const listChangeNames = (plan: BisectPlan, indexes: number[]): PackageName[] =>
 {
-  return indexes.flatMap((index) => plan.changes[index]?.packages.map(({ name }) => name) ?? []);
+  return indexes.flatMap((index) =>
+  {
+    const change = plan.changes[index];
+
+    return change === undefined ? [] : [...getStepVersions(change, 0).keys()];
+  });
+};
+
+// A partner the culprits name already, since it came into the graph with one of them, is no open one.
+export const listOpenPartnerNames = (params: {
+  plan: BisectPlan;
+  end: BisectEndFound;
+  culprits: FoundCulprit[];
+}): PackageName[] =>
+{
+  const namedNames = new Set(params.culprits.flatMap(({ packages, broughtAlong }) =>
+  {
+    return [...packages, ...broughtAlong].map(({ name }) => name);
+  }));
+
+  return listChangeNames(params.plan, params.end.openPartners).filter((name) => !namedNames.has(name));
 };
 
 // Of a search that found no change; one that did ends with what the run knows of it beside the states.
 export const bisectEndToOutcome = (
   plan: BisectPlan,
-  end: Exclude<BisectEnd, BisectEndFound>,
+  end: BisectEndWithoutFind,
 ): Exclude<BisectOutcome, BisectOutcomeFound | BisectOutcomeInterrupted> =>
 {
   switch (end.kind)

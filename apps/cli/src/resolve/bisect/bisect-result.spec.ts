@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { BisectOutcome } from './bisect-result.ts';
-import type { BisectPlan } from './changes.ts';
-import type { BisectEnd, BisectEndFound } from './search.ts';
+import type { BisectPlan } from './bisect-plan.ts';
+import type { BisectOutcome, Culprit } from './bisect-result.ts';
+import type { BisectEndWithoutFind } from './search.ts';
 
 import {
   buildSpecBisectResult,
@@ -11,12 +11,14 @@ import {
   buildSpecFoundOutcome,
   buildSpecReplacedStart,
 } from './bisect-result.fixtures.ts';
-import { bisectEndToOutcome, getBisectExitStatus, listChangeNames } from './bisect-result.ts';
-import { specBisectPlan } from './bisect.fixtures.ts';
+import { bisectEndToOutcome, getBisectExitStatus, listChangeNames, listOpenPartnerNames } from './bisect-result.ts';
+import { listSpecBisectedVersions, specBisectPlan } from './bisect.fixtures.ts';
 
 const planWithReplacedStart: BisectPlan = {
   ...specBisectPlan,
-  replacedStarts: [buildSpecReplacedStart(['json', '0.9.0', '1.0.0'], null)],
+  replacedStarts: [
+    buildSpecReplacedStart({ name: 'json', earlierVersion: '0.9.0', startVersion: '1.0.0', refusal: null }),
+  ],
 };
 
 describe('listChangeNames', () =>
@@ -28,9 +30,37 @@ describe('listChangeNames', () =>
   });
 });
 
+describe('listOpenPartnerNames', () =>
+{
+  it('leaves out a package that a culprit names already', () =>
+  {
+    const yaml = buildSpecCulpritPackage({ name: 'yaml', lastGoodVersion: '2.0.0', firstBadVersion: '1.0.0' });
+    const listNames = (culprit: Culprit): string[] =>
+    {
+      return listOpenPartnerNames({
+        plan: specBisectPlan,
+        end: {
+          kind: 'found',
+          found: [{ index: 1, goodState: [3, 0], badState: [3, 1] }],
+          openPartners: [0],
+        },
+        culprits: [culprit],
+      });
+    };
+
+    expect(listNames(buildSpecCulprit([yaml]))).toEqual(['http', 'json']);
+    expect(listNames(buildSpecCulprit([yaml], { broughtAlong: listSpecBisectedVersions({ json: '2.0.0' }) })))
+      .toEqual(['http']);
+    expect(listNames(buildSpecCulprit([
+      yaml,
+      buildSpecCulpritPackage({ name: 'http', lastGoodVersion: '1.0.0', firstBadVersion: '3.0.0' }),
+    ]))).toEqual(['json']);
+  });
+});
+
 describe('bisectEndToOutcome', () =>
 {
-  it.each<{ end: Exclude<BisectEnd, BisectEndFound>; outcome: object; replacedOutcome: object; }>([
+  it.each<{ end: BisectEndWithoutFind; outcome: object; replacedOutcome: object; }>([
     {
       end: { kind: 'nothing-broken' },
       outcome: { kind: 'nothing-broken' },
@@ -71,7 +101,9 @@ describe('bisectEndToOutcome', () =>
 
 describe('getBisectExitStatus', () =>
 {
-  const culprit = buildSpecCulprit([buildSpecCulpritPackage(['json', '1.0.0', '2.0.0'])]);
+  const culprit = buildSpecCulprit([
+    buildSpecCulpritPackage({ name: 'json', lastGoodVersion: '1.0.0', firstBadVersion: '2.0.0' }),
+  ]);
 
   it.each<{ outcome: BisectOutcome; status: number; }>([
     { outcome: { kind: 'nothing-broken' }, status: 0 },

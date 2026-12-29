@@ -1,11 +1,13 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { PackageAtVersion } from '@rattlebell/contract/names';
 import type { ProofPackage } from '@rattlebell/proof-system/proof-project';
 import type { CrateAnswer, InstalledProofToolchain, PackagePrograms } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
 import type { EarlierLockfileOrigin } from '../lib/earlier-lockfile.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
+import type { BisectPlan } from '../resolve/bisect/bisect-plan.ts';
 import type {
   BisectOutcome,
   BisectResult,
@@ -13,10 +15,11 @@ import type {
   CulpritComparison,
   CulpritPackage,
 } from '../resolve/bisect/bisect-result.ts';
-import type { BisectedVersion, BisectInputs, BisectPlan } from '../resolve/bisect/changes.ts';
+import type { BisectInputs } from '../resolve/bisect/changes.ts';
 import type {
   BisectStateRecord,
   FoundPackage,
+  FoundSearch,
   RecordedState,
   RestoredChange,
 } from '../resolve/bisect/found-culprits.ts';
@@ -43,7 +46,8 @@ import { nameEachMissingDocument } from '../lib/offline.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { copySourceFiles } from '../lib/source-files.ts';
 import { runInNewWorkFolder, runInStoreWorkFolder } from '../lib/work-folder.ts';
-import { bisectEndToOutcome, listChangeNames } from '../resolve/bisect/bisect-result.ts';
+import { getStepVersions } from '../resolve/bisect/bisect-plan.ts';
+import { bisectEndToOutcome, listOpenPartnerNames } from '../resolve/bisect/bisect-result.ts';
 import { listStateVersions, loadStateGraph, planBisect } from '../resolve/bisect/changes.ts';
 import {
   buildProvedRecord,
@@ -52,13 +56,7 @@ import {
   recordToAnswer,
 } from '../resolve/bisect/found-culprits.ts';
 import { loadRestore } from '../resolve/bisect/restore.ts';
-import {
-  buildBaseState,
-  buildCurrentState,
-  countProofsAtMost,
-  findNextMove,
-  isSameState,
-} from '../resolve/bisect/search.ts';
+import { buildBaseState, countProofsAtMost, findNextMove, findStateEnd } from '../resolve/bisect/search.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
 import { DIFF_COMMAND_TEXT, loadContractsComparison, loadVersionContracts } from './contracts-documents.ts';
 import { openLockedProofRun } from './project-run.ts';
@@ -132,7 +130,7 @@ type FinishedSearch = {
 type StateGraph = {
   state: BisectState;
   lockfile: LockfileFormat2;
-  versions: BisectedVersion[];
+  versions: PackageAtVersion[];
 };
 
 const planEnds = async (inputs: BisectInputs): Promise<BellResult<PlannedBisect>> =>
@@ -218,16 +216,14 @@ const copyOwnPackages = async (
 };
 
 // The packages that stand past their start, in the order of the plan.
-const formatMovedPackages = (plan: BisectPlan, versions: BisectedVersion[]): string =>
+const formatMovedPackages = (plan: BisectPlan, versions: PackageAtVersion[]): string =>
 {
   if (plan.changes.length === 0)
   {
     return 'the project as it stands';
   }
 
-  const startVersions = new Map(
-    plan.changes.flatMap((change) => change.packages).map(({ name, leftVersion }) => [name, leftVersion]),
-  );
+  const startVersions = new Map(plan.changes.flatMap((change) => [...getStepVersions(change, 0)]));
   const movedTexts = versions
     .filter(({ name, version }) => startVersions.get(name) !== version)
     .map(({ name, version }) => formatPackageVersionDisplayName(name, version));
@@ -245,7 +241,7 @@ const formatMoreProofsNotice = (recorded: RecordedState[]): string =>
     : 'More proofs than announced: the packages at fault fail only together.';
 };
 
-const reportProofStart = (run: BisectRun, progress: SearchProgress, versions: BisectedVersion[]): void =>
+const reportProofStart = (run: BisectRun, progress: SearchProgress, versions: PackageAtVersion[]): void =>
 {
   const proofNumber = progress.startedProofCount;
 
@@ -265,9 +261,15 @@ const reportProofStart = (run: BisectRun, progress: SearchProgress, versions: Bi
 
 const formatMismatchFix = (plan: BisectPlan, state: BisectState): string =>
 {
-  return isSameState(state, buildCurrentState(plan.changes))
-    ? `Take another version of the package into the project, then run \`${BISECT_COMMAND_TEXT}\` again.`
-    : OTHER_EARLIER_LOCKFILE_FIX;
+  switch (findStateEnd(plan.changes, state))
+  {
+    case 'current':
+      return `Take another version of the package into the project, then run \`${BISECT_COMMAND_TEXT}\` again.`;
+    case 'base':
+      return OTHER_EARLIER_LOCKFILE_FIX;
+    case null:
+      return `Nothing to do: \`${BISECT_COMMAND_TEXT}\` steps over a version between the two lockfiles that it cannot prove.`;
+  }
 };
 
 const proveState = async (params: {
@@ -328,16 +330,13 @@ const formatMissingGraph = (search: ProjectGraphSearchUnsuccessful): string =>
 const settleFailedState = (params: {
   run: BisectRun;
   state: BisectState;
-  versions: BisectedVersion[];
+  versions: PackageAtVersion[];
   error: BellError;
 }): BellResult<BisectStateRecord> =>
 {
-  const ends = [buildBaseState(params.run.plan.changes), buildCurrentState(params.run.plan.changes)];
-  const isEnd = ends.some((end) => isSameState(end, params.state));
-
-  return isEnd
-    ? { success: false, error: params.error }
-    : { success: true, value: { kind: 'not-proved', versions: params.versions, reason: params.error.message } };
+  return findStateEnd(params.run.plan.changes, params.state) === null
+    ? { success: true, value: { kind: 'not-proved', versions: params.versions, reason: params.error.message } }
+    : { success: false, error: params.error };
 };
 
 // The same text for two states of the same packages; the own packages are the same in every state.
@@ -503,8 +502,9 @@ const loadFoundOutcome = async (
   end: BisectEndFound,
 ): Promise<BisectOutcome> =>
 {
-  const foundCulprits = listFoundCulprits({ plan: run.plan, found: end.found, recorded: recorded });
-  const restore = await loadSettledRestore(run, listRestoredChanges(run.plan, end.found));
+  const search: FoundSearch = { plan: run.plan, found: end.found, recorded: recorded };
+  const foundCulprits = listFoundCulprits(search);
+  const restore = await loadSettledRestore(run, listRestoredChanges(search));
   const culprits = await mapEachInTurn(foundCulprits, async (culprit): Promise<Culprit> =>
   {
     const packages = await mapEachInTurn(culprit.packages, async (found): Promise<CulpritPackage> =>
@@ -518,7 +518,7 @@ const loadFoundOutcome = async (
   return {
     kind: 'found',
     culprits: culprits,
-    openPartners: listChangeNames(run.plan, end.openPartners),
+    openPartners: listOpenPartnerNames({ plan: run.plan, end: end, culprits: foundCulprits }),
     restore: restore,
   };
 };

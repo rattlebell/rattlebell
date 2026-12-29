@@ -36,19 +36,19 @@ import {
   buildContradictingRootRanges,
   buildContradictingVersions,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
+import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
 import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refusals.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecAgedPackageDocument, buildSpecIntegrity, SPEC_OLD_HOURS_AGO } from '../testing/package-documents.ts';
+import { getSpecLockedVersions } from '../testing/resolver-world.ts';
 import {
   loadNeededReleaseAgeExclusions,
   resolveDependencies,
   searchNeededReleaseAgeExclusions,
   searchProjectGraph,
 } from './resolve.ts';
-
-const NOW = new Date('2026-06-01T00:00:00.000Z');
 
 type ManifestFixture = {
   name?: string;
@@ -67,7 +67,7 @@ type Registry = {
 
 const buildPackageDocument = (name: string, versions: SpecAgedVersion[]): PackageDocument =>
 {
-  return buildSpecAgedPackageDocument({ name: name, now: NOW, versions: versions });
+  return buildSpecAgedPackageDocument({ name: name, now: SPEC_NOW, versions: versions });
 };
 
 // A document whose versions nobody asked a check of.
@@ -162,7 +162,7 @@ const resolveWith = (params: {
     compiler: params.compiler ?? null,
     locals: buildLocals(params.locals ?? {}),
     loadDocument: buildRegistry(params.documents).loadDocument,
-    now: NOW,
+    now: SPEC_NOW,
     young: params.young ?? { kind: 'wait' },
     locked: params.locked ?? null,
     released: new Set((params.released ?? []).map((name) => packageNameSchema.parse(name))),
@@ -318,7 +318,7 @@ describe('resolveDependencies', () =>
       compiler: null,
       locals: {},
       loadDocument: registry.loadDocument,
-      now: NOW,
+      now: SPEC_NOW,
       young: { kind: 'wait' },
       locked: null,
       released: new Set(),
@@ -1787,7 +1787,7 @@ describe('loadNeededReleaseAgeExclusions', () =>
       compiler: null,
       locals: {},
       loadDocument: buildRegistry(params.documents).loadDocument,
-      now: NOW,
+      now: SPEC_NOW,
       locked: params.locked ?? null,
       released: new Set(params.released.map((name) => packageNameSchema.parse(name))),
     });
@@ -2023,7 +2023,7 @@ describe('searchNeededReleaseAgeExclusions', () =>
       compiler: null,
       locals: {},
       loadDocument: buildRegistry(documents).loadDocument,
-      now: NOW,
+      now: SPEC_NOW,
       locked: null,
       released: new Set([packageNameSchema.parse('json')]),
       budget: budget,
@@ -2067,7 +2067,7 @@ describe('searchProjectGraph', () =>
       compiler: null,
       locals: buildLocals(fixture.locals ?? {}),
       loadDocument: buildRegistry(fixture.documents).loadDocument,
-      now: NOW,
+      now: SPEC_NOW,
       locked: fixture.locked === undefined ? null : buildLockfile(fixture.locked),
       young: fixture.young ?? { kind: 'wait' },
       targets: new Set((fixture.targets ?? []).map((name) => packageNameSchema.parse(name))),
@@ -2115,7 +2115,7 @@ describe('searchProjectGraph', () =>
       compiler: null,
       locals: {},
       loadDocument: buildRegistry([twoMajorsDocument]).loadDocument,
-      now: NOW,
+      now: SPEC_NOW,
       locked: null,
       young: { kind: 'wait' as const },
       targets: new Set<PackageName>(),
@@ -2651,12 +2651,8 @@ describe('resolveDependencies with accepted combinations', () =>
   ])('$title', async (example) =>
   {
     const result = await resolveWith(example.project);
-    const registryEntries = Object.entries(expectResolution(result).packages).flatMap(([name, entry]) =>
-    {
-      return entry.source === 'registry' ? [[name, entry.version]] : [];
-    });
 
-    expect(Object.fromEntries(registryEntries)).toEqual(example.versions);
+    expect(getSpecLockedVersions(expectResolution(result))).toEqual(example.versions);
     expect(expectPassedOver(result)).toEqual(example.passedOver);
   });
 

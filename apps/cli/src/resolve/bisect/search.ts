@@ -60,13 +60,14 @@ export type BisectEndFound = {
   openPartners: number[];
 };
 
-export type BisectEnd =
+export type BisectEndWithoutFind =
   | BisectEndNothingBroken
   | BisectEndCurrentUnanswered
   | BisectEndBaseRefused
   | BisectEndEarlierUnanswered
-  | BisectEndChangesUnanswered
-  | BisectEndFound;
+  | BisectEndChangesUnanswered;
+
+export type BisectEnd = BisectEndWithoutFind | BisectEndFound;
 
 type BisectMoveProve = {
   kind: 'prove';
@@ -265,9 +266,21 @@ export const buildBaseState = (changes: SearchedChange[]): BisectState =>
 };
 
 // Every change at its last step.
-export const buildCurrentState = (changes: SearchedChange[]): BisectState =>
+const buildCurrentState = (changes: SearchedChange[]): BisectState =>
 {
   return changes.map((change) => change.lastStep);
+};
+
+// Which end of the search the state is, null for one between them. Where nothing moved, both ends are one state, the
+// current one.
+export const findStateEnd = (changes: SearchedChange[], state: BisectState): 'current' | 'base' | null =>
+{
+  if (isSameState(state, buildCurrentState(changes)))
+  {
+    return 'current';
+  }
+
+  return isSameState(state, buildBaseState(changes)) ? 'base' : null;
 };
 
 // The caller asks for a state, adds its answer, and calls again until the search ends.

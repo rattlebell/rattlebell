@@ -16,6 +16,7 @@ import {
   buildSpecUnprovedState,
   specWideRestore,
 } from '../resolve/bisect/bisect-result.fixtures.ts';
+import { listSpecBisectedVersions } from '../resolve/bisect/bisect.fixtures.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { specAcceptedAnswer, specRefusedAnswer } from '../testing/proof-system.ts';
@@ -26,9 +27,18 @@ const drawSpecBisect = (result: BisectResult, isVerbose = false): { person: stri
   return drawSpecResult({ blocks: listBisectBlocks }, result, { isVerbose: isVerbose });
 };
 
-const geometry = buildSpecCulpritPackage(['geometry', '2.0.0', '2.1.0']);
-const uncomparedGeometry = buildSpecCulpritPackage(['geometry', '2.0.0', '2.1.0'], 'The run was interrupted.');
-const uncomparedHttp = buildSpecCulpritPackage(['acme__http', '2.0.0', '3.0.0'], 'The run was interrupted.');
+const geometryVersions = { name: 'geometry', lastGoodVersion: '2.0.0', firstBadVersion: '2.1.0' };
+const geometry = buildSpecCulpritPackage(geometryVersions);
+const uncomparedGeometry = buildSpecCulpritPackage({
+  ...geometryVersions,
+  notComparedReason: 'The run was interrupted.',
+});
+const uncomparedHttp = buildSpecCulpritPackage({
+  name: 'acme__http',
+  lastGoodVersion: '2.0.0',
+  firstBadVersion: '3.0.0',
+  notComparedReason: 'The run was interrupted.',
+});
 
 const refusedState = buildSpecProvedState({ geometry: '2.1.0', yaml: '1.4.0' }, specRefusedAnswer);
 const acceptedState = buildSpecProvedState({ geometry: '2.0.0', yaml: '1.3.0' }, specAcceptedAnswer);
@@ -143,7 +153,7 @@ ${NEXT_PERSON}
 
     expect(drawSpecBisect(result)).toEqual({
       plain: `geometry 2.1.0 and @acme/http 3.0.0 break the proof
-  The last versions that prove are geometry 2.0.0 and @acme/http 2.0.0
+  The last versions a proof accepted are geometry 2.0.0 and @acme/http 2.0.0
   No proof told these packages apart, so nothing tells which of them is at fault
 
 Not proved with geometry 2.1.0 and @acme/http 3.0.0:
@@ -161,7 +171,7 @@ ${REST_PLAIN}
 `,
       person: `
   ✗ geometry 2.1.0 and @acme/http 3.0.0 break the proof
-    The last versions that prove are geometry 2.0.0 and @acme/http 2.0.0
+    The last versions a proof accepted are geometry 2.0.0 and @acme/http 2.0.0
     No proof told these packages apart, so nothing tells which of them is at fault
 
   Not proved with geometry 2.1.0 and @acme/http 3.0.0
@@ -230,13 +240,37 @@ ${NEXT_PERSON}
     });
   });
 
+  it('stands with each package that came into the project only with it', () =>
+  {
+    const bringing = buildSpecCulprit([uncomparedGeometry], {
+      broughtAlong: listSpecBisectedVersions({ yaml: '1.4.0' }),
+    });
+    const single = buildSpecBisectResult(buildSpecFoundOutcome([bringing]));
+    const several = buildSpecBisectResult(
+      buildSpecFoundOutcome([bringing, buildSpecCulprit([uncomparedHttp])]),
+    );
+
+    expect(drawSpecBisect(single).plain).toContain(`geometry 2.1.0 breaks the proof
+  The last version that proves is geometry 2.0.0
+  yaml 1.4.0 came into the project only with geometry 2.1.0, so it can be at fault as well
+`);
+    expect(drawSpecBisect(several).plain).toContain(`geometry and @acme/http break the proof only together
+  First without a proof: geometry 2.1.0, last with one: geometry 2.0.0
+  yaml 1.4.0 came into the project only with geometry 2.1.0, so it can be at fault as well
+  First without a proof: @acme/http 3.0.0, last with one: @acme/http 2.0.0
+`);
+  });
+
   it('stands with what stays open: a version left out, a partner, and a state without an answer', () =>
   {
-    const culprit = buildSpecCulprit([uncomparedGeometry], [
-      buildSpecLeftOut('geometry', '2.0.1', { kind: 'yanked' }),
-      buildSpecLeftOut('geometry', '2.0.2', { kind: 'unanswered', text: 'The download failed.' }),
-      buildSpecLeftOut('geometry', '2.0.3', { kind: 'passed-over' }),
-    ]);
+    const culprit = buildSpecCulprit([uncomparedGeometry], {
+      leftOut: [
+        buildSpecLeftOut('geometry', '2.0.1', { kind: 'yanked' }),
+        buildSpecLeftOut('geometry', '2.0.2', { kind: 'unanswered', text: 'The download failed.' }),
+        buildSpecLeftOut('geometry', '2.0.3', { kind: 'passed-over' }),
+        buildSpecLeftOut('geometry', '2.0.4', { kind: 'not-held' }),
+      ],
+    });
     const result = buildSpecBisectResult(
       buildSpecFoundOutcome([culprit], {
         openPartners: [toSpecName('yaml'), toSpecName('acme__http')],
@@ -253,10 +287,11 @@ ${GEOMETRY_GOAL_PLAIN}
 
 ${GEOMETRY_UNCOMPARED_PLAIN}
 
-warning  Left out: 3 versions between the last that proves and the first that does not
+warning  Left out: 4 versions between the last that proves and the first that does not
   geometry 2.0.1: yanked
   geometry 2.0.2: no answer. The download failed.
   geometry 2.0.3: not tried, since no versions of the other packages were found that fit beside it
+  geometry 2.0.4: not tried, since the last set of versions that proves does not hold the package
   The first version that breaks the proof can be one of them
 warning  One more package may belong to it
   It can be one of these: yaml, @acme/http
@@ -288,11 +323,12 @@ ${GEOMETRY_GOAL_PERSON}
 
 ${GEOMETRY_UNCOMPARED_PERSON}
 
-  ▲ Left out: 3 versions between the last that proves and the first that does not
+  ▲ Left out: 4 versions between the last that proves and the first that does not
     geometry 2.0.1: yanked
     geometry 2.0.2: no answer. The download failed.
     geometry 2.0.3: not tried, since no versions of the other packages were found that fit beside
     it
+    geometry 2.0.4: not tried, since the last set of versions that proves does not hold the package
     The first version that breaks the proof can be one of them
 
   ▲ One more package may belong to it
@@ -332,9 +368,9 @@ ${NEXT_PERSON}
       title: 'no graph',
       restore: { kind: 'none', refusal: { kind: 'no-graph' } },
       plain: `  No call of \`bell add\` brings the project back
-  No versions were found that fit together with the last one that proves`,
+  None was found that leads to versions that fit together and that a proof accepted`,
       person: `    No call of b add brings the project back
-    No versions were found that fit together with the last one that proves`,
+    None was found that leads to versions that fit together and that a proof accepted`,
     },
     {
       title: 'a search that gave up',
@@ -546,8 +582,13 @@ Versions tried:
     const result = buildSpecBisectResult({ kind: 'earlier-unreachable' }, {
       states: [refusedState, { ...refusedState, versions: acceptedState.versions }],
       replacedStarts: [
-        buildSpecReplacedStart(['geometry', '1.9.0', '2.0.0'], null),
-        buildSpecReplacedStart(['yaml', '1.2.0', '1.3.0'], { kind: 'yanked' }),
+        buildSpecReplacedStart({ name: 'geometry', earlierVersion: '1.9.0', startVersion: '2.0.0', refusal: null }),
+        buildSpecReplacedStart({
+          name: 'yaml',
+          earlierVersion: '1.2.0',
+          startVersion: '1.3.0',
+          refusal: { kind: 'yanked' },
+        }),
       ],
     });
 
@@ -586,8 +627,8 @@ describe('a text from outside', () =>
   it('brings no control character and no line of its own into the report', () =>
   {
     const culprit = buildSpecCulprit(
-      [buildSpecCulpritPackage(['geometry', '2.0.0', '2.1.0'], FOREIGN_TEXT)],
-      [buildSpecLeftOut('geometry', '2.0.1', { kind: 'unanswered', text: FOREIGN_TEXT })],
+      [buildSpecCulpritPackage({ ...geometryVersions, notComparedReason: FOREIGN_TEXT })],
+      { leftOut: [buildSpecLeftOut('geometry', '2.0.1', { kind: 'unanswered', text: FOREIGN_TEXT })] },
     );
     const result = buildSpecBisectResult(
       buildSpecFoundOutcome([culprit], { restore: { kind: 'unsettled', reason: FOREIGN_TEXT } }),

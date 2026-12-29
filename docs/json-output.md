@@ -954,13 +954,17 @@ The `kind` of the `outcome` is one of these:
 An `outcome` of the kind `found` holds:
 
 - `culprits`: what broke the proof. Several entries fail only together. Each holds:
-  - `packages`: one package, or several that no proof told apart, each with its `name`, its `lastGoodVersion`, its `firstBadVersion`, and the `comparison` of the two. A `comparison` of the kind `compared` holds `before`, `after`, `changes`, `unchangedFunctionCount`, and `unchangedTypeCount`, as [a comparison of contracts](#what-a-comparison-of-contracts-finds) does. One of the kind `not-compared` holds the `reason`, a sentence.
+  - `packages`: one package, or several that no proof told apart, each with its `name`, its `lastGoodVersion`, its `firstBadVersion`, and the `comparison` of the two. Each `lastGoodVersion` is the last one a proof accepted, for several packages not always in one proof. A `comparison` of the kind `compared` holds `before`, `after`, `changes`, `unchangedFunctionCount`, and `unchangedTypeCount`, as [a comparison of contracts](#what-a-comparison-of-contracts-finds) does. One of the kind `not-compared` holds the `reason`, a sentence.
+  - `broughtAlong`: each further package that moved, and that came into the project only with the `packages`, with its `name` and its `version`. It can be at fault as well, and has no last good version, since no proof accepted any version of it.
   - `unproved`: the answer for each package that is not accepted with the first bad version.
-  - `leftOut`: the versions between the last good and the first bad one that say nothing, each with its `name`, its `version`, and a `reason`. Any of them can be the first bad one. The `reason` is one that [holds a version back](#versions-held-back), or of the kind `unanswered` with a `text` that says why its proof gave no answer, or of the kind `passed-over` for a version that was not tried, since no versions of the packages it has to fit together with were found beside it.
-- `openPartners`: the names of packages of which one more may belong to the culprits, since the proofs that would tell gave no answer. It is empty where that is settled.
+  - `leftOut`: the versions between the last good and the first bad one that say nothing, each with its `name`, its `version`, and a `reason`. Any of them can be the first bad one. The `reason` is one that [holds a version back](#versions-held-back), or of one of these kinds:
+    - `unanswered`: its proof gave no answer, or an error ended the search for versions that fit beside it. `text` says why.
+    - `passed-over`: it was not tried, since no versions of the packages it has to fit together with were found beside it.
+    - `not-held`: it was not tried, since the last set of versions that proves does not hold its package.
+- `openPartners`: the names of packages of which one more may belong to the culprits, since the proofs that would tell gave no answer. It lists none that a culprit names already, and is empty where that is settled.
 - `restore`: the way back, by its `kind`:
   - `command`: the `command` to run. `addsDependencies` names the packages it makes direct dependencies of the project, and `movesAlong` lists what it moves beside the packages it names, each with its `name` and a `kind`: `moved`, with `leftVersion` and `tookVersion`; `added`, with `tookVersion`; or `removed`, with `leftVersion`.
-  - `none`: no call of `bell add` brings the project back. The `refusal` says why: a reason that holds the version back, or the kind `no-graph` where no versions fit together with it, or `gave-up` where the search for them ended without an answer.
+  - `none`: no call of `bell add` brings the project back. The `refusal` says why: a reason that holds the version back, or the kind `no-graph` where no call was found that leads to versions that fit together and that a proof accepted, or `gave-up` where the search for them ended without an answer.
   - `unsettled`: an error or Ctrl-C came before the way back was known. `reason` says so, as a sentence.
 
 Beside the kinds under [Versions held back](#versions-held-back), a reason here can be of the kind `yanked`, `unpublished`, or `not-listed`, for a version the registry does not list. None of these has a further field.
@@ -1038,6 +1042,7 @@ Beside the kinds under [Versions held back](#versions-held-back), a reason here 
             }
           }
         ],
+        "broughtAlong": [],
         "unproved": [
           {
             "name": "town_crier",
