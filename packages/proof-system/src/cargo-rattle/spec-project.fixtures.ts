@@ -118,6 +118,7 @@ export const specProvedEnd: ProveEnd = {
   goals: 0,
   errors: 0,
   errors_found: null,
+  errors_listed: null,
   message: null,
   assumed: [],
   assumed_may_lack: false,

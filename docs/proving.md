@@ -81,6 +81,8 @@ During the proof, `bell prove` passes on the tool's own messages. Use `--verbose
 
 The line below the headline counts the open goals of all packages, and beside them the packages without a proof for another cause.
 
+When a compiler step stops listing errors, `bell prove` says how many it listed and how many it found. The goal count then covers only the goals it reported. One error can hold several goals. Fix the ones in view and run the proof again to see what remains.
+
 The proof can end at what it found in one package before it decided the others, such as your dependencies. A line below the packages then counts those, and `--verbose` names them. Nothing is wrong with them: the count of the causes leaves them out, with `--json` they are `undecided` with the cause `not-reached`, and a run that finds nothing decides them.
 
 ## --default-tactic
@@ -112,6 +114,8 @@ In `specs/`, `lemmas/` and `proofs/`, use files that end in lowercase `.antt`. A
 A run that finds a mistake and open goals prints both, and ends with `1`.
 
 ## The JSON result
+
+When the compiler lists only some errors, `result.truncatedErrors` gives the [counts from the compiler](/docs/checking#the-json-result).
 
 With `--json`, the result holds `packages`, one entry per package with its `name`, its `version`, and its `answer`, in the form of [bell check](/docs/checking#the-json-result). Each open goal also holds what the proof system says of it:
 

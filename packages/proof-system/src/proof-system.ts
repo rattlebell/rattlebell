@@ -223,6 +223,13 @@ export type ProofFindings = {
   isComplete: boolean;
 };
 
+// Of the steps whose errors the compiler cut short, over the whole run. One error can hold several goals.
+export type TruncatedErrors = {
+  found: number;
+  // Null where the compiler gave only the total.
+  listed: number | null;
+};
+
 export type ProofOutcome = {
   // Every program of the root where the run accepted each crate, else none.
   programs: ProvedProgram[];
@@ -232,6 +239,7 @@ export type ProofOutcome = {
   crates: CrateAnswer[];
   // What the answers rest on, each on its own, where an answer holds the one cause that decides its crate.
   findings: ProofFindings;
+  truncatedErrors?: TruncatedErrors;
   // The same for two runs whose proofs read the same: the sources, what each package declares, the compiler, and the
   // proof system. So the answers of the one hold for the other. It is of the copy the run worked on, which no edit
   // reaches. null for a run that read no source, which accepts no crate.
@@ -241,6 +249,7 @@ export type ProofOutcome = {
 export type DetailedProofOutcome = {
   // As in ProofOutcome.
   crates: CrateAnswer<DetailedAnswer>[];
+  truncatedErrors?: TruncatedErrors;
   proofInputDigest: Integrity | null;
 };
 

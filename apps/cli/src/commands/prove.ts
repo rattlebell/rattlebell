@@ -1,5 +1,5 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { CrateAnswer, DetailedAnswer, ProofRun } from '@rattlebell/proof-system/proof-system';
+import type { CrateAnswer, DetailedAnswer, ProofRun, TruncatedErrors } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, ReportCommandEvent } from '../command.ts';
 import type { PackageStore } from '../lib/store.ts';
@@ -29,6 +29,7 @@ import { isEveryPackageAccepted, isUnreachedPackage } from '../resolve/package-a
 import { openProofRun, runProjectCommand } from '../toolchain/project-run.ts';
 
 export type ProveResult = {
+  truncatedErrors?: TruncatedErrors;
   // One per package of the project, each after the packages it depends on, the project itself last.
   packages: CrateAnswer<DetailedAnswer>[];
 };
@@ -116,22 +117,37 @@ const listStoppedPackages = (packages: CrateAnswer[]): CrateAnswer[] =>
   });
 };
 
-const formatGoalCounts = (packages: CrateAnswer[]): string =>
+const formatOpenGoals = (count: number, isTruncated: boolean): string =>
 {
-  const goalCount = countOpenGoals(packages);
+  if (count === 0)
+  {
+    return isTruncated ? 'No open goal listed' : 'No goal open';
+  }
+
+  const text = formatCount(count, 'open goal', 'open goals');
+
+  return isTruncated ? `${text} listed` : text;
+};
+
+const formatGoalCounts = (packages: CrateAnswer[], isTruncated: boolean): string =>
+{
   const stoppedCount = listStoppedPackages(packages).length;
-  const goalText = goalCount === 0 ? 'No goal open' : formatCount(goalCount, 'open goal', 'open goals');
+  const goalText = formatOpenGoals(countOpenGoals(packages), isTruncated);
 
   return stoppedCount === 0
     ? goalText
     : `${goalText}, and ${formatCount(stoppedCount, 'package', 'packages')} without a proof for another cause`;
 };
 
-const buildSummaryBlock = (packages: CrateAnswer[]): Block =>
+const buildSummaryBlock = ({ packages, truncatedErrors }: ProveResult): Block =>
 {
   return isEveryPackageAccepted(packages)
     ? buildProvedBlock({ packages: packages, state: 'done', title: 'No goal open' })
-    : buildUnprovedBlock(packages, [buildAside(formatGoalCounts(packages))]);
+    : buildUnprovedBlock(
+      packages,
+      [buildAside(formatGoalCounts(packages, truncatedErrors !== undefined))],
+      truncatedErrors,
+    );
 };
 
 const listPackageBlocks = (packages: CrateAnswer<DetailedAnswer>[], reader: OutputReader): Block[] =>
@@ -213,7 +229,12 @@ const proveInWorkFolder = async (params: {
     });
   }
 
-  return { success: true, value: { packages: packages } };
+  const { truncatedErrors } = outcome.value;
+
+  return {
+    success: true,
+    value: { packages: packages, ...(truncatedErrors === undefined ? {} : { truncatedErrors: truncatedErrors }) },
+  };
 };
 
 export const proveCommand: Command<'prove', ProveResult> = {
@@ -239,7 +260,7 @@ export const proveCommand: Command<'prove', ProveResult> = {
   blocks: (result, reader) =>
   {
     return [
-      buildSummaryBlock(result.packages),
+      buildSummaryBlock(result),
       ...listPackageBlocks(result.packages, reader),
       buildNote(parseAsideProse('Only `bell check` gives the verdict, and `bell test` runs the tests')),
       ...(isEveryPackageAccepted(result.packages) ? [buildNext({ command: 'check', text: 'get the verdict' })] : []),

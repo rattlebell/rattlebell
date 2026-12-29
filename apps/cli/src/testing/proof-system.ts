@@ -28,6 +28,7 @@ import type {
   ProofSystem,
   TestOutcome,
   TestRun,
+  TruncatedErrors,
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
@@ -150,12 +151,14 @@ export type SpecProofSystem = {
 
 type SpecProof = {
   crates: CrateAnswer[];
+  truncatedErrors?: TruncatedErrors;
   // Left out, null, so bell remembers nothing of the proof.
   proofInputDigest?: Integrity | null;
 };
 
 type SpecDetailedProof = {
   crates: CrateAnswer<DetailedAnswer>[];
+  truncatedErrors?: TruncatedErrors;
   proofInputDigest?: Integrity | null;
 };
 

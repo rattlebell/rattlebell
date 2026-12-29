@@ -1,5 +1,5 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
-import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
+import type { CrateAnswer, TruncatedErrors } from '@rattlebell/proof-system/proof-system';
 
 import type { AnswerDescription } from '../resolve/answer-text.ts';
 import type { BarPart, Block, OutputReader, RichText, StatusState } from './blocks.ts';
@@ -68,8 +68,20 @@ export const buildProvedBlock = (params: {
   });
 };
 
+const formatTruncatedErrors = ({ found, listed }: TruncatedErrors): string =>
+{
+  const total = formatCount(found, 'error', 'errors');
+  const share = listed === null ? `only some of the ${total}` : `${formatNumber(listed)} of ${total}`;
+
+  return `The compiler listed ${share}. More goals may be open.`;
+};
+
 // The headline where a package is not accepted, with the bar below it.
-export const buildUnprovedBlock = (packages: CrateAnswer[], lines: RichText[]): Block =>
+export const buildUnprovedBlock = (
+  packages: CrateAnswer[],
+  lines: RichText[],
+  truncatedErrors: TruncatedErrors | undefined,
+): Block =>
 {
   const unprovedCount = packages.length - countAnswers(packages, 'accepted');
 
@@ -78,7 +90,7 @@ export const buildUnprovedBlock = (packages: CrateAnswer[], lines: RichText[]): 
     title: `${formatNumber(unprovedCount)} of ${formatCount(packages.length, 'package', 'packages')} ${
       unprovedCount === 1 ? 'is' : 'are'
     } not proved`,
-    lines: lines,
+    lines: truncatedErrors === undefined ? lines : [...lines, formatTruncatedErrors(truncatedErrors)],
     body: [{ kind: 'bar', parts: listAnswerParts(packages), caption: null }],
   });
 };

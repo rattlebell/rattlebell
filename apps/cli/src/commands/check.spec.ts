@@ -63,6 +63,27 @@ const listCheckFolders = async (storeFolderPath: string): Promise<string[]> =>
 
 describe('checkCommand', () =>
 {
+  it('says which errors the compiler printed, independently of the unproved goals', async () =>
+  {
+    const crates = [
+      buildSpecCrateAnswer('geometry', specAcceptedAnswer),
+      buildSpecCrateAnswer('app', specRefusedAnswer),
+    ];
+    const truncatedErrors = { found: 120, listed: 100 };
+    const proofSystem = createSpecProofSystem({
+      proveProject: () =>
+        Promise.resolve({ success: true, value: { crates: crates, truncatedErrors: truncatedErrors } }),
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const result = getSpecValue(await checkCommand.run(INPUT, project.context));
+    const text = drawSpecResult(checkCommand, result);
+
+    expect(result.truncatedErrors).toEqual(truncatedErrors);
+    expect(result.packages).toEqual(crates);
+    expect(text.plain).toContain('The compiler listed 100 of 120 errors');
+    expect(text.person).toContain('The compiler listed 100 of 120 errors');
+  });
+
   it('answers per package, with what proved it, from a run in a new folder it removes', async () =>
   {
     const crates = [

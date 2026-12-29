@@ -161,13 +161,14 @@ With `--json`, the outcome says what the check was made with, and holds one entr
 ```
 
 - `compiler` names the release of Rattle the proof was made with.
+- `truncatedErrors` appears when the compiler reports more errors than it listed. For example, `{"found":120,"listed":100}` means it left 20 errors out. These counts cover the steps whose lists were cut, across the run. `listed` is `null` if the compiler gave only the total. One error can hold several goals, so the number of missing goals is unknown.
 - `provenance` holds the integrity of the compiler itself and of the two archives of the toolchain, the proof system with the version of its method, and the version of `bell`. The version of the method rises only when what `accepted` means changes; see [What the platform checks](/docs/platform-checks#what-the-platform-checks), which proves published versions the same way.
 - Each `answer` has a `state` and a `cause` with a `kind`:
 
 | State         | Kind                     | Further fields                                                                             |
 | ------------- | ------------------------ | ------------------------------------------------------------------------------------------ |
 | `accepted`    | `proved`                 | `assumed`, with the `functionNames` taken on trust, and `isComplete`, false for maybe more |
-| `refused`     | `goals-unproved`         | `goals`, the first ones, and `goalCount`, the number of all                                |
+| `refused`     | `goals-unproved`         | `goals`, the first ones, and `goalCount`, how many the compiler reported for this package  |
 | `refused`     | `source-rejected`        | `message`, and `place`, `null` for an error of the whole package                           |
 | `refused`     | `dependency-refused`     | `name` and `version` of the dependency                                                     |
 | `undecided`   | `timed-out`              | `timeoutSeconds`                                                                           |

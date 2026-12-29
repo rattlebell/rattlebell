@@ -1,6 +1,6 @@
 import type { CheckProvenance } from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
-import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
+import type { CrateAnswer, TruncatedErrors } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
 
@@ -26,6 +26,7 @@ import { openProofRun } from '../toolchain/project-run.ts';
 export type CheckResult = {
   compiler: CompilerIdentity;
   provenance: CheckProvenance;
+  truncatedErrors?: TruncatedErrors;
   // One per package of the project, each after the packages it depends on, the project itself last.
   packages: CrateAnswer[];
 };
@@ -93,6 +94,8 @@ export const checkCommand: Command<'check', CheckResult> = {
       report: context.report,
     });
 
+    const { truncatedErrors } = outcome.value;
+
     return {
       success: true,
       value: {
@@ -103,6 +106,7 @@ export const checkCommand: Command<'check', CheckResult> = {
           bellVersion: context.bellVersion,
         },
         packages: outcome.value.crates,
+        ...(truncatedErrors === undefined ? {} : { truncatedErrors: truncatedErrors }),
       },
     };
   },
@@ -111,7 +115,7 @@ export const checkCommand: Command<'check', CheckResult> = {
     const { packages } = result;
     const summary = isEveryPackageAccepted(packages)
       ? buildProvedBlock({ packages: packages, state: 'verdict', title: 'Every contract holds' })
-      : buildUnprovedBlock(packages, []);
+      : buildUnprovedBlock(packages, [], result.truncatedErrors);
 
     const hasOpenGoal = packages.some((crate) => countUnprovedGoals(crate.answer) > 0);
 
