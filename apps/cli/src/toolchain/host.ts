@@ -30,7 +30,7 @@ type PythonProbeMissing = {
 
 export type PythonUnusable = PythonProbeTooOld | PythonProbeMissing;
 
-// What `python3` on the PATH is to the tool of the toolchain.
+// The interpreter the tool can use, or what went wrong with python3 where no other command worked.
 export type PythonProbe = PythonProbeFound | PythonUnusable;
 
 export type CompilerRouteNative = {

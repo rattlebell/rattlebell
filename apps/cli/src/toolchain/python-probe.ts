@@ -35,19 +35,56 @@ const readPythonProbe = (outputLines: string[]): PythonProbe =>
     : { kind: 'found', executablePath: executablePath };
 };
 
-// A `python3` that fails, hangs, or prints anything else runs no tool either, so it counts as missing.
+// Prefer the interpreter a person chose, including through a shim. On a Mac the system's python3 can predate the one
+// installed beside it as python3.13. Probe each command for its actual version and path.
+const pythonCommands = ['python3', 'python3.15', 'python3.14', 'python3.13', 'python3.12', 'python3.11'];
+
 export const loadPythonProbe = async (
   env: Record<string, string>,
   // A program that picks a Python, such as a shim of pyenv, takes a second or two.
   timeout: ChildProcessTimeout = { afterMs: 10_000, graceMs: 1000 },
 ): Promise<PythonProbe> =>
 {
-  const probe = await gatherChildProcess({
-    command: ['python3', '-I', '-c', PROBE_PROGRAM],
-    folderPath: process.cwd(),
-    env: buildChildProcessEnv(env),
-    timeout: timeout,
-  });
+  const deadline = performance.now() + timeout.afterMs;
+  const childEnv = buildChildProcessEnv(env);
+  let original: PythonProbe = { kind: 'missing' };
 
-  return hasSucceeded(probe.outcome) ? readPythonProbe(probe.outputLines) : { kind: 'missing' };
+  for (const command of pythonCommands)
+  {
+    const remainingMs = Math.ceil(deadline - performance.now());
+
+    if (remainingMs <= 0)
+    {
+      break;
+    }
+
+    const probe = await gatherChildProcess({
+      command: [command, '-I', '-c', PROBE_PROGRAM],
+      folderPath: process.cwd(),
+      env: childEnv,
+      timeout: { afterMs: remainingMs, graceMs: timeout.graceMs },
+    });
+
+    if (probe.outcome.kind === 'timed-out' || probe.outcome.kind === 'killed')
+    {
+      break;
+    }
+
+    if (hasSucceeded(probe.outcome))
+    {
+      const python = readPythonProbe(probe.outputLines);
+
+      if (python.kind === 'found')
+      {
+        return python;
+      }
+
+      if (command === 'python3')
+      {
+        original = python;
+      }
+    }
+  }
+
+  return original;
 };

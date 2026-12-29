@@ -1,3 +1,5 @@
+import { delimiter } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import type { PythonProbe } from './host.ts';
@@ -19,6 +21,43 @@ const buildAnswerScript = (...lines: string[]): string =>
 
 describe('loadPythonProbe', () =>
 {
+  it('prefers the chosen python3 even where a newer interpreter comes first on the PATH', async () =>
+  {
+    const first = await createSpecProgram('python3.14', buildAnswerScript('3.14.0', '/bin/newer'));
+    const chosen = await createSpecProgram('python3', buildAnswerScript('3.11.0', '/bin/chosen'));
+
+    expect(await loadPythonProbe({ PATH: [first, chosen].join(delimiter) }))
+      .toEqual({ kind: 'found', executablePath: '/bin/chosen' });
+  });
+
+  it('finds a versioned Python beside the old python3 of a Mac and checks the interpreter itself', async () =>
+  {
+    const system = await createSpecProgram('python3', buildAnswerScript('3.9.6', '/usr/bin/python3'));
+    const stale = await createSpecProgram('python3.14', buildAnswerScript('3.10.0', '/bin/stale'));
+    const homebrew = await createSpecProgram('python3.13', buildAnswerScript('3.13.4', '/opt/homebrew/bin/python3.13'));
+
+    expect(await loadPythonProbe({ PATH: [system, stale, homebrew].join(delimiter) }))
+      .toEqual({ kind: 'found', executablePath: '/opt/homebrew/bin/python3.13' });
+  });
+
+  it('finds the newest working versioned command where there is no python3', async () =>
+  {
+    const older = await createSpecProgram('python3.11', buildAnswerScript('3.11.0', '/bin/older'));
+    const newer = await createSpecProgram('python3.12', buildAnswerScript('3.12.1', '/bin/newer'));
+
+    expect(await loadPythonProbe({ PATH: [older, newer].join(delimiter) }))
+      .toEqual({ kind: 'found', executablePath: '/bin/newer' });
+  });
+
+  it('gives the whole search one timeout, even with another interpreter available', async () =>
+  {
+    const stuck = await createSpecProgram('python3', 'while :; do :; done');
+    const other = await createSpecProgram('python3.11', buildAnswerScript('3.11.0', '/bin/other'));
+
+    expect(await loadPythonProbe({ PATH: [stuck, other].join(delimiter) }, { afterMs: 200, graceMs: 100 }))
+      .toEqual({ kind: 'missing' });
+  });
+
   it('finds the interpreter behind the python3 of the PATH from Python 3.11 on', async () =>
   {
     expect(await probeSpecPython(buildAnswerScript('3.11.0', '/opt/python/bin/python3.11'))).toEqual({
