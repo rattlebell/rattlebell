@@ -1,7 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProofPackage } from '@rattlebell/proof-system/proof-project';
-import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
+import type { CrateAnswer, InstalledProofToolchain, PackagePrograms } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
 import type { EarlierLockfileOrigin } from '../lib/earlier-lockfile.ts';
@@ -23,19 +23,22 @@ import type { Restore } from '../resolve/bisect/restore.ts';
 import type { BisectEnd, BisectEndFound, BisectState } from '../resolve/bisect/search.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
-import type { OpenedLockedProofRun } from './project-run.ts';
+import type { ToolchainRun } from './project-run.ts';
 
 import { join, resolve } from 'node:path';
 
 import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 
+import { loadFolderPrograms } from '../lib/crate-manifests.ts';
+import { OTHER_EARLIER_LOCKFILE_FIX } from '../lib/earlier-lockfile.ts';
 import { createFolder } from '../lib/file-system.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
-import { findNotStoredError, nameEachMissingDocument } from '../lib/offline.ts';
-import { downloadMissingTarballs, findMissingTarballTexts } from '../lib/package-downloads.ts';
+import { nameEachMissingDocument } from '../lib/offline.ts';
+import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { copySourceFiles } from '../lib/source-files.ts';
 import { runInNewWorkFolder, runInStoreWorkFolder } from '../lib/work-folder.ts';
 import {
@@ -85,15 +88,20 @@ type PlannedBisect = {
   endVersions: LockedRegistryVersion[];
 };
 
-type BisectRun = {
-  params: BisectParams;
-  // Those of params, whose documents load no more after an interrupt.
+type CopiedSources = {
+  // The copies of the project and of each path dependency.
+  ownPackages: ProofPackage[];
+  // Of the folder of the project itself, since the copy holds nothing of an entry of bins/ that is no program.
+  programs: PackagePrograms;
+};
+
+type BisectRun = CopiedSources & {
+  params: Omit<BisectParams, 'inputs'>;
+  // Their documents load no more after an interrupt.
   inputs: BisectInputs;
   plan: BisectPlan;
   proofMaxCount: number;
-  opened: OpenedLockedProofRun;
-  // The copies of the project, which stands first, and of each path dependency.
-  ownPackages: [ProofPackage, ...ProofPackage[]];
+  opened: ToolchainRun<InstalledProofToolchain>;
   workFolderPath: string;
   isInterrupted: () => boolean;
 };
@@ -158,7 +166,7 @@ const formatProofBound = (plan: BisectPlan, proofMaxCount: number): string =>
 
 const copyOwnPackage = async (ownPackage: ProofPackage, toFolderPath: string): Promise<BellResult<ProofPackage>> =>
 {
-  // A package without a source gets its folder too, which the search for its programs reads.
+  // A package without a source gets its folder too, which its crate names.
   const created = await createFolder({ folderPath: toFolderPath });
 
   if (!created.success)
@@ -176,30 +184,29 @@ const copyOwnPackage = async (ownPackage: ProofPackage, toFolderPath: string): P
 const copyOwnPackages = async (
   params: BisectParams,
   workFolderPath: string,
-): Promise<BellResult<BisectRun['ownPackages']>> =>
+): Promise<BellResult<CopiedSources>> =>
 {
-  // The name of a package is a folder name, and a project holds each name once.
-  const getCopyFolderPath = (ownPackage: ProofPackage): string =>
-  {
-    return join(workFolderPath, 'sources', ownPackage.manifest.name);
-  };
   const root: ProofPackage = { manifest: params.inputs.root, folderPath: params.projectFolderPath };
   const locals = Object.values(params.inputs.locals).map((local): ProofPackage =>
   {
     return { manifest: local.manifest, folderPath: resolve(params.projectFolderPath, local.path) };
   });
-  const copiedRoot = await copyOwnPackage(root, getCopyFolderPath(root));
+  const programs = await loadFolderPrograms(params.projectFolderPath);
 
-  if (!copiedRoot.success)
+  if (!programs.success)
   {
-    return copiedRoot;
+    return programs;
   }
 
-  const copiedLocals = await collectEachResult(locals, (local) => copyOwnPackage(local, getCopyFolderPath(local)));
+  const ownPackages = await collectEachResult([root, ...locals], (ownPackage) =>
+  {
+    // The name of a package is a folder name, and a project holds each name once.
+    return copyOwnPackage(ownPackage, join(workFolderPath, 'sources', ownPackage.manifest.name));
+  });
 
-  return copiedLocals.success
-    ? { success: true, value: [copiedRoot.value, ...copiedLocals.value] }
-    : copiedLocals;
+  return ownPackages.success
+    ? { success: true, value: { ownPackages: ownPackages.value, programs: programs.value } }
+    : ownPackages;
 };
 
 // The packages that stand past their start, in the order of the plan.
@@ -217,17 +224,9 @@ const formatMovedPackages = (plan: BisectPlan, versions: BisectedVersion[]): str
     .filter(({ name, version }) => startVersions.get(name) !== version)
     .map(({ name, version }) => formatPackageVersionDisplayName(name, version));
 
-  if (movedTexts.length === 0)
-  {
-    return 'every package at its start';
-  }
-
-  const namedTexts = movedTexts.slice(0, NAMED_PACKAGE_MAX_COUNT);
-  const unnamedCount = movedTexts.length - namedTexts.length;
-
-  return unnamedCount === 0
-    ? namedTexts.join(', ')
-    : `${namedTexts.join(', ')}, and ${formatNumber(unnamedCount)} more`;
+  return movedTexts.length === 0
+    ? 'every package at its start'
+    : formatLimitedList({ texts: movedTexts, limit: NAMED_PACKAGE_MAX_COUNT, separator: ', ' });
 };
 
 const formatMoreProofsNotice = (recorded: RecordedState[]): string =>
@@ -256,22 +255,11 @@ const reportProofStart = (run: BisectRun, progress: SearchProgress, versions: Bi
   });
 };
 
-// Offline, the error names each version the package store lacks, where a download would say only that it sent nothing.
-const findStateNotStoredError = async (
-  context: CommandContext,
-  versions: LockedRegistryVersion[],
-): Promise<BellError | null> =>
-{
-  return context.offline === null
-    ? null
-    : findNotStoredError(await findMissingTarballTexts(context.store, versions));
-};
-
 const formatMismatchFix = (plan: BisectPlan, state: BisectState): string =>
 {
   return isSameState(state, buildCurrentState(plan.changes))
     ? `Take another version of the package into the project, then run \`${BISECT_COMMAND_TEXT}\` again.`
-    : 'Name another commit, or the path of another lockfile, with `--good`.';
+    : OTHER_EARLIER_LOCKFILE_FIX;
 };
 
 const proveState = async (params: {
@@ -280,24 +268,15 @@ const proveState = async (params: {
   graph: StateGraph;
 }): Promise<BellResult<CrateAnswer[]>> =>
 {
-  const { run, graph } = params;
-  const [root] = run.ownPackages;
-  const lockedVersions = listLockedRegistryVersions(graph.lockfile);
-  const notStoredError = await findStateNotStoredError(run.params.context, lockedVersions);
-
-  if (notStoredError !== null)
-  {
-    return { success: false, error: notStoredError };
-  }
-
   const project = await loadStoredProject({
-    context: run.params.context,
-    versions: lockedVersions,
-    ownPackages: run.ownPackages,
-    root: { name: root.manifest.name, folderPath: root.folderPath },
+    context: params.run.params.context,
+    versions: listLockedRegistryVersions(params.graph.lockfile),
+    ownPackages: params.run.ownPackages,
+    rootName: params.run.inputs.root.name,
+    loadPrograms: () => Promise.resolve({ success: true, value: params.run.programs }),
     commandText: BISECT_COMMAND_TEXT,
-    sourceText: `A package below ${formatPackageDisplayName(root.manifest.name)}`,
-    mismatchFix: formatMismatchFix(run.plan, graph.state),
+    sourceText: `A package below ${formatPackageDisplayName(params.run.inputs.root.name)}`,
+    mismatchFix: formatMismatchFix(params.run.plan, params.graph.state),
   });
 
   if (!project.success)
@@ -306,19 +285,19 @@ const proveState = async (params: {
   }
 
   params.progress.startedProofCount += 1;
-  reportProofStart(run, params.progress, graph.versions);
+  reportProofStart(params.run, params.progress, params.graph.versions);
 
   const outcome = await runInNewWorkFolder({
-    parentFolderPath: run.workFolderPath,
+    parentFolderPath: params.run.workFolderPath,
     prefix: 'proof-',
     run: (workFolderPath) =>
     {
-      return run.opened.proofSystem.proveProject({
-        ...run.opened.run,
+      return params.run.opened.proofSystem.proveProject({
+        ...params.run.opened.run,
         project: project.value,
         workFolderPath: workFolderPath,
-        timeoutSeconds: run.params.timeoutSeconds,
-        isInterrupted: run.isInterrupted,
+        timeoutSeconds: params.run.params.timeoutSeconds,
+        isInterrupted: params.run.isInterrupted,
       });
     },
   });
@@ -345,8 +324,8 @@ const settleFailedState = (params: {
   error: BellError;
 }): BellResult<BisectStateRecord> =>
 {
-  const { changes } = params.run.plan;
-  const isEnd = [buildBaseState(changes), buildCurrentState(changes)].some((end) => isSameState(end, params.state));
+  const ends = [buildBaseState(params.run.plan.changes), buildCurrentState(params.run.plan.changes)];
+  const isEnd = ends.some((end) => isSameState(end, params.state));
 
   return isEnd
     ? { success: false, error: params.error }
@@ -643,20 +622,27 @@ export const bisectProject = async (params: BisectParams): Promise<BellResult<Bi
       jobName: 'bisect',
       run: async (workFolderPath) =>
       {
-        const ownPackages = await copyOwnPackages(params, workFolderPath);
+        const copied = await copyOwnPackages(params, workFolderPath);
 
-        return ownPackages.success
+        return copied.success
           ? runBisect({
-            params: params,
+            ...copied.value,
+            params: {
+              context: params.context,
+              projectFolderPath: params.projectFolderPath,
+              earlierOrigin: params.earlierOrigin,
+              loadToolchains: params.loadToolchains,
+              registry: params.registry,
+              timeoutSeconds: params.timeoutSeconds,
+            },
             inputs: buildInterruptibleInputs(params.inputs, isInterrupted),
             plan: plan,
             proofMaxCount: proofMaxCount,
             opened: opened.value,
-            ownPackages: ownPackages.value,
             workFolderPath: workFolderPath,
             isInterrupted: isInterrupted,
           })
-          : ownPackages;
+          : copied;
       },
     });
   });

@@ -22,16 +22,20 @@ const loadSpecFile = (
 
 describe('loadCommittedFile', () =>
 {
-  it('reads the file by the id, a short id, a branch, a tag, and a commit before another', async () =>
+  it('reads the file by the id, a short id, a branch, a tag, a commit before another, and words of a message', async () =>
   {
     const repositoryPath = await createSpecRepository();
-    const first = await createSpecCommit(repositoryPath, { 'file.txt': 'first\nline\n' });
+
+    await createSpecCommit(repositoryPath, { 'file.txt': 'first\nline\n' });
+    runSpecGit(repositoryPath, ['commit', '--amend', '--quiet', '--message', 'fix: words of the first']);
+
+    const first = runSpecGit(repositoryPath, ['rev-parse', 'HEAD']);
 
     runSpecGit(repositoryPath, ['branch', 'release/next']);
     runSpecGit(repositoryPath, ['tag', '--annotate', '--message', 'a tag', 'v1']);
     await createSpecCommit(repositoryPath, { 'file.txt': 'second\n' });
 
-    for (const commitName of [first, first.slice(0, 7), 'release/next', 'v1', 'HEAD~1'])
+    for (const commitName of [first, first.slice(0, 7), 'release/next', 'v1', 'HEAD~1', ':/words of the first'])
     {
       expect(await loadSpecFile(repositoryPath, commitName)).toEqual({
         kind: 'found',
@@ -74,17 +78,27 @@ describe('loadCommittedFile', () =>
     }
   });
 
-  it.each(['missing', '--help', '--all', '-h', '^main', 'main:file.txt', 'main..main', 'main other', '^{commit}'])(
-    'answers commit-unknown for the name "%s"',
-    async (commitName) =>
-    {
-      const repositoryPath = await createSpecRepository();
+  it.each([
+    'missing',
+    '--help',
+    '--all',
+    '-h',
+    '^main',
+    'main:',
+    'main:file.txt',
+    'main..main',
+    'main other',
+    '^{commit}',
+    ':/words of no message',
+    'f'.repeat(40),
+  ])('answers commit-unknown for the name "%s"', async (commitName) =>
+  {
+    const repositoryPath = await createSpecRepository();
 
-      await createSpecCommit(repositoryPath, { 'file.txt': 'text' });
+    await createSpecCommit(repositoryPath, { 'file.txt': 'text' });
 
-      expect(await loadSpecFile(repositoryPath, commitName)).toEqual({ kind: 'commit-unknown' });
-    },
-  );
+    expect(await loadSpecFile(repositoryPath, commitName)).toEqual({ kind: 'commit-unknown' });
+  });
 
   it('answers commit-unknown in a repository without a commit', async () =>
   {

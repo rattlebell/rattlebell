@@ -119,9 +119,6 @@ export type OpenedFormatRun = ToolchainRun<InstalledToolchain> & {
   project: Project;
 };
 
-// The run of a command that proves versions of its own choice with the toolchain of the project.
-export type OpenedLockedProofRun = ToolchainRun<InstalledProofToolchain>;
-
 const findPinnedToolchain = (
   files: InstalledProjectFiles,
   params: PinnedRunParams,
@@ -628,10 +625,7 @@ export const openLockedToolchain = async <TKey extends LockedArchives, TToolchai
 // Refuses what the project decides alone before anything of the machine.
 const openPinnedToolchain = async <TKey extends LockedArchives, TToolchain extends InstalledToolchain>(
   files: InstalledProjectFiles,
-  params: RunSteps<TKey, TToolchain> & {
-    // The packages the command takes from the package store itself, whatever the last install left.
-    versions: LockedRegistryVersion[];
-  },
+  params: RunSteps<TKey, TToolchain>,
 ): Promise<BellResult<LockedToolchainRun<TToolchain>>> =>
 {
   const locked = findPinnedToolchain(files, params);
@@ -645,13 +639,7 @@ const openPinnedToolchain = async <TKey extends LockedArchives, TToolchain exten
     ...params,
     locked: locked.value,
     folderPath: files.project.folderPath,
-    findMissingFileTexts: async (key) =>
-    {
-      const tarballTexts = await findMissingTarballTexts(params.context.store, params.versions);
-      const archiveTexts = await findMissingArchiveTexts(params.context.compilers, key);
-
-      return [...tarballTexts, ...archiveTexts];
-    },
+    findMissingFileTexts: (key) => findMissingArchiveTexts(params.context.compilers, key),
   });
 };
 
@@ -677,7 +665,7 @@ const openRun = async <TKey extends LockedArchives, TToolchain extends Installed
   }
 
   const { installed, proofProject } = runProject.value;
-  const pinned = await openPinnedToolchain(installed, { ...params, versions: [] });
+  const pinned = await openPinnedToolchain(installed, params);
 
   if (!pinned.success)
   {
@@ -769,7 +757,8 @@ export const openStoredToolchain = async (params: {
       }
     },
   };
-  const pinned = await openPinnedToolchain(params.files, {
+
+  return openPinnedToolchain(params.files, {
     context: quietContext,
     commandText: CAPABILITIES_COMMAND_TEXT,
     openingBound: {
@@ -794,12 +783,7 @@ export const openStoredToolchain = async (params: {
       });
     },
     loadToolchain: installBuildToolchain,
-    versions: [],
   });
-
-  return pinned.success
-    ? { success: true, value: { proofSystem: pinned.value.proofSystem, run: pinned.value.run } }
-    : pinned;
 };
 
 // The opened run with a crate below the project as the root of what it compiles.
@@ -859,14 +843,10 @@ export const openFormatRun = async (params: RunParams): Promise<BellResult<Opene
     },
     refuseAbsent: null,
     loadToolchain: installArchives,
-    versions: [],
   });
 
   return pinned.success
-    ? {
-      success: true,
-      value: { proofSystem: pinned.value.proofSystem, run: pinned.value.run, project: files.value.project },
-    }
+    ? { success: true, value: { ...pinned.value, project: files.value.project } }
     : pinned;
 };
 
@@ -878,18 +858,28 @@ export const openLockedProofRun = async (
     // Each once.
     versions: LockedRegistryVersion[];
   },
-): Promise<BellResult<OpenedLockedProofRun>> =>
+): Promise<BellResult<ToolchainRun<InstalledProofToolchain>>> =>
 {
-  const pinned = await openPinnedToolchain(params.files, {
-    context: params.context,
-    commandText: params.commandText,
-    ...proofSteps,
-    versions: params.versions,
-  });
+  const locked = findPinnedToolchain(params.files, { ...params, ...proofSteps });
 
-  return pinned.success
-    ? { success: true, value: { proofSystem: pinned.value.proofSystem, run: pinned.value.run } }
-    : pinned;
+  if (!locked.success)
+  {
+    return locked;
+  }
+
+  return openLockedToolchain({
+    ...params,
+    ...proofSteps,
+    locked: locked.value,
+    folderPath: params.files.project.folderPath,
+    findMissingFileTexts: async (key) =>
+    {
+      const tarballTexts = await findMissingTarballTexts(params.context.store, params.versions);
+      const archiveTexts = await findMissingArchiveTexts(params.context.compilers, key);
+
+      return [...tarballTexts, ...archiveTexts];
+    },
+  });
 };
 
 // Opens the run of a command on the installed project, then lends it the work folder the command keeps for the project.

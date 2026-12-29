@@ -11,7 +11,7 @@ import type { FrozenInstall } from './install.ts';
 
 import { loadEarlierLockfile } from '../lib/earlier-lockfile.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
-import { collectMissingDocuments, findNotStoredError } from '../lib/offline.ts';
+import { nameEachMissingDocument } from '../lib/offline.ts';
 import { parseRequiredOption } from '../lib/option-request.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { findProjectFolderPath } from '../lib/project.ts';
@@ -41,15 +41,14 @@ const findLockedVersionsError = async (params: {
   }
 
   const versions = params.lockfiles.flatMap(listLockedRegistryVersions);
-  const { missingTexts } = await collectMissingDocuments(params.loadDocument, async (loadDocument) =>
+  const report = await nameEachMissingDocument(params.loadDocument, async (loadDocument) =>
   {
-    return {
-      success: true,
-      value: await loadAnsweredLockedVersions({ loadDocument: loadDocument, versions: versions }),
-    };
+    await loadAnsweredLockedVersions({ loadDocument: loadDocument, versions: versions });
+
+    return params.report;
   });
 
-  return findNotStoredError(missingTexts) ?? params.report.error;
+  return report.success ? null : report.error;
 };
 
 export const bisectCommand: Command<'bisect', BisectResult> = {
