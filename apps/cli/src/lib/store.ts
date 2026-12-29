@@ -28,6 +28,7 @@ import {
   deleteEntry,
   deleteFolder,
   listFolderEntries,
+  loadEntryStats,
   loadFreeDiskBytes,
   loadLinkTarget,
   loadRealPath,
@@ -150,10 +151,11 @@ export type PackageStore = {
   saveCapabilityReading: (key: CapabilityReadingKey, reading: CapabilityReading) => Promise<BellResult<null>>;
   loadStoredEntries: () => Promise<BellResult<StoredEntry[]>>;
   // The bytes of the regular files and links below the folder, by lstat, following no link.
-  measureStoredEntry: (entry: StoredEntry) => Promise<BellResult<number>>;
+  // Null if another prune has already moved it away.
+  measureStoredEntry: (entry: StoredEntry) => Promise<BellResult<number | null>>;
   // The readings of a version go first. Then it moves to a .prune-<uuid> folder beside it, so its place is empty or
   // whole; then that folder goes, and the name folder once it is empty.
-  deleteStoredEntry: (entry: StoredEntry) => Promise<BellResult<null>>;
+  deleteStoredEntry: (entry: StoredEntry) => Promise<BellResult<'deleted' | 'gone'>>;
 };
 
 export const STORE_FOLDER_NAME = 'store';
@@ -349,6 +351,26 @@ const measureTreeBytes = async (entryPath: string): Promise<BellResult<number>> 
   return { success: true, value: totalBytes };
 };
 
+// A second prune can move the whole entry between any two reads, even half way down the tree. Only count it as
+// gone if its own place is empty. A file, a link or an unreadable folder there still needs the original error.
+const withStoredFolder = async <T>(
+  folderPath: string,
+  run: (stats: Stats) => Promise<BellResult<T>>,
+): Promise<BellResult<T | null>> =>
+{
+  const stats = await loadRealFolderStats(folderPath);
+  const result = stats.success ? await run(stats.value) : stats;
+
+  if (result.success)
+  {
+    return result;
+  }
+
+  const current = await loadEntryStats(folderPath);
+
+  return current.success && current.value === null ? { success: true, value: null } : result;
+};
+
 // A folder that still holds an entry stays.
 const deleteEmptyFolder = async (folderPath: string): Promise<BellResult<null>> =>
 {
@@ -383,7 +405,7 @@ const loadLinkedProject = async (
   const projectFolderPath = await attemptFileSystemCallTolerating({
     action: 'resolve the project folder of the record',
     path: recordPath,
-    toleratedSystemCodes: ['ENOENT'],
+    toleratedSystemCodes: ['ENOENT', 'ENOTDIR'],
     call: () => realpath(recordPath),
   });
 
@@ -724,17 +746,11 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     }
   };
 
-  const measureStoredEntry = async (entry: StoredEntry): Promise<BellResult<number>> =>
+  const measureStoredEntry = async (entry: StoredEntry): Promise<BellResult<number | null>> =>
   {
     const folderPath = getStoredEntryFolderPath(entry);
-    const stats = await loadRealFolderStats(folderPath);
 
-    if (!stats.success)
-    {
-      return stats;
-    }
-
-    return measureTreeBytes(folderPath);
+    return withStoredFolder(folderPath, () => measureTreeBytes(folderPath));
   };
 
   // Moves the version off its place first, so an interrupted delete leaves remains and never a partial version.
@@ -787,20 +803,12 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     }
   };
 
-  const deleteStoredEntry = async (entry: StoredEntry): Promise<BellResult<null>> =>
+  const deleteStoredEntry = async (entry: StoredEntry): Promise<BellResult<'deleted' | 'gone'>> =>
   {
     const folderPath = getStoredEntryFolderPath(entry);
-    const stats = await loadRealFolderStats(folderPath);
-
-    if (!stats.success)
+    const remainsFolderPath = await withStoredFolder(folderPath, (stats) =>
     {
-      return stats;
-    }
-
-    const remainsFolderPath = await vacateStoredEntryPlace({
-      entry: entry,
-      folderPath: folderPath,
-      mode: stats.value.mode,
+      return vacateStoredEntryPlace({ entry: entry, folderPath: folderPath, mode: stats.mode });
     });
 
     if (!remainsFolderPath.success)
@@ -808,6 +816,12 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       return remainsFolderPath;
     }
 
+    if (remainsFolderPath.value === null)
+    {
+      return { success: true, value: 'gone' };
+    }
+
+    // From here on the empty place is our own doing. Report any failure cleaning up the remains.
     const deleted = await deleteFolder(remainsFolderPath.value);
 
     if (!deleted.success)
@@ -816,7 +830,9 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     }
 
     // Another version or the folder of a running install keeps the name folder.
-    return deleteEmptyFolder(join(rootFolderPath, entry.name));
+    const cleaned = await deleteEmptyFolder(join(rootFolderPath, entry.name));
+
+    return cleaned.success ? { success: true, value: 'deleted' } : cleaned;
   };
 
   return {

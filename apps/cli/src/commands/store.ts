@@ -182,6 +182,12 @@ const removeStoredEntries = async (params: {
       return { kind: 'failed', removals: removals, error: sizeBytes.error };
     }
 
+    if (sizeBytes.value === null)
+    {
+      countRemovedEntry();
+      continue;
+    }
+
     if (!params.isDryRun)
     {
       const deleted = await params.store.deleteStoredEntry(entry);
@@ -189,6 +195,12 @@ const removeStoredEntries = async (params: {
       if (!deleted.success)
       {
         return { kind: 'failed', removals: removals, error: deleted.error };
+      }
+
+      if (deleted.value === 'gone')
+      {
+        countRemovedEntry();
+        continue;
       }
     }
 

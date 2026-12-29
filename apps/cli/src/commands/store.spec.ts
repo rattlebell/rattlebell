@@ -253,6 +253,64 @@ describe('planStorePrune', () =>
 
 describe('storePruneCommand', () =>
 {
+  it('forgets a project whose parent folder has become a file and leaves the file alone', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'home', 'store'));
+    const parent = join(testFolderPath, 'old');
+    const project = join(parent, 'app');
+
+    await mkdir(project, { recursive: true });
+    const recorded = await realpath(project);
+    getSpecValue(await store.saveLinkedProject(project));
+    await rm(parent, { recursive: true });
+    await writeFile(parent, 'replacement');
+
+    for (const isDryRun of [true, false])
+    {
+      expect(await runStorePrune({ store: store, isDryRun: isDryRun })).toMatchObject({
+        forgottenProjectFolderPaths: [recorded],
+      });
+    }
+
+    expect(getSpecValue(await store.loadLinkedProjects())).toEqual([]);
+    expect(await readFile(parent, 'utf8')).toBe('replacement');
+  });
+
+  it.each(['measure', 'delete'])('skips a version another prune removed just before the %s step', async (step) =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'home', 'store'));
+    const { measureStoredEntry, deleteStoredEntry } = store;
+
+    await addStoredVersion({ store: store, name: jsonName, version: firstVersion, content: 'first' });
+    await addStoredVersion({ store: store, name: jsonName, version: secondVersion, content: 'second' });
+
+    if (step === 'measure')
+    {
+      vi.spyOn(store, 'measureStoredEntry').mockImplementationOnce(async (entry) =>
+      {
+        getSpecValue(await deleteStoredEntry(entry));
+
+        return measureStoredEntry(entry);
+      });
+    }
+    else
+    {
+      vi.spyOn(store, 'deleteStoredEntry').mockImplementationOnce(async (entry) =>
+      {
+        getSpecValue(await deleteStoredEntry(entry));
+
+        return deleteStoredEntry(entry);
+      });
+    }
+
+    expect(await runStorePrune({ store: store, isDryRun: false })).toMatchObject({
+      removals: [{ kind: 'version', name: jsonName, version: secondVersion, sizeBytes: 6 }],
+      freedBytes: 6,
+    });
+    expect(getSpecValue(await store.loadStoredEntries())).toEqual([]);
+    expect(reportedEvents.at(-1)).toMatchObject({ progress: { done: 2, total: 2 } });
+  });
+
   const setUpTwoProjectsAndOneGone = async (): Promise<{
     store: PackageStore;
     goneProjectFolderPath: string;
