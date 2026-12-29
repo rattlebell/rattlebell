@@ -23,6 +23,9 @@ import {
 } from '@rattlebell/contract/listed-toolchains';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
+// The toolchains the registry lists. A command builds one loader per run, so the list is read once at most.
+export type LoadToolchains = () => Promise<BellResult<ListedToolchain[]>>;
+
 export const NO_TOOLCHAIN_LISTED_TEXT = 'The registry lists no toolchain that bell can install yet.';
 
 // The locked entry while the pin picks it. Null asks the caller to read the list of the registry for
@@ -51,7 +54,7 @@ export const findNewestToolchainPin = (toolchains: ListedToolchain[]): CompilerP
   return toolchain === null ? null : findCompilerPin(toolchain.compiler);
 };
 
-const toMacCompiler = (compiler: CompilerIdentity): CompilerIdentity =>
+export const toMacCompiler = (compiler: CompilerIdentity): CompilerIdentity =>
 {
   return { ...compiler, target: 'aarch64-darwin' };
 };
@@ -95,6 +98,16 @@ export const formatToolchainChoiceFix = (toolchains: ListedToolchain[]): string 
   }
 
   return `Install the newest toolchain with \`bell toolchain install ${newestPin}\`, or pick another from \`bell toolchain ls\`.`;
+};
+
+// For a list that holds no toolchain bell installs for x86-64 Linux.
+export const buildNoToolchainListedError = (toolchains: ListedToolchain[]): BellError =>
+{
+  return {
+    code: 'toolchain-not-found',
+    message: NO_TOOLCHAIN_LISTED_TEXT,
+    fix: formatToolchainChoiceFix(toolchains),
+  };
 };
 
 // For a compiler the registry lists none of for a Mac; null where it lists no toolchain for a Mac at all.
@@ -153,16 +166,17 @@ export const toLockedToolchain = (toolchain: ImportedToolchain): LockedCompilerT
   return { compiler: toolchain.compiler, ...getToolchainIntegrities(toolchain) };
 };
 
-// The toolchain that builds a published version on a Mac. The very release that proved it is known to accept its source,
-// so a newer one stands in only where that one has none for a Mac.
-export const findMacBuildToolchain = (
+// The toolchain that reads the source of a published version. The very release that proved it is known to accept that
+// source, so the newest one stands in only where the registry lists none of that release for the target of the compiler.
+export const findVersionToolchain = (
   toolchains: ListedToolchain[],
-  provedWith: CompilerIdentity,
+  // The one that proved the version, or the same one for a Mac.
+  compiler: CompilerIdentity,
 ): LockedCompilerToolchain | null =>
 {
-  // Not findNewestMacToolchainPin: nothing here locks a toolchain of x86-64 Linux beside it.
-  const toolchain = findListedMacToolchain(toolchains, provedWith)
-    ?? findNewestInstallableToolchain(toolchains, 'aarch64-darwin');
+  // Not findNewestMacToolchainPin for a Mac: nothing here locks a toolchain of x86-64 Linux beside it.
+  const toolchain = findImportedToolchain(toolchains, compiler)
+    ?? findNewestInstallableToolchain(toolchains, compiler.target);
 
   return toolchain === null ? null : toLockedToolchain(toolchain);
 };

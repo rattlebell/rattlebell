@@ -175,6 +175,8 @@ export type CandidateContext = {
   compiler: CompilerIdentity | null;
   now: Date;
   young: YoungVersionRule;
+  // take is for a command that installs nothing and runs nothing of the package. A yanked version is still taken last.
+  yanked: 'refuse' | 'take';
   // Whose age counts as met, because this machine keeps them already; empty for a project.
   ageMetVersions: DependencyCombination;
   locked: LockfileFormat2 | null;
@@ -195,8 +197,8 @@ export const projectlessRoot: SearchRoot = {
   ...defaultReleaseAgeSettings,
 };
 
-// An omitted field takes the value for a package that no project asks for. By default, a version that is too young is not
-// taken.
+// An omitted field takes the value for a package that no project asks for. By default, a version that is too young or
+// yanked is not taken.
 export const buildCandidateContext = (
   params: Pick<CandidateContext, 'now'> & Partial<CandidateContext>,
 ): CandidateContext =>
@@ -205,6 +207,7 @@ export const buildCandidateContext = (
     root: projectlessRoot,
     compiler: null,
     young: { kind: 'wait' },
+    yanked: 'refuse',
     ageMetVersions: {},
     locked: null,
     ...params,
@@ -566,8 +569,8 @@ export const listPublishedVersions = (document: PackageDocument): PackageVersion
   return document.versions.filter((version) => version.state === 'published');
 };
 
-// The lock lifts only the yank of its own version. A version its entry in the root lifts stays a candidate, where its
-// platform tier orders it.
+// The lock lifts only the yank of its own version, the context that of every version. A version its entry in the root
+// lifts stays a candidate, where its platform tier orders it.
 export const findCandidateRefusal = (params: {
   context: CandidateContext;
   name: PackageName;
@@ -575,7 +578,8 @@ export const findCandidateRefusal = (params: {
 }): CandidateRefusal | null =>
 {
   const lockedVersion = findLockedRegistryPackage(params.context.locked, params.name)?.version;
-  const judged = params.version.version === lockedVersion ? { ...params.version, yank: null } : params.version;
+  const isYankLifted = params.context.yanked === 'take' || params.version.version === lockedVersion;
+  const judged = isYankLifted ? { ...params.version, yank: null } : params.version;
 
   if (!isVersionResolvable(judged))
   {

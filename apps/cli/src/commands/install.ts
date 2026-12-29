@@ -20,7 +20,7 @@ import type { AnsweredLockedVersion, LockedVersionReport } from '../resolve/lock
 import type { ProjectMove } from '../resolve/project-move.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from '../resolve/resolve.ts';
-import type { LoadToolchains } from './toolchain-entry.ts';
+import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { buildTargetFolderPaths, saveCrateLinks } from '../lib/links.ts';

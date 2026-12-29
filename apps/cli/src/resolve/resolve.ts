@@ -1020,6 +1020,7 @@ const buildProjectContext = (params: ResolutionInputs, fixed: FixedGraph): Proje
     compiler: params.compiler,
     now: params.now,
     young: params.young,
+    yanked: 'refuse',
     ageMetVersions: {},
     locked: params.locked,
     released: params.released,
