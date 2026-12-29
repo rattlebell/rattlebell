@@ -14,8 +14,8 @@ import {
 } from '@rattlebell/contract/names';
 import { RATTLE_MANIFEST_FILE_NAME } from '@rattlebell/contract/rattle-manifest';
 
-import { buildCrateClosures } from '../crate-graph.ts';
-import { TESTS_FOLDER_NAME } from '../package-tests.ts';
+import { buildCrateClosures } from '../crate/graph.ts';
+import { TESTS_FOLDER_NAME } from '../package/tests.ts';
 import {
   getRootCrate,
   listDependencyNamesAboveMain,

@@ -1,10 +1,10 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { CrateCycle } from './crate-graph.ts';
+import type { CrateCycle } from './graph.ts';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildCrateClosures, orderByUses } from './crate-graph.ts';
+import { buildCrateClosures, orderByUses } from './graph.ts';
 
 type SpecCrate = { name: string; usedNames: string[]; };
 

@@ -3,7 +3,7 @@ import type { CheckRun } from './check-report.ts';
 import type { ToolReport, ToolReportReader, ToolReportRun, ToolRunEnd } from './diagnostic-lines.ts';
 import type { ProveEnd } from './prove-report.ts';
 
-import { noPackagePrograms } from '../package-programs.ts';
+import { noPackagePrograms } from '../package/programs.ts';
 import { buildSpecCrate, buildSpecInternalCrate, buildSpecProgram } from '../proof-crate.fixtures.ts';
 import { buildCheckReportReader } from './check-report.ts';
 import { buildToolProject } from './tool-project.ts';

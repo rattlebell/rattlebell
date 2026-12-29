@@ -2,16 +2,16 @@ import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { Dirent } from 'node:fs';
 import type { z } from 'zod';
 
-import type { FolderEntryFolder, NestedPackageRule, PackageEntry } from './package-entries.ts';
-import type { CrateFolder, PackageEntries, ProofCrate } from './proof-system.ts';
+import type { FolderEntryFolder, NestedPackageRule, PackageEntry } from '../package/entries.ts';
+import type { CrateFolder, PackageEntries, ProofCrate } from '../proof-system.ts';
 
 import { join } from 'node:path';
 
 import { PACKAGE_LOCAL_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { buildEntryFault, formatEntryPath, listEntries, loadPackageEntries } from './package-entries.ts';
-import { CODE_FOLDER_NAME, crateRootFileNames } from './source-folders.ts';
+import { buildEntryFault, formatEntryPath, listEntries, loadPackageEntries } from '../package/entries.ts';
+import { CODE_FOLDER_NAME, crateRootFileNames } from '../source-folders.ts';
 
 // Those of the regular files alone, the name a new project takes first.
 export const findRootFileNames = (entries: Dirent[], kind: ProofCrate['kind']): string[] =>

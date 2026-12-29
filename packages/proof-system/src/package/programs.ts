@@ -1,12 +1,12 @@
 import type { ProgramName } from '@rattlebell/contract/names';
 
-import type { PackageRules } from './package-rules.ts';
-import type { CrateFolder, PackageEntries, PackagePrograms } from './proof-system.ts';
+import type { CrateFolder, PackageEntries, PackagePrograms } from '../proof-system.ts';
+import type { PackageRules } from './rules.ts';
 
 import { programNameSchema } from '@rattlebell/contract/names';
 
-import { loadCrateFolders } from './crate-folders.ts';
-import { PROGRAMS_FOLDER_NAME } from './source-folders.ts';
+import { loadCrateFolders } from '../crate/folders.ts';
+import { PROGRAMS_FOLDER_NAME } from '../source-folders.ts';
 
 export const noPackagePrograms: PackagePrograms = { found: [], faults: [] };
 

@@ -13,7 +13,7 @@ import { internalCrateNameSchema, splitInternalCrateName } from '@rattlebell/con
 import { versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
-import { buildCrateClosures } from '../crate-graph.ts';
+import { buildCrateClosures } from '../crate/graph.ts';
 import { buildUnreadableCause, locateSourceError, NO_MORE_TEXT, removeProjectFolderPath } from './diagnostic-lines.ts';
 import { listLinkedPrograms } from './tool-project.ts';
 

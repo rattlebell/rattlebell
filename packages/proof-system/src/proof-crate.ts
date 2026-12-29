@@ -1,9 +1,9 @@
 import type { Result } from '@rattlebell/contract/errors';
 import type { InternalCrateName, PackageName } from '@rattlebell/contract/names';
 
-import type { CrateCycle } from './crate-graph.ts';
-import type { CrateUse } from './crate-uses.ts';
-import type { PackageRules } from './package-rules.ts';
+import type { CrateCycle } from './crate/graph.ts';
+import type { CrateUse } from './crate/uses.ts';
+import type { PackageRules } from './package/rules.ts';
 import type { PackageManifest } from './proof-project.ts';
 import type { CrateFolder, PackagePrograms, ProofCrate, ProofInternalCrate, ProofProgram } from './proof-system.ts';
 
@@ -13,12 +13,12 @@ import { join, posix } from 'node:path';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { orderByUses } from './crate-graph.ts';
-import { readCrateUses } from './crate-uses.ts';
+import { orderByUses } from './crate/graph.ts';
+import { readCrateUses } from './crate/uses.ts';
 import { loadInternalCrateFolders } from './internal-crates.ts';
-import { formatEntryPath } from './package-entries.ts';
-import { loadProgramFolders } from './package-programs.ts';
-import { findSourceFolderFilePaths } from './package-sources.ts';
+import { formatEntryPath } from './package/entries.ts';
+import { loadProgramFolders } from './package/programs.ts';
+import { findSourceFolderFilePaths } from './package/sources.ts';
 import { readManifestCrate, SAME_FOLDER_PATH } from './proof-project.ts';
 import { isCrateSourcePath } from './source-folders.ts';
 

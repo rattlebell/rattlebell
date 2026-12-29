@@ -3,7 +3,7 @@ import type { ProofCrate } from './proof-system.ts';
 
 import { describe, expect, it } from 'vitest';
 
-import { noPackagePrograms } from './package-programs.ts';
+import { noPackagePrograms } from './package/programs.ts';
 import { buildSpecManifest } from './project-manifest.fixtures.ts';
 import { buildSpecCrate, buildSpecInternalCrate, buildSpecProgram } from './proof-crate.fixtures.ts';
 import {

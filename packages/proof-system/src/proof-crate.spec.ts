@@ -1,9 +1,9 @@
-import type { PackageRules } from './package-rules.ts';
+import type { PackageRules } from './package/rules.ts';
 import type { ProofCrate } from './proof-system.ts';
 
 import { describe, expect, it } from 'vitest';
 
-import { packedRules, projectRules } from './package-rules.ts';
+import { packedRules, projectRules } from './package/rules.ts';
 import { buildSpecManifest } from './project-manifest.fixtures.ts';
 import { loadProofCrate, loadProofPrograms } from './proof-crate.ts';
 import { createSpecPackage, createSpecPackageWithTexts } from './spec-package.fixtures.ts';

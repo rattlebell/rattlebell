@@ -1,4 +1,4 @@
-import type { SourceFile } from './package-sources.ts';
+import type { SourceFile } from './package/sources.ts';
 import type { ProofFinding } from './proof-system.ts';
 
 import { INTERNAL_CRATES_FOLDER_NAME, PROGRAMS_FOLDER_NAME, PROOFS_FOLDER_NAME } from './source-folders.ts';

@@ -3,8 +3,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { loadPackageTestFiles } from './package-tests.ts';
-import { createSpecPackage } from './spec-package.fixtures.ts';
+import { createSpecPackage } from '../spec-package.fixtures.ts';
+import { loadPackageTestFiles } from './tests.ts';
 
 describe('loadPackageTestFiles', () =>
 {

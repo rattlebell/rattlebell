@@ -1,8 +1,8 @@
 import type { InternalCrateFolderName, InternalCrateName, PackageName } from '@rattlebell/contract/names';
 
-import type { ReadCrateFolder } from './crate-folders.ts';
-import type { PackageEntry } from './package-entries.ts';
-import type { PackageRules } from './package-rules.ts';
+import type { ReadCrateFolder } from './crate/folders.ts';
+import type { PackageEntry } from './package/entries.ts';
+import type { PackageRules } from './package/rules.ts';
 import type { CrateFolder, PackageEntries } from './proof-system.ts';
 
 import {
@@ -11,8 +11,8 @@ import {
   internalCrateNameSchema,
 } from '@rattlebell/contract/names';
 
-import { findRootFileNames, loadCrateFolders } from './crate-folders.ts';
-import { buildEntryFault, formatEntryPath } from './package-entries.ts';
+import { findRootFileNames, loadCrateFolders } from './crate/folders.ts';
+import { buildEntryFault, formatEntryPath } from './package/entries.ts';
 import { CODE_FOLDER_NAME, INTERNAL_CRATES_FOLDER_NAME, PROGRAMS_FOLDER_NAME } from './source-folders.ts';
 
 // The folders that hold crates of a package, and of no crate in it.

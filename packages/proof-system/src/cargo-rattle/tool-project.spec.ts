@@ -6,7 +6,7 @@ import { rattleManifestSchema } from '@rattlebell/contract/rattle-manifest';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { noPackagePrograms } from '../package-programs.ts';
+import { noPackagePrograms } from '../package/programs.ts';
 import { buildSpecCrate, buildSpecInternalCrate, buildSpecProgram } from '../proof-crate.fixtures.ts';
 import { isCrateSourcePath } from '../source-folders.ts';
 import {

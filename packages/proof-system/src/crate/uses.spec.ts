@@ -1,7 +1,7 @@
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
-import { readCrateUses } from './crate-uses.ts';
+import { readCrateUses } from './uses.ts';
 
 const packageName = packageNameSchema.parse('acme__http');
 

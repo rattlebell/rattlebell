@@ -3,7 +3,7 @@ import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
 import { listInternalCrateNames, splitInternalCrateName } from '@rattlebell/contract/names';
 
-import { blankCommentsAndTexts } from './source-text.ts';
+import { blankCommentsAndTexts } from '../source-text.ts';
 
 export type CrateUse = {
   name: InternalCrateName;
