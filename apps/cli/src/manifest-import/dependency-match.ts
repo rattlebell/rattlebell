@@ -6,10 +6,9 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 import { githubLoginToScope, parsePackageName } from '@rattlebell/contract/names';
 import { isVersionResolvable } from '@rattlebell/contract/package-document';
 import { anyVersionRange, buildCaretRange, findNewestSatisfyingVersion } from '@rattlebell/contract/versions';
+import { buildCandidateContext, listCandidateVersions } from '@rattlebell/resolver/version-refusals';
 
 import type { ForeignDependency, ForeignDependencySource } from './foreign/package.ts';
-
-import { buildProjectlessContext, listCandidateVersions } from '../resolve/version-refusals.ts';
 
 // Every dependency but one by path, which the disk decides.
 export type RegistryDependency = ForeignDependency & {
@@ -80,7 +79,7 @@ const buildUndecided = (reason: UndecidedReason): DependencyMatch =>
 const findNewestCandidateVersion = (document: PackageDocument, now: Date): Version | null =>
 {
   const candidates = listCandidateVersions({
-    context: buildProjectlessContext({ now: now, young: { kind: 'wait' }, ageMetVersions: {} }),
+    context: buildCandidateContext({ now: now }),
     name: document.name,
     document: document,
   });

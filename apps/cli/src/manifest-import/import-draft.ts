@@ -4,10 +4,11 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
 import type { ProofCrate } from '@rattlebell/proof-system/proof-system';
 
+import { cutText } from '@rattlebell/contract/cut-text';
+import { quoteShortLine, toShortLine } from '@rattlebell/contract/foreign-text';
 import { MANIFEST_DEPENDENCY_MAX_COUNT, MANIFEST_DESCRIPTION_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { MANIFEST_ROOT_DEFAULT, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { findOwnEntry, parsePackageName } from '@rattlebell/contract/names';
-import { cutText } from '@rattlebell/contract/reported-text';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 import { crateRootFilePaths, getCrateKind } from '@rattlebell/proof-system/proof-project';
 
@@ -23,7 +24,6 @@ import type {
   ImportDecision,
 } from './foreign/package.ts';
 
-import { quoteShortLine, toShortLine } from '../resolve/foreign-text.ts';
 import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
 import { formatImportCall, toForeignPath } from './foreign/folders.ts';
 import { refuseForeignManifest } from './foreign/package.ts';

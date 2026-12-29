@@ -1,7 +1,9 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { quoteShortLine } from '@rattlebell/contract/foreign-text';
 import { findOwnEntry, isLibraryCrateName } from '@rattlebell/contract/names';
 import { crateRootFilePaths } from '@rattlebell/proof-system/proof-project';
+import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import { z } from 'zod';
 
 import type { CrateFolder } from './foreign/folders.ts';
@@ -14,8 +16,6 @@ import type {
   ForeignPackage,
 } from './foreign/package.ts';
 
-import { formatShortList } from '../lib/format-limited-list.ts';
-import { quoteShortLine } from '../resolve/foreign-text.ts';
 import { optionalTextSchema, parseForeignDocument } from './foreign/documents.ts';
 import { refuseNoCrateHere, toForeignPath } from './foreign/folders.ts';
 import { listLackedDependencyDecisions } from './foreign/further-crates.ts';

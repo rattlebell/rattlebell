@@ -1,10 +1,10 @@
+import { toShortLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { ImportedDependency, ImportReport, UndecidedDependency } from '../manifest-import/import-draft.ts';
 import type { Block, RichText, StatusRow } from './blocks.ts';
 
 import { formatCount } from '../lib/format-count.ts';
-import { toShortLine } from '../resolve/foreign-text.ts';
 import { buildAside, buildStatus, buildStatusRow, parseProse } from './blocks.ts';
 
 const toolNames: Record<ImportReport['tool'], string> = {

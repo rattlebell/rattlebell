@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { cutText } from './reported-text.ts';
+import { cutText } from './cut-text.ts';
 
 // What the sources of a package say, which a stranger wrote, in a form every reader can show. The schemas here clean what
 // they parse and refuse no string: a rule that refuses would make a released bell refuse a whole document once it changes.

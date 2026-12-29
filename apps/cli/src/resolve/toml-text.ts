@@ -1,6 +1,5 @@
+import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { parse, TomlError } from 'smol-toml';
-
-import { toOneLine } from './foreign-text.ts';
 
 type TomlTextOutcomeToml = {
   kind: 'toml';
