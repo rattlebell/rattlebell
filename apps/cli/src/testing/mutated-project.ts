@@ -21,6 +21,7 @@ import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import {
   buildSpecCrateAnswer,
+  buildSpecLoadedFunctions,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specAcceptedAnswer,
@@ -128,7 +129,7 @@ export const createSpecMutationProver = (
   return createSpecProofSystem({
     loadFunctions: () =>
     {
-      return Promise.resolve({ success: true, value: { kind: 'loaded', functions: specMutatedFunctions } });
+      return Promise.resolve({ success: true, value: buildSpecLoadedFunctions(specMutatedFunctions) });
     },
     buildProject: () => Promise.resolve(specLibraryBuilt),
     proveProject: proveSpecMutatedProject,

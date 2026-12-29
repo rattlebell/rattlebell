@@ -419,8 +419,14 @@ export type FunctionContract = {
   clauses: ContractClause[];
   // False where a clause it inherits could not be read, so clauses is not its whole contract.
   isComplete: boolean;
+  // What its marks, the default of its crate, and its clauses say of its IO: any for one that may do any, contract for
+  // one with a clause on it. Nothing but a proof holds a function to it, and nothing says it of a foreign one.
+  io: 'any' | 'contract' | 'none';
   // Whether a proof takes its contract on trust, since its body is of another language.
   isAssumed: boolean;
+  // Whether its body stands outside the Rattle sources of its package: in another language, in Rattle that is linked
+  // in, or in a place its adapter does not know.
+  isForeignCode: boolean;
   // Whether another crate can call it.
   isExported: boolean;
 };
@@ -437,6 +443,8 @@ type FunctionsOutcomeLoaded = {
   kind: 'loaded';
   // Of every crate of the project, in its order, and in the order of the source within one.
   functions: FunctionContract[];
+  // As the one of ProofOutcome, so a proof with the same one proved the sources these functions stand in.
+  proofInputDigest: Integrity;
 };
 
 export type FunctionsOutcome = FunctionsOutcomeLoaded | ProjectRunUnanswered;

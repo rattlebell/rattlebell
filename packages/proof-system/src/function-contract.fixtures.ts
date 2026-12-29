@@ -10,7 +10,9 @@ export const buildSpecFunctionContract = (
     isConst: false,
     clauses: [],
     isComplete: true,
+    io: 'none',
     isAssumed: false,
+    isForeignCode: false,
     isExported: true,
     ...contract,
   };

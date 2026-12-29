@@ -1,9 +1,11 @@
 import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { ContractClause, FunctionContract, FunctionsOutcome, SourceRange } from '../proof-system.ts';
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
+import type { CrateLine } from './function-marks.ts';
 import type { ToolProject } from './tool-project.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -18,6 +20,7 @@ import {
   toolErrorLineSchema,
   toolPlaceShape,
 } from './diagnostic-lines.ts';
+import { crateLineSchema, isForeignCode, readFunctionIo } from './function-marks.ts';
 import { findSourcePlace } from './tool-project.ts';
 
 const placeSchema = z.object({ file: z.string(), ...toolPlaceShape });
@@ -33,13 +36,6 @@ const clauseSchema = z.object({
 });
 
 type ClauseLine = z.output<typeof clauseSchema>;
-
-const crateLineSchema = z.object({
-  reason: z.literal('crate'),
-  crate: z.string(),
-});
-
-type CrateLine = z.output<typeof crateLineSchema>;
 
 const functionLineSchema = z.object({
   reason: z.literal('function'),
@@ -59,6 +55,7 @@ const functionLineSchema = z.object({
   exported: z.boolean(),
   // A text, since a newer tool can know more of them.
   implementation: z.string(),
+  marks: z.array(z.string()),
   result: z.object({ written: z.string().nullable(), resolved: z.string() }),
   clauses: z.array(clauseSchema),
   clauses_complete: z.boolean(),
@@ -126,6 +123,7 @@ const toBodyRange = (line: FunctionLine): SourceRange | null =>
 const toFunctionContract = (params: {
   toolProject: ToolProject;
   crateName: PackageName;
+  crateLine: CrateLine;
   place: SourcePlace;
   line: FunctionLine;
 }): FunctionContract =>
@@ -144,15 +142,21 @@ const toFunctionContract = (params: {
       return toContractClause({ toolProject: params.toolProject, crateName: params.crateName, clause: clause });
     }),
     isComplete: params.line.clauses_complete,
+    io: readFunctionIo(params.crateLine, params.line),
     isAssumed: params.line.implementation === 'foreign',
+    isForeignCode: isForeignCode(params.line),
     isExported: params.line.exported,
   };
 };
 
-// The compiler writes the functions of an allocator, by a macro of its own, into each crate with a main function.
-const isOutsideSources = (toolCrateName: string, line: FunctionLine): boolean =>
+// The compiler writes the functions of an allocator, by a macro of its own, into each crate with a main function. They
+// are of Rattle and unmarked. One that is not is of a module a package named so itself, which could hide it here.
+const isOutsideSources = (crateLine: CrateLine, line: FunctionLine): boolean =>
 {
-  return line.from_macro && line.path.startsWith(`${toolCrateName}::__default_allocator::`);
+  return line.from_macro
+    && line.path.startsWith(`${crateLine.crate}::__default_allocator::`)
+    && !isForeignCode(line)
+    && readFunctionIo(crateLine, line) === 'none';
 };
 
 const takeFunctionLine = (params: {
@@ -173,7 +177,7 @@ const takeFunctionLine = (params: {
     functionLineCount: params.findings.functionLineCount + 1,
   };
 
-  if (isOutsideSources(crateLine.crate, params.line))
+  if (isOutsideSources(crateLine, params.line))
   {
     return { kind: 'found', findings: counted };
   }
@@ -199,6 +203,7 @@ const takeFunctionLine = (params: {
   const functionContract = toFunctionContract({
     toolProject: params.toolProject,
     crateName: crateName.value,
+    crateLine: crateLine,
     place: place,
     line: params.line,
   });
@@ -258,8 +263,11 @@ const sortBySource = (crateFunctions: FunctionContract[]): FunctionContract[] =>
 
 const LIST_CUT_OFF_TEXT = 'the list of contracts was cut off';
 
-// Fails with the fault of the machine or of the tool.
-export const readFunctionsOutcome = (run: ContractsRun): Result<FunctionsOutcome, string> =>
+// Fails with the fault of the machine or of the tool. The digest is the one of the sources the run read.
+export const readFunctionsOutcome = (
+  run: ContractsRun,
+  proofInputDigest: Integrity,
+): Result<FunctionsOutcome, string> =>
 {
   if (run.end.kind === 'timed-out')
   {
@@ -306,5 +314,5 @@ export const readFunctionsOutcome = (run: ContractsRun): Result<FunctionsOutcome
 
   const functions = [...findings.functionsByCrate.values()].flatMap(sortBySource);
 
-  return { success: true, value: { kind: 'loaded', functions: functions } };
+  return { success: true, value: { kind: 'loaded', functions: functions, proofInputDigest: proofInputDigest } };
 };

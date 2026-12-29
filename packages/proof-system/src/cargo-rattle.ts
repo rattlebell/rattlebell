@@ -827,7 +827,7 @@ const loadFunctions = async (host: ToolHost, run: ProjectRun): Promise<BellResul
     return listing;
   }
 
-  const outcome = readFunctionsOutcome(listing.value);
+  const outcome = readFunctionsOutcome(listing.value, opened.prepared.proofInputDigest);
 
   return outcome.success
     ? { success: true, value: outcome.value }

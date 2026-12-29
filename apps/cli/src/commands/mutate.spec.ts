@@ -11,6 +11,7 @@ import { getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createSpecMutationProver, setUpSpecMutatedProject, SPEC_MUTATED_PATH } from '../testing/mutated-project.ts';
+import { buildSpecLoadedFunctions } from '../testing/proof-system.ts';
 import { mutateCommand } from './mutate.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -45,7 +46,7 @@ describe('mutateCommand', () =>
       {
         outcomesMeanwhile.push(await mutateCommand.run(MUTATE, project.context));
 
-        return { success: true, value: { kind: 'loaded', functions: [] } };
+        return { success: true, value: buildSpecLoadedFunctions([]) };
       },
     });
     const project = await setUpSpecMutatedProject(prover);

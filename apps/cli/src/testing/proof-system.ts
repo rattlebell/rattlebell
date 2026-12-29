@@ -15,6 +15,7 @@ import type {
   DetailedAnswer,
   FormatAnswer,
   FormatRun,
+  FunctionContract,
   FunctionCounts,
   FunctionsOutcome,
   LintOutcome,
@@ -30,6 +31,7 @@ import type {
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 
+import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -93,6 +95,14 @@ export const specDetailedGoal: OpenGoal = {
   givens: [{ name: 'loop-step', type: 'midpoint-loop-step → Type κ' }],
   notes: ['does not hold'],
   pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
+};
+
+export const buildSpecLoadedFunctions = (
+  functions: FunctionContract[],
+  proofInputDigest: Integrity = computeIntegrity(Buffer.from('the sources of the spec')),
+): FunctionsOutcome =>
+{
+  return { kind: 'loaded', functions: functions, proofInputDigest: proofInputDigest };
 };
 
 export const buildSpecGoalsAnswer = (goals: OpenGoal[], goalCount: number = goals.length): DetailedAnswer =>

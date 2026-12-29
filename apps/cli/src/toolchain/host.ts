@@ -69,6 +69,9 @@ export type ProgramRouteKind = ProgramRoute['kind'];
 // They run the Rattle compiler on a Mac alone.
 type PublishedProgramCommandText = 'bell x' | 'bell add -g' | 'bell update -g';
 
+// They read what changed with a compiler that is on this machine, and go on without one.
+export type ReviewingCommandText = 'bell add' | 'bell update';
+
 // The commands that run the Rattle compiler on this machine, and bell fetch, which brings what they run it with.
 export type CompilerCommandText =
   | BuildCommand['text']
@@ -79,6 +82,8 @@ export type CompilerCommandText =
   | 'bell test'
   | 'bell fmt'
   | 'bell lint'
+  | 'bell capabilities'
+  | ReviewingCommandText
   | PublishedProgramCommandText;
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;

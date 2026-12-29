@@ -4,6 +4,7 @@ import type { ForeignLine, ForeignText } from '@rattlebell/contract/foreign-text
 
 import type { ContractsOutcomeLoaded, ProjectRunUnanswered } from '../proof-system.ts';
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
+import type { CrateLine } from './function-marks.ts';
 import type { ToolProject } from './tool-project.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -30,6 +31,7 @@ import {
   toolPlaceShape,
 } from './diagnostic-lines.ts';
 import { findDocComment, indexSourceText } from './doc-comments.ts';
+import { crateLineSchema, readFunctionIo } from './function-marks.ts';
 import { findSourcePlace } from './tool-project.ts';
 
 // A text that goes into the document as it stands is parsed here by the schema that cleans it. Any other is read as the
@@ -58,16 +60,6 @@ const clauseSchema = z.object({
 });
 
 type ClauseLine = z.output<typeof clauseSchema>;
-
-const crateLineSchema = z.object({
-  reason: z.literal('crate'),
-  crate: z.string(),
-  marks: z.array(z.string()),
-  // Whether its functions may do any IO unless they say otherwise.
-  unconfined: z.boolean(),
-});
-
-type CrateLine = z.output<typeof crateLineSchema>;
 
 // What decides whether the root offers a declaration; null in another crate than its own.
 const exportedSchema = z.boolean().nullable();
@@ -227,14 +219,6 @@ const buildReadablePath = (line: OfferedFunctionLine): ForeignLine =>
   }
 };
 
-// The default of a crate reaches only a function without a clause on its IO, which Rattle names `io`. A mark on the
-// function itself holds beside such a clause.
-const isUnconfinedFunction = (crateLine: CrateLine, line: OfferedFunctionLine): boolean =>
-{
-  return line.marks.includes('unconfined')
-    || (crateLine.unconfined && !line.clauses.some((clause) => clause.name === 'io'));
-};
-
 const toListedFunction = (params: {
   toolProject: ToolProject;
   crateLine: CrateLine;
@@ -268,7 +252,7 @@ const toListedFunction = (params: {
       isTotal: isTotal,
       // The mark total says it too.
       isPanicFree: isTotal || [...params.line.marks, ...crateMarks].includes('never_panics'),
-      isUnconfined: isUnconfinedFunction(params.crateLine, params.line),
+      isUnconfined: readFunctionIo(params.crateLine, params.line) === 'any',
       isAssumed: isForeign,
     },
     docFilePath: params.line.from_macro ? null : params.line.at.file,
