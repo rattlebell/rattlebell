@@ -6,6 +6,7 @@ import { cutMessage } from '@rattlebell/contract/reported-text';
 
 import type { TestCase } from './test-plan.ts';
 
+import { localPlace } from './project-problem.ts';
 import { testCaseIdOf } from './test-plan.ts';
 
 const originOf = (test: ListedTest): string =>
@@ -35,7 +36,7 @@ export const describeTestFailure = (
 
   if (crateName === projectName)
   {
-    return { message: message, place: place };
+    return { message: message, place: localPlace(place) };
   }
 
   // A failure in a dependency can name the very same path as a file of this project.
