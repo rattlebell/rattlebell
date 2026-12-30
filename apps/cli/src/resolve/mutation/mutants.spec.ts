@@ -69,6 +69,45 @@ describe('listMutants', () =>
     expect(new Set(sizedPaths)).toEqual(new Set(['geometry::outer::inner']));
   });
 
+  it('keeps places in characters across files, repeated edits, line breaks and a step back in one file', () =>
+  {
+    const first = '{ 2 + /* é🙂 */ 3 }';
+    const second = '{\r\n  4 + 5\r\n}';
+    const a = '\uFEFFfn a() ' + first + '\r\n\r\nfn b() ' + second;
+    const b = '// 🙂\nfn c() ' + first;
+    const source = (path: string, value: string) => ({
+      path: path,
+      language: 'rattle' as const,
+      content: new TextEncoder().encode(value),
+    });
+    const files = [source('src/a.rt', a), source('src/b.rt', b)];
+    const build = (path: string, value: string, body: string, name: string) =>
+    {
+      const startByte = Buffer.byteLength(value.slice(0, value.indexOf(body)));
+
+      return buildSpecFunction(name, {
+        place: { path: path, line: 1, column: 1 },
+        body: { startByte: startByte, endByte: startByte + Buffer.byteLength(body) },
+      });
+    };
+    const earlier = build('src/a.rt', a, first, 'a');
+    const later = build('src/a.rt', a, second, 'b');
+    const other = build('src/b.rt', b, first, 'c');
+    const functions = [later, earlier, other];
+    const { mutants } = listMutants({ functions: functions, ownFunctions: functions, sources: files });
+
+    expect(mutants).toHaveLength(15);
+
+    for (const { place, range } of mutants)
+    {
+      const value = place.path === 'src/a.rt' ? a : b;
+      const lines = Buffer.from(value).subarray(0, range.startByte).toString().split('\n');
+
+      expect(place.line).toBe(lines.length);
+      expect(place.column).toBe([...(lines.at(-1) ?? '')].length + 1);
+    }
+  });
+
   it.each<{ reason: string; fields: Partial<SourceFunction>; }>([
     { reason: 'no-contract', fields: { hasContract: false, body: inner.body } },
     { reason: 'no-body', fields: {} },
