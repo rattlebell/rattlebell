@@ -2,6 +2,7 @@ import type { Readable, Writable } from 'node:stream';
 import type { ParseArgsOptionDescriptor, ParseArgsOptionsConfig } from 'node:util';
 
 import type { RegistryClient } from '@rattlebell/contract/client';
+import type { CommandError } from '@rattlebell/contract/command-json';
 import type {
   CommandCatalogue,
   CommandDescription,
@@ -247,7 +248,7 @@ type CommandOutcomeSuccess = {
 
 type CommandOutcomeFailure = {
   success: false;
-  error: BellError;
+  error: CommandError;
   // Set where the code alone does not say how a person reads the error.
   view: ErrorView | null;
   offlineAge: OfflineAge | null;

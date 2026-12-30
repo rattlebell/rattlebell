@@ -7,6 +7,7 @@ import type { CommandEvent, CommandOutcome, DocumentedCommandEvent } from '../co
 import type { Block, OutputReader } from '../output/blocks.ts';
 import type { PersonView } from './draw-person.ts';
 
+import { listSourceErrorAnnotations } from '../lib/source-annotations.ts';
 import { formatActivityText } from '../output/activity-text.ts';
 import { buildStatus, parseProse } from '../output/blocks.ts';
 import { buildErrorBlocks } from '../output/error-view.ts';
@@ -196,14 +197,6 @@ export const createTextRenderer = (params: {
         params.output.writeStdout(text);
       }
 
-      if (params.isActionsJob)
-      {
-        for (const annotation of outcome.value.annotations())
-        {
-          params.output.writeStderr(formatAnnotationLine(annotation));
-        }
-      }
-
       return;
     }
 
@@ -232,6 +225,16 @@ export const createTextRenderer = (params: {
     renderOutcome: (outcome) =>
     {
       renderResultOrError(outcome);
+
+      if (params.isActionsJob)
+      {
+        const annotations = outcome.success ? outcome.value.annotations() : listSourceErrorAnnotations(outcome.error);
+
+        for (const annotation of annotations)
+        {
+          params.output.writeStderr(formatAnnotationLine(annotation));
+        }
+      }
 
       if (outcome.offlineAge !== null)
       {

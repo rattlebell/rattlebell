@@ -1,41 +1,9 @@
-import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
-import { join } from 'node:path';
-
-import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { cutMessage } from '@rattlebell/contract/reported-text';
 
-import { formatSourcePlace, splitForeignLines } from '../resolve/answer-text.ts';
-
-const buildAnnotation = (params: {
-  title: string;
-  message: string;
-  place: SourcePlace | null;
-  projectFolder: string | null;
-}): WorkflowAnnotation =>
-{
-  const { place, projectFolder } = params;
-  const message = splitForeignLines(cutMessage(params.message)).join('\n');
-  const annotation: WorkflowAnnotation = { level: 'error', title: toOneLine(params.title), message: message };
-
-  if (place !== null)
-  {
-    if (projectFolder === null)
-    {
-      // A dependency can have a source at the same path as one in this checkout.
-      annotation.message = `${formatSourcePlace(place)}: ${message}`;
-    }
-    else
-    {
-      annotation.place = { filePath: join(projectFolder, place.path), line: place.line, column: place.column };
-    }
-  }
-
-  return annotation;
-};
+import { buildSourceAnnotation } from '../lib/source-annotations.ts';
 
 const listPackageAnnotations = (crate: CrateAnswer, projectFolder: string | null): WorkflowAnnotation[] =>
 {
@@ -56,7 +24,7 @@ const listPackageAnnotations = (crate: CrateAnswer, projectFolder: string | null
       {
         const owner = projectFolder === null ? ` (${name})` : '';
 
-        return buildAnnotation({
+        return buildSourceAnnotation({
           title: `Open goal in ${goal.functionName}${owner}`,
           message: goal.message,
           place: goal.place,
@@ -64,7 +32,7 @@ const listPackageAnnotations = (crate: CrateAnswer, projectFolder: string | null
         });
       });
     case 'source-rejected':
-      return [buildAnnotation({
+      return [buildSourceAnnotation({
         title: `Rejected source in ${name}`,
         message: cause.message,
         place: cause.place,
