@@ -50,7 +50,7 @@ describe('isVersionLeftOut', () =>
 
   it('answers for every version but the locked one where that one has no contracts', () =>
   {
-    const reviewed = buildSpecUncomparedPackage(move, { missingVersion: toSpecVersion('1.0.0') });
+    const reviewed = buildSpecUncomparedPackage(move, { versionWithoutContracts: toSpecVersion('1.0.0') });
 
     expect(listLeftOut(reviewed)).toEqual(['1.1.0', '1.2.0']);
   });

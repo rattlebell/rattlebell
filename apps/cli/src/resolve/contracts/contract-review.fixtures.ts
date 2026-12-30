@@ -84,7 +84,7 @@ export const buildSpecUncomparedPackage = (
     comparison: {
       kind: 'not-compared',
       reason: `The registry holds no contracts of ${move.name} ${move.version}.`,
-      missingVersion: toSpecVersion(move.version),
+      versionWithoutContracts: toSpecVersion(move.version),
       cause: 'none',
       fix: `Run \`${formatSpecDiffCommand(move)}\`.`,
       ...fields,

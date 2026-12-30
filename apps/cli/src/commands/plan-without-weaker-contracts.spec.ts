@@ -57,9 +57,9 @@ const planWithFailingRound = (
     loadDocument: buildSpecDocumentLoader([buildSpecPackageDocument('json', ['1.0.0', '1.1.0', '1.2.0'])]),
     now: context.now(),
     previousLockfile: buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') }),
-    loadReviewedPlan: (hidden): Promise<BellResult<ReviewedInstallPlan>> =>
+    loadReviewedPlan: (leftOut): Promise<BellResult<ReviewedInstallPlan>> =>
     {
-      rounds.push(hidden);
+      rounds.push(leftOut);
 
       return Promise.resolve(
         rounds.length === 1 ? { success: true, value: firstPlan } : { success: false, error: error },
@@ -105,11 +105,11 @@ const planWithCalls = async (
     ]),
     now: context.now(),
     previousLockfile: plan.lockfile,
-    loadReviewedPlan: (hidden) =>
+    loadReviewedPlan: (leftOut) =>
     {
       return Promise.resolve({
         success: true,
-        value: hidden.length === 0 ? buildJsonPlan('1.2.0', [weakerJson]) : plan,
+        value: leftOut.length === 0 ? buildJsonPlan('1.2.0', [weakerJson]) : plan,
       });
     },
     resolveNextCall: (_plan, names) =>
@@ -146,7 +146,7 @@ describe('planWithoutWeakerContracts', () =>
     expect(await planned).toEqual({
       success: false,
       error: {
-        code: 'resolution-conflict',
+        code: 'resolution-gave-up',
         message:
           'With --no-weaker-contracts, the search for versions that fit together gave up, so a set of them may still exist. The option held back for their contracts: json 1.2.0, json 1.1.0 (not compared). The registry holds no contracts of json 1.1.0.',
         fix: 'Run `bell update` without the option, which takes the newest versions and warns of each weaker contract.',
@@ -158,7 +158,7 @@ describe('planWithoutWeakerContracts', () =>
   it('says why nobody compared a package whose locked version has no contracts', async () =>
   {
     const uncompared = buildSpecUncomparedPackage(jsonMove, {
-      missingVersion: toSpecVersion('1.0.0'),
+      versionWithoutContracts: toSpecVersion('1.0.0'),
       cause: 'offline',
       reason: 'This run is offline.',
     });

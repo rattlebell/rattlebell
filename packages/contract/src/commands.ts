@@ -435,7 +435,7 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: installingGuide,
     note:
-      'Without a name, every package is updated. It warns of each contract that breaks callers, promises less, or asks for more in the new versions, and refuses nothing for it. It compares texts and proves nothing.',
+      'Without a name, every package is updated. It warns of each contract that breaks callers, promises less, or asks for more in the new versions, of each change nobody can judge, and of each package it could not compare, and refuses nothing for it. It compares texts and proves nothing.',
   },
   outdated: {
     group: 'packages',

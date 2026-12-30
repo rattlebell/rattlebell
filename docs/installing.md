@@ -114,7 +114,7 @@ Sometimes no command that `bell` tried takes the version after the update. With 
 
 **The option can keep a security fix out.** Where the version held back fixes an [advisory](/docs/advisories) that reaches the one you keep, the report says both, and the choice is yours. It also says so of an advisory for another package, which the version held back drops or moves.
 
-If the other packages fit together only with a version that was left out, the update ends with [resolution-conflict](/docs/errors#install-errors) and changes nothing.
+If the other packages fit together only with a version that was left out, the update ends with [resolution-conflict](/docs/errors#install-errors) and changes nothing. If the search for versions that fit together reaches its limit without the versions left out, it ends with [resolution-gave-up](/docs/errors#install-errors) and changes nothing either.
 
 ### Preview an update
 

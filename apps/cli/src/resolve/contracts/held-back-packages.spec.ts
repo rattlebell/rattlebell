@@ -104,7 +104,7 @@ const listHeldBack = (params: {
   // The plan, which moves nothing.
   plan: SpecGraph;
   unrestricted: SpecGraph;
-  hidden: HeldBackPackage['causes'];
+  leftOut: HeldBackPackage['causes'];
   // The names of unsafeDependencies in the manifest.
   waivedNames?: string[];
 }): SpecHeldBack[] =>
@@ -117,7 +117,7 @@ const listHeldBack = (params: {
     unrestricted: buildGraph(params.unrestricted),
     plan: plan,
     root: buildSpecProjectManifest('app', { unsafeDependencies: Object.fromEntries(waivedEntries) }),
-    hidden: params.hidden,
+    leftOut: params.leftOut,
     documents: buildDocuments([params.plan, params.unrestricted]),
   }).map(({ heldBack, callsToTry }) => ({ ...heldBack, callsToTry: callsToTry }));
 };
@@ -145,7 +145,7 @@ describe('listHeldBackPackages', () =>
         json: { version: '1.1.0' },
         log: { version: '1.0.0', asks: { json: '^1.0.0' } },
       },
-      hidden: [json],
+      leftOut: [json],
     });
 
     expect(findHeldBack(heldBack, 'http')).toMatchObject({
@@ -169,7 +169,7 @@ describe('listHeldBackPackages', () =>
         json: { version: '1.0.0' },
       },
       unrestricted: { http: { version: '2.0.0' }, json: { version: '2.0.0' } },
-      hidden: [http],
+      leftOut: [http],
     });
 
     expect(findHeldBack(heldBack, 'json')).toMatchObject({
@@ -196,7 +196,7 @@ describe('listHeldBackPackages', () =>
         web: { version: '1.0.0', asks: { http: '^1.0.0' } },
         yaml: { version: '1.0.0' },
       },
-      hidden: [buildWeaker('json', '1.1.0')],
+      leftOut: [buildWeaker('json', '1.1.0')],
     });
 
     expect(findHeldBack(heldBack, 'json')?.callsToTry).toEqual([['json'], ['json', 'http', 'web'], null]);
@@ -212,13 +212,13 @@ describe('listHeldBackPackages', () =>
         codec: { version: '1.0.0', asks: { json: '^1.1.0' } },
         json: { version: '1.1.0' },
       },
-      hidden: [json],
+      leftOut: [json],
     });
 
     expect(findHeldBack(heldBack, 'http')).toMatchObject({ causes: [json], callsToTry: [['http', 'json']] });
   });
 
-  it('names its own version first, then the hidden ones below it, newest first', () =>
+  it('names its own version first, then the left-out ones below it, newest first', () =>
   {
     const [newest, middle, lowest] = ['1.3.0', '1.2.0', '1.1.0'].map((version) => buildWeaker('json', version));
 
@@ -230,7 +230,7 @@ describe('listHeldBackPackages', () =>
     const heldBack = listHeldBack({
       plan: { json: { version: '1.0.0' } },
       unrestricted: { json: { version: '1.3.0' } },
-      hidden: [lowest, buildWeaker('yaml', '1.2.0'), newest, middle],
+      leftOut: [lowest, buildWeaker('yaml', '1.2.0'), newest, middle],
     });
 
     expect(heldBack).toMatchObject([{ causes: [newest, middle, lowest] }]);
@@ -241,12 +241,12 @@ describe('listHeldBackPackages', () =>
   {
     const missing = buildSpecUncomparedPackage(
       { name: 'json', previousVersion: '1.0.0', version: '1.1.0' },
-      { missingVersion: toSpecVersion('1.0.0') },
+      { versionWithoutContracts: toSpecVersion('1.0.0') },
     );
     const heldBack = listHeldBack({
       plan: { json: { version: '1.0.0' } },
       unrestricted: { json: { version: '1.3.0' } },
-      hidden: [buildWeaker('yaml', '1.1.0'), missing],
+      leftOut: [buildWeaker('yaml', '1.1.0'), missing],
     });
 
     expect(heldBack.map(({ causes }) => causes)).toEqual([[missing]]);
@@ -261,7 +261,7 @@ describe('listHeldBackPackages', () =>
     const heldBack = listHeldBack({
       plan: { codec: { version: '1.2.0' }, json: { version: '1.2.0', asks: { codec: '^1.2.0' } } },
       unrestricted: { codec: { version: '1.1.0' }, json: { version: '1.1.0', asks: { codec: '~1.1.0' } } },
-      hidden: [json],
+      leftOut: [json],
     });
 
     expect(heldBack).toMatchObject([
@@ -271,15 +271,15 @@ describe('listHeldBackPackages', () =>
 
   it('names every version left out, and its package in the first call, where nothing tells the cause', () =>
   {
-    const hidden: HeldBackPackage['causes'] = [buildWeaker('json', '1.1.0'), buildWeaker('yaml', '1.1.0')];
+    const leftOut: HeldBackPackage['causes'] = [buildWeaker('json', '1.1.0'), buildWeaker('yaml', '1.1.0')];
     const heldBack = listHeldBack({
       plan: { http: { version: '1.0.0' }, json: { version: '1.0.0' }, yaml: { version: '1.0.0' } },
       unrestricted: { http: { version: '1.1.0' }, json: { version: '1.1.0' }, yaml: { version: '1.1.0' } },
-      hidden: hidden,
+      leftOut: leftOut,
     });
 
     expect(findHeldBack(heldBack, 'http')).toMatchObject({
-      causes: hidden,
+      causes: leftOut,
       isCauseKnown: false,
       callsToTry: [['http', 'json', 'yaml']],
     });
@@ -305,7 +305,7 @@ describe('listHeldBackPackages with accepted combinations', () =>
         http: { version: '1.1.0', asks: { json: '^1.0.0' }, acceptedWith: [{ json: '1.1.0' }] },
         json: { version: '1.1.0' },
       },
-      hidden: [codec, json],
+      leftOut: [codec, json],
     });
 
     expect(findHeldBack(heldBack, 'http')).toMatchObject({
@@ -328,7 +328,7 @@ describe('listHeldBackPackages with accepted combinations', () =>
         http: { version: '1.1.0', asks: { json: '>=1.0.0' }, acceptedWith: [{ json: '1.1.0' }] },
         json: { version: '1.1.0' },
       },
-      hidden: [json],
+      leftOut: [json],
     });
 
     expect(findHeldBack(heldBack, 'json')?.callsToTry).toEqual([['json', 'http']]);
@@ -350,7 +350,7 @@ describe('listHeldBackPackages with accepted combinations', () =>
         http: { version: '1.0.0', asks: asks, acceptedWith: acceptedWith },
         json: { version: '1.1.0' },
       },
-      hidden: [codec],
+      leftOut: [codec],
     });
 
     expect(heldBack).toMatchObject([
@@ -372,7 +372,7 @@ describe('listHeldBackPackages with accepted combinations', () =>
         http: { version: '1.1.0', asks: { json: '^1.0.0' }, acceptedWith: [{ json: '1.1.0' }] },
         json: { version: '1.1.0' },
       },
-      hidden: [json],
+      leftOut: [json],
       waivedNames: ['http'],
     });
 
@@ -392,7 +392,7 @@ describe('listHeldBackPackages with advisories', () =>
         json: { version: '1.0.0', advisories: [advisory] },
       },
       unrestricted: { http: { version: '2.0.0' } },
-      hidden: [buildWeaker('http', '2.0.0')],
+      leftOut: [buildWeaker('http', '2.0.0')],
     });
 
     expect(heldBack).toMatchObject([
@@ -408,7 +408,7 @@ describe('listHeldBackPackages with advisories', () =>
         json: { version: '1.2.0', asks: { codec: '^1.2.0' } },
       },
       unrestricted: { codec: { version: '1.1.0' }, json: { version: '1.1.0', asks: { codec: '~1.1.0' } } },
-      hidden: [{ ...buildWeaker('json', '1.1.0'), previousVersion: toSpecVersion('1.2.0') }],
+      leftOut: [{ ...buildWeaker('json', '1.1.0'), previousVersion: toSpecVersion('1.2.0') }],
     });
 
     expect(heldBack).toMatchObject([
@@ -428,7 +428,7 @@ describe('listHeldBackPackages with advisories', () =>
         http: { version: '1.1.0', asks: { json: '^1.1.0' } },
         json: { version: '1.1.0', advisories: [remaining] },
       },
-      hidden: [buildWeaker('json', '1.1.0')],
+      leftOut: [buildWeaker('json', '1.1.0')],
     });
 
     expect(findHeldBack(heldBack, 'json')?.fixedAdvisories).toEqual([
@@ -446,7 +446,7 @@ describe('listHeldBackPackages with advisories', () =>
         yaml: { version: '1.0.0', advisories: [advisory] },
       },
       unrestricted: { http: { version: '1.1.0' }, json: { version: '1.1.0' } },
-      hidden: [buildWeaker('http', '1.1.0'), buildWeaker('json', '1.1.0')],
+      leftOut: [buildWeaker('http', '1.1.0'), buildWeaker('json', '1.1.0')],
     });
 
     const fixedAdvisories = [{ name: 'yaml', version: '1.0.0', advisory: advisory }];

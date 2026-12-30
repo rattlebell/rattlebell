@@ -258,7 +258,7 @@ ${LIMIT_LINES}`,
   it('names every version but the locked one where that one has no contracts', () =>
   {
     const compared = buildSpecReviewedPackage(jsonMove, [buildSpecLostClause('json::parse', 'breaking')]);
-    const uncompared = buildSpecUncomparedPackage(httpMove, { missingVersion: toSpecVersion('1.0.0') });
+    const uncompared = buildSpecUncomparedPackage(httpMove, { versionWithoutContracts: toSpecVersion('1.0.0') });
     const heldBack = [
       buildHeldBack({ causes: [compared, uncompared] }),
       buildHeldBack({ causes: [compared, uncompared], isCauseKnown: false }),

@@ -76,13 +76,13 @@ type WantedVersion = {
   version: Version;
 };
 
-export const findHiddenVersion = (params: {
-  hidden: ReviewedPackage[];
+export const findLeftOutEntry = (params: {
+  leftOut: ReviewedPackage[];
   name: PackageName;
   version: Version;
 }): ReviewedPackage | null =>
 {
-  return params.hidden.find((reviewed) =>
+  return params.leftOut.find((reviewed) =>
   {
     return reviewed.name === params.name && isVersionLeftOut(reviewed, params.version);
   }) ?? null;
@@ -100,7 +100,7 @@ const getDocument = (documents: UpdateGraphs['documents'], name: PackageName): P
   return document;
 };
 
-const isHeldBackMove = (move: HeldBackMove, hidden: ReviewedPackage[]): boolean =>
+const isHeldBackMove = (move: HeldBackMove, leftOut: ReviewedPackage[]): boolean =>
 {
   if (compareVersions(move.tookVersion, move.heldBackVersion) < 0)
   {
@@ -110,13 +110,13 @@ const isHeldBackMove = (move: HeldBackMove, hidden: ReviewedPackage[]): boolean 
   // A package that only follows another one to an older version loses nothing where it stays.
   return compareVersions(move.heldBackVersion, move.lockedVersion) < 0
     && move.tookVersion !== move.heldBackVersion
-    && findHiddenVersion({ hidden: hidden, name: move.name, version: move.heldBackVersion }) !== null;
+    && findLeftOutEntry({ leftOut: leftOut, name: move.name, version: move.heldBackVersion }) !== null;
 };
 
 const listHeldBackMoves = (params: {
   previous: LockfileFormat2;
   graphs: UpdateGraphs;
-  hidden: ReviewedPackage[];
+  leftOut: ReviewedPackage[];
 }): HeldBackMove[] =>
 {
   return listLockedRegistryVersions(params.graphs.plan.lockfile).flatMap(({ name, version }): HeldBackMove[] =>
@@ -136,7 +136,7 @@ const listHeldBackMoves = (params: {
       heldBackVersion: unrestrictedVersion,
     };
 
-    return isHeldBackMove(move, params.hidden) ? [move] : [];
+    return isHeldBackMove(move, params.leftOut) ? [move] : [];
   });
 };
 
@@ -294,11 +294,11 @@ const listCauses = (params: {
   // The package first.
   movingNames: PackageName[];
   unrestricted: ResolvedGraph;
-  hidden: ReviewedPackage[];
+  leftOut: ReviewedPackage[];
 }): Pick<HeldBackPackage, 'causes' | 'isCauseKnown'> =>
 {
-  const ownCause = findHiddenVersion({
-    hidden: params.hidden,
+  const ownCause = findLeftOutEntry({
+    leftOut: params.leftOut,
     name: params.move.name,
     version: params.move.heldBackVersion,
   });
@@ -306,7 +306,7 @@ const listCauses = (params: {
   if (ownCause !== null)
   {
     const between = listVersionsBetween(
-      params.hidden.filter((reviewed) => reviewed.name === params.move.name && reviewed !== ownCause),
+      params.leftOut.filter((reviewed) => reviewed.name === params.move.name && reviewed !== ownCause),
       { from: params.move.heldBackVersion, to: params.move.tookVersion },
     );
 
@@ -317,11 +317,11 @@ const listCauses = (params: {
   {
     const version = findLockedVersion(params.unrestricted.lockfile, name);
 
-    return version === null ? [] : findHiddenVersion({ hidden: params.hidden, name: name, version: version }) ?? [];
+    return version === null ? [] : findLeftOutEntry({ leftOut: params.leftOut, name: name, version: version }) ?? [];
   });
   // The two graphs differ by the versions left out alone. So where neither a range nor an accepted combination leads to
   // one, as where the search gave up on the newer version, each of them can be the cause.
-  const [firstCause, ...otherCauses] = furtherCauses.length === 0 ? params.hidden : furtherCauses;
+  const [firstCause, ...otherCauses] = furtherCauses.length === 0 ? params.leftOut : furtherCauses;
 
   if (firstCause === undefined)
   {
@@ -386,7 +386,7 @@ export const listHeldBackPackages = (
     // The lockfile before the update; null for a project without one, which holds nothing back.
     previous: LockfileFormat2 | null;
     // The versions left out, and one entry for all of a package whose locked one could not be compared.
-    hidden: ReviewedPackage[];
+    leftOut: ReviewedPackage[];
   },
 ): HeldBackPackageToTake[] =>
 {
@@ -395,7 +395,7 @@ export const listHeldBackPackages = (
     return [];
   }
 
-  const moves = listHeldBackMoves({ previous: params.previous, graphs: params, hidden: params.hidden });
+  const moves = listHeldBackMoves({ previous: params.previous, graphs: params, leftOut: params.leftOut });
   const heldBackNames = new Set(moves.map((move) => move.name));
   // Many walks cross the same packages, and each step reads the whole plan.
   const namesInTheWay = new Map<PackageName, PackageName[]>();
@@ -424,7 +424,7 @@ export const listHeldBackPackages = (
       move: move,
       movingNames: movingNames,
       unrestricted: params.unrestricted,
-      hidden: params.hidden,
+      leftOut: params.leftOut,
     });
 
     return {

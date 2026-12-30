@@ -17,8 +17,12 @@ import type { ContractsSource } from './review-contracts.ts';
 import { formatUpdateCommand } from '../lib/dependency-lists.ts';
 import { findLockedVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { listVersionsBetween } from '../lib/versions-between.ts';
-import { formatLeftOutVersion, isPreviousVersionMissing, isWeakerMove } from '../resolve/contracts/contract-review.ts';
-import { findHiddenVersion, listHeldBackPackages } from '../resolve/contracts/held-back-packages.ts';
+import {
+  formatLeftOutVersion,
+  isPreviousVersionWithoutContracts,
+  isWeakerMove,
+} from '../resolve/contracts/contract-review.ts';
+import { findLeftOutEntry, listHeldBackPackages } from '../resolve/contracts/held-back-packages.ts';
 import { loadDocuments } from '../resolve/load-documents.ts';
 import { isVersionRefusalError } from '../resolve/published-package.ts';
 import { loadReviewedMoves } from './review-contracts.ts';
@@ -39,7 +43,7 @@ type PlanningParams = {
   now: Date;
   previousLockfile: LockfileFormat2 | null;
   // Leaves out the versions the entries stand for.
-  loadReviewedPlan: (hidden: ReviewedPackage[]) => Promise<BellResult<ReviewedInstallPlan>>;
+  loadReviewedPlan: (leftOut: ReviewedPackage[]) => Promise<BellResult<ReviewedInstallPlan>>;
   // Resolves what a call of bell update with the names would, on the project the plan leaves.
   resolveNextCall: (plan: ReviewedInstallPlan, names: ReleasedNames) => ReturnType<ResolveCall>;
   // Those of the call that the command to take a version anyway repeats.
@@ -55,7 +59,7 @@ type TakingCommand = Pick<HeldBackPackage, 'updateCommand' | 'updateCommandProje
 // A plan beside the versions left out for it.
 type PlanningRound = {
   plan: ReviewedInstallPlan;
-  hidden: ReviewedPackage[];
+  leftOut: ReviewedPackage[];
 };
 
 const listWeakerMoves = (plan: ReviewedInstallPlan): ReviewedPackage[] =>
@@ -106,21 +110,21 @@ const loadMovesBetween = async (params: {
     success: true,
     value: moves.filter((move) =>
     {
-      return findHiddenVersion({ hidden: params.round.hidden, name: move.name, version: move.version }) === null;
+      return findLeftOutEntry({ leftOut: params.round.leftOut, name: move.name, version: move.version }) === null;
     }),
   };
 };
 
 // What the next round leaves out: the versions taken, and those before them that weaken too, so a package far behind
 // costs one round. A package whose locked version has no contracts stands with one entry for all of its versions.
-const loadVersionsToHide = async (
+const loadEntriesToLeaveOut = async (
   planning: PlanningParams,
   round: PlanningRound,
 ): Promise<BellResult<ReviewedPackage[]>> =>
 {
   const weaker = listWeakerMoves(round.plan);
   const movesBetween = await collectEachResult(
-    weaker.filter((reviewed) => !isPreviousVersionMissing(reviewed)),
+    weaker.filter((reviewed) => !isPreviousVersionWithoutContracts(reviewed)),
     (reviewed) => loadMovesBetween({ planning: planning, round: round, reviewed: reviewed }),
   );
 
@@ -135,31 +139,32 @@ const loadVersionsToHide = async (
 };
 
 // Whole sentences, each once.
-const listUncomparedReasons = (hidden: ReviewedPackage[]): string[] =>
+const listUncomparedReasons = (leftOut: ReviewedPackage[]): string[] =>
 {
-  const reasons = hidden.flatMap(({ comparison }) => comparison.kind === 'not-compared' ? [comparison.reason] : []);
+  const reasons = leftOut.flatMap(({ comparison }) => comparison.kind === 'not-compared' ? [comparison.reason] : []);
 
   return [...new Set(reasons)];
 };
 
-// A resolution stood before versions were left out, so the option is the cause, and the advice of the resolver would
-// speak of a registry without these versions.
+// A resolution stood before versions were left out, so the option is the cause. The advice of the resolver, and its code
+// for a version it refused, would speak of a registry without these versions.
 const buildNoGraphLeftError = (params: {
   error: BellError;
-  hidden: ReviewedPackage[];
+  leftOut: ReviewedPackage[];
   unrestrictedCommand: string;
 }): BellError =>
 {
-  const outcomeText = params.error.code === 'resolution-gave-up'
+  const hasGivenUp = params.error.code === 'resolution-gave-up';
+  const outcomeText = hasGivenUp
     ? 'the search for versions that fit together gave up, so a set of them may still exist'
     : 'no set of versions fits together';
-  const hiddenText = formatShortList(params.hidden.map(formatLeftOutVersion));
+  const leftOutText = formatShortList(params.leftOut.map(formatLeftOutVersion));
 
   return {
-    code: 'resolution-conflict',
+    code: hasGivenUp ? 'resolution-gave-up' : 'resolution-conflict',
     message: [
-      `With --no-weaker-contracts, ${outcomeText}. The option held back for their contracts: ${hiddenText}.`,
-      ...listUncomparedReasons(params.hidden).slice(0, UNCOMPARED_REASON_MAX_COUNT),
+      `With --no-weaker-contracts, ${outcomeText}. The option held back for their contracts: ${leftOutText}.`,
+      ...listUncomparedReasons(params.leftOut).slice(0, UNCOMPARED_REASON_MAX_COUNT),
     ].join(' '),
     fix:
       `Run \`${params.unrestrictedCommand}\` without the option, which takes the newest versions and warns of each weaker contract.`,
@@ -172,19 +177,19 @@ const loadLastRound = async (
   unrestricted: ReviewedInstallPlan,
 ): Promise<BellResult<PlanningRound>> =>
 {
-  let round: PlanningRound = { plan: unrestricted, hidden: [] };
+  let round: PlanningRound = { plan: unrestricted, leftOut: [] };
 
   while (listWeakerMoves(round.plan).length > 0)
   {
-    const versionsToHide = await loadVersionsToHide(planning, round);
+    const entriesToLeaveOut = await loadEntriesToLeaveOut(planning, round);
 
-    if (!versionsToHide.success)
+    if (!entriesToLeaveOut.success)
     {
-      return versionsToHide;
+      return entriesToLeaveOut;
     }
 
-    const hidden = [...round.hidden, ...versionsToHide.value];
-    const plan = await planning.loadReviewedPlan(hidden);
+    const leftOut = [...round.leftOut, ...entriesToLeaveOut.value];
+    const plan = await planning.loadReviewedPlan(leftOut);
 
     if (!plan.success)
     {
@@ -193,14 +198,14 @@ const loadLastRound = async (
           success: false,
           error: buildNoGraphLeftError({
             error: plan.error,
-            hidden: hidden,
+            leftOut: leftOut,
             unrestrictedCommand: planning.unrestrictedCommand,
           }),
         }
         : plan;
     }
 
-    round = { plan: plan.value, hidden: hidden };
+    round = { plan: plan.value, leftOut: leftOut };
   }
 
   return { success: true, value: round };
@@ -316,7 +321,7 @@ export const planWithoutWeakerContracts = async (
       plan: last.value.plan,
       root: last.value.plan.manifest,
       documents: new Map(documents.value.map((document) => [document.name, document])),
-      hidden: last.value.hidden,
+      leftOut: last.value.leftOut,
     }),
   });
 

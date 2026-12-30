@@ -208,7 +208,7 @@ describe('bell update with the contracts of what it moves', () =>
       comparison: {
         kind: 'not-compared',
         cause: cause,
-        missingVersion: '1.1.0',
+        versionWithoutContracts: '1.1.0',
         reason: reason,
         fix:
           'Run `bell diff --registry https://r.test json@1.0.0 json@1.1.0`, which builds the contracts the registry lacks.',
@@ -229,7 +229,7 @@ describe('bell update with the contracts of what it moves', () =>
       comparison: {
         kind: 'not-compared',
         cause: 'request-failed',
-        missingVersion: '1.1.0',
+        versionWithoutContracts: '1.1.0',
         reason: 'The registry did not answer at https://r.test/api/v1/packages/json/versions/1.1.0/contracts.',
         fix:
           'Check the network connection and the registry URL, then run the command again. Once the registry answers, compare the two versions of each package with `bell diff --registry https://r.test <name>@<version> <name>@<version>`.',
@@ -243,7 +243,7 @@ describe('bell update with the contracts of what it moves', () =>
     lockJson('^1.0.0');
 
     expect(getSpecValue(await runUpdate()).contracts.packages).toMatchObject([{
-      comparison: { kind: 'not-compared', cause: 'none', missingVersion: '1.0.0' },
+      comparison: { kind: 'not-compared', cause: 'none', versionWithoutContracts: '1.0.0' },
     }]);
   });
 
@@ -414,7 +414,10 @@ describe('bell update --no-weaker-contracts', () =>
     expect(updated.heldBack).toMatchObject([{
       tookVersion: '1.0.0',
       heldBackVersion: '1.3.0',
-      causes: [{ version: '1.3.0', comparison: { kind: 'not-compared', cause: 'none', missingVersion: '1.0.0' } }],
+      causes: [{
+        version: '1.3.0',
+        comparison: { kind: 'not-compared', cause: 'none', versionWithoutContracts: '1.0.0' },
+      }],
     }]);
     expect(updated.heldBack?.[0]?.causes).toHaveLength(1);
     expect(listAskedVersions()).toEqual(['json@1.0.0', 'json@1.3.0']);

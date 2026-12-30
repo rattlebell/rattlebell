@@ -35,7 +35,7 @@ import { listCapabilityReviewBlocks } from '../output/capability-blocks.ts';
 import { formatContractNotice, listContractReviewBlocks } from '../output/contract-review-blocks.ts';
 import { listInstallAttentionBlocks } from '../output/install-report.ts';
 import { listChangeBlocks } from '../output/package-changes.ts';
-import { findHiddenVersion } from '../resolve/contracts/held-back-packages.ts';
+import { findLeftOutEntry } from '../resolve/contracts/held-back-packages.ts';
 import { createServedContractsReader } from '../toolchain/served-contracts.ts';
 import { buildRunDocumentLoader, installReviewedProject, previewProjectInstall } from './install.ts';
 import { planWithoutWeakerContracts } from './plan-without-weaker-contracts.ts';
@@ -260,14 +260,14 @@ export const updateCommand: Command<'update', UpdateResult> = {
           return released;
         }
 
-        const loadReviewedPlan = async (hidden: ReviewedPackage[]): Promise<BellResult<ReviewedInstallPlan>> =>
+        const loadReviewedPlan = async (leftOut: ReviewedPackage[]): Promise<BellResult<ReviewedInstallPlan>> =>
         {
           const resolved = await resolveInstall({
             released: released.value,
             young: { kind: 'wait' },
             isVersionHidden: (name, version) =>
             {
-              return findHiddenVersion({ hidden: hidden, name: name, version: version }) !== null;
+              return findLeftOutEntry({ leftOut: leftOut, name: name, version: version }) !== null;
             },
           });
 

@@ -65,7 +65,7 @@ const buildUncomparedJson = (previousVersion: string, version: string): Pick<Upd
 {
   const diffCommand = `bell diff --registry https://r.test json@${previousVersion} json@${version}`;
   const uncompared = buildSpecUncomparedPackage({ name: 'json', previousVersion: previousVersion, version: version }, {
-    missingVersion: toSpecVersion(previousVersion),
+    versionWithoutContracts: toSpecVersion(previousVersion),
     cause: 'not-found',
     reason: `The registry knows no contracts of json ${previousVersion}.`,
     fix: `Run \`${diffCommand}\`, which builds the contracts the registry lacks.`,

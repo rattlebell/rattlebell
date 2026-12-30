@@ -1087,7 +1087,7 @@ One that is `compared` holds `before`, `after`, `changes`, `unchangedFunctionCou
 
 One that is `not-compared` tells nothing about its contracts, so never read it as unchanged. It holds:
 
-- `missingVersion`: the version without contracts, the earlier one where both lack them.
+- `versionWithoutContracts`: the version whose contracts this run did not get, the earlier one where it got neither.
 - `cause`: `offline` for a run that asked nobody, `pending` for a document that is on its way, `none` where the registry has none, `not-found` where it does not know the version, or `request-failed` where it did not answer.
 - `reason` and `fix`: two texts for a person, why there is no comparison and what to run.
 
@@ -1117,7 +1117,7 @@ One that is `not-compared` tells nothing about its contracts, so never read it a
           "comparison": {
             "kind": "not-compared",
             "reason": "The registry has not made the contracts of json 1.1.0 yet.",
-            "missingVersion": "1.1.0",
+            "versionWithoutContracts": "1.1.0",
             "cause": "pending",
             "fix": "Run `bell diff json@1.0.0 json@1.1.0`, which builds the contracts the registry lacks."
           },

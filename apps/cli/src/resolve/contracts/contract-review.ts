@@ -12,8 +12,8 @@ import { formatDiffCommand } from './diff-command.ts';
 import { compareLoadedContracts } from './versions-comparison.ts';
 
 export type ReviewComparisonNotCompared = PackageComparisonNotCompared & {
-  // The version without contracts, the earlier one where both lack them.
-  missingVersion: Version;
+  // The version whose contracts this run did not get, the earlier one where it got neither.
+  versionWithoutContracts: Version;
   // request-failed: the registry gave no answer; the reason is that of its error, whose fix opens this one.
   cause: UnservedContractsCause | 'request-failed';
   // Whole sentences.
@@ -51,22 +51,24 @@ export const isWeakerMove = ({ comparison }: ReviewedPackage): boolean =>
 };
 
 // Whether no version of the package can be compared, since the one it leaves has no contracts.
-export const isPreviousVersionMissing = ({ comparison, previousVersion }: ReviewedPackage): boolean =>
+export const isPreviousVersionWithoutContracts = ({ comparison, previousVersion }: ReviewedPackage): boolean =>
 {
-  return comparison.kind === 'not-compared' && comparison.missingVersion === previousVersion;
+  return comparison.kind === 'not-compared' && comparison.versionWithoutContracts === previousVersion;
 };
 
 // Whether the version is one that --no-weaker-contracts leaves out for this entry, which stands for every version but
 // the locked one where that one has no contracts.
 export const isVersionLeftOut = (reviewed: ReviewedPackage, version: Version): boolean =>
 {
-  return isPreviousVersionMissing(reviewed) ? version !== reviewed.previousVersion : version === reviewed.version;
+  return isPreviousVersionWithoutContracts(reviewed)
+    ? version !== reviewed.previousVersion
+    : version === reviewed.version;
 };
 
 // What the entry stands for, with a mark where nobody could compare it.
 export const formatLeftOutVersion = (reviewed: ReviewedPackage): string =>
 {
-  const versionText = isPreviousVersionMissing(reviewed)
+  const versionText = isPreviousVersionWithoutContracts(reviewed)
     ? `every version of ${formatPackageDisplayName(reviewed.name)} but ${reviewed.previousVersion}`
     : formatPackageVersionDisplayName(reviewed.name, reviewed.version);
 
@@ -99,7 +101,7 @@ const formatLaterDiffAdvice = (registry: string | null): string =>
 
 const buildNotServedComparison = (params: {
   name: PackageName;
-  missingVersion: Version;
+  versionWithoutContracts: Version;
   cause: UnservedContractsCause;
   diffCommand: string;
   registry: string | null;
@@ -109,7 +111,7 @@ const buildNotServedComparison = (params: {
   {
     return {
       kind: 'not-compared',
-      missingVersion: params.missingVersion,
+      versionWithoutContracts: params.versionWithoutContracts,
       cause: params.cause,
       reason: 'This run is offline, so nobody asked the registry for the contracts.',
       fix: `Once the network is there, ${formatLaterDiffAdvice(params.registry)}`,
@@ -118,9 +120,12 @@ const buildNotServedComparison = (params: {
 
   return {
     kind: 'not-compared',
-    missingVersion: params.missingVersion,
+    versionWithoutContracts: params.versionWithoutContracts,
     cause: params.cause,
-    reason: formatUnservedReason(params.cause, formatPackageVersionDisplayName(params.name, params.missingVersion)),
+    reason: formatUnservedReason(
+      params.cause,
+      formatPackageVersionDisplayName(params.name, params.versionWithoutContracts),
+    ),
     fix: `Run \`${params.diffCommand}\`, which builds the contracts the registry lacks.`,
   };
 };
@@ -140,7 +145,7 @@ const readSide = (params: {
 
     return {
       kind: 'not-compared',
-      missingVersion: params.version,
+      versionWithoutContracts: params.version,
       cause: 'request-failed',
       reason: params.answer.error.message,
       fix: `${params.answer.error.fix} ${laterText}`,
@@ -154,7 +159,7 @@ const readSide = (params: {
     case 'not-served':
       return buildNotServedComparison({
         name: params.name,
-        missingVersion: params.version,
+        versionWithoutContracts: params.version,
         cause: params.answer.value.cause,
         diffCommand: params.diffCommand,
         registry: params.registry,
