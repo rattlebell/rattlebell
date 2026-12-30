@@ -131,8 +131,7 @@ export const isPackableFileName = (fileName: string): boolean =>
   return PACKABLE_FILE_EXTENSIONS.some((extension) => fileName.endsWith(extension) && fileName !== extension);
 };
 
-// Whether the folder that lists these entries is the root of a package. The rule is that of the pack alone, which takes
-// nothing of such a folder below its own root.
+// Whether the folder that lists these entries is the root of a package. The pack leaves out such a folder at any depth.
 export const holdsPackageManifest = (entries: { name: string; isFile: () => boolean; }[]): boolean =>
 {
   return entries.some((entry) => entry.name === MANIFEST_FILE_NAME && entry.isFile());
@@ -203,8 +202,9 @@ const escapeControlCharacters = (text: string): string =>
   return text.replace(/\p{Cc}/gu, (character) => toUnicodeEscapes(character));
 };
 
-// Two Unicode forms of one path look the same on screen, so each character beyond ASCII shows as its escape, and so does
-// U+007F, the one control character of ASCII that JSON leaves raw.
+// An author chose the path, so no character of it may steer the terminal that shows it: U+007F, the one control
+// character of ASCII that JSON leaves raw, shows as its escape. So does each character beyond ASCII, since two Unicode
+// forms of one path look the same on screen.
 export const formatAsciiJsonString = (text: string): string =>
 {
   return JSON.stringify(text).replace(/[\p{Cc}\P{ASCII}]/gu, (character) => toUnicodeEscapes(character));

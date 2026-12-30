@@ -20,7 +20,7 @@ import { z } from 'zod';
 import { readContractsRun, sortBySource } from './contracts-run.ts';
 import {
   buildReportReader,
-  readCrateName,
+  readPackageName,
   takeSourceError,
   toolErrorLineSchema,
   toolPlaceShape,
@@ -75,8 +75,8 @@ const contractsLineSchema = z.discriminatedUnion('reason', [
 ]);
 
 type ListedFunction = {
-  // The package it is of: the root for a function of a program beside it.
-  crateName: PackageName;
+  // The one its crate belongs to.
+  packageName: PackageName;
   crateLine: CrateLine;
   line: FunctionLine;
   place: SourcePlace;
@@ -113,16 +113,16 @@ const takeFunctionLine = (params: {
     return { kind: 'unreadable', cause: `it names the function ${params.line.path} before a crate` };
   }
 
-  const crateName = readCrateName(params.toolProject, crateLine.crate);
+  const packageName = readPackageName(params.toolProject, crateLine.crate);
 
-  if (!crateName.success)
+  if (!packageName.success)
   {
-    return { kind: 'unreadable', cause: crateName.error };
+    return { kind: 'unreadable', cause: packageName.error };
   }
 
   const place = findSourcePlace({
     toolProject: params.toolProject,
-    crateName: crateName.value,
+    packageName: packageName.value,
     toolPlace: params.line.at,
   });
 
@@ -132,7 +132,7 @@ const takeFunctionLine = (params: {
   }
 
   const listed: ListedFunction = {
-    crateName: crateName.value,
+    packageName: packageName.value,
     crateLine: crateLine,
     line: params.line,
     place: place,
@@ -200,7 +200,7 @@ const removeCompilerFunctions = (packageFunctions: ListedFunction[]): ListedFunc
 // Those of one package that its sources hold, in the order of its sources.
 const listPackageFunctions = (functions: ListedFunction[], packageName: PackageName): ListedFunction[] =>
 {
-  const packageFunctions = functions.filter((listed) => listed.crateName === packageName);
+  const packageFunctions = functions.filter((listed) => listed.packageName === packageName);
 
   return sortBySource(
     removeCompilerFunctions(packageFunctions),
@@ -269,14 +269,15 @@ const toSourceFunction = (listed: ListedFunction): SourceFunction =>
   };
 };
 
-// A dependency has a proof of its own to answer for, while a program answers under the name of the root.
+// A dependency has a proof of its own to answer for, while a program and an internal crate answer under the name of the
+// root.
 export const readFunctionsOutcome = (run: ContractsRun, toolProject: ToolProject): Result<FunctionsOutcome, string> =>
 {
   return readLoadedOutcome(run, (functions) =>
   {
     return {
       kind: 'loaded',
-      functions: listPackageFunctions(functions, toolProject.rootCrate.name).map(toSourceFunction),
+      functions: listPackageFunctions(functions, toolProject.rootPackage.name).map(toSourceFunction),
     };
   });
 };
@@ -284,7 +285,7 @@ export const readFunctionsOutcome = (run: ContractsRun, toolProject: ToolProject
 const toCrateFunction = (listed: ListedFunction): CrateFunction =>
 {
   return {
-    crateName: listed.crateName,
+    crateName: listed.packageName,
     path: listed.line.path,
     place: listed.place,
     io: readFunctionIo(listed.crateLine, listed.line),
@@ -303,9 +304,9 @@ export const readCrateFunctionsOutcome = (
   {
     return {
       kind: 'loaded',
-      functions: project.toolProject.crates.flatMap((crate) =>
+      functions: project.toolProject.packages.flatMap((entry) =>
       {
-        return listPackageFunctions(functions, crate.name).map(toCrateFunction);
+        return listPackageFunctions(functions, entry.name).map(toCrateFunction);
       }),
       proofInputDigest: project.proofInputDigest,
     };

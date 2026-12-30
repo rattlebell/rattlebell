@@ -1,28 +1,57 @@
+import type { ToolCrate, ToolProject } from './tool-project.ts';
+
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { packageNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
 import { rattleManifestSchema } from '@rattlebell/contract/rattle-manifest';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { noPackagePrograms } from '../package-programs.ts';
-import { buildSpecCrate } from '../proof-crate.fixtures.ts';
-import { buildSpecProgram, specProgramProject, specProject, specProjectWithPrograms } from './spec-project.fixtures.ts';
+import { noPackagePrograms } from '../package/programs.ts';
+import { buildSpecCrate, buildSpecInternalCrate, buildSpecProgram } from '../proof-crate.fixtures.ts';
+import { isCrateSourcePath } from '../source-folders.ts';
+import {
+  specProgramProject,
+  specProgramProjectWithInternalCrates,
+  specProject,
+  specProjectWithInternalCrates,
+  specProjectWithPrograms,
+} from './spec-project.fixtures.ts';
 import {
   buildProofToolProject,
   buildTestToolProject,
   buildToolProject,
   correctProvingLine,
-  findAnsweringCrateName,
-  findAnsweringCrateNameOfFile,
+  findAnsweringPackageName,
+  findAnsweringPackageNameOfFile,
   findSourcePlace,
-  isCrateSourcePath,
   isProofSourcePath,
-  listLinkedPrograms,
+  listPackagePrograms,
   listProjectErrors,
+  listRootSourceCrates,
+  listSourceCrates,
+  listUnlinkedLibraryNames,
   listUnsupportedSettings,
 } from './tool-project.ts';
 
 const baseName = packageNameSchema.parse('acme__base');
+
+const listGeneratedProgramNames = (toolProject: ToolProject): string[] =>
+{
+  return toolProject.crates.filter((crate) => crate.kind === 'generated-program').map((crate) => crate.name);
+};
+
+const listProgramCrates = (toolProject: ToolProject): ToolCrate[] =>
+{
+  return toolProject.crates.filter((crate) => crate.kind !== 'library');
+};
+
+// What each crate of the one manifest depends on.
+const readDependencyNames = (toolProject: ToolProject): Record<string, string[]> =>
+{
+  const manifest = rattleManifestSchema.parse(parseJsonText(toolProject.generatedFiles[0]?.text ?? ''));
+
+  return Object.fromEntries(Object.entries(manifest.crates).map(([name, crate]) => [name, crate.deps]));
+};
 
 describe('buildToolProject', () =>
 {
@@ -38,13 +67,41 @@ describe('buildToolProject', () =>
     const toolProject = buildToolProject(testCase.project);
     const [manifestFile, ...otherFiles] = toolProject.generatedFiles;
 
-    expect(toolProject.generatedProgramName).toBeNull();
+    expect(listGeneratedProgramNames(toolProject)).toEqual([]);
     expect(otherFiles).toEqual([]);
     expect(manifestFile?.relativePath).toBe('Rattle.json');
 
     const manifest = rattleManifestSchema.parse(parseJsonText(manifestFile?.text ?? ''));
 
     expect(Object.keys(manifest.crates)).toEqual(testCase.crateNames);
+  });
+
+  it('takes every internal crate of the root, and of a dependency those its main crate reaches', () =>
+  {
+    const toolProject = buildToolProject(specProjectWithInternalCrates);
+
+    expect(readDependencyNames(toolProject)).toEqual({
+      acme__base___table: ['std'],
+      acme__base: ['std', 'acme__base___table'],
+      acme__top___codec: ['std', 'acme__base'],
+      acme__top: ['std', 'acme__base', 'acme__top___codec'],
+      acme__top___frame: ['std', 'acme__base', 'acme__top___codec', 'acme__top'],
+      acme__top___spare: ['std', 'acme__base', 'acme__top'],
+      serve: ['std', 'acme__base', 'acme__top___frame', 'acme__top'],
+      program: ['std', 'acme__base', 'acme__top___frame', 'acme__top'],
+    });
+    expect(listUnlinkedLibraryNames(toolProject)).toEqual(['acme__top___spare']);
+  });
+
+  it('takes the internal crates of a root that is a program, on which none of them can depend', () =>
+  {
+    const toolProject = buildToolProject(specProgramProjectWithInternalCrates);
+
+    expect(readDependencyNames(toolProject)).toEqual({
+      acme__app___codec: ['std'],
+      acme__app: ['std', 'acme__app___codec'],
+      acme__app___spare: ['std'],
+    });
   });
 
   it('throws for a project without a crate, which only a caller at fault hands in', () =>
@@ -62,8 +119,8 @@ describe('buildProofToolProject', () =>
   {
     const toolProject = buildProofToolProject(specProject);
 
-    expect(toolProject.generatedProgramName).toBe('proof_root');
-    expect(listLinkedPrograms(toolProject)).toEqual([{ crateName: 'proof_root', name: null }]);
+    expect(listGeneratedProgramNames(toolProject)).toEqual(['proof_root']);
+    expect(listPackagePrograms(toolProject)).toEqual([]);
     expect(toolProject.generatedFiles).toEqual([
       {
         relativePath: 'Rattle.json',
@@ -110,8 +167,10 @@ describe('buildProofToolProject', () =>
   {
     const toolProject = buildProofToolProject(specProgramProject);
 
-    expect(toolProject.generatedProgramName).toBeNull();
-    expect(listLinkedPrograms(toolProject)).toEqual([{ crateName: 'acme__app', name: 'app' }]);
+    expect(listGeneratedProgramNames(toolProject)).toEqual([]);
+    expect(listPackagePrograms(toolProject)).toMatchObject([
+      { role: { kind: 'main' }, name: 'acme__app', programName: 'app' },
+    ]);
     expect(toolProject.generatedFiles).toEqual(buildToolProject(specProgramProject).generatedFiles);
   });
 
@@ -119,21 +178,70 @@ describe('buildProofToolProject', () =>
   {
     const toolProject = buildProofToolProject(specProjectWithPrograms);
 
-    expect(toolProject.generatedProgramName).toBeNull();
-    expect(listLinkedPrograms(toolProject)).toEqual([
-      { crateName: 'serve', name: 'serve' },
-      { crateName: 'program', name: '2048' },
+    expect(listGeneratedProgramNames(toolProject)).toEqual([]);
+    expect(listPackagePrograms(toolProject)).toMatchObject([
+      { name: 'serve', programName: 'serve' },
+      { name: 'program', programName: '2048' },
     ]);
-    expect(toolProject.programs[1]?.crate).toEqual({
-      name: 'program',
-      version: '1.0.0',
+    expect(toolProject.crates.find((crate) => crate.name === 'program')).toEqual({
       kind: 'program',
-      folderPath: '/packages/acme__top/bins/2048',
+      role: { kind: 'below-bins' },
+      name: 'program',
+      package: toolProject.rootPackage,
       rootFilePath: 'src/main.rt',
       dependencyNames: ['acme__middle', 'acme__top'],
-      unprovedModules: [],
-      axioms: [],
+      toolFolderPath: 'program',
+      sourceFolderPath: 'bins/2048',
+      programName: '2048',
     });
+  });
+
+  it('puts a program above each internal crate that no program of the root reaches', () =>
+  {
+    const toolProject = buildProofToolProject(specProjectWithInternalCrates);
+
+    expect(listProgramCrates(toolProject)).toMatchObject([
+      { kind: 'program', name: 'serve', programName: 'serve' },
+      { kind: 'program', name: 'program', programName: '2048' },
+      { kind: 'generated-program', name: 'proof_root' },
+    ]);
+    expect(listPackagePrograms(toolProject)).toEqual(listProgramCrates(toolProject).slice(0, -1));
+    expect(readDependencyNames(toolProject)).toMatchObject({ proof_root: ['std', 'acme__top___spare'] });
+  });
+
+  it('puts a program above an internal crate that a root which is one leaves over', () =>
+  {
+    const toolProject = buildProofToolProject(specProgramProjectWithInternalCrates);
+
+    expect(listProgramCrates(toolProject)).toMatchObject([
+      { kind: 'program', name: 'acme__app', programName: 'app' },
+      { kind: 'generated-program', name: 'proof_root' },
+    ]);
+    expect(readDependencyNames(toolProject)).toMatchObject({ proof_root: ['std', 'acme__app___spare'] });
+  });
+
+  it('puts one program above the main crate of a library without a program and every internal crate', () =>
+  {
+    const toolProject = buildProofToolProject({ ...specProjectWithInternalCrates, programs: noPackagePrograms });
+
+    expect(listProgramCrates(toolProject)).toMatchObject([{ kind: 'generated-program', name: 'proof_root' }]);
+    expect(readDependencyNames(toolProject)).toMatchObject({
+      proof_root: ['std', 'acme__top___codec', 'acme__top', 'acme__top___frame', 'acme__top___spare'],
+    });
+  });
+
+  it('puts no program above internal crates that the programs of the root all reach', () =>
+  {
+    const toolProject = buildProofToolProject({
+      crates: [
+        buildSpecCrate('acme__top', {
+          internalCrates: { found: [buildSpecInternalCrate('acme__top___frame')], faults: [] },
+        }),
+      ],
+      programs: { found: [buildSpecProgram('serve', ['acme__top___frame'])], faults: [] },
+    });
+
+    expect(listProgramCrates(toolProject)).toMatchObject([{ kind: 'program', name: 'serve', programName: 'serve' }]);
   });
 
   it('gives a program another crate name where its longest name is the one of a package', () =>
@@ -144,7 +252,7 @@ describe('buildProofToolProject', () =>
       programs: { found: [buildSpecProgram(longestName), buildSpecProgram('std')], faults: [] },
     });
 
-    expect(toolProject.programs.map((program) => program.crate.name)).toEqual(['program_1', 'program_2']);
+    expect(listProgramCrates(toolProject).map((crate) => crate.name)).toEqual(['program_1', 'program_2']);
   });
 
   it.each(['aux', 'com0', 'lpt9'])('names no crate like %s, a device of Windows', (programName) =>
@@ -154,9 +262,9 @@ describe('buildProofToolProject', () =>
       programs: { found: [buildSpecProgram(programName), buildSpecProgram(`${programName}_all`)], faults: [] },
     });
 
-    expect(listLinkedPrograms(toolProject)).toEqual([
-      { crateName: 'program', name: programName },
-      { crateName: `${programName}_all`, name: `${programName}_all` },
+    expect(listProgramCrates(toolProject)).toMatchObject([
+      { kind: 'program', name: 'program', programName: programName },
+      { kind: 'program', name: `${programName}_all`, programName: `${programName}_all` },
     ]);
   });
 
@@ -167,7 +275,42 @@ describe('buildProofToolProject', () =>
       programs: noPackagePrograms,
     });
 
-    expect(toolProject.generatedProgramName).toBe('proof_root_1');
+    expect(listGeneratedProgramNames(toolProject)).toEqual(['proof_root_1']);
+  });
+});
+
+describe('listSourceCrates and listRootSourceCrates', () =>
+{
+  it('leave out the program a proof generates, and the one of the root the crates of a dependency too', () =>
+  {
+    const toolProject = buildProofToolProject(specProjectWithInternalCrates);
+    const rootNames = [
+      'acme__top___codec',
+      'acme__top',
+      'acme__top___frame',
+      'acme__top___spare',
+      'serve',
+      'program',
+    ];
+
+    expect(listGeneratedProgramNames(toolProject)).toEqual(['proof_root']);
+    expect(listSourceCrates(toolProject).map((crate) => crate.name)).toEqual([
+      'acme__base___table',
+      'acme__base',
+      ...rootNames,
+    ]);
+    expect(listRootSourceCrates(toolProject).map((crate) => crate.name)).toEqual(rootNames);
+  });
+});
+
+describe('listUnlinkedLibraryNames', () =>
+{
+  it('names no program, also in the project of a proof, whose generated one no program of the package links', () =>
+  {
+    const toolProject = buildProofToolProject(specProjectWithInternalCrates);
+
+    expect(listGeneratedProgramNames(toolProject)).toEqual(['proof_root']);
+    expect(listUnlinkedLibraryNames(toolProject)).toEqual(['acme__top___spare']);
   });
 });
 
@@ -218,6 +361,29 @@ describe('buildTestToolProject', () =>
     });
   });
 
+  it('puts each internal crate where it stands in its package, that of a dependency in the manifest of that one', () =>
+  {
+    const toolProject = buildTestToolProject(specProjectWithInternalCrates, { found: [], faults: [] });
+    const cratePaths = toolProject.generatedFiles.map((file) =>
+    {
+      const { crates } = rattleManifestSchema.parse(parseJsonText(file.text));
+
+      return [file.relativePath, Object.fromEntries(Object.entries(crates).map(([name, { path }]) => [name, path]))];
+    });
+
+    expect(Object.fromEntries(cratePaths)).toEqual({
+      'Rattle.json': {
+        acme__top___codec: 'crates/codec',
+        acme__top: '.',
+        acme__top___frame: 'crates/frame',
+        acme__top___spare: 'crates/spare',
+        serve: 'bins/serve',
+        program: 'bins/2048',
+      },
+      'dependencies/acme__base/Rattle.json': { acme__base___table: 'crates/table', acme__base: '.' },
+    });
+  });
+
   it('names no packages for a root without a dependency', () =>
   {
     const toolProject = buildTestToolProject(
@@ -232,34 +398,34 @@ describe('buildTestToolProject', () =>
 
   it('names the faults of the test files as errors of the root', () =>
   {
-    expect(listProjectErrors({ toolProject: specTestToolProject, rootlessCrateNames: [] })).toEqual([
+    expect(listProjectErrors({ toolProject: specTestToolProject, rootlessPackageNames: [] })).toEqual([
       { crateName: 'acme__top', message: 'tests/a.rt is a link', place: null },
     ]);
   });
 });
 
-describe('findAnsweringCrateNameOfFile and findSourcePlace, for a run of tests', () =>
+describe('findAnsweringPackageNameOfFile and findSourcePlace, for a run of tests', () =>
 {
   it.each([
-    { file: 'src/lib.rt', crateName: 'acme__top', path: 'src/lib.rt' },
-    { file: 'src/shapes/square.rt', crateName: 'acme__top', path: 'src/shapes/square.rt' },
-    { file: 'tests/volume.rt', crateName: 'acme__top', path: 'tests/volume.rt' },
+    { file: 'src/lib.rt', packageName: 'acme__top', path: 'src/lib.rt' },
+    { file: 'src/shapes/square.rt', packageName: 'acme__top', path: 'src/shapes/square.rt' },
+    { file: 'tests/volume.rt', packageName: 'acme__top', path: 'tests/volume.rt' },
     {
       file: 'tests/dependencies/acme__base/src/a.rt',
-      crateName: 'acme__top',
+      packageName: 'acme__top',
       path: 'tests/dependencies/acme__base/src/a.rt',
     },
-    { file: 'bins/2048/src/main.rt', crateName: 'acme__top', path: 'bins/2048/src/main.rt' },
-    { file: 'dependencies/acme__base/src/lib.rt', crateName: 'acme__base', path: 'src/lib.rt' },
-    { file: 'dependencies/acme__middle/tests/a.rt', crateName: 'acme__middle', path: 'tests/a.rt' },
-  ])('answers $crateName and $path for $file', ({ file, crateName, path }) =>
+    { file: 'bins/2048/src/main.rt', packageName: 'acme__top', path: 'bins/2048/src/main.rt' },
+    { file: 'dependencies/acme__base/src/lib.rt', packageName: 'acme__base', path: 'src/lib.rt' },
+    { file: 'dependencies/acme__middle/tests/a.rt', packageName: 'acme__middle', path: 'tests/a.rt' },
+  ])('answers $packageName and $path for $file', ({ file, packageName, path }) =>
   {
-    const answeringName = findAnsweringCrateNameOfFile(specTestToolProject, file);
+    const answeringName = findAnsweringPackageNameOfFile(specTestToolProject, file);
 
-    expect(answeringName).toBe(crateName);
+    expect(answeringName).toBe(packageName);
     expect(findSourcePlace({
       toolProject: specTestToolProject,
-      crateName: packageNameSchema.parse(crateName),
+      packageName: packageNameSchema.parse(packageName),
       toolPlace: { file: file, line: 4, column: 2 },
     })).toEqual({ path: path, line: 4, column: 2 });
   });
@@ -275,57 +441,38 @@ describe('findAnsweringCrateNameOfFile and findSourcePlace, for a run of tests',
     'dependencies/acme__other/src/lib.rt',
     'acme__base/src/lib.rt',
     'Rattle.json',
-  ])('answers no crate for %s', (file) =>
+  ])('answers no package for %s', (file) =>
   {
-    expect(findAnsweringCrateNameOfFile(specTestToolProject, file)).toBeNull();
+    expect(findAnsweringPackageNameOfFile(specTestToolProject, file)).toBeNull();
     expect(findSourcePlace({
       toolProject: specTestToolProject,
-      crateName: specTestToolProject.rootCrate.name,
+      packageName: specTestToolProject.rootPackage.name,
       toolPlace: { file: file, line: 4, column: 2 },
     })).toBeNull();
   });
 
-  it('answers no crate for a file of tests/ in the project of another command', () =>
-  {
-    expect(findAnsweringCrateNameOfFile(buildToolProject(specProject), 'tests/volume.rt')).toBeNull();
-  });
-});
-
-describe('isCrateSourcePath', () =>
-{
   it.each([
-    'src/lib.rt',
-    'src/shapes/square.rt',
-    'src/shapes/lib.rt',
-    'src/square.rs',
-    'src/usage.md',
-    'src/shapes/table.json',
-    'src/lib.antt',
-    'src/.banner',
-    'specs/Square.antt',
-    'lemmas/Square.antt',
-    'proofs/shapes/Square.antt',
-  ])('takes %s', (relativePath) =>
+    { file: 'crates/spare/src/lib.rt', packageName: 'acme__top', path: 'crates/spare/src/lib.rt' },
+    {
+      file: 'dependencies/acme__base/crates/table/src/lib.rt',
+      packageName: 'acme__base',
+      path: 'crates/table/src/lib.rt',
+    },
+  ])('answers $packageName and $path for $file of an internal crate', ({ file, packageName, path }) =>
   {
-    expect(isCrateSourcePath({ rootFilePath: 'src/lib.rt' }, relativePath)).toBe(true);
+    const toolProject = buildTestToolProject(specProjectWithInternalCrates, { found: [], faults: [] });
+
+    expect(findAnsweringPackageNameOfFile(toolProject, file)).toBe(packageName);
+    expect(findSourcePlace({
+      toolProject: toolProject,
+      packageName: packageNameSchema.parse(packageName),
+      toolPlace: { file: file, line: 4, column: 2 },
+    })).toEqual({ path: path, line: 4, column: 2 });
   });
 
-  it.each([
-    'src/main.rt',
-    'src/lib.rs',
-    'specs/MODULE.bazel',
-    'proofs/lib.rt',
-    'proofs/notes.md',
-    'Rattle.json',
-    'rattlebell.json',
-    'usage.md',
-    'BUILD.bazel',
-    'tests/lib.rt',
-    'srcs/square.rt',
-    'proofs/.Draft.antt',
-  ])('leaves out %s', (relativePath) =>
+  it('answers no package for a file of tests/ in the project of another command', () =>
   {
-    expect(isCrateSourcePath({ rootFilePath: 'src/lib.rt' }, relativePath)).toBe(false);
+    expect(findAnsweringPackageNameOfFile(buildToolProject(specProject), 'tests/volume.rt')).toBeNull();
   });
 });
 
@@ -385,7 +532,7 @@ describe('listProjectErrors', () =>
 
     const errors = listProjectErrors({
       toolProject: toolProject,
-      rootlessCrateNames: [baseName, packageNameSchema.parse('acme__top')],
+      rootlessPackageNames: [baseName, packageNameSchema.parse('acme__top')],
     });
 
     expect(errors).toEqual([
@@ -415,26 +562,59 @@ describe('listProjectErrors', () =>
       programs: { found: [], faults: ['bins is a link'] },
     });
 
-    expect(listProjectErrors({ toolProject: toolProject, rootlessCrateNames: [] })).toEqual([
+    expect(listProjectErrors({ toolProject: toolProject, rootlessPackageNames: [] })).toEqual([
+      { crateName: 'acme__top', message: 'bins is a link', place: null },
+    ]);
+  });
+
+  it('names what is wrong with the internal crates of each package as errors of that package', () =>
+  {
+    const toolProject = buildToolProject({
+      crates: [
+        buildSpecCrate('acme__base', { internalCrates: { found: [], faults: ['crates is a link'] } }),
+        buildSpecCrate('acme__top', {
+          dependencyNames: ['acme__base'],
+          internalCrates: { found: [], faults: ['crates/a has no root file'] },
+        }),
+      ],
+      programs: { found: [], faults: ['bins is a link'] },
+    });
+
+    expect(listProjectErrors({ toolProject: toolProject, rootlessPackageNames: [] })).toEqual([
+      { crateName: 'acme__base', message: 'crates is a link', place: null },
+      { crateName: 'acme__top', message: 'crates/a has no root file', place: null },
       { crateName: 'acme__top', message: 'bins is a link', place: null },
     ]);
   });
 });
 
-describe('findAnsweringCrateName', () =>
+describe('findAnsweringPackageName', () =>
 {
   it.each([
-    { toolCrateName: 'acme__base', crateName: 'acme__base' },
-    { toolCrateName: 'proof_root', crateName: 'acme__top' },
-    { toolCrateName: 'std', crateName: null },
-  ])('answers $crateName for $toolCrateName', (testCase) =>
+    { toolCrateName: 'acme__base', packageName: 'acme__base' },
+    { toolCrateName: 'proof_root', packageName: 'acme__top' },
+    { toolCrateName: 'std', packageName: null },
+  ])('answers $packageName for $toolCrateName', (testCase) =>
   {
-    expect(findAnsweringCrateName(buildProofToolProject(specProject), testCase.toolCrateName)).toBe(testCase.crateName);
+    expect(findAnsweringPackageName(buildProofToolProject(specProject), testCase.toolCrateName)).toBe(
+      testCase.packageName,
+    );
   });
 
   it('answers the root for the crate of a program beside it', () =>
   {
-    expect(findAnsweringCrateName(buildProofToolProject(specProjectWithPrograms), 'program')).toBe('acme__top');
+    expect(findAnsweringPackageName(buildProofToolProject(specProjectWithPrograms), 'program')).toBe('acme__top');
+  });
+
+  it.each([
+    { toolCrateName: 'acme__base___table', packageName: 'acme__base' },
+    { toolCrateName: 'acme__base___extra', packageName: null },
+    { toolCrateName: 'acme__top___spare', packageName: 'acme__top' },
+  ])('answers $packageName for the internal crate $toolCrateName', ({ toolCrateName, packageName }) =>
+  {
+    const toolProject = buildProofToolProject(specProjectWithInternalCrates);
+
+    expect(findAnsweringPackageName(toolProject, toolCrateName)).toBe(packageName);
   });
 });
 
@@ -473,7 +653,7 @@ describe('findSourcePlace', () =>
   {
     expect(findSourcePlace({
       toolProject: toolProject,
-      crateName: baseName,
+      packageName: baseName,
       toolPlace: { file: 'acme__base/src/lib.rt', line: 4, column: null },
     })).toEqual({ path: 'src/lib.rt', line: 4, column: 1 });
   });
@@ -482,36 +662,52 @@ describe('findSourcePlace', () =>
   {
     expect(findSourcePlace({
       toolProject: toolProject,
-      crateName: packageNameSchema.parse('acme__top'),
+      packageName: packageNameSchema.parse('acme__top'),
       toolPlace: { file: 'program/src/main.rt', line: 4, column: 2 },
     })).toEqual({ path: 'bins/2048/src/main.rt', line: 4, column: 2 });
+  });
+
+  it.each([
+    { packageName: 'acme__top', file: 'acme__top___codec/proofs/Lib.antt', path: 'crates/codec/proofs/Lib.antt' },
+    { packageName: 'acme__base', file: 'acme__base___table/src/lib.rt', path: 'crates/table/src/lib.rt' },
+    { packageName: 'acme__top', file: 'acme__base___table/src/lib.rt', path: null },
+    { packageName: 'acme__top', file: 'acme__top___codec/../lib.rt', path: null },
+  ])('answers $path in $packageName for $file of an internal crate', ({ packageName, file, path }) =>
+  {
+    const place = findSourcePlace({
+      toolProject: buildToolProject(specProjectWithInternalCrates),
+      packageName: packageNameSchema.parse(packageName),
+      toolPlace: { file: file, line: 4, column: 2 },
+    });
+
+    expect(place).toEqual(path === null ? null : { path: path, line: 4, column: 2 });
   });
 
   it('takes a path with a line break, a space, or another odd character', () =>
   {
     expect(findSourcePlace({
       toolProject: toolProject,
-      crateName: baseName,
+      packageName: baseName,
       toolPlace: { file: 'acme__base/src/..a\nb c\\\u202E...rt', line: 4, column: 1 },
     })).toEqual({ path: 'src/..a\nb c\\\u202E...rt', line: 4, column: 1 });
   });
 
   it.each([
-    { crateName: 'acme__base', file: null, line: null, column: null },
-    { crateName: 'acme__base', file: 'acme__base/src/lib.rt', line: null, column: null },
-    { crateName: 'acme__base', file: 'acme__top/src/lib.rt', line: 4, column: 1 },
-    { crateName: 'acme__base', file: 'serve/src/main.rt', line: 4, column: 1 },
-    { crateName: 'acme__base', file: 'acme__base/../../lib.rt', line: 4, column: 1 },
-    { crateName: 'acme__base', file: 'acme__base/src/..', line: 4, column: 1 },
-    { crateName: 'acme__base', file: 'acme__base/./src/lib.rt', line: 4, column: 1 },
-    { crateName: 'acme__base', file: 'acme__base//lib.rt', line: 4, column: 1 },
-    { crateName: 'acme__base', file: 'acme__base/', line: 4, column: 1 },
-    { crateName: 'acme__top', file: 'program/../lib.rt', line: 4, column: 1 },
-  ])('answers none in $crateName for $file at the line $line', ({ crateName, ...toolPlace }) =>
+    { packageName: 'acme__base', file: null, line: null, column: null },
+    { packageName: 'acme__base', file: 'acme__base/src/lib.rt', line: null, column: null },
+    { packageName: 'acme__base', file: 'acme__top/src/lib.rt', line: 4, column: 1 },
+    { packageName: 'acme__base', file: 'serve/src/main.rt', line: 4, column: 1 },
+    { packageName: 'acme__base', file: 'acme__base/../../lib.rt', line: 4, column: 1 },
+    { packageName: 'acme__base', file: 'acme__base/src/..', line: 4, column: 1 },
+    { packageName: 'acme__base', file: 'acme__base/./src/lib.rt', line: 4, column: 1 },
+    { packageName: 'acme__base', file: 'acme__base//lib.rt', line: 4, column: 1 },
+    { packageName: 'acme__base', file: 'acme__base/', line: 4, column: 1 },
+    { packageName: 'acme__top', file: 'program/../lib.rt', line: 4, column: 1 },
+  ])('answers none in $packageName for $file at the line $line', ({ packageName, ...toolPlace }) =>
   {
     expect(findSourcePlace({
       toolProject: toolProject,
-      crateName: packageNameSchema.parse(crateName),
+      packageName: packageNameSchema.parse(packageName),
       toolPlace: toolPlace,
     })).toBeNull();
   });

@@ -1,6 +1,6 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { ListedTest, TestTarget } from '../proof-system.ts';
+import type { ListedTest, TestAnswerTarget } from '../proof-system.ts';
 import type { ToolRunEndFinished } from './diagnostic-lines.ts';
 import type { ToolTestTarget } from './test-report.ts';
 
@@ -8,8 +8,9 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
 import { buildUnreadableCause } from './diagnostic-lines.ts';
 
-// Unlike the JSON report of a run, --list prints one unnamed group per target, even where no name matches.
-// The compiler visits libraries first, then programs by crate name, then test files by file name.
+// Unlike the JSON report of a run, --list prints one unnamed group per target, even where no name matches, and one group
+// for the examples of every library together. The compiler visits libraries by crate name first, then programs by crate
+// name, then test files by file name.
 const groupOrder = { lib: 0, bin: 1, test: 2 };
 
 const compareTargets = (left: ToolTestTarget, right: ToolTestTarget): number =>
@@ -31,7 +32,7 @@ export const readTestList = (params: {
     return { success: true, value: null };
   }
 
-  const targets: TestTarget[] = params.targets === 'documentation'
+  const targets: TestAnswerTarget[] = params.targets === 'documentation'
     ? [{ kind: 'documentation' }]
     : params.targets.toSorted(compareTargets).map((entry) => entry.target);
   const tests: ListedTest[] = [];

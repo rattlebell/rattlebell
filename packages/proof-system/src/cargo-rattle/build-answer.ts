@@ -8,18 +8,18 @@ import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { readCheckErrors } from './check-report.ts';
 import {
+  errorLineExpression,
+  errorPrefixPattern,
   findMissingFilePath,
   isCompileRejection,
   locateSourceError,
   NO_MORE_TEXT,
+  readPlaceLine,
   removeProjectFolderPath,
   removeQuotedText,
 } from './diagnostic-lines.ts';
-import { findAnsweringCrateNameOfFile } from './tool-project.ts';
+import { findAnsweringPackageNameOfFile } from './tool-project.ts';
 
-// The compiler names the code of an error that has one, such as `error[moved-value]: `.
-const errorPrefixPattern = /error(?:\[[^\]]+\])?: /u;
-const errorLineExpression = new RegExp(`^${errorPrefixPattern.source}(.*)$`, 'su');
 const HELP_LINE_PREFIX = 'help: ';
 
 // The errors of the sources that build finds and check does not, since check makes no code and links nothing, without
@@ -87,15 +87,6 @@ type PrintedError = {
   followingLines: string[];
 };
 
-const placeLinePattern = /^ *--> (.+):(\d+):(\d+)$/u;
-
-const readPlaceLine = (line: string): ToolPlace | null =>
-{
-  const [, file, lineText, columnText] = placeLinePattern.exec(line) ?? [];
-
-  return file === undefined ? null : { file: file, line: Number(lineText), column: Number(columnText) };
-};
-
 const listPrintedErrors = (errorLines: string[]): PrintedError[] =>
 {
   return errorLines.flatMap((line, lineIndex) =>
@@ -135,10 +126,10 @@ const readRejectionMessage = (printedError: PrintedError): string | null =>
 
 const buildPlacelessError = (toolProject: ToolProject, message: string): SourceError =>
 {
-  return { crateName: toolProject.rootCrate.name, message: message, place: null };
+  return { crateName: toolProject.rootPackage.name, message: message, place: null };
 };
 
-// The errors of the root crate that build names on stderr alone.
+// The errors of the root that build names on stderr alone.
 const listBuildRejections = (toolProject: ToolProject, buildErrorLines: string[]): SourceError[] =>
 {
   return listPrintedErrors(buildErrorLines)
@@ -259,7 +250,7 @@ const listPrintedSourceErrors = (toolProject: ToolProject, errorLines: string[])
 
     const missingFilePath = findMissingFilePath(message);
 
-    if (missingFilePath !== null && findAnsweringCrateNameOfFile(toolProject, missingFilePath) !== null)
+    if (missingFilePath !== null && findAnsweringPackageNameOfFile(toolProject, missingFilePath) !== null)
     {
       return [locateSourceError(toolProject, { message: message, file: missingFilePath, line: null, column: null })];
     }

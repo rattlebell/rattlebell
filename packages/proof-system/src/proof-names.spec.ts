@@ -1,4 +1,4 @@
-import type { SourceFile } from './package-sources.ts';
+import type { SourceFile } from './package/sources.ts';
 import type { ProofFinding } from './proof-system.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -64,9 +64,11 @@ describe('findFindingSubject', () =>
     expect(findFindingSubject(finding, [proofFile])).toBe(testCase.subject);
   });
 
-  it('reads the proofs of a program beside the root too', () =>
+  it.each([
+    { title: 'a program beside the root', path: 'bins/serve/proofs/Lib.antt' },
+    { title: 'an internal crate', path: 'crates/codec/proofs/Lib.antt' },
+  ])('reads the proofs of $title too', ({ path }) =>
   {
-    const path = 'bins/serve/proofs/Lib.antt';
     const finding = buildFinding({ place: { path: path, line: 9, column: 3 } });
 
     expect(findFindingSubject(finding, [{ ...proofFile, path: path }])).toBe('encode-loop-goal');

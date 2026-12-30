@@ -113,16 +113,53 @@ const proofSystemPortPatterns: ImportPattern[] = [
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-system.ts'),
 ];
 
-// What makes a project out of packages, or a document out of an answer, serves every proof system, so it knows the
-// interface, the names of the folders of a package, and no adapter.
-const proofSystemNeutralPatterns: ImportPattern[] = [
-  {
-    regex: '^\\.(?!/(?:proof-system|source-folders)\\.ts$)',
-    message:
-      'This file serves every proof system: it imports of its package only ./proof-system.ts and ./source-folders.ts.',
-  },
-  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'A file of packages/proof-system that knows no adapter'),
-];
+const fileNameListFormat = new Intl.ListFormat('en');
+
+// Of one place, a file imports only some files.
+const forbidAllBut = (params: {
+  // How every import of the place starts.
+  placeExpression: string;
+  // Behind that start.
+  allowedImports: string[];
+  // Who may import them alone, up to the word only.
+  messageLead: string;
+}): ImportPattern =>
+{
+  const allowedExpression = params.allowedImports.map((file) => file.replaceAll('.', '\\.')).join('|');
+
+  return {
+    regex: `^${params.placeExpression}(?!(?:${allowedExpression})$)`,
+    message: `${params.messageLead} ${fileNameListFormat.format(params.allowedImports)}.`,
+  };
+};
+
+const PROOF_SYSTEM_SOURCE_FOLDER = 'packages/proof-system/src';
+
+// The neutral files that another one may import, beside the interface: the names of the folders of a package and the
+// graph of crates.
+const sharedNeutralFiles = ['source-folders.ts', 'crate/graph.ts'];
+
+// What makes a project out of packages, or a document out of an answer, serves every proof system, so it knows no
+// adapter. The same holds for the files it may import, which would otherwise lead to one.
+const proofSystemNeutralFiles = [...sharedNeutralFiles, 'proof-project.ts', 'contracts-document.ts'];
+
+// The file and the paths are relative to the src folder of packages/proof-system.
+const buildProofSystemNeutralPatterns = (file: string): ImportPattern[] =>
+{
+  const allowedImports = ['proof-system.ts', ...sharedNeutralFiles]
+    .filter((allowedFile) => allowedFile !== file)
+    .map((allowedFile) => path.posix.relative(path.posix.dirname(file), allowedFile))
+    .map((relativePath) => relativePath.startsWith('.') ? relativePath : `./${relativePath}`);
+
+  return [
+    forbidAllBut({
+      placeExpression: '(?=\\.)',
+      allowedImports: allowedImports,
+      messageLead: 'This file serves every proof system: it imports of its package only',
+    }),
+    forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'A file of packages/proof-system that knows no adapter'),
+  ];
+};
 
 // The workflow Pull request title runs its script on a checkout without an install, so the script loads
 // ./pull-request-title.ts alone, and that module imports nothing.
@@ -145,33 +182,16 @@ const terminalFolderPattern: ImportPattern = {
     'A command reports events and returns data; the folder terminal alone renders them, and of apps/cli/src, bell.ts and main.ts alone call it.',
 };
 
-// A file outside a folder imports of it only its surface files.
-const forbidPastSurface = (params: {
-  // The folder as the file imports it.
-  folderExpression: string;
-  surfaceFiles: string[];
-  message: string;
-}): ImportPattern =>
-{
-  const surfaceExpression = params.surfaceFiles.map((fileName) => `${fileName.replaceAll('.', '\\.')}$`).join('|');
-
-  return {
-    regex: `^${params.folderExpression}/(?!${surfaceExpression})`,
-    message: params.message,
-  };
-};
-
-const terminalEntryPattern = forbidPastSurface({
-  folderExpression: '\\./terminal',
-  surfaceFiles: ['index.ts', 'process-terminal.ts'],
-  message: 'bell.ts and main.ts import of the folder terminal only index.ts and process-terminal.ts.',
+const terminalEntryPattern = forbidAllBut({
+  placeExpression: '\\./terminal/',
+  allowedImports: ['index.ts', 'process-terminal.ts'],
+  messageLead: 'bell.ts and main.ts import of the folder terminal only',
 });
 
-const terminalPicturePattern = forbidPastSurface({
-  folderExpression: '(\\.\\./)+src/terminal',
-  surfaceFiles: ['index.ts', 'process-terminal.ts', 'colors.ts', 'terminal-controls.ts'],
-  message:
-    'The terminal picture imports of src/terminal only index.ts, process-terminal.ts, colors.ts, and terminal-controls.ts.',
+const terminalPicturePattern = forbidAllBut({
+  placeExpression: '(\\.\\./)+src/terminal/',
+  allowedImports: ['index.ts', 'process-terminal.ts', 'colors.ts', 'terminal-controls.ts'],
+  messageLead: 'The terminal picture imports of src/terminal only',
 });
 
 // The entry of the bundle, which says on the terminal that it does not run on this Node.js, and the program it loads.
@@ -244,10 +264,10 @@ const belowCommandsPattern: ImportPattern = {
 };
 
 // The files of the folder import each other by paths that never name manifest-import, so the expression matches none.
-const manifestImportSurfacePattern = forbidPastSurface({
-  folderExpression: '(\\.\\./)+manifest-import',
-  surfaceFiles: ['import-manifest.ts', 'import-draft.ts'],
-  message: 'The other folders import of the folder manifest-import only import-manifest.ts and import-draft.ts.',
+const manifestImportSurfacePattern = forbidAllBut({
+  placeExpression: '(\\.\\./)+manifest-import/',
+  allowedImports: ['import-manifest.ts', 'import-draft.ts'],
+  messageLead: 'The other folders import of the folder manifest-import only',
 });
 
 const checkerIsolationPattern: ImportPattern = {
@@ -346,14 +366,25 @@ const pureFiles: PureFile[] = [
   { file: 'packages/release/src/release-tag.ts' },
   { file: 'packages/release/src/third-party-notices.ts' },
   { file: 'packages/resolver/src/**' },
-  { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
-  { file: 'packages/proof-system/src/proof-project.ts', patterns: proofSystemNeutralPatterns },
-  { file: 'packages/proof-system/src/contracts-document.ts', patterns: proofSystemNeutralPatterns },
-  { file: 'packages/proof-system/src/proof-names.ts' },
-  { file: 'packages/proof-system/src/source-folders.ts' },
-  { file: 'packages/proof-system/src/tool-python.ts' },
-  // Every file of the folder but those that touch the file system or start a program, and those of the specs.
-  { file: 'packages/proof-system/src/cargo-rattle/!(format-sources|project-folder|tool-run|*.spec|*.fixtures).ts' },
+  // Every file of each folder but those that touch the file system, start a program, or pass on a function that does, and
+  // those of the specs.
+  { file: `${PROOF_SYSTEM_SOURCE_FOLDER}/!(cargo-rattle|proof-crate|rattle-project|*.spec|*.fixtures).ts` },
+  { file: `${PROOF_SYSTEM_SOURCE_FOLDER}/crate/!(*.spec|*.fixtures).ts` },
+  {
+    file:
+      `${PROOF_SYSTEM_SOURCE_FOLDER}/package/!(crate-folders|entries|internal-crates|programs|sources|tests|*.spec|*.fixtures).ts`,
+  },
+  { file: `${PROOF_SYSTEM_SOURCE_FOLDER}/cargo-rattle/!(format-sources|project-folder|tool-run|*.spec|*.fixtures).ts` },
+  // The last entry of a file wins, so these stand behind those of the folders.
+  { file: `${PROOF_SYSTEM_SOURCE_FOLDER}/proof-system.ts`, patterns: proofSystemPortPatterns },
+  ...proofSystemNeutralFiles.map((file) =>
+  {
+    return { file: `${PROOF_SYSTEM_SOURCE_FOLDER}/${file}`, patterns: buildProofSystemNeutralPatterns(file) };
+  }),
+  {
+    file: `${PROOF_SYSTEM_SOURCE_FOLDER}/cargo-rattle/tool-project.ts`,
+    nodeImports: { moduleName: 'node:path', importNames: ['posix'] },
+  },
   {
     file: 'apps/cli/src/command-line.ts',
     // Called with args, parseArgs reads the line it is given and not process.argv.

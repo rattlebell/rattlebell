@@ -4,13 +4,8 @@ import { join } from 'node:path';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import {
-  copyPackageFiles,
-  findPackageFilePaths,
-  findSourceFolderFilePaths,
-  loadPackageSources,
-} from './package-sources.ts';
-import { createSpecPackage } from './spec-package.fixtures.ts';
+import { createSpecPackage } from '../spec-package.fixtures.ts';
+import { copyPackageFiles, findPackageFilePaths, findSourceFolderFilePaths, loadPackageSources } from './sources.ts';
 
 describe('findSourceFolderFilePaths', () =>
 {
@@ -81,7 +76,7 @@ describe('copyPackageFiles', () =>
 
 describe('loadPackageSources', () =>
 {
-  it('answers the sources of the package and of each folder below bins, in the order of their paths', async () =>
+  it('answers the sources of the package and of each folder below bins and crates, in the order of their paths', async () =>
   {
     const folderPath = await createSpecPackage([
       'src/main.rs',
@@ -93,12 +88,17 @@ describe('loadPackageSources', () =>
       'bins/serve/src/main.rt',
       'bins/serve/proofs/Main.antt',
       'bins/Not a program/src/part.rt',
+      'crates/codec/src/lib.rt',
+      'crates/codec/specs/Lib.antt',
+      'crates/codec/target/lib.rt',
     ]);
 
     expect(await loadPackageSources(folderPath)).toEqual([
       { path: 'bins/Not a program/src/part.rt', language: 'rattle' },
       { path: 'bins/serve/proofs/Main.antt', language: 'antt' },
       { path: 'bins/serve/src/main.rt', language: 'rattle' },
+      { path: 'crates/codec/specs/Lib.antt', language: 'antt' },
+      { path: 'crates/codec/src/lib.rt', language: 'rattle' },
       { path: 'lemmas/Lib.antt', language: 'antt' },
       { path: 'proofs/deep/Lib.antt', language: 'antt' },
       { path: 'specs/Lib.antt', language: 'antt' },
@@ -123,6 +123,27 @@ describe('loadPackageSources', () =>
     ]);
 
     expect(await loadPackageSources(folderPath)).toEqual([{ path: 'src/lib.rt', language: 'rattle' }]);
+  });
+
+  it.each([
+    {
+      title: 'a folder below bins or crates',
+      paths: [
+        'bins/serve/rattlebell.json',
+        'bins/serve/src/main.rt',
+        'crates/codec/rattlebell.json',
+        'crates/codec/src/lib.rt',
+      ],
+    },
+    {
+      title: 'the whole of bins or crates',
+      paths: ['bins/rattlebell.json', 'bins/serve/src/main.rt', 'crates/rattlebell.json', 'crates/codec/src/lib.rt'],
+    },
+  ])('leaves out $title that is a package of its own', async ({ paths }) =>
+  {
+    expect(await loadPackageSources(await createSpecPackage(['src/lib.rt', ...paths]))).toEqual([
+      { path: 'src/lib.rt', language: 'rattle' },
+    ]);
   });
 
   it('follows no link to a file or to a folder', async () =>

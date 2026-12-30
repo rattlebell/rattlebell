@@ -42,6 +42,9 @@ export const CRATE_NAME_READ_MAX_LENGTH = 128;
 // The programs of one package, the one of its root included. Each is proved with its package, within the one timeout of
 // the check.
 export const PACKAGE_PROGRAM_MAX_COUNT = 32;
+// The internal crates of one published package, a bound on what one check proves. A package nobody publishes, such as the
+// one of a large repository, has no such bound.
+export const PACKAGE_INTERNAL_CRATE_MAX_COUNT = 32;
 // One proved program a checker keeps, whose memory holds the whole file. The largest of the registry in December 2026
 // has 245 kB.
 export const PACKAGE_PROGRAM_MAX_BYTES = 50 * 1024 * 1024;

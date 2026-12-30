@@ -12,6 +12,7 @@ import {
   readSpecLines,
   specErrorLine,
   specProject,
+  specProjectWithInternalCrates,
   specProjectWithPrograms,
 } from './spec-project.fixtures.ts';
 import { buildProofToolProject } from './tool-project.ts';
@@ -62,7 +63,10 @@ const detailedGoalLine = {
 const readSpecGoalDetails = (line: SpecLine): GoalDetails =>
 {
   const report = readSpecLines(buildProveReportReader(buildProofToolProject(specProjectWithPrograms)), [line]);
-  const goal = [...report.findings.crates.values()].flatMap((findings) => listFindingsOfKind(findings, 'goal'))[0];
+  const [goal] = [...report.findings.findingsByPackage.values()].flatMap((findings) =>
+  {
+    return listFindingsOfKind(findings, 'goal');
+  });
 
   if (goal === undefined)
   {
@@ -114,11 +118,11 @@ describe('buildProveReportReader', () =>
     );
   });
 
-  it('keeps the first goals of a crate up to its bound, each error behind them, and counts each goal', () =>
+  it('keeps the first goals of a package up to its bound, each error behind them, and counts each goal', () =>
   {
     const goalLines = Array.from({ length: KEPT_GOAL_MAX_COUNT + 1 }, (_, i) => ({ ...goalLine, line: i + 1 }));
     const report = readSpecReport([...goalLines, errorLine]);
-    const findings = report.findings.crates.get(baseName);
+    const findings = report.findings.findingsByPackage.get(baseName);
 
     expect(findings?.entries).toHaveLength(KEPT_GOAL_MAX_COUNT + 1);
     expect(findings?.entries.at(-2)?.place?.line).toBe(KEPT_GOAL_MAX_COUNT);
@@ -134,7 +138,7 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...goalLine, ...testCase.fields }]);
 
-    expect(report.findings.crates.get(baseName)).toEqual({
+    expect(report.findings.findingsByPackage.get(baseName)).toEqual({
       entries: [{
         kind: 'goal',
         message: 'returns : ⟦result ≡ 2⟧ where result = 1',
@@ -239,18 +243,62 @@ describe('buildProveReportReader', () =>
     ]);
   });
 
+  it('holds a goal of an internal crate against its package, with its places and pastes as they stand there', () =>
+  {
+    const reader = buildProveReportReader(buildProofToolProject(specProjectWithInternalCrates));
+    const report = readSpecLines(reader, [{
+      ...goalLine,
+      crate: 'acme__top___codec',
+      file: 'acme__top___codec/src/lib.rt',
+      paste: [{ purpose: 'answer', file: 'proofs/', text: '' }],
+    }]);
+
+    expect([...report.findings.findingsByPackage]).toMatchObject([
+      [topName, {
+        entries: [{
+          kind: 'goal',
+          place: { path: 'crates/codec/src/lib.rt', line: 4, column: 5 },
+          details: { pastes: [{ destination: { kind: 'folder', path: 'crates/codec/proofs' } }] },
+        }],
+        goalCount: 1,
+      }],
+    ]);
+  });
+
+  it.each([
+    { title: 'of the root', crateName: 'acme__top___spare', packageName: topName },
+    { title: 'of a dependency', crateName: 'acme__base___table', packageName: baseName },
+  ])('names the package of an internal crate $title whose allocator clashes with the program above it', (testCase) =>
+  {
+    const reader = buildProveReportReader(buildProofToolProject(specProjectWithInternalCrates));
+    const report = readSpecLines(reader, [{
+      ...errorLine,
+      crate: 'proof_root',
+      message: `\`${testCase.crateName}\` and \`proof_root\` both define \`global::extern-Held\``,
+      file: null,
+      line: null,
+      column: null,
+    }]);
+
+    expect([...report.findings.findingsByPackage]).toMatchObject([
+      [testCase.packageName, { entries: [{ kind: 'unsupported-setting', settingName: 'global-allocator' }] }],
+    ]);
+  });
+
   it('names no paste for the program above a library, which stands in no package', () =>
   {
     const report = readSpecReport([{ ...detailedGoalLine, crate: 'proof_root', file: 'acme__top/src/lib.rt' }]);
 
-    expect(report.findings.crates.get(topName)?.entries).toMatchObject([{ kind: 'goal', details: { pastes: [] } }]);
+    expect(report.findings.findingsByPackage.get(topName)?.entries).toMatchObject([
+      { kind: 'goal', details: { pastes: [] } },
+    ]);
   });
 
   it('counts a warning and holds it against no crate', () =>
   {
     const report = readSpecReport([{ ...errorLine, severity: 'warning' }]);
 
-    expect(report.findings).toEqual({ crates: new Map(), errorLineCount: 1 });
+    expect(report.findings).toEqual({ findingsByPackage: new Map(), errorLineCount: 1 });
   });
 
   it('keeps each error of a crate in the order the tool names them', () =>
@@ -261,7 +309,7 @@ describe('buildProveReportReader', () =>
       { ...errorLine, message: 'a later error' },
     ]);
 
-    expect(report.findings.crates.get(baseName)).toMatchObject({
+    expect(report.findings.findingsByPackage.get(baseName)).toMatchObject({
       entries: [
         { kind: 'undecided', message: 'compiler bug: no such block' },
         { kind: 'rejection', message: 'nothing named `missing` is in scope' },
@@ -281,7 +329,7 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...errorLine, message: message }]);
 
-    expect(report.findings.crates.get(baseName)?.entries).toEqual([
+    expect(report.findings.findingsByPackage.get(baseName)?.entries).toEqual([
       { kind: 'undecided', message: message, place: errorPlace },
     ]);
   });
@@ -306,7 +354,7 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...errorLine, message: message }]);
 
-    expect(report.findings.crates.get(baseName)?.entries).toEqual([
+    expect(report.findings.findingsByPackage.get(baseName)?.entries).toEqual([
       { kind: 'unsupported-setting', message: message, place: errorPlace, settingName: 'language-feature' },
     ]);
   });
@@ -334,7 +382,7 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...errorLine, message: message }]);
 
-    expect(report.findings.crates.get(baseName)?.entries).toEqual([
+    expect(report.findings.findingsByPackage.get(baseName)?.entries).toEqual([
       { kind: 'rejection', message: message, place: errorPlace },
     ]);
   });
@@ -347,7 +395,7 @@ describe('buildProveReportReader', () =>
         "`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro",
     }]);
 
-    expect(report.findings.crates.get(baseName)?.entries).toMatchObject([{ kind: 'unread-include' }]);
+    expect(report.findings.findingsByPackage.get(baseName)?.entries).toMatchObject([{ kind: 'unread-include' }]);
     expect(lacksIncludedFile(report)).toBe(true);
     expect(lacksIncludedFile(readSpecReport([errorLine]))).toBe(false);
   });
@@ -356,7 +404,7 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...errorLine, crate: 'proof_root', file: null, line: null, column: null }]);
 
-    expect(report.findings.crates.get(topName)?.entries).toEqual([
+    expect(report.findings.findingsByPackage.get(topName)?.entries).toEqual([
       { kind: 'rejection', message: 'nothing named `missing` is in scope', place: null },
     ]);
   });
@@ -366,19 +414,19 @@ describe('buildProveReportReader', () =>
       title: 'the crate that calls it, where the compiler names one',
       functionName: 'acme__base::getpid',
       rendered: "error: …\n    `acme__top` uses it, and isn't sliced, so all of it counts\n",
-      crateName: topName,
+      packageName: topName,
     },
     {
       title: 'the crate that declares it, where the compiler names no caller',
       functionName: 'acme__base::getpid',
       rendered: 'error: …\n',
-      crateName: baseName,
+      packageName: baseName,
     },
     {
       title: 'the root, where neither is a crate of the project',
       functionName: 'std::getpid',
       rendered: "error: …\n    `core` uses it, and isn't sliced, so all of it counts\n",
-      crateName: topName,
+      packageName: topName,
     },
   ])('holds a foreign function against $title', (testCase) =>
   {
@@ -392,8 +440,8 @@ describe('buildProveReportReader', () =>
       rendered: testCase.rendered,
     }]);
 
-    expect([...report.findings.crates]).toEqual([
-      [testCase.crateName, {
+    expect([...report.findings.findingsByPackage]).toEqual([
+      [testCase.packageName, {
         entries: [{
           kind: 'foreign-call',
           message: message,

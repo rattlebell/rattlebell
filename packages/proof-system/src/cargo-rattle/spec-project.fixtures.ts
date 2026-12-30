@@ -1,12 +1,10 @@
-import type { ProofProgram, ProofProject } from '../proof-system.ts';
+import type { ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolReport, ToolReportReader, ToolReportRun, ToolRunEnd } from './diagnostic-lines.ts';
 import type { ProveEnd } from './prove-report.ts';
 
-import { programNameSchema } from '@rattlebell/contract/names';
-
-import { noPackagePrograms } from '../package-programs.ts';
-import { buildSpecCrate } from '../proof-crate.fixtures.ts';
+import { noPackagePrograms } from '../package/programs.ts';
+import { buildSpecCrate, buildSpecInternalCrate, buildSpecProgram } from '../proof-crate.fixtures.ts';
 import { buildCheckReportReader } from './check-report.ts';
 import { buildToolProject } from './tool-project.ts';
 
@@ -20,11 +18,6 @@ export const specProject: ProofProject = {
   programs: noPackagePrograms,
 };
 
-export const buildSpecProgram = (name: string): ProofProgram =>
-{
-  return { name: programNameSchema.parse(name), folderPath: `bins/${name}`, rootFilePath: 'src/main.rt' };
-};
-
 // The library of specProject with two programs, of which the name of the second is no name of a crate.
 export const specProjectWithPrograms: ProofProject = {
   ...specProject,
@@ -36,6 +29,52 @@ export const specProgramProject: ProofProject = {
   crates: [
     ...specProject.crates,
     buildSpecCrate('acme__app', { kind: 'program', rootFilePath: 'src/main.rt', dependencyNames: ['acme__top'] }),
+  ],
+  programs: noPackagePrograms,
+};
+
+// The library acme__top, which depends on acme__base, each with internal crates. The main crate of acme__base reaches
+// table alone. That of acme__top reaches codec, its two programs share frame above it, and nothing reaches spare.
+export const specProjectWithInternalCrates: ProofProject = {
+  crates: [
+    buildSpecCrate('acme__base', {
+      usedCrateNames: ['acme__base___table'],
+      internalCrates: {
+        found: [buildSpecInternalCrate('acme__base___extra'), buildSpecInternalCrate('acme__base___table')],
+        faults: [],
+      },
+    }),
+    buildSpecCrate('acme__top', {
+      dependencyNames: ['acme__base'],
+      usedCrateNames: ['acme__top___codec'],
+      internalCrates: {
+        found: [
+          buildSpecInternalCrate('acme__top___codec'),
+          buildSpecInternalCrate('acme__top___frame', ['acme__top___codec']),
+          buildSpecInternalCrate('acme__top___spare'),
+        ],
+        faults: [],
+      },
+    }),
+  ],
+  programs: {
+    found: [buildSpecProgram('serve', ['acme__top___frame']), buildSpecProgram('2048', ['acme__top___frame'])],
+    faults: [],
+  },
+};
+
+// The program acme__app, whose main crate reaches its internal crate codec, and nothing its internal crate spare.
+export const specProgramProjectWithInternalCrates: ProofProject = {
+  crates: [
+    buildSpecCrate('acme__app', {
+      kind: 'program',
+      rootFilePath: 'src/main.rt',
+      usedCrateNames: ['acme__app___codec'],
+      internalCrates: {
+        found: [buildSpecInternalCrate('acme__app___codec'), buildSpecInternalCrate('acme__app___spare')],
+        faults: [],
+      },
+    }),
   ],
   programs: noPackagePrograms,
 };

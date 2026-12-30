@@ -1,18 +1,29 @@
 import type { Result } from '@rattlebell/contract/errors';
+import type { CrateName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
-import type { SourceError, TestAnswer, TestFailure, TestFunctionTarget, TestTarget } from '../proof-system.ts';
+import type {
+  SourceError,
+  TestAnswer,
+  TestAnswerTarget,
+  TestFailure,
+  TestFunctionChoice,
+  TestFunctionTarget,
+} from '../proof-system.ts';
 import type { ToolRunEndFinished } from './diagnostic-lines.ts';
 import type { ToolPath } from './tool-places.ts';
-import type { ToolPlace, ToolProject } from './tool-project.ts';
+import type { ToolCrateLibrary, ToolPlace, ToolProject } from './tool-project.ts';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { collectResults } from '@rattlebell/contract/errors';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
+import { buildCrateClosures } from '../crate/graph.ts';
 import { buildUnreadableCause, locateSourceError, NO_MORE_TEXT, removeProjectFolderPath } from './diagnostic-lines.ts';
-import { listLinkedPrograms } from './tool-project.ts';
+import { listPackagePrograms, listRootSourceCrates } from './tool-project.ts';
 
 const toolTestKindSchema = z.enum(['lib', 'bin', 'test']);
 
@@ -24,18 +35,33 @@ export type ToolTestTarget = {
   target: TestFunctionTarget;
 };
 
+// In the order in which the tool runs their examples.
+const listRootLibraries = (toolProject: ToolProject): ToolCrateLibrary[] =>
+{
+  return listRootSourceCrates(toolProject)
+    .filter((crate) => crate.kind === 'library')
+    .toSorted((left, right) => compareCodeUnits(left.name, right.name));
+};
+
+const buildLibraryTarget = (library: ToolCrateLibrary): ToolTestTarget =>
+{
+  return {
+    kind: 'lib',
+    name: library.name,
+    target: library.role.kind === 'internal'
+      ? { kind: 'internal-crate', name: library.role.folderName }
+      : { kind: 'library' },
+  };
+};
+
 const listEveryTestTarget = (toolProject: ToolProject): ToolTestTarget[] =>
 {
-  const { rootCrate, testFiles } = toolProject;
-  const libraries: ToolTestTarget[] = rootCrate.kind === 'library'
-    ? [{ kind: 'lib', name: rootCrate.name, target: { kind: 'library' } }]
-    : [];
-  // A run of tests puts no program above a library, so each has a name.
-  const programs = listLinkedPrograms(toolProject).flatMap(({ crateName, name }): ToolTestTarget[] =>
+  const libraries = listRootLibraries(toolProject).map(buildLibraryTarget);
+  const programs = listPackagePrograms(toolProject).map((crate): ToolTestTarget =>
   {
-    return name === null ? [] : [{ kind: 'bin', name: crateName, target: { kind: 'program', name: name } }];
+    return { kind: 'bin', name: crate.name, target: { kind: 'program', name: crate.programName } };
   });
-  const files = (testFiles?.found ?? []).map((name): ToolTestTarget =>
+  const files = (toolProject.testFiles?.found ?? []).map((name): ToolTestTarget =>
   {
     return { kind: 'test', name: name, target: { kind: 'test-file', name: name } };
   });
@@ -43,14 +69,22 @@ const listEveryTestTarget = (toolProject: ToolProject): ToolTestTarget[] =>
   return [...libraries, ...programs, ...files];
 };
 
-const getTargetName = (target: TestFunctionTarget): string | null =>
+const isAskedTarget = (toolTarget: ToolTestTarget, target: TestFunctionChoice): boolean =>
 {
-  return target.kind === 'library' ? null : target.name;
+  switch (target.kind)
+  {
+    // The tool cannot choose one library of several, so the library stands for its internal crates too.
+    case 'library':
+      return toolTarget.kind === 'lib';
+    case 'program':
+    case 'test-file':
+      return toolTarget.target.kind === target.kind && toolTarget.target.name === target.name;
+  }
 };
 
-// The targets whose tests a run asks for: the one it names, or every one of the root for null. Throws for one the
-// project lacks, which only a caller at fault hands in.
-export const listToolTestTargets = (toolProject: ToolProject, target: TestFunctionTarget | null): ToolTestTarget[] =>
+// The targets whose tests a run asks for, or every one of the root for null. Throws for one the project lacks, which only
+// a caller at fault hands in.
+export const listToolTestTargets = (toolProject: ToolProject, target: TestFunctionChoice | null): ToolTestTarget[] =>
 {
   const targets = listEveryTestTarget(toolProject);
 
@@ -59,17 +93,16 @@ export const listToolTestTargets = (toolProject: ToolProject, target: TestFuncti
     return targets;
   }
 
-  const namedTarget = targets.find((entry) =>
-  {
-    return entry.target.kind === target.kind && getTargetName(entry.target) === getTargetName(target);
-  });
+  const askedTargets = targets.filter((entry) => isAskedTarget(entry, target));
 
-  if (namedTarget === undefined)
+  if (askedTargets.length === 0)
   {
-    throw new Error(`The project has no target ${target.kind} ${getTargetName(target) ?? ''} with tests.`);
+    const targetText = target.kind === 'library' ? target.kind : `${target.kind} ${target.name}`;
+
+    throw new Error(`The project has no target ${targetText} with tests.`);
   }
 
-  return [namedTarget];
+  return askedTargets;
 };
 
 const NOTE_PREFIX = 'note: ';
@@ -354,6 +387,58 @@ export const readTestReport = (params: {
 const docTestCountPattern = /^running (\d+) doc tests?$/u;
 const noDocTestsPattern = /^cargo[ -]rattle: no doc tests in /u;
 
+// What the tool says of the examples of one library.
+type DocTestBlock = {
+  crateName: CrateName;
+  // Below the line that names the crate.
+  lines: string[];
+};
+
+// The blocks of the output, one per library with examples, in the order of their names; null where one names no library
+// of the root or stands out of order.
+const splitDocTestBlocks = (outputLines: string[], libraryNames: CrateName[]): DocTestBlock[] | null =>
+{
+  const crateNamesByLine = new Map(libraryNames.map((name) => [`   Doc-tests ${name}`, name]));
+  const blocks: DocTestBlock[] = [];
+
+  for (const line of outputLines)
+  {
+    const crateName = crateNamesByLine.get(line);
+    const [firstBlock] = blocks;
+    const lastBlock = blocks.at(-1);
+
+    if (firstBlock === undefined || lastBlock === undefined)
+    {
+      if (docTestCountPattern.test(line))
+      {
+        return null;
+      }
+
+      if (crateName !== undefined)
+      {
+        blocks.push({ crateName: crateName, lines: [] });
+      }
+    }
+    // Nothing an example prints stands above the first block, so its library is the first by name of all with a block.
+    // A line that names that library again, or one before it, starts no block and is printed text.
+    else if (crateName === undefined || compareCodeUnits(crateName, firstBlock.crateName) <= 0)
+    {
+      lastBlock.lines.push(line);
+    }
+    // Such as where an example printed the line of a library with a later block, which then stands there twice.
+    else if (compareCodeUnits(crateName, lastBlock.crateName) <= 0)
+    {
+      return null;
+    }
+    else
+    {
+      blocks.push({ crateName: crateName, lines: [] });
+    }
+  }
+
+  return blocks;
+};
+
 // Such as `src/lib.rt - volume (line 10)`, or without the item for an example of the whole module.
 const docTestNameExpression = new RegExp(`^(.+) - (?:.* )?\\(line ${LINE_NUMBER_PATTERN}\\)$`, 'u');
 
@@ -401,6 +486,57 @@ const readDocTestPlace = (name: string): ToolPlace | null =>
   return file === undefined ? null : { file: file, line: Number(line), column: null };
 };
 
+// The examples of one library, as the tool answered them.
+type DocTestAnswers = {
+  crateName: CrateName;
+  docTests: DocTest[];
+  // In the order of docTests.
+  failedNames: string[];
+  // What stands below the answers: why each failed one did, and what it printed.
+  failureLines: string[];
+};
+
+const readDocTestAnswers = (block: DocTestBlock): Result<DocTestAnswers, string> =>
+{
+  const docTestCount = findDocTestCount(block.lines);
+
+  if (docTestCount === null)
+  {
+    return buildUnreadable(`it does not say how many doc tests of ${block.crateName} it ran`);
+  }
+
+  const { count, lineIndex } = docTestCount;
+  // Every answer stands above the first line an example of the block printed.
+  const answersEndIndex = lineIndex + 1 + count;
+  const docTests = block.lines
+    .slice(lineIndex + 1, answersEndIndex)
+    .map(readDocTestLine)
+    .filter((docTest) => docTest !== null);
+
+  if (docTests.length !== count)
+  {
+    return buildUnreadable(`it names ${docTests.length} of the ${count} doc tests it ran`);
+  }
+
+  return {
+    success: true,
+    value: {
+      crateName: block.crateName,
+      docTests: docTests,
+      failedNames: docTests.filter((docTest) => docTest.outcome === 'FAILED').map((docTest) => docTest.name),
+      failureLines: block.lines.slice(answersEndIndex),
+    },
+  };
+};
+
+// Each example stands in one library, so one that two blocks name was printed by an example.
+const hasSharedDocTest = (blocks: DocTestAnswers[]): boolean =>
+{
+  const names = blocks.flatMap((block) => [...new Set(block.docTests.map((docTest) => docTest.name))]);
+
+  return new Set(names).size < names.length;
+};
+
 // How the first line of the tool below the name of a failed example starts.
 const docTestNotePattern =
   /^(?:the example |the build took more than |test did not panic as expected |this example is marked )/u;
@@ -415,6 +551,24 @@ const findDocTestTextIndex = (lines: string[], name: string, searchedFromIndex: 
   });
 
   return textIndexes.find((i) => docTestNotePattern.test(lines[i] ?? '')) ?? textIndexes[0] ?? null;
+};
+
+// Starts the texts of the failed examples of a block, and below them the list of their names.
+const DOC_TEST_FAILURES_LINE = 'failures:';
+const LISTED_NAME_INDENT = '    ';
+
+// Whether a block ends with the list of its own failed examples, which stands below everything they printed.
+const hasFailedNamesAtEnd = (failedNames: string[], lines: string[]): boolean =>
+{
+  const listIndex = lines.lastIndexOf(DOC_TEST_FAILURES_LINE);
+  const listedNames = listIndex === -1
+    ? []
+    : lines
+      .slice(listIndex + 1)
+      .filter((line) => line.startsWith(LISTED_NAME_INDENT))
+      .map((line) => line.slice(LISTED_NAME_INDENT.length));
+
+  return listedNames.length === failedNames.length && listedNames.every((name, i) => name === failedNames[i]);
 };
 
 // What the tool says of each failed example, in the order of their names; null where it lacks one.
@@ -435,7 +589,7 @@ const readFailedDocTests = (failedNames: string[], lines: string[]): FailedRun[]
   }
 
   // The list of the failed names, which holds no such line, follows the last text.
-  const listIndex = lines.lastIndexOf('failures:');
+  const listIndex = lines.lastIndexOf(DOC_TEST_FAILURES_LINE);
 
   return textIndexes.map((textIndex, i) =>
   {
@@ -458,23 +612,75 @@ const exampleCrateNameTakenPattern = /^error: two crates are named `app`$/mu;
 // The compilers known to build each example as a crate named `app`.
 const appExampleCompilerVersions = [versionSchema.parse('0.1.0-preview.4')];
 
-// Every example of a run is built beside the same crates, so one refusal holds for all of them. An example marked
-// `compile_fail` passes for it, though nobody compiled it, so of a compiler known to refuse, the names of the crates
-// decide; of any other, what a failed example says.
+// Every example of a library is built beside it and the crates below it, so one refusal holds for all of them. An
+// example marked `compile_fail` passes for it, though nobody compiled it, so of a compiler known to refuse, the names of
+// the crates decide; of any other, what a failed example says.
 const isExampleCrateNameTaken = (params: {
   toolProject: ToolProject;
+  libraryName: CrateName;
   compilerVersion: Version | null;
   failedRuns: FailedRun[];
 }): boolean =>
 {
   if (appExampleCompilerVersions.some((version) => version === params.compilerVersion))
   {
-    return params.toolProject.crates.some((crate) => crate.name === 'app');
+    return buildCrateClosures<string>(params.toolProject.crates).get(params.libraryName)?.has('app') ?? false;
   }
 
   return params.failedRuns.some(({ note, printedText }) =>
   {
     return note === EXAMPLE_NOT_COMPILED_NOTE && exampleCrateNameTakenPattern.test(printedText);
+  });
+};
+
+const buildDocTestAnswers = (params: {
+  toolProject: ToolProject;
+  compilerVersion: Version | null;
+  block: DocTestAnswers;
+  // One for each failed name of the block.
+  failedRuns: FailedRun[];
+}): TestAnswer[] =>
+{
+  const failedRunsByName = new Map(params.block.failedNames.map((name, i) => [name, params.failedRuns[i]]));
+  const target: TestAnswerTarget = { kind: 'documentation' };
+  const exampleCrateNameTaken = isExampleCrateNameTaken({
+    toolProject: params.toolProject,
+    libraryName: params.block.crateName,
+    compilerVersion: params.compilerVersion,
+    failedRuns: params.failedRuns,
+  });
+
+  return params.block.docTests.map((docTest): TestAnswer =>
+  {
+    if (docTest.outcome === 'ignored')
+    {
+      return { target: target, name: docTest.name, outcome: 'left-out', reason: null };
+    }
+
+    if (exampleCrateNameTaken)
+    {
+      return {
+        target: target,
+        name: docTest.name,
+        outcome: 'left-out',
+        reason: EXAMPLE_CRATE_NAME_TAKEN_REASON,
+      };
+    }
+
+    const failedRun = failedRunsByName.get(docTest.name);
+
+    if (failedRun === undefined)
+    {
+      return { target: target, name: docTest.name, outcome: 'passed' };
+    }
+
+    const failure = buildTestFailure({
+      toolProject: params.toolProject,
+      failedRun: failedRun,
+      examplePlace: readDocTestPlace(docTest.name),
+    });
+
+    return { target: target, name: docTest.name, outcome: 'failed', failure: failure };
   });
 };
 
@@ -489,87 +695,62 @@ export const readDocTestReport = (params: {
   outputLines: string[];
 }): Result<TestAnswer[] | null, string> =>
 {
-  const docTestCount = findDocTestCount(params.outputLines);
+  const libraryNames = listRootLibraries(params.toolProject).map((library) => library.name);
+  const blocks = splitDocTestBlocks(params.outputLines, libraryNames);
 
-  if (docTestCount === null)
+  if (blocks === null)
+  {
+    return buildUnreadable('it does not name the library of each doc test');
+  }
+
+  if (blocks.length === 0)
   {
     const isWithoutDocTests = params.outputLines.some((line) => noDocTestsPattern.test(line));
 
     return { success: true, value: isWithoutDocTests && findEndFault(params.end, false) === null ? [] : null };
   }
 
-  const { count, lineIndex } = docTestCount;
-  // Every answer stands above the first line an example printed.
-  const answersEndIndex = lineIndex + 1 + count;
-  const docTests = params.outputLines
-    .slice(lineIndex + 1, answersEndIndex)
-    .map(readDocTestLine)
-    .filter((docTest) => docTest !== null);
+  const answeredBlocks = collectResults(blocks.map(readDocTestAnswers));
 
-  if (docTests.length !== count)
+  if (!answeredBlocks.success)
   {
-    return buildUnreadable(`it names ${docTests.length} of the ${count} doc tests it ran`);
+    return answeredBlocks;
   }
 
-  const failedNames = docTests.filter((docTest) => docTest.outcome === 'FAILED').map((docTest) => docTest.name);
-  const endFault = findEndFault(params.end, failedNames.length > 0);
+  const endFault = findEndFault(params.end, answeredBlocks.value.some((block) => block.failedNames.length > 0));
 
   if (endFault !== null)
   {
     return { success: false, error: endFault };
   }
 
-  const failureLines = params.outputLines
-    .slice(answersEndIndex)
-    .map((line) => removeProjectFolderPath(line, params.projectFolderPath));
-  const failedRuns = readFailedDocTests(failedNames, failureLines);
+  const answers: TestAnswer[] = [];
 
-  if (failedRuns === null)
+  for (const block of answeredBlocks.value)
   {
-    return buildUnreadable('it does not say why each failed doc test failed');
+    const failureLines = block.failureLines.map((line) => removeProjectFolderPath(line, params.projectFolderPath));
+    const failedRuns = readFailedDocTests(block.failedNames, failureLines);
+
+    if (failedRuns === null)
+    {
+      return buildUnreadable('it does not say why each failed doc test failed');
+    }
+
+    // An example that printed the line of a library without a block of its own cut this one, whose list then ends the other.
+    if (!hasFailedNamesAtEnd(block.failedNames, failureLines))
+    {
+      return buildUnreadable(`it does not end the doc tests of ${block.crateName} with those that failed`);
+    }
+
+    answers.push(...buildDocTestAnswers({
+      toolProject: params.toolProject,
+      compilerVersion: params.compilerVersion,
+      block: block,
+      failedRuns: failedRuns,
+    }));
   }
 
-  const failedRunsByName = new Map(failedNames.map((name, i) => [name, failedRuns[i]]));
-  const target: TestTarget = { kind: 'documentation' };
-  const exampleCrateNameTaken = isExampleCrateNameTaken({
-    toolProject: params.toolProject,
-    compilerVersion: params.compilerVersion,
-    failedRuns: failedRuns,
-  });
-
-  return {
-    success: true,
-    value: docTests.map((docTest): TestAnswer =>
-    {
-      if (docTest.outcome === 'ignored')
-      {
-        return { target: target, name: docTest.name, outcome: 'left-out', reason: null };
-      }
-
-      if (exampleCrateNameTaken)
-      {
-        return {
-          target: target,
-          name: docTest.name,
-          outcome: 'left-out',
-          reason: EXAMPLE_CRATE_NAME_TAKEN_REASON,
-        };
-      }
-
-      const failedRun = failedRunsByName.get(docTest.name);
-
-      if (failedRun === undefined)
-      {
-        return { target: target, name: docTest.name, outcome: 'passed' };
-      }
-
-      const failure = buildTestFailure({
-        toolProject: params.toolProject,
-        failedRun: failedRun,
-        examplePlace: readDocTestPlace(docTest.name),
-      });
-
-      return { target: target, name: docTest.name, outcome: 'failed', failure: failure };
-    }),
-  };
+  return hasSharedDocTest(answeredBlocks.value)
+    ? buildUnreadable('it names a doc test in more than one library')
+    : { success: true, value: answers };
 };

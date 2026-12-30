@@ -1,11 +1,12 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { LintOutcomeLinted, SourceError, SourceLint, SourcesRejected } from '../proof-system.ts';
+import type { LintOutcomeLinted, SourceLint, SourcesRejected } from '../proof-system.ts';
+import type { SpecRejectedError } from '../rejected-sources.fixtures.ts';
 import type { LintedCrate, LintRun } from './lint-steps.ts';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
+import { buildSpecSourcesRejected } from '../rejected-sources.fixtures.ts';
 import { buildLintReportReader, lintSteps, readStepLints } from './lint-steps.ts';
 import { compilerBugMessages, readSpecLines, specProjectWithPrograms } from './spec-project.fixtures.ts';
 import { toolPathSchema } from './tool-places.ts';
@@ -191,7 +192,7 @@ describe('readStepLints', () =>
     expect(readLints(testCase)).toEqual({ success: true, value: { kind: 'linted', lints: [testCase.lint] } });
   });
 
-  it.each<{ title: string; subject: SourceLint['subject']; lines: string[]; error: SourceError; }>([
+  it.each<{ title: string; subject: SourceLint['subject']; lines: string[]; error: SpecRejectedError; }>([
     {
       title: 'the step over the contracts names an error of the sources',
       subject: 'contract',
@@ -205,7 +206,7 @@ describe('readStepLints', () =>
         'found 1 error',
       ],
       error: {
-        crateName: toolProject.rootCrate.name,
+        crateName: 'acme__top',
         message: 'computing this constant faulted: LossyCast',
         place: { path: 'src/lib.rt', line: 1, column: 1 },
       },
@@ -220,7 +221,7 @@ describe('readStepLints', () =>
         'found 1 error',
       ],
       error: {
-        crateName: packageNameSchema.parse('acme__middle'),
+        crateName: 'acme__middle',
         message: 'nothing named `missing` is in scope',
         place: { path: 'src/lib.rt', line: 2, column: 5 },
       },
@@ -234,17 +235,14 @@ describe('readStepLints', () =>
         'found 1 error',
       ],
       error: {
-        crateName: toolProject.rootCrate.name,
+        crateName: 'acme__top',
         message: "a borrowed value doesn't live long enough",
         place: { path: 'src/lib.rt', line: 3, column: 7 },
       },
     },
   ])('rejects the sources where $title', ({ subject, lines, error }) =>
   {
-    expect(readLints({ subject: subject, lines: lines, exitCode: 1 })).toEqual({
-      success: true,
-      value: { kind: 'sources-rejected', errors: [error] },
-    });
+    expect(readLints({ subject: subject, lines: lines, exitCode: 1 })).toEqual(buildSpecSourcesRejected(error));
   });
 
   it.each(compilerBugMessages)('fails in the words of the compiler for a bug of its own with a place: %s', (message) =>
@@ -354,7 +352,7 @@ describe('lintSteps', () =>
   const crate: LintedCrate = {
     name: 'acme__top',
     rootFilePath: 'acme__top/src/lib.rt',
-    otherCrates: [
+    cratesBelow: [
       { name: 'acme__base', rootFilePath: 'acme__base/src/lib.rt' },
       { name: 'acme__middle', rootFilePath: 'acme__middle/src/lib.rs' },
     ],
@@ -370,7 +368,7 @@ describe('lintSteps', () =>
     }],
   };
 
-  it('lints the code of a crate by its root file, with those of the other crates', () =>
+  it('lints the code of a crate by its root file, with those of the crates below it', () =>
   {
     expect(lintSteps.code.buildArguments(crate)).toEqual([
       'lint',

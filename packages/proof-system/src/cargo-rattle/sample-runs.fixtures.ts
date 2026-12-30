@@ -7,17 +7,19 @@ import type {
   BuildOutcome,
   BuildRun,
   CrateAnswer,
+  CrateFunction,
   DetailedAnswer,
   FunctionCounts,
   InstalledProofToolchain,
+  ListedTest,
   ProofFinding,
   ProofFindings,
   ProofOutcome,
   ProofRun,
   ProofSystem,
   SourceError,
-  SourcesRejected,
   TestAnswer,
+  TestAnswerTarget,
   TestFailure,
   TestRun,
   TestTarget,
@@ -33,13 +35,14 @@ import { join } from 'node:path';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import { SPEC_BUILD_ARCHIVE, SPEC_PROOF_KIT_ARCHIVE } from '@rattlebell/contract/listed-toolchains.fixtures';
-import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
+import { internalCrateFolderNameSchema, programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { canCompilerRunTests, cargoRattleIdentity, createCargoRattle } from '../cargo-rattle.ts';
 import { buildSpecCrateFunction } from '../crate-function.fixtures.ts';
-import { loadPackageTestFiles } from '../package-tests.ts';
+import { loadPackageTestFiles } from '../package/tests.ts';
 import { getRootCrate } from '../proof-project.ts';
+import { buildSpecSourcesRejected } from '../rejected-sources.fixtures.ts';
 import { buildSpecSourceFunction } from '../source-function.fixtures.ts';
 import { writeToolProject } from './project-folder.ts';
 import { recordedCompilerIntegrities, recordedVersions } from './recorded-runs.fixtures.ts';
@@ -52,6 +55,7 @@ import {
   buildGreetingPackage,
   buildShoutPackage,
   buildShoutPackageWith,
+  buildShoutPackageWithInternalCrates,
   buildShoutPackageWithTestFile,
   greetingAllocatorPackage,
   greetingBazelFilePackage,
@@ -61,6 +65,7 @@ import {
   greetingName,
   greetingPackage,
   greetingTextPackage,
+  greetingWithInternalCratesPackage,
   greetingWithoutTextPackage,
   greetingWithTestsPackage,
   libraryNamedAppPackage,
@@ -69,8 +74,12 @@ import {
   shoutLintedPackage,
   shoutName,
   shoutPackage,
+  shoutWithForeignInternalCrateProofsPackage,
+  shoutWithInternalCratesPackage,
+  shoutWithInternalCrateTestsPackage,
   shoutWithLeftOutFilesPackage,
   shoutWithProgramsPackage,
+  shoutWithSharedInternalCratePackage,
   shoutWithTestsPackage,
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
@@ -327,11 +336,6 @@ const buildProjectSample = (params: {
   return sample;
 };
 
-const buildSourcesRejected = (error: SourceError): BellResult<SourcesRejected> =>
-{
-  return { success: true, value: { kind: 'sources-rejected', errors: [error] } };
-};
-
 const buildProvedAnswer = (assumedFunctionNames: string[]): CheckAnswer =>
 {
   return {
@@ -569,6 +573,89 @@ count_steps-returns known = grind_qf
             },
           ],
           goalCount: 2,
+        },
+      },
+    ],
+  }),
+  buildProofSample({
+    title: 'accepts a library with every internal crate, and those alone that a library below it uses',
+    recordingName: 'internal-crates-proved',
+    packages: [greetingWithInternalCratesPackage, shoutWithInternalCratesPackage],
+    answers: [buildProvedAnswer([]), buildProvedAnswer([])],
+  }),
+  buildProofSample({
+    title: 'accepts two programs above an internal crate that uses the library beside them',
+    recordingName: 'internal-crate-shared-proved',
+    packages: [greetingWithInternalCratesPackage, shoutWithSharedInternalCratePackage],
+    answers: [buildProvedAnswer([]), buildProvedAnswer([])],
+    crateNamesByProgram: { serve: 'serve', watch: 'watch' },
+  }),
+  buildProofSample({
+    title: 'refuses a library for an open goal of an internal crate that nothing uses',
+    recordingName: 'internal-crate-unused-refused',
+    packages: [greetingWithInternalCratesPackage],
+    answers: [{
+      state: 'refused',
+      cause: {
+        kind: 'goals-unproved',
+        goals: [{
+          place: { path: 'crates/spare/src/lib.rt', line: 4, column: 5 },
+          functionName: 'spare_volume',
+          message: 'returns : ⟦result ≡ 2⟧ where result = 1',
+        }],
+        goalCount: 1,
+      },
+    }],
+  }),
+  buildProofSample({
+    title: 'says in detail what is known of an open goal of an internal crate, and where its answer goes',
+    recordingName: 'internal-crate-unused-refused',
+    method: 'proveProjectInDetail',
+    packages: [greetingWithInternalCratesPackage],
+    answers: [{
+      state: 'refused',
+      cause: {
+        kind: 'goals-unproved',
+        goals: [{
+          place: { path: 'crates/spare/src/lib.rt', line: 4, column: 5 },
+          functionName: 'spare_volume',
+          message: 'returns : ⟦result ≡ 2⟧ where result = 1',
+          brokenBy: null,
+          facts: [{ name: 'this-call', text: 'ThisCall' }],
+          givens: [],
+          notes: [
+            'change the statement, or bring in a hypothesis that makes it hold — `grind_qf`: the goal does not follow.',
+            'The hypotheses hold, and the goal fails, where it asks for `Rattle.acme__greeting___spare.contracts.spare_volume-ensures-as-written {𝓁} record {} known.this-call 1`',
+          ],
+          pastes: [{
+            purpose: 'answer',
+            destination: { kind: 'folder', path: 'crates/spare/proofs' },
+            text: `from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.acme__greeting___spare.crate.needs use spare_volume-returns-goal
+pub spare_volume-returns {𝓁} : spare_volume-returns-goal {𝓁}
+-- A tactic sees inside an \`unfoldable\` spec only with the line \`unfolding NAME\` here.
+spare_volume-returns known = grind_qf
+`,
+          }],
+        }],
+        goalCount: 1,
+      },
+    }],
+  }),
+  buildProofSample({
+    title: 'refuses a library whose proofs alone name an internal crate of a library below it',
+    recordingName: 'internal-crate-of-dependency-refused',
+    packages: [greetingWithInternalCratesPackage, shoutWithForeignInternalCrateProofsPackage],
+    answers: [
+      undecidedInRefusedRun,
+      {
+        state: 'refused',
+        cause: {
+          kind: 'source-rejected',
+          message:
+            "module `Rattle.acme__greeting___tone.specs`: not found: `Rattle.acme__greeting___tone.specs` is no child of the module that writes it and no module that a `use` line of it brings, and it is neither this library's name nor that of a library that it declares as a dependency",
+          place: { path: 'proofs/Lib.antt', line: 1, column: 6 },
         },
       },
     ],
@@ -842,10 +929,53 @@ const buildRuns: SampleRun[] = [
     recordingName: 'build-library-program-rejected',
     packages: [greetingPackage, addPrograms(shoutPackage, { serve: 'fn main() -> u8 {\n    missing()\n}\n' })],
     method: 'buildProject',
-    expected: buildSourcesRejected({
+    expected: buildSpecSourcesRejected({
       crateName: shoutName,
       message: 'nothing named `missing` is in scope',
       place: { path: 'bins/serve/src/main.rt', line: 2, column: 5 },
+    }),
+  }),
+  ...buildBuiltSamples({
+    title: 'builds the internal crates of a library with the programs above them',
+    recordingName: 'internal-crates-built',
+    packages: [greetingWithInternalCratesPackage, shoutWithSharedInternalCratePackage],
+    crateNamesByProgram: { serve: 'serve', watch: 'watch' },
+    functions: { contractWithoutProof: 5, withoutContract: 2 },
+  }),
+  buildProjectSample({
+    title: 'rejects the build of a library for an error of an internal crate, at its place in the package',
+    recordingName: 'build-internal-crate-rejected',
+    packages: [
+      greetingWithInternalCratesPackage,
+      buildShoutPackageWithInternalCrates('pub fn raise(volume: u8) -> u8 {\n    missing()\n}\n'),
+    ],
+    method: 'buildProject',
+    expected: buildSpecSourcesRejected({
+      crateName: shoutName,
+      message: 'nothing named `missing` is in scope',
+      place: { path: 'crates/scale/src/lib.rt', line: 2, column: 5 },
+    }),
+  }),
+  buildProjectSample({
+    title: 'names the internal crate a source of a build names and its package lacks',
+    recordingName: 'build-internal-crate-missing',
+    packages: [greetingPackage, buildShoutPackage('use acme__shout___scale as scale;\n')],
+    method: 'buildProject',
+    expected: buildSpecSourcesRejected({
+      crateName: shoutName,
+      message: 'nothing named `acme__shout___scale` is in scope',
+      place: { path: 'src/lib.rt', line: 1, column: 5 },
+    }),
+  }),
+  buildProjectSample({
+    title: 'names the internal crate of a library that a source of a build above it names',
+    recordingName: 'build-internal-crate-of-dependency-rejected',
+    packages: [greetingWithInternalCratesPackage, buildShoutPackage('use acme__greeting___tone as tone;\n')],
+    method: 'buildProject',
+    expected: buildSpecSourcesRejected({
+      crateName: shoutName,
+      message: 'nothing named `acme__greeting___tone` is in scope',
+      place: { path: 'src/lib.rt', line: 1, column: 5 },
     }),
   }),
   buildProjectSample({
@@ -883,7 +1013,7 @@ pub fn shout_volume() -> u8 {
       appPackage,
     ],
     method: 'buildProject',
-    expected: buildSourcesRejected({
+    expected: buildSpecSourcesRejected({
       crateName: shoutName,
       message: 'nothing named `missing` is in scope',
       place: { path: 'src/lib.rt', line: 4, column: 25 },
@@ -894,11 +1024,7 @@ pub fn shout_volume() -> u8 {
     recordingName: 'build-main-missing',
     packages: [greetingPackage, shoutPackage, buildAppPackage('fn helper() {}\n')],
     method: 'buildProject',
-    expected: buildSourcesRejected({
-      crateName: appName,
-      message: MISSING_MAIN_MESSAGE,
-      place: null,
-    }),
+    expected: buildSpecSourcesRejected({ crateName: appName, message: MISSING_MAIN_MESSAGE }),
   }),
   buildProjectSample({
     title: 'rejects the release build of a program without a main function in the words of the one for development',
@@ -906,11 +1032,7 @@ pub fn shout_volume() -> u8 {
     packages: [greetingPackage, shoutPackage, buildAppPackage('fn helper() {}\n')],
     method: 'buildProject',
     buildMode: 'release',
-    expected: buildSourcesRejected({
-      crateName: appName,
-      message: MISSING_MAIN_MESSAGE,
-      place: null,
-    }),
+    expected: buildSpecSourcesRejected({ crateName: appName, message: MISSING_MAIN_MESSAGE }),
   }),
   buildProjectSample({
     title: 'rejects the build of a program that calls a function no crate defines, which no check of its sources finds',
@@ -928,10 +1050,9 @@ pub fn shout_volume() -> u8 {
       appPackage,
     ],
     method: 'buildProject',
-    expected: buildSourcesRejected({
+    expected: buildSpecSourcesRejected({
       crateName: appName,
       message: 'no object defines `acme__shout::extern-chosen_volume`',
-      place: null,
     }),
   }),
   buildProjectSample({
@@ -946,11 +1067,7 @@ pub fn shout_volume() -> u8 {
     recordingName: 'build-program-allocator-rejected',
     packages: [greetingAllocatorPackage, shoutPackage, appPackage],
     method: 'buildProject',
-    expected: buildSourcesRejected({
-      crateName: appName,
-      message: 'two items have the id 0a7575dce5020cf0',
-      place: null,
-    }),
+    expected: buildSpecSourcesRejected({ crateName: appName, message: 'two items have the id 0a7575dce5020cf0' }),
   }),
   buildProjectSample({
     title: 'rejects the release build of a program above a library with an allocator of its own, in other words too',
@@ -958,11 +1075,7 @@ pub fn shout_volume() -> u8 {
     packages: [greetingAllocatorPackage, shoutPackage, appPackage],
     method: 'buildProject',
     buildMode: 'release',
-    expected: buildSourcesRejected({
-      crateName: appName,
-      message: '`global::extern-allocate` is defined twice',
-      place: null,
-    }),
+    expected: buildSpecSourcesRejected({ crateName: appName, message: '`global::extern-allocate` is defined twice' }),
   }),
   buildProjectSample({
     title: 'fails where a program with foreign code finds no C compiler on the machine',
@@ -1041,6 +1154,29 @@ const shapesCrateFunctions = shapesFunctions.map((sourceFunction) =>
   });
 });
 
+const buildCrateFunctionsSample = (params: {
+  title: string;
+  recordingName: string;
+  packages: SamplePackage[];
+  functions: CrateFunction[];
+}): SampleRun =>
+{
+  return {
+    title: params.title,
+    recordingName: params.recordingName,
+    packages: params.packages,
+    method: 'loadCrateFunctions',
+    timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    buildExpected: ({ proofInputDigest }) =>
+    {
+      return {
+        success: true,
+        value: { kind: 'loaded', functions: params.functions, proofInputDigest: proofInputDigest },
+      };
+    },
+  };
+};
+
 const functionsRuns: SampleRun[] = [
   buildProjectSample({
     title:
@@ -1050,20 +1186,35 @@ const functionsRuns: SampleRun[] = [
     method: 'loadFunctions',
     expected: { success: true, value: { kind: 'loaded', functions: shapesFunctions } },
   }),
-  {
+  buildCrateFunctionsSample({
     title: 'says of each function of the sources what it may do, and answers the digest of a proof of them',
     recordingName: 'contracts-loaded',
     packages: [shapesPackage],
-    method: 'loadCrateFunctions',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: ({ proofInputDigest }) =>
-    {
-      return {
-        success: true,
-        value: { kind: 'loaded', functions: shapesCrateFunctions, proofInputDigest: proofInputDigest },
-      };
-    },
-  },
+    functions: shapesCrateFunctions,
+  }),
+  buildCrateFunctionsSample({
+    title: 'says of each function of an internal crate what it may do, as one of the package that holds the crate',
+    recordingName: 'contracts-above-internal-crates',
+    packages: [greetingWithInternalCratesPackage, shoutWithInternalCratesPackage],
+    functions: [
+      buildSpecCrateFunction('acme__greeting___tone::base_volume', {
+        crateName: greetingName,
+        place: { path: 'crates/tone/src/lib.rt', line: 1, column: 1 },
+      }),
+      buildSpecCrateFunction('acme__greeting::greeting_volume', {
+        place: { path: 'src/lib.rt', line: 3, column: 1 },
+      }),
+      buildSpecCrateFunction('acme__shout___scale::raise', {
+        crateName: shoutName,
+        place: { path: 'crates/scale/src/lib.rt', line: 3, column: 1 },
+      }),
+      buildSpecCrateFunction('acme__shout::shout_volume', { place: { path: 'src/lib.rt', line: 9, column: 1 } }),
+      buildSpecCrateFunction('acme__shout___finale::finale_volume', {
+        crateName: shoutName,
+        place: { path: 'crates/finale/src/lib.rt', line: 3, column: 1 },
+      }),
+    ],
+  }),
 ];
 
 const functionListingMethods = ['loadContracts', 'loadFunctions', 'loadCrateFunctions'] as const;
@@ -1082,7 +1233,7 @@ const contractsRejectedRuns = functionListingMethods.map((method) =>
       shoutPackage,
     ],
     method: method,
-    expected: buildSourcesRejected({
+    expected: buildSpecSourcesRejected({
       crateName: greetingName,
       message: 'nothing named `Missing` is in scope',
       place: { path: 'src/lib.rt', line: 1, column: 29 },
@@ -1118,6 +1269,27 @@ const buildTestSample = (params: {
   return sample;
 };
 
+const buildTestListSample = (params: {
+  title: string;
+  recordingName: string;
+  packages: SamplePackage[];
+  tests: ListedTest[];
+}): SampleRun =>
+{
+  return {
+    title: params.title,
+    recordingName: params.recordingName,
+    packages: params.packages,
+    method: 'testProject',
+    testChoice: { ...everyTestChoice, list: true },
+    timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    buildExpected: () =>
+    {
+      return { success: true, value: { kind: 'listed', tests: params.tests } };
+    },
+  };
+};
+
 const buildTestsRejectedSample = (params: {
   title: string;
   recordingName: string;
@@ -1132,16 +1304,21 @@ const buildTestsRejectedSample = (params: {
     packages: [greetingPackage, buildShoutPackageWithTestFile(params.testFileText)],
     method: 'testProject',
     timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () => buildSourcesRejected({ crateName: shoutName, ...params.error }),
+    buildExpected: () =>
+    {
+      return buildSpecSourcesRejected({ crateName: shoutName, ...params.error });
+    },
   };
 };
 
 const libraryTarget: TestTarget = { kind: 'library' };
 const documentationTarget: TestTarget = { kind: 'documentation' };
 const appTarget: TestTarget = { kind: 'program', name: programNameSchema.parse('app') };
+const scaleTarget: TestAnswerTarget = { kind: 'internal-crate', name: internalCrateFolderNameSchema.parse('scale') };
+const finaleTarget: TestAnswerTarget = { kind: 'internal-crate', name: internalCrateFolderNameSchema.parse('finale') };
 
 const buildTestFailed = (
-  target: TestTarget,
+  target: TestAnswerTarget,
   name: string,
   failure: Partial<TestFailure> & Pick<TestFailure, 'message' | 'printedText'>,
 ): TestAnswer =>
@@ -1155,33 +1332,39 @@ const buildTestFailed = (
 };
 
 const testRuns: SampleRun[] = [
-  {
+  buildTestListSample({
     title: 'lists the functions and examples of the root without running any test',
     recordingName: 'library-tests-listed',
     packages: [greetingWithTestsPackage, shoutWithTestsPackage],
-    method: 'testProject',
-    testChoice: { ...everyTestChoice, list: true },
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () => ({
-      success: true,
-      value: {
-        kind: 'listed',
-        tests: [
-          { target: libraryTarget, name: 'tests::forges_a_report' },
-          { target: libraryTarget, name: 'tests::is_louder' },
-          { target: libraryTarget, name: 'tests::is_quiet' },
-          { target: libraryTarget, name: 'tests::overflows' },
-          { target: libraryTarget, name: 'tests::stays_calm' },
-          { target: libraryTarget, name: 'tests::takes_an_hour' },
-          { target: { kind: 'program', name: programNameSchema.parse('2048') }, name: 'plays' },
-          { target: { kind: 'test-file', name: testFileNameSchema.parse('From-Outside') }, name: 'hears_the_shout' },
-          { target: documentationTarget, name: 'src/lib.rt - (line 1)' },
-          { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 5)' },
-          { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 9)' },
-        ],
-      },
-    }),
-  },
+    tests: [
+      { target: libraryTarget, name: 'tests::forges_a_report' },
+      { target: libraryTarget, name: 'tests::is_louder' },
+      { target: libraryTarget, name: 'tests::is_quiet' },
+      { target: libraryTarget, name: 'tests::overflows' },
+      { target: libraryTarget, name: 'tests::stays_calm' },
+      { target: libraryTarget, name: 'tests::takes_an_hour' },
+      { target: { kind: 'program', name: programNameSchema.parse('2048') }, name: 'plays' },
+      { target: { kind: 'test-file', name: testFileNameSchema.parse('From-Outside') }, name: 'hears_the_shout' },
+      { target: documentationTarget, name: 'src/lib.rt - (line 1)' },
+      { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 5)' },
+      { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 9)' },
+    ],
+  }),
+  buildTestListSample({
+    title: 'lists the functions and examples of a library and of its internal crates, and none of a dependency',
+    recordingName: 'internal-crates-tests-listed',
+    packages: [greetingWithInternalCratesPackage, shoutWithInternalCrateTestsPackage],
+    tests: [
+      { target: libraryTarget, name: 'is_ten' },
+      { target: finaleTarget, name: 'ends_louder' },
+      { target: scaleTarget, name: 'is_louder' },
+      { target: scaleTarget, name: 'is_quiet' },
+      { target: { kind: 'test-file', name: testFileNameSchema.parse('volumes') }, name: 'raises_what_it_hears' },
+      { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 3)' },
+      { target: documentationTarget, name: 'crates/scale/src/lib.rt - raise (line 1)' },
+      { target: documentationTarget, name: 'crates/scale/src/lib.rt - raise (line 4)' },
+    ],
+  }),
   buildTestSample({
     title:
       'answers every test of a library, of its program, of its test files, and of its docs, and none of a dependency',
@@ -1223,6 +1406,43 @@ const testRuns: SampleRun[] = [
         printedText: 'test src/lib.rt - shout_volume (line 9) ... ok',
       }),
       { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 9)', outcome: 'left-out', reason: null },
+    ],
+  }),
+  buildTestSample({
+    title: 'answers every test and every example of a library and of its internal crates, and none of a dependency',
+    recordingName: 'internal-crates-tested',
+    packages: [greetingWithInternalCratesPackage, shoutWithInternalCrateTestsPackage],
+    tests: [
+      { target: libraryTarget, name: 'is_ten', outcome: 'passed' },
+      { target: finaleTarget, name: 'ends_louder', outcome: 'passed' },
+      { target: scaleTarget, name: 'is_louder', outcome: 'passed' },
+      buildTestFailed(scaleTarget, 'is_quiet', {
+        message: 'assertion `left == right` failed\n  left: 20\n right: 2',
+        place: { path: 'crates/scale/src/lib.rt', line: 18, column: 5 },
+        printedText: '',
+      }),
+      {
+        target: { kind: 'test-file', name: testFileNameSchema.parse('volumes') },
+        name: 'raises_what_it_hears',
+        outcome: 'passed',
+      },
+      { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 3)', outcome: 'passed' },
+      { target: documentationTarget, name: 'crates/scale/src/lib.rt - raise (line 1)', outcome: 'passed' },
+      buildTestFailed(documentationTarget, 'crates/scale/src/lib.rt - raise (line 4)', {
+        message: 'assertion `left == right` failed\n  left: 20\n right: 2',
+        place: { path: 'crates/scale/src/lib.rt', line: 4, column: 1 },
+        printedText: '',
+      }),
+    ],
+  }),
+  buildTestSample({
+    title: 'runs the tests of the internal crates with those of the library where they alone are asked for',
+    recordingName: 'internal-crates-library-target-tested',
+    packages: [greetingWithInternalCratesPackage, shoutWithInternalCrateTestsPackage],
+    testChoice: { ...everyTestChoice, target: { kind: 'library' }, nameFilter: 'louder' },
+    tests: [
+      { target: finaleTarget, name: 'ends_louder', outcome: 'passed' },
+      { target: scaleTarget, name: 'is_louder', outcome: 'passed' },
     ],
   }),
   buildTestSample({
@@ -1439,11 +1659,54 @@ pub fn greeting_volume() -> u8 {
     },
   }),
   buildProjectSample({
+    title: 'lists the lints of an internal crate, at their places in the package',
+    recordingName: 'lints-of-internal-crate',
+    packages: [
+      greetingWithInternalCratesPackage,
+      buildShoutPackageWithInternalCrates(`use acme__shout___tens::TEN;
+
+pub fn raise(volume: u8) -> u8
+    ensures { ⊤ }
+{
+    let extra = 1;
+    volume * TEN
+}
+`),
+    ],
+    method: 'lintProject',
+    expected: {
+      success: true,
+      value: {
+        kind: 'linted',
+        lints: [
+          {
+            name: 'always_true',
+            subject: 'contract',
+            level: 'warning',
+            message:
+              'this `ensures` clause of `raise` is true whatever `raise` does, so it promises nothing: it is just `⊤`',
+            suggestion:
+              'say what `raise` gives a caller, for example `result ≡ …` for what it returns; or remove the clause',
+            place: { path: 'crates/scale/src/lib.rt', line: 4, column: 14 },
+          },
+          {
+            name: 'unused_variables',
+            subject: 'code',
+            level: 'warning',
+            message: 'unused variable: `extra`',
+            suggestion: null,
+            place: { path: 'crates/scale/src/lib.rt', line: 6, column: 9 },
+          },
+        ],
+      },
+    },
+  }),
+  buildProjectSample({
     title: 'names the error of a constant that the check takes and a step of the compiler does not',
     recordingName: 'lints-constant-rejected',
     packages: [buildGreetingPackage('pub const LOW: u8 = 0x1234_u16 as u8;\n')],
     method: 'lintProject',
-    expected: buildSourcesRejected({
+    expected: buildSpecSourcesRejected({
       crateName: greetingName,
       message: 'computing this constant faulted: LossyCast',
       place: { path: 'src/lib.rt', line: 1, column: 1 },
@@ -1467,7 +1730,7 @@ pub fn greeting_volume() -> u8 {
       shoutLintedPackage,
     ],
     method: 'lintProject',
-    expected: buildSourcesRejected({
+    expected: buildSpecSourcesRejected({
       crateName: greetingName,
       message: 'nothing named `missing` is in scope',
       place: { path: 'src/lib.rt', line: 2, column: 5 },

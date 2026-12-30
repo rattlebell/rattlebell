@@ -1,3 +1,4 @@
+import type { PackageCrate } from '../proof-project.ts';
 import type { ProofCrate } from '../proof-system.ts';
 import type { ToolPath } from './tool-places.ts';
 
@@ -29,7 +30,7 @@ const buildCrateInterface = (folderPath: ToolPath, crateName: string): CrateInte
 export const listCrateInterfaces = (params: {
   toolchainFolderPath: ToolPath;
   targetFolderPath: ToolPath;
-  crate: Pick<ProofCrate, 'kind' | 'dependencyNames'>;
+  crate: Pick<PackageCrate, 'kind' | 'dependencyNames'>;
 }): CrateInterface[] =>
 {
   const libraryFolderPath = joinToolPath(params.toolchainFolderPath, 'std');
