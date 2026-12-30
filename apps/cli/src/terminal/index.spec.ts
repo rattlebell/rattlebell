@@ -80,7 +80,7 @@ describe('createTerminalRenderer', () =>
     });
 
     renderer.renderOutcome(
-      buildSpecOutcome({ exitStatus: 3, annotations: [{ level: 'warning', message: 'Never used' }] }),
+      buildSpecOutcome({ exitStatus: 3, annotations: () => [{ level: 'warning', message: 'Never used' }] }),
     );
 
     expect(recorded.stderr).toEqual(example.stderr);

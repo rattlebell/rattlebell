@@ -91,7 +91,7 @@ const buildTextOutcome = (buildBlocks: (reader: OutputReader) => Block[]): Comma
       result: drawPlainBlocks(plainBlocks).trimEnd(),
       blocks: buildBlocks,
       exitStatus: 0,
-      annotations: [],
+      annotations: () => [],
     },
     offlineAge: null,
   };

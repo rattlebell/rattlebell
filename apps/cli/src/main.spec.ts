@@ -565,6 +565,34 @@ describe('runBell', () =>
     expect(JSON.parse(run.stderr)).toEqual({ kind: 'notice', text: 'Greeting.' });
   });
 
+  it.each([
+    { title: 'a local run', format: '--plain', actions: 'false', count: 0 },
+    { title: 'a local JSON result', format: '--json', actions: 'false', count: 0 },
+    { title: 'a JSON result on GitHub Actions', format: '--json', actions: 'true', count: 0 },
+    { title: 'a text result on GitHub Actions', format: '--plain', actions: 'true', count: 1 },
+  ])('builds annotations $count times for $title', async ({ format, actions, count }) =>
+  {
+    const annotations = vi.fn(({ grade }: { grade: number; }) => [
+      { level: 'warning' as const, message: `Grade ${grade}` },
+    ]);
+    const entry = toCommandEntry({
+      name: 'grade',
+      description: gradeDescription,
+      implementation: { ...gradeImplementation, annotations: annotations },
+    });
+
+    const run = await runSpecBell({
+      ...specBell,
+      commandEntries: [entry],
+      env: { GITHUB_ACTIONS: actions },
+      argv: ['grade', '2', format],
+    });
+
+    expect(run.exitStatus).toBe(2);
+    expect(annotations).toHaveBeenCalledTimes(count);
+    expect(run.stderr).toBe(count === 0 ? '' : '::warning::Grade 2\n');
+  });
+
   it.each([2, 3])('exits with the status %i the command gives its result, and writes the result', async (grade) =>
   {
     const run = await runSpecCommand(['grade', String(grade)]);
