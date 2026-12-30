@@ -6,7 +6,6 @@ import { pipeline } from 'node:stream/promises';
 
 import { describe, expect, it } from 'vitest';
 
-import { createRegistryClient } from '@rattlebell/contract/client';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildSpecAcceptedCheck } from '@rattlebell/contract/package-document.fixtures';
 import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
@@ -15,12 +14,13 @@ import type { BisectResult } from '../resolve/bisect/bisect-result.ts';
 import type { SpecBellProject } from '../testing/bell-process.ts';
 import type { SpecRelease } from '../testing/tarballs.ts';
 
-import { findNewestProvingToolchainPin, lockListedToolchain } from '../resolve/toolchain-lock.ts';
+import { lockListedToolchain } from '../resolve/toolchain-lock.ts';
 import { openSpecBellProject } from '../testing/bell-process.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { loadSpecFolderContents } from '../testing/folder-contents.ts';
 import { createSpecCommit, createSpecRepository } from '../testing/git-repository.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
+import { loadSpecPublicToolchain } from '../testing/public-toolchain.ts';
 import { answerSpecReleases } from '../testing/published-programs.ts';
 import { getSpecRestoreArguments } from '../testing/restore-arguments.ts';
 
@@ -138,15 +138,7 @@ type SpecTownCrier = {
 
 const setUpTownCrier = async (): Promise<SpecTownCrier> =>
 {
-  const publicRegistry = createRegistryClient({ baseUrl: PRODUCTION_ORIGIN, fetch: fetch, token: null });
-  const { toolchains } = getSpecValue(await publicRegistry.toolchains.getToolchainList({}));
-  const pin = findNewestProvingToolchainPin(toolchains);
-
-  if (pin === null)
-  {
-    throw new Error('The public registry lists no toolchain that proves.');
-  }
-
+  const { toolchains, pin } = await loadSpecPublicToolchain();
   const { compiler } = getSpecValue(lockListedToolchain(toolchains, pin));
   const platform = [buildSpecAcceptedCheck([{}], compiler)];
   const folderPath = await createSpecRepository();
