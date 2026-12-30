@@ -68,6 +68,21 @@ it.runIf(isMac && compiler !== '')(
     };
     const installed = await readProjectFiles();
 
+    expect(await project.runBell(['doctor', '--project', '--target', target, '--compiler', compilerFolderPath]))
+      .toMatchObject({
+        exitStatus: 0,
+        outcome: {
+          ok: true,
+          result: {
+            isHealthy: true,
+            compiler: { state: 'ok', route: 'native' },
+            localCompiler: { state: 'ok', folderPath: compilerFolderPath, compiler: { target: target } },
+            project: { state: 'ok', isPackagesOnly: true, missing: [] },
+          },
+        },
+      });
+    expect(await readProjectFiles()).toEqual(installed);
+
     for (const mode of ['development', 'release'])
     {
       const folder = mode === 'development' ? 'build' : 'release';

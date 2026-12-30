@@ -1,5 +1,5 @@
 import { chmod, mkdir, readdir, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { describe, expect, it } from 'vitest';
@@ -8,7 +8,7 @@ import type { CommandContext } from '../command.ts';
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
 import type { DoctorResult } from './doctor.ts';
 
-import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecPerson,
   SPEC_CONTAINER_HOST,
@@ -26,6 +26,7 @@ import {
   getSpecCommandPath,
   getSpecRecordPath,
 } from '../testing/kept-programs.ts';
+import { createSpecLocalCompiler, SPEC_LOCAL_COMMIT } from '../testing/local-compiler.ts';
 import { setUpSpecPublishedPackage } from '../testing/published-programs.ts';
 import { buildDoctorCommand } from './doctor.ts';
 
@@ -44,7 +45,7 @@ const examine = async (context: CommandContext, systemRelease = MACOS_15_RELEASE
   const command = buildDoctorCommand(systemRelease);
   const result = getSpecValue(
     await command.run({
-      options: { 'project': false, 'packages-only': false, 'build-only': false, 'target': null },
+      options: { 'compiler': null, 'project': false, 'packages-only': false, 'build-only': false, 'target': null },
       positionals: [],
     }, context),
   );
@@ -203,13 +204,120 @@ describe('bell doctor --target', () =>
     const command = buildDoctorCommand(release);
     const result = getSpecValue(
       await command.run({
-        options: { 'target': target, 'project': false, 'packages-only': false, 'build-only': false },
+        options: { 'target': target, 'compiler': null, 'project': false, 'packages-only': false, 'build-only': false },
         positionals: [],
       }, context),
     );
 
     return { result: result, status: command.exitStatus?.(result), ...drawSpecResult(command, result) };
   };
+
+  const examineFolder = async (context: CommandContext, compiler: string) =>
+  {
+    const command = buildDoctorCommand(MACOS_15_RELEASE);
+    const result = getSpecValue(
+      await command.run({
+        options: {
+          'target': 'aarch64-darwin',
+          'compiler': compiler,
+          'project': false,
+          'packages-only': false,
+          'build-only': false,
+        },
+        positionals: [],
+      }, context),
+    );
+
+    return { result: result, status: command.exitStatus?.(result), ...drawSpecResult(command, result) };
+  };
+
+  it('reads an unpacked Mac compiler relative to the working folder without running it', async () =>
+  {
+    const folder = await createSpecLocalCompiler();
+    const context = await setUpHost(SPEC_MAC_HOST, '/nowhere');
+    const before = await readdir(folder, { recursive: true });
+    const { result, status, plain } = await examineFolder({ ...context, cwd: dirname(folder) }, basename(folder));
+
+    expect(result).toMatchObject({
+      target: 'aarch64-darwin',
+      isHealthy: true,
+      compiler: { state: 'ok', route: 'native' },
+      localCompiler: {
+        state: 'ok',
+        folderPath: folder,
+        compiler: { target: 'aarch64-darwin', version: '0.1.0-ci', commit: SPEC_LOCAL_COMMIT },
+      },
+    });
+    expect(result).not.toHaveProperty('project');
+    expect(status).toBe(0);
+    expect(plain).toContain(folder);
+    expect(plain).toContain('VERSION');
+    expect(plain).toContain(SPEC_LOCAL_COMMIT);
+    expect(plain).toContain('registry');
+    expect(plain).not.toContain('Docker');
+    expect(await readdir(folder, { recursive: true })).toEqual(before);
+  });
+
+  it.each([
+    { missing: 'cargo-rattle' },
+    { missing: 'VERSION' },
+    { missing: 'library/std/src/lib.rt' },
+  ])('reports missing $missing separately from the native host', async ({ missing }) =>
+  {
+    const folder = await createSpecLocalCompiler({ [missing]: null });
+    const context = await setUpHost(SPEC_MAC_HOST, '/nowhere');
+    const { result, status, plain } = await examineFolder(context, folder);
+
+    expect(result).toMatchObject({
+      isHealthy: false,
+      compiler: { state: 'ok' },
+      localCompiler: { state: 'problem', error: { code: 'invalid-request' } },
+    });
+    expect(plain).toContain(missing);
+    expect(status).toBe(1);
+  });
+
+  it('can read the folder even on a host that cannot run it', async () =>
+  {
+    const folder = await createSpecLocalCompiler();
+    const context = await setUpHost(SPEC_SUPPORTED_HOST, '/nowhere');
+    const { result, status } = await examineFolder(context, folder);
+
+    expect(result).toMatchObject({
+      isHealthy: false,
+      compiler: { state: 'problem', error: { code: 'host-unsupported' } },
+      localCompiler: { state: 'ok', folderPath: folder },
+    });
+    expect(status).toBe(1);
+  });
+
+  it.each([
+    { target: null, folder: 'rattle', packages: false },
+    { target: 'x86_64-linux', folder: 'rattle', packages: false },
+    { target: 'aarch64-darwin', folder: '', packages: false },
+    { target: null, folder: 'rattle', packages: true },
+  ])(
+    'rejects a compiler option with target $target, folder "$folder", packages $packages',
+    async ({ target, folder, packages }) =>
+    {
+      const context = await setUpHost(SPEC_MAC_HOST, '/nowhere');
+      const answer = await buildDoctorCommand(MACOS_15_RELEASE).run({
+        options: {
+          'compiler': folder,
+          'target': target,
+          'project': packages,
+          'packages-only': packages,
+          'build-only': false,
+        },
+        positionals: [],
+      }, context);
+
+      const error = getSpecError(answer);
+
+      expect(error.code).toBe('invalid-request');
+      expect(error.message).toContain('--compiler');
+    },
+  );
 
   it('checks a native Mac build without a project, Docker or a scan of kept programs', async () =>
   {
@@ -223,6 +331,7 @@ describe('bell doctor --target', () =>
     });
     expect(result).not.toHaveProperty('nativePrograms');
     expect(result).not.toHaveProperty('keptPrograms');
+    expect(result).not.toHaveProperty('localCompiler');
     expect(result).not.toHaveProperty('project');
     expect(status).toBe(0);
     expect(plain).toContain('aarch64-darwin');
@@ -272,7 +381,7 @@ describe('bell doctor --target', () =>
   {
     const context = await setUpHost(SPEC_CONTAINER_HOST, '/nowhere');
     const answer = await buildDoctorCommand(MACOS_15_RELEASE).run({
-      options: { 'target': 'unknown', 'project': false, 'packages-only': false, 'build-only': false },
+      options: { 'target': 'unknown', 'compiler': null, 'project': false, 'packages-only': false, 'build-only': false },
       positionals: [],
     }, context);
 

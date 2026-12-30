@@ -1602,7 +1602,7 @@ export const commandCatalogue = {
     group: 'machine',
     alias: null,
     summary: 'Look for problems of this machine that stop bell or a kept program.',
-    usage: 'bell doctor [--target <target>] [--project [--build-only | --packages-only]]',
+    usage: 'bell doctor [--target <target> [--compiler <folder>]] [--project [--build-only | --packages-only]]',
     options: {
       'target': {
         type: 'string',
@@ -1611,6 +1611,13 @@ export const commandCatalogue = {
         choices: compilerTargets,
         description:
           'Check the compiler for x86_64-linux or aarch64-darwin. With --project, check the files for that target. Skip published and globally installed programs.',
+      },
+      'compiler': {
+        type: 'string',
+        default: null,
+        valueName: 'folder',
+        description:
+          'With --target aarch64-darwin, check the layout of an unpacked Rattle Foundation compiler without running it. With --project, check the packages alone in the store.',
       },
       'packages-only': {
         type: 'boolean',

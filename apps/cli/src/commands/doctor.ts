@@ -1,10 +1,11 @@
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
-import type { CompilerTarget } from '@rattlebell/contract/compilers';
+import type { CompilerIdentity, CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
+import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { programNameSchema } from '@rattlebell/contract/names';
 
@@ -24,6 +25,7 @@ import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { buildNote, buildStatus, parseAsideProse, parseProse } from '../output/blocks.ts';
 import { parseFetchSelection } from '../resolve/build-target.ts';
 import { findMacHostFault, findNativeProgramMachine, formatPythonNotice, pythonToMacRoute } from '../toolchain/host.ts';
+import { loadLocalCompiler } from '../toolchain/local-compiler.ts';
 import { loadCompilerRoute } from '../toolchain/project-run.ts';
 import { buildStorageBlocks, loadProjectStorage } from './doctor-project.ts';
 import { buildFolderNotOnPathBlock } from './kept-command-blocks.ts';
@@ -89,15 +91,20 @@ type KeptProgramsReportRead = {
 
 type KeptProgramsReport = KeptProgramsReportRead | DoctorProblem;
 
+type LocalCompilerReport =
+  | { state: 'ok'; folderPath: string; compiler: CompilerIdentity; }
+  | DoctorProblem;
+
 type DoctorScope =
-  | { target: CompilerTarget; nativePrograms?: never; keptPrograms?: never; }
-  | { target?: never; nativePrograms: NativeProgramsReport; keptPrograms: KeptProgramsReport; };
+  | { target: CompilerTarget; localCompiler?: LocalCompilerReport; nativePrograms?: never; keptPrograms?: never; }
+  | { target?: never; localCompiler?: never; nativePrograms: NativeProgramsReport; keptPrograms: KeptProgramsReport; };
 
 type DoctorChecks =
   | (DoctorScope & { compiler: CompilerReport; project?: ProjectStorage | DoctorProblem; })
   | {
     target?: never;
     compiler?: never;
+    localCompiler?: never;
     nativePrograms?: never;
     keptPrograms?: never;
     project: ProjectStorage | DoctorProblem;
@@ -353,11 +360,26 @@ const loadDoctorScope = async (
   context: CommandContext,
   systemRelease: string,
   target: CompilerTarget | null,
+  compilerFolder: string | null,
 ): Promise<DoctorScope> =>
 {
   if (target !== null)
   {
-    return { target: target };
+    if (compilerFolder === null)
+    {
+      return { target: target };
+    }
+
+    // Read the folder even if this machine cannot run it. The host has its own report.
+    const folderPath = resolve(context.cwd, compilerFolder);
+    const local = await loadLocalCompiler(folderPath);
+
+    return {
+      target: target,
+      localCompiler: local.success
+        ? { state: 'ok', compiler: local.value.compiler, folderPath: folderPath }
+        : { state: 'problem', error: local.error },
+    };
   }
 
   const [nativePrograms, keptPrograms] = await Promise.all([
@@ -378,7 +400,7 @@ const buildProblemBlock = (title: string, error: BellError): Block =>
   });
 };
 
-const buildCompilerBlock = (compiler: CompilerReport): Block =>
+const buildCompilerBlock = (compiler: CompilerReport, checksFolder: boolean): Block =>
 {
   if (compiler.state === 'problem')
   {
@@ -387,8 +409,27 @@ const buildCompilerBlock = (compiler: CompilerReport): Block =>
 
   return buildStatus({
     state: 'done',
-    title: `This machine runs the Rattle compiler${compiler.route === 'container' ? ' in Docker' : ''}`,
+    title: checksFolder
+      ? 'This machine meets the requirements for a native Mac build'
+      : `This machine runs the Rattle compiler${compiler.route === 'container' ? ' in Docker' : ''}`,
     lines: compiler.note === null ? [] : [parseProse(compiler.note)],
+  });
+};
+
+const buildLocalCompilerBlock = (local: LocalCompilerReport): Block =>
+{
+  if (local.state === 'problem')
+  {
+    return buildProblemBlock('The local compiler folder could not be used', local.error);
+  }
+
+  return buildStatus({
+    state: 'done',
+    title: `The local compiler folder has the expected layout at ${local.folderPath}`,
+    lines: [
+      `VERSION names ${formatCompilerText(local.compiler)} at commit ${local.compiler.commit}.`,
+      'This check runs nothing from the folder and does not verify its contents against the registry.',
+    ],
   });
 };
 
@@ -552,6 +593,21 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
         return selection;
       }
 
+      const folder = input.options.compiler;
+
+      if (folder === '')
+      {
+        return refuseArguments('doctor', '--compiler needs the path of a compiler folder.');
+      }
+
+      if (folder !== null && (selection.value.kind === 'packages' || selection.value.target !== 'aarch64-darwin'))
+      {
+        return refuseArguments(
+          'doctor',
+          'Use --compiler with --target aarch64-darwin to check an unpacked Mac compiler.',
+        );
+      }
+
       const identity = {
         bellVersion: context.bellVersion,
         machine: { platform: context.host.platform, arch: context.host.arch },
@@ -587,18 +643,17 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
 
       const [compiler, scope] = await Promise.all([
         loadCompilerReport(context, systemRelease, target),
-        loadDoctorScope(context, systemRelease, target),
+        loadDoctorScope(context, systemRelease, target, folder),
       ]);
       const project = input.options.project
-        ? await loadProjectReport(context, compiler, selection.value)
+        ? await loadProjectReport(context, compiler, folder === null ? selection.value : { kind: 'packages' })
         : null;
+      const reports = [compiler, scope.localCompiler, scope.nativePrograms, scope.keptPrograms, project];
 
       return {
         success: true,
         value: {
-          isHealthy: [compiler, scope.nativePrograms, scope.keptPrograms, project].every((report) =>
-            report?.state !== 'problem'
-          ),
+          isHealthy: reports.every((report) => report?.state !== 'problem'),
           ...identity,
           compiler: compiler,
           ...scope,
@@ -617,7 +672,8 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
 
       return [
         buildNote(`bell ${result.bellVersion} on ${result.machine.platform}/${result.machine.arch}${target}`),
-        buildCompilerBlock(result.compiler),
+        buildCompilerBlock(result.compiler, result.localCompiler !== undefined),
+        ...(result.localCompiler === undefined ? [] : [buildLocalCompilerBlock(result.localCompiler)]),
         ...(result.target === undefined
           ? [buildNativeProgramsBlock(result.nativePrograms), ...buildKeptProgramsBlocks(result.keptPrograms)]
           : []),
