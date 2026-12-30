@@ -2,6 +2,7 @@ import type { CancellationToken, Disposable, TestItem, TestRunProfile } from 'vs
 
 import { commands, ProgressLocation, TestRunProfileKind, tests, window, workspace } from 'vscode';
 
+import type { TestProfile } from '../core/test-plan.ts';
 import type { TestProject } from './test-project.ts';
 
 import { isProjectFolder } from './manifest-document.ts';
@@ -97,7 +98,7 @@ export const startTestExplorer = (): TestExplorer =>
     });
   };
 
-  const runHandler = (includeIgnored: boolean): TestRunProfile['runHandler'] => async (request, token) =>
+  const runHandler = (profile: TestProfile): TestRunProfile['runHandler'] => async (request, token) =>
   {
     const run = controller.createTestRun(request);
 
@@ -112,7 +113,7 @@ export const startTestExplorer = (): TestExplorer =>
             break;
           }
 
-          await runProjectTests(project, request, run, signal, includeIgnored);
+          await runProjectTests(project, request, run, signal, profile);
         }
       });
     }
@@ -127,8 +128,19 @@ export const startTestExplorer = (): TestExplorer =>
   };
 
   controller.refreshHandler = refresh;
-  controller.createRunProfile('Run with bell', TestRunProfileKind.Run, runHandler(false), true);
-  controller.createRunProfile('Run with bell including ignored tests', TestRunProfileKind.Run, runHandler(true), false);
+  controller.createRunProfile('Run with bell', TestRunProfileKind.Run, runHandler('default'), true);
+  controller.createRunProfile(
+    'Run with bell including ignored tests',
+    TestRunProfileKind.Run,
+    runHandler('include-ignored'),
+    false,
+  );
+  controller.createRunProfile(
+    'Run with bell using release optimizations',
+    TestRunProfileKind.Run,
+    runHandler('release'),
+    false,
+  );
 
   const changedFolders = workspace.onDidChangeWorkspaceFolders(() =>
   {
