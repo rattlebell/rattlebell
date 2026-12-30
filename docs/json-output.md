@@ -995,6 +995,8 @@ The result of [bell mutate](/docs/mutating) holds:
 
 [bell pack](/docs/publishing#pack-the-package-into-a-file) gives the package's `name`, `version`, `integrity`, `sizeBytes` and `entryPaths`. The archive has a `fileName`, such as `acme__http-1.2.0.tgz`, and an absolute `filePath`. With `--output-dir`, `outputDirectory` gives the absolute path of the chosen folder.
 
+With [bell pack --verify](/docs/publishing#compare-a-saved-tarball), `fileName` and `filePath` identify the existing file. The result adds `verification` with that file's `fileIntegrity` and a boolean `matches`. The top-level `integrity`, `sizeBytes` and `entryPaths` always describe the current project as it would be packed. A difference gives `ok` set to `true`, `matches` set to `false` and exit status 2.
+
 ## The result of bell publish
 
 The result holds `name`, `version`, `integrity`, `sizeBytes` and `isDryRun`. A dry run lists `entryPaths`. A publication gives `publishedAt`.
@@ -1312,6 +1314,8 @@ A newer `bell` can tell more kinds apart here too, so let a script pass over a `
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
 Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell diff](/docs/comparing-contracts#exit-status), [bell bisect](/docs/finding-a-broken-update#exit-status), and [bell audit](/docs/installing#bell-audit). Such a status stands for what the command found. The command then prints `ok: true` and its result; `ok: false` stands for an error of the command alone.
+
+[bell pack --verify](#the-result-of-bell-pack) exits with 2 and `ok: true` when the saved file differs from the current package.
 
 [bell publish --wait](#the-result-of-bell-publish) exits with 2 and `ok: true` after publication if it could not confirm acceptance.
 

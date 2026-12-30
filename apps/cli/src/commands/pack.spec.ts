@@ -4,13 +4,16 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
+import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { packPackageFolder } from '@rattlebell/archive/pack';
+import { parseJsonText } from '@rattlebell/contract/json-text';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandEvent } from '../command.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext } from '../testing/command-context.ts';
+import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { SPEC_INTEGRITY } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -41,6 +44,7 @@ const runPack = async (params: {
   cwd: string;
   overwrite: boolean;
   outputDir?: string;
+  verify?: string;
 }): Promise<{
   outcome: Awaited<ReturnType<typeof packCommand.run>>;
   requestedUrls: string[];
@@ -49,7 +53,7 @@ const runPack = async (params: {
 {
   const spec = buildRecordingSpecContext({ cwd: params.cwd, answers: [] });
   const outcome = await packCommand.run({
-    options: { overwrite: params.overwrite, 'output-dir': params.outputDir ?? null },
+    options: { verify: params.verify ?? null, overwrite: params.overwrite, 'output-dir': params.outputDir ?? null },
     positionals: [],
   }, spec.context);
 
@@ -162,6 +166,126 @@ describe('bell pack', () =>
     expect(await readdir(cwd)).not.toContain(TARBALL_FILE_NAME);
     expect(drawSpecResult(packCommand, result).plain).toContain(result.filePath);
     expect(run.requestedUrls).toEqual([]);
+  });
+
+  it('verifies a renamed tarball from a subfolder without writing or making a request', async () =>
+  {
+    const folder = await createProjectFolder(manifestFields);
+    const cwd = join(folder, 'src');
+    const packed = getSpecValue(await packPackageFolder(folder));
+    const file = join(folder, 'for release.tgz');
+    await writeFile(file, packed.bytes);
+
+    const run = await runPack({ cwd: cwd, overwrite: false, verify: '../for release.tgz' });
+    const result = getSpecValue(run.outcome);
+
+    expect(result).toEqual({
+      name: 'acme__file_path',
+      version: '1.2.0',
+      fileName: 'for release.tgz',
+      filePath: file,
+      sizeBytes: packed.bytes.length,
+      integrity: packed.integrity,
+      entryPaths: ['rattlebell.json', 'src/lib.rt'],
+      verification: { matches: true, fileIntegrity: packed.integrity },
+    });
+    expect(packCommand.exitStatus?.(result)).toBe(0);
+    expect(drawSpecResult(packCommand, result).plain).toContain('Verified @acme/file_path 1.2.0');
+    expect(drawSpecResult(packCommand, result).plain).toContain(file);
+    expect(await readdir(cwd)).toEqual(['lib.rt']);
+    expect(await readFile(file)).toEqual(Buffer.from(packed.bytes));
+    expect(run.requestedUrls).toEqual([]);
+  });
+
+  it('reports both integrities when a file of the same size differs', async () =>
+  {
+    const cwd = await createProjectFolder(manifestFields);
+    const packed = getSpecValue(await packPackageFolder(cwd));
+    const bytes = Buffer.from(packed.bytes);
+    bytes.writeUInt8((bytes.readUInt8(0) + 1) % 256, 0);
+    const file = join(cwd, TARBALL_FILE_NAME);
+    await writeFile(file, bytes);
+
+    const run = await runPack({ cwd: cwd, overwrite: false, verify: file });
+    const result = getSpecValue(run.outcome);
+
+    expect(result.verification).toEqual({ matches: false, fileIntegrity: computeIntegrity(bytes) });
+    expect(result.integrity).toBe(packed.integrity);
+    expect(packCommand.exitStatus?.(result)).toBe(2);
+    const shown = drawSpecResult(packCommand, result).plain;
+    expect(shown).toContain('differs from @acme/file_path 1.2.0');
+    expect(shown).toContain(file);
+    expect(shown).toContain(computeIntegrity(bytes));
+    expect(shown).toContain(packed.integrity);
+    expect(await readFile(file)).toEqual(bytes);
+    expect(run.requestedUrls).toEqual([]);
+  });
+
+  it('keeps ok true on a difference under --json and reports an error for an unreadable comparison', async () =>
+  {
+    const cwd = await createProjectFolder(manifestFields);
+    const spec = buildRecordingSpecContext({ cwd: cwd, answers: [] });
+    const first = getSpecValue((await runPack({ cwd: cwd, overwrite: false })).outcome);
+    const args = ['pack', '--verify', first.fileName, '--json'];
+
+    await writeFile(join(cwd, 'src/lib.rt'), 'changed');
+    const changed = await runSpecBellInContext(spec.context, args);
+
+    expect(changed.exitStatus).toBe(2);
+    expect(parseJsonText(changed.stdout)).toMatchObject({
+      ok: true,
+      result: { filePath: first.filePath, verification: { matches: false, fileIntegrity: first.integrity } },
+    });
+
+    const missing = await runSpecBellInContext(spec.context, ['pack', '--verify=missing.tgz', '--json']);
+
+    expect(missing.exitStatus).toBe(1);
+    expect(parseJsonText(missing.stdout)).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+    expect(spec.requestedUrls).toEqual([]);
+  });
+
+  it('compares with what would be published now, leaving a previous pack alone', async () =>
+  {
+    const cwd = await createProjectFolder(manifestFields);
+    const first = getSpecValue((await runPack({ cwd: cwd, overwrite: false })).outcome);
+    const original = await readFile(first.filePath);
+
+    await writeFile(join(cwd, 'src/lib.rt'), 'a change');
+    const run = await runPack({ cwd: cwd, overwrite: false, verify: first.filePath });
+    const result = getSpecValue(run.outcome);
+
+    expect(result.verification).toEqual({ matches: false, fileIntegrity: first.integrity });
+    expect(result.integrity).not.toBe(first.integrity);
+    expect(await readFile(first.filePath)).toEqual(original);
+    expect(run.requestedUrls).toEqual([]);
+  });
+
+  it.each([
+    { title: 'replacement', options: { overwrite: true, verify: 'earlier.tgz' } },
+    { title: 'an output folder', options: { overwrite: false, verify: 'earlier.tgz', outputDir: 'dist' } },
+    { title: 'an empty file name', options: { overwrite: false, verify: '' } },
+  ])('refuses $title before reading a project with --verify', async ({ options }) =>
+  {
+    const cwd = await createTemporaryFolder();
+    const run = await runPack({ cwd: cwd, ...options });
+
+    expect(getSpecError(run.outcome)).toMatchObject({ code: 'invalid-request' });
+    expect(await readdir(cwd)).toEqual([]);
+    expect(run.requestedUrls).toEqual([]);
+  });
+
+  it('requires an existing file and never creates the requested path', async () =>
+  {
+    const cwd = await createProjectFolder(manifestFields);
+
+    for (const verification of ['src', 'missing/out.tgz'])
+    {
+      const run = await runPack({ cwd: cwd, overwrite: false, verify: verification });
+
+      expect(getSpecError(run.outcome).message).toContain(verification);
+      expect(run.requestedUrls).toEqual([]);
+    }
+    expect((await readdir(cwd)).toSorted()).toEqual(['rattlebell.json', 'src']);
   });
 
   it('applies --overwrite only to the requested folder and leaves the other tarball alone', async () =>
