@@ -80,6 +80,9 @@ export type SuiteReport = {
   proveProblems: SuiteProblem[];
   checkAfterProve: SuiteProblem[];
   lintsAfterProof: SuiteProblem[];
+  strengthProblems: SuiteProblem[];
+  strengthAfterProof: SuiteProblem[];
+  strengthAfterEdit: SuiteProblem[];
   lintProblems: SuiteProblem[];
   afterLintEdit: SuiteProblem[];
   afterLintError: SuiteProblem[];
@@ -312,6 +315,12 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
     report.lintProblems = listProblems('bell lint');
   });
 
+  await attempt('contract strength', async () =>
+  {
+    await commands.executeCommand('rattlebell.strengthProjects');
+    report.strengthProblems = listProblems('bell strength');
+  });
+
   await attempt('format an unsaved file', async () =>
   {
     // The trusted workspace has several projects. The untrusted run opens the first folder alone.
@@ -343,6 +352,7 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
     report.proveProblems = listProblems('bell prove');
     report.checkAfterProve = listProblems('bell check');
     report.lintsAfterProof = listProblems('bell lint');
+    report.strengthAfterProof = listProblems('bell strength');
   });
 
   await attempt('refresh lints', async () =>
@@ -355,6 +365,7 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
       edit.insert(source.uri, new Position(0, 0), '\n');
       await workspace.applyEdit(edit);
       report.afterLintEdit = listProblems('bell lint');
+      report.strengthAfterEdit = listProblems('bell strength');
       await source.save();
       await commands.executeCommand('rattlebell.lintProjects');
       report.afterLintError = listProblems('bell lint');
@@ -478,6 +489,9 @@ export const run = async (): Promise<void> =>
     proveProblems: [],
     checkAfterProve: [],
     lintsAfterProof: [],
+    strengthProblems: [],
+    strengthAfterProof: [],
+    strengthAfterEdit: [],
     lintProblems: [],
     afterLintEdit: [],
     afterLintError: [],

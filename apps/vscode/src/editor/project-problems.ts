@@ -9,12 +9,14 @@ import type { ReadSourceLocation } from './source-location.ts';
 
 import { describeLint } from '../core/project-lint.ts';
 import { describeProof } from '../core/project-proof.ts';
+import { describeStrength } from '../core/project-strength.ts';
 import { callBellLint } from './lint-process.ts';
 import { isProjectFolder } from './manifest-document.ts';
 import { ProjectSourceError } from './project-process.ts';
 import { callBellProof } from './proof-process.ts';
 import { readProjectProgram } from './settings.ts';
 import { createSourceLocationReader } from './source-location.ts';
+import { callBellStrength } from './strength-process.ts';
 
 type Command = ProblemCommand['command'];
 
@@ -22,6 +24,7 @@ export type ProjectProblems = Disposable & { refresh: (command: Command) => Prom
 
 const done: Record<Command, string> = {
   lint: 'bell lint found no lints in the saved sources.',
+  strength: 'bell strength found no unmarked loose contracts or open questions. Run bell check to verify the code.',
   check: 'bell check accepted every package in the saved projects.',
   prove: 'bell prove found no open goals in the saved sources. Run bell check for a verdict.',
 };
@@ -83,9 +86,19 @@ const readProjects = async (command: Command, token: CancellationToken, signal: 
     {
       const call = { ...program, folderPath: folder.uri.fsPath, signal: signal };
 
-      problems = command === 'lint'
-        ? (await callBellLint(call)).lints.map(describeLint)
-        : describeProof(await callBellProof(call, command));
+      switch (command)
+      {
+        case 'lint':
+          problems = (await callBellLint(call)).lints.map(describeLint);
+          break;
+        case 'strength':
+          problems = describeStrength(await callBellStrength(call));
+          break;
+        case 'check':
+        case 'prove':
+          problems = describeProof(await callBellProof(call, command));
+          break;
+      }
     }
     catch (error)
     {
@@ -120,7 +133,7 @@ const readProjects = async (command: Command, token: CancellationToken, signal: 
 export const startProjectProblems = (kind: ProblemCommand['collection']): ProjectProblems =>
 {
   const collection = languages.createDiagnosticCollection(`rattlebell.${kind}`);
-  const output = window.createOutputChannel(kind === 'lint' ? 'bell lint' : 'bell proofs');
+  const output = window.createOutputChannel(kind === 'proof' ? 'bell proofs' : `bell ${kind}`);
   let active: AbortController | undefined;
   const edited = new Set<string>();
 
@@ -154,7 +167,7 @@ export const startProjectProblems = (kind: ProblemCommand['collection']): Projec
 
     if (active !== undefined)
     {
-      const activity = kind === 'lint' ? 'bell lint' : 'A proof';
+      const activity = kind === 'proof' ? 'A proof' : `bell ${kind}`;
       void window.showWarningMessage(`${activity} is already running. Wait for it to finish or cancel it first.`);
 
       return;

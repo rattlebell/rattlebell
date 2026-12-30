@@ -47,6 +47,8 @@ Put the comment on its own line directly above the function. It applies to that 
 
 To see which changes to the body also pass the proof, try [bell mutate](/docs/mutating).
 
+In VS Code, [show loose and open contracts in Problems](/docs/vscode#contract-strength-in-problems) to jump to a public function.
+
 ## Exit status
 
 | Status | Outcome                                                                                                                       |

@@ -85,6 +85,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "rattlebell.strengthProjects",
+        "title": "Show loose and open contracts in Problems (bell strength)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "rattlebell.lintProjects",
         "title": "Show project lints in Problems (bell lint)",
         "category": "rattlebell",
