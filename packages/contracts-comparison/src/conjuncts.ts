@@ -23,21 +23,21 @@ export type Conjunct = {
 type Token = {
   text: string;
   comparedText: string;
+  // On an opening bracket, the token of the corresponding closing bracket.
+  closingIndex: number | undefined;
   startIndex: number;
   endIndex: number;
 };
 
 type TokenList = {
   tokens: Token[];
-  // Whether each literal, each marked name, and each comment ends.
+  // Whether the brackets pair and each literal, marked name and comment ends.
   isClosed: boolean;
 };
 
 type ClauseTokens = {
   text: string;
   tokens: Token[];
-  // The index of the closing bracket by that of the opening one.
-  bracketPairs: Map<number, number>;
 };
 
 // Of tokens, from the first one to before the end.
@@ -67,7 +67,6 @@ const REPEATED_TEXT_MAX_RATIO = 4;
 const REPEATED_TEXT_ALWAYS_ALLOWED_LENGTH = 2000;
 
 const closingBrackets = new Map<string, string>(Object.entries(logicClosersByOpener));
-const closingBracketCharacters = new Set<string>(closingBrackets.values());
 
 const implications = new Set(['→']);
 const conjunctions = new Set(['×']);
@@ -86,6 +85,7 @@ const UNNAMED = '_';
 const listTokens = (text: string, positions: GenericPositions): TokenList =>
 {
   const tokens: Token[] = [];
+  const openBrackets: Token[] = [];
   let isClosed = true;
 
   for (let piece = readLogicPiece(text, 0); piece !== null; piece = readLogicPiece(text, piece.end))
@@ -99,6 +99,7 @@ const listTokens = (text: string, positions: GenericPositions): TokenList =>
         tokens.push({
           text: word[0],
           comparedText: toPositionalWord(word[0], positions),
+          closingIndex: undefined,
           startIndex: startIndex,
           endIndex: startIndex + word[0].length,
         });
@@ -107,46 +108,45 @@ const listTokens = (text: string, positions: GenericPositions): TokenList =>
       continue;
     }
 
-    const isOpen = piece.kind !== 'bracket' && !piece.isClosed;
-
-    isClosed &&= !isOpen;
-
-    if (piece.kind !== 'comment' || isOpen)
+    if (piece.kind === 'comment' && piece.isClosed)
     {
-      tokens.push({ text: piece.text, comparedText: piece.text, startIndex: piece.start, endIndex: piece.end });
-    }
-  }
-
-  return { tokens: tokens, isClosed: isClosed };
-};
-
-// null where a bracket has no other.
-const pairBrackets = (tokens: Token[]): Map<number, number> | null =>
-{
-  const pairs = new Map<number, number>();
-  const openIndexes: number[] = [];
-
-  for (const [i, token] of tokens.entries())
-  {
-    if (closingBrackets.has(token.text))
-    {
-      openIndexes.push(i);
+      continue;
     }
 
-    if (closingBracketCharacters.has(token.text))
-    {
-      const openIndex = openIndexes.pop() ?? -1;
+    const token: Token = {
+      text: piece.text,
+      comparedText: piece.text,
+      closingIndex: undefined,
+      startIndex: piece.start,
+      endIndex: piece.end,
+    };
 
-      if (closingBrackets.get(tokens[openIndex]?.text ?? '') !== token.text)
+    if (piece.kind !== 'bracket')
+    {
+      isClosed &&= piece.isClosed;
+    }
+    else if (closingBrackets.has(piece.text))
+    {
+      openBrackets.push(token);
+    }
+    else
+    {
+      const open = openBrackets.pop();
+
+      if (open !== undefined && closingBrackets.get(open.text) === piece.text)
       {
-        return null;
+        open.closingIndex = tokens.length;
       }
-
-      pairs.set(openIndex, i);
+      else
+      {
+        isClosed = false;
+      }
     }
+
+    tokens.push(token);
   }
 
-  return openIndexes.length === 0 ? pairs : null;
+  return { tokens: tokens, isClosed: isClosed && openBrackets.length === 0 };
 };
 
 const formatTokens = (tokens: Token[]): string =>
@@ -163,7 +163,7 @@ const removeParentheses = (clause: ClauseTokens, range: TokenRange): TokenRange 
 {
   let { startIndex, endIndex } = range;
 
-  while (clause.tokens[startIndex]?.text === '(' && clause.bracketPairs.get(startIndex) === endIndex - 1)
+  while (clause.tokens[startIndex]?.text === '(' && clause.tokens[startIndex]?.closingIndex === endIndex - 1)
   {
     startIndex += 1;
     endIndex -= 1;
@@ -181,7 +181,8 @@ const splitRange = (clause: ClauseTokens, range: TokenRange, separators: Set<str
 
   while (i < range.endIndex)
   {
-    const text = clause.tokens[i]?.text ?? '';
+    const token = clause.tokens[i];
+    const text = token?.text ?? '';
 
     if (tailWords.has(text) || (text === QUANTIFIER && i > range.startIndex))
     {
@@ -194,7 +195,7 @@ const splitRange = (clause: ClauseTokens, range: TokenRange, separators: Set<str
       partStartIndex = i + 1;
     }
 
-    i = (clause.bracketPairs.get(i) ?? i) + 1;
+    i = (token?.closingIndex ?? i) + 1;
   }
 
   return [...parts, { startIndex: partStartIndex, endIndex: range.endIndex }];
@@ -215,7 +216,7 @@ const listBoundNames = (clause: ClauseTokens, range: TokenRange): string[] =>
 
   while (i < range.endIndex)
   {
-    const closingIndex = clause.bracketPairs.get(i);
+    const closingIndex = clause.tokens[i]?.closingIndex;
     const content = closingIndex === undefined
       ? { startIndex: i, endIndex: i + 1 }
       : removeParentheses(clause, { startIndex: i + 1, endIndex: closingIndex });
@@ -312,29 +313,26 @@ const toConjunct = (clause: ClauseTokens, part: PendingPart): Conjunct =>
   });
 };
 
-export const toWholeConjunct = (text: string, positions: GenericPositions): Conjunct =>
+const buildWholeConjunct = (clause: ClauseTokens): Conjunct =>
 {
   return buildConjunct({
     premises: [],
     usedBinders: [],
-    conclusion: formatTokens(listTokens(text, positions).tokens),
-    text: text,
+    conclusion: formatTokens(clause.tokens),
+    text: clause.text,
   });
 };
 
-// null for a clause past a limit, or whose brackets do not pair, or with a literal or a comment that nothing ends.
-const splitClause = (text: string, positions: GenericPositions): Conjunct[] | null =>
+export const toWholeConjunct = (text: string, positions: GenericPositions): Conjunct =>
 {
-  const { tokens, isClosed } = listTokens(text, positions);
-  const bracketPairs = pairBrackets(tokens);
+  return buildWholeConjunct({ text: text, tokens: listTokens(text, positions).tokens });
+};
 
-  if (bracketPairs === null || !isClosed)
-  {
-    return null;
-  }
-
+// null for a clause past a limit.
+const splitClause = (clause: ClauseTokens): Conjunct[] | null =>
+{
+  const { text, tokens } = clause;
   const textMaxLength = Math.max(text.length * REPEATED_TEXT_MAX_RATIO, REPEATED_TEXT_ALWAYS_ALLOWED_LENGTH);
-  const clause = { text: text, tokens: tokens, bracketPairs: bracketPairs };
   const conjuncts: Conjunct[] = [];
   // The next one last.
   const pendingParts: PendingPart[] = [{ range: { startIndex: 0, endIndex: tokens.length }, premises: [] }];
@@ -381,9 +379,12 @@ type ParsedClause = {
 
 export const parseConjuncts = (text: string, positions: GenericPositions): ParsedClause =>
 {
-  const conjuncts = splitClause(text, positions);
+  const { tokens, isClosed } = listTokens(text, positions);
+  const clause = { text: text, tokens: tokens };
+  const conjuncts = isClosed ? splitClause(clause) : null;
 
-  return { conjuncts: conjuncts ?? [toWholeConjunct(text, positions)], hasSplit: conjuncts !== null };
+  // A clause over a limit or left open still compares as a whole. Reuse its tokens even then.
+  return { conjuncts: conjuncts ?? [buildWholeConjunct(clause)], hasSplit: conjuncts !== null };
 };
 
 // What two texts share that claim the same, whatever their layout, order, and grouping.
