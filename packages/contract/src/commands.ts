@@ -832,7 +832,7 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
     usage:
-      'bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--fail-fast] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]',
+      'bell test [--release] [--jobs <workers>] [--shard <index/count>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--fail-fast] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]',
     options: {
       'release': {
         type: 'boolean',
@@ -845,6 +845,13 @@ export const commandCatalogue = {
         valueName: 'workers',
         description:
           'Limit compiler threads, test functions and examples to this many at a time, from 1 to 256. Use 1 to run tests one at a time.',
+      },
+      'shard': {
+        type: 'string',
+        default: null,
+        valueName: 'index/count',
+        description:
+          'Take one share of the test targets, such as 1/3 for the first of three. Use the same filters for every share. The count is at most 256.',
       },
       'lib': {
         type: 'boolean',

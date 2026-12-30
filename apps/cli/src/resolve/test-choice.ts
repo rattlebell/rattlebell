@@ -38,7 +38,7 @@ export type TestCommandText = 'bell test' | `bell test ${string}`;
 export const formatTestCommand = (input: TestCallInput, target: TargetOption | null): TestCommandText =>
 {
   const { options } = input;
-  const words = listOptionWords({ release: options.release, jobs: options.jobs });
+  const words = listOptionWords({ release: options.release, jobs: options.jobs, shard: options.shard });
 
   if (target !== null)
   {
@@ -114,6 +114,14 @@ export const parseTestCall = (input: TestCallInput): BellResult<TestCall> =>
     const namesText = [targetOption, ...otherTargetOptions].map((option) => option.name).join(' and ');
 
     return refuseArguments('test', `bell test takes one of --lib, --doc, --bin, and --test, but got: ${namesText}.`);
+  }
+
+  if (targetOption !== null && input.options.shard !== null)
+  {
+    return refuseArguments(
+      'test',
+      `--shard divides targets. Leave out ${targetOption.name} to take a shard of the project.`,
+    );
   }
 
   if (input.options.list && input.options['fail-on-empty'])

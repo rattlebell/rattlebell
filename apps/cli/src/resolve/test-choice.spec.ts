@@ -20,6 +20,7 @@ const buildInput = (options: Partial<TestCallInput['options']>, positionals: str
     options: {
       'release': false,
       'jobs': null,
+      'shard': null,
       'lib': false,
       'doc': null,
       'bin': null,
@@ -72,6 +73,20 @@ describe('parseTestCall', () =>
         filter: { nameFilter: expected.nameFilter, exact: false, ignored: 'exclude' },
       },
     });
+  });
+
+  it.each([
+    { name: '--lib', options: { lib: true } },
+    { name: '--doc', options: { doc: true } },
+    { name: '--bin', options: { bin: 'serve' } },
+    { name: '--test', options: { test: 'smoke' } },
+  ])('refuses to split a single target chosen by $name', ({ name, options }) =>
+  {
+    const error = getSpecError(parseTestCall(buildInput({ ...options, shard: '2/3' })));
+
+    expect(error.code).toBe('invalid-request');
+    expect(error.message).toContain('--shard');
+    expect(error.message).toContain(name);
   });
 
   it('asks for functions across every target with --no-doc', () =>
@@ -194,7 +209,7 @@ describe('parseTestCall', () =>
       code: 'invalid-request',
       message: message,
       fix:
-        'Call the command as its usage shows: bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--fail-fast] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]. Run bell test --help for what it does.',
+        'Call the command as its usage shows: bell test [--release] [--jobs <workers>] [--shard <index/count>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--fail-fast] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]. Run bell test --help for what it does.',
     });
   });
 });

@@ -10,7 +10,6 @@ import type {
   MutationKind,
   MutationList,
   MutationReport,
-  MutationShard,
   ReportedMutant,
   UnmutatedFunction,
 } from '../resolve/mutation/mutant.ts';
@@ -21,12 +20,11 @@ import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/chi
 import { DEFAULT_MUTATE_TIMEOUT_SECONDS, MUTATION_KINDS, mutationKindChoices } from '@rattlebell/contract/commands';
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
-import { buildPositiveIntegerTextSchema } from '@rattlebell/contract/integer-text';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
 import { refuseArguments } from '../command.ts';
 import { formatCount } from '../lib/format-count.ts';
-import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
+import { parsePositiveIntegerOption, parseShardOption } from '../lib/positive-integer-option.ts';
 import { parseSarifPath, saveSarifReport } from '../lib/sarif-report.ts';
 import { buildAside, buildNote, buildStatus, listBarParts, parseAsideProse } from '../output/blocks.ts';
 import { formatSarif } from '../output/sarif.ts';
@@ -44,8 +42,6 @@ import { openBuildRun, openProofRun, runProjectCommand } from '../toolchain/proj
 const MUTANT_COUNT_MAX = 1_000_000;
 
 const SOURCE_TEXT_MAX_LENGTH = 60;
-
-const shardNumber = buildPositiveIntegerTextSchema(MUTANT_COUNT_MAX);
 
 const parseKinds = (values: string[] | null): BellResult<MutationKind[] | null> =>
 {
@@ -69,28 +65,6 @@ const parseKinds = (values: string[] | null): BellResult<MutationKind[] | null> 
   }
 
   return { success: true, value: [...kinds] };
-};
-
-const parseShard = (text: string | null): BellResult<MutationShard | null> =>
-{
-  if (text === null)
-  {
-    return { success: true, value: null };
-  }
-
-  const [indexText, countText, extra] = text.split('/');
-  const index = shardNumber.safeParse(indexText);
-  const count = shardNumber.safeParse(countText);
-
-  if (extra !== undefined || !index.success || !count.success || index.data > count.data)
-  {
-    return refuseArguments(
-      'mutate',
-      `--shard takes an index and a count, such as 1/3, with 1 <= index <= count <= ${MUTANT_COUNT_MAX}. Got: ${text}.`,
-    );
-  }
-
-  return { success: true, value: { index: index.data, count: count.data } };
 };
 
 type MutantState = MutantOutcome['state'] | 'untried';
@@ -446,7 +420,7 @@ export const mutateCommand: Command<'mutate', MutateResult | MutationList> = {
       return kinds;
     }
 
-    const shard = parseShard(input.options.shard);
+    const shard = parseShardOption({ commandName: 'mutate', text: input.options.shard, maximum: MUTANT_COUNT_MAX });
 
     if (!shard.success)
     {

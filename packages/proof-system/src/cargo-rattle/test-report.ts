@@ -9,6 +9,8 @@ import type {
   TestFailure,
   TestFunctionChoice,
   TestFunctionTarget,
+  TestShard,
+  TestTarget,
 } from '../proof-system.ts';
 import type { ToolRunEndFinished } from './diagnostic-lines.ts';
 import type { ToolPath } from './tool-places.ts';
@@ -103,6 +105,53 @@ export const listToolTestTargets = (toolProject: ToolProject, target: TestFuncti
   }
 
   return askedTargets;
+};
+
+// One group is the smallest selection the tool accepts. It takes all libraries together and runs
+// their examples in a separate call. Program names in the project can differ from the tool's names.
+export const selectTestShard = (
+  targets: ToolTestTarget[],
+  includesExamples: boolean,
+  shard: Pick<TestShard, 'index' | 'count'>,
+): { targets: ToolTestTarget[]; includesExamples: boolean; shard: TestShard; } =>
+{
+  const groups: { choice: TestTarget; functions: ToolTestTarget[]; }[] = [];
+  const libraries = targets.filter((entry) => entry.kind === 'lib');
+
+  if (libraries.length > 0)
+  {
+    groups.push({ choice: { kind: 'library' }, functions: libraries });
+  }
+
+  const named = targets.flatMap((entry) =>
+  {
+    const choice = entry.target;
+
+    return choice.kind === 'program' || choice.kind === 'test-file' ? [{ choice: choice, functions: [entry] }] : [];
+  });
+
+  for (const kind of ['program', 'test-file'] as const)
+  {
+    const entries = named.filter((entry) => entry.choice.kind === kind);
+
+    for (const entry of entries.toSorted((left, right) => compareCodeUnits(left.choice.name, right.choice.name)))
+    {
+      groups.push(entry);
+    }
+  }
+
+  if (includesExamples)
+  {
+    groups.push({ choice: { kind: 'documentation' }, functions: [] });
+  }
+
+  const selected = groups.filter((_, position) => position % shard.count === shard.index - 1);
+
+  return {
+    targets: selected.flatMap((entry) => entry.functions),
+    includesExamples: selected.some((entry) => entry.choice.kind === 'documentation'),
+    shard: { ...shard, totalCount: groups.length, targets: selected.map((entry) => entry.choice) },
+  };
 };
 
 const NOTE_PREFIX = 'note: ';

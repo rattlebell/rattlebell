@@ -766,6 +766,8 @@ Both `bell test` and `bell test --list` give the absolute path of the project in
 
 The result of `bell test` holds the `counts` of the tests that passed, failed, and were left out, an entry in `tests` for each of them, and in `proof` what `bell` knows of a proof of the same sources. A test of an [internal crate](/docs/manifest#internal-crates) has the target `{ "kind": "internal-crate", "name": "codec" }`. [Testing](/docs/testing#the-json-result) lists the fields.
 
+Both forms include `shard` when you [split test targets across jobs](/docs/testing#split-the-targets-across-jobs). Its `index` and `count` identify the job. `totalCount` counts groups across the project. `targets` lists the groups assigned to this job, including those without a match or skipped after a failure. The single `target` field is then `null`.
+
 With `--fail-fast`, a run includes `failFast` set to `true`. After a test function fails, the compiler finishes its target and skips all later targets and examples. These contribute nothing to the counts, even to `leftOut`.
 
 With `--release`, `release` is `true` for both runs and lists. With `--jobs`, `jobs` is the requested limit at each stage. With `--no-doc`, `skipExamples` is `true`. With `--skip`, `skipFilters` lists each exclusion in order. Excluded functions and documentation examples are absent from the selection. Each field is absent without its option.
