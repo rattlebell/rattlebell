@@ -20,9 +20,11 @@ describe('formatPackageMove', () =>
 {
   it('names the package as a person writes it, then both versions', () =>
   {
-    expect(formatPackageMove(toSpecName('acme__file_path'), toSpecVersion('1.0.0'), toSpecVersion('1.1.0'))).toBe(
-      '@acme/file_path 1.0.0 → 1.1.0',
-    );
+    expect(formatPackageMove({
+      name: toSpecName('acme__file_path'),
+      from: toSpecVersion('1.0.0'),
+      to: toSpecVersion('1.1.0'),
+    })).toBe('@acme/file_path 1.0.0 → 1.1.0');
   });
 });
 

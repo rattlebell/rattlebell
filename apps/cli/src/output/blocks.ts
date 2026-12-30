@@ -216,6 +216,17 @@ export const buildNext = (...steps: NextStep[]): Block =>
 
 export const PROGRAM_CALL_START = `${PROGRAM_NAME} `;
 
+// The command of a step: a whole call of bell without the name of the program, which the reader sees in front of it.
+export const toStepCommand = (call: string): string =>
+{
+  if (!call.startsWith(PROGRAM_CALL_START))
+  {
+    throw new Error(`A step names a call of ${PROGRAM_NAME}, but this one is not: ${call}`);
+  }
+
+  return call.slice(PROGRAM_CALL_START.length);
+};
+
 // The spans of a sentence that holds what to type in backticks, as an error and a notice do. A command of bell becomes a
 // span of its own, so it reads under the name the reader calls bell by.
 export const parseProse = (text: string): Span[] =>
@@ -234,7 +245,7 @@ export const parseProse = (text: string): Span[] =>
     }
 
     return part.startsWith(PROGRAM_CALL_START)
-      ? [{ role: 'command', words: part.slice(PROGRAM_CALL_START.length) }]
+      ? [{ role: 'command', words: toStepCommand(part) }]
       : [{ role: 'input', text: part }];
   });
 };

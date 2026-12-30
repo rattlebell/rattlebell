@@ -43,8 +43,8 @@ import {
   buildNote,
   buildStatus,
   parseAsideProse,
-  PROGRAM_CALL_START,
   shouldShowDetail,
+  toStepCommand,
 } from '../output/blocks.ts';
 import { listDeprecatedBlocks } from '../output/install-report.ts';
 import { listDeprecatedVersions } from '../resolve/locked-versions.ts';
@@ -276,11 +276,9 @@ const listLatestSteps = (listed: OutdatedPackage[]): Block[] =>
     return [];
   }
 
-  const command = formatUpdateCommand({ options: { latest: true }, registry: null, names: names });
-
   return [
     buildNext({
-      command: command.slice(PROGRAM_CALL_START.length),
+      command: toStepCommand(formatUpdateCommand({ options: { latest: true }, registry: null, names: names })),
       text: `try changing the ranges in ${MANIFEST_FILE_NAME}`,
     }),
   ];
@@ -396,7 +394,11 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
     // A hidden package moves with the update as well.
     const isUpdateUseful = result.packages.some((outdated) => outdated.updateVersion !== outdated.lockedVersion);
     // With the same names, since the Update column holds what that call would lock.
-    const updateCommand = ['update', ...(result.namedPackages ?? []).map(formatPackageDisplayName)].join(' ');
+    const updateCommand = toStepCommand(formatUpdateCommand({
+      options: {},
+      registry: null,
+      names: result.namedPackages ?? [],
+    }));
 
     return [
       ...listOutdatedTables(listed),
