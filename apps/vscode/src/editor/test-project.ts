@@ -2,14 +2,14 @@ import type { TestFailure, TestListing } from '@rattlebell/contract/test-command
 import type { TestController, TestItem, TestRun, TestRunRequest, WorkspaceFolder } from 'vscode';
 
 import { removeUnseenCharacters, toOneLine } from '@rattlebell/contract/foreign-text';
-import { cutMessage, cutToMessageEnd } from '@rattlebell/contract/reported-text';
+import { cutToMessageEnd } from '@rattlebell/contract/reported-text';
 import { Location, Position, TestMessage, Uri } from 'vscode';
 
 import type { CaseAnswer } from '../core/test-answers.ts';
 import type { TestGroup } from '../core/test-plan.ts';
 
 import { settingNames } from '../core/setting-names.ts';
-import { describeTestCase, matchTestAnswers } from '../core/test-answers.ts';
+import { describeTestCase, describeTestFailure, matchTestAnswers } from '../core/test-answers.ts';
 import { groupProjectTests, planTestCalls } from '../core/test-plan.ts';
 import { isProjectFolder } from './manifest-document.ts';
 import { readExtensionSettings, REGISTRY_ADDRESS_TEXT } from './settings.ts';
@@ -92,15 +92,15 @@ export const discoverProject = async (
   return buildTree(controller, folder, listing);
 };
 
-const failureMessage = (folder: WorkspaceFolder, failure: TestFailure): TestMessage =>
+const failureMessage = (project: TestProject, failure: TestFailure): TestMessage =>
 {
-  const message = new TestMessage(removeUnseenCharacters(cutMessage(failure.message)));
-  const place = failure.place;
+  const { message: text, place } = describeTestFailure(project.name, failure);
+  const message = new TestMessage(text);
 
   if (place !== null)
   {
     message.location = new Location(
-      Uri.joinPath(folder.uri, place.path),
+      Uri.joinPath(project.folder.uri, place.path),
       new Position(place.line - 1, place.column - 1),
     );
   }
@@ -129,7 +129,7 @@ const showAnswer = (project: TestProject, run: TestRun, answer: CaseAnswer): voi
 
   if (answer.failures.length > 0)
   {
-    run.failed(item, answer.failures.map((failure) => failureMessage(project.folder, failure)));
+    run.failed(item, answer.failures.map((failure) => failureMessage(project, failure)));
   }
   else if (answer.passed)
   {
