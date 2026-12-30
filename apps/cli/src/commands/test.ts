@@ -15,7 +15,7 @@ import type { KnownProof } from '../resolve/known-proof.ts';
 import type { OpenedBuildRun } from '../toolchain/project-run.ts';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
-import { loadPackageTestFiles } from '@rattlebell/proof-system/package-tests';
+import { loadPackageTestFiles } from '@rattlebell/proof-system/package/tests';
 import { listEntryErrors } from '@rattlebell/proof-system/proof-project';
 
 import { attemptFileSystemCall } from '../lib/file-system.ts';

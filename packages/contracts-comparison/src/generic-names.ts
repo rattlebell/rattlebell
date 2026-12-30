@@ -1,19 +1,14 @@
 import type { OfferedGeneric } from '@rattlebell/contract/contracts-document';
+import type { CodeToken } from '@rattlebell/contract/source-text';
+
+import { isCodeToken, listCodeTokens } from '@rattlebell/contract/source-text';
 
 import type { GenericRename, JudgedChange, SubjectChangeGenericsRenamed } from './contract-change.ts';
-
-import { readCodePiece } from './code-text.ts';
 
 // The name of a parameter says nothing to a caller, so texts are compared with each parameter by its position.
 
 // The spelling of each position by the name that stands for it.
 export type GenericPositions = Map<string, string>;
-
-// Of Rattle: a word, a path separator, or one character of anything else.
-const codeTokenPattern = /[\p{L}\p{N}_]+|::|\S/gu;
-
-// A name behind one of them is another thing than the parameter of that name.
-const accessSigns = new Set(['.', '::']);
 
 // Of a word of AnTT, whose names take nearly every character, such as T' and T₁. One behind a point is a part of what
 // stands before it. What a bound gives stands under the parameter and the trait, such as T-Ord.cmp, so a name is read up
@@ -35,26 +30,18 @@ export const toPositionalText = (text: string, positions: GenericPositions): str
   }
 
   const texts: string[] = [];
-  // The last one before a name, wherever a comment stands between the two.
-  let tokenBefore = '';
+  // The last one before a name, wherever a gap or a comment stands between the two.
+  let tokenBefore: CodeToken | undefined;
 
-  for (let piece = readCodePiece(text, 0); piece !== null; piece = readCodePiece(text, piece.end))
+  // The document holds the clauses of a function apart from its signature, so no brace in the text opens logic, which
+  // is how a .rs file reads.
+  for (const token of listCodeTokens(text, '.rs'))
   {
-    if (piece.kind !== 'plain')
-    {
-      texts.push(piece.text);
-      tokenBefore = piece.kind === 'comment' ? tokenBefore : piece.text;
-      continue;
-    }
+    const isAccessed = isCodeToken(tokenBefore, '.', '::');
 
-    texts.push(piece.text.replaceAll(codeTokenPattern, (token) =>
-    {
-      const isAccessed = accessSigns.has(tokenBefore);
-
-      tokenBefore = token;
-
-      return isAccessed ? token : positions.get(token) ?? token;
-    }));
+    // No literal and no sign spells as a name does.
+    texts.push(isAccessed ? token.text : positions.get(token.text) ?? token.text);
+    tokenBefore = token.kind === 'gap' || token.kind === 'comment' ? tokenBefore : token;
   }
 
   return texts.join('');

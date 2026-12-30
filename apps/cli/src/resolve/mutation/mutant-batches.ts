@@ -1,6 +1,6 @@
 import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { SourceFile } from '@rattlebell/proof-system/package-sources';
+import type { SourceFile } from '@rattlebell/proof-system/package/sources';
 import type { BuildOutcome, ProofFinding, ProofOutcome } from '@rattlebell/proof-system/proof-system';
 
 import { canShareSubject, findFindingSubject, isSubjectOf } from '@rattlebell/proof-system/proof-names';

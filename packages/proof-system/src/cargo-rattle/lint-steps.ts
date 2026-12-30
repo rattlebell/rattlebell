@@ -16,7 +16,14 @@ import type { ToolPlace, ToolProject } from './tool-project.ts';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
 import { readSourcesRejected } from './build-answer.ts';
-import { buildLineReader, ERROR_LINE_PREFIX, NO_MORE_TEXT, readSourceError } from './diagnostic-lines.ts';
+import {
+  buildLineReader,
+  ERROR_LINE_PREFIX,
+  errorLineExpression,
+  NO_MORE_TEXT,
+  readPlaceLine,
+  readSourceError,
+} from './diagnostic-lines.ts';
 import { findSourcePlace } from './tool-project.ts';
 
 // The steps of the compiler that lint one crate each. They print for a person: a lint is a text over one or more lines,
@@ -30,9 +37,9 @@ export type CrateRootFile = {
 };
 
 export type LintedCrate = CrateRootFile & {
-  // Of every other package of the project. The step says nothing of what a crate marks with #[must_use] or #[deprecated]
-  // unless it reads the source of that crate, and code reaches such an item through a crate between them too.
-  otherCrates: CrateRootFile[];
+  // Every one below it. The step says nothing of what a crate marks with #[must_use] or #[deprecated] unless it reads
+  // the source of that crate, and code reaches such an item through a crate between them too.
+  cratesBelow: CrateRootFile[];
   // Where the step writes what it makes, which nothing reads.
   outputPath: ToolPath;
   logic: CheckedLogic;
@@ -66,7 +73,7 @@ const buildCodeLintArguments = (crate: LintedCrate): string[] =>
     '--output',
     crate.outputPath,
     crate.rootFilePath,
-    ...crate.otherCrates.map((otherCrate) => `${otherCrate.name}=${otherCrate.rootFilePath}`),
+    ...crate.cratesBelow.map((crateBelow) => `${crateBelow.name}=${crateBelow.rootFilePath}`),
   ];
 };
 
@@ -158,15 +165,6 @@ export type LintRun = ToolReportRun<LintFindings, LintCount>;
 
 const blockStartPattern = /^(?:warning|error)\b/u;
 
-const placePattern = /^ +--> (.+):(\d+):(\d+)$/u;
-
-const parseToolPlace = (text: string): ToolPlace | null =>
-{
-  const [, file, line, column] = placePattern.exec(text) ?? [];
-
-  return file === undefined ? null : { file: file, line: Number(line), column: Number(column) };
-};
-
 const parseLint = (text: string, subject: SourceLint['subject']): Omit<SourceLint, 'place'> | null =>
 {
   const { level, name, message, suggestion } = lintSteps[subject].lintPattern.exec(text)?.groups ?? {};
@@ -194,9 +192,6 @@ const parseLintCount = (text: string, closings: LintClosing[]): LintCount | null
   return null;
 };
 
-// Some errors carry a code, which names no lint.
-const sourceErrorPattern = /^error(?:\[[^\]\n]*\])?: (.+)$/su;
-
 // What a block says once its place came: a lint of the step, or an error of the sources, which has no name of a lint.
 const readPlacedBlock = (params: {
   toolProject: ToolProject;
@@ -213,7 +208,7 @@ const readPlacedBlock = (params: {
     // The step lints no crate but one of the root, also where it reads the source of another.
     const place = findSourcePlace({
       toolProject: params.toolProject,
-      crateName: params.toolProject.rootCrate.name,
+      packageName: params.toolProject.rootPackage.name,
       toolPlace: params.toolPlace,
     });
     const lints = [...params.findings.lints, { ...lint, place: place }];
@@ -221,7 +216,7 @@ const readPlacedBlock = (params: {
     return { kind: 'found', findings: { ...params.findings, lints: lints, block: { kind: 'excerpt' } } };
   }
 
-  const errorMessage = sourceErrorPattern.exec(params.text)?.[1];
+  const errorMessage = errorLineExpression.exec(params.text)?.[1];
 
   if (errorMessage === undefined)
   {
@@ -265,7 +260,7 @@ export const buildLintReportReader = (
 
       if (block?.kind === 'text')
       {
-        const toolPlace = parseToolPlace(text);
+        const toolPlace = readPlaceLine(text);
 
         if (toolPlace === null)
         {

@@ -1,17 +1,18 @@
 import type { BellError } from '@rattlebell/contract/errors';
-import type { ProofPackage } from '@rattlebell/proof-system/proof-project';
+import type { ProofCrateSource } from '@rattlebell/proof-system/proof-crate';
 
 import type { LockedRegistryVersion } from './locked-packages.ts';
 import type { PackageStore } from './store.ts';
 
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { dependencyRules } from '@rattlebell/proof-system/package/rules';
 
 import { loadInstalledManifest } from './project.ts';
 
 type StoredPackageLoaded = {
   kind: 'loaded';
-  proofPackage: ProofPackage;
+  source: ProofCrateSource;
 };
 
 // Also for a version the store does not hold.
@@ -56,5 +57,8 @@ export const loadStoredPackage = async (
     };
   }
 
-  return { kind: 'loaded', proofPackage: { manifest: manifest.value, folderPath: folderPath } };
+  return {
+    kind: 'loaded',
+    source: { manifest: manifest.value, folderPath: folderPath, rules: dependencyRules },
+  };
 };

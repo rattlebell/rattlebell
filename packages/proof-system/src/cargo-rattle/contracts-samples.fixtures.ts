@@ -10,7 +10,13 @@ import { expect } from 'vitest';
 
 import { buildContractsDocument } from '../contracts-document.ts';
 import { buildRecordedContractsPath } from '../recorded-contracts.fixtures.ts';
-import { greetingMainPackage, loadPackageFolder, shapesPackage } from './sample-packages.fixtures.ts';
+import {
+  greetingMainPackage,
+  greetingWithInternalCratesPackage,
+  loadPackageFolder,
+  shapesPackage,
+  shoutWithInternalCratesPackage,
+} from './sample-packages.fixtures.ts';
 import { createSampleProofSystem, createSampleRun, RUN_TIMEOUT_SECONDS } from './sample-runs.fixtures.ts';
 
 // A project whose contracts the adapter lists. Its document stands in the folder recorded-documents, under the name of
@@ -35,6 +41,11 @@ export const contractsSamples: ContractsSample[] = [
     title: 'lists no function the compiler writes into a crate with a main function',
     recordingName: 'contracts-of-main-loaded',
     packages: [greetingMainPackage],
+  },
+  {
+    title: 'lists what a library offers, and nothing of its internal crates',
+    recordingName: 'contracts-above-internal-crates',
+    packages: [greetingWithInternalCratesPackage, shoutWithInternalCratesPackage],
   },
   {
     title: 'lists what the example bell_example_greeting offers',

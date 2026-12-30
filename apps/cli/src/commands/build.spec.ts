@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 import type { BuildResult } from './build.ts';
@@ -37,7 +38,6 @@ const RELEASE_INPUT = { options: { release: true, target: null, compiler: null }
 const MAC_INPUT = { options: { release: false, target: 'aarch64-darwin', compiler: null }, positionals: [] };
 const MAC_RELEASE_INPUT = { options: { release: true, target: 'aarch64-darwin', compiler: null }, positionals: [] };
 const APP = packageNameSchema.parse('app');
-const GEOMETRY = packageNameSchema.parse('geometry');
 
 const dockerProgramResult: BuildResult = {
   name: APP,
@@ -318,20 +318,14 @@ describe('buildCommand', () =>
     const proofSystem = createSpecProofSystem({
       buildProject: () =>
       {
-        return Promise.resolve({
-          success: true,
-          value: {
-            kind: 'sources-rejected',
-            errors: [
-              {
-                crateName: GEOMETRY,
-                message: 'expected `;`\nfound `}`',
-                place: { path: 'src/lib.rt', line: 3, column: 7 },
-              },
-              { crateName: APP, message: 'no such crate', place: null },
-            ],
+        return Promise.resolve(buildSpecSourcesRejected(
+          {
+            crateName: 'geometry',
+            message: 'expected `;`\nfound `}`',
+            place: { path: 'src/lib.rt', line: 3, column: 7 },
           },
-        });
+          { crateName: 'app', message: 'no such crate' },
+        ));
       },
     });
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });

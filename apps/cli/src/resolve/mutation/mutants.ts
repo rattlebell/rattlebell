@@ -1,5 +1,5 @@
 import type { SourcePlace } from '@rattlebell/contract/checks';
-import type { SourceFile } from '@rattlebell/proof-system/package-sources';
+import type { SourceFile } from '@rattlebell/proof-system/package/sources';
 import type { SourceFunction, SourceRange } from '@rattlebell/proof-system/proof-system';
 
 import { listProofNamesWithSize } from '@rattlebell/proof-system/proof-names';

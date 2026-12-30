@@ -1,4 +1,4 @@
-import type { SourceFile } from '@rattlebell/proof-system/package-sources';
+import type { SourceFile } from '@rattlebell/proof-system/package/sources';
 import type { FormatAnswer, SourceTextPlace } from '@rattlebell/proof-system/proof-system';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';

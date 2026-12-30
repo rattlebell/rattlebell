@@ -13,7 +13,7 @@ import type {
 
 import type { CommandContext } from '../command.ts';
 import type { LockedArchives, LockedBuild, LockedRelease } from '../lib/compiler-store.ts';
-import type { InstalledCrates } from '../lib/crate-manifests.ts';
+import type { InstalledPackages } from '../lib/installed-crates.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
@@ -33,16 +33,17 @@ import {
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { compareVersions } from '@rattlebell/contract/versions';
+import { loadProofProject } from '@rattlebell/proof-system/proof-crate';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
-import { loadInstalledCrates } from '../lib/crate-manifests.ts';
+import { loadInstalledPackages } from '../lib/installed-crates.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { reportProjectRoots } from '../lib/package-sources.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { formatTargetOption } from '../resolve/build-target.ts';
 import { formatInstallFix } from '../resolve/installed-packages.ts';
-import { buildDependencyProofProject, buildInstalledProofProject } from '../resolve/proof-project.ts';
+import { buildDependencyProofProject, proofProjectOutcomeToResult } from '../resolve/proof-project.ts';
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { compilerImage } from './compiler-image.ts';
 import { COMPILER_IMAGE_TEXT, explainContainerFailure, isHostCompilerHelp } from './docker/faults.ts';
@@ -470,7 +471,7 @@ const prepareRun = async <TToolchain extends UnpackedToolchain>(
 
 // What a run compiles, and the installed project it belongs to.
 type InstalledRunProject = {
-  installed: InstalledCrates;
+  installed: InstalledPackages;
   proofProject: ProofProject;
 };
 
@@ -480,14 +481,21 @@ export const loadInstalledRunProject = async (
   commandText: CompilerCommandText,
 ): Promise<BellResult<InstalledRunProject>> =>
 {
-  const installed = await loadInstalledCrates(startFolderPath, commandText);
+  const installed = await loadInstalledPackages(startFolderPath, commandText);
 
   if (!installed.success)
   {
     return installed;
   }
 
-  const proofProject = buildInstalledProofProject(installed.value, commandText);
+  const proofProject = proofProjectOutcomeToResult({
+    outcome: await loadProofProject({
+      root: installed.value.rootSource,
+      dependencies: installed.value.lockedPackages.map((lockedPackage) => lockedPackage.source),
+    }),
+    projectFolderPath: installed.value.project.folderPath,
+    rerunCommandLine: commandText,
+  });
 
   return proofProject.success
     ? { success: true, value: { installed: installed.value, proofProject: proofProject.value } }

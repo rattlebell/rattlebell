@@ -1,5 +1,5 @@
 import type { PackageName } from '@rattlebell/contract/names';
-import type { ListedTest, TestAnswer, TestFailure, TestTarget } from '@rattlebell/proof-system/proof-system';
+import type { ListedTest, TestAnswer, TestAnswerTarget, TestFailure } from '@rattlebell/proof-system/proof-system';
 
 import type { TestListing, TestResult } from '../commands/test.ts';
 import type { Block, OutputReader, RichText } from './blocks.ts';
@@ -37,7 +37,7 @@ const printedTextBound: TextBound = {
   cutLines: (lines) => lines.slice(-SHOWN_LINE_MAX_COUNT),
 };
 
-const formatTarget = (target: TestTarget): string =>
+const formatTarget = (target: TestAnswerTarget): string =>
 {
   switch (target.kind)
   {
@@ -47,6 +47,8 @@ const formatTarget = (target: TestTarget): string =>
       return `the program ${target.name}`;
     case 'test-file':
       return `tests/${target.name}`;
+    case 'internal-crate':
+      return `the internal crate ${target.name}`;
     case 'documentation':
       return 'the docs';
   }

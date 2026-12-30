@@ -1,18 +1,17 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { ProofProjectResult } from '@rattlebell/proof-system/proof-project';
+import type { ProofProjectUnread } from '@rattlebell/proof-system/proof-crate';
+import type { ProofProjectFault, ProofProjectResult } from '@rattlebell/proof-system/proof-project';
 import type { ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
 
-import type { InstalledCrates } from '../lib/crate-manifests.ts';
 import type { DependencyPrograms } from './run-choice.ts';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName, listSortedPackageEntries } from '@rattlebell/contract/names';
-import { buildProofProject } from '@rattlebell/proof-system/proof-project';
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
+import { buildFileSystemError } from '../lib/file-system-error.ts';
 import { collectReachableNames } from '../lib/locked-packages.ts';
-import { buildCrateLinkFolderPath } from './crate-links.ts';
 import { buildNotInstalledError } from './installed-packages.ts';
 
 export const buildCycleError = (cycleNames: PackageName[]): BellError =>
@@ -26,10 +25,7 @@ export const buildCycleError = (cycleNames: PackageName[]): BellError =>
 };
 
 // A sentence without its full stop. listText is what says which packages there are, such as "the registry".
-export const formatProjectFault = (
-  fault: Exclude<ProofProjectResult, { kind: 'built'; }>,
-  listText: string,
-): string =>
+export const formatProjectFault = (fault: ProofProjectFault, listText: string): string =>
 {
   switch (fault.kind)
   {
@@ -44,29 +40,38 @@ export const formatProjectFault = (
   }
 };
 
-// The project as the proof system takes it, each crate of the lockfile in the folder of its link; rerunCommandLine is the
-// command a fix runs after the install.
-export const buildInstalledProofProject = (
-  installed: InstalledCrates,
-  rerunCommandLine: string,
-): BellResult<ProofProject> =>
-{
-  const { project, crateManifests, programs } = installed;
-  const lockedPackages = listSortedPackageEntries(crateManifests).map(([name, manifest]) =>
-  {
-    return { manifest: manifest, folderPath: buildCrateLinkFolderPath(project.folderPath, name) };
-  });
-  const result = buildProofProject({
-    rootName: project.manifest.name,
-    packages: [...lockedPackages, { manifest: project.manifest, folderPath: project.folderPath }],
-    programs: programs,
-  });
+// What an error of the file system calls the read of each part of a package, before the folder of the package.
+export const packageReadActions: Record<ProofProjectUnread['part'], string> = {
+  'internal-crates': 'read the internal crates of',
+  programs: 'read the programs of',
+};
 
-  switch (result.kind)
+export const buildUnreadProjectError = (unread: ProofProjectUnread): BellError =>
+{
+  return buildFileSystemError({
+    action: packageReadActions[unread.part],
+    path: unread.source.folderPath,
+    systemCode: unread.code,
+  });
+};
+
+// Words how the load of an installed project ended.
+export const proofProjectOutcomeToResult = (params: {
+  outcome: ProofProjectResult | ProofProjectUnread;
+  projectFolderPath: string;
+  // The command a fix runs after the install.
+  rerunCommandLine: string;
+}): BellResult<ProofProject> =>
+{
+  switch (params.outcome.kind)
   {
     case 'built':
     {
-      return { success: true, value: result.project };
+      return { success: true, value: params.outcome.project };
+    }
+    case 'unread':
+    {
+      return { success: false, error: buildUnreadProjectError(params.outcome) };
     }
     case 'package-missing':
     {
@@ -74,15 +79,15 @@ export const buildInstalledProofProject = (
         success: false,
         error: buildNotInstalledError({
           message:
-            `The crate ${result.dependentName} depends on ${result.name}, which ${LOCKFILE_FILE_NAME} does not hold.`,
-          projectFolderPath: project.folderPath,
-          rerunCommandLine: rerunCommandLine,
+            `The crate ${params.outcome.dependentName} depends on ${params.outcome.name}, which ${LOCKFILE_FILE_NAME} does not hold.`,
+          projectFolderPath: params.projectFolderPath,
+          rerunCommandLine: params.rerunCommandLine,
         }),
       };
     }
     case 'cycle':
     {
-      return { success: false, error: buildCycleError(result.names) };
+      return { success: false, error: buildCycleError(params.outcome.names) };
     }
     case 'package-unreached':
     {
@@ -90,9 +95,9 @@ export const buildInstalledProofProject = (
         success: false,
         error: buildNotInstalledError({
           message:
-            `${LOCKFILE_FILE_NAME} holds the crate ${result.name}, which no crate of the project depends on any more.`,
-          projectFolderPath: project.folderPath,
-          rerunCommandLine: rerunCommandLine,
+            `${LOCKFILE_FILE_NAME} holds the crate ${params.outcome.name}, which no crate of the project depends on any more.`,
+          projectFolderPath: params.projectFolderPath,
+          rerunCommandLine: params.rerunCommandLine,
         }),
       };
     }

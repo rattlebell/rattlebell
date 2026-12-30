@@ -1,5 +1,5 @@
 {
-  "recipe": "sha256-mf75G++sTSGMZ3fJw2cO6RlRRmix3w6sOeYhmfz1gYI=",
+  "recipe": "sha256-e3ZuTTqsek8HYJKlxiaNBBO3W+trpEwRLZ4lOvPUnbY=",
   "imageCases": [
     "checker-can-change-nothing-root-runs",
     "checker-cannot-read-the-environment-of-root",

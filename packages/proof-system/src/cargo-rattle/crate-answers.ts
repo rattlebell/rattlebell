@@ -1,6 +1,6 @@
 import type { CheckAnswer, UnprovedGoal } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { CrateName, PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import type {
@@ -15,7 +15,7 @@ import type {
 } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ProofRecord } from './proof-record.ts';
-import type { CrateFindingGoal, CrateFindings, ProveEnd, ProveReportRun } from './prove-report.ts';
+import type { CrateFindingGoal, PackageFindings, ProveEnd, ProveReportRun } from './prove-report.ts';
 import type { ToolProject, UnsupportedSettingName } from './tool-project.ts';
 
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
@@ -31,11 +31,12 @@ import {
 } from '@rattlebell/contract/reported-text';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
+import { buildCrateClosures } from '../crate/graph.ts';
 import { readCheckErrors } from './check-report.ts';
 import { isProofRejection, readReportEnd } from './diagnostic-lines.ts';
 import { acceptedFindings, buildRefusedFindings, unknownFindings } from './proof-findings.ts';
 import { listFindingsOfKind } from './prove-report.ts';
-import { findAnsweringCrateName, listLinkedPrograms, listUnsupportedSettings } from './tool-project.ts';
+import { findAnsweringPackageName, listPackagePrograms, listUnsupportedSettings } from './tool-project.ts';
 
 const buildUnsupportedAnswer = (settings: UnsupportedSettingName[]): CheckAnswer =>
 {
@@ -50,13 +51,13 @@ const buildSourceRejectedAnswer = (error: Pick<SourceError, 'message' | 'place'>
   };
 };
 
-type AnsweredCrate = {
-  crate: ProofCrate;
+type AnsweredPackage = {
+  package: ProofCrate;
   answer: DetailedAnswer;
 };
 
-// What a crate that depends on the answered one takes over from it: the package that failed itself, however far below.
-const findInheritedAnswer = (below: AnsweredCrate): CheckAnswer | null =>
+// What a package that depends on the answered one takes over from it: the one that failed itself, however far below.
+const findInheritedAnswer = (below: AnsweredPackage): CheckAnswer | null =>
 {
   const answer = below.answer;
 
@@ -67,14 +68,14 @@ const findInheritedAnswer = (below: AnsweredCrate): CheckAnswer | null =>
         state: 'refused',
         cause: answer.cause.kind === 'dependency-refused'
           ? answer.cause
-          : { kind: 'dependency-refused', name: below.crate.name, version: below.crate.version },
+          : { kind: 'dependency-refused', name: below.package.name, version: below.package.version },
       };
     case 'uncheckable':
       return {
         state: 'uncheckable',
         cause: answer.cause.kind === 'dependency-uncheckable'
           ? answer.cause
-          : { kind: 'dependency-uncheckable', name: below.crate.name, version: below.crate.version },
+          : { kind: 'dependency-uncheckable', name: below.package.name, version: below.package.version },
       };
     case 'accepted':
     case 'undecided':
@@ -82,56 +83,56 @@ const findInheritedAnswer = (below: AnsweredCrate): CheckAnswer | null =>
   }
 };
 
-// Fills in the crates without an answer of their own: a refusal below counts before a crate below that cannot be
-// checked, and a crate no cause reaches was not reached, since the run ended at another one.
+// Fills in the packages without an answer of their own: a refusal below counts before a package below that cannot be
+// checked, and a package no cause reaches was not reached, since the run ended at another one.
 const completeCrateAnswers = (
-  crates: ProofCrate[],
+  packages: ProofCrate[],
   ownAnswers: Map<PackageName, DetailedAnswer>,
 ): CrateAnswer<DetailedAnswer>[] =>
 {
-  const answeredByName = new Map<PackageName, AnsweredCrate>();
+  const answeredByName = new Map<PackageName, AnsweredPackage>();
 
-  for (const crate of crates)
+  for (const entry of packages)
   {
-    const inheritedAnswers = crate.dependencyNames
+    const inheritedAnswers = entry.dependencyNames
       .map((name) => answeredByName.get(name))
       .filter((below) => below !== undefined)
       .map(findInheritedAnswer)
       .filter((answer) => answer !== null);
-    const answer = ownAnswers.get(crate.name)
+    const answer = ownAnswers.get(entry.name)
       ?? inheritedAnswers.find((inherited) => inherited.state === 'refused')
       ?? inheritedAnswers[0]
       ?? notReachedAnswer;
 
-    answeredByName.set(crate.name, { crate: crate, answer: answer });
+    answeredByName.set(entry.name, { package: entry, answer: answer });
   }
 
   return [...answeredByName.values()].map((answered) =>
   {
-    return { name: answered.crate.name, version: answered.crate.version, answer: answered.answer };
+    return { name: answered.package.name, version: answered.package.version, answer: answered.answer };
   });
 };
 
-const answerEachCrate = (crates: ProofCrate[], answer: CheckAnswer): CrateAnswer[] =>
+const answerEachPackage = (packages: ProofCrate[], answer: CheckAnswer): CrateAnswer[] =>
 {
-  return crates.map((crate) =>
+  return packages.map((entry) =>
   {
-    return { name: crate.name, version: crate.version, answer: answer };
+    return { name: entry.name, version: entry.version, answer: answer };
   });
 };
 
-// The answers where a crate declares a setting the tool stops on, so no proof runs; null where none does.
-export const findUnsupportedCrateAnswers = (crates: ProofCrate[]): CrateAnswer[] | null =>
+// The answers where a package declares a setting the tool stops on, so no proof runs; null where none does.
+export const findUnsupportedCrateAnswers = (packages: ProofCrate[]): CrateAnswer[] | null =>
 {
   const ownAnswers = new Map<PackageName, CheckAnswer>();
 
-  for (const crate of crates)
+  for (const entry of packages)
   {
-    const settings = listUnsupportedSettings(crate);
+    const settings = listUnsupportedSettings(entry);
 
     if (settings.length > 0)
     {
-      ownAnswers.set(crate.name, buildUnsupportedAnswer(settings));
+      ownAnswers.set(entry.name, buildUnsupportedAnswer(settings));
     }
   }
 
@@ -140,26 +141,26 @@ export const findUnsupportedCrateAnswers = (crates: ProofCrate[]): CrateAnswer[]
     return null;
   }
 
-  return completeCrateAnswers(crates, ownAnswers);
+  return completeCrateAnswers(packages, ownAnswers);
 };
 
 // The answers where the tool would read no crate for the errors, so no proof runs.
-export const buildRejectedCrateAnswers = (crates: ProofCrate[], errors: SourceError[]): CrateAnswer[] =>
+export const buildRejectedCrateAnswers = (packages: ProofCrate[], errors: SourceError[]): CrateAnswer[] =>
 {
   const ownAnswers = new Map<PackageName, CheckAnswer>();
 
-  // The first error of a crate is its cause, so it is set last.
+  // The first error of a package is its cause, so it is set last.
   for (const error of errors.toReversed())
   {
     ownAnswers.set(error.crateName, buildSourceRejectedAnswer(error));
   }
 
-  return completeCrateAnswers(crates, ownAnswers);
+  return completeCrateAnswers(packages, ownAnswers);
 };
 
 type ProofJudgementUndecided = {
   kind: 'undecided';
-  // Of each crate.
+  // Of each package.
   answer: CheckAnswer;
 };
 
@@ -197,55 +198,28 @@ const buildNoVerdictJudgement = (message: string): ProofJudgementUndecided =>
   return { kind: 'undecided', answer: buildNoVerdictAnswer(message) };
 };
 
-// The names of every crate below each crate, and its own as the last one.
-const buildCrateClosures = (crates: ProofCrate[]): Map<PackageName, Set<string>> =>
-{
-  const closures = new Map<PackageName, Set<string>>();
-
-  for (const crate of crates)
-  {
-    const namesBelow = crate.dependencyNames.flatMap((name) => [...closures.get(name) ?? []]);
-
-    closures.set(crate.name, new Set([...namesBelow, crate.name]));
-  }
-
-  return closures;
-};
-
-// The crates the verdict of each program covers, by the name of its crate.
-const buildProgramClosures = (toolProject: ToolProject): Map<PackageName, Set<string>> =>
-{
-  const closures = buildCrateClosures([...toolProject.crates, ...toolProject.programs.map((program) => program.crate)]);
-
-  return new Map(
-    listLinkedPrograms(toolProject).map(({ crateName }) =>
-    {
-      // The generated program is no crate of the project, and stands above the root.
-      const names = closures.get(crateName)
-        ?? new Set([...closures.get(toolProject.rootCrate.name) ?? [], crateName]);
-
-      return [crateName, names] as const;
-    }),
-  );
-};
-
 // The programs of the record must be those of the project, each with the crates below it, so a program or a crate the
 // tool skipped never reads as proved.
 const findRecordFault = (toolProject: ToolProject, record: ProofRecord): string | null =>
 {
-  const closures = buildProgramClosures(toolProject);
+  const programCrateNames: string[] = toolProject.crates
+    .filter((crate) => crate.kind !== 'library')
+    .map((crate) => crate.name);
   const recordedNames = Object.keys(record.programs);
 
-  if (new Set<string>(closures.keys()).symmetricDifference(new Set(recordedNames)).size > 0)
+  if (new Set(programCrateNames).symmetricDifference(new Set(recordedNames)).size > 0)
   {
-    return `the record of the proof names ${recordedNames.join(', ') || 'no program'}, not ${
-      [...closures.keys()].join(', ')
-    }`;
+    const recordedText = recordedNames.join(', ') || 'no program';
+
+    return `the record of the proof names ${recordedText}, not ${programCrateNames.join(', ')}`;
   }
 
-  for (const [programName, expectedNames] of closures)
+  const closures = buildCrateClosures<string>(toolProject.crates);
+
+  for (const programCrateName of programCrateNames)
   {
-    const provedNames = new Set(record.programs[programName]?.crates);
+    const expectedNames = closures.get(programCrateName) ?? new Set();
+    const provedNames = new Set(record.programs[programCrateName]?.crates);
     const missingNames = [...expectedNames.difference(provedNames)];
     const foreignNames = [...provedNames.difference(expectedNames)];
 
@@ -265,7 +239,7 @@ const findRecordFault = (toolProject: ToolProject, record: ProofRecord): string 
 
 const judgeProvedEnd = (proof: FinishedProof, end: ProveEnd): ProofJudgementUndecided | ProofJudgementProved =>
 {
-  if (end.exit_status !== 0 || proof.report.findings.crates.size > 0 || (end.errors_found ?? 0) > 0)
+  if (end.exit_status !== 0 || proof.report.findings.findingsByPackage.size > 0 || (end.errors_found ?? 0) > 0)
   {
     return buildNoVerdictJudgement('cargo-rattle says proved, but not without a goal or an error');
   }
@@ -310,7 +284,9 @@ const judgeProof = (proof: FinishedProof): ProofJudgement =>
     return buildNoVerdictJudgement(`${endText} without a verdict: ${proof.lastErrorLine}`);
   }
 
-  const foundGoalCount = findings.crates.values().reduce((sum, crateFindings) => sum + crateFindings.goalCount, 0);
+  const foundGoalCount = findings.findingsByPackage
+    .values()
+    .reduce((sum, packageFindings) => sum + packageFindings.goalCount, 0);
 
   if (end.goals !== foundGoalCount || end.errors !== findings.errorLineCount)
   {
@@ -324,7 +300,7 @@ const judgeProof = (proof: FinishedProof): ProofJudgement =>
     case 'timed_out':
       return { kind: 'undecided', answer: buildTimedOutAnswer(TOOL_STEP_TIMEOUT_SECONDS) };
     case 'refused':
-      if (end.exit_status === REFUSED_EXIT_STATUS && findings.crates.size > 0)
+      if (end.exit_status === REFUSED_EXIT_STATUS && findings.findingsByPackage.size > 0)
       {
         return { kind: 'refused', end: end };
       }
@@ -335,23 +311,23 @@ const judgeProof = (proof: FinishedProof): ProofJudgement =>
 
 const buildAcceptedAnswers = (toolProject: ToolProject, end: ProveEnd): CrateAnswer[] =>
 {
-  const crates = toolProject.crates;
-  const closures = buildCrateClosures(crates);
+  // Every crate of a package depends on all its package does, so the packages alone say what stands below each.
+  const closures = buildCrateClosures(toolProject.packages);
 
-  return crates.map((crate) =>
+  return toolProject.packages.map((entry) =>
   {
-    const closure = closures.get(crate.name);
+    const closure = closures.get(entry.name);
     const assumed = toReportedNames(end.assumed.filter((functionName) =>
     {
-      const declaringName = findAnsweringCrateName(toolProject, functionName.split('::')[0] ?? functionName);
+      const declaringName = findAnsweringPackageName(toolProject, functionName.split('::')[0] ?? functionName);
 
       // A function of a crate outside the project counts for each, since nothing says which one calls it.
       return declaringName === null || closure?.has(declaringName) === true;
     }));
 
     return {
-      name: crate.name,
-      version: crate.version,
+      name: entry.name,
+      version: entry.version,
       answer: {
         state: 'accepted',
         cause: {
@@ -363,14 +339,14 @@ const buildAcceptedAnswers = (toolProject: ToolProject, end: ProveEnd): CrateAns
   });
 };
 
-// The answer to a crate whose included file the proof could not read. Check reads every file of the crate, so a crate it
+// The answer to a package whose included file the proof could not read. Check reads every file of the package, so one it
 // names no error of has no fault, and one it refuses for its sources has, also where it lacks the included file. A fault
 // of the machine, which check names no crate for, leaves open whether it read this one.
-const buildIncludeAnswer = (crateName: PackageName, check: CheckRun | null): CheckAnswer =>
+const buildIncludeAnswer = (packageName: PackageName, check: CheckRun | null): CheckAnswer =>
 {
   if (check === null)
   {
-    throw new Error(`No check read the files that ${crateName} includes.`);
+    throw new Error(`No check read the files that ${packageName} includes.`);
   }
 
   if (check.end.kind === 'timed-out')
@@ -390,15 +366,15 @@ const buildIncludeAnswer = (crateName: PackageName, check: CheckRun | null): Che
     return buildNoVerdictAnswer('cargo-rattle did not say whether the compiler takes the files the code includes');
   }
 
-  const crateErrors = errors.value.filter((sourceError) => sourceError.error.crateName === crateName);
-  const rejection = crateErrors.find(isProofRejection);
+  const packageErrors = errors.value.filter((sourceError) => sourceError.error.crateName === packageName);
+  const rejection = packageErrors.find(isProofRejection);
 
   if (rejection !== undefined)
   {
     return buildSourceRejectedAnswer(rejection.error);
   }
 
-  const undecidedError = crateErrors[0] ?? errors.value.find((sourceError) => sourceError.ground === 'machine');
+  const undecidedError = packageErrors[0] ?? errors.value.find((sourceError) => sourceError.ground === 'machine');
 
   return undecidedError === undefined
     ? buildUnsupportedAnswer(['include'])
@@ -415,12 +391,12 @@ const toOpenGoal = (finding: CrateFindingGoal): OpenGoal =>
   };
 };
 
-// What refuses the crate comes first, since it holds whatever else the proof does not take. The included file comes next,
-// since the check that reads it can still refuse the crate. What leaves the crate undecided comes last, since every other
-// cause is an answer already.
+// What refuses the package comes first, since it holds whatever else the proof does not take. The included file comes
+// next, since the check that reads it can still refuse the package. What leaves the package undecided comes last, since
+// every other cause is an answer already.
 const buildOwnAnswer = (params: {
-  crateName: PackageName;
-  findings: CrateFindings;
+  packageName: PackageName;
+  findings: PackageFindings;
   check: CheckRun | null;
 }): DetailedAnswer =>
 {
@@ -445,7 +421,7 @@ const buildOwnAnswer = (params: {
 
   if (listFindingsOfKind(params.findings, 'unread-include').length > 0)
   {
-    return buildIncludeAnswer(params.crateName, params.check);
+    return buildIncludeAnswer(params.packageName, params.check);
   }
 
   const unsupportedSettings = listFindingsOfKind(params.findings, 'unsupported-setting');
@@ -494,24 +470,24 @@ type ProofAnswers = {
   truncatedErrors?: TruncatedErrors;
 };
 
-export type ProvedToolProgram = Omit<ProvedProgram, 'filePath'> & { crateName: PackageName; };
+export type ProvedToolProgram = Omit<ProvedProgram, 'filePath'> & { crateName: CrateName; };
 
 const listProvedPrograms = (toolProject: ToolProject, record: ProofRecord): ProvedToolProgram[] =>
 {
-  return listLinkedPrograms(toolProject).flatMap(({ crateName, name }) =>
+  return listPackagePrograms(toolProject).flatMap((crate) =>
   {
-    const verdict = record.programs[crateName]?.verdict;
+    const verdict = record.programs[crate.name]?.verdict;
 
-    return name === null || verdict === undefined
+    return verdict === undefined
       ? []
-      : [{ name: name, crateName: crateName, integrity: sha256HexToIntegrity(verdict) }];
+      : [{ name: crate.programName, crateName: crate.name, integrity: sha256HexToIntegrity(verdict) }];
   });
 };
 
 // The answer to each package of the project; fails with a fault of the toolchain, which says nothing about the project.
 export const readProofAnswers = (proof: FinishedProof, compilerIntegrity: Integrity): Result<ProofAnswers, string> =>
 {
-  const crates = proof.toolProject.crates;
+  const packages = proof.toolProject.packages;
   const compilerDigest = integrityToHexDigest(compilerIntegrity);
 
   if (proof.record.success && proof.record.value.compiler_sha256 !== compilerDigest)
@@ -530,7 +506,7 @@ export const readProofAnswers = (proof: FinishedProof, compilerIntegrity: Integr
     case 'undecided':
       return {
         success: true,
-        value: { crates: answerEachCrate(crates, judgement.answer), programs: [], findings: unknownFindings },
+        value: { crates: answerEachPackage(packages, judgement.answer), programs: [], findings: unknownFindings },
       };
     case 'proved':
       return {
@@ -544,15 +520,17 @@ export const readProofAnswers = (proof: FinishedProof, compilerIntegrity: Integr
     case 'refused':
     {
       const { errors_found: found, errors_listed: listed } = judgement.end;
-      const ownAnswers = new Map([...proof.report.findings.crates].map(([name, findings]) =>
+      const ownAnswers = new Map([...proof.report.findings.findingsByPackage].map(([packageName, findings]) =>
       {
-        return [name, buildOwnAnswer({ crateName: name, findings: findings, check: proof.check })] as const;
+        const answer = buildOwnAnswer({ packageName: packageName, findings: findings, check: proof.check });
+
+        return [packageName, answer] as const;
       }));
 
       return {
         success: true,
         value: {
-          crates: completeCrateAnswers(crates, ownAnswers),
+          crates: completeCrateAnswers(packages, ownAnswers),
           programs: [],
           findings: buildRefusedFindings(proof.report.findings, judgement.end),
           ...(found === null || found === 0 ? {} : { truncatedErrors: { found: found, listed: listed } }),

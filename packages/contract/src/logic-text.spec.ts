@@ -8,7 +8,7 @@ const listPieces = (text: string): string[] =>
 
   for (let piece = readLogicPiece(text, 0); piece !== null; piece = readLogicPiece(text, piece.end))
   {
-    const isOpen = (piece.kind === 'comment' || piece.kind === 'literal') && !piece.isClosed;
+    const isOpen = piece.kind !== 'plain' && piece.kind !== 'bracket' && !piece.isClosed;
 
     pieces.push(`${isOpen ? 'open ' : ''}${piece.kind} ${piece.text}`);
   }
@@ -35,8 +35,9 @@ describe('readLogicPiece', () =>
     [String.raw`x ≡ b'\''`, ['plain x ≡ ', String.raw`literal b'\''`]],
     // Behind another character of a name it is no byte.
     ["ab'('", ["plain ab'", 'bracket (', "plain '"]],
-    ['x.«a (b»', ['plain x.', 'literal «a (b»']],
-    ['«a (\nb', ['open literal «a (', 'plain \nb']],
+    ['x.«a (b»', ['plain x.', 'marked-name «a (b»']],
+    ['«a (\nb', ['open marked-name «a (', 'plain \nb']],
+    ["a\t-- (\n\tb'('\t", ['plain a\t', 'comment -- (', 'plain \n\t', "literal b'('", 'plain \t']],
   ])('reads %j', (text, pieces) =>
   {
     expect(listPieces(text)).toEqual(pieces);

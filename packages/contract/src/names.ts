@@ -190,6 +190,11 @@ export type PackageAtVersion = {
 
 const internalCrateNamePartsSchema = z.tuple([packageNameSchema, internalCrateFolderNameSchema]);
 
+type InternalCrateNameParts = {
+  packageName: PackageName;
+  folderName: InternalCrateFolderName;
+};
+
 // The name of an internal crate for the compiler: acme__http___codec for crates/codec of acme__http.
 export const internalCrateNameSchema = z.string()
   .max(CRATE_NAME_READ_MAX_LENGTH)
@@ -206,17 +211,12 @@ export const crateNameSchema = z.union([packageNameSchema, internalCrateNameSche
 export type CrateName = z.infer<typeof crateNameSchema>;
 
 // A text and no InternalCrateName yet, since it can be longer than any crate name.
-export const buildInternalCrateName = (params: {
-  packageName: PackageName;
-  folderName: InternalCrateFolderName;
-}): string =>
+export const buildInternalCrateName = (parts: InternalCrateNameParts): string =>
 {
-  return `${params.packageName}${INTERNAL_CRATE_SEPARATOR}${params.folderName}`;
+  return `${parts.packageName}${INTERNAL_CRATE_SEPARATOR}${parts.folderName}`;
 };
 
-export const splitInternalCrateName = (
-  name: InternalCrateName,
-): { packageName: PackageName; folderName: InternalCrateFolderName; } =>
+export const splitInternalCrateName = (name: InternalCrateName): InternalCrateNameParts =>
 {
   const [packageName, folderName] = internalCrateNamePartsSchema.parse(name.split(INTERNAL_CRATE_SEPARATOR));
 

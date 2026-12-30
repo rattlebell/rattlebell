@@ -15,6 +15,7 @@ import type { SpecProofSystem } from '../testing/proof-system.ts';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { programNameSchema } from '@rattlebell/contract/names';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { createCompilerStore } from '../lib/compiler-store.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.ts';
@@ -23,7 +24,6 @@ import { createOtherWaySearch } from '../resolve/published-program.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, SPEC_MAC_HOST } from '../testing/command-context.ts';
 import { specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
-import { toSpecName } from '../testing/dependency-commands.ts';
 import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-system.ts';
 import { listLeftWorkFolders, serveSpecHttp, serveSpecVersion } from '../testing/resolved-packages.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -182,13 +182,7 @@ describe('buildPublishedPrograms', () =>
   {
     const mac = await createSpecMac(() =>
     {
-      return Promise.resolve({
-        success: true,
-        value: {
-          kind: 'sources-rejected',
-          errors: [{ crateName: toSpecName('json'), message: 'expected `;`', place: null }],
-        },
-      });
+      return Promise.resolve(buildSpecSourcesRejected({ crateName: 'json', message: 'expected `;`' }));
     });
 
     expect(getSpecError(await mac.build(serveSpecHttp(), ['http']))).toEqual({

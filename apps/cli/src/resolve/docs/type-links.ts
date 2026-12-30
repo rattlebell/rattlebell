@@ -1,6 +1,6 @@
 import type { TypeUse } from '@rattlebell/contract/contracts-document';
 
-import { closingBracketsByOpening } from '@rattlebell/contracts-comparison/code-text';
+import { closingBracketsByOpening } from '@rattlebell/contract/source-text';
 
 import { getLastSegment, visitPathParts } from '../rattle-paths.ts';
 

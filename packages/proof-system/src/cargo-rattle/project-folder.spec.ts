@@ -12,10 +12,12 @@ import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtu
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { loadPackageTestFiles } from '../package-tests.ts';
+import { loadPackageTestFiles } from '../package/tests.ts';
 import { getRootCrate } from '../proof-project.ts';
 import { loadSourceTexts, loadToolText, writeToolProject } from './project-folder.ts';
 import {
+  addFiles,
+  addInternalCrates,
   addPrograms,
   appPackage,
   greetingPackage,
@@ -35,6 +37,9 @@ type SpecProject = {
   packagesFolderPath: string;
   folders: ToolFolders;
 };
+
+// An internal crate that nothing uses.
+const unusedCrateTexts = { codec: 'pub fn size() -> u8 {\n    1\n}\n' };
 
 const createSpecProject = async (): Promise<SpecProject> =>
 {
@@ -71,7 +76,7 @@ describe('writeToolProject', () =>
 
     const written = await writeSpecProject(buildProofToolProject(project), folders);
 
-    expect(written).toMatchObject({ success: true, value: { rootlessCrateNames: [] } });
+    expect(written).toMatchObject({ success: true, value: { rootlessPackageNames: [] } });
     expect(await listFolderFilePaths(folders.projectFolderPath)).toEqual([
       'Rattle.json',
       'acme__greeting/proofs/Lib.antt',
@@ -228,6 +233,43 @@ describe('writeToolProject', () =>
     ]);
   });
 
+  it('copies each internal crate from its folder in its package, and leaves out one of a dependency no crate reaches', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const project = await writeSampleProject(join(folderPath, 'packages'), [
+      addInternalCrates(greetingPackage, unusedCrateTexts),
+      addInternalCrates(shoutPackage, unusedCrateTexts),
+    ]);
+    const folders = getToolFolders(join(folderPath, 'work'), join);
+
+    expect(await writeSpecProject(buildToolProject(project), folders)).toMatchObject({
+      success: true,
+      value: { rootlessPackageNames: [] },
+    });
+    expect(await listFolderFilePaths(folders.projectFolderPath)).toEqual([
+      'Rattle.json',
+      'acme__greeting/proofs/Lib.antt',
+      'acme__greeting/src/lib.rt',
+      'acme__shout/proofs/Lib.antt',
+      'acme__shout/src/lib.rt',
+      'acme__shout___codec/proofs/Lib.antt',
+      'acme__shout___codec/src/lib.rt',
+    ]);
+
+    await writeSpecProject(buildTestToolProject(project, { found: [], faults: [] }), folders);
+
+    expect(await listFolderFilePaths(folders.projectFolderPath)).toEqual([
+      'Rattle.json',
+      'crates/codec/proofs/Lib.antt',
+      'crates/codec/src/lib.rt',
+      'dependencies/acme__greeting/Rattle.json',
+      'dependencies/acme__greeting/proofs/Lib.antt',
+      'dependencies/acme__greeting/src/lib.rt',
+      'proofs/Lib.antt',
+      'src/lib.rt',
+    ]);
+  });
+
   it('follows no link below tests/, which the test files name as a fault', async () =>
   {
     const { project, packagesFolderPath, folders } = await createSpecProject();
@@ -293,11 +335,6 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
     return written.value.proofInputDigest;
   };
 
-  const addFiles = (samplePackage: SamplePackage, files: Record<string, string>): SamplePackage =>
-  {
-    return { ...samplePackage, files: { ...samplePackage.files, ...files } };
-  };
-
   const buildFaultyProject = (project: ProofProject): ProofProject =>
   {
     return { ...project, programs: { ...project.programs, faults: ['bins/a is no program'] } };
@@ -318,6 +355,10 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
     { title: 'a library with programs', packages: [greetingPackage, shoutWithProgramsPackage] },
     { title: 'a program', packages: [greetingPackage, shoutPackage, appPackage] },
     { title: 'a package with tests', packages: [greetingWithTestsPackage, shoutWithTestsPackage] },
+    {
+      title: 'a library with an internal crate',
+      packages: [greetingPackage, addInternalCrates(shoutPackage, unusedCrateTexts)],
+    },
   ])('answers the same one for a proof, a build, and a run of tests of $title', async ({ packages }) =>
   {
     const digest = await computeSpecDigest({ packages: packages });
@@ -343,6 +384,7 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
   {
     const table = 'a text';
     const programs = { serve: 'fn main() {}\n' };
+    const shoutWithUnusedCratePackage = addInternalCrates(shoutPackage, unusedCrateTexts);
     const digests = await Promise.all([
       computeSpecDigest({ packages: specPackages }),
       computeSpecDigest({
@@ -360,6 +402,14 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
       }),
       computeSpecDigest({ packages: [greetingPackage, addPrograms(shoutPackage, programs)] }),
       computeSpecDigest({ packages: specPackages, changeProject: buildFaultyProject }),
+      computeSpecDigest({ packages: [greetingPackage, shoutWithUnusedCratePackage] }),
+      computeSpecDigest({
+        packages: specPackages,
+        changeProject: changeRoot({ internalCrates: { found: [], faults: ['crates/a is no crate'] } }),
+      }),
+      computeSpecDigest({
+        packages: [greetingPackage, addFiles(shoutWithUnusedCratePackage, { 'crates/codec/src/a.txt': table })],
+      }),
       computeSpecDigest({
         packages: specPackages,
         basis: { compilerIntegrity: buildSpecIntegrity('o') },

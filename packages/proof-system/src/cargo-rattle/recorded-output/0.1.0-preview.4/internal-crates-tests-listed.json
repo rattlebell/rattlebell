@@ -1,0 +1,53 @@
+{
+  "commands": [
+    {
+      "name": "test",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "is_ten: test",
+        "",
+        "1 test, 0 benchmarks",
+        "ends_louder: test",
+        "",
+        "1 test, 0 benchmarks",
+        "is_louder: test",
+        "is_quiet: test",
+        "",
+        "2 tests, 0 benchmarks",
+        "raises_what_it_hears: test",
+        "",
+        "1 test, 0 benchmarks"
+      ],
+      "stderr": [
+        "   Compiling acme__greeting v1.2.0 (dependencies/acme__greeting)",
+        "   Compiling acme__shout v1.2.0 (<work folder>/project)",
+        "    Finished `test` profile [unoptimized] target(s) in 0.68s",
+        "note: tests ran, and nothing was proved. A test tries the inputs that it names; `cargo-rattle prove` proves the contracts for all of them.",
+        "     Running unittests src/lib.rt (<work folder>/target/debug/test/harness_lib_acme__shout)",
+        "     Running unittests crates/finale/src/lib.rt (<work folder>/target/debug/test/harness_lib_acme__shout___finale)",
+        "     Running unittests crates/scale/src/lib.rt (<work folder>/target/debug/test/harness_lib_acme__shout___scale)",
+        "     Running tests/volumes.rt (<work folder>/target/debug/test/harness_test_volumes)"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "test",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "src/lib.rt - shout_volume (line 3): test",
+        "crates/scale/src/lib.rt - raise (line 1): test",
+        "crates/scale/src/lib.rt - raise (line 4): test",
+        "",
+        "3 tests, 0 benchmarks"
+      ],
+      "stderr": [],
+      "proofRecord": null
+    }
+  ]
+}
