@@ -41,11 +41,19 @@ export const formatAddCommand = (params: {
   return (flag === null ? words : [...words, flag]).join(' ');
 };
 
-// Without a name, the command that updates every package. The registry is the value of --registry the call needs, null
-// for none.
-export const formatUpdateCommand = (names: PackageName[], registry: string | null): string =>
+export const formatUpdateCommand = (params: {
+  options: Omit<CallOptions, 'registry'>;
+  // The value of --registry the call needs, null for none.
+  registry: string | null;
+  // Without one, the command updates every package.
+  names: PackageName[];
+}): string =>
 {
-  return ['bell update', ...listOptionWords({ registry: registry }), ...names.map(formatPackageDisplayName)].join(' ');
+  return [
+    'bell update',
+    ...listOptionWords({ ...params.options, registry: params.registry }),
+    ...params.names.map(formatPackageDisplayName),
+  ].join(' ');
 };
 
 // The command that moves each package a security advisory reaches, whichever one names it. The registry is the value of

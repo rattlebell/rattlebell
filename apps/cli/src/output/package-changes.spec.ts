@@ -4,7 +4,7 @@ import type { PackageChange } from '../lib/locked-packages.ts';
 
 import { toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
 import { drawSpecPlain } from '../testing/drawn-output.ts';
-import { buildChangeTable, listChangeBlocks } from './package-changes.ts';
+import { buildChangeTable, formatPackageMove, listChangeBlocks } from './package-changes.ts';
 
 const buildMove = (leftVersion: string, tookVersion: string): PackageChange =>
 {
@@ -15,6 +15,18 @@ const buildMove = (leftVersion: string, tookVersion: string): PackageChange =>
     tookVersion: toSpecVersion(tookVersion),
   };
 };
+
+describe('formatPackageMove', () =>
+{
+  it('names the package as a person writes it, then both versions', () =>
+  {
+    expect(formatPackageMove({
+      name: toSpecName('acme__file_path'),
+      from: toSpecVersion('1.0.0'),
+      to: toSpecVersion('1.1.0'),
+    })).toBe('@acme/file_path 1.0.0 → 1.1.0');
+  });
+});
 
 describe('buildChangeTable', () =>
 {

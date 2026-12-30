@@ -22,10 +22,9 @@ import type { Restore, RestoreNone } from '../resolve/bisect/restore.ts';
 import type { Block, OutputReader, RichText, StatusRow } from './blocks.ts';
 
 import { formatCount } from '../lib/format-count.ts';
-import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { describeCheckAnswer } from '../resolve/answer-text.ts';
 import { recordToAnswer } from '../resolve/bisect/found-culprits.ts';
-import { DIFF_COMMAND_TEXT } from '../resolve/contracts/diff-command.ts';
+import { formatDiffCommand } from '../resolve/contracts/diff-command.ts';
 import { isTimedOutPackage, listReachedPackages } from '../resolve/package-answers.ts';
 import {
   buildNext,
@@ -34,8 +33,8 @@ import {
   buildStatusRow,
   parseAsideProse,
   parseProse,
-  PROGRAM_CALL_START,
   shouldShowDetail,
+  toStepCommand,
 } from './blocks.ts';
 import { listContractChangeBlocks } from './contract-changes.ts';
 import { listFindingBlocks } from './finding-blocks.ts';
@@ -151,9 +150,12 @@ const buildComparisonBlock = (found: CulpritPackage, reader: OutputReader): Bloc
       };
     case 'not-compared':
     {
-      const callText = `${DIFF_COMMAND_TEXT} ${formatPackageArgument(name, lastGoodVersion)} ${
-        formatPackageArgument(name, firstBadVersion)
-      }`;
+      const callText = formatDiffCommand({
+        name: name,
+        before: lastGoodVersion,
+        after: firstBadVersion,
+        registry: null,
+      });
 
       return {
         kind: 'section',
@@ -297,7 +299,7 @@ const listNextBlocks = (restore: Restore): Block[] =>
   return restore.kind === 'command'
     ? [
       buildNext({
-        command: restore.command.slice(PROGRAM_CALL_START.length),
+        command: toStepCommand(restore.command),
         text: 'go back to the last version that proves',
       }),
     ]

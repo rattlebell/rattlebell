@@ -17,6 +17,7 @@ import type { CrateLinkChanges } from '../lib/links.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { OutputReader, StatusRow } from '../output/blocks.ts';
+import type { IsVersionHidden } from '../resolve/hidden-versions.ts';
 import type { AnsweredLockedVersion, LockedVersionReport } from '../resolve/locked-versions.ts';
 import type { ProjectMove } from '../resolve/project-move.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
@@ -46,6 +47,7 @@ import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNext, buildStatusRow } from '../output/blocks.ts';
 import { formatLockfileState, listInstallBlocks } from '../output/install-report.ts';
+import { hideVersions } from '../resolve/hidden-versions.ts';
 import { buildLockedVersionReport, listUnansweredPackages } from '../resolve/locked-versions.ts';
 import { buildReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { loadNeededReleaseAgeExclusions, resolveDependencies } from '../resolve/resolve.ts';
@@ -107,7 +109,10 @@ type InstallInputs = InstallFiles & {
   locals: Record<PackageName, LocalPackage>;
 };
 
-type InstallPlan = ProjectFilesPlan & Pick<Resolution, 'passedOver' | 'releaseAgeHold'>;
+export type InstallPlan = ProjectFilesPlan & Pick<Resolution, 'passedOver' | 'releaseAgeHold'>;
+
+// A frozen install runs no search, so its plan is none of these.
+export type ResolvedInstallPlan = InstallPlan & Pick<Resolution, 'requirements'>;
 
 export const planFrozenInstall = (inputs: InstallInputs): BellResult<InstallPlan> =>
 {
@@ -233,7 +238,7 @@ export const planResolvedInstall = async (params: {
   // The names that may move off their locks, under take only those of them that need a young version.
   released: Set<PackageName>;
   young: YoungVersionRule;
-}): Promise<BellResult<InstallPlan>> =>
+}): Promise<BellResult<ResolvedInstallPlan>> =>
 {
   // Settled before the resolution, because its compiler judges the versions.
   const toolchain = await loadProjectToolchainEntry(params);
@@ -348,6 +353,7 @@ export const planResolvedInstall = async (params: {
     value: {
       manifest: manifest,
       lockfile: lockfile,
+      requirements: resolution.value.requirements,
       passedOver: passedOver,
       releaseAgeHold: resolution.value.releaseAgeHold,
     },
@@ -489,22 +495,28 @@ export const loadFrozenInstall = async (params: {
   return { success: true, value: { ...checked, plan: plan.value, locals: inputs.value.locals } };
 };
 
-type CheckedInstallPlan = InstallPlan & {
-  report: LockedVersionReport;
-};
-
-export type ProjectInstall = {
+export type ProjectInstall<TPlan extends InstallPlan = InstallPlan> = {
   // The files of the project as the install found them.
   previous: InstallFiles;
-  // Each the one the project holds now.
-  manifest: ProjectManifest;
-  lockfile: LockfileFormat2;
+  // Its manifest and its lockfile are the ones the project holds now.
+  plan: TPlan;
   result: InstallResult;
   // The part of the result for a command whose own result leaves the packages out.
   report: InstallReport;
 };
 
-export type InstallParams = {
+export type ResolveInstall = (params: {
+  // The names that may move off their locks.
+  released: Set<PackageName>;
+  young: YoungVersionRule;
+  // Versions the resolution takes as never published. The check of the locked versions still finds them.
+  isVersionHidden?: IsVersionHidden;
+  // Resolved in place of the draft and the lockfile of the inputs, whose path dependencies its manifest keeps.
+  project?: { manifest: ProjectManifest; lockfile: LockfileFormat2; };
+}) => Promise<BellResult<ResolvedInstallPlan>>;
+
+// The plan can carry what its caller hangs on it.
+export type InstallParams<TPlan extends InstallPlan = InstallPlan> = {
   context: CommandContext;
   projectFolderPath: string;
   // Left out, the files count as they stand, and one from before bell 0.9.0 ends the install.
@@ -514,21 +526,18 @@ export type InstallParams = {
   loadToolchains?: LoadToolchains;
   // Both run again for an edit of the project made meanwhile, so neither holds on to a manifest or a lockfile.
   buildDraft: (manifest: ProjectManifest, lockfile: LockfileFormat2 | null) => ProjectManifest;
-  planInstall: (
-    inputs: InstallInputs,
-    resolveInstall: (released: Set<PackageName>, young: YoungVersionRule) => Promise<BellResult<InstallPlan>>,
-  ) => Promise<BellResult<InstallPlan>>;
+  planInstall: (inputs: InstallInputs, resolveInstall: ResolveInstall) => Promise<BellResult<TPlan>>;
 };
 
-type InstallPlanner = {
+type InstallPlanner<TPlan extends InstallPlan> = {
   loadDocument: LoadDocument;
   loadInputs: () => Promise<BellResult<InstallInputs>>;
-  prepare: (inputs: InstallInputs) => Promise<BellResult<{ plan: InstallPlan; checked: CheckedLockedVersions; }>>;
+  prepare: (inputs: InstallInputs) => Promise<BellResult<{ plan: TPlan; checked: CheckedLockedVersions; }>>;
 };
 
 // A preview and a write make the same decisions. When a project changes during an install, only the loaders
 // survive to the next attempt.
-const createInstallPlanner = (params: InstallParams): InstallPlanner =>
+const createInstallPlanner = <TPlan extends InstallPlan>(params: InstallParams<TPlan>): InstallPlanner<TPlan> =>
 {
   const loadDocument = params.loadDocument ?? buildRunDocumentLoader(params.context);
   const loadToolchains = params.loadToolchains ?? buildRunToolchainLoader(params.context);
@@ -545,9 +554,12 @@ const createInstallPlanner = (params: InstallParams): InstallPlanner =>
     },
     prepare: async (inputs) =>
     {
-      const plan = await params.planInstall(inputs, async (released, young) =>
+      const plan = await params.planInstall(inputs, async (resolveParams) =>
       {
-        const manifest = await loadMovedDraft(inputs, loadToolchains);
+        const resolvedInputs: InstallInputs = resolveParams.project === undefined
+          ? inputs
+          : { ...inputs, draft: resolveParams.project.manifest, lockfile: resolveParams.project.lockfile };
+        const manifest = await loadMovedDraft(resolvedInputs, loadToolchains);
 
         if (!manifest.success)
         {
@@ -556,13 +568,15 @@ const createInstallPlanner = (params: InstallParams): InstallPlanner =>
 
         return planResolvedInstall({
           context: params.context,
-          loadDocument: loadDocument,
+          loadDocument: resolveParams.isVersionHidden === undefined
+            ? loadDocument
+            : hideVersions(loadDocument, resolveParams.isVersionHidden),
           loadToolchains: loadToolchains,
           manifest: manifest.value,
-          lockfile: inputs.lockfile,
-          locals: inputs.locals,
-          released: released,
-          young: young,
+          lockfile: resolvedInputs.lockfile,
+          locals: resolvedInputs.locals,
+          released: resolveParams.released,
+          young: resolveParams.young,
         });
       });
 
@@ -582,30 +596,34 @@ const createInstallPlanner = (params: InstallParams): InstallPlanner =>
   };
 };
 
-const buildInstallReport = (context: CommandContext, plan: CheckedInstallPlan): InstallReport =>
+const buildInstallReport = (params: {
+  context: CommandContext;
+  plan: InstallPlan;
+  lockedVersions: LockedVersionReport;
+}): InstallReport =>
 {
   return {
-    ...plan.report,
-    passedOver: plan.passedOver,
+    ...params.lockedVersions,
+    passedOver: params.plan.passedOver,
     // Of the final manifest, whose range can admit less than the one the resolution read.
-    releaseAgeExclusion: plan.releaseAgeHold === null
+    releaseAgeExclusion: params.plan.releaseAgeHold === null
       ? null
       : buildReleaseAgeExclusion({
-        manifest: plan.manifest,
-        hold: plan.releaseAgeHold,
-        registry: findRegistryOption(context),
+        manifest: params.plan.manifest,
+        hold: params.plan.releaseAgeHold,
+        registry: findRegistryOption(params.context),
       }),
   };
 };
 
-type ProjectPreview = Omit<ProjectInstall, 'result'> & {
+type ProjectPreview<TPlan extends InstallPlan> = Omit<ProjectInstall<TPlan>, 'result'> & {
   wouldChangeLockfile: boolean;
 };
 
 // Even offline, a preview needs the documents alone. Stop before checking for archives or recording the project.
-export const previewProjectInstall = async (
-  params: InstallParams,
-): Promise<BellResult<ProjectPreview>> =>
+export const previewProjectInstall = async <TPlan extends InstallPlan>(
+  params: InstallParams<TPlan>,
+): Promise<BellResult<ProjectPreview<TPlan>>> =>
 {
   const planner = createInstallPlanner(params);
   const inputs = await planner.loadInputs();
@@ -633,22 +651,27 @@ export const previewProjectInstall = async (
     success: true,
     value: {
       previous: inputs.value,
-      manifest: plan.manifest,
-      lockfile: plan.lockfile,
+      plan: plan,
       wouldChangeLockfile: wouldChangeLockfile(inputs.value, plan.lockfile),
-      report: buildInstallReport(params.context, { ...plan, report: checked.report.value }),
+      report: buildInstallReport({ context: params.context, plan: plan, lockedVersions: checked.report.value }),
     },
   };
 };
 
 // An install whose packages stand in the store, before it writes a file of the project.
-export type PlannedChange = {
+export type PlannedChange<TPlan extends ProjectFilesPlan = ProjectFilesPlan> = {
   previous: InstallFiles;
-  plan: ProjectFilesPlan;
+  plan: TPlan;
   // The path dependencies of the plan.
   locals: InstallInputs['locals'];
   // Of the run, so a review reads no document a second time.
   loadDocument: LoadDocument;
+};
+
+// What an install writes, beside what it says of it.
+type PreparedInstall<TPlan extends InstallPlan, TReview> = TPlan & {
+  lockedVersions: LockedVersionReport;
+  review: TReview;
 };
 
 // Writes nothing unless the plan succeeds and its locked versions pass their report; then the record of the project,
@@ -656,11 +679,11 @@ export type PlannedChange = {
 // were, and a project that links into the store is recorded there, also after a failure halfway. The review stands
 // between the packages and the files, and runs again for an edit made meanwhile. One that fails ends the install before
 // it writes a file of the project, also after such an edit.
-export const installReviewedProject = async <TReview>(
-  params: InstallParams & {
-    reviewChange: (change: PlannedChange) => Promise<BellResult<TReview>>;
+export const installReviewedProject = async <TPlan extends InstallPlan, TReview>(
+  params: InstallParams<TPlan> & {
+    reviewChange: (change: PlannedChange<TPlan>) => Promise<BellResult<TReview>>;
   },
-): Promise<BellResult<ProjectInstall & { review: TReview; }>> =>
+): Promise<BellResult<ProjectInstall<TPlan> & { review: TReview; }>> =>
 {
   // Kept over every preparation: a review fails for Ctrl-C, and trying again after an edit would run past it.
   let reviewError: BellError | null = null;
@@ -670,7 +693,7 @@ export const installReviewedProject = async <TReview>(
 
   const updated = await updateProjectFilesAndThen({
     loadInputs: planner.loadInputs,
-    prepareUpdate: async (inputs): Promise<BellResult<CheckedInstallPlan & { review: TReview; }>> =>
+    prepareUpdate: async (inputs): Promise<BellResult<PreparedInstall<TPlan, TReview>>> =>
     {
       if (reviewError !== null)
       {
@@ -725,12 +748,15 @@ export const installReviewedProject = async <TReview>(
         return review;
       }
 
-      return { success: true, value: { ...plan, report: report.value, review: review.value } };
+      return {
+        success: true,
+        value: { ...plan, lockedVersions: report.value, review: review.value },
+      };
     },
     finish: async (update) =>
     {
-      const { previous, plan } = update;
-      const lostMacToolchain = formatLostMacToolchain(previous.lockfile, plan.lockfile);
+      const { lockfile } = update.plan;
+      const lostMacToolchain = formatLostMacToolchain(update.previous.lockfile, lockfile);
 
       if (lostMacToolchain !== null)
       {
@@ -740,7 +766,7 @@ export const installReviewedProject = async <TReview>(
       params.context.report({ kind: 'activity', label: 'Linking packages', progress: null });
 
       const targetFolderPaths = buildTargetFolderPaths({
-        lockfile: plan.lockfile,
+        lockfile: lockfile,
         projectFolderPath: params.projectFolderPath,
         getPackageFolderPath: params.context.store.getPackageFolderPath,
       });
@@ -763,14 +789,13 @@ export const installReviewedProject = async <TReview>(
   {
     return downloadedVersions.some((downloaded) => isDeepStrictEqual(downloaded, locked));
   });
-  const report = buildInstallReport(params.context, plan);
+  const report = buildInstallReport({ context: params.context, plan: plan, lockedVersions: plan.lockedVersions });
 
   return {
     success: true,
     value: {
       previous: previous,
-      manifest: plan.manifest,
-      lockfile: plan.lockfile,
+      plan: plan,
       result: {
         packages: plan.lockfile.packages,
         lockfileChanged: lockfileChanged,
@@ -905,7 +930,9 @@ export const installCommand: Command<'install', InstallCommandResult> = {
           return { success: false, error: changedError };
         }
 
-        return isFrozen ? planFrozenInstall(inputs) : resolveInstall(new Set(), { kind: 'wait' });
+        return isFrozen
+          ? planFrozenInstall(inputs)
+          : resolveInstall({ released: new Set(), young: { kind: 'wait' } });
       },
     });
 
@@ -914,7 +941,7 @@ export const installCommand: Command<'install', InstallCommandResult> = {
       return installed;
     }
 
-    const { manifest, previous, result } = installed.value;
+    const { previous, plan, result } = installed.value;
 
     if (previous.conflictText !== undefined)
     {
@@ -924,7 +951,7 @@ export const installCommand: Command<'install', InstallCommandResult> = {
       });
     }
 
-    return { success: true, value: { ...result, move: buildInstallMove(previous.move, manifest.rattle) } };
+    return { success: true, value: { ...result, move: buildInstallMove(previous.move, plan.manifest.rattle) } };
   },
   blocks: (result, reader) =>
   {

@@ -16,7 +16,6 @@ import type {
 } from '@rattlebell/resolver/version-refusals';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
-import { collectResults } from '@rattlebell/contract/errors';
 import {
   findOwnEntry,
   formatPackageDisplayName,
@@ -50,6 +49,7 @@ import type { LoadDocument, PassedOverVersion, PublishedVersionSearchResolved } 
 
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageArgument } from '../lib/package-arguments.ts';
+import { loadDocuments } from './load-documents.ts';
 import { searchPublishedVersions } from './resolve.ts';
 
 // One version of a package with the exact versions below it, as an install into an empty project would take them.
@@ -422,9 +422,7 @@ const loadCombinationsError = async (params: {
 {
   const combinations = listCountingCombinations(params.version, null);
   const combinedNames = [...new Set(combinations.flatMap(listPackageNames))].toSorted(compareCodeUnits);
-  const documents = collectResults(
-    await Promise.all(combinedNames.map((combinedName) => params.request.loadDocument(combinedName))),
-  );
+  const documents = await loadDocuments(params.request.loadDocument, combinedNames);
 
   if (!documents.success)
   {

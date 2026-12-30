@@ -24,7 +24,7 @@ A range resolves to the newest version of the registry that matches it and is no
 
 The search for these versions tries at most 20,000 of them. When it reaches that bound, the install fails with `resolution-gave-up`: it found no versions that fit together, and it did not prove that there are none. The message names the packages that contradicted each other most. Narrow the range on one of them in `rattlebell.json`, so that fewer versions fit, or force one range for the whole graph with an [override](#overrides); `bell info <name>` lists the versions of a package.
 
-A newer version inside a range can still break the proof of your project. When several packages moved at once and `bell check` now refuses the project, [bell bisect](/docs/finding-a-broken-update) finds the one at fault.
+A newer version inside a range can still break the proof of your project. `bell update` warns where one [promises less](/docs/installing#contracts-that-got-weaker) than the locked version. When several packages moved at once and `bell check` now refuses the project, [bell bisect](/docs/finding-a-broken-update) finds the one at fault.
 
 ## Overrides
 

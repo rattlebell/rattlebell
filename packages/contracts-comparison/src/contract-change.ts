@@ -136,3 +136,24 @@ export type ContractsComparison = {
   unchangedFunctionCount: number;
   unchangedTypeCount: number;
 };
+
+// Whether a change of the tier may take something from a caller. An unknown one may, since nothing tells that it does
+// not.
+const weakeningTiers: Record<ContractChangeTier, boolean> = {
+  breaking: true,
+  weaker: true,
+  unknown: true,
+  note: false,
+  added: false,
+};
+
+export const isWeakeningTier = (tier: ContractChangeTier): boolean =>
+{
+  return weakeningTiers[tier];
+};
+
+// In the order of the comparison, so what breaks callers stands first.
+export const listWeakeningChanges = ({ changes }: Pick<ContractsComparison, 'changes'>): ContractChange[] =>
+{
+  return changes.filter((change) => isWeakeningTier(change.tier));
+};

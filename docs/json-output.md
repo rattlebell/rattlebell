@@ -164,7 +164,7 @@ The results of `bell new` and of `bell init` name the project, the `files` the c
 
 With [bell update --latest](/docs/installing#move-past-a-range), `rangeChanges` lists the entries the command changed in `rattlebell.json`, each with the package `name`, the range `from` and the range `to`. It is empty when every range stayed the same, even if a locked version moved. An ordinary `bell update` omits this field.
 
-With [`bell update --dry-run`](/docs/installing#preview-an-update), `isDryRun` is `true` and `changes` lists the proposed package changes. With `--latest`, `rangeChanges` also shows the proposed ranges. `wouldChangeLockfile` tells you whether the update would write the lockfile. `lockfileChanged` is always `false` and `capabilities` is `null` because the preview skips the capability review. An update that installs packages omits `isDryRun` and `wouldChangeLockfile`.
+With [`bell update --dry-run`](/docs/installing#preview-an-update), `isDryRun` is `true` and `changes` lists the proposed package changes. With `--latest`, `rangeChanges` also shows the proposed ranges. `wouldChangeLockfile` tells you whether the update would write the lockfile. `lockfileChanged` is always `false` and `capabilities` is `null` because the preview skips the capability review. The [contracts](#the-contracts-of-an-update) are compared all the same. An update that installs packages omits `isDryRun` and `wouldChangeLockfile`.
 
 ## Versions held back
 
@@ -1074,6 +1074,64 @@ The `kind` of a `detail` is one of these:
 ```
 
 A newer `bell` can tell more kinds apart, so let a script pass over a `kind` it does not know.
+
+### The contracts of an update
+
+The result of [bell update](/docs/installing#contracts-that-got-weaker) holds in `contracts` what the comparison says of each package that moved, also with `--dry-run`. Its `packages` hold one entry for each, sorted by name, also for one whose contracts did not change:
+
+- `name`, `previousVersion`, and `version`: the package, the version it left, and the one it took.
+- `comparison`: its `kind` is `compared` or `not-compared`.
+- `diffCommand`: the call of [bell diff](/docs/comparing-contracts) for the two versions.
+
+One that is `compared` holds `before`, `after`, `changes`, `unchangedFunctionCount`, and `unchangedTypeCount`, as the result of `bell diff` does. All five tiers stand in `changes`, so a script picks those it asks for: `breaking`, `weaker`, and `unknown` are the ones the report lists.
+
+One that is `not-compared` tells nothing about its contracts, so never read it as unchanged. It holds:
+
+- `versionWithoutContracts`: the version whose contracts this run did not get, the earlier one where it got neither.
+- `cause`: `offline` for a run that asked nobody, `pending` for a document that is on its way, `none` where the registry has none, `not-found` where it does not know the version, or `request-failed` where it did not answer.
+- `reason` and `fix`: two texts for a person, why there is no comparison and what to run.
+
+`heldBack` is `null` without [`--no-weaker-contracts`](/docs/installing#take-no-weaker-contract). With it, it lists each package the option kept from the version the update would take, mostly a newer one, and is empty where it kept none:
+
+- `name`, `lockedVersion`, `tookVersion`, and `heldBackVersion`: the package, the version the lockfile held before, the one the update took, and the one it takes without the option.
+- `causes`: the versions left out that keep it back, at least one, each in the form of an entry of `packages`. One of another `name` means that this package has to move with the one held back. Where the locked version of a package could not be compared, one entry stands for all of its versions.
+- `isCauseKnown`: `false` where nothing tells which version left out keeps the package back. Then `causes` holds every version left out, and the first command `bell` tries for `updateCommand` names the package of each.
+- `fixedAdvisories`: the [security advisories](#security-advisories) the update fixes without the option and leaves with it. Each stands with the `name` and `version` it reaches and the `advisory` itself. The `name` can be another package, one that `heldBackVersion` drops or moves. An advisory stands at one entry of `heldBack`, or at each where nothing ties it to one.
+- `updateCommand`: a command that takes `heldBackVersion` on the project `updateCommandProject` names.
+- `updateCommandProject`: `updated` for the project the update leaves, against which `bell` tried the command. `previous` for the project from before the update, where no command that `bell` tried takes the version on the updated one. Then `updateCommand` is the call you made, without `--no-weaker-contracts` and `--dry-run`.
+
+```json
+{
+  "contracts": { "packages": [] },
+  "heldBack": [
+    {
+      "name": "json",
+      "lockedVersion": "1.0.0",
+      "tookVersion": "1.0.0",
+      "heldBackVersion": "1.1.0",
+      "causes": [
+        {
+          "name": "json",
+          "previousVersion": "1.0.0",
+          "version": "1.1.0",
+          "comparison": {
+            "kind": "not-compared",
+            "reason": "The registry has not made the contracts of json 1.1.0 yet.",
+            "versionWithoutContracts": "1.1.0",
+            "cause": "pending",
+            "fix": "Run `bell diff json@1.0.0 json@1.1.0`, which builds the contracts the registry lacks."
+          },
+          "diffCommand": "bell diff json@1.0.0 json@1.1.0"
+        }
+      ],
+      "isCauseKnown": true,
+      "fixedAdvisories": [],
+      "updateCommand": "bell update json",
+      "updateCommandProject": "updated"
+    }
+  ]
+}
+```
 
 ## What a package offers
 

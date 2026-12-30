@@ -32,12 +32,20 @@ import type { Block, RichText } from '../output/blocks.ts';
 import type { AnsweredLockedVersion, DeprecatedVersion } from '../resolve/locked-versions.ts';
 import type { PassedOverPackage } from '../resolve/resolve.ts';
 
+import { formatUpdateCommand } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { nameEachMissingDocument } from '../lib/offline.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadLocalPackages } from '../lib/project.ts';
-import { buildNext, buildNote, buildStatus, parseAsideProse, shouldShowDetail } from '../output/blocks.ts';
+import {
+  buildNext,
+  buildNote,
+  buildStatus,
+  parseAsideProse,
+  shouldShowDetail,
+  toStepCommand,
+} from '../output/blocks.ts';
 import { listDeprecatedBlocks } from '../output/install-report.ts';
 import { listDeprecatedVersions } from '../resolve/locked-versions.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions, planResolvedInstall } from './install.ts';
@@ -261,16 +269,19 @@ const listLatestSteps = (listed: OutdatedPackage[]): Block[] =>
         outdated.newestVersion,
         buildLatestRange(outdated.newestOutsideRange, outdated.lockedVersion),
       );
-  }).map((outdated) => formatPackageDisplayName(outdated.name));
+  }).map(({ name }) => name);
 
-  return names.length === 0
-    ? []
-    : [
-      buildNext({
-        command: ['update --latest', ...names].join(' '),
-        text: `try changing the ranges in ${MANIFEST_FILE_NAME}`,
-      }),
-    ];
+  if (names.length === 0)
+  {
+    return [];
+  }
+
+  return [
+    buildNext({
+      command: toStepCommand(formatUpdateCommand({ options: { latest: true }, registry: null, names: names })),
+      text: `try changing the ranges in ${MANIFEST_FILE_NAME}`,
+    }),
+  ];
 };
 
 export const outdatedCommand: Command<'outdated', OutdatedResult> = {
@@ -383,7 +394,11 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
     // A hidden package moves with the update as well.
     const isUpdateUseful = result.packages.some((outdated) => outdated.updateVersion !== outdated.lockedVersion);
     // With the same names, since the Update column holds what that call would lock.
-    const updateCommand = ['update', ...(result.namedPackages ?? []).map(formatPackageDisplayName)].join(' ');
+    const updateCommand = toStepCommand(formatUpdateCommand({
+      options: {},
+      registry: null,
+      names: result.namedPackages ?? [],
+    }));
 
     return [
       ...listOutdatedTables(listed),

@@ -210,9 +210,9 @@ const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
   };
 };
 
-const buildLockedGraph = (locked: AnsweredLockedVersion[]): VersionGraph =>
+export const buildLockedGraph = (locked: LockedRegistryVersion[]): VersionGraph =>
 {
-  return new Map(locked.map((answered) => [answered.name, { version: { version: answered.version } }]));
+  return new Map(locked.map(({ name, version }) => [name, { version: { version: version } }]));
 };
 
 const judgeLockedGraph = (params: {
@@ -460,7 +460,7 @@ export const listDeprecatedVersions = (locked: AnsweredLockedVersion[]): Depreca
 };
 
 // An unpublished version counts, since the project still builds with it.
-const listReachingAdvisories = (
+export const listReachingAdvisories = (
   locked: Pick<JudgedLockedVersion, 'name' | 'version' | 'listed'>,
 ): AffectedVersion[] =>
 {
@@ -558,7 +558,7 @@ const buildFixCommands = (params: {
     return [formatAdvisoryFixCommand(params.registry)];
   }
 
-  const updateCommand = formatUpdateCommand([params.fact.name], params.registry);
+  const updateCommand = formatUpdateCommand({ options: {}, registry: params.registry, names: [params.fact.name] });
 
   // An entry of failedProofDependencies holds one exact version, which no update moves, so the add first takes the
   // package to dependencies, under a range.

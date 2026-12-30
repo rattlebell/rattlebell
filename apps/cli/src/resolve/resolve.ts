@@ -61,11 +61,12 @@ import {
   listPublishedVersions,
 } from '@rattlebell/resolver/version-refusals';
 
-import type { DocumentReader } from './read-ahead.ts';
+import type { ReadAhead } from './read-ahead.ts';
 import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegistry } from './resolution-errors.ts';
 
-import { collectReachableNames } from '../lib/locked-packages.ts';
-import { createDocumentReader } from './read-ahead.ts';
+import { collectReachableNames, findLockedVersion } from '../lib/locked-packages.ts';
+import { loadDocuments } from './load-documents.ts';
+import { createReadAhead } from './read-ahead.ts';
 import {
   buildCombinationConflictError,
   buildResolutionGaveUpError,
@@ -92,6 +93,8 @@ export type PassedOverPackage = {
 export type Resolution = {
   // Without the toolchain, which the caller settled before.
   lockfile: LockfileFormat2;
+  // Every range on a package of the graph.
+  requirements: RangeRequirement[];
   // By name; a name that passed over no version stands not in it.
   passedOver: PassedOverPackage[];
   // null when the minimum release age kept no newer proved version out, or when no graph with one was found.
@@ -170,6 +173,8 @@ type Decision = {
 type VersionSearchResolved = {
   kind: 'resolved';
   decisions: Map<PackageName, Decision>;
+  // Every range on a package of the graph.
+  requirements: RangeRequirement[];
   // By name; a name that passed over no version stands not in it.
   passedOver: PassedOverPackage[];
 };
@@ -202,7 +207,7 @@ type SearchContext = Omit<ConflictContext, 'registry'> & {
   released: Set<PackageName>;
   requirements: DeclaredRequirement[];
   loadDocument: LoadDocument;
-  startDocuments?: DocumentReader['start'];
+  startDocuments?: ReadAhead<PackageName, BellResult<PackageDocument>>['start'];
   // Counted down by every search made from this context, beside the bound each search has of its own.
   budget: SearchBudget;
 };
@@ -874,7 +879,7 @@ const findPassedOverLockedVersion = (params: {
   combinationRefusals: Map<Version, MissingCombination>;
 }): PassedOverVersion | null =>
 {
-  const lockedVersion = findLockedRegistryPackage(params.context.locked, params.name)?.version ?? null;
+  const lockedVersion = findLockedVersion(params.context.locked, params.name);
   const locked = params.satisfying.find((version) => version.version === lockedVersion);
 
   if (locked === undefined || compareVersions(locked.version, params.decision.version.version) >= 0)
@@ -1006,7 +1011,11 @@ const buildResolvedLockfile = (params: {
 
 const searchReadingAhead = async (context: SearchContext): Promise<SearchOutcome<Decision, BellError>> =>
 {
-  const reader = createDocumentReader(context.loadDocument, context.fixedNames);
+  const reader = createReadAhead({
+    load: context.loadDocument,
+    getKey: (name: PackageName) => name,
+    knownKeys: context.fixedNames,
+  });
   const direct = new Set(context.requirements.map((requirement) => requirement.name));
 
   if (context.locked !== null)
@@ -1034,7 +1043,7 @@ const searchReadingAhead = async (context: SearchContext): Promise<SearchOutcome
   try
   {
     return await searchGraph(
-      { ...context, loadDocument: reader.loadDocument, startDocuments: reader.start },
+      { ...context, loadDocument: reader.load, startDocuments: reader.start },
       keepCandidates,
     );
   }
@@ -1056,6 +1065,7 @@ const searchVersions = async (context: SearchContext, readAhead = false): Promis
   return {
     kind: 'resolved',
     decisions: outcome.decisions,
+    requirements: outcome.requirements,
     passedOver: listPassedOverPackages({
       context: context,
       decisions: outcome.decisions,
@@ -1262,22 +1272,21 @@ const loadLiftingOverrides = async (
   names: Set<PackageName>,
 ): Promise<BellResult<Overrides>> =>
 {
-  const loadedDocuments = await Promise.all([...names].map((name) => loadDocument(name)));
-  const overrides: Overrides = {};
+  const documents = await loadDocuments(loadDocument, names);
 
-  for (const loaded of loadedDocuments)
+  if (!documents.success)
   {
-    if (!loaded.success)
-    {
-      return loaded;
-    }
-
-    const versions = listPublishedVersions(loaded.value).map((version) => version.version);
-
-    overrides[loaded.value.name] = versions.length === 0 ? anyVersionRange : rangeSchema.parse(versions.join(' || '));
+    return documents;
   }
 
-  return { success: true, value: overrides };
+  const overrides = documents.value.map((document): [PackageName, Range] =>
+  {
+    const versions = listPublishedVersions(document).map((version) => version.version);
+
+    return [document.name, versions.length === 0 ? anyVersionRange : rangeSchema.parse(versions.join(' || '))];
+  });
+
+  return { success: true, value: Object.fromEntries(overrides) };
 };
 
 type ProjectGraphSearchFound = {
@@ -1429,6 +1438,7 @@ export const resolveDependencies = async (params: ResolutionInputs): Promise<Bel
         success: true,
         value: {
           lockfile: buildResolvedLockfile({ root: params.root, fixed: fixed.value, decisions: search.decisions }),
+          requirements: search.requirements,
           passedOver: search.passedOver,
           releaseAgeHold: await loadReleaseAgeHold(context, search.decisions),
         },

@@ -169,7 +169,7 @@ const listCommandsAfterEntries = (params: {
 
   const namedNames = updateNames.length > NAMED_VERSION_MAX_COUNT ? [] : updateNames;
 
-  return [...addCommands, formatUpdateCommand(namedNames, params.registry)];
+  return [...addCommands, formatUpdateCommand({ options: {}, registry: params.registry, names: namedNames })];
 };
 
 export const buildReleaseAgeExclusion = (params: {

@@ -411,13 +411,20 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Update the locked packages to the newest versions their ranges admit and install them.',
-    usage: 'bell update [--latest] [--dry-run] [<name>...]',
+    usage: 'bell update [--latest] [--no-weaker-contracts] [--dry-run] [<name>...]',
     options: {
       latest: {
         type: 'boolean',
         default: false,
         description:
           'Allow newer releases beyond the ranges of direct registry dependencies and write the ranges that changed. Keep overrides, local dependencies and waivers as declared.',
+      },
+      'weaker-contracts': {
+        type: 'boolean',
+        default: null,
+        description: 'Take a version that weakens a contract too and warn of it, which an update does by default.',
+        negatedDescription:
+          'Take for each package the newest version that weakens no contract of the locked one, and say what this held back. A change nobody can judge counts as weaker, and so does a version whose contracts the registry does not serve.',
       },
       'dry-run': {
         type: 'boolean',
@@ -427,7 +434,8 @@ export const commandCatalogue = {
     },
     allowPositionals: true,
     guide: installingGuide,
-    note: 'Without a name, every package is updated.',
+    note:
+      'Without a name, every package is updated. It warns of each contract that breaks callers, promises less, or asks for more in the new versions, of each change nobody can judge, and of each package it could not compare, and refuses nothing for it. It compares texts and proves nothing.',
   },
   outdated: {
     group: 'packages',

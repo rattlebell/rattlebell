@@ -32,10 +32,10 @@ import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildFinishedDetail, FILE_PATH_VERSION, runFailedProofAdd } from '../testing/failed-proof-adds.ts';
 import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import { runSpecAdd } from '../testing/project-adds.ts';
+import { runSpecUpdate } from '../testing/project-updates.ts';
 import { getSpecLockedVersions } from '../testing/resolver-world.ts';
 import { addCommand } from './add.ts';
 import { installCommand } from './install.ts';
-import { updateCommand } from './update.ts';
 
 const YOUNG_HOURS_AGO = 5;
 
@@ -526,12 +526,7 @@ describe('addCommand without --allow-young', () =>
       json: buildLockedRegistryPackage('json', '1.0.0'),
     });
 
-    const updated = getSpecValue(
-      await updateCommand.run(
-        { options: { 'latest': false, 'dry-run': false }, positionals: ['json'] },
-        buildSpecCommandContext(),
-      ),
-    );
+    const updated = getSpecValue(await runSpecUpdate({ context: buildSpecCommandContext(), names: ['json'] }));
 
     expect(updated.releaseAgeExclusion).toEqual({
       versions: [{ name: 'json', version: '1.1.0', outgrownList: null }],

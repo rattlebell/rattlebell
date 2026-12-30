@@ -1,53 +1,68 @@
 import { describe, expect, it } from 'vitest';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
+import type { ReadAhead } from './read-ahead.ts';
 
-import { specDocumentError } from '../testing/resolver-world.ts';
-import { createDocumentReader } from './read-ahead.ts';
+import { createReadAhead } from './read-ahead.ts';
 
-const names = Array.from({ length: 12 }, (_, index) => packageNameSchema.parse(`package${index}`));
+const items = Array.from({ length: 12 }, (_, index) => `item${index}`);
 
-describe('createDocumentReader', () =>
+const createSpecReadAhead = (
+  load: (item: string) => Promise<string>,
+  knownKeys: string[] = [],
+): ReadAhead<string, string> =>
 {
-  it('bounds extra requests, skips fixed names and lets a current read pass the queue', async () =>
+  return createReadAhead({ load: load, getKey: (item: string) => item, knownKeys: new Set(knownKeys) });
+};
+
+describe('createReadAhead', () =>
+{
+  it('bounds extra requests, skips known keys and lets a current read pass the queue', async () =>
   {
     const gate = Promise.withResolvers<void>();
     const started: string[] = [];
-    const fixed = packageNameSchema.parse('local');
-    const reader = createDocumentReader(async (name) =>
+    const reader = createSpecReadAhead(async (item) =>
     {
-      started.push(name);
+      started.push(item);
       await gate.promise;
 
-      return { success: false, error: specDocumentError };
-    }, new Set([fixed]));
-    reader.start([fixed, ...names, ...names]);
+      return `answer of ${item}`;
+    }, ['known']);
+    reader.start(['known', ...items, ...items]);
 
-    expect(started).toEqual(names.slice(0, 8));
-    const last = packageNameSchema.parse('package11');
-    const answer = reader.loadDocument(last);
-    expect(started).toEqual([...names.slice(0, 8), last]);
+    expect(started).toEqual(items.slice(0, 8));
+    const answer = reader.load('item11');
+    expect(started).toEqual([...items.slice(0, 8), 'item11']);
     gate.resolve();
-    expect(await answer).toEqual({ success: false, error: specDocumentError });
+    expect(await answer).toBe('answer of item11');
     await reader.finish();
-    expect(started.toSorted()).toEqual(names.toSorted());
+    expect(started.toSorted()).toEqual(items.toSorted());
+  });
+
+  it('answers each item it newly took once, and none that was loaded, runs, or waits already', async () =>
+  {
+    const reader = createSpecReadAhead((item) => Promise.resolve(item), ['known']);
+    await reader.load('loaded');
+
+    expect(reader.start(['known', 'loaded', ...items, ...items])).toEqual(items);
+    expect(reader.start([...items, 'new'])).toEqual(['new']);
+    await reader.finish();
   });
 
   it('drops queued work and waits for active reads when the search stops early', async () =>
   {
     const gate = Promise.withResolvers<void>();
     const completed: string[] = [];
-    const reader = createDocumentReader(async (name) =>
+    const reader = createSpecReadAhead(async (item) =>
     {
       await gate.promise;
-      completed.push(name);
+      completed.push(item);
 
-      return { success: false, error: specDocumentError };
-    }, new Set());
-    reader.start(names);
+      return item;
+    });
+    reader.start(items);
     const finished = reader.finish();
     gate.resolve();
     await finished;
-    expect(completed).toEqual(names.slice(0, 8));
+    expect(completed).toEqual(items.slice(0, 8));
   });
 });

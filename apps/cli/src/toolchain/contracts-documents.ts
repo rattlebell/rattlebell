@@ -8,7 +8,6 @@ import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { compareContracts } from '@rattlebell/contracts-comparison/compare-contracts';
 import { buildContractsDocument } from '@rattlebell/proof-system/contracts-document';
 import { noPackagePrograms } from '@rattlebell/proof-system/package/programs';
 import { getRootCrate, toDependencyCrate } from '@rattlebell/proof-system/proof-project';
@@ -16,7 +15,7 @@ import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
-import type { ComparedVersion, VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
+import type { VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
@@ -30,6 +29,7 @@ import { createFolder } from '../lib/file-system.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
+import { compareLoadedContracts } from '../resolve/contracts/versions-comparison.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildNoToolchainListedError, findVersionToolchain } from '../resolve/toolchain-lock.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
@@ -37,6 +37,7 @@ import { buildUnansweredRunError, deriveSourcesTexts } from './project-build.ts'
 import { openBuildRun, openLockedToolchain, rootRunAtCrate, runProjectCommand, toBuildKey } from './project-run.ts';
 import { installBuildToolchain } from './project-toolchain.ts';
 import { findMissingBuildTexts, loadPublishedProject, resolveReportedPackage } from './published-project.ts';
+import { loadServedContracts } from './served-contracts.ts';
 
 type ContractsParams = {
   context: CommandContext;
@@ -223,46 +224,6 @@ const openVersionRun = async (
     : project;
 };
 
-// null offline, and where the registry has none, which a registry without the route says too.
-export const loadServedContracts = async (
-  params: PackageAtVersion & { context: CommandContext; },
-): Promise<BellResult<LoadedContracts | null>> =>
-{
-  if (params.context.offline !== null)
-  {
-    return { success: true, value: null };
-  }
-
-  params.context.report({
-    kind: 'activity',
-    label: `Asking the registry for the contracts of ${formatCrate(params)}`,
-    progress: null,
-  });
-
-  const reading = await params.context.registry.packages.getContractsDocument({
-    name: params.name,
-    version: params.version,
-  });
-
-  if (!reading.success)
-  {
-    return reading.error.code === 'not-found' ? { success: true, value: null } : reading;
-  }
-
-  switch (reading.value.state)
-  {
-    case 'available':
-      // The schema drops the state, which is no field of the document.
-      return {
-        success: true,
-        value: { origin: 'registry', document: contractsDocumentSchema.parse(reading.value) },
-      };
-    case 'pending':
-    case 'none':
-      return { success: true, value: null };
-  }
-};
-
 const buildVersionContracts = async (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
 {
   const resolved = await resolveReportedPackage({
@@ -316,9 +277,11 @@ const buildVersionContracts = async (params: VersionContractsParams): Promise<Be
     : document;
 };
 
-// The contracts of one published version, whatever its age and whether it is yanked: the document of the registry, and
-// where it holds none, one built on this machine. It reads and writes no folder of the user.
-export const loadVersionContracts = async (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
+// The document of the registry, and where it serves none, the one the caller builds on this machine.
+export const loadServedOrBuiltContracts = async (
+  params: PackageAtVersion & { context: CommandContext; },
+  build: () => Promise<BellResult<LoadedContracts>>,
+): Promise<BellResult<LoadedContracts>> =>
 {
   const served = await loadServedContracts(params);
 
@@ -327,9 +290,20 @@ export const loadVersionContracts = async (params: VersionContractsParams): Prom
     return served;
   }
 
-  return served.value === null
-    ? buildVersionContracts(params)
-    : { success: true, value: served.value };
+  switch (served.value.kind)
+  {
+    case 'served':
+      return { success: true, value: served.value.contracts };
+    case 'not-served':
+      return build();
+  }
+};
+
+// The contracts of one published version, whatever its age and whether it is yanked. It reads and writes no folder of
+// the user.
+export const loadVersionContracts = (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
+{
+  return loadServedOrBuiltContracts(params, () => buildVersionContracts(params));
 };
 
 // The contracts of the installed project as its files stand, or of a crate below it, with the toolchain the project pins
@@ -378,11 +352,6 @@ export const loadProjectContracts = async (
     : document;
 };
 
-const toComparedVersion = ({ document, origin }: LoadedContracts): ComparedVersion =>
-{
-  return { version: document.version, compiler: document.compiler, origin: origin };
-};
-
 // One after the other, since the second one finds the toolchain and the packages the first one downloaded. The later one
 // comes first, since it can be the project at hand, whose faults are the ones its author can mend.
 export const loadContractsComparison = async (params: {
@@ -399,17 +368,7 @@ export const loadContractsComparison = async (params: {
 
   const before = await params.loadBefore();
 
-  if (!before.success)
-  {
-    return before;
-  }
-
-  return {
-    success: true,
-    value: {
-      before: toComparedVersion(before.value),
-      after: toComparedVersion(after.value),
-      ...compareContracts(before.value.document, after.value.document),
-    },
-  };
+  return before.success
+    ? { success: true, value: compareLoadedContracts(before.value, after.value) }
+    : before;
 };
