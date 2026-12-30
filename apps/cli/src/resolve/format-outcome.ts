@@ -1,50 +1,15 @@
+import type { FormatResultProject as ReadFormatProject } from '@rattlebell/contract/format-command';
 import type { SourceFile } from '@rattlebell/proof-system/package/sources';
-import type { FormatAnswer, SourceTextPlace } from '@rattlebell/proof-system/proof-system';
+import type { FormatAnswer } from '@rattlebell/proof-system/proof-system';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
-type UnformattedFileRejected = {
-  kind: 'rejected';
-  path: string;
-  message: string;
-  place: SourceTextPlace | null;
-};
+// A reader also takes results from before bell gave the folder. The CLI always writes it.
+export type FormatResultProject = ReadFormatProject & { projectFolder: string; };
 
-// Its text changed while the formatter worked on it, so another run formats it.
-type UnformattedFileChanged = {
-  kind: 'changed-meanwhile';
-  path: string;
-};
-
-export type FormatResultProject = {
-  source: 'project';
-  // Absolute. Each file path below is relative to this folder.
-  projectFolder: string;
-  isCheck: boolean;
-  // Only for --diff, empty when the formatter would change nothing.
-  diff?: string;
-  fileCount: number;
-  // The files the run wrote; with --check those it would write.
-  changed: string[];
-  // With --check and --diff, a line in the original file for each entry of changed.
-  firstDifferences?: { path: string; line: number; }[];
-  // Left as they are: the first needs an edit, the second only another run.
-  failed: (UnformattedFileRejected | UnformattedFileChanged)[];
-  // Left as they are, through no fault of theirs.
-  skipped: { path: string; message: string; }[];
-  // Whether the formatter had the proof kit of the toolchain, without which it skips more files.
-  hasProofKit: boolean;
-};
-
-export type FormatResultStdin = {
-  source: 'stdin';
-  isCheck: boolean;
-  diff?: string;
-  isChanged: boolean;
-  text: string;
-};
-
-export type FormatResult = FormatResultProject | FormatResultStdin;
+type Failure = FormatResultProject['failed'][number];
+type UnformattedFileRejected = Extract<Failure, { kind: 'rejected'; }>;
+type UnformattedFileChanged = Extract<Failure, { kind: 'changed-meanwhile'; }>;
 
 // A file whose layout differs from the one of the formatter.
 export type FileChange = SourceFile & {
@@ -158,20 +123,4 @@ export const buildProjectFormatResult = (params: {
     skipped: params.joined.skipped,
     hasProofKit: params.hasProofKit,
   };
-};
-
-const hasDifference = (result: FormatResult): boolean =>
-{
-  return result.source === 'stdin' ? result.isChanged : result.changed.length > 0;
-};
-
-// 2 says that a run without --check mends everything.
-export const getFormatExitStatus = (result: FormatResult): number =>
-{
-  if (result.source === 'project' && result.failed.length > 0)
-  {
-    return 1;
-  }
-
-  return result.isCheck && hasDifference(result) ? 2 : 0;
 };
