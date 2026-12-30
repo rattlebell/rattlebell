@@ -1,4 +1,7 @@
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import type { PackageName } from '@rattlebell/contract/names';
+import type { Version } from '@rattlebell/contract/versions';
+
+import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { compareVersions } from '@rattlebell/contract/versions';
 
 import type { PackageChange } from '../lib/locked-packages.ts';
@@ -7,6 +10,12 @@ import type { Block } from './blocks.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { buildStatusRow } from './blocks.ts';
 import { buildLockfileRow, formatLockfileState } from './install-report.ts';
+
+// How a line of text starts that is about a package on its way from one version to another.
+export const formatPackageMove = (name: PackageName, from: Version, to: Version): string =>
+{
+  return `${formatPackageVersionDisplayName(name, from)} → ${to}`;
+};
 
 const formatPackageChange = (change: PackageChange, isDryRun: boolean): string =>
 {

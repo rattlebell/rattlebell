@@ -10,6 +10,7 @@ import type {
 
 import { formatCompilerText, isSameCompiler } from '@rattlebell/contract/compilers';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
+import { isWeakeningTier } from '@rattlebell/contracts-comparison/contract-change';
 
 import type { VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
 import type { Block, DetailedLine, OutputReader, RichText } from './blocks.ts';
@@ -20,7 +21,7 @@ import { formatSourceMessage } from '../resolve/answer-text.ts';
 import { buildAside, buildNote, buildStatus, shouldShowDetail } from './blocks.ts';
 import { getFindingsExitStatus, groupFindings, listGroupedFindingBlocks } from './finding-blocks.ts';
 
-const tierGroups = {
+export const tierGroups = {
   breaking: {
     state: 'broken',
     title: 'Breaks callers',
@@ -138,7 +139,12 @@ const describeChange = (change: ContractChange): { text: string; details: string
   }
 };
 
-const buildChangeLine = (change: ContractChange): DetailedLine =>
+// Its text is bare, so a line about several packages can name one before it.
+export type ChangeLine = DetailedLine & {
+  text: string;
+};
+
+export const buildChangeLine = (change: ContractChange): ChangeLine =>
 {
   const { text, details } = describeChange(change);
   const subjectText = `${change.subject === 'type' ? 'type ' : ''}${toOneLine(change.path)}`;
@@ -193,6 +199,11 @@ const buildSummaryBlock = (comparison: VersionsComparison, sides: ComparedSides)
   });
 };
 
+export const comparisonLimitsNote: Block = buildNote(
+  buildAside('This compares texts and proves nothing: whether a new clause implies the old one stays unknown'),
+  buildAside('Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause names'),
+);
+
 // What changed for a caller, what it can no longer rely on first, and then what the comparison cannot tell.
 export const listContractChangeBlocks = (params: {
   comparison: VersionsComparison;
@@ -200,9 +211,9 @@ export const listContractChangeBlocks = (params: {
   reader: OutputReader;
 }): Block[] =>
 {
-  const isHidden = (group: FindingGroup): boolean =>
+  const isHidden = (change: ContractChange): boolean =>
   {
-    return group.state === 'done' && !shouldShowDetail(params.reader);
+    return !isWeakeningTier(change.tier) && !shouldShowDetail(params.reader);
   };
 
   const groupedChanges = groupFindings({
@@ -215,16 +226,13 @@ export const listContractChangeBlocks = (params: {
     ...listGroupedFindingBlocks({
       groupedFindings: groupedChanges.map(({ group, items }) =>
       {
-        return { group: isHidden(group) ? { ...group, note: '`--verbose` lists them' } : group, items: items };
+        return { group: items.some(isHidden) ? { ...group, note: '`--verbose` lists them' } : group, items: items };
       }),
       formatItemCount: (changes) => formatCount(changes.length, 'change', 'changes'),
-      buildLines: (change) => isHidden(tierGroups[change.tier]) ? [] : [buildChangeLine(change)],
+      buildLines: (change) => isHidden(change) ? [] : [buildChangeLine(change)],
     }),
     buildSummaryBlock(params.comparison, params.sides),
-    buildNote(
-      buildAside('This compares texts and proves nothing: whether a new clause implies the old one stays unknown'),
-      buildAside('Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause names'),
-    ),
+    comparisonLimitsNote,
   ];
 };
 

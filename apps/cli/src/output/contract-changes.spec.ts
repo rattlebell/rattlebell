@@ -7,9 +7,10 @@ import type { OutputReader } from './blocks.ts';
 
 import { specCompiler, specOtherCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { contractChangeTiers, isWeakeningTier } from '@rattlebell/contracts-comparison/contract-change';
 
 import { drawSpecPerson, drawSpecPlain } from '../testing/drawn-output.ts';
-import { getContractChangesExitStatus, listContractChangeBlocks } from './contract-changes.ts';
+import { getContractChangesExitStatus, listContractChangeBlocks, tierGroups } from './contract-changes.ts';
 
 const buildSpecComparison = (changes: ContractChange[], afterCompiler = specCompiler): VersionsComparison =>
 {
@@ -247,6 +248,14 @@ ${LIMIT_LINES}`,
     now: n > 0
         No contract changed[2J
 `);
+  });
+});
+
+describe('tierGroups', () =>
+{
+  it.each(contractChangeTiers)('asks for care with the tier %s exactly where it weakens a contract', (tier) =>
+  {
+    expect(tierGroups[tier].state !== 'done').toBe(isWeakeningTier(tier));
   });
 });
 
