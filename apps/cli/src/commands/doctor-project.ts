@@ -68,20 +68,24 @@ const checkProjectToolchains = async (params: {
 {
   const { context, plan } = params;
 
-  if (plan.manifest.rattle === null)
-  {
-    return { success: true, value: { lockedToolchain: 'none', missing: [] } };
-  }
-
-  const { key, mac, locked } = getFetchToolchains({
+  const selection = getFetchToolchains({
     context: context,
-    pin: plan.manifest.rattle,
-    lockfile: plan.lockfile,
+    projectFolderPath: params.folderPath,
+    plan: plan,
+    target: null,
     isBuildOnly: params.isBuildOnly,
   });
-  const missing: MissingPart[] = [];
 
-  for (const archive of mac === null ? [key] : [key, toLockedBuild(mac)])
+  if (!selection.success)
+  {
+    return selection;
+  }
+
+  const { linux, mac } = selection.value;
+  const missing: MissingPart[] = [];
+  const archives = [...(linux === null ? [] : [linux.key]), ...(mac === null ? [] : [toLockedBuild(mac)])];
+
+  for (const archive of archives)
   {
     for (const kind of await findMissingArchiveKinds(context.compilers, archive))
     {
@@ -89,7 +93,7 @@ const checkProjectToolchains = async (params: {
     }
   }
 
-  if (params.usesDocker)
+  if (linux !== null && params.usesDocker)
   {
     const image = await loadDockerImageState({
       context: context,
@@ -109,9 +113,14 @@ const checkProjectToolchains = async (params: {
     }
   }
 
+  const locked = linux?.locked ?? mac;
+
   return {
     success: true,
-    value: { lockedToolchain: locked.proofKitIntegrity === null ? 'build' : 'proof-kit', missing: missing },
+    value: {
+      lockedToolchain: locked === null ? 'none' : locked.proofKitIntegrity === null ? 'build' : 'proof-kit',
+      missing: missing,
+    },
   };
 };
 

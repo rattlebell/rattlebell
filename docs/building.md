@@ -198,6 +198,8 @@ bell build --target aarch64-darwin
 
 On a Mac with Apple silicon, `bell build --target aarch64-darwin` compiles without Docker and leaves programs this Mac runs itself. [bell run](/docs/running#where-the-program-runs) takes the same option, and both take [--release](#development-and-release) beside it. Both use the [toolchain for a Mac](/docs/toolchains#toolchains-for-a-mac) of the pinned release, which the first command above installs and locks. Not every release has one.
 
+If the project already locks a Mac build, [bell fetch --target aarch64-darwin](/docs/offline#prepare-a-native-mac-build) prepares the project for offline use without Docker.
+
 **A program for a Mac is tested, not proved.** No proof covers it, and the platform never counts it as accepted. `bell build` says so when it ends, and with `--json` the result holds `"assurance": "tested-not-proved"`. [bell check](/docs/checking), [bell prove](/docs/proving), and [bell test](/docs/testing) take no `--target`: on every machine they speak of the project on x86-64 Linux.
 
 The Mac needs:

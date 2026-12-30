@@ -51,7 +51,7 @@ const fetchOn = async (machine: SpecMachine, isBuildOnly = false) =>
 {
   const fetched = getSpecValue(
     await fetchCommand.run(
-      { options: { 'build-only': isBuildOnly }, positionals: [] },
+      { options: { 'build-only': isBuildOnly, target: null }, positionals: [] },
       machine.buildContext({ isOffline: false }),
     ),
   );

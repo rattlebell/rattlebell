@@ -11,7 +11,7 @@ bell check --offline
 
 ## bell fetch
 
-Run `bell fetch` in a project while you have a network. It loads what `rattlebell.lock` names, and what the commands of the project need beyond it:
+Run `bell fetch` in a project while you have a network. By default it loads what `rattlebell.lock` names, and what the commands of the project need beyond it:
 
 - the document of each package, which lists its versions with their yanks and their state in the [platform checks](/docs/platform-checks);
 - the tarball of each package, into [the store](/docs/installing#the-store);
@@ -23,11 +23,27 @@ It takes the lockfile as it stands and changes no file of the project. Where `ra
 
 A toolchain with its proof kit takes about 3.3 GB. What the machine holds already is not loaded again, except the documents and the list of the toolchains, which can change. So a second `bell fetch` is quick, and one that broke off goes on with what is still missing.
 
-A project without a [pin](/docs/toolchains#the-pin) gets its packages alone, and one whose lockfile locks no proof kit cannot be checked offline. `bell fetch` says so in both cases. With `--json`, the result names all it loaded; see [What a fetch loaded](/docs/json-output#what-a-fetch-loaded).
+Without `--target`, a project without a [pin](/docs/toolchains#the-pin) gets its packages alone, and one whose lockfile locks no proof kit cannot be checked offline. `bell fetch` says so in both cases. With `--json`, the result names all it loaded; see [What a fetch loaded](/docs/json-output#what-a-fetch-loaded).
 
-On a machine that cannot run the compiler, such as one with Windows on ARM or one where Docker does not answer, `bell fetch` in a project with a pin ends with that error. By then it has loaded the documents, the tarballs, and the list of the toolchains, so `bell install --offline` works there all the same.
+When fetching the Linux toolchain on a machine that cannot run the compiler, such as one with Windows on ARM or one where Docker does not answer, `bell fetch` in a project with a pin ends with that error. By then it has loaded the documents, the tarballs, and the list of the toolchains, so `bell install --offline` works there all the same.
 
 On Apple silicon, `bell fetch` brings the native Mac toolchain first if the lockfile names one. It [checks x86-64 emulation](/docs/building#faults-of-the-emulation) in the Docker image before downloading a missing Linux toolchain or proof kit. If that check fails, you can still use the native Mac toolchain.
+
+## Prepare a native Mac build
+
+If the project already [locks a Mac toolchain](/docs/lockfile#mactoolchain), fetch just that build and the project's packages while online. This skips Docker, the Linux compiler and the proof kit.
+
+```sh
+bell fetch --target aarch64-darwin
+bell install --offline
+bell build --target aarch64-darwin --offline
+```
+
+You can fetch the Mac build on any machine. To [build and run natively](/docs/building#build-natively-on-a-mac) you need a Mac with Apple silicon. Adding `--build-only` downloads the same files because the Mac toolchain has no proof kit.
+
+An explicit target requires a pin and a matching lock. To add a missing Mac build to the lockfile, run `bell toolchain install --target aarch64-darwin` online. A fetch never adds it.
+
+With `--target x86_64-linux`, even on a Mac, the fetch leaves out the Mac build. It still prepares Docker where needed. Add `--build-only` to skip the Linux proof kit.
 
 ## Prepare for offline builds and tests
 

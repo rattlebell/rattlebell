@@ -53,14 +53,22 @@ const waivingManifest = buildSpecCrateManifest({
   rattle: SPEC_PIN,
 });
 
-const runFetch = (context: CommandContext, isBuildOnly = false): Promise<BellResult<FetchResult>> =>
+const runFetch = (
+  context: CommandContext,
+  isBuildOnly = false,
+  target: string | null = null,
+): Promise<BellResult<FetchResult>> =>
 {
-  return fetchCommand.run({ options: { 'build-only': isBuildOnly }, positionals: [] }, context);
+  return fetchCommand.run({ options: { 'build-only': isBuildOnly, target: target }, positionals: [] }, context);
 };
 
-const runFetchOn = (machine: SpecMachine, isBuildOnly = false): Promise<BellResult<FetchResult>> =>
+const runFetchOn = (
+  machine: SpecMachine,
+  isBuildOnly = false,
+  target: string | null = null,
+): Promise<BellResult<FetchResult>> =>
 {
-  return runFetch(machine.buildContext({ isOffline: false }), isBuildOnly);
+  return runFetch(machine.buildContext({ isOffline: false }), isBuildOnly, target);
 };
 
 // Locks the toolchain for a Mac beside the one of the pin, as another machine did.
@@ -102,6 +110,129 @@ describe('fetchCommand', () =>
   beforeEach(() =>
   {
     serveSpecLockedApp();
+  });
+
+  it('fetches the locked Mac build and packages without probing Docker, Python or the Linux compiler', async () =>
+  {
+    const docker = await createSpecDocker('exit 1');
+    const { folderPath, machine } = await createSpecCheckout({
+      host: SPEC_CONTAINER_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+    });
+    await lockMacToolchain(folderPath);
+    const lockfile = await readFile(join(folderPath, 'rattlebell.lock'), 'utf8');
+    const manifest = await readFile(join(folderPath, 'rattlebell.json'), 'utf8');
+    const before = await readdir(folderPath, { recursive: true });
+
+    const fetched = getSpecValue(await runFetchOn(machine, false, 'aarch64-darwin'));
+
+    expect(fetched).toMatchObject({
+      target: 'aarch64-darwin',
+      downloaded: ['geometry', 'shapes'],
+      toolchain: null,
+      macToolchain: { toolchain: specLockedMacBuild, installed: true, proofKit: null },
+      image: null,
+    });
+    expect(fetched).not.toHaveProperty('isBuildOnly');
+    expect(listArchiveRequests()).toEqual([archivePaths[2]]);
+    expect(countToolchainLists()).toBe(1);
+    const { plain, person } = drawSpecResult(fetchCommand, fetched);
+
+    expect(plain).toContain('bell build --target aarch64-darwin --offline');
+    expect(person).toContain('b build --target aarch64-darwin --offline');
+
+    for (const text of [plain, person])
+    {
+      expect(text).toContain('for macOS on Apple silicon');
+      expect(text).not.toContain('pins no toolchain');
+      expect(text).not.toContain('locks no proof kit');
+    }
+
+    fakeRegistry.requests.splice(0);
+    expect(getSpecValue(await runFetchOn(machine, true, 'aarch64-darwin'))).toMatchObject({
+      isBuildOnly: true,
+      target: 'aarch64-darwin',
+      downloaded: [],
+      toolchain: null,
+      macToolchain: { installed: false },
+      image: null,
+    });
+    expect(listArchiveRequests()).toEqual([]);
+    expect(countToolchainLists()).toBe(1);
+    expect(await readdir(docker.folderPath)).not.toContain('calls');
+    expect(await readFile(join(folderPath, 'rattlebell.lock'), 'utf8')).toBe(lockfile);
+    expect(await readFile(join(folderPath, 'rattlebell.json'), 'utf8')).toBe(manifest);
+    expect(await readdir(folderPath, { recursive: true })).toEqual(before);
+  });
+
+  it('can stage the Mac build on Linux without downloading the Linux archives', async () =>
+  {
+    const { folderPath, machine } = await createSpecCheckout();
+    await lockMacToolchain(folderPath);
+
+    expect(getSpecValue(await runFetchOn(machine, false, 'aarch64-darwin'))).toMatchObject({
+      toolchain: null,
+      macToolchain: { toolchain: specLockedMacBuild, installed: true },
+      image: null,
+    });
+    expect(listArchiveRequests()).toEqual([archivePaths[2]]);
+
+    fakeRegistry.requests.splice(0);
+    const full = getSpecValue(await runFetchOn(machine));
+
+    expect(full).not.toHaveProperty('target');
+    expect(full.downloaded).toEqual([]);
+    expect(listArchiveRequests()).toEqual([archivePaths[0], archivePaths[1]]);
+  });
+
+  it('keeps the Docker image but leaves out the Mac build for an explicit Linux target', async () =>
+  {
+    const docker = await createSpecDocker(pullsImageScript);
+    const { folderPath, machine } = await createSpecCheckout({
+      host: SPEC_MAC_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+    });
+    await lockMacToolchain(folderPath);
+
+    expect(getSpecValue(await runFetchOn(machine, true, 'x86_64-linux'))).toMatchObject({
+      target: 'x86_64-linux',
+      isBuildOnly: true,
+      toolchain: { installed: true, proofKit: null },
+      macToolchain: null,
+      image: { reference: compilerImage.reference, isPulled: true },
+    });
+    expect(listArchiveRequests()).toEqual([archivePaths[0]]);
+  });
+
+  it('refuses a missing Mac lock before downloading tarballs or toolchains', async () =>
+  {
+    const { machine } = await createSpecCheckout();
+
+    const error = getSpecError(await runFetchOn(machine, false, 'aarch64-darwin'));
+
+    expect(error.code).toBe('toolchain-not-installed');
+    expect(error.fix).toContain('bell toolchain install --target aarch64-darwin');
+    expect(error.fix).toContain('bell fetch --target aarch64-darwin');
+    expect(fakeRegistry.requests.map((request) => `${request.method} ${request.path}`).toSorted()).toEqual([
+      buildSpecDocumentRoute('geometry'),
+      buildSpecDocumentRoute('shapes'),
+    ]);
+  });
+
+  it.each(['aarch64-darwin', 'x86_64-linux'])('requires a pin for an explicit target %s', async (target) =>
+  {
+    const { machine } = await createSpecCheckout({ manifest: { ...specLockedAppManifest, rattle: null } });
+
+    expect(getSpecError(await runFetchOn(machine, false, target)).code).toBe('toolchain-not-pinned');
+    expect(listArchiveRequests()).toEqual([]);
+  });
+
+  it('rejects an unknown target before making a request', async () =>
+  {
+    const { machine } = await createSpecCheckout();
+
+    expect(getSpecError(await runFetchOn(machine, false, 'unknown')).code).toBe('invalid-request');
+    expect(fakeRegistry.requests).toEqual([]);
   });
 
   it('brings the packages and the whole release, and changes no file of the project', async () =>
