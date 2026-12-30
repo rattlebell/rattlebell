@@ -16,6 +16,8 @@ Run it in a project after `bell install`. `bell build` compiles the project and 
 
 A library without a program leaves none: `bell build` then says that it compiled.
 
+A build also compiles every [internal crate](/docs/manifest#internal-crates) of the project, one that nothing uses included. An error in one belongs to its package, at a place such as `crates/codec/src/lib.rt:4:5`.
+
 For a program of the project, [bell run](/docs/running) builds in the same way and then starts it, on a machine that does not run it itself in Docker.
 
 It proves nothing. [bell test](/docs/testing) tries your code on the inputs your tests name, [bell prove](/docs/proving) shows the goals that stay open while you write, and [bell check](/docs/checking) gives the verdict.

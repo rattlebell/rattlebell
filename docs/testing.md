@@ -52,15 +52,17 @@ When the project holds other packages than `rattlebell.lock` locks, `bell test` 
 
 `bell test` builds the project and runs, in this order:
 
-- the functions marked `#[test]` in `src/`, and in the [programs below `bins/`](/docs/manifest#programs);
-- the functions marked `#[test]` in the files of `tests/`. Each file right in that folder is a program of its own, which sees only what your package exports, as a package that depends on it does. A folder with a `main.rt`, such as `tests/volume/main.rt`, counts as one file, `volume`. What several files share stands in a folder of its own, such as `tests/common/mod.rs`, which each of them names with `mod common;`;
-- the examples in the docs of a library, the code blocks of its `///` and `//!` comments.
+- the functions marked `#[test]` in `src/`, in the [internal crates](/docs/manifest#internal-crates), and in the [programs below `bins/`](/docs/manifest#programs);
+- the functions marked `#[test]` in the files of `tests/`. Each file right in that folder is a program of its own, which sees only what your package exports, as a package that depends on it does. Unlike such a package, it can also use the internal crates, by names such as `acme__http___codec`. A folder with a `main.rt`, such as `tests/volume/main.rt`, counts as one file, `volume`. What several files share stands in a folder of its own, such as `tests/common/mod.rs`, which each of them names with `mod common;`;
+- the examples in the docs of the library and of each internal crate, the code blocks of their `///` and `//!` comments.
 
 The tests of a package you depend on never run. A test uses what the package itself depends on, in `dependencies` and the lists beside it; a list for the tests alone does not exist yet.
 
 A proof takes the test functions in `src/` for code like any other. So a test there has to keep the `requires` of each function it calls: one that breaks it on purpose, to see the function panic, passes here and stays an open goal of `bell prove`.
 
 A mistake in the sources ends the command with [build-failed](/docs/errors) and the place of each error, also one in a test. So does a link in `tests/`, at any depth, since `bell` reads no link and a test it left out in silence would look like one that passed. A link whose name starts with a dot, or that stands in a folder with such a name, is left out.
+
+An internal crate has no `tests/` of its own. `bell test` refuses a folder such as `crates/codec/tests/` with `build-failed`, for the same reason: "no test run takes the folder crates/codec/tests, since the test files of a package stand in its own folder tests". Move the files into `tests/` of the package.
 
 ## Choose the tests
 
@@ -87,13 +89,13 @@ bell test --ignored
 ```
 
 - **A name** keeps the tests whose name holds that text, wherever it stands in it: `rounds` runs `tests::rounds_an_odd_number_up`.
-- **`--exact`** requires the full name of a test function, including any module names. If several targets have a function with that name, give a target too.
-- **`--lib`** keeps the tests of the library, **`--bin`** those of one program, by the name [bell run](/docs/running#several-programs) knows it by, and **`--test`** those of one file of `tests/`, named without its ending. Each leaves the examples in the docs out.
-- **`--doc`** runs only the examples in the docs of the library. You can give it a name to narrow the selection, just as with `--lib`, `--bin`, or `--test`. Choose one of those four targets per call. A program has no library examples.
+- **`--exact`** requires the full name of a test function, including any module names. If several targets have a function with that name, give a target too. `--lib` takes the library and every internal crate, so two of these can still share a name.
+- **`--lib`** keeps the tests of the library and of every internal crate, **`--bin`** those of one program, by the name [bell run](/docs/running#several-programs) knows it by, and **`--test`** those of one file of `tests/`, named without its ending. Each leaves the examples in the docs out.
+- **`--doc`** runs only the examples in the docs of the library and of every internal crate. You can give it a name to narrow the selection, just as with `--lib`, `--bin`, or `--test`. Choose one of those four targets per call. The examples in the docs of a program never run.
 - **`--include-ignored`** also runs the tests marked `#[ignore]`, which are left out otherwise, such as one that takes an hour. An example in the docs marked `ignore` stays left out, so `--doc` takes no `--include-ignored`.
 - **`--ignored`** runs only the test functions marked `#[ignore]`. Choose one of `--ignored` and `--include-ignored`.
 
-Both `--exact` and `--ignored` leave out examples in the docs and cannot go with `--doc`. You can combine them. For example, `bell test --lib --ignored --exact tests::slow` runs only the ignored function called `tests::slow` in the library.
+Both `--exact` and `--ignored` leave out examples in the docs and cannot go with `--doc`. You can combine them. For example, `bell test --lib --ignored --exact tests::slow` runs only the ignored functions called `tests::slow` in the library and the internal crates.
 
 `bell` hands nothing on to the program that runs the tests: a call such as `bell test -- --nocapture` ends with `invalid-request`. What a failed test printed stands in the output without it.
 
