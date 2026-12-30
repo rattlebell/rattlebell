@@ -31,18 +31,18 @@ const keepsEveryCall: Record<MutationKind, boolean> = {
   result: false,
 };
 
-// Whether a finding could be about either of the two, or one could change what the proof says of the other.
-const areInConflict = (left: Mutant, right: Mutant): boolean =>
+// Const functions cannot share a batch. A finding under a shared proof name can be about either function,
+// whatever edit we try next.
+const blocksProofName = (member: Mutant, proofName: string): boolean =>
 {
-  const [leftFunction, rightFunction] = [left.mutatedFunction, right.mutatedFunction];
+  return member.mutatedFunction.isConst || canShareSubject(member.mutatedFunction.proofName, proofName);
+};
 
-  // The proof of other code may need the value of a const fn.
-  return leftFunction.isConst
-    || rightFunction.isConst
-    || canShareSubject(leftFunction.proofName, rightFunction.proofName)
-    || (left.place.path === right.place.path && areOverlapping(left.range, right.range))
+const conflictsWithEdit = (left: Mutant, right: Mutant): boolean =>
+{
+  return (left.place.path === right.place.path && areOverlapping(left.range, right.range))
     // The two may call each other, and a lost call can end the recursion the size proof of the other one speaks of.
-    || (leftFunction.hasSizeProof && rightFunction.hasSizeProof
+    || (left.mutatedFunction.hasSizeProof && right.mutatedFunction.hasSizeProof
       && !(keepsEveryCall[left.kind] && keepsEveryCall[right.kind]));
 };
 
@@ -50,10 +50,43 @@ const areInConflict = (left: Mutant, right: Mutant): boolean =>
 export const buildBatches = (mutants: Mutant[]): MutantBatch[] =>
 {
   const batches: MutantBatch[] = [];
+  const firstByName = new Map<string, number>();
 
   for (const mutant of mutants)
   {
-    const batch = batches.find((other) => !other.some((member) => areInConflict(member, mutant)));
+    const { isConst, proofName } = mutant.mutatedFunction;
+
+    // The proof of other code may need the value of a const fn.
+    if (isConst)
+    {
+      batches.push([mutant]);
+      continue;
+    }
+
+    let first = firstByName.get(proofName) ?? 0;
+    let index = first;
+
+    while (index < batches.length)
+    {
+      const conflict = batches[index]?.find((member) =>
+        blocksProofName(member, proofName) || conflictsWithEdit(member, mutant)
+      );
+
+      if (conflict === undefined)
+      {
+        break;
+      }
+
+      // A different edit might fit in this batch. Only skip a prefix that can never take this name.
+      if (first === index && blocksProofName(conflict, proofName))
+      {
+        first++;
+      }
+
+      index++;
+    }
+
+    const batch = batches[index];
 
     if (batch === undefined)
     {
@@ -63,6 +96,8 @@ export const buildBatches = (mutants: Mutant[]): MutantBatch[] =>
     {
       batch.push(mutant);
     }
+
+    firstByName.set(proofName, first === index ? index + 1 : first);
   }
 
   return batches;

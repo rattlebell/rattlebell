@@ -54,6 +54,34 @@ describe('buildBatches', () =>
     expect(buildBatches(mutants)).toEqual(isShared ? [mutants] : mutants.map((mutant) => [mutant]));
   });
 
+  it('can use an earlier batch when a different edit no longer overlaps', () =>
+  {
+    const overlaps = buildSpecMutant('b', 1);
+    const again = buildSpecMutant('b', 3);
+
+    expect(buildBatches([a, overlaps, b, again])).toEqual([[a, b], [overlaps], [again]]);
+  });
+
+  it('can use an earlier batch when an edit keeps every call', () =>
+  {
+    const first = buildSpecMutant('a', 1, sized);
+    const dropsCall = buildSpecMutant('b', 2, { ...sized, kind: 'arithmetic' });
+    const keepsCalls = buildSpecMutant('b', 3, sized);
+
+    expect(buildBatches([first, dropsCall, keepsCalls])).toEqual([[first, keepsCalls], [dropsCall]]);
+  });
+
+  it('leaves const functions alone and separates every subject a proof could name', () =>
+  {
+    const fixed = buildSpecMutant('fixed', 1, { isConst: true });
+    const one = buildSpecMutant('a-b', 12);
+    const two = buildSpecMutant('a-c', 3);
+    const next = buildSpecMutant('a-b', 4);
+    const last = buildSpecMutant('a', 5);
+
+    expect(buildBatches([fixed, one, a, two, next, b, last])).toEqual([[fixed], [one, two, b], [a], [next], [last]]);
+  });
+
   it('puts a mutant into the first batch without a conflict', () =>
   {
     const a2 = buildSpecMutant('a', 9);
