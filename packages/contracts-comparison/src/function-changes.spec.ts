@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SpecFunctionFields } from './contracts.fixtures.ts';
+import type { SpecFunctionFields } from '@rattlebell/contract/contracts-document.fixtures';
 
-import { buildSpecClause, buildSpecField, buildSpecFunction } from './contracts.fixtures.ts';
+import { buildSpecClause, buildSpecField, buildSpecFunction } from '@rattlebell/contract/contracts-document.fixtures';
+
 import { compareFunctions } from './function-changes.ts';
 
 type FunctionChange = ReturnType<typeof compareFunctions>[number];

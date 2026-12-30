@@ -237,6 +237,9 @@ importers:
       '@rattlebell/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@rattlebell/contracts-comparison':
+        specifier: workspace:*
+        version: link:../../packages/contracts-comparison
       '@rattlebell/proof-system':
         specifier: workspace:*
         version: link:../../packages/proof-system
@@ -352,6 +355,16 @@ importers:
       vscode-json-languageservice:
         specifier: 6.0.0-next.5
         version: 6.0.0-next.5
+
+  packages/contracts-comparison:
+    dependencies:
+      '@rattlebell/contract':
+        specifier: workspace:*
+        version: link:../contract
+    devDependencies:
+      '@rattlebell/proof-system':
+        specifier: workspace:*
+        version: link:../proof-system
 
   packages/proof-system:
     dependencies:

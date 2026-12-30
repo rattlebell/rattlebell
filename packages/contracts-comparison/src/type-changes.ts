@@ -4,8 +4,8 @@ import type { JudgedChange, TypeChangeDetail, TypePartKind } from './contract-ch
 import type { GenericPositions } from './generic-names.ts';
 import type { ComparedPart, PartTiers } from './part-changes.ts';
 
-import { formatFieldType, formatGenerics, formatVariant } from '../contract-text.ts';
 import { buildClaimsKey, toWholeConjunct } from './conjuncts.ts';
+import { formatFieldType, formatGenerics, formatVariant } from './contract-text.ts';
 import { listRenameChanges, matchGenerics, toPositionalText } from './generic-names.ts';
 import { compareParts } from './part-changes.ts';
 import { formatSignatureTokens } from './signature-layout.ts';

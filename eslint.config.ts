@@ -345,6 +345,8 @@ const pureFiles: PureFile[] = [
   { file: 'packages/archive/src/*rules.ts' },
   { file: 'packages/release/src/release-tag.ts' },
   { file: 'packages/release/src/third-party-notices.ts' },
+  // Every file of the package but the specs, one of which compares recorded documents of packages/proof-system.
+  { file: 'packages/contracts-comparison/src/!(*.spec).ts' },
   { file: 'packages/resolver/src/**' },
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
   { file: 'packages/proof-system/src/proof-project.ts', patterns: proofSystemNeutralPatterns },

@@ -2,8 +2,10 @@ import type { OfferedClause } from '@rattlebell/contract/contracts-document';
 
 import { describe, expect, it } from 'vitest';
 
+import { buildSpecClause, buildSpecFunction } from '@rattlebell/contract/contracts-document.fixtures';
+
 import { compareClauses } from './clause-changes.ts';
-import { buildSpecClause, buildSpecFunction, formatSpecPartChange } from './contracts.fixtures.ts';
+import { formatSpecPartChange } from './part-changes.fixtures.ts';
 
 const noPositions = new Map<string, string>();
 

@@ -12,10 +12,14 @@ import type { DiffResult } from './diff.ts';
 
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
+import {
+  buildSpecClause,
+  buildSpecContracts,
+  buildSpecFunction,
+} from '@rattlebell/contract/contracts-document.fixtures';
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import { buildSpecClause, buildSpecContracts, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { getSpecRunError, getSpecRunResult } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';

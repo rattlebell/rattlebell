@@ -1,16 +1,14 @@
 import type { z } from 'zod';
 
-import type {
-  BuiltContractsDocument,
-  OfferedFunction,
-  OfferedType,
-  TypeUse,
-} from '@rattlebell/contract/contracts-document';
+import type { BuiltContractsDocument, OfferedFunction, OfferedType, TypeUse } from './contracts-document.ts';
 
-import { builtContractsDocumentSchema, typeUseSchema } from '@rattlebell/contract/contracts-document';
-import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
-
-import type { FunctionPartKind, PartChange, TypePartKind } from './contract-change.ts';
+import {
+  builtContractsDocumentSchema,
+  offeredFunctionSchema,
+  offeredTypeSchema,
+  typeUseSchema,
+} from './contracts-document.ts';
+import { specCompiler } from './package-document.fixtures.ts';
 
 type DocumentInput = z.input<typeof builtContractsDocumentSchema>;
 
@@ -41,35 +39,27 @@ export const buildSpecContracts = (offered: Partial<DocumentInput>): BuiltContra
 export const buildSpecFunction = (path: string, fields: SpecFunctionFields = {}): OfferedFunction =>
 {
   const name = path.split('::').at(-1) ?? path;
-  const [offered] = buildSpecContracts({
-    functions: [{
-      path: path,
-      compilerPath: path,
-      name: name,
-      owner: null,
-      place: specPlace,
-      docComment: null,
-      signature: `pub fn ${name}()`,
-      generics: [],
-      bounds: [],
-      parameters: [],
-      resultType: { written: null, resolved: '()' },
-      clauses: [],
-      isComplete: true,
-      isTotal: false,
-      isPanicFree: false,
-      isUnconfined: false,
-      isAssumed: false,
-      ...fields,
-    }],
-  }).functions;
 
-  if (offered === undefined)
-  {
-    throw new Error(`The document lost the function ${path}.`);
-  }
-
-  return offered;
+  return offeredFunctionSchema.parse({
+    path: path,
+    compilerPath: path,
+    name: name,
+    owner: null,
+    place: specPlace,
+    docComment: null,
+    signature: `pub fn ${name}()`,
+    generics: [],
+    bounds: [],
+    parameters: [],
+    resultType: { written: null, resolved: '()' },
+    clauses: [],
+    isComplete: true,
+    isTotal: false,
+    isPanicFree: false,
+    isUnconfined: false,
+    isAssumed: false,
+    ...fields,
+  });
 };
 
 export const buildSpecClause = (
@@ -91,18 +81,6 @@ export const buildSpecTypeUse = (written: string | null, resolved: string): Type
   return typeUseSchema.parse({ written: written, resolved: resolved });
 };
 
-const buildSpecType = (input: TypeInput): OfferedType =>
-{
-  const [offered] = buildSpecContracts({ types: [input] }).types;
-
-  if (offered === undefined)
-  {
-    throw new Error(`The document lost the type ${input.path}.`);
-  }
-
-  return offered;
-};
-
 const specTypeFields = {
   path: 'acme__shapes::Shape',
   place: specPlace,
@@ -115,24 +93,16 @@ const specTypeFields = {
 // Without a field, so that a caller can build it.
 export const buildSpecStruct = (fields: Partial<Extract<TypeInput, { kind: 'struct'; }>> = {}): OfferedType =>
 {
-  return buildSpecType({ ...specTypeFields, kind: 'struct', fields: [], hasPrivateFields: false, ...fields });
+  return offeredTypeSchema.parse({
+    ...specTypeFields,
+    kind: 'struct',
+    fields: [],
+    hasPrivateFields: false,
+    ...fields,
+  });
 };
 
 export const buildSpecEnum = (fields: Partial<Extract<TypeInput, { kind: 'enum'; }>> = {}): OfferedType =>
 {
-  return buildSpecType({ ...specTypeFields, kind: 'enum', variants: [], ...fields });
-};
-
-// What happened to the texts of the part, as `+ after`, `- before`, or `before ⇒ after`.
-export const formatSpecPartChange = (detail: PartChange<FunctionPartKind | TypePartKind>): string =>
-{
-  switch (detail.kind)
-  {
-    case 'part-added':
-      return `+ ${detail.after}`;
-    case 'part-removed':
-      return `- ${detail.before}`;
-    case 'part-changed':
-      return `${detail.before} ⇒ ${detail.after}`;
-  }
+  return offeredTypeSchema.parse({ ...specTypeFields, kind: 'enum', variants: [], ...fields });
 };

@@ -2,7 +2,7 @@ import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import type { EarlierLockfileOrigin } from '../../lib/earlier-lockfile.ts';
-import type { VersionsComparison } from '../contracts/contract-change.ts';
+import type { VersionsComparison } from '../contracts/versions-comparison.ts';
 import type { BisectPlan, ReplacedStart } from './bisect-plan.ts';
 import type { BisectStateRecord, FoundCulprit, FoundPackage } from './found-culprits.ts';
 import type { Restore } from './restore.ts';

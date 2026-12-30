@@ -48,6 +48,7 @@
     "@rattlebell/archive": "workspace:*",
     "@rattlebell/child-process": "workspace:*",
     "@rattlebell/contract": "workspace:*",
+    "@rattlebell/contracts-comparison": "workspace:*",
     "@rattlebell/proof-system": "workspace:*",
     "@rattlebell/release": "workspace:*",
     "@rattlebell/resolver": "workspace:*",

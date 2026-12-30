@@ -51,26 +51,27 @@ code --extensionDevelopmentPath="$PWD/apps/vscode/dist/extension"
 
 The repository is a pnpm workspace.
 
-| Path                     | What it holds                                                     |
-| ------------------------ | ----------------------------------------------------------------- |
-| `apps/cli`               | the command `bell`, published to npm as `rattlebell`              |
-| `apps/checker`           | the platform checker: proves one published version                |
-| `apps/kit-publisher`     | the hourly job that publishes the proof kits as GitHub releases   |
-| `apps/vscode`            | the extension for VS Code: helps to edit `rattlebell.json`        |
-| `packages/contract`      | the formats that cross a boundary, and the client of the registry |
-| `packages/resolver`      | the search for dependency versions, and what a range takes        |
-| `packages/proof-system`  | the way to prove, build, test, format, and read a project         |
-| `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
-| `packages/child-process` | the runner of a child process, for every app                      |
-| `packages/release`       | the release of an app: bundle, executable, notices, release tag   |
-| `examples`               | three small packages of Rattle source                             |
-| `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
-| `packaging`              | the manifests a release writes, and `package.nix`, kept by hand   |
-| `flake.nix`              | `bell` as a package of Nix                                        |
-| `plugins/rattlebell`     | the plugin for Claude Code: a skill and the MCP server            |
-| `.claude-plugin`         | the marketplace that offers this plugin                           |
-| `scripts`                | the check of the spelling of the name, and the run in WSL2        |
-| `.github`                | the workflows, the forms of issues, and the labels                |
+| Path                            | What it holds                                                     |
+| ------------------------------- | ----------------------------------------------------------------- |
+| `apps/cli`                      | the command `bell`, published to npm as `rattlebell`              |
+| `apps/checker`                  | the platform checker: proves one published version                |
+| `apps/kit-publisher`            | the hourly job that publishes the proof kits as GitHub releases   |
+| `apps/vscode`                   | the extension for VS Code: helps to edit `rattlebell.json`        |
+| `packages/contract`             | the formats that cross a boundary, and the client of the registry |
+| `packages/contracts-comparison` | what changed in the contracts from one version to another         |
+| `packages/resolver`             | the search for dependency versions, and what a range takes        |
+| `packages/proof-system`         | the way to prove, build, test, format, and read a project         |
+| `packages/archive`              | the tarballs of packages: pack, inspect, unpack                   |
+| `packages/child-process`        | the runner of a child process, for every app                      |
+| `packages/release`              | the release of an app: bundle, executable, notices, release tag   |
+| `examples`                      | three small packages of Rattle source                             |
+| `docs`                          | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
+| `packaging`                     | the manifests a release writes, and `package.nix`, kept by hand   |
+| `flake.nix`                     | `bell` as a package of Nix                                        |
+| `plugins/rattlebell`            | the plugin for Claude Code: a skill and the MCP server            |
+| `.claude-plugin`                | the marketplace that offers this plugin                           |
+| `scripts`                       | the check of the spelling of the name, and the run in WSL2        |
+| `.github`                       | the workflows, the forms of issues, and the labels                |
 
 The registry behind [rattlebell.com](https://rattlebell.com), its API and its website, is not open source. An issue about it is welcome here all the same.
 
@@ -82,11 +83,13 @@ flowchart LR
   checker["apps/checker"]
   kitPublisher["apps/kit-publisher"]
   vscode["apps/vscode"]
+  contractsComparison["packages/contracts-comparison"]
   resolver["packages/resolver"]
   proofSystem["packages/proof-system"]
   registry(["the registry"])
   cargoRattle(["cargo-rattle<br>and the formatters"])
 
+  cli --> contractsComparison
   cli --> resolver
   cli --> proofSystem
   checker --> proofSystem
@@ -101,6 +104,7 @@ flowchart LR
 
 - **`packages/contract` is the ground.** Every app and every package but `child-process` imports it: the schema of `rattlebell.json` and `rattlebell.lock`, the routes of the registry with their client, the error codes, and the catalogue of the commands. What two programs have to agree on stands there once.
 - **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, test, format, and read a project. Only the adapter beside it, `src/cargo-rattle.ts` with its folder `src/cargo-rattle`, knows how `cargo-rattle` and the two formatters, `rattle_format` and `antt fmt`, are called and what they print.
+- **`packages/contracts-comparison` needs neither the compiler nor the disk.** It takes the contracts of two versions as values, so a program other than `bell` can compare them by the same rules. It also reads the texts the comparison rests on, Rattle code and the clauses of a contract, and `apps/cli` takes that reading wherever it reads such a text: in its pages of docs, in the paths of a function or a type, and in the source `bell mutate` changes.
 - **A `package.json` names every edge.** A part imports only the parts its own `package.json` lists, by their package name. The lint refuses the rest, and its message says why; `eslint.config.ts` also holds the finer rules, such as which files are pure. The `devDependencies` of a package serve its specs and fixtures alone.
 
 Within `apps/cli/src`, a command in `commands` builds on `lib`, `manifest-import`, `resolve`, `scaffold`, and `toolchain`, which import nothing of `commands`; `manifest-import` reads the project files of other tools for `bell init --from`, and `scaffold` holds the files of a new project. A command returns data, and describes the text of it in the blocks of `output/blocks.ts`. The folder `terminal` alone draws them on the screen.

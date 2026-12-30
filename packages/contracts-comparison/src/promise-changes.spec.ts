@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SpecFunctionFields } from './contracts.fixtures.ts';
+import type { SpecFunctionFields } from '@rattlebell/contract/contracts-document.fixtures';
 
-import { buildSpecClause, buildSpecFunction } from './contracts.fixtures.ts';
+import { buildSpecClause, buildSpecFunction } from '@rattlebell/contract/contracts-document.fixtures';
+
 import { comparePromises } from './promise-changes.ts';
 
 const listChanges = (before: SpecFunctionFields, after: SpecFunctionFields): string[] =>

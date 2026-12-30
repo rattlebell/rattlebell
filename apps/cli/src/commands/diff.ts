@@ -8,8 +8,8 @@ import { findNewestResolvableVersion } from '@rattlebell/contract/package-docume
 
 import type { Command } from '../command.ts';
 import type { Block, NextStep } from '../output/blocks.ts';
-import type { VersionsComparison } from '../resolve/contracts/contract-change.ts';
 import type { RaiseTarget, VersionRaise } from '../resolve/contracts/version-raise.ts';
+import type { VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { VersionFixes } from '../resolve/version-fixes.ts';

@@ -2,7 +2,7 @@ import type { OfferedGeneric } from '@rattlebell/contract/contracts-document';
 
 import type { GenericRename, JudgedChange, SubjectChangeGenericsRenamed } from './contract-change.ts';
 
-import { readCodePiece } from '../code-text.ts';
+import { readCodePiece } from './code-text.ts';
 
 // The name of a parameter says nothing to a caller, so texts are compared with each parameter by its position.
 

@@ -7,8 +7,8 @@ import type { ContractChangeTier, JudgedChange, PartChange } from './contract-ch
 import type { GenericPositions } from './generic-names.ts';
 import type { ComparedPart, PartText } from './part-changes.ts';
 
-import { formatClauseKeyword, formatClauseName } from '../contract-text.ts';
 import { parseConjuncts, toWholeConjunct } from './conjuncts.ts';
+import { formatClauseKeyword, formatClauseName } from './contract-text.ts';
 import { compareParts } from './part-changes.ts';
 
 export type ClauseChange = JudgedChange<PartChange<'clause'>>;

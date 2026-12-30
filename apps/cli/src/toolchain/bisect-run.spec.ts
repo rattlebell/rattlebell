@@ -18,6 +18,7 @@ import type { SpecVersions } from '../testing/version-prover.ts';
 
 import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
+import { buildSpecClause, buildSpecFunction } from '@rattlebell/contract/contracts-document.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
@@ -29,7 +30,6 @@ import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
 import { buildInterruptibleContext } from '../lib/interruptible-context.ts';
 import { buildSpecPublishedBisectInputs } from '../resolve/bisect/bisect.fixtures.ts';
-import { buildSpecClause, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specListedRelease, specLockedRelease } from '../testing/compiler-release.ts';

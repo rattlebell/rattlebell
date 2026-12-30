@@ -1,4 +1,5 @@
 import type { Version, VersionRaiseLevel } from '@rattlebell/contract/versions';
+import type { ContractChange, ContractChangeTier } from '@rattlebell/contracts-comparison/contract-change';
 
 import {
   buildCaretRange,
@@ -7,8 +8,6 @@ import {
   raiseVersion,
   VERSION_RAISE_LEVELS,
 } from '@rattlebell/contract/versions';
-
-import type { ContractChange, ContractChangeTier } from './contract-change.ts';
 
 export type RaiseTarget = {
   level: VersionRaiseLevel;

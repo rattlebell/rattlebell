@@ -88,7 +88,7 @@ const declarationShape = {
 // No closure, nothing an impl takes over from its trait unchanged, and no function a derive makes without a text. A new
 // kind of an owner, of a generic, or of a passing takes the next formatVersion, since a function reads wrongly without
 // it.
-const offeredFunctionSchema = z.object({
+export const offeredFunctionSchema = z.object({
   ...declarationShape,
   compilerPath: compilerPathSchema,
   name: foreignLineSchema,
@@ -137,7 +137,7 @@ const typeDeclarationShape = {
 
 // The compiler names a type only where a signature names it or a field of another type it names, so a type the package
 // offers can be absent.
-const offeredTypeSchema = z.discriminatedUnion('kind', [
+export const offeredTypeSchema = z.discriminatedUnion('kind', [
   z.object({
     ...typeDeclarationShape,
     kind: z.literal('struct'),

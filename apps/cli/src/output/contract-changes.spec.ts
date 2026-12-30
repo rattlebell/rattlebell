@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ContractChange, VersionsComparison } from '../resolve/contracts/contract-change.ts';
+import type { ContractChange } from '@rattlebell/contracts-comparison/contract-change';
+
+import type { VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
 import type { OutputReader } from './blocks.ts';
 
 import { specCompiler, specOtherCompiler } from '@rattlebell/contract/package-document.fixtures';

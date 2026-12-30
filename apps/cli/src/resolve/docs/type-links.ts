@@ -1,6 +1,8 @@
 import type { TypeUse } from '@rattlebell/contract/contracts-document';
 
-import { closingBracketsByOpening, getLastSegment, visitPathParts } from '../rattle-paths.ts';
+import { closingBracketsByOpening } from '@rattlebell/contracts-comparison/code-text';
+
+import { getLastSegment, visitPathParts } from '../rattle-paths.ts';
 
 export type LinkedPart = {
   text: string;
