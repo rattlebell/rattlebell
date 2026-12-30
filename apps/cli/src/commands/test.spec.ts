@@ -321,6 +321,77 @@ describe('testCommand', () =>
     expect(project.proofSystem.starts).toEqual([]);
   });
 
+  it('keeps a filtered listing a listing when a newer compiler is required', async () =>
+  {
+    const project = await setUpSpecCompilerProject({ proofSystem: createSpecProofSystem({}) });
+    const input = buildInput({ list: true, doc: true, jobs: '2', release: true }, ['src/lib.rt - volume']);
+    const error = getSpecError(await testCommand.run(input, project.context));
+
+    expect(error.fix).toContain("bell test --release --jobs 2 --doc --list 'src/lib.rt - volume'");
+  });
+
+  it('suggests the right spelling of a program without running the tests it should list', async () =>
+  {
+    const project = await setUp(buildTestedOutcome([]));
+    await writeProjectFile(project, 'bins/serve/src/main.rt');
+    const input = buildInput({ bin: 'serv', list: true, ignored: true, exact: true }, ['tests::rounds']);
+    const error = getSpecError(await testCommand.run(input, project.context));
+
+    expect(error.fix).toBe('Run `bell test --bin serve --ignored --list --exact tests::rounds`, the closest name.');
+    expect(project.proofSystem.testRuns).toEqual([]);
+  });
+
+  it('offers to list the tests of a program with no library', async () =>
+  {
+    const project = await setUp(buildTestedOutcome([]), { projectManifest: programManifest });
+    const error = getSpecError(await testCommand.run(buildInput({ doc: true, list: true }), project.context));
+
+    expect(error.fix).toContain('`bell test --bin app --list`');
+    expect(error.fix).toContain('list every test');
+  });
+
+  it.each([
+    { target: { bin: 'serve' }, suggestion: '--lib' },
+    { target: { test: 'length' }, suggestion: '--test volume' },
+  ])('keeps a filter when suggesting $suggestion for a missing target', async ({ target, suggestion }) =>
+  {
+    const project = await setUp(buildTestedOutcome([]));
+    const input = buildInput({ ...target, list: true, ignored: true }, ['rounds']);
+    const error = getSpecError(await testCommand.run(input, project.context));
+
+    expect(error.fix).toContain(`bell test ${suggestion} --ignored --list rounds`);
+    expect(error.fix).toContain('list matching tests across all targets');
+    expect(project.proofSystem.testRuns).toEqual([]);
+  });
+
+  it('keeps the file, the filter and the listing on a retry after a compiler error', async () =>
+  {
+    const project = await setUp(buildSpecSourcesRejected({ crateName: 'app', message: 'expected a name' }));
+    await writeProjectFile(project, 'tests/volume.rt');
+    const input = buildInput({ test: 'volume', list: true, doc: false, release: true }, ['width or height']);
+    const error = getSpecError(await testCommand.run(input, project.context));
+    const retry = "bell test --release --test volume --no-doc --list 'width or height'";
+
+    expect(error.fix).toContain(`run \`${retry}\` again`);
+    expect(project.proofSystem.starts).toMatchObject([{ commandText: retry }]);
+    expect(project.proofSystem.testRuns).toMatchObject([{ list: true, skipExamples: true }]);
+  });
+
+  it('keeps run filters and the exit policy without suggesting that a retry overwrite a report', async () =>
+  {
+    const project = await setUp(buildSpecSourcesRejected({ crateName: 'app', message: 'expected a name' }));
+    const input = buildInput({
+      'lib': true,
+      'include-ignored': true,
+      'fail-on-empty': true,
+      'junit': 'out.xml',
+      'overwrite': true,
+    }, ['tests::halves']);
+    const error = getSpecError(await testCommand.run(input, project.context));
+
+    expect(error.fix).toContain('run `bell test --lib --include-ignored --fail-on-empty tests::halves` again');
+  });
+
   it('keeps the worker limit in a retry with a newer compiler', async () =>
   {
     const project = await setUpSpecCompilerProject({ proofSystem: createSpecProofSystem({}) });
@@ -886,7 +957,7 @@ fix    Run \`bell toolchain install rattle-foundation@0.1.0-preview.4\` in ${pro
     const proofSystem = createSpecProofSystem({
       testProject: async () =>
       {
-        outcomesMeanwhile.push(await testCommand.run(buildInput(), project.context));
+        outcomesMeanwhile.push(await testCommand.run(buildInput({ list: true, lib: true }), project.context));
 
         return buildTestedOutcome([]);
       },
@@ -899,12 +970,17 @@ fix    Run \`bell toolchain install rattle-foundation@0.1.0-preview.4\` in ${pro
 
     getSpecValue(await testCommand.run(buildInput(), project.context));
 
-    expect(outcomesMeanwhile).toMatchObject([
-      {
-        success: false,
-        error: { code: 'project-busy', message: expect.stringContaining('Another `bell test` works') as unknown },
-      },
-    ]);
+    expect(outcomesMeanwhile).toHaveLength(1);
+
+    for (const outcome of outcomesMeanwhile)
+    {
+      const error = getSpecError(outcome);
+
+      expect(error.code).toBe('project-busy');
+      expect(error.message).toContain('Another `bell test` works');
+      expect(error.fix).toContain('`bell test --lib --list`');
+    }
+
     expect(proofSystem.testRuns).toHaveLength(1);
   });
 });
