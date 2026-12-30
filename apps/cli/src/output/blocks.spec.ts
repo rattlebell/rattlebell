@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import { listBarParts, parseAsideProse, parseProse, shouldShowDetail } from './blocks.ts';
+import { listBarParts, parseAsideProse, parseProse, shouldShowDetail, toStepCommand } from './blocks.ts';
+
+describe('toStepCommand', () =>
+{
+  it('cuts the name of the program off a whole call, and keeps the rest of it', () =>
+  {
+    expect(toStepCommand('bell update --latest @acme/http json')).toBe('update --latest @acme/http json');
+  });
+
+  it('refuses a text that is no call of bell, rather than cutting it', () =>
+  {
+    expect(() => toStepCommand('npm update')).toThrow('this one is not: npm update');
+  });
+});
 
 describe('shouldShowDetail', () =>
 {

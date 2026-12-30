@@ -3,7 +3,6 @@ import type { ContractChange, ContractChangeTier } from '@rattlebell/contracts-c
 import { toOneLine, toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { contractChangeTiers, listWeakeningChanges } from '@rattlebell/contracts-comparison/contract-change';
-import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 
 import type { ContractReview, ReviewedPackage } from '../resolve/contracts/contract-review.ts';
 import type { HeldBackPackage } from '../resolve/contracts/held-back-packages.ts';
@@ -14,12 +13,17 @@ import type { UnreadEntry } from './finding-blocks.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { buildStatus, parseProse, shouldShowDetail } from './blocks.ts';
 import { buildChangeLine, comparisonLimitsNote, tierGroups } from './contract-changes.ts';
-import { groupFindings, listFindingBlocks, listGroupedFindingBlocks, listUnreadBlocks } from './finding-blocks.ts';
+import {
+  formatReadList,
+  formatReviewNotice,
+  groupFindings,
+  LISTED_ITEM_MAX_COUNT,
+  listFindingBlocks,
+  listGroupedFindingBlocks,
+  listUnreadBlocks,
+} from './finding-blocks.ts';
 import { formatPackageCount } from './install-report.ts';
 import { formatPackageMove } from './package-changes.ts';
-
-// A person reads this many changes of one package in a group, or names in a line, without --verbose.
-const LISTED_ITEM_MAX_COUNT = 5;
 
 // The changes of one tier in one package.
 type WeakenedPackage = {
@@ -31,7 +35,7 @@ type WeakenedPackage = {
 
 const formatReviewedMove = (reviewed: ReviewedPackage): string =>
 {
-  return formatPackageMove(reviewed.name, reviewed.previousVersion, reviewed.version);
+  return formatPackageMove({ name: reviewed.name, from: reviewed.previousVersion, to: reviewed.version });
 };
 
 const listComparedWeakenings = ({ comparison }: ReviewedPackage): ContractChange[] =>
@@ -149,9 +153,8 @@ const listWorstChangeLines = (cause: ReviewedPackage, change: ContractChange): R
   return [`${tierGroups[change.tier].title}: ${text}`, ...details];
 };
 
-const listCauseLines = (heldBack: HeldBackPackage): RichText[] =>
+const listCauseLines = (cause: ReviewedPackage): RichText[] =>
 {
-  const [cause] = heldBack.causes;
   const { comparison } = cause;
 
   switch (comparison.kind)
@@ -174,25 +177,24 @@ const listCauseLines = (heldBack: HeldBackPackage): RichText[] =>
   }
 };
 
+// The version a cause names, with a mark where nobody could compare it.
+const formatCauseText = (cause: ReviewedPackage): string =>
+{
+  const versionText = formatPackageVersionDisplayName(cause.name, cause.version);
+
+  return cause.comparison.kind === 'not-compared' ? `${versionText} (not compared)` : versionText;
+};
+
 const listFurtherCauseLines = (heldBack: HeldBackPackage, reader: OutputReader): string[] =>
 {
-  const furtherTexts = heldBack.causes.slice(1).map((cause) =>
-  {
-    return formatPackageVersionDisplayName(cause.name, cause.version);
-  });
+  const furtherTexts = heldBack.causes.slice(1).map(formatCauseText);
 
   if (furtherTexts.length === 0)
   {
     return [];
   }
 
-  const listText = formatLimitedList({
-    texts: furtherTexts,
-    limit: shouldShowDetail(reader) ? furtherTexts.length : LISTED_ITEM_MAX_COUNT,
-    separator: ', ',
-  });
-
-  return [`Left out as well: ${listText}`];
+  return [`Left out as well: ${formatReadList(furtherTexts, reader)}`];
 };
 
 const formatHeldBackHeadline = (heldBack: HeldBackPackage, isDryRun: boolean): string =>
@@ -200,9 +202,29 @@ const formatHeldBackHeadline = (heldBack: HeldBackPackage, isDryRun: boolean): s
   const { name, lockedVersion, tookVersion, heldBackVersion } = heldBack;
   const movedText = tookVersion === lockedVersion
     ? `${formatPackageDisplayName(name)} ${isDryRun ? 'would stay' : 'stays'} at ${lockedVersion}`
-    : formatPackageMove(name, lockedVersion, tookVersion);
+    : formatPackageMove({ name: name, from: lockedVersion, to: tookVersion });
 
   return `${movedText}, held back from ${heldBackVersion}`;
+};
+
+// Which version keeps the package back: the first one left out, named with its package where that is another one, and
+// the others left out as well. Where no rule of the resolver tells which one it is, no package is named as the one.
+const listKeepingLines = (heldBack: HeldBackPackage, reader: OutputReader): RichText[] =>
+{
+  if (!heldBack.isCauseKnown)
+  {
+    const causeTexts = heldBack.causes.map(formatCauseText);
+
+    return [`Nothing tells which version left out keeps it back: ${formatReadList(causeTexts, reader)}`];
+  }
+
+  const [cause] = heldBack.causes;
+
+  return [
+    ...(cause.name === heldBack.name ? [] : [`${formatPackageDisplayName(cause.name)} keeps it back`]),
+    ...listCauseLines(cause),
+    ...listFurtherCauseLines(heldBack, reader),
+  ];
 };
 
 const buildHeldBackLine = (params: {
@@ -211,18 +233,14 @@ const buildHeldBackLine = (params: {
   reader: OutputReader;
 }): DetailedLine =>
 {
-  const { name, heldBackVersion, causes, fixedAdvisories, updateCommand } = params.heldBack;
-  const [cause] = causes;
-  const takeText = `\`${updateCommand}\` takes ${heldBackVersion} anyway`;
+  const takeText = `\`${params.heldBack.updateCommand}\` takes ${params.heldBack.heldBackVersion} anyway`;
 
   return {
     text: formatHeldBackHeadline(params.heldBack, params.isDryRun),
     details: [
-      ...(cause.name === name ? [] : [`${formatPackageDisplayName(cause.name)} keeps it back`]),
-      ...listCauseLines(params.heldBack),
-      ...listFurtherCauseLines(params.heldBack, params.reader),
+      ...listKeepingLines(params.heldBack, params.reader),
       // The message stands last, so what a stranger wrote passes for no word of bell.
-      ...fixedAdvisories.map(({ name: affectedName, version, advisory }) =>
+      ...params.heldBack.fixedAdvisories.map(({ name: affectedName, version, advisory }) =>
       {
         const affectedText = formatPackageVersionDisplayName(affectedName, version);
 
@@ -278,9 +296,5 @@ export const formatContractNotice = (contracts: ContractReview): string | null =
       .map((reviewed) => `${formatReviewedMove(reviewed)} (${tierGroups[tier].title.toLowerCase()})`);
   });
 
-  return packageTexts.length === 0
-    ? null
-    : `Weakens a contract, or may: ${
-      formatLimitedList({ texts: packageTexts, limit: LISTED_ITEM_MAX_COUNT, separator: '; ' })
-    }`;
+  return formatReviewNotice('Weakens a contract, or may', packageTexts);
 };

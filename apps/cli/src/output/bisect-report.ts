@@ -33,8 +33,8 @@ import {
   buildStatusRow,
   parseAsideProse,
   parseProse,
-  PROGRAM_CALL_START,
   shouldShowDetail,
+  toStepCommand,
 } from './blocks.ts';
 import { listContractChangeBlocks } from './contract-changes.ts';
 import { listFindingBlocks } from './finding-blocks.ts';
@@ -299,7 +299,7 @@ const listNextBlocks = (restore: Restore): Block[] =>
   return restore.kind === 'command'
     ? [
       buildNext({
-        command: restore.command.slice(PROGRAM_CALL_START.length),
+        command: toStepCommand(restore.command),
         text: 'go back to the last version that proves',
       }),
     ]

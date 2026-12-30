@@ -243,6 +243,54 @@ ${LIMIT_LINES}`,
     );
   });
 
+  it('marks a version left out that nobody could compare, behind the first one that was compared', () =>
+  {
+    const compared = buildSpecReviewedPackage(jsonMove, [buildSpecLostClause('json::parse', 'breaking')]);
+    const uncompared = buildSpecUncomparedPackage({ ...jsonMove, previousVersion: '1.4.0', version: '1.5.0' });
+    const heldBack = [buildHeldBack({ causes: [compared, uncompared] })];
+
+    expect(drawSpecPlain(buildSpecBlocks([], { heldBack: heldBack }))).toContain(
+      '    Left out as well: json 1.5.0 (not compared)\n',
+    );
+  });
+
+  it('says that nothing tells which version left out keeps the package back, and names none as the cause', () =>
+  {
+    const codec = buildSpecReviewedPackage({ name: 'codec', previousVersion: '1.0.0', version: '1.1.0' }, [
+      buildSpecLostClause('codec::encode'),
+    ]);
+    const json = buildSpecUncomparedPackage({ name: 'json', previousVersion: '1.0.0', version: '1.1.0' });
+    const heldBack = [buildHeldBack({ causes: [codec, json], isCauseKnown: false })];
+    const text = drawSpecPlain(buildSpecBlocks([], { heldBack: heldBack }));
+
+    expect(text).toContain(
+      '    Nothing tells which version left out keeps it back: codec 1.1.0, json 1.1.0 (not compared)\n',
+    );
+    expect(text).toContain('    `bell update json` takes 2.0.0 anyway\n');
+    expect(text).not.toContain('codec keeps it back');
+    expect(text).not.toContain('json keeps it back');
+    expect(text).not.toContain('Breaks callers');
+    expect(text).not.toContain('Left out as well');
+  });
+
+  it('counts the versions left out past the limit for a person, when nothing tells which keeps the package back', () =>
+  {
+    const buildCause = (index: number): ReviewedPackage =>
+    {
+      return buildSpecUncomparedPackage({ name: 'json', previousVersion: '1.0.0', version: `1.1.${index}` });
+    };
+    const heldBack = [buildHeldBack({
+      causes: [buildCause(0), ...[1, 2, 3, 4, 5].map(buildCause)],
+      isCauseKnown: false,
+    })];
+    // A person sees the line wrapped, so the words are compared as one line.
+    const text = drawSpecPerson(buildSpecBlocks([], { heldBack: heldBack })).replaceAll(/\s+/gu, ' ');
+
+    expect(text).toContain('Nothing tells which version left out keeps it back: json 1.1.0 (not compared), ');
+    expect(text).toContain('json 1.1.4 (not compared), and 1 more');
+    expect(text).not.toContain('json 1.1.5');
+  });
+
   it('says that a held back version fixes a security advisory, whose message stays on one line', () =>
   {
     const advisory = { ...buildSpecVersionAdvisory(), message: 'Slow.\nwarning  \u001b[31mforged\r\u202e' };

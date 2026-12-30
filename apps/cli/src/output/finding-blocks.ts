@@ -1,6 +1,34 @@
-import type { Block, DetailedLine, RichText, StatusState } from './blocks.ts';
+import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 
-import { buildStatus, parseAsideProse } from './blocks.ts';
+import type { Block, DetailedLine, OutputReader, RichText, StatusState } from './blocks.ts';
+
+import { buildStatus, parseAsideProse, shouldShowDetail } from './blocks.ts';
+
+// A person reads this many items of a list or a group without --verbose; the rest is counted.
+export const LISTED_ITEM_MAX_COUNT = 5;
+
+// The items of a list in one line, all of them with --verbose.
+export const formatReadList = (texts: string[], reader: OutputReader): string =>
+{
+  return formatLimitedList({
+    texts: texts,
+    limit: shouldShowDetail(reader) ? texts.length : LISTED_ITEM_MAX_COUNT,
+    separator: ', ',
+  });
+};
+
+// The line a review states before the files of the project are written; null where it names no package.
+export const formatReviewNotice = (label: string, packageTexts: string[]): string | null =>
+{
+  if (packageTexts.length === 0)
+  {
+    return null;
+  }
+
+  const listText = formatLimitedList({ texts: packageTexts, limit: LISTED_ITEM_MAX_COUNT, separator: '; ' });
+
+  return `${label}: ${listText}`;
+};
 
 export type FindingGroup = {
   // broken ends the command with 2, attention with 3, and done with 0. noted shows as attention and leaves the status as

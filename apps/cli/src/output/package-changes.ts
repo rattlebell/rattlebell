@@ -12,9 +12,13 @@ import { buildStatusRow } from './blocks.ts';
 import { buildLockfileRow, formatLockfileState } from './install-report.ts';
 
 // How a line of text starts that is about a package on its way from one version to another.
-export const formatPackageMove = (name: PackageName, from: Version, to: Version): string =>
+export const formatPackageMove = (params: {
+  name: PackageName;
+  from: Version;
+  to: Version;
+}): string =>
 {
-  return `${formatPackageVersionDisplayName(name, from)} → ${to}`;
+  return `${formatPackageVersionDisplayName(params.name, params.from)} → ${params.to}`;
 };
 
 const formatPackageChange = (change: PackageChange, isDryRun: boolean): string =>

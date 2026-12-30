@@ -7,7 +7,7 @@ import type { Block, OutputReader, Span } from './blocks.ts';
 
 import { findMachineForm, isShortAlias, listCommandNames } from '../command.ts';
 import { PROGRAM_NAME } from '../lib/program-name.ts';
-import { buildNote, PROGRAM_CALL_START } from './blocks.ts';
+import { buildNote, PROGRAM_CALL_START, toStepCommand } from './blocks.ts';
 
 export const GENERAL_USAGE = `${PROGRAM_CALL_START}<command> [options]`;
 
@@ -131,7 +131,7 @@ const buildUsageBlocks = (params: CommandHelpParams): Block[] =>
   ]];
 
   return [
-    buildNote([{ role: 'command', words: params.entry.description.usage.slice(PROGRAM_CALL_START.length) }]),
+    buildNote([{ role: 'command', words: toStepCommand(params.entry.description.usage) }]),
     buildNote(params.entry.description.summary),
     ...[...aliasLines, ...machineFormLines].map((line) => buildNote(line)),
   ];
