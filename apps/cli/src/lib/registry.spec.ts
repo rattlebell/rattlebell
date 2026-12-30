@@ -44,6 +44,7 @@ describe('buildRegistryClient', () =>
     const refused = await client.fetchTarball({
       name: packageNameSchema.parse('json'),
       version: versionSchema.parse('1.2.3'),
+      isCi: false,
     });
 
     expect(refused.success ? null : refused.error.code).toBe('not-found');

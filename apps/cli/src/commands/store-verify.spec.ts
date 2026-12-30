@@ -54,6 +54,16 @@ describe('bell store verify', () =>
     expect(await readFile(lockfile)).toEqual(before);
   });
 
+  it('asks for the tarball at the path of CI in CI', async () =>
+  {
+    const { context } = await setUpStore();
+    const ciContext = { ...context, env: { ...context.env, CI: 'true' } };
+
+    await runSpecBellInContext(ciContext, ['store', 'verify', 'geometry', '--json']);
+
+    expect(fakeRegistry.requests[0]?.path).toBe('/registry/ci/tarballs/geometry/1.0.0.tgz');
+  });
+
   it('names the first missing file in each package and repairs only on request', async () =>
   {
     const { run, geometry, source } = await setUpStore();

@@ -4,8 +4,8 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
-import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from './locked-packages.ts';
+import type { TarballFetchContext } from './package-downloads.ts';
 
 import { loadFileIntegrity } from './file-integrity.ts';
 import { listFolderEntries, loadEntryStats } from './file-system.ts';
@@ -117,7 +117,7 @@ const findDifference = async (stored: string, fresh: string): Promise<Compared> 
 // The lockfile pins the compressed bytes. Repacking the stored files need not give the same tarball.
 // Unpack the pinned archive in an empty store and keep at most one extra package on disk.
 export const verifyStoredPackage = async (params: {
-  context: Pick<CommandContext, 'registry' | 'store'>;
+  context: TarballFetchContext;
   version: LockedRegistryVersion;
   repair: boolean;
 }): Promise<BellResult<CheckedPackage>> =>
@@ -131,7 +131,7 @@ export const verifyStoredPackage = async (params: {
     {
       const fresh = createPackageStore(folderPath);
       const downloaded = await fetchTarballIntoStore({
-        context: { store: fresh, registry: context.registry },
+        context: { store: fresh, registry: context.registry, env: context.env },
         tarball: version,
       });
 

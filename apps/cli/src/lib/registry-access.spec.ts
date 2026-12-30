@@ -264,7 +264,7 @@ describe('openRegistryAccess offline', () =>
     const answers = await Promise.all([
       registry.auth.getAccount({}),
       registry.packages.searchPackages({ query: 'http' }),
-      registry.fetchTarball({ name: geometry, version: versionSchema.parse('1.2.0') }),
+      registry.fetchTarball({ name: geometry, version: versionSchema.parse('1.2.0'), isCi: false }),
       registry.fetchToolchainArchive({ target: 'x86_64-linux', rattle: compiler.commit }),
       registry.fetchCompilerArchive({ compiler: compiler, kind: 'build', integrity: archives.build.integrity }),
     ]);

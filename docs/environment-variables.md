@@ -73,11 +73,11 @@ On an older Node.js that supports `NODE_USE_ENV_PROXY`, start `bell` with `NODE_
 
 `bell` also follows three variables that many tools read.
 
-| Variable   | What it does                                                                                                                                           |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `CI`       | Set to anything but an empty value, `0`, or `false`: `bell install` and `bell toolchain install` freeze the lockfile, and a terminal gets plain lines. |
-| `NO_COLOR` | Takes every color `bell` prints; each state keeps its sign, such as `✓` or `✗`.                                                                        |
-| `TERM`     | Set to `dumb`: a terminal gets plain lines.                                                                                                            |
+| Variable   | What it does                                                                                                                                                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CI`       | Set to anything but an empty value, `0`, or `false`: `bell install` and `bell toolchain install` freeze the lockfile, a terminal gets plain lines, and `bell` marks its downloads of packages as [downloads of CI](/docs/downloads#downloads-of-ci). |
+| `NO_COLOR` | Takes every color `bell` prints; each state keeps its sign, such as `✓` or `✗`.                                                                                                                                                                      |
+| `TERM`     | Set to `dumb`: a terminal gets plain lines.                                                                                                                                                                                                          |
 
 The [commands that run the toolchain](/docs/building#where-the-compiler-runs), such as `bell build`, look for `python3` and `docker` on the `PATH`, and `bell x` looks for `docker` where it runs a program [in Docker](/docs/published-programs#in-docker). A program of the toolchain gets the `PATH` and no other variable of your shell. The program `bell run` or `bell x` starts gets the variables of your shell, but none whose name starts with `RATTLEBELL_`; see [Running](/docs/running#variables-of-the-program). A script `bell run` starts gets [those too](/docs/running#variables-of-a-script). A command `bell add -g` keeps starts without `bell` and gets them all.
 
