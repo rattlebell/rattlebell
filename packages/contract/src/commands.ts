@@ -1045,9 +1045,16 @@ export const commandCatalogue = {
     group: 'publish',
     alias: null,
     summary: 'Pack the project into a tarball.',
-    usage: 'bell pack [--output-dir <folder>] [--overwrite]',
+    usage: 'bell pack [--output-dir <folder>] [--overwrite] | bell pack --verify <file>',
     options: {
       ...outputFolderOptions,
+      verify: {
+        type: 'string',
+        default: null,
+        valueName: 'file',
+        description:
+          'Compare this file with what bell would publish, without writing a tarball. Exit with 2 if the integrity differs.',
+      },
       overwrite: {
         type: 'boolean',
         default: false,

@@ -93,6 +93,18 @@ If the file already exists, `bell pack` refuses and leaves it as it is. Add `--o
 
 A later `bell pack` or `bell publish` never carries the `.tgz` file, because the allowlist takes no `.tgz` file.
 
+### Compare a saved tarball
+
+```sh
+bell pack --verify ../artifacts/acme__file_path-1.2.0.tgz
+```
+
+This packs the current project in memory and compares the integrity of the compressed bytes with that of the named file. It runs the usual checks for publication. It reads the saved file as it stands, without unpacking it, writing a file or contacting the registry.
+
+Use an existing regular file. A relative path starts in the folder of the call. Leave out `--output-dir` and `--overwrite`. The command exits with 0 for a match, 2 for a difference and 1 if it cannot complete the comparison.
+
+A difference can come from the compression library even when the files inside the archive agree. Use the same build of `bell` and the same Node.js and zlib versions when you need identical archives. A match tells you what this checkout would publish now. It says nothing about who made the saved file.
+
 ## What a package carries
 
 A published package carries only the files the allowlist takes:
