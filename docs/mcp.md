@@ -87,6 +87,7 @@ A client that starts an MCP server over stdio takes the command `bell` with the 
 | `prove`            | The open goals, each with its facts and, where there is one, a proof text to paste; with `function`, those of one | [bell prove](/docs/proving)                                                       |
 | `check`            | The verdict on every package, from an empty folder                                                                | [bell check](/docs/checking)                                                      |
 | `check_sources`    | Source errors and their locations for a project or a single program                                               | [bell build --check](/docs/building#check-the-sources-without-building-a-program) |
+| `lint`             | Contract and code lints with locations and suggestions                                                            | [bell lint](/docs/linting)                                                        |
 | `why_package`      | The chains that bring a package into the graph                                                                    | [bell why](/docs/dependencies#why-a-package-is-in-the-graph)                      |
 | `get_capabilities` | What the packages may do, such as any IO                                                                          | [bell capabilities](/docs/capabilities)                                           |
 | `audit`            | The advisories and the yanked versions that reach the project                                                     | [bell audit](/docs/installing#bell-audit)                                         |
@@ -96,6 +97,7 @@ What a tool answers comes from the [`--json` result](/docs/json-output) of its c
 
 - **`folder`**, on each tool, picks a project inside the folder of the server.
 - **`program`**, on `check_sources`, picks one program by its name in [bell run --list](/docs/running#listing-scripts-and-programs). Leave it out for the whole project. Set `release` to `true` for the release build.
+- **`group`**, on `lint`, selects `contract` for lints of a contract, `denied` for code lints the project raises to errors, or `code` for other code warnings. Leave it out for all three.
 - **`shortest`**, set to `true` on `why_package`, asks for one shortest chain. This is the first chain [`bell why`](/docs/dependencies#why-a-package-is-in-the-graph) lists.
 - **`start`**, on each tool with a list, is the number of entries to skip. Each call of `prove` and `check` proves again, so naming a `function` is faster than reading on.
 - **`function`**, of `prove`, is the name a goal gives its function, such as `Point-scale` for `geometry::Point::scale`. The whole project is proved all the same.
@@ -106,6 +108,12 @@ What a tool answers comes from the [`--json` result](/docs/json-output) of its c
 Save the files and call `check_sources`, for example with `{ "program": "serve" }`. This needs only the compiler and leaves earlier programs in place. A clean result has `errorCount` zero. For the proof verdict, call `check`.
 
 A compiler rejection is a result with an `errors` list. Each entry has a `crateName`, a `place` and a message under `untrusted`. The path starts at the folder of that package. Only a place whose `crateName` matches `projectName` points into the project itself. A finding for a whole crate has a null place. A missing program or a compiler that cannot start is an error of the call.
+
+### Read lints
+
+Call `lint` after saving, for example with `{ "group": "contract" }`. The list holds the matching lints in compiler order. A place is relative to the project folder. Look under `untrusted` for the message and any suggestion. If the compiler rejects a source, the call fails with `build-failed`.
+
+The `counts` for all three groups and the `exitStatus` cover the whole project, even when the group you asked for has no findings. As for [bell lint](/docs/linting), a contract lint or a denied lint gives 2, code warnings alone give 3, and no lints give 0. Each page runs the compiler again. The tool writes no report.
 
 ### An answer has a bound
 
@@ -210,4 +218,4 @@ An agent that also has a shell can run any command there. What it may run is up 
 
 ## What runs on your machine
 
-`prove`, `check`, `check_sources`, `get_contracts`, `get_capabilities`, and `add_package` hand the sources of your packages, which others wrote, to the compiler. They do so where [bell check](/docs/checking#what-runs-on-the-machine) does, with the same isolation and the same gaps: in Docker, without a network, or directly on x86-64 Linux, with the rights of your user. Read [Building and proving a package](/docs/security#building-and-proving-a-package) before you let an agent work with packages you do not trust. No tool starts a program of a package.
+`prove`, `check`, `check_sources`, `lint`, `get_contracts`, `get_capabilities`, and `add_package` hand the sources of your packages, which others wrote, to the compiler. They do so where [bell check](/docs/checking#what-runs-on-the-machine) does, with the same isolation and the same gaps: in Docker, without a network, or directly on x86-64 Linux, with the rights of your user. Read [Building and proving a package](/docs/security#building-and-proving-a-package) before you let an agent work with packages you do not trust. No tool starts a program of a package.

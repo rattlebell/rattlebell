@@ -66,6 +66,7 @@ const createAnsweringProofSystem = (): SpecProofSystem =>
   return createSpecProofSystem({
     loadContracts: () => Promise.resolve({ success: true, value: { kind: 'loaded', functions: [], types: [] } }),
     loadCrateFunctions: loadSpecMeasuringFunction,
+    lintProject: () => Promise.resolve({ success: true, value: { kind: 'linted', lints: [] } }),
     buildProject: () =>
       Promise.resolve({ success: true, value: { kind: 'built', programs: [], functionCounts: null } }),
     proveProject: () => Promise.resolve({ success: true, value: { crates: [] } }),
@@ -154,6 +155,7 @@ describe('mcpCommand', () =>
       prove: { function: 'measure' },
       check: { timeoutSeconds: 60 },
       check_sources: { program: 'app' },
+      lint: { group: 'contract' },
       why_package: { package: 'geometry' },
       get_capabilities: { package: 'geometry' },
       audit: { package: 'geometry' },
