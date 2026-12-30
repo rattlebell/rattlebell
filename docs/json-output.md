@@ -1084,6 +1084,8 @@ The result of [bell docs](/docs/documenting) holds:
 - `path`: the path of the call, `null` without one. `document` then holds only what the path names, with everything below it.
 - `file`: the absolute path of the file `--format` wrote, `null` without the option.
 
+With [`bell docs --list`](/docs/documenting#list-the-paths), the result keeps `origin` and `path`. In place of `document` and `file`, it holds the document's `name`, `version` and `compiler`, and an array `entries`. Each entry has a `kind` of `module`, `type`, `trait` or `function` and a `path` that selects it, such as `acme__shapes::Square::width`. An empty list is a success.
+
 ## What a bisect finds
 
 The result of [bell bisect](/docs/finding-a-broken-update) holds:

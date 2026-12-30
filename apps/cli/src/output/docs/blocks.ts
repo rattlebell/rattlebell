@@ -1,8 +1,11 @@
-import type { DocsEntry, DocsFinding, DocsPage } from '../../resolve/docs/page.ts';
+import type { DocsEntry, DocsFinding, DocsListing, DocsPage } from '../../resolve/docs/page.ts';
 import type { Block, RichText } from '../blocks.ts';
 
+import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
+import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
+import { buildOriginText } from '../../resolve/docs/page.ts';
 import { buildAside, buildNote } from '../blocks.ts';
 import { listContractParts } from './contract-parts.ts';
 
@@ -73,6 +76,21 @@ const buildEntryBlock = (entry: DocsEntry): Block =>
       ...listPartBlocks('Comment', listQuoteBlocks(entry.comment)),
     ],
   };
+};
+
+export const listDocsPathBlocks = (listing: DocsListing): Block[] =>
+{
+  return [
+    buildNote(formatPackageVersionDisplayName(listing.name, listing.version)),
+    buildNote(buildAside(buildOriginText(listing.origin, formatCompilerText(listing.compiler)))),
+    listing.entries.length === 0
+      ? buildNote('No public paths in this document')
+      : {
+        kind: 'table',
+        header: null,
+        rows: listing.entries.map(({ kind, path }) => [buildAside(kind), toOneLine(path)]),
+      },
+  ];
 };
 
 export const listDocsBlocks = (page: DocsPage): Block[] =>

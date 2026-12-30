@@ -2,7 +2,7 @@
 
 This page explains how `bell docs` shows what a package offers: each function with its signature, its contract, and its documentation comment, and what Rattle proved about it where that is known.
 
-The contract is the part of the documentation the compiler checks, so every form shows it whole, right below the signature. The comment stands beside it, in the words of its author.
+The contract is the part of the documentation the compiler checks. Each full entry shows it right below the signature. The comment stands beside it, in the words of its author.
 
 ## bell docs
 
@@ -30,6 +30,20 @@ A version that is [yanked](/docs/unpublishing#yanking) or younger than the [mini
 A path names a function, a type, or a module, by its whole path or by any part of it: `codec`, `codec::decode`, `DecodeError`, or `DecodeError::fmt`. `bell docs` then shows all that the path names, with everything below it. A path from its output works too.
 
 A path that matches nothing ends the command with [function-not-found](/docs/errors#documenting-errors).
+
+### List the paths
+
+```sh
+bell docs --list
+bell docs --list @acme/shapes
+bell docs @acme/shapes acme__shapes::Square::width
+```
+
+Use `--list` to find a path before reading its contracts. Each row gives the kind of entry and a path you can pass back to `bell docs`. A method stands below its type or trait. If several implementations share a path, the list shows it once and the path selects all of them.
+
+You can narrow the list too, for example with `bell docs --list @acme/shapes Square`. The list includes the headings above the selected entries. A trait heading groups its functions, even though the compiler does not give the declaration of the trait.
+
+A list uses the same [document](#where-the-document-comes-from) as the full page, so it can still need the compiler. It writes no file. Leave out `--format` and `--overwrite`.
 
 ## Three forms
 

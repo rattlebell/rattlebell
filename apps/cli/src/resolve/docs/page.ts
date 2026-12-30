@@ -8,6 +8,7 @@ import type {
 import type { ScoredDimension } from '@rattlebell/contract/package-scores';
 
 import type { ContractsOrigin, LoadedContracts } from '../loaded-contracts.ts';
+import type { DocumentPath } from './narrow-document.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { formatCompilerText } from '@rattlebell/contract/compilers';
@@ -18,6 +19,7 @@ import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
 import { formatWithoutModules, PATH_SEPARATOR } from '../rattle-paths.ts';
 import { formatClause, formatTypeDeclaration, listDeclaredTypeUses } from './declaration-text.ts';
 import { findFunctionHome, getModulePath } from './function-home.ts';
+import { listDocumentPaths } from './narrow-document.ts';
 
 export type DocsClause = {
   // As Rattle writes it, such as `ensures positive { result ≥ 1 }`.
@@ -32,7 +34,7 @@ export type DocsFinding = {
 };
 
 export type DocsEntry = {
-  kind: 'module' | 'type' | 'trait' | 'function';
+  kind: DocumentPath['kind'];
   // Of its heading: 1 for a module, 2 for what stands in one, 3 for a function of a type or a trait.
   depth: 1 | 2 | 3;
   // No other entry of the kind has it: the compiler path of a function, the path of every other entry. A type of another
@@ -290,7 +292,7 @@ const listModuleEntries = (module: DocsModule, isNarrowed: boolean): DocsEntry[]
   ];
 };
 
-const buildOriginText = (origin: ContractsOrigin, compilerText: string): string =>
+export const buildOriginText = (origin: ContractsOrigin, compilerText: string): string =>
 {
   switch (origin)
   {
@@ -343,6 +345,30 @@ const UNLISTED_KINDS_NOTE =
 const listEntries = (document: ContractsDocument, isNarrowed: boolean): DocsEntry[] =>
 {
   return listModules(document).flatMap((module) => listModuleEntries(module, isNarrowed));
+};
+
+export type DocsListing =
+  & Pick<DocsPageSource, 'origin' | 'path'>
+  & Pick<ContractsDocument, 'name' | 'version' | 'compiler'>
+  & { entries: DocumentPath[]; };
+
+// Keep parents beside their children without preparing signatures, contracts or comments.
+export const buildDocsListing = (source: DocsPageSource): DocsListing =>
+{
+  const { name, version, compiler } = source.document;
+  const entries = listDocumentPaths(source.document).toSorted((left, right) =>
+  {
+    return compareCodeUnits(toSortKey(left.path), toSortKey(right.path)) || compareCodeUnits(left.kind, right.kind);
+  });
+
+  return {
+    origin: source.origin,
+    path: source.path,
+    name: name,
+    version: version,
+    compiler: compiler,
+    entries: entries,
+  };
 };
 
 export const buildDocsPage = (source: DocsPageSource): DocsPage =>

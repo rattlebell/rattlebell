@@ -250,6 +250,88 @@ describe('bell docs', () =>
   });
 });
 
+describe('bell docs --list', () =>
+{
+  const entries = [
+    { kind: 'module', path: 'acme__http' },
+    { kind: 'function', path: 'acme__http::read' },
+  ];
+
+  it('lists paths from the registry without printing declarations or writing a file', async () =>
+  {
+    const { folderPath, machine } = await createReader();
+    const run = await runDocs(machine, ['@acme/http', '--list']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toContain('@acme/http 1.0.0');
+    expect(run.stdout).toContain('registry');
+    expect(run.stdout).toContain('acme__http::read');
+    expect(run.stdout).not.toContain('pub fn read()');
+    expect(await readdir(folderPath)).toEqual([]);
+  });
+
+  it('keeps the identity, origin, compiler and selected path in a compact JSON result', async () =>
+  {
+    const { machine } = await createReader();
+
+    expect(await runJsonDocs(machine, ['--list', '@acme/http@1.0.0', 'read'])).toEqual({
+      ok: true,
+      result: {
+        origin: 'registry',
+        path: 'read',
+        name: 'acme__http',
+        version: '1.0.0',
+        compiler: httpDocument.compiler,
+        entries: entries,
+      },
+    });
+  });
+
+  it('uses the project document for a path alone and still refuses unknown paths', async () =>
+  {
+    const { machine } = await createSpecInstalledCheckout();
+
+    expect(await runJsonDocs(machine, ['--list', '::read'])).toMatchObject({
+      result: { origin: 'project-build', path: '::read', name: 'app', entries: entries },
+    });
+    expect(await runJsonDocs(machine, ['--list', '::gone'])).toMatchObject({
+      ok: false,
+      error: { code: 'function-not-found' },
+    });
+    expect(fakeRegistry.requests.filter((request) => request.path.startsWith('/api/v1/packages/'))).toEqual([]);
+  });
+
+  it('distinguishes a document without entries from a missing package', async () =>
+  {
+    const { machine } = await createReader();
+
+    serveSpecContracts(httpDocument, { ...httpDocument, types: [], functions: [] });
+
+    const run = await runDocs(machine, ['@acme/http', '--list']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toContain('No public');
+  });
+
+  it.each([['--format', 'html'], ['--format', 'markdown'], ['--overwrite']])(
+    'refuses a list with %s before it loads anything',
+    async (...options) =>
+    {
+      const { machine, folderPath } = await createReader();
+
+      expect(await runJsonDocs(machine, ['@acme/http', '--list', ...options])).toMatchObject({
+        ok: false,
+        error: {
+          code: 'invalid-request',
+          message: 'A list writes no file, so leave out --format and --overwrite with --list.',
+        },
+      });
+      expect(fakeRegistry.requests).toEqual([]);
+      expect(await readdir(folderPath)).toEqual([]);
+    },
+  );
+});
+
 describe('bell docs --format', () =>
 {
   it.each([
