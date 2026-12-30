@@ -12,6 +12,7 @@ export const runSpecUpdate = (params: {
   latest?: boolean;
   weakerContracts?: false;
   dryRun?: boolean;
+  check?: boolean;
 }): Promise<BellResult<UpdateResult>> =>
 {
   return updateCommand.run({
@@ -19,6 +20,7 @@ export const runSpecUpdate = (params: {
       'latest': params.latest ?? false,
       'weaker-contracts': params.weakerContracts ?? null,
       'dry-run': params.dryRun ?? false,
+      'check': params.check ?? false,
     },
     positionals: params.names ?? [],
   }, params.context);

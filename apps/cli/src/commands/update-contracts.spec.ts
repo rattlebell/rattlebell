@@ -17,6 +17,7 @@ import '../testing/dependency-command-mocks.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specUnreadError } from '../testing/capability-readings.ts';
+import { runSpecBellInContext } from '../testing/command-run.ts';
 import { buildSpecContractsRoute, serveSpecContracts } from '../testing/contracts.ts';
 import {
   buildLockedRegistryPackage,
@@ -361,6 +362,20 @@ warning  Could not read what 1 package may do
 
 describe('bell update --no-weaker-contracts', () =>
 {
+  it('passes a check where the only update would weaken a contract', async () =>
+  {
+    publishPromises('json', { '1.0.0': 'kept', '1.1.0': 'weak' });
+    lockJson('^1.0.0');
+    const context = buildSpecCommandContext({}, buildSpecContractsFetch(fakeRegistry.fetch));
+    const run = await runSpecBellInContext(context, ['update', '--check', '--no-weaker-contracts', '--json']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      result: { changes: [], wouldChangeLockfile: false, heldBack: [{ heldBackVersion: '1.1.0' }] },
+    });
+    expect(specWorld.writes).toEqual([]);
+  });
+
   it.each([true, false])('takes the newest version that weakens nothing, with dry run %s', async (dryRun) =>
   {
     publishPromises(
@@ -653,6 +668,18 @@ describe('bell update --no-weaker-contracts', () =>
     expect(updated.heldBack).toMatchObject([
       { updateCommand: 'bell update --registry https://r.test json http', updateCommandProject: 'updated' },
     ]);
+  });
+
+  it('keeps the suggested retry read-only when the contract rule leaves no graph to check', async () =>
+  {
+    publishPromises('json', { '1.0.0': 'kept', '1.1.0': 'weak' });
+    lockJson('^1.1.0');
+
+    const error = getSpecError(await runUpdate({ weakerContracts: false, check: true, names: ['json'] }));
+
+    expect(error.code).toBe('resolution-conflict');
+    expect(error.fix).toContain('`bell update --check --registry https://r.test json`');
+    expect(specWorld.writes).toEqual([]);
   });
 
   it('fails where no graph is left, names what it held back and the call without the option, and writes nothing', async () =>

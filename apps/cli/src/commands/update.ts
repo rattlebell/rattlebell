@@ -52,6 +52,7 @@ type AppliedUpdate = {
 
 type UpdatePreview = {
   isDryRun: true;
+  checksForChanges: boolean;
   lockfileChanged: false;
   wouldChangeLockfile: boolean;
   // Reading capabilities needs the archives.
@@ -224,7 +225,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
       return project;
     }
 
-    const { latest } = input.options;
+    const { latest, check } = input.options;
     const registry = findRegistryOption(context);
     const loadDocument = buildRunDocumentLoader(context);
     // Beside the plan, which is made anew for an edit of the project, so no attempt asks for a version again.
@@ -326,7 +327,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
               updateOptions: { latest: latest },
               updateNames: names.value,
               unrestrictedCommand: formatUpdateCommand({
-                options: { 'latest': latest, 'dry-run': input.options['dry-run'] },
+                options: { 'latest': latest, 'dry-run': input.options['dry-run'], 'check': check },
                 registry: registry,
                 names: names.value ?? [],
               }),
@@ -350,7 +351,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
       },
     };
 
-    const update = input.options['dry-run']
+    const update = check || input.options['dry-run']
       ? await previewProjectInstall(params)
       : await installReviewedProject({
         ...params,
@@ -402,6 +403,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
       value: {
         ...changes,
         isDryRun: true,
+        checksForChanges: check,
         lockfileChanged: false,
         wouldChangeLockfile: update.value.wouldChangeLockfile,
         ...report,
@@ -430,5 +432,14 @@ export const updateCommand: Command<'update', UpdateResult> = {
       }),
       ...(result.capabilities === null ? [] : listCapabilityReviewBlocks(result.capabilities)),
     ];
+  },
+  exitStatus: (result) =>
+  {
+    if (result.isDryRun !== true || !result.checksForChanges)
+    {
+      return 0;
+    }
+
+    return result.wouldChangeLockfile || (result.rangeChanges?.length ?? 0) > 0 ? 2 : 0;
   },
 };
