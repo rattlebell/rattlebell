@@ -318,7 +318,9 @@ const refuseQuestion = (): never =>
 
 const loadOutdated = async (context: CommandContext): Promise<OutdatedGlobalResult> =>
 {
-  return getSpecValue(await outdatedGlobalCommand.run({ options: { global: true }, positionals: [] }, context));
+  return getSpecValue(
+    await outdatedGlobalCommand.run({ options: { global: true, compiler: null }, positionals: [] }, context),
+  );
 };
 
 type SpecUpdate = UpdateGlobalResult['packages'][number];

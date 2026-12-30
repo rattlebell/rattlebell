@@ -106,6 +106,14 @@ const localCompilerOptions = {
   },
 } as const satisfies CommandOptions;
 
+const keptCompilerOptions = {
+  compiler: {
+    ...localCompilerOptions.compiler,
+    description:
+      'On Apple silicon, use a trusted unpacked Rattle compiler for builds in this call. bell checks no registry digest for it.',
+  },
+} as const satisfies CommandOptions;
+
 // Of each command that takes a published program without a project, where no file keeps what the option lifts.
 const youngProgramOptions = {
   'allow-young': {
@@ -1487,10 +1495,12 @@ export const commandCatalogue = {
     group: 'machine',
     alias: 'install -g',
     summary: 'Keep the programs of a published package as commands of your user.',
-    usage: 'bell add -g [--allow-young] [--yes] ([--bin <program>] <name>[@<version>] | --from <file>)',
+    usage:
+      'bell add -g [--allow-young] [--compiler <folder>] [--yes] ([--bin <program>] <name>[@<version>] | --from <file>)',
     options: {
       ...machineFormOptions,
       ...youngProgramOptions,
+      ...keptCompilerOptions,
       from: {
         type: 'string',
         default: null,
@@ -1537,8 +1547,8 @@ export const commandCatalogue = {
     group: 'machine',
     alias: null,
     summary: 'List the kept packages that are not up to date, with the version bell update -g would move them to.',
-    usage: 'bell outdated -g [<name>...]',
-    options: machineFormOptions,
+    usage: 'bell outdated -g [--compiler <folder>] [<name>...]',
+    options: { ...machineFormOptions, ...keptCompilerOptions },
     allowPositionals: true,
     guide: publishedProgramsGuide,
     note:
@@ -1548,9 +1558,10 @@ export const commandCatalogue = {
     group: 'machine',
     alias: null,
     summary: 'Move the kept packages to the newest version bell takes now.',
-    usage: 'bell update -g [--dry-run] [--yes] [<name>...]',
+    usage: 'bell update -g [--compiler <folder>] [--dry-run] [--yes] [<name>...]',
     options: {
       ...machineFormOptions,
+      ...keptCompilerOptions,
       'dry-run': {
         type: 'boolean',
         default: false,

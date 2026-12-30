@@ -16,6 +16,8 @@ import {
   getSpecRecordPath,
   runSpecShell,
 } from '../testing/kept-programs.ts';
+import { createSpecLocalCompiler } from '../testing/local-compiler.ts';
+import { setUpSpecMacPackage } from '../testing/mac-build.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { listSpecFileRequests, setUpSpecPublishedPackage, SPEC_YOUNG_FIELDS } from '../testing/published-programs.ts';
 
@@ -116,6 +118,37 @@ describe('bell ls -g --export', () =>
 
 describe('bell add -g --from', () =>
 {
+  it('restores a command with a local Mac compiler chosen on the receiving machine', async () =>
+  {
+    const { published, context, proofSystem } = await setUpSpecMacPackage({
+      file: http,
+      builtText: '#!/bin/sh\necho local\n',
+    });
+    const compiler = await createSpecLocalCompiler();
+    const portable = {
+      ...exportedPackage(published.registry.url),
+      requestedPrograms: { kind: 'named', names: ['http'] },
+      programs: [{ name: 'http', origin: 'proved', integrity: http.integrity }],
+    };
+
+    await writeExport(context, JSON.stringify({ formatVersion: 1, packages: [portable] }));
+    const restore = [...FROM, '--compiler', compiler, '--json'];
+    const refused = await runSpecBellInContext(context, restore);
+
+    expect(refused.exitStatus).toBe(1);
+    expect(refused.stdout).toContain('confirmation-required');
+    expect(refused.stdout).toContain('--compiler');
+    expect(proofSystem.buildRuns).toEqual([]);
+    const run = await runSpecBellInContext(context, [...restore, '--yes']);
+
+    expect(getSpecRunResult(run)).toMatchObject({
+      packages: [{ outcome: 'added', compilerFolderPath: compiler, commands: [{ name: 'http', origin: 'built' }] }],
+    });
+    expect(await runSpecShell(context, 'http')).toBe('local');
+    expect(proofSystem.buildRuns).toMatchObject([{ toolchain: { folderPath: compiler } }]);
+    expect(published.registry.requests.map((request) => request.path).join('\n')).not.toContain('toolchain');
+  });
+
   it('accepts a --json export and restores every command, including a missing link on a later run', async () =>
   {
     const source = await setUpSpecPublishedPackage({ files: files });

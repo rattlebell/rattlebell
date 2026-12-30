@@ -781,6 +781,8 @@ The results of the five commands that [keep programs as commands](/docs/publishe
 - `origin`: `proved` or `built`, as for `bell x` in [What a run leaves](#what-a-run-leaves).
 - `integrity`: the SHA-256 of the file, written as in [rattlebell.lock](/docs/lockfile#integrity).
 
+With [`--compiler`](/docs/published-programs#kept-commands-need-no-docker), `compilerFolderPath` gives the absolute folder path for a package that used the local compiler or would use it in a preview. This field appears on the result of `bell add -g`, or on the individual package for `--from`, `bell update -g` and `bell outdated -g`. An unchanged command needs no build. The export never contains this path.
+
 The result of `bell add -g` holds:
 
 - `name` and `version`: the package and the version that is kept now.

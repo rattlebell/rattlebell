@@ -51,6 +51,7 @@ export const addSpecPrograms = async (params: {
   const result = await addGlobalCommand.run({
     options: {
       'global': true,
+      'compiler': null,
       'allow-young': params.allowYoung ?? false,
       'from': null,
       'bin': params.bin ?? null,
@@ -82,7 +83,7 @@ export const updateSpecPrograms = (params: {
 }): Promise<BellResult<UpdateGlobalResult>> =>
 {
   return updateGlobalCommand.run({
-    options: { 'global': true, 'dry-run': params.dryRun ?? false, 'yes': params.yes ?? true },
+    options: { 'global': true, 'compiler': null, 'dry-run': params.dryRun ?? false, 'yes': params.yes ?? true },
     positionals: params.names ?? [],
   }, params.context);
 };

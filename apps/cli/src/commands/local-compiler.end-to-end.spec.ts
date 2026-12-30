@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { expect, it } from 'vitest';
 
+import { gatherChildProcess } from '@rattlebell/child-process/child-process';
 import { answerBytes } from '@rattlebell/child-process/spec-registry.fixtures';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -59,6 +60,13 @@ it.skipIf(isMac)('refuses this host before it looks for the compiler', { timeout
     exitStatus: 1,
     outcome: { ok: false, error: { code: 'host-unsupported' } },
   });
+  for (const command of ['add', 'update', 'outdated'])
+  {
+    expect(await project.runBell([command, '-g', '--compiler', 'absent', '@acme/hello'])).toMatchObject({
+      exitStatus: 1,
+      outcome: { ok: false, error: { code: 'host-unsupported' } },
+    });
+  }
   expect(project.requestPaths()).toEqual([]);
 });
 
@@ -129,8 +137,8 @@ it.runIf(isMac && compiler !== '')(
 );
 
 it.runIf(isMac && compiler !== '')(
-  'runs a published program twice with a local compiler and downloads only the document and source',
-  { timeout: 240_000 },
+  'runs and keeps a published program with a local compiler and downloads only the document and source',
+  { timeout: 360_000 },
   async () =>
   {
     const compilerFolderPath = await realpath(compiler);
@@ -141,9 +149,10 @@ it.runIf(isMac && compiler !== '')(
     const { name, version, integrity } = tarball.version;
     const tarballPath = buildTarballPath(name, version);
     const program = buildSpecServedProgram({ name: 'hello' });
+    const home = await createTemporaryFolder();
     const published = await openSpecBellProject({
       folderPath: await createTemporaryFolder(),
-      homeFolderPath: await createTemporaryFolder(),
+      homeFolderPath: home,
       answers: {
         ...answerSpecPackage(name, [{
           version: version,
@@ -177,5 +186,41 @@ it.runIf(isMac && compiler !== '')(
       expect(run.events).toContainEqual({ kind: 'program-output', stream: 'stdout', line: 'built from source' });
       expect(published.requestPaths()).toEqual([`/api/v1/packages/${name}/document`, tarballPath]);
     }
+
+    const commandFolder = join(home, 'bin');
+    const command = join(commandFolder, 'hello');
+    const options = ['-g', '--offline', '--compiler', compilerFolderPath, '@acme/hello'];
+
+    expect(await published.runBell(['add', '--yes', ...options])).toMatchObject({
+      exitStatus: 0,
+      outcome: {
+        ok: true,
+        result: {
+          outcome: 'added',
+          compilerFolderPath: compilerFolderPath,
+          commandFolder: commandFolder,
+          commands: [{ name: 'hello', origin: 'built', path: command }],
+        },
+      },
+    });
+    const kept = await gatherChildProcess({
+      command: [command],
+      folderPath: published.folderPath,
+      env: {},
+      timeout: null,
+    });
+
+    expect(kept.outcome).toEqual({ kind: 'exited', exitCode: 17 });
+    expect(kept.outputText.trim()).toBe('built from source');
+    expect(await published.runBell(['update', '--dry-run', ...options])).toMatchObject({
+      exitStatus: 0,
+      outcome: { ok: true, result: { isDryRun: true, packages: [{ outcome: 'unchanged' }] } },
+    });
+
+    const exported = await published.runBell(['ls', '-g', '--export']);
+
+    expect(exported).toMatchObject({ exitStatus: 0, outcome: { ok: true, result: { packages: [{ name: name }] } } });
+    expect(JSON.stringify(exported.outcome)).not.toContain(compilerFolderPath);
+    expect(published.requestPaths()).toEqual([`/api/v1/packages/${name}/document`, tarballPath]);
   },
 );

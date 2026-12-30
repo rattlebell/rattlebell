@@ -8,13 +8,13 @@ import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@ratt
 import type { Command } from '../command.ts';
 import type { KeptCommand, KeptPackage, KeptPackageChanges, KeptPackageRecord } from '../lib/kept-programs.ts';
 import type { Block } from '../output/blocks.ts';
-import type { PlannedCommand } from './keep-programs.ts';
+import type { LocalBuild, PlannedCommand } from './keep-programs.ts';
 import type { PlannedUpdate, UpdateRun, UpdateSelection } from './kept-package-updates.ts';
 
 import { formatPackageCall } from '../lib/package-arguments.ts';
 import { buildAside, buildStatus, parseProse } from '../output/blocks.ts';
 import { formatPackageMove } from '../output/package-changes.ts';
-import { keepPackagePrograms } from './keep-programs.ts';
+import { keepPackagePrograms, parseKeptCompilerPath } from './keep-programs.ts';
 import {
   buildCommandTable,
   buildFailedPackageBlock,
@@ -32,7 +32,7 @@ import {
 } from './kept-package-updates.ts';
 import { parseReleasedNames } from './update.ts';
 
-type GlobalUpdateUpdated = {
+type GlobalUpdateUpdated = LocalBuild & {
   outcome: 'updated';
   name: PackageName;
   previousVersion: Version;
@@ -112,7 +112,7 @@ const updateKeptPackage = async (
     confirmedCallText: formatPackageCall({
       context: run.context,
       commandText: UPDATE_COMMAND_TEXT,
-      options: { yes: true },
+      options: { compiler: run.compilerFolderPath, yes: true },
       name: keptPackage.name,
       version: null,
     }),
@@ -129,6 +129,7 @@ const updateKeptPackage = async (
     success: true,
     value: outcome.value.isChanged
       ? {
+        ...outcome.value.localBuild,
         outcome: 'updated',
         name: name,
         previousVersion: keptPackage.version,
@@ -206,6 +207,7 @@ const toForeseenUpdate = (planned: PlannedUpdate): ForeseenGlobalUpdate =>
       name: keptPackage.name,
       previousVersion: keptPackage.version,
       version: version,
+      ...foreseen.localBuild,
       commands: foreseen.commands,
       removedCommands: foreseen.removedCommands,
       needsConfirmation: plan.needsConfirmation,
@@ -312,9 +314,9 @@ const buildForeseenBlock = (update: ForeseenGlobalUpdate): Block =>
 
 const buildForeseenBlocks = (updates: ForeseenGlobalUpdate[]): Block[] =>
 {
-  const changedNames = updates.filter((update) => update.outcome === 'updated').map((update) => update.name);
+  const changed = updates.filter((update) => update.outcome === 'updated');
 
-  return [...updates.map(buildForeseenBlock), ...listUpdateSteps(changedNames)];
+  return [...updates.map(buildForeseenBlock), ...listUpdateSteps(changed)];
 };
 
 export const updateGlobalCommand: Command<'update -g', UpdateGlobalResult> = {
@@ -328,7 +330,18 @@ export const updateGlobalCommand: Command<'update -g', UpdateGlobalResult> = {
       return names;
     }
 
-    const run = buildUpdateRun(context, { isConfirmed: input.options.yes, isDryRun: input.options['dry-run'] });
+    const compiler = parseKeptCompilerPath('update -g', context, input.options.compiler);
+
+    if (!compiler.success)
+    {
+      return compiler;
+    }
+
+    const run = buildUpdateRun(context, {
+      compilerFolderPath: compiler.value,
+      isConfirmed: input.options.yes,
+      isDryRun: input.options['dry-run'],
+    });
     const selection = { names: names.value, usage: usage };
 
     return input.options['dry-run'] ? foreseeUpdates(run, selection) : updatePackages(run, selection);

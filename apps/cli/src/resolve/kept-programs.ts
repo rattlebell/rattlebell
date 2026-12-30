@@ -246,11 +246,14 @@ export const formatRemoveCall = (name: PackageName): string =>
 };
 
 // The update of a package at the registry it is kept from, whatever registry the environment names.
-export const formatKeptUpdateCall = (keptPackage: Pick<KeptPackage, 'name' | 'registryUrl'>): string =>
+export const formatKeptUpdateCall = (
+  keptPackage: Pick<KeptPackage, 'name' | 'registryUrl'>,
+  compilerFolderPath: string | null = null,
+): string =>
 {
   return [
     'bell update -g',
-    ...listOptionWords({ registry: keptPackage.registryUrl }),
+    ...listOptionWords({ compiler: compilerFolderPath, registry: keptPackage.registryUrl }),
     formatPackageDisplayName(keptPackage.name),
   ].join(' ');
 };

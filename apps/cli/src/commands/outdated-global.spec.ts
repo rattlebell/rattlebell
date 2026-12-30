@@ -49,7 +49,7 @@ const buildContent = (otherVersions: SpecOtherVersions): SpecContent =>
 
 const runOutdated = (context: CommandContext, names: string[] = []): Promise<BellResult<OutdatedGlobalResult>> =>
 {
-  return outdatedGlobalCommand.run({ options: { global: true }, positionals: names }, context);
+  return outdatedGlobalCommand.run({ options: { global: true, compiler: null }, positionals: names }, context);
 };
 
 // What it lists of @acme/http, kept at the version, once the registry holds the further ones.
@@ -262,7 +262,8 @@ describe('bell outdated -g', () =>
     expect(getSpecError(await runOutdated(published.context, ['@acme/http', '@acme/other']))).toEqual({
       code: 'not-found',
       message: 'No program of @acme/other is kept; the kept packages are: @acme/http.',
-      fix: 'Run `bell outdated -g [<name>...]` again with only names of kept packages: @acme/http.',
+      fix:
+        'Run `bell outdated -g [--compiler <folder>] [<name>...]` again with only names of kept packages: @acme/http.',
     });
     expect(published.registry.requests).toHaveLength(requestCount);
   });

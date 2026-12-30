@@ -2,7 +2,7 @@ import type { BellError } from '@rattlebell/contract/errors';
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
 
 import { chmod, lstat, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, relative } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -13,6 +13,7 @@ import { buildSpecWithheldProgram } from '@rattlebell/contract/package-document.
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { getSpecRunError, getSpecRunResult } from '../testing/bell-run.ts';
 import {
   buildSpecPerson,
   listSpecNoticeTexts,
@@ -36,6 +37,7 @@ import {
   runSpecShell,
   stopAfterSpecRecord,
 } from '../testing/kept-programs.ts';
+import { createSpecLocalCompiler, SPEC_LOCAL_COMMIT } from '../testing/local-compiler.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
@@ -148,7 +150,7 @@ describe('the commands bell add -g makes', () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
     const input = {
-      options: { 'global': true, 'allow-young': false, 'bin': null, 'yes': true, 'from': null },
+      options: { 'global': true, 'compiler': null, 'allow-young': false, 'bin': null, 'yes': true, 'from': null },
       positionals: [],
     };
     const error = getSpecError(await addGlobalCommand.run(input, published.context));
@@ -291,6 +293,7 @@ describe('a young version with bell add -g', () =>
   {
     const { context, registry } = await setUpSpecPublishedPackage({
       files: [httpFile],
+      host: SPEC_MAC_HOST,
       versionFields: SPEC_YOUNG_FIELDS,
     });
     const otherWords = listSpecOptionWords('add -g');
@@ -886,6 +889,105 @@ warning  /home/user/bin is not in your PATH. Add this line to the startup file o
     expect(result.isCommandFolderOnPath).toBe(true);
     expect(drawSpecResult(addGlobalCommand, result).plain).not.toContain('PATH');
   });
+
+  it('keeps a program with a local Mac compiler without saving the compiler choice', async () =>
+  {
+    const { context, proofSystem, published } = await setUpSpecMacPackage({
+      file: httpFile,
+      builtText: '#!/bin/sh\necho local\n',
+    });
+    const compiler = await createSpecLocalCompiler();
+    const args = ['-g', '--compiler', relative(context.cwd, compiler), '--json', '@acme/http'];
+    const first = await runSpecBellInContext(context, ['add', ...args]);
+    const refusal = getSpecRunError(first);
+
+    expect(refusal.code).toBe('confirmation-required');
+    expect(refusal.fix).toContain('--compiler');
+    expect(refusal.fix).toContain(relative(context.cwd, compiler));
+    expect(proofSystem.buildRuns).toEqual([]);
+
+    const kept = await runSpecBellInContext(context, ['install', '--yes', ...args]);
+
+    expect(getSpecRunResult(kept)).toMatchObject({
+      compilerFolderPath: compiler,
+      outcome: 'added',
+      commands: [{ name: 'http', origin: 'built' }],
+    });
+    expect(kept.stderr).toContain(SPEC_LOCAL_COMMIT);
+    expect(proofSystem.buildRuns).toMatchObject([{
+      toolchain: { folderPath: compiler, integrities: null },
+      mode: 'release',
+    }]);
+    expect(await runSpecShell(context, 'http')).toBe('local');
+
+    const again = getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
+    expect(again.outcome).toBe('unchanged');
+    const unused = await runSpecBellInContext(context, ['add', '-g', '--compiler', 'absent', '--json', '@acme/http']);
+
+    expect(getSpecRunResult(unused)).toMatchObject({ outcome: 'unchanged' });
+    expect(getSpecRunResult(unused)).not.toHaveProperty('compilerFolderPath');
+    expect(proofSystem.buildRuns).toHaveLength(1);
+    expect(await readFile(getSpecRecordPath(published, 'acme__http'), 'utf8')).not.toContain(compiler);
+    const exported = await runSpecBellInContext(context, ['ls', '-g', '--export']);
+    expect(exported.exitStatus).toBe(0);
+    expect(exported.stdout).not.toContain(compiler);
+    expect(published.registry.requests.map((request) => request.path).join('\n')).not.toContain('toolchain');
+  });
+
+  it('leaves a local Mac compiler unused when the registry serves the file', async () =>
+  {
+    const file = { ...httpFile, program: { ...httpFile.program, target: 'aarch64-darwin' as const } };
+    const { context } = await setUpSpecPublishedPackage({ files: [file], host: SPEC_MAC_HOST });
+    const run = await runSpecBellInContext(context, [
+      'add',
+      '-g',
+      '--compiler',
+      'absent',
+      '--yes',
+      '--json',
+      '@acme/http',
+    ]);
+
+    expect(getSpecRunResult(run)).toMatchObject({ outcome: 'added', commands: [{ name: 'http', origin: 'proved' }] });
+    expect(getSpecRunResult(run)).not.toHaveProperty('compilerFolderPath');
+    expect(await runSpecShell(context, 'http')).toBe('http 1.2.0');
+  });
+
+  it('rejects a local Mac compiler missing its VERSION before keeping a program', async () =>
+  {
+    const { context, proofSystem, published } = await setUpSpecMacPackage({
+      file: httpFile,
+      builtText: '#!/bin/sh\necho unused\n',
+    });
+    const compiler = await createSpecLocalCompiler({ VERSION: null });
+    const run = await runSpecBellInContext(context, ['add', '-g', '--compiler', compiler, '--json', '@acme/http']);
+
+    expect(getSpecRunError(run)).toMatchObject({ code: 'invalid-request' });
+    expect(getSpecRunError(run).message).toContain('VERSION');
+    expect(proofSystem.buildRuns).toEqual([]);
+    expect(await listRecordNames(published)).toEqual([]);
+    expect(await isPathPresent(getSpecCommandPath(context, 'http'))).toBe(false);
+  });
+
+  it.each(['add', 'update', 'outdated'])(
+    'checks the host of a local Mac compiler for %s -g before any request',
+    async (command) =>
+    {
+      const { context, registry } = await setUpSpecPublishedPackage({ files: [httpFile], host: SPEC_SUPPORTED_HOST });
+      const args = [command, '-g', '--json', '@acme/http'];
+
+      for (
+        const [option, code] of [['--compiler=folder', 'host-unsupported'], ['--compiler=', 'invalid-request']] as const
+      )
+      {
+        const error = getSpecRunError(await runSpecBellInContext(context, [...args, option]));
+        expect(error.code).toBe(code);
+        expect(error.message).toContain('--compiler');
+      }
+
+      expect(registry.requests).toEqual([]);
+    },
+  );
 
   it('names a program a Mac built "tested, not proved" at each call, and builds it once', async () =>
   {

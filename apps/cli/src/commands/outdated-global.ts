@@ -17,18 +17,18 @@ import type { CandidateContext, CandidateRefusal, CombinationRefusal } from '@ra
 import type { Command } from '../command.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
-import type { PlannedCommand } from './keep-programs.ts';
+import type { LocalBuild, PlannedCommand } from './keep-programs.ts';
 import type { PlannedUpdate, UpdateRun } from './kept-package-updates.ts';
 
 import { findCandidateRefusal, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 import { buildStatus } from '../output/blocks.ts';
-import { buildKeptPackageContext } from './keep-programs.ts';
+import { buildKeptPackageContext, parseKeptCompilerPath } from './keep-programs.ts';
 import { buildFailedPackageBlock, listUpdateSteps, nothingKeptBlock } from './kept-command-blocks.ts';
 import { buildUpdateRun, planKeptPackageUpdates } from './kept-package-updates.ts';
 import { formatProofState } from './published-program.ts';
 import { parseReleasedNames } from './update.ts';
 
-type OutdatedKeptPackageOutdated = {
+type OutdatedKeptPackageOutdated = LocalBuild & {
   kind: 'outdated';
   name: PackageName;
   keptVersion: Version;
@@ -135,6 +135,7 @@ const findOutdatedKeptPackage = async (
     updateVersion: loaded.resolved.version.version,
     hasUpdate: plan.isChanged,
     ...newest,
+    ...foreseen.localBuild,
     commands: foreseen.commands,
     removedCommands: foreseen.removedCommands,
   };
@@ -197,7 +198,14 @@ export const outdatedGlobalCommand: Command<'outdated -g', OutdatedGlobalResult>
       return names;
     }
 
-    const run = buildUpdateRun(context, { isConfirmed: false, isDryRun: true });
+    const compiler = parseKeptCompilerPath('outdated -g', context, input.options.compiler);
+
+    if (!compiler.success)
+    {
+      return compiler;
+    }
+
+    const run = buildUpdateRun(context, { compilerFolderPath: compiler.value, isConfirmed: false, isDryRun: true });
     const planned = await planKeptPackageUpdates(run, { names: names.value, usage: usage });
 
     if (!planned.success)
@@ -236,7 +244,7 @@ export const outdatedGlobalCommand: Command<'outdated -g', OutdatedGlobalResult>
       {
         return buildFailedPackageBlock(`An update of ${formatPackageDisplayName(entry.name)} would fail`, entry.error);
       }),
-      ...listUpdateSteps(outdated.filter((entry) => entry.hasUpdate).map((entry) => entry.name)),
+      ...listUpdateSteps(outdated.filter((entry) => entry.hasUpdate)),
     ];
   },
   exitStatus: (result) => result.packages.some((entry) => entry.kind === 'failed') ? 1 : 0,
