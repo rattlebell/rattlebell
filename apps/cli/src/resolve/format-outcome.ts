@@ -19,6 +19,8 @@ type UnformattedFileChanged = {
 export type FormatResultProject = {
   source: 'project';
   isCheck: boolean;
+  // Only for --diff, empty when the formatter would change nothing.
+  diff?: string;
   fileCount: number;
   // The files the run wrote; with --check those it would write.
   changed: string[];
@@ -33,6 +35,7 @@ export type FormatResultProject = {
 export type FormatResultStdin = {
   source: 'stdin';
   isCheck: boolean;
+  diff?: string;
   isChanged: boolean;
   text: string;
 };

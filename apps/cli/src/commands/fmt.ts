@@ -32,6 +32,7 @@ import {
   replaceFileKeepingAttributes,
 } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { formatSourceDiff } from '../lib/format-diff.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { loadSourceFiles } from '../lib/source-files.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
@@ -44,6 +45,8 @@ import {
   joinFormatAnswers,
 } from '../resolve/format-outcome.ts';
 import { openFormatRun } from '../toolchain/project-run.ts';
+
+type FormatMode = 'write' | 'check' | 'diff';
 
 type FormatRequestProject = {
   source: 'project';
@@ -171,7 +174,7 @@ const saveFormattedFile = async (projectFolderPath: string, change: FileChange):
 const formatProject = async (params: {
   context: CommandContext;
   opened: OpenedFormatRun;
-  isCheck: boolean;
+  mode: FormatMode;
 }): Promise<BellResult<FormatResultProject>> =>
 {
   const files = await loadSourceFiles(params.opened.project.folderPath);
@@ -181,25 +184,32 @@ const formatProject = async (params: {
     return files;
   }
 
-  const base = {
-    isCheck: params.isCheck,
-    hasProofKit: hasProofKit(params.opened),
-    fileCount: files.value.length,
+  const buildResult = (joined: ReturnType<typeof joinFormatAnswers>, writes: FileWrite[]): FormatResultProject =>
+  {
+    const result = buildProjectFormatResult({
+      isCheck: params.mode !== 'write',
+      hasProofKit: hasProofKit(params.opened),
+      fileCount: files.value.length,
+      joined: joined,
+      writes: writes,
+    });
+
+    if (params.mode === 'diff')
+    {
+      result.diff = joined.changes.map(formatSourceDiff).join('');
+    }
+
+    return result;
   };
 
   if (files.value.length === 0)
   {
-    const joined = joinFormatAnswers([], []);
-
-    return {
-      success: true,
-      value: buildProjectFormatResult({ ...base, joined: joined, writes: [] }),
-    };
+    return { success: true, value: buildResult(joinFormatAnswers([], []), []) };
   }
 
   params.context.report({
     kind: 'activity',
-    label: `${params.isCheck ? 'Checking the format of' : 'Formatting'} ${
+    label: `${params.mode === 'write' ? 'Formatting' : 'Checking the format of'} ${
       formatCount(files.value.length, 'file', 'files')
     }`,
     progress: null,
@@ -218,7 +228,7 @@ const formatProject = async (params: {
 
   const joined = joinFormatAnswers(files.value, answers.value);
   const writes = await collectEachResult(
-    params.isCheck ? [] : joined.changes,
+    params.mode === 'write' ? joined.changes : [],
     (change) => saveFormattedFile(params.opened.project.folderPath, change),
   );
 
@@ -227,10 +237,7 @@ const formatProject = async (params: {
     return writes;
   }
 
-  return {
-    success: true,
-    value: buildProjectFormatResult({ ...base, joined: joined, writes: writes.value }),
-  };
+  return { success: true, value: buildResult(joined, writes.value) };
 };
 
 const formatPlacedMessage = (path: string, place: SourceTextPlace | null, message: string): string =>
@@ -275,7 +282,7 @@ const formatStdin = async (params: {
   context: CommandContext;
   opened: OpenedFormatRun;
   request: FormatRequestStdin;
-  isCheck: boolean;
+  mode: FormatMode;
 }): Promise<BellResult<FormatResultStdin>> =>
 {
   const content = await params.context.loadStdin();
@@ -309,7 +316,10 @@ const formatStdin = async (params: {
     success: true,
     value: {
       source: 'stdin',
-      isCheck: params.isCheck,
+      isCheck: params.mode !== 'write',
+      ...(params.mode === 'diff'
+        ? { diff: formatSourceDiff({ path: params.request.name, content: content, formattedContent: answer.content }) }
+        : {}),
       isChanged: !isSameContent(content, answer.content),
       // Unlike a TextDecoder, it keeps a byte order mark.
       text: Buffer.from(answer.content).toString('utf8'),
@@ -428,18 +438,38 @@ export const fmtCommand: Command<'fmt', FormatResult> = {
       return opened;
     }
 
-    const isCheck = input.options.check;
+    const mode: FormatMode = input.options.diff ? 'diff' : input.options.check ? 'check' : 'write';
 
     switch (request.value.source)
     {
       case 'project':
-        return formatProject({ context: context, opened: opened.value, isCheck: isCheck });
+      {
+        const result = await formatProject({ context: context, opened: opened.value, mode: mode });
+
+        if (result.success && mode === 'diff')
+        {
+          // Keep the patch alone on stdout, even where another file needs attention.
+          const notices = listLeftFileBlocks(result.value);
+
+          if (notices.length > 0)
+          {
+            context.report({ kind: 'block-notice', blocks: notices });
+          }
+        }
+
+        return result;
+      }
       case 'stdin':
-        return formatStdin({ context: context, opened: opened.value, request: request.value, isCheck: isCheck });
+        return formatStdin({ context: context, opened: opened.value, request: request.value, mode: mode });
     }
   },
   blocks: (result) =>
   {
+    if (result.diff !== undefined)
+    {
+      return [{ kind: 'verbatim', text: result.diff }];
+    }
+
     switch (result.source)
     {
       case 'project':
