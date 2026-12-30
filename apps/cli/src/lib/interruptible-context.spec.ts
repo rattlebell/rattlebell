@@ -10,7 +10,7 @@ import { createSpecMachine } from '../testing/locked-project.ts';
 import { serveSpecToolchainList } from '../testing/served-answers.ts';
 import { buildInterruptibleContext } from './interruptible-context.ts';
 
-const geometryTarball = { name: toSpecName('geometry'), version: toSpecVersion('1.0.0') };
+const geometryTarball = { name: toSpecName('geometry'), version: toSpecVersion('1.0.0'), isCi: false };
 
 beforeEach(() =>
 {
