@@ -12,6 +12,8 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { getSpecRunError, getSpecRunResult } from '../testing/bell-run.ts';
+import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   buildStoreWorkFolderPattern,
@@ -23,7 +25,7 @@ import { lintCommand } from './lint.ts';
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-const INPUT = { options: {}, positionals: [] };
+const INPUT = { options: { 'allow-code-warnings': false }, positionals: [] };
 
 const contractLint: SourceLint = {
   name: 'always_true',
@@ -180,6 +182,45 @@ warning  Code: 2 lints
   ])('exits with $status when $title', (testCase) =>
   {
     expect(lintCommand.exitStatus?.(buildLintResult(testCase.lints))).toBe(testCase.status);
+  });
+
+  it.each([
+    { title: 'no lints', lints: [], status: 0 },
+    { title: 'only code warnings', lints: [codeLint, placelessLint], status: 0 },
+    { title: 'a warning on a contract', lints: [contractLint], status: 2 },
+    { title: 'a denied code lint', lints: [codeLint, deniedLint], status: 2 },
+    { title: 'a mix of both kinds of warnings', lints: [contractLint, codeLint], status: 2 },
+  ])('keeps every finding for $title with --allow-code-warnings', async ({ lints, status }) =>
+  {
+    const proofSystem = createAnsweringProofSystem({ kind: 'linted', lints: lints });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const run = await runSpecBellInContext(project.context, ['lint', '--allow-code-warnings', '--json']);
+
+    expect(run.exitStatus).toBe(status);
+    const result = getSpecRunResult<LintResult>(run);
+    expect(result).toEqual({
+      projectName: 'app',
+      projectFolder: project.projectFolderPath,
+      lints: lints,
+      allowCodeWarnings: true,
+    });
+    const ordinary = { ...buildLintResult(lints), projectFolder: project.projectFolderPath };
+
+    expect(drawSpecResult(lintCommand, result)).toEqual(drawSpecResult(lintCommand, ordinary));
+    expect(lintCommand.annotations?.(result)).toEqual(lintCommand.annotations?.(ordinary));
+  });
+
+  it('keeps a compiler error with --allow-code-warnings', async () =>
+  {
+    const rejected = buildSpecSourcesRejected({
+      crateName: 'app',
+      message: 'expected an expression',
+      place: { path: 'src/lib.rt', line: 2, column: 7 },
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: createAnsweringProofSystem(rejected.value) });
+    const run = await runSpecBellInContext(project.context, ['lint', '--allow-code-warnings', '--json']);
+
+    expect(getSpecRunError(run).code).toBe('build-failed');
   });
 
   it('annotates the lines in the order it shows them, with an error for each lint that ends it with 2', () =>

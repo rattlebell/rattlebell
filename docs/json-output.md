@@ -948,7 +948,7 @@ A field is absent for one reason alone: the toolchain did not give it in a form 
 
 ## What a lint run finds
 
-The result of `bell lint` holds the `projectName`, the `projectFolder`, and the `lints`, those of a contract first. [The JSON result](/docs/linting#the-json-result) of the command explains their fields. A newer compiler can bring more lints, so let a script pass over a `name` it does not know.
+The result of `bell lint` holds the `projectName`, the `projectFolder`, and the `lints`, those of a contract first. The option `--allow-code-warnings` adds `allowCodeWarnings` set to `true` and keeps all the lints. [The JSON result](/docs/linting#the-json-result) of the command explains their fields. A newer compiler can bring more lints, so let a script pass over a `name` it does not know.
 
 ## What a mutation run finds
 

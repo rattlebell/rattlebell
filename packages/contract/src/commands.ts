@@ -919,12 +919,19 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Show the lints of the compiler for the project, first the contracts that say less than they seem to.',
-    usage: 'bell lint',
-    options: {},
+    usage: 'bell lint [--allow-code-warnings]',
+    options: {
+      'allow-code-warnings': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Exit with 0 instead of 3 for warnings on code alone. Still show every lint and fail for a contract or a lint the project denies.',
+      },
+    },
     allowPositionals: false,
     guide: lintingGuide,
     note:
-      'It lints the project and its programs, never a dependency, and needs the proof kit of the toolchain. It exits with 0 when there is no lint, 2 when there is one on a contract or one the project denies, 3 when there are only warnings on the code, and 1 when the command failed, such as for a mistake in the sources.',
+      'It lints the project and its programs, never a dependency, and needs the proof kit of the toolchain. It exits with 0 when there is no lint, 2 when there is one on a contract or one the project denies, 3 when there are only warnings on the code without --allow-code-warnings, and 1 when the command failed, such as for a mistake in the sources.',
   },
   mcp: {
     group: 'project',

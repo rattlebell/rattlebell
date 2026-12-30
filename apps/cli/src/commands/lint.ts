@@ -23,6 +23,8 @@ export type LintResult = {
   projectFolder: string;
   // Those of the contracts first.
   lints: SourceLint[];
+  // Only for a call that accepts warnings on code.
+  allowCodeWarnings?: true;
 };
 
 type LintGroupName = 'contract' | 'denied' | 'code';
@@ -90,7 +92,7 @@ const buildLintAnnotation = (params: {
 };
 
 export const lintCommand: Command<'lint', LintResult> = {
-  run: async (_, context) =>
+  run: async (input, context) =>
   {
     return runProjectCommand({
       context: context,
@@ -129,6 +131,7 @@ export const lintCommand: Command<'lint', LintResult> = {
             projectName: opened.project.manifest.name,
             projectFolder: opened.project.folderPath,
             lints: outcome.value.lints,
+            ...(input.options['allow-code-warnings'] ? { allowCodeWarnings: true } : {}),
           },
         };
       },
@@ -149,7 +152,9 @@ export const lintCommand: Command<'lint', LintResult> = {
   },
   exitStatus: (result) =>
   {
-    return getGroupedFindingsExitStatus(groupLints(result.lints));
+    const status = getGroupedFindingsExitStatus(groupLints(result.lints));
+
+    return status === 3 && result.allowCodeWarnings === true ? 0 : status;
   },
   annotations: (result) =>
   {
