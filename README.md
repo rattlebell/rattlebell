@@ -65,7 +65,7 @@ bun add --global rattlebell
 
 Each gives the commands `bell`, `b`, and `rattlebell`, which are the same. From npm, the package needs Node.js 22.15 or newer, but does not run on Node.js 23. [Install the CLI](https://rattlebell.com/docs/install-the-cli) has the updates and the shell completion, and [Windows](https://rattlebell.com/docs/windows) the way to a proof there.
 
-An extension for VS Code helps to edit `rattlebell.json`. It is in no store yet; [VS Code](https://rattlebell.com/docs/vscode) says how to try it.
+An extension for VS Code helps to edit `rattlebell.json`. It is in the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=rattlebell.rattlebell); [VS Code](https://rattlebell.com/docs/vscode) says how to install it.
 
 ## Quickstart
 

@@ -1,14 +1,24 @@
 # VS Code
 
-This page explains how to try the extension of rattlebell for VS Code, which helps you edit `rattlebell.json`.
+This page explains how to install the extension of rattlebell for VS Code, which helps you edit `rattlebell.json`.
 
 [Its README](https://github.com/rattlebell/rattlebell/blob/main/apps/vscode/README.md) says what it shows, what it sends to the registry, and how you turn that off.
 
-## Get the extension
+## Install it
 
-The extension is in no store yet, neither the Visual Studio Marketplace nor Open VSX. You install it from a file, `rattlebell-vscode.vsix`, and there are two ways to get it.
+The extension is in the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=rattlebell.rattlebell). Open the view Extensions in VS Code, search for rattlebell, and choose Install. Or run:
 
-**Download it.** Sign in to GitHub, open the newest successful [run of Publish CLI](https://github.com/rattlebell/rattlebell/actions/workflows/publish-cli.yml?query=is%3Asuccess), and download the artifact `rattlebell-vscode`. It is a zip archive with the file in it. GitHub deletes an artifact after some time, so take a recent run.
+```sh
+code --install-extension rattlebell.rattlebell
+```
+
+From then on, VS Code updates it by itself.
+
+## Install it from a file
+
+An editor that does not read the Marketplace takes the extension from a file, `rattlebell-vscode.vsix`, since it is not in Open VSX yet. There are two ways to get the file.
+
+**Download it.** Sign in to GitHub and open the newest [run of Publish VS Code extension](https://github.com/rattlebell/rattlebell/actions/workflows/publish-vscode.yml) whose job `publish to the Visual Studio Marketplace` passed, even if the run as a whole failed. Its artifact `rattlebell-vscode` is a zip archive with the file in it, the very one the Marketplace took. GitHub deletes an artifact after some time; when it is gone, build the file.
 
 **Build it.** In a checkout of [the repository](https://github.com/rattlebell/rattlebell), with the Node.js and the pnpm its `.tool-versions` pins:
 
@@ -19,15 +29,17 @@ pnpm --filter rattlebell-vscode run package
 
 The file is then `apps/vscode/dist/rattlebell-vscode.vsix`.
 
-## Install it
+To install the file, open the view Extensions and choose "Install from VSIX..." in its menu. With VS Code, this command does the same:
 
 ```sh
 code --install-extension rattlebell-vscode.vsix
 ```
 
-Or open the view Extensions in VS Code, and choose "Install from VSIX..." in its menu. An extension installed from a file does not update itself: install a newer file over it.
+An extension installed from a file does not update itself: install a newer file over it.
 
-The id of the extension is `rattlebell.rattlebell`. An older file has the id `rattlebell.rattlebell-vscode`, and VS Code runs both beside each other. Where `code --list-extensions` names both, remove the older one:
+## If you installed an earlier file
+
+The id of the extension is `rattlebell.rattlebell`. An older file has the id `rattlebell.rattlebell-vscode`, and VS Code runs both beside each other, wherever the new one comes from. Where `code --list-extensions` names both, remove the older one:
 
 ```sh
 code --uninstall-extension rattlebell.rattlebell-vscode
