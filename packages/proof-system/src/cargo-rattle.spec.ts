@@ -11,7 +11,7 @@ import type {
   ProofOutcome,
   ProofRun,
   ProofSystem,
-  TestFunctionTarget,
+  TestFunctionChoice,
   TestRun,
 } from './proof-system.ts';
 
@@ -27,6 +27,7 @@ import { cargoRattleFirstTestingVersion, createCargoRattle } from './cargo-rattl
 import { contractsSamples, expectRecordedDocument } from './cargo-rattle/contracts-samples.fixtures.ts';
 import { recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
 import {
+  addInternalCrates,
   addPrograms,
   appPackage,
   greetingLintedPackage,
@@ -47,6 +48,7 @@ import {
   sampleRuns,
   specContainerFolders,
 } from './cargo-rattle/sample-runs.fixtures.ts';
+import { buildSpecSourcesRejected } from './rejected-sources.fixtures.ts';
 
 const PYTHON_PATH = '/usr/bin/python3';
 
@@ -72,6 +74,19 @@ const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun 
     toolchain: buildSampleToolchain(await createReleaseFolder()),
     buildMode: 'development',
     timeoutSeconds: 60,
+  });
+};
+
+// With the internal crates codec, which the program serve uses, and spare, which nothing uses.
+const addServeWithCodecAndSpare = (samplePackage: SamplePackage): SamplePackage =>
+{
+  const withProgram = addPrograms(samplePackage, {
+    serve: `use ${samplePackage.manifest.name}___codec::size;\n\nfn main() -> u8 {\n    size()\n}\n`,
+  });
+
+  return addInternalCrates(withProgram, {
+    codec: 'pub fn size() -> u8 {\n    1\n}\n',
+    spare: 'pub fn spare() -> u8 {\n    1\n}\n',
   });
 };
 
@@ -445,17 +460,10 @@ describe('buildProject', () =>
 
     const result = await createSpecProofSystem(refuseToStart).buildProject(run);
 
-    expect(result).toEqual({
-      success: true,
-      value: {
-        kind: 'sources-rejected',
-        errors: [{
-          crateName: 'acme__app',
-          message: 'it depends on acme__shout, which is a program, and a crate can depend on a library alone',
-          place: null,
-        }],
-      },
-    });
+    expect(result).toEqual(buildSpecSourcesRejected({
+      crateName: 'acme__app',
+      message: 'it depends on acme__shout, which is a program, and a crate can depend on a library alone',
+    }));
   });
 
   it.each<{ title: string; end: ChildProcessEnd; }>([
@@ -617,6 +625,21 @@ describe('buildProject with a toolchain for a Mac', () =>
     expect(watched.commands).toEqual([['check']]);
     expect(result).toEqual({ success: true, value: { kind: 'built', programs: [], functionCounts: null } });
     expect(lines).toEqual(['warning: unused variable: `volume`']);
+  });
+
+  it('checks the project after its programs where none of them reaches an internal crate', async () =>
+  {
+    const run = await createMacRun([greetingPackage, addServeWithCodecAndSpare(shoutPackage)]);
+    const watched = watchCommands(succeed);
+
+    const proofSystem = createSpecProofSystem(watched.startTool);
+
+    const result = await proofSystem.buildProject(run);
+    // A build of chosen programs leaves out what none of them links.
+    await proofSystem.buildProject({ ...run, programNames: [programNameSchema.parse('serve')] });
+
+    expect(watched.commands).toEqual([['build', '--bin', 'serve'], ['check'], ['build', '--bin', 'serve']]);
+    expect(result).toMatchObject({ success: true, value: { kind: 'built', programs: [{ name: 'serve' }] } });
   });
 
   it('hands the option of a release build to each command, and answers the programs of that mode', async () =>
@@ -786,7 +809,7 @@ describe('testProject', () =>
   {
     const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
     const watched = watchTests();
-    const target = { kind: 'test-file', name: testFileNameSchema.parse('From-Outside') } satisfies TestFunctionTarget;
+    const target = { kind: 'test-file', name: testFileNameSchema.parse('From-Outside') } satisfies TestFunctionChoice;
     const result = await createSpecProofSystem(watched.startTool).testProject({
       ...run,
       list: true,
@@ -855,7 +878,7 @@ describe('testProject', () =>
     ]);
   });
 
-  it.each<{ target: TestFunctionTarget; options: string[]; }>([
+  it.each<{ target: TestFunctionChoice; options: string[]; }>([
     { target: { kind: 'library' }, options: ['--lib'] },
     { target: { kind: 'program', name: programNameSchema.parse('2048') }, options: ['--bin', 'program'] },
     {
@@ -872,14 +895,43 @@ describe('testProject', () =>
     expect(watched.commands).toEqual([['test', ...options, '--no-fail-fast', '--json', '--no-doc']]);
   });
 
+  it('names the libraries of a package with internal crates by one option', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, addServeWithCodecAndSpare(shoutPackage)]);
+    const watched = watchTests();
+
+    await createSpecProofSystem(watched.startTool).testProject({ ...run, target: { kind: 'library' } });
+
+    expect(watched.commands).toEqual([['test', '--lib', '--no-fail-fast', '--json', '--no-doc']]);
+  });
+
+  it('runs the examples of the internal crates of a package that is a program', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutPackage, addServeWithCodecAndSpare(appPackage)]);
+    const watched = watchTests();
+
+    const proofSystem = createSpecProofSystem(watched.startTool);
+
+    await proofSystem.testProject(run);
+    await proofSystem.testProject({ ...run, target: { kind: 'documentation' } });
+
+    expect(watched.commands).toEqual([
+      ['test', '--no-fail-fast', '--json', '--no-doc'],
+      ['test', '--doc'],
+      ['test', '--doc'],
+    ]);
+  });
+
   it('runs no example of a package that is a program', async () =>
   {
     const run = await createSpecRun([greetingPackage, shoutPackage, appPackage]);
     const watched = watchTests();
+    const proofSystem = createSpecProofSystem(watched.startTool);
 
-    await createSpecProofSystem(watched.startTool).testProject(run);
+    await proofSystem.testProject(run);
 
     expect(watched.commands).toEqual([['test', '--no-fail-fast', '--json', '--no-doc']]);
+    await expect(proofSystem.testProject({ ...run, target: { kind: 'documentation' } })).rejects.toThrow('no library');
   });
 
   it('cuts the folder a container shows out of what the tool refuses', async () =>
@@ -913,16 +965,10 @@ describe('testProject', () =>
       testFiles: { found: [], faults: ['tests/a.rt is a link'] },
     });
 
-    expect(result).toEqual({
-      success: true,
-      value: {
-        kind: 'sources-rejected',
-        errors: [
-          { crateName: 'acme__greeting', message: 'bins/a holds no src/main.rt', place: null },
-          { crateName: 'acme__greeting', message: 'tests/a.rt is a link', place: null },
-        ],
-      },
-    });
+    expect(result).toEqual(buildSpecSourcesRejected(
+      { crateName: 'acme__greeting', message: 'bins/a holds no src/main.rt' },
+      { crateName: 'acme__greeting', message: 'tests/a.rt is a link' },
+    ));
   });
 
   it.each<{ title: string; end: ChildProcessEnd; line: string; message: string; }>([
@@ -1090,6 +1136,19 @@ describe('lintProject', () =>
     return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
   };
 
+  // A step of the compiler that finds no lint. That for the contracts says so, and never ends with the code 0.
+  const passStep: StartTool = (params) =>
+  {
+    const isContractStep = params.command.includes('theorem');
+
+    if (isContractStep)
+    {
+      params.onLine('stderr', 'note: --lint-contracts found nothing to warn of');
+    }
+
+    return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: isContractStep ? 1 : 0 } });
+  };
+
   // The check of the sources passes, and each step of the compiler ends as the case says.
   const startAfterCheck = (startStep: StartTool): StartTool =>
   {
@@ -1190,6 +1249,32 @@ describe('lintProject', () =>
     expect(result).toMatchObject({ success: false, error: { code: 'build-failed', message: message } });
   });
 
+  it('lints every crate of the root, each with the sources of the crates below it alone', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, addServeWithCodecAndSpare(shoutPackage)]);
+    const linted: string[][] = [];
+
+    await createSpecProofSystem(startAfterCheck((params) =>
+    {
+      if (!params.command.includes('theorem'))
+      {
+        linted.push(params.command.filter((argument) => /^\w+=|^\w+\/src\//u.test(argument)));
+      }
+
+      return passStep(params);
+    })).lintProject(run);
+
+    const greeting = 'acme__greeting=acme__greeting/src/lib.rt';
+    const shout = 'acme__shout=acme__shout/src/lib.rt';
+
+    expect(linted).toEqual([
+      ['acme__shout/src/lib.rt', greeting],
+      ['acme__shout___codec/src/lib.rt', greeting, shout],
+      ['acme__shout___spare/src/lib.rt', greeting, shout],
+      ['serve/src/main.rt', greeting, shout, 'acme__shout___codec=acme__shout___codec/src/lib.rt'],
+    ]);
+  });
+
   it('answers a timeout with the bound of the whole run where a step meets it', async () =>
   {
     const run = await createSpecRun([greetingPackage]);
@@ -1210,16 +1295,9 @@ describe('lintProject', () =>
     const lines: { text: string; isRoutine: boolean; }[] = [];
     const startTool = startAfterCheck((params) =>
     {
-      const isContractStep = params.command.includes('theorem');
-
       params.onLine('stderr', strayLine);
 
-      if (isContractStep)
-      {
-        params.onLine('stderr', 'note: --lint-contracts found nothing to warn of');
-      }
-
-      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: isContractStep ? 1 : 0 } });
+      return passStep(params);
     });
 
     const result = await createSpecProofSystem(startTool).lintProject({

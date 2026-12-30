@@ -13,7 +13,7 @@ import type { CrateRootFile } from './cargo-rattle/lint-steps.ts';
 import type { CheckedLogic } from './cargo-rattle/proof-kit.ts';
 import type { ToolTestTarget } from './cargo-rattle/test-report.ts';
 import type { ToolFolders, ToolPath } from './cargo-rattle/tool-places.ts';
-import type { LinkedProgram, ToolProject } from './cargo-rattle/tool-project.ts';
+import type { ToolCrate, ToolCrateProgram, ToolProject } from './cargo-rattle/tool-project.ts';
 import type { RunBound, ToolHost, ToolRun } from './cargo-rattle/tool-run.ts';
 import type {
   BuildMode,
@@ -30,7 +30,6 @@ import type {
   ProjectRun,
   ProjectRunTimedOut,
   ProjectRunUnanswered,
-  ProofCrate,
   ProofOutcome,
   ProofRun,
   ProofSystem,
@@ -94,8 +93,10 @@ import {
   buildTestToolProject,
   buildToolProject,
   correctProvingLine,
-  listLinkedPrograms,
+  listPackagePrograms,
   listProjectErrors,
+  listRootSourceCrates,
+  listUnlinkedLibraryNames,
 } from './cargo-rattle/tool-project.ts';
 import {
   buildRunHost,
@@ -106,12 +107,14 @@ import {
   runTool,
   startRunBound,
 } from './cargo-rattle/tool-run.ts';
+import { buildCrateClosures } from './crate/graph.ts';
 
 export type { StartTool, ToolHost } from './cargo-rattle/tool-run.ts';
 export { isIllegalInstructionLine, startNativeTool } from './cargo-rattle/tool-run.ts';
 
-// The version 2 proves the programs below bins/ of a package with it, which the version 1 left out.
-export const cargoRattleIdentity: ProofSystemIdentity = { name: 'cargo-rattle', methodVersion: 2 };
+// The version 2 proves the programs below bins/ of a package with it, and the version 3 the internal crates below
+// crates/, which each version before left out.
+export const cargoRattleIdentity: ProofSystemIdentity = { name: 'cargo-rattle', methodVersion: 3 };
 
 // The first compiler whose tool runs tests by itself. The one of an earlier release only starts Bazel for them.
 export const cargoRattleFirstTestingVersion = versionSchema.parse('0.1.0-preview.4');
@@ -190,7 +193,7 @@ const prepareProject = async (toolProject: ToolProject, run: RunFolders): Promis
       folders: folders,
       errors: listProjectErrors({
         toolProject: toolProject,
-        rootlessCrateNames: written.value.rootlessCrateNames,
+        rootlessPackageNames: written.value.rootlessPackageNames,
       }),
       proofInputDigest: written.value.proofInputDigest,
     },
@@ -322,8 +325,8 @@ const runProof = async (params: {
 }): Promise<BellResult<ProofRunOutcome>> =>
 {
   const bound = startRunBound(params.run.timeoutSeconds);
-  const crates = params.run.project.crates;
-  const unsupportedAnswers = findUnsupportedCrateAnswers(crates);
+  const packages = params.run.project.crates;
+  const unsupportedAnswers = findUnsupportedCrateAnswers(packages);
 
   if (unsupportedAnswers !== null)
   {
@@ -354,7 +357,7 @@ const runProof = async (params: {
     return {
       success: true,
       value: {
-        crates: buildRejectedCrateAnswers(crates, errors),
+        crates: buildRejectedCrateAnswers(packages, errors),
         programs: [],
         findings: buildRejectedFindings(errors),
         proofInputDigest: proofInputDigest,
@@ -484,9 +487,9 @@ type ToolCommand = {
 
 // Select after assigning crate names to the whole project. A program called 2048, for instance, needs a different
 // name for the tool and must keep it when built on its own.
-const listBuildPrograms = (project: ToolProject, run: BuildRun): LinkedProgram[] =>
+const listBuildPrograms = (toolProject: ToolProject, run: BuildRun): ToolCrateProgram[] =>
 {
-  const programs = listLinkedPrograms(project);
+  const programs = listPackagePrograms(toolProject);
 
   if (run.programNames === undefined)
   {
@@ -495,7 +498,7 @@ const listBuildPrograms = (project: ToolProject, run: BuildRun): LinkedProgram[]
 
   return run.programNames.map((name) =>
   {
-    const program = programs.find((candidate) => candidate.name === name);
+    const program = programs.find((candidate) => candidate.programName === name);
 
     if (program === undefined)
     {
@@ -506,30 +509,40 @@ const listBuildPrograms = (project: ToolProject, run: BuildRun): LinkedProgram[]
   });
 };
 
-// Each selected program takes one invocation. A whole build for a Mac also takes one per program, or check for
-// a library alone, since the compiler there cannot build a library on its own.
-const listBuildCommands = (programs: LinkedProgram[], run: BuildRun): ToolCommand[] =>
+// Each selected program takes one invocation. A whole build for a Mac also takes one per program, and check for the
+// libraries no program links, since the compiler there cannot build a library on its own.
+const listBuildCommands = (params: {
+  toolProject: ToolProject;
+  // Those of listBuildPrograms.
+  programs: ToolCrateProgram[];
+  run: BuildRun;
+}): ToolCommand[] =>
 {
-  const { options } = toolModes[run.mode];
+  const { options } = toolModes[params.run.mode];
+  const isWholeBuild = params.run.programNames === undefined;
 
-  if (run.programNames === undefined && run.toolchain.compiler.target !== 'aarch64-darwin')
+  if (isWholeBuild && params.run.toolchain.compiler.target !== 'aarch64-darwin')
   {
     return [{ name: 'build', options: options }];
   }
 
-  return run.programNames === undefined && programs.length === 0
-    ? [{ name: 'check', options: options }]
-    : programs.map(({ crateName }) => ({ name: 'build', options: [...options, '--bin', crateName] }));
+  const programBuilds = params.programs.map((crate): ToolCommand =>
+  {
+    return { name: 'build', options: [...options, '--bin', crate.name] };
+  });
+
+  return isWholeBuild && listUnlinkedLibraryNames(params.toolProject).length > 0
+    ? [...programBuilds, { name: 'check', options: options }]
+    : programBuilds;
 };
 
-const listBuiltPrograms = (programs: LinkedProgram[], folders: ToolFolders, mode: BuildMode): BuiltProgram[] =>
+const listBuiltPrograms = (programs: ToolCrateProgram[], folders: ToolFolders, mode: BuildMode): BuiltProgram[] =>
 {
   const programFolderPath = join(folders.targetFolderPath, toolModes[mode].programFolderName);
 
-  // A build puts no program above a library, so each has a name.
-  return programs.flatMap(({ crateName, name }) =>
+  return programs.map((crate) =>
   {
-    return name === null ? [] : [{ name: name, filePath: join(programFolderPath, crateName) }];
+    return { name: crate.programName, filePath: join(programFolderPath, crate.name) };
   });
 };
 
@@ -587,7 +600,7 @@ const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<B
 
   const { toolProject, folders } = opened.prepared;
   const programs = listBuildPrograms(toolProject, run);
-  const commands = listBuildCommands(programs, run);
+  const commands = listBuildCommands({ toolProject: toolProject, programs: programs, run: run });
   const errorLines: string[] = [];
 
   for (const command of commands)
@@ -647,9 +660,20 @@ const buildTooOldError = (compilerVersion: Version | null): BellError =>
   };
 };
 
+const hasLibrary = (targets: ToolTestTarget[]): boolean =>
+{
+  return targets.some((target) => target.kind === 'lib');
+};
+
 const listTargetOptions = (targets: ToolTestTarget[]): string[] =>
 {
-  return targets.flatMap(({ kind, name }) => kind === 'lib' ? ['--lib'] : [`--${kind}`, name]);
+  const namedTargets = targets.filter((target) => target.kind !== 'lib');
+
+  return [
+    // The option takes no name, and means every library of the package.
+    ...(hasLibrary(targets) ? ['--lib'] : []),
+    ...namedTargets.flatMap(({ kind, name }) => [`--${kind}`, name]),
+  ];
 };
 
 // A command of the tool that runs or lists tests.
@@ -675,7 +699,7 @@ const listTestCommands = (params: {
 
   if (params.run.target?.kind === 'documentation')
   {
-    if (params.toolProject.rootCrate.kind === 'program')
+    if (!hasLibrary(listToolTestTargets(params.toolProject, null)))
     {
       throw new Error('The project has no library with examples to test.');
     }
@@ -705,7 +729,7 @@ const listTestCommands = (params: {
   // The tool cannot apply --exact or --ignored to examples. Running them would go beyond the selection.
   const includesExamples = !params.run.exact && params.run.ignored !== 'only';
 
-  return includesExamples && params.run.target === null && params.toolProject.rootCrate.kind === 'library'
+  return includesExamples && params.run.target === null && hasLibrary(targets)
     ? [functionCommand, documentationCommand]
     : [functionCommand];
 };
@@ -761,11 +785,12 @@ const runTestCommand = async <TAnswer>(
     throw new Error('A run of tests ended at a timeout, and it has none.');
   }
 
-  const interruptionError = findInterruptionError('cargo-rattle test', end);
+  const stop = findRunStop('cargo-rattle test', end);
 
-  if (interruptionError !== null)
+  // Always an error here, since the timeout, the one stop that is an answer, threw above.
+  if (stop !== null && !stop.success)
   {
-    return { success: false, error: interruptionError };
+    return stop;
   }
 
   const answers = params.readAnswers({ targets: command.targets, end: end, outputLines: outputLines });
@@ -949,12 +974,12 @@ const loadCrateFunctions = async (
   });
 };
 
-const buildCrateRootFile = (crate: ProofCrate): CrateRootFile =>
+const buildCrateRootFile = (crate: ToolCrate): CrateRootFile =>
 {
-  return { name: crate.name, rootFilePath: `${crate.name}/${crate.rootFilePath}` };
+  return { name: crate.name, rootFilePath: `${crate.toolFolderPath}/${crate.rootFilePath}` };
 };
 
-// The lints of the root and its programs, once a check left the interfaces of the crates they depend on in the target
+// The lints of every crate of the root, once a check left the interfaces of the crates they depend on in the target
 // folder.
 const lintCheckedSources = async (params: {
   host: ToolHost;
@@ -965,7 +990,8 @@ const lintCheckedSources = async (params: {
 }): Promise<BellResult<LintOutcome>> =>
 {
   const { toolchainFolderPath, folders } = getToolPlaces(params.host, params.run);
-  const crates = [params.toolProject.rootCrate, ...params.toolProject.programs.map((program) => program.crate)];
+  const crates = listRootSourceCrates(params.toolProject);
+  const closures = buildCrateClosures(params.toolProject.crates);
   const lints: SourceLint[] = [];
 
   for (const subject of ['contract', 'code'] as const)
@@ -980,7 +1006,9 @@ const lintCheckedSources = async (params: {
         bound: params.bound,
         compilerArguments: buildArguments({
           ...buildCrateRootFile(crate),
-          otherCrates: params.toolProject.crates.filter((entry) => entry.name !== crate.name).map(buildCrateRootFile),
+          cratesBelow: params.toolProject.crates
+            .filter((entry) => entry.name !== crate.name && closures.get(crate.name)?.has(entry.name) === true)
+            .map(buildCrateRootFile),
           outputPath: joinToolPath(folders.temporaryFolderPath, 'linted'),
           logic: params.logic,
           interfaces: listCrateInterfaces({

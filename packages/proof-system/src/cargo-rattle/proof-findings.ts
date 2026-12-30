@@ -29,10 +29,10 @@ const isRefusal = (finding: CrateFinding): boolean =>
   }
 };
 
-const toProofFinding = (crateName: PackageName, finding: CrateFinding): ProofFinding =>
+const toProofFinding = (packageName: PackageName, finding: CrateFinding): ProofFinding =>
 {
   return {
-    crateName: crateName,
+    crateName: packageName,
     message: finding.message,
     place: finding.place,
     proofName: finding.kind === 'goal' ? finding.declaration : null,
@@ -43,15 +43,15 @@ const toProofFinding = (crateName: PackageName, finding: CrateFinding): ProofFin
 // Of a run that ended at what it found.
 export const buildRefusedFindings = (findings: ProveFindings, end: ProveEnd): ProofFindings =>
 {
-  const crates = [...findings.crates];
+  const refusedPackages = [...findings.findingsByPackage];
 
   return {
-    entries: crates.flatMap(([crateName, crateFindings]) =>
+    entries: refusedPackages.flatMap(([packageName, packageFindings]) =>
     {
-      return crateFindings.entries.map((finding) => toProofFinding(crateName, finding));
+      return packageFindings.entries.map((finding) => toProofFinding(packageName, finding));
     }),
     isComplete: end.errors_found === null
-      && crates.every(([, crateFindings]) => crateFindings.goalCount <= KEPT_GOAL_MAX_COUNT),
+      && refusedPackages.every(([, packageFindings]) => packageFindings.goalCount <= KEPT_GOAL_MAX_COUNT),
   };
 };
 

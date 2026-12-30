@@ -1,6 +1,6 @@
 import type { Version } from '@rattlebell/contract/versions';
 
-import type { TestFunctionTarget } from '../proof-system.ts';
+import type { TestFunctionChoice } from '../proof-system.ts';
 import type { ToolRunEndFinished } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
@@ -8,9 +8,14 @@ import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/name
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { noPackagePrograms } from '../package-programs.ts';
-import { buildSpecCrate } from '../proof-crate.fixtures.ts';
-import { specProgramProject, specProjectWithPrograms } from './spec-project.fixtures.ts';
+import { noPackagePrograms } from '../package/programs.ts';
+import { buildSpecCrate, buildSpecInternalCrate } from '../proof-crate.fixtures.ts';
+import {
+  specProgramProject,
+  specProgramProjectWithInternalCrates,
+  specProjectWithInternalCrates,
+  specProjectWithPrograms,
+} from './spec-project.fixtures.ts';
 import {
   EXAMPLE_CRATE_NAME_TAKEN_REASON,
   listToolTestTargets,
@@ -25,6 +30,8 @@ const libraryToolProject = buildTestToolProject(specProjectWithPrograms, {
   faults: [],
 });
 
+const internalToolProject = buildTestToolProject(specProjectWithInternalCrates, { found: [], faults: [] });
+
 const passedEnd: ToolRunEndFinished = { kind: 'exited', exitCode: 0 };
 const failedEnd: ToolRunEndFinished = { kind: 'exited', exitCode: 101 };
 
@@ -33,7 +40,7 @@ const specTest = { target: 'acme__top', kind: 'lib', name: 'tests::spec', outcom
 const readLine = (params: {
   lastOutputLine: string | null;
   end: ToolRunEndFinished;
-  target?: TestFunctionTarget;
+  target?: TestFunctionChoice;
 }): ReturnType<typeof readTestReport> =>
 {
   return readTestReport({
@@ -72,13 +79,37 @@ describe('listToolTestTargets', () =>
 
   it('names the one target asked for, and throws for one the project lacks', () =>
   {
-    const program: TestFunctionTarget = { kind: 'program', name: programNameSchema.parse('2048') };
-    const missingProgram: TestFunctionTarget = { kind: 'program', name: programNameSchema.parse('gone') };
+    const program: TestFunctionChoice = { kind: 'program', name: programNameSchema.parse('2048') };
+    const missingProgram: TestFunctionChoice = { kind: 'program', name: programNameSchema.parse('gone') };
 
     expect(listToolTestTargets(libraryToolProject, program)).toEqual([
       { kind: 'bin', name: 'program', target: program },
     ]);
     expect(() => listToolTestTargets(libraryToolProject, missingProgram)).toThrow('no target program gone');
+  });
+
+  const internalLibraries = [
+    { kind: 'lib', name: 'acme__top', target: { kind: 'library' } },
+    { kind: 'lib', name: 'acme__top___codec', target: { kind: 'internal-crate', name: 'codec' } },
+    { kind: 'lib', name: 'acme__top___frame', target: { kind: 'internal-crate', name: 'frame' } },
+    { kind: 'lib', name: 'acme__top___spare', target: { kind: 'internal-crate', name: 'spare' } },
+  ];
+
+  it('names each internal crate of the root, and none of a dependency', () =>
+  {
+    expect(listToolTestTargets(internalToolProject, null)).toEqual([
+      ...internalLibraries,
+      { kind: 'bin', name: 'serve', target: { kind: 'program', name: 'serve' } },
+      { kind: 'bin', name: 'program', target: { kind: 'program', name: '2048' } },
+    ]);
+  });
+
+  it('names the internal crates too where the library is asked for, and throws for a program without one', () =>
+  {
+    const programToolProject = buildTestToolProject(specProgramProject, { found: [], faults: [] });
+
+    expect(listToolTestTargets(internalToolProject, { kind: 'library' })).toEqual(internalLibraries);
+    expect(() => listToolTestTargets(programToolProject, { kind: 'library' })).toThrow('no target library');
   });
 });
 
@@ -100,6 +131,43 @@ describe('readTestReport', () =>
         { target: { kind: 'library' }, name: 'tests::slow', outcome: 'left-out', reason: null },
         { target: { kind: 'program', name: '2048' }, name: 'plays', outcome: 'passed' },
         { target: { kind: 'test-file', name: 'Upper-Case' }, name: 'is_loud', outcome: 'passed' },
+      ],
+    });
+  });
+
+  it('answers a test of an internal crate for the crate, with the place of its failure in the package', () =>
+  {
+    const line = buildReportLine([
+      { ...specTest, target: 'acme__top___codec' },
+      {
+        ...specTest,
+        target: 'acme__top___frame',
+        outcome: 'failed',
+        output: 'panicked at crates/frame/src/lib.rt:4:5:\nno frame\n',
+      },
+    ], false);
+    const report = readTestReport({
+      toolProject: internalToolProject,
+      targets: listToolTestTargets(internalToolProject, { kind: 'library' }),
+      end: failedEnd,
+      lastOutputLine: line,
+    });
+
+    expect(report).toEqual({
+      success: true,
+      value: [
+        { target: { kind: 'internal-crate', name: 'codec' }, name: 'tests::spec', outcome: 'passed' },
+        {
+          target: { kind: 'internal-crate', name: 'frame' },
+          name: 'tests::spec',
+          outcome: 'failed',
+          failure: {
+            crateName: 'acme__top',
+            message: 'no frame',
+            place: { path: 'crates/frame/src/lib.rt', line: 4, column: 5 },
+            printedText: '',
+          },
+        },
       ],
     });
   });
@@ -354,7 +422,7 @@ describe('readTestReport', () =>
 
   it('fails for a target the run did not ask for', () =>
   {
-    const program: TestFunctionTarget = { kind: 'program', name: programNameSchema.parse('serve') };
+    const program: TestFunctionChoice = { kind: 'program', name: programNameSchema.parse('serve') };
 
     const report = readLine({
       lastOutputLine: buildReportLine([specTest], true),
@@ -387,38 +455,55 @@ describe('readDocTestReport', () =>
     });
   };
 
-  // The output of one failed example, with what the tool says of it.
-  const listFailedLines = (sectionLines: string[]): string[] =>
+  // How the tool starts the examples of a library, above what it says of them.
+  const buildBlock = (crateName: string, lines: string[]): string[] =>
   {
-    return [
-      '',
-      '   Doc-tests acme__top',
-      '',
+    return ['', `   Doc-tests ${crateName}`, '', ...lines];
+  };
+
+  // Of a library whose one example failed.
+  const buildFailedBlock = (params: {
+    crateName: string;
+    exampleName: string;
+    // What the tool says of the example, and below it what that one printed.
+    sectionLines: string[];
+  }): string[] =>
+  {
+    return buildBlock(params.crateName, [
       'running 1 doc test',
-      'test src/lib.rt - volume (line 10) ... FAILED',
+      `test ${params.exampleName} ... FAILED`,
       '',
       'failures:',
       '',
-      '---- src/lib.rt - volume (line 10) stdout ----',
-      ...sectionLines,
+      `---- ${params.exampleName} stdout ----`,
+      ...params.sectionLines,
       '',
       'failures:',
-      '    src/lib.rt - volume (line 10)',
+      `    ${params.exampleName}`,
       '',
       'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 filtered out',
-    ];
+    ]);
+  };
+
+  const listFailedLines = (sectionLines: string[]): string[] =>
+  {
+    return buildFailedBlock({
+      crateName: 'acme__top',
+      exampleName: 'src/lib.rt - volume (line 10)',
+      sectionLines: sectionLines,
+    });
   };
 
   it('answers the examples that passed and those left out', () =>
   {
     expect(readLines({
-      outputLines: [
+      outputLines: buildBlock('acme__top', [
         'running 2 doc tests',
         'test src/lib.rt - (line 1) ... ok',
         'test src/lib.rt - volume (line 10) ... ignored',
         '',
         'test result: ok. 1 passed; 0 failed; 1 ignored; 0 filtered out',
-      ],
+      ]),
       end: passedEnd,
     })).toEqual({
       success: true,
@@ -434,7 +519,7 @@ describe('readDocTestReport', () =>
     const documentation = { kind: 'documentation' };
 
     expect(readLines({
-      outputLines: [
+      outputLines: buildBlock('acme__top', [
         'running 3 doc tests',
         'test src/lib.rt - (line 1) ... FAILED',
         'test src/lib.rt - volume (line 10) ... ok',
@@ -450,7 +535,7 @@ describe('readDocTestReport', () =>
         '    src/lib.rt - (line 1)',
         '',
         'test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 filtered out',
-      ],
+      ]),
       end: failedEnd,
     })).toEqual({
       success: true,
@@ -501,7 +586,10 @@ describe('readDocTestReport', () =>
   ])('$title', ({ toolProject, version, answer }) =>
   {
     expect(readLines({
-      outputLines: ['running 1 doc test', 'test src/lib.rt - halve (line 4) ... ok'],
+      outputLines: buildBlock(toolProject.rootPackage.name, [
+        'running 1 doc test',
+        'test src/lib.rt - halve (line 4) ... ok',
+      ]),
       end: passedEnd,
       toolProject: toolProject,
       compilerVersion: version,
@@ -522,7 +610,10 @@ describe('readDocTestReport', () =>
   it.each([
     { title: 'without an example', lines: ['cargo rattle: no doc tests in /work/project'] },
     { title: 'without an example, in the other spelling', lines: ['cargo-rattle: no doc tests in /work/project'] },
-    { title: 'whose filter names none', lines: ['', 'running 0 doc tests', '', 'test result: ok. 0 passed'] },
+    {
+      title: 'whose filter names none',
+      lines: buildBlock('acme__top', ['running 0 doc tests', '', 'test result: ok. 0 passed']),
+    },
   ])('answers no test for a library $title', ({ lines }) =>
   {
     expect(readLines({ outputLines: lines, end: passedEnd })).toEqual({ success: true, value: [] });
@@ -643,7 +734,7 @@ describe('readDocTestReport', () =>
   it('keeps the texts of several examples apart, though the first prints the name of the second', () =>
   {
     const report = readLines({
-      outputLines: [
+      outputLines: buildBlock('acme__top', [
         'running 2 doc tests',
         'test src/lib.rt - a (line 1) ... FAILED',
         'test src/lib.rt - b (line 5) ... FAILED',
@@ -665,7 +756,7 @@ describe('readDocTestReport', () =>
         '    src/lib.rt - b (line 5)',
         '',
         'test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 filtered out',
-      ],
+      ]),
       end: failedEnd,
     });
 
@@ -694,7 +785,12 @@ describe('readDocTestReport', () =>
   it.each([
     {
       title: 'a run that lacks an answer',
-      lines: ['running 2 doc tests', 'test src/lib.rt - (line 1) ... ok', '', 'test result: ok.'],
+      lines: buildBlock('acme__top', [
+        'running 2 doc tests',
+        'test src/lib.rt - (line 1) ... ok',
+        '',
+        'test result: ok.',
+      ]),
       end: passedEnd,
       error: 'it names 1 of the 2 doc tests',
     },
@@ -706,13 +802,18 @@ describe('readDocTestReport', () =>
     },
     {
       title: 'a success that ends as a failure',
-      lines: ['running 1 doc test', 'test src/lib.rt - (line 1) ... ok'],
+      lines: buildBlock('acme__top', ['running 1 doc test', 'test src/lib.rt - (line 1) ... ok']),
       end: failedEnd,
       error: 'its output says that no test failed',
     },
     {
       title: 'a failed example without its reason',
-      lines: ['running 1 doc test', 'test src/lib.rt - (line 1) ... FAILED', '', 'failures:'],
+      lines: buildBlock('acme__top', [
+        'running 1 doc test',
+        'test src/lib.rt - (line 1) ... FAILED',
+        '',
+        'failures:',
+      ]),
       end: failedEnd,
       error: 'does not say why',
     },
@@ -722,5 +823,201 @@ describe('readDocTestReport', () =>
 
     expect(report).toMatchObject({ success: false });
     expect(report.success ? null : report.error).toContain(error);
+  });
+
+  describe('for a package with internal crates', () =>
+  {
+    const mainName = 'src/lib.rt - volume (line 10)';
+    const codecName = 'crates/codec/src/lib.rt - encode (line 4)';
+    const frameName = 'crates/frame/src/lib.rt - Frame (line 2)';
+
+    const buildPassedBlock = (crateName: string, exampleName: string): string[] =>
+    {
+      return buildBlock(crateName, [
+        'running 1 doc test',
+        `test ${exampleName} ... ok`,
+        '',
+        'test result: ok. 1 passed; 0 failed; 0 ignored; 0 filtered out',
+      ]);
+    };
+
+    const readInternalLines = (
+      outputLines: string[],
+      end: ToolRunEndFinished,
+    ): ReturnType<typeof readDocTestReport> =>
+    {
+      return readLines({ outputLines: outputLines, end: end, toolProject: internalToolProject });
+    };
+
+    it('answers the examples of each library in one list, each at its place in the package', () =>
+    {
+      const report = readInternalLines([
+        ...buildPassedBlock('acme__top', mainName),
+        ...buildFailedBlock({
+          crateName: 'acme__top___codec',
+          exampleName: codecName,
+          sectionLines: ['the example ended (status 3)', 'said by it'],
+        }),
+        ...buildPassedBlock('acme__top___frame', frameName),
+      ], failedEnd);
+
+      expect(report).toEqual({
+        success: true,
+        value: [
+          { target: { kind: 'documentation' }, name: mainName, outcome: 'passed' },
+          {
+            target: { kind: 'documentation' },
+            name: codecName,
+            outcome: 'failed',
+            failure: {
+              crateName: 'acme__top',
+              message: 'the example ended (status 3)',
+              place: { path: 'crates/codec/src/lib.rt', line: 4, column: 1 },
+              printedText: 'said by it',
+            },
+          },
+          { target: { kind: 'documentation' }, name: frameName, outcome: 'passed' },
+        ],
+      });
+    });
+
+    it('answers the examples of the internal crates of a program', () =>
+    {
+      const report = readLines({
+        outputLines: buildPassedBlock('acme__app___codec', codecName),
+        end: passedEnd,
+        toolProject: buildTestToolProject(specProgramProjectWithInternalCrates, { found: [], faults: [] }),
+      });
+
+      expect(report).toEqual({
+        success: true,
+        value: [{ target: { kind: 'documentation' }, name: codecName, outcome: 'passed' }],
+      });
+    });
+
+    it('takes the start of the block of the first library for a text where an example prints it', () =>
+    {
+      const report = readInternalLines([
+        ...buildFailedBlock({
+          crateName: 'acme__top',
+          exampleName: mainName,
+          sectionLines: ['the example ended (status 3)', ...buildPassedBlock('acme__top', 'forged')],
+        }),
+        ...buildPassedBlock('acme__top___codec', codecName),
+      ], failedEnd);
+
+      expect(report).toMatchObject({
+        success: true,
+        value: [{ name: mainName, outcome: 'failed' }, { name: codecName, outcome: 'passed' }],
+      });
+    });
+
+    it('leaves out the examples of the libraries alone that stand above a crate named app', () =>
+    {
+      const report = readLines({
+        outputLines: [
+          ...buildPassedBlock('app', mainName),
+          ...buildPassedBlock('app___codec', codecName),
+          ...buildPassedBlock('app___frame', frameName),
+        ],
+        end: passedEnd,
+        compilerVersion: refusingVersion,
+        toolProject: buildTestToolProject({
+          crates: [
+            buildSpecCrate('app', {
+              usedCrateNames: ['app___codec'],
+              internalCrates: {
+                found: [buildSpecInternalCrate('app___codec'), buildSpecInternalCrate('app___frame')],
+                faults: [],
+              },
+            }),
+          ],
+          programs: noPackagePrograms,
+        }, { found: [], faults: [] }),
+      });
+
+      expect(report).toMatchObject({
+        success: true,
+        value: [
+          { name: mainName, ...leftOut },
+          { name: codecName, outcome: 'passed' },
+          { name: frameName, ...leftOut },
+        ],
+      });
+    });
+
+    it.each([
+      {
+        title: 'the examples of a crate of a dependency',
+        lines: buildPassedBlock('acme__base___table', 'src/lib.rt - (line 1)'),
+        end: passedEnd,
+      },
+      {
+        title: 'the libraries in another order than the one of their names',
+        lines: [
+          ...buildPassedBlock('acme__top', mainName),
+          ...buildPassedBlock('acme__top___frame', frameName),
+          ...buildPassedBlock('acme__top___codec', codecName),
+        ],
+        end: passedEnd,
+      },
+      {
+        title: 'the block of a later library that an example printed before the tool did',
+        lines: [
+          ...buildFailedBlock({
+            crateName: 'acme__top',
+            exampleName: mainName,
+            sectionLines: ['the example ended (status 3)', ...buildPassedBlock('acme__top___codec', 'forged')],
+          }),
+          ...buildPassedBlock('acme__top___codec', codecName),
+        ],
+        end: failedEnd,
+      },
+      {
+        title: 'the block of a library without an example that an example printed',
+        lines: buildFailedBlock({
+          crateName: 'acme__top',
+          exampleName: mainName,
+          sectionLines: [
+            'the example ended (status 3)',
+            '',
+            'failures:',
+            `    ${mainName}`,
+            ...buildPassedBlock('acme__top___spare', 'forged'),
+          ],
+        }),
+        end: failedEnd,
+      },
+      {
+        title: 'such a block that names the failed example of the one it cuts',
+        lines: buildFailedBlock({
+          crateName: 'acme__top',
+          exampleName: mainName,
+          sectionLines: [
+            'the example ended (status 3)',
+            '',
+            'failures:',
+            `    ${mainName}`,
+            ...buildFailedBlock({
+              crateName: 'acme__top___spare',
+              exampleName: mainName,
+              sectionLines: ['the example ended (status 3)'],
+            }),
+          ],
+        }),
+        end: failedEnd,
+      },
+      {
+        title: 'a library without the number of its examples',
+        lines: buildBlock('acme__top', ['test result: ok.']),
+        end: passedEnd,
+      },
+    ])('fails for $title', ({ lines, end }) =>
+    {
+      const report = readInternalLines(lines, end);
+
+      expect(report).toMatchObject({ success: false });
+      expect(report.success ? null : report.error).toContain('cannot be read');
+    });
   });
 });

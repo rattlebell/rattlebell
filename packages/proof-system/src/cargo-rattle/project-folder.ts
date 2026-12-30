@@ -1,11 +1,12 @@
 import type { ProofSystemIdentity } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { CrateName, PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { ProofCrate } from '../proof-system.ts';
+import type { SourcePathPredicate } from '../source-folders.ts';
 import type { ToolFolders } from './tool-places.ts';
-import type { SourcePathPredicate, ToolProject } from './tool-project.ts';
+import type { ToolCrate, ToolProject } from './tool-project.ts';
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -14,15 +15,15 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
-import { copyPackageFiles, findFolderFilePaths, findSourceFolderFilePaths } from '../package-sources.ts';
-import { TESTS_FOLDER_NAME } from '../package-tests.ts';
+import { copyPackageFiles, findSourceFolderFilePaths } from '../package/sources.ts';
+import { findTestFolderFilePaths } from '../package/tests.ts';
 import { getRecipePath } from './proof-kit.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
-import { getCrateFolderPath, isProofSourcePath } from './tool-project.ts';
+import { isProofSourcePath, listSourceCrates } from './tool-project.ts';
 
-// Answers the paths of the copied files within the package. An error of the file system is thrown as it is.
+// Answers the paths of the copied files within the folder of the crate. An error of the file system is thrown as it is.
 export const copyCrateSources = async (params: {
-  crate: ProofCrate;
+  crate: Pick<ProofCrate, 'folderPath' | 'rootFilePath'>;
   crateFolderPath: string;
   isSourcePath: SourcePathPredicate;
 }): Promise<string[]> =>
@@ -38,15 +39,6 @@ export const copyCrateSources = async (params: {
   });
 
   return sourcePaths;
-};
-
-// The files of tests/, since a test can read any of them. A folder whose name starts with a dot is left out at any depth,
-// and so is a file with such a name directly below tests/, which the tool would run though it names no test file.
-const findTestFolderFilePaths = async (packageFolderPath: string): Promise<string[]> =>
-{
-  const filePaths = await findFolderFilePaths(packageFolderPath, [TESTS_FOLDER_NAME]);
-
-  return filePaths.filter((filePath) => !filePath.startsWith(`${TESTS_FOLDER_NAME}/.`));
 };
 
 // Empties the folder of the project of what an earlier run left, makes the folders a program of the toolchain needs, and
@@ -99,7 +91,7 @@ export const writeProjectAnew = async <TWritten>(params: {
 
 // A source a proof reads.
 type ProofInputFile = {
-  crateName: PackageName;
+  crateName: CrateName;
   // Relative to the folder of the crate.
   path: string;
   integrity: Integrity;
@@ -107,7 +99,7 @@ type ProofInputFile = {
 
 // Of the copy alone, so an edit of the package meanwhile never counts.
 const loadProofInputFiles = async (params: {
-  crate: ProofCrate;
+  crate: Pick<ToolCrate, 'name' | 'rootFilePath'>;
   crateFolderPath: string;
   copiedPaths: string[];
 }): Promise<ProofInputFile[]> =>
@@ -139,23 +131,22 @@ const computeProofInputDigest = (
   basis: ProofBasis,
 ): Integrity =>
 {
-  const crateEntries = toolProject.crates
+  const packageEntries = toolProject.packages
+    .toSorted((left, right) => compareCodeUnits(left.name, right.name))
+    .map((entry) => [entry.name, entry.version, entry.unprovedModules, entry.axioms]);
+  const crateEntries = listSourceCrates(toolProject)
     .toSorted((left, right) => compareCodeUnits(left.name, right.name))
     .map((crate) =>
     {
       return [
         crate.name,
-        crate.version,
+        crate.package.name,
         crate.kind,
+        crate.sourceFolderPath,
         crate.rootFilePath,
         crate.dependencyNames,
-        crate.unprovedModules,
-        crate.axioms,
       ];
     });
-  const programEntries = toolProject.programs
-    .toSorted((left, right) => compareCodeUnits(left.name, right.name))
-    .map((program) => [program.name, program.crate.name, program.folderPath, program.rootFilePath]);
   const fileEntries = inputFiles
     .toSorted((left, right) =>
     {
@@ -165,10 +156,10 @@ const computeProofInputDigest = (
   const inputText = JSON.stringify({
     proofSystem: [basis.proofSystem.name, basis.proofSystem.methodVersion],
     compilerIntegrity: basis.compilerIntegrity,
-    rootName: toolProject.rootCrate.name,
+    rootName: toolProject.rootPackage.name,
+    packages: packageEntries,
     crates: crateEntries,
-    programs: programEntries,
-    programFaults: toolProject.programErrors.map((error) => error.message),
+    packageFaults: toolProject.packageErrors.map((error) => [error.crateName, error.message]),
     files: fileEntries,
   });
 
@@ -176,8 +167,8 @@ const computeProofInputDigest = (
 };
 
 export type WrittenProject = {
-  // The crates whose package holds no regular file at the path of its root.
-  rootlessCrateNames: PackageName[];
+  // The packages that hold no regular file at the path of their root.
+  rootlessPackageNames: PackageName[];
   // As the one of ProofOutcome.
   proofInputDigest: Integrity;
 };
@@ -207,19 +198,17 @@ export const writeToolProject = async (params: {
         await writeFile(filePath, file.text);
       }
 
-      const rootlessCrateNames: PackageName[] = [];
+      const rootlessPackageNames: PackageName[] = [];
       const inputFiles: ProofInputFile[] = [];
 
-      const programCrates = params.toolProject.programs.map((program) => program.crate);
-
-      for (const crate of [...params.toolProject.crates, ...programCrates])
+      for (const crate of listSourceCrates(params.toolProject))
       {
-        const crateFolderPath = join(
-          params.folders.projectFolderPath,
-          getCrateFolderPath(params.toolProject.crateFolderPaths, crate.name),
-        );
+        const crateFolderPath = join(params.folders.projectFolderPath, crate.toolFolderPath);
         const copiedPaths = await copyCrateSources({
-          crate: crate,
+          crate: {
+            folderPath: join(crate.package.folderPath, crate.sourceFolderPath),
+            rootFilePath: crate.rootFilePath,
+          },
           crateFolderPath: crateFolderPath,
           isSourcePath: params.toolProject.isSourcePath,
         });
@@ -228,16 +217,16 @@ export const writeToolProject = async (params: {
           ...await loadProofInputFiles({ crate: crate, crateFolderPath: crateFolderPath, copiedPaths: copiedPaths }),
         );
 
-        // A program without its root file is a fault of the programs already.
-        if (params.toolProject.crates.includes(crate) && !copiedPaths.includes(crate.rootFilePath))
+        // A crate below bins/ or crates/ without its root file is a fault of that folder already.
+        if (crate.role.kind === 'main' && !copiedPaths.includes(crate.rootFilePath))
         {
-          rootlessCrateNames.push(crate.name);
+          rootlessPackageNames.push(crate.package.name);
         }
       }
 
       if (params.toolProject.testFiles !== null)
       {
-        const packageFolderPath = params.toolProject.rootCrate.folderPath;
+        const packageFolderPath = params.toolProject.rootPackage.folderPath;
 
         await copyPackageFiles({
           fromFolderPath: packageFolderPath,
@@ -247,7 +236,7 @@ export const writeToolProject = async (params: {
       }
 
       return {
-        rootlessCrateNames: rootlessCrateNames,
+        rootlessPackageNames: rootlessPackageNames,
         proofInputDigest: computeProofInputDigest(params.toolProject, inputFiles, params.basis),
       };
     },

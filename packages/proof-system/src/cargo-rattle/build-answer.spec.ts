@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { buildSpecSourcesRejected } from '../rejected-sources.fixtures.ts';
 import { readBuildRefusal, readCheckOutcome, readTestRefusal } from './build-answer.ts';
 import {
   buildSpecCheck,
@@ -64,20 +65,14 @@ describe('readBuildRefusal', () =>
       ]),
     });
 
-    expect(refusal).toEqual({
-      success: true,
-      value: {
-        kind: 'sources-rejected',
-        errors: [
-          {
-            crateName: 'acme__base',
-            message: 'nothing named `missing` is in scope',
-            place: { path: 'src/lib.rt', line: 2, column: 1 },
-          },
-          { crateName: 'acme__top', message: 'the crate is too large', place: null },
-        ],
+    expect(refusal).toEqual(buildSpecSourcesRejected(
+      {
+        crateName: 'acme__base',
+        message: 'nothing named `missing` is in scope',
+        place: { path: 'src/lib.rt', line: 2, column: 1 },
       },
-    });
+      { crateName: 'acme__top', message: 'the crate is too large' },
+    ));
   });
 
   it('takes a limit of the compiler for a rejection, and leaves out a bug of it beside one', () =>
@@ -136,10 +131,7 @@ describe('readBuildRefusal', () =>
       check: passedCheck,
     });
 
-    expect(refusal).toEqual({
-      success: true,
-      value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__top', message: message, place: null }] },
-    });
+    expect(refusal).toEqual(buildSpecSourcesRejected({ crateName: 'acme__top', message: message }));
   });
 
   it.each(missingMainMessages)('words a release build without a main as one for development: %s', (message) =>
@@ -150,19 +142,10 @@ describe('readBuildRefusal', () =>
       check: passedCheck,
     });
 
-    expect(refusal).toEqual({
-      success: true,
-      value: {
-        kind: 'sources-rejected',
-        errors: [
-          {
-            crateName: 'acme__top',
-            message: "`serve::main` must be defined in the crate's root, with no parameters and no `async`",
-            place: null,
-          },
-        ],
-      },
-    });
+    expect(refusal).toEqual(buildSpecSourcesRejected({
+      crateName: 'acme__top',
+      message: "`serve::main` must be defined in the crate's root, with no parameters and no `async`",
+    }));
   });
 
   it.each(missingMainMessages)('keeps the words of the tool where no crate stops the build: %s', (message) =>
@@ -173,10 +156,7 @@ describe('readBuildRefusal', () =>
       check: passedCheck,
     });
 
-    expect(refusal).toEqual({
-      success: true,
-      value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__top', message: message, place: null }] },
-    });
+    expect(refusal).toEqual(buildSpecSourcesRejected({ crateName: 'acme__top', message: message }));
   });
 
   it.each([
@@ -303,35 +283,29 @@ describe('readTestRefusal', () =>
       'error: could not compile `acme__top`',
     ]);
 
-    expect(refusal).toEqual({
-      success: true,
-      value: {
-        kind: 'sources-rejected',
-        errors: [
-          {
-            crateName: 'acme__top',
-            message: 'nothing named `missing` is in scope',
-            place: { path: 'src/lib.rt', line: 84, column: 9 },
-          },
-          {
-            crateName: 'acme__base',
-            message: 'expected `u8`, found `&str`',
-            place: { path: 'src/lib.rt', line: 2, column: 11 },
-          },
-          {
-            crateName: 'acme__top',
-            message: 'nothing named `gone` is in scope',
-            place: { path: 'bins/2048/src/main.rt', line: 2, column: 5 },
-          },
-          {
-            crateName: 'acme__top',
-            message: 'nothing named `quiet` is in scope',
-            place: { path: 'tests/volume.rt', line: 3, column: 5 },
-          },
-          { crateName: 'acme__top', message: 'a macro of the compiler went wrong', place: null },
-        ],
+    expect(refusal).toEqual(buildSpecSourcesRejected(
+      {
+        crateName: 'acme__top',
+        message: 'nothing named `missing` is in scope',
+        place: { path: 'src/lib.rt', line: 84, column: 9 },
       },
-    });
+      {
+        crateName: 'acme__base',
+        message: 'expected `u8`, found `&str`',
+        place: { path: 'src/lib.rt', line: 2, column: 11 },
+      },
+      {
+        crateName: 'acme__top',
+        message: 'nothing named `gone` is in scope',
+        place: { path: 'bins/2048/src/main.rt', line: 2, column: 5 },
+      },
+      {
+        crateName: 'acme__top',
+        message: 'nothing named `quiet` is in scope',
+        place: { path: 'tests/volume.rt', line: 3, column: 5 },
+      },
+      { crateName: 'acme__top', message: 'a macro of the compiler went wrong' },
+    ));
   });
 
   const movedValueLines = ['error[moved-value]: this value may have been moved', ' --> src/lib.rt:3:5'];
@@ -345,7 +319,7 @@ describe('readTestRefusal', () =>
     {
       title: 'an error with a code',
       errorLines: [...movedValueLines, 'found 1 error', 'error: could not compile `acme__top`'],
-      errors: [movedValueError],
+      refusal: buildSpecSourcesRejected(movedValueError),
     },
     {
       title: 'an error with a code beside one without',
@@ -358,21 +332,18 @@ describe('readTestRefusal', () =>
         'found 2 errors',
         'error: could not compile `acme__top`',
       ],
-      errors: [
+      refusal: buildSpecSourcesRejected(
         movedValueError,
         {
           crateName: 'acme__top',
           message: 'nothing named `missing` is in scope',
           place: { path: 'src/lib.rt', line: 4, column: 5 },
         },
-      ],
+      ),
     },
-  ])('takes $title', ({ errorLines, errors }) =>
+  ])('takes $title', ({ errorLines, refusal }) =>
   {
-    expect(readSpecRefusal(errorLines)).toEqual({
-      success: true,
-      value: { kind: 'sources-rejected', errors: errors },
-    });
+    expect(readSpecRefusal(errorLines)).toEqual(refusal);
   });
 
   it('fails in the words of the compiler, without the code, for an error with one that names no source', () =>
@@ -390,20 +361,18 @@ describe('readTestRefusal', () =>
   {
     const message = `can't read ${filePath}: No such file or directory (os error 2)`;
 
-    expect(readSpecRefusal([`error: ${message}`, 'error: could not compile `volume`'])).toEqual({
-      success: true,
-      value: { kind: 'sources-rejected', errors: [{ crateName: crateName, message: message, place: null }] },
-    });
+    expect(readSpecRefusal([`error: ${message}`, 'error: could not compile `volume`'])).toEqual(
+      buildSpecSourcesRejected({ crateName: crateName, message: message }),
+    );
   });
 
   it('rejects the root for an error without a place that build knows too', () =>
   {
     const message = '`acme__top::volume` is defined twice';
 
-    expect(readSpecRefusal([`error: ${message}`, 'error: could not compile `volume`'])).toEqual({
-      success: true,
-      value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__top', message: message, place: null }] },
-    });
+    expect(readSpecRefusal([`error: ${message}`, 'error: could not compile `volume`'])).toEqual(
+      buildSpecSourcesRejected({ crateName: 'acme__top', message: message }),
+    );
   });
 
   const harnessMessage =
@@ -424,10 +393,9 @@ describe('readTestRefusal', () =>
     },
   ])('rejects the root for what the tool itself refuses: $line', ({ line, message }) =>
   {
-    expect(readSpecRefusal(['   Compiling acme__top v1.0.0 (/work/project)', line])).toEqual({
-      success: true,
-      value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__top', message: message, place: null }] },
-    });
+    expect(readSpecRefusal(['   Compiling acme__top v1.0.0 (/work/project)', line])).toEqual(
+      buildSpecSourcesRejected({ crateName: 'acme__top', message: message }),
+    );
   });
 
   it.each(compilerBugMessages)('fails for a bug the compiler names as its own: %s', (message) =>

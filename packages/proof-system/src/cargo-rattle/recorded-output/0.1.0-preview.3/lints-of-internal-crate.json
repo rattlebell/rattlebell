@@ -1,0 +1,125 @@
+{
+  "commands": [
+    {
+      "name": "check",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"checks\",\"proved\":false,\"exit_status\":0,\"errors\":0,\"warnings\":0,\"seconds\":0.36,\"message\":null}"
+      ],
+      "stderr": [
+        "note: nothing was proved: this read the code and checked its types, not its contracts; `cargo rattle prove` proves them."
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "theorem",
+      "end": {
+        "kind": "exited",
+        "exitCode": 1
+      },
+      "stdout": [],
+      "stderr": [
+        "note: --lint-contracts found nothing to warn of",
+        "error: can't read acme__shout___tens/src/lib.rt/none: Not a directory (os error 20)"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "theorem",
+      "end": {
+        "kind": "exited",
+        "exitCode": 1
+      },
+      "stdout": [],
+      "stderr": [
+        "warning[always_true]: this `ensures` clause of `raise` is true whatever `raise` does, so it promises nothing: it is just `⊤`",
+        "note: say what `raise` gives a caller, for example `result ≡ …` for what it returns; or remove the clause",
+        " --> acme__shout___scale/src/lib.rt:4:14",
+        "  |",
+        "4 |     ensures { ⊤ }",
+        "  |              ^^^",
+        "",
+        "1 contract warning. They change nothing that is proved. To silence one: #[allow(NAME, reason = \"WHY\")] on the function",
+        "error: can't read acme__shout___scale/src/lib.rt/none: Not a directory (os error 20)"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "theorem",
+      "end": {
+        "kind": "exited",
+        "exitCode": 1
+      },
+      "stdout": [],
+      "stderr": [
+        "note: --lint-contracts found nothing to warn of",
+        "error: can't read acme__shout/src/lib.rt/none: Not a directory (os error 20)"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "theorem",
+      "end": {
+        "kind": "exited",
+        "exitCode": 1
+      },
+      "stdout": [],
+      "stderr": [
+        "note: --lint-contracts found nothing to warn of",
+        "error: can't read acme__shout___finale/src/lib.rt/none: Not a directory (os error 20)"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "lint",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [],
+      "stderr": [],
+      "proofRecord": null
+    },
+    {
+      "name": "lint",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [],
+      "stderr": [
+        "warning: unused variable: `extra` [unused_variables]",
+        " --> acme__shout___scale/src/lib.rt:6:9",
+        "  |",
+        "6 |     let extra = 1;",
+        "  |         ^^^^^",
+        "",
+        "found 1 warning"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "lint",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [],
+      "stderr": [],
+      "proofRecord": null
+    },
+    {
+      "name": "lint",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [],
+      "stderr": [],
+      "proofRecord": null
+    }
+  ]
+}
