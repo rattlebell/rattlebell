@@ -89,6 +89,12 @@ const listArchiveRequests = (): string[] =>
   return fakeRegistry.requests.map((request) => request.path).filter((path) => archivePaths.includes(path));
 };
 
+const countToolchainLists = (): number =>
+{
+  return fakeRegistry.requests.filter((request) => `${request.method} ${request.path}` === SPEC_TOOLCHAIN_LIST_ROUTE)
+    .length;
+};
+
 const pullsImageScript = '[ "$1" = pull ] || [ "$1" = run ]';
 
 describe('fetchCommand', () =>
@@ -158,6 +164,7 @@ Proof kit                          downloaded
     const full = getSpecValue(await runFetchOn(machine));
 
     expect(listArchiveRequests()).toEqual([archivePaths[1]]);
+    expect(countToolchainLists()).toBe(2);
     expect(full).not.toHaveProperty('isBuildOnly');
     expect(full.toolchain).toMatchObject({ installed: false, proofKit: { installed: true } });
 
@@ -187,6 +194,24 @@ Proof kit                          downloaded
     expect(drawSpecResult(fetchCommand, fetched).plain).toContain(`warning  Reached by a security advisory: 1 package
   geometry 1.0.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it is joined to.
 `);
+  });
+
+  it('can finish with the first toolchain list, then reads it anew on the next fetch', async () =>
+  {
+    const { machine } = await createSpecCheckout();
+
+    fakeRegistry.answerRoute(SPEC_TOOLCHAIN_LIST_ROUTE, [
+      buildJsonAnswer(200, { toolchains: [specListedRelease] }),
+      UNREACHABLE_ANSWER,
+    ]);
+
+    expect(getSpecValue(await runFetchOn(machine)).toolchain).toMatchObject({
+      installed: true,
+      proofKit: { installed: true },
+    });
+    expect(countToolchainLists()).toBe(1);
+    expect(getSpecError(await runFetchOn(machine)).code).toBe('registry-unreachable');
+    expect(countToolchainLists()).toBe(2);
   });
 
   it('loads the documents and the list alone again, since what they say can change', async () =>
@@ -323,6 +348,7 @@ describe('fetchCommand on a machine that runs the compiler in Docker', () =>
       macToolchain: { toolchain: specLockedMacBuild, installed: true, proofKit: null },
       image: { reference: compilerImage.reference, isPulled: true },
     });
+    expect(countToolchainLists()).toBe(1);
     expect(listArchiveRequests()).toEqual([archivePaths[2], archivePaths[0]]);
   });
 
@@ -342,6 +368,7 @@ describe('fetchCommand on a machine that runs the compiler in Docker', () =>
       macToolchain: { toolchain: specLockedMacBuild, installed: true, proofKit: null },
       image: { reference: compilerImage.reference, isPulled: true },
     });
+    expect(countToolchainLists()).toBe(1);
     expect(await loadSpecDockerCalls(docker.callsPath)).toContain(
       `pull --platform linux/amd64 ${compilerImage.reference}`,
     );

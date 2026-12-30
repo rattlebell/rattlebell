@@ -285,6 +285,7 @@ rattlebell.json and rattlebell.lock  written
       toolchain: NEWEST_LOCKED,
       packages: {},
     });
+    expect(listRequestPaths()).toEqual([LIST_PATH, buildCompilerArchivePath(getCompilerArchives(NEWEST).build)]);
     expect(await world.compilers.has(toLockedBuild(NEWEST_LOCKED))).toBe(true);
     expect(await world.compilers.has(NEWEST_LOCKED)).toBe(false);
     expect(world.events).toEqual([
@@ -527,6 +528,7 @@ describe('toolchainInstallCommand --target aarch64-darwin', () =>
       macToolchain: NEWEST_MAC_LOCKED,
       packages: { geometry: { version: '1.0.0' } },
     });
+    expect(listRequestPaths()).toEqual([LIST_PATH, buildCompilerArchivePath(getCompilerArchives(NEWEST_MAC).build)]);
     expect(await world.compilers.has(toLockedBuild(NEWEST_MAC_LOCKED))).toBe(true);
     expect(await world.compilers.has(toLockedBuild(NEWEST_LOCKED))).toBe(false);
     expect(drawSpecResult(toolchainInstallCommand, result)).toEqual({

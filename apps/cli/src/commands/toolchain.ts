@@ -189,7 +189,7 @@ const loadWantedPin = async (params: {
 };
 
 const loadWantedToolchain = async (params: {
-  context: CommandContext;
+  loadToolchains: LoadToolchains;
   // null for the newest release.
   pin: CompilerPin | null;
   target: CompilerTarget;
@@ -197,7 +197,7 @@ const loadWantedToolchain = async (params: {
   lockfile: LockfileFormat2 | null;
 }): Promise<BellResult<WantedToolchain>> =>
 {
-  const loadToolchains = buildRunToolchainLoader(params.context);
+  const { loadToolchains } = params;
   const pin = await loadWantedPin({ pin: params.pin, target: params.target, loadToolchains: loadToolchains });
 
   if (!pin.success)
@@ -647,8 +647,9 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       });
     }
 
+    const loadToolchains = buildRunToolchainLoader(context);
     const wanted = await loadWantedToolchain({
-      context: context,
+      loadToolchains: loadToolchains,
       pin: pin.value ?? reviewed?.project.manifest.rattle ?? null,
       target: target.value,
       lockfile: reviewed?.lockfile ?? null,
@@ -680,7 +681,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return pinChange;
     }
 
-    const installed = await installIntoStore(context, key);
+    const installed = await installIntoStore(context, key, loadToolchains);
 
     if (!installed.success)
     {
