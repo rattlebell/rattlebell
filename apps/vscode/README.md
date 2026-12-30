@@ -32,6 +32,10 @@ The commands and tasks need `bell` on your machine. See [Install the CLI](https:
 
 Save your files and choose **rattlebell: Show project lints in Problems (bell lint)**. The extension runs `bell lint` offline in each trusted local project. Choose a finding in **Problems** to jump to the source. Editing the file clears its findings. Run the command again after saving. See [Lints in Problems](https://rattlebell.com/docs/vscode#lints-in-problems).
 
+## Proofs in Problems
+
+In a trusted workspace, save the files and choose **rattlebell: Show open goals in Problems (bell prove)** to work on a proof. Choose **rattlebell: Check contracts and show results in Problems (bell check)** for a fresh verdict. Both commands need the toolchain and proof kit offline. See [Proofs in Problems](https://rattlebell.com/docs/vscode#proofs-in-problems).
+
 ## Test Explorer
 
 Save your changes, then choose **rattlebell: Discover tests in Test Explorer (bell test --list)** in a trusted workspace. This builds and lists the tests of each local project. Choose a test, a group or the whole project to run it. Use **Refresh Tests** after adding or renaming tests.

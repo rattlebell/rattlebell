@@ -85,6 +85,10 @@ When a compiler step stops listing errors, `bell prove` says how many it listed 
 
 The proof can end at what it found in one package before it decided the others, such as your dependencies. A line below the packages then counts those, and `--verbose` names them. Nothing is wrong with them: the count of the causes leaves them out, with `--json` they are `undecided` with the cause `not-reached`, and a run that finds nothing decides them.
 
+In [VS Code](/docs/vscode#proofs-in-problems), run **rattlebell: Show open goals in Problems (bell prove)** to jump to a goal and read the hints the proof system gives for it.
+
+On GitHub Actions, `bell prove` shows the same [annotations](/docs/ci#checking-the-proofs) as `bell check` for the findings it lists.
+
 ## --default-tactic
 
 A default tactic tries every goal that `proofs/` does not answer, so you write only the proofs it does not find. `--default-tactic` sets one: when the project has no `proofs/Lib.antt`, it writes this file, then proves:
@@ -105,8 +109,6 @@ A default tactic holds for one crate alone, so each crate has a file of its own:
 In `specs/`, `lemmas/` and `proofs/`, use files that end in lowercase `.antt`. A file or folder whose name starts with a dot stays out of the proof. `bell prove` and `bell check` name files such as `More.ANTT` and `Answers.antt.txt` that look like proofs but are skipped. This includes the files of each program below `bins/` and of each internal crate below `crates/`.
 
 `bell` reads no link. When `proofs/Lib.antt` or the folder `proofs/` is a link, a line on stderr says so, no proof behind it counts, and `--default-tactic` writes nothing there. Put the files themselves in its place.
-
-On GitHub Actions, `bell prove` shows the same [annotations](/docs/ci#checking-the-proofs) as `bell check` for the findings it lists.
 
 ## Exit status
 

@@ -14,23 +14,34 @@ import {
   workspace,
 } from 'vscode';
 
-import type { ProjectLint } from '../core/project-lint.ts';
+import type { ProblemCommand } from '../core/bell-command.ts';
+import type { ProjectProblem } from '../core/project-problem.ts';
 
 import { describeLint } from '../core/project-lint.ts';
+import { describeProof } from '../core/project-proof.ts';
 import { callBellLint } from './lint-process.ts';
 import { isProjectFolder } from './manifest-document.ts';
+import { callBellProof } from './proof-process.ts';
 import { readProjectProgram } from './settings.ts';
 
-export type LintProblems = Disposable & { refresh: () => Promise<void>; };
+type Command = ProblemCommand['command'];
+
+export type ProjectProblems = Disposable & { refresh: (command: Command) => Promise<void>; };
+
+const done: Record<Command, string> = {
+  lint: 'bell lint found no lints in the saved sources.',
+  check: 'bell check accepted every package in the saved projects.',
+  prove: 'bell prove found no open goals in the saved sources. Run bell check for a verdict.',
+};
 
 type Report = {
   files: Map<string, { uri: Uri; diagnostics: Diagnostic[]; }>;
   notes: string[];
 };
 
-const addLint = (report: Report, folder: WorkspaceFolder, lint: ProjectLint): void =>
+const addProblem = (report: Report, folder: WorkspaceFolder, command: Command, problem: ProjectProblem): void =>
 {
-  const { code, isError, message, place } = lint;
+  const { code, isError, message, place } = problem;
 
   if (place === null)
   {
@@ -48,13 +59,13 @@ const addLint = (report: Report, folder: WorkspaceFolder, lint: ProjectLint): vo
   );
   const file = report.files.get(uri.toString()) ?? { uri: uri, diagnostics: [] };
 
-  diagnostic.source = 'bell lint';
+  diagnostic.source = `bell ${command}`;
   diagnostic.code = code;
   file.diagnostics.push(diagnostic);
   report.files.set(uri.toString(), file);
 };
 
-const readProjects = async (token: CancellationToken, signal: AbortSignal): Promise<Report> =>
+const readProjects = async (command: Command, token: CancellationToken, signal: AbortSignal): Promise<Report> =>
 {
   const report: Report = { files: new Map(), notes: [] };
   const program = readProjectProgram();
@@ -71,11 +82,14 @@ const readProjects = async (token: CancellationToken, signal: AbortSignal): Prom
 
     try
     {
-      const result = await callBellLint({ ...program, folderPath: folder.uri.fsPath, signal: signal });
+      const call = { ...program, folderPath: folder.uri.fsPath, signal: signal };
+      const problems = command === 'lint'
+        ? (await callBellLint(call)).lints.map(describeLint)
+        : describeProof(await callBellProof(call, command));
 
-      for (const lint of result.lints)
+      for (const problem of problems)
       {
-        addLint(report, folder, describeLint(lint));
+        addProblem(report, folder, command, problem);
       }
     }
     catch (error)
@@ -89,16 +103,16 @@ const readProjects = async (token: CancellationToken, signal: AbortSignal): Prom
 
   if (!found && !signal.aborted)
   {
-    report.notes.push('Open a local folder with a rattlebell.json at its root to lint a project.');
+    report.notes.push(`Open a local folder with a rattlebell.json at its root to run bell ${command}.`);
   }
 
   return report;
 };
 
-export const startLintProblems = (): LintProblems =>
+export const startProjectProblems = (kind: ProblemCommand['collection']): ProjectProblems =>
 {
-  const collection = languages.createDiagnosticCollection('rattlebell.lint');
-  const output = window.createOutputChannel('bell lint');
+  const collection = languages.createDiagnosticCollection(`rattlebell.${kind}`);
+  const output = window.createOutputChannel(kind === 'lint' ? 'bell lint' : 'bell proofs');
   let active: AbortController | undefined;
   const edited = new Set<string>();
 
@@ -123,7 +137,7 @@ export const startLintProblems = (): LintProblems =>
     }
   });
 
-  const refresh = async (token: CancellationToken): Promise<void> =>
+  const refresh = async (command: Command, token: CancellationToken): Promise<void> =>
   {
     if (token.isCancellationRequested || !workspace.isTrusted)
     {
@@ -132,7 +146,8 @@ export const startLintProblems = (): LintProblems =>
 
     if (active !== undefined)
     {
-      void window.showWarningMessage('bell lint is already running. Wait for it to finish or cancel it first.');
+      const activity = kind === 'lint' ? 'bell lint' : 'A proof';
+      void window.showWarningMessage(`${activity} is already running. Wait for it to finish or cancel it first.`);
 
       return;
     }
@@ -144,7 +159,7 @@ export const startLintProblems = (): LintProblems =>
 
     try
     {
-      const report = await readProjects(token, abort.signal);
+      const report = await readProjects(command, token, abort.signal);
 
       if (abort.signal.aborted)
       {
@@ -162,30 +177,39 @@ export const startLintProblems = (): LintProblems =>
         }
       }
 
+      let hasProblems = false;
+
       for (const [key, { uri, diagnostics }] of report.files)
       {
         if (edited.has(key))
         {
-          report.notes.push(`Save ${toOneLine(uri.fsPath)} and run bell lint again to see current findings.`);
+          report.notes.push(`Save ${toOneLine(uri.fsPath)} and run bell ${command} again to see current findings.`);
         }
         else
         {
           collection.set(uri, diagnostics);
+          hasProblems = true;
         }
       }
 
-      if (report.notes.length > 0)
-      {
-        report.notes.forEach((note) => output.appendLine(note));
-        output.show(true);
-      }
-      else if (report.files.size > 0)
+      report.notes.forEach((note) => output.appendLine(note));
+
+      if (hasProblems)
       {
         await commands.executeCommand('workbench.actions.view.problems');
+
+        if (report.notes.length > 0)
+        {
+          void window.showInformationMessage(`See ${output.name} in Output for additional results.`);
+        }
+      }
+      else if (report.notes.length > 0)
+      {
+        output.show(true);
       }
       else
       {
-        void window.showInformationMessage('bell lint found no lints in the open projects.');
+        void window.showInformationMessage(done[command]);
       }
     }
     finally
@@ -197,13 +221,13 @@ export const startLintProblems = (): LintProblems =>
   };
 
   return {
-    refresh: async () =>
+    refresh: async (command) =>
     {
       await window.withProgress({
         location: ProgressLocation.Notification,
-        title: 'Reading project lints with bell',
+        title: `Running bell ${command} on the open projects`,
         cancellable: true,
-      }, (_, token) => refresh(token));
+      }, (_, token) => refresh(command, token));
     },
     dispose: () =>
     {

@@ -80,6 +80,12 @@ A misspelled name in `specs/`, a syntax error in `proofs/`, or a type error in `
 ✗ app 1.0.0        refused, since its dependency geometry 1.0.0 is refused
 ```
 
+## Find the source
+
+In [VS Code](/docs/vscode#proofs-in-problems), run **rattlebell: Check contracts and show results in Problems (bell check)**. Choose a goal or a rejected source in Problems to open the file at the reported line.
+
+On GitHub Actions, [annotations](/docs/ci#checking-the-proofs) point to the lines of open goals and rejected sources in the project.
+
 ## The verdict of a library
 
 What a package rests on shows only in a program that links it. So where the project itself is a library without a program, the proof puts a small program above it that does nothing but link it. The answer for the library is then as strong as one for a package below a program. The same program links each [internal crate](/docs/manifest#internal-crates) of the project that no program of it uses, so one that nothing uses is proved too.
@@ -87,8 +93,6 @@ What a package rests on shows only in a program that links it. So where the proj
 ## The programs of the project
 
 One check proves the project with every [program below `bins/`](/docs/manifest#programs), and gives one answer for all of it. So the project is `accepted` only when each of its programs is proved, and a goal that stays open in one of them refuses the project, at a place such as `bins/serve/src/main.rt`. The same holds for an internal crate, at a place such as `crates/codec/src/lib.rt`.
-
-On GitHub Actions, [annotations](/docs/ci#checking-the-proofs) point to the lines of open goals and rejected sources in the project.
 
 ## Exit status
 

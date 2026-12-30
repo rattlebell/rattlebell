@@ -38,7 +38,7 @@ type SuiteCompletion = {
   detail: string | null;
 };
 
-type LintProblem = {
+type SuiteProblem = {
   file: string;
   severity: number;
   code: string;
@@ -47,11 +47,11 @@ type LintProblem = {
   column: number;
 };
 
-const listLintProblems = (): LintProblem[] =>
+const listProblems = (source: string): SuiteProblem[] =>
 {
   return languages.getDiagnostics().flatMap(([uri, diagnostics]) =>
   {
-    return diagnostics.filter((diagnostic) => diagnostic.source === 'bell lint').map((diagnostic) =>
+    return diagnostics.filter((diagnostic) => diagnostic.source === source).map((diagnostic) =>
     {
       return {
         file: uri.fsPath,
@@ -74,10 +74,14 @@ export type SuiteReport = {
   projectTasks: { folder: number; name: string; group: string | null; }[];
   defaultBuildFolders: number[];
   testExitCodes: (number | null)[];
-  lintProblems: LintProblem[];
-  afterLintEdit: LintProblem[];
-  afterLintError: LintProblem[];
-  afterLintRefresh: LintProblem[];
+  checkProblems: SuiteProblem[];
+  proveProblems: SuiteProblem[];
+  checkAfterProve: SuiteProblem[];
+  lintsAfterProof: SuiteProblem[];
+  lintProblems: SuiteProblem[];
+  afterLintEdit: SuiteProblem[];
+  afterLintError: SuiteProblem[];
+  afterLintRefresh: SuiteProblem[];
   marks: SuiteMark[];
   hoverTexts: string[];
   nameCompletions: SuiteCompletion[];
@@ -303,8 +307,21 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
   await attempt('project lints', async () =>
   {
     await commands.executeCommand('rattlebell.lintProjects');
-    report.lintProblems = listLintProblems();
+    report.lintProblems = listProblems('bell lint');
+  });
 
+  await attempt('project proofs', async () =>
+  {
+    await commands.executeCommand('rattlebell.checkProjects');
+    report.checkProblems = listProblems('bell check');
+    await commands.executeCommand('rattlebell.proveProjects');
+    report.proveProblems = listProblems('bell prove');
+    report.checkAfterProve = listProblems('bell check');
+    report.lintsAfterProof = listProblems('bell lint');
+  });
+
+  await attempt('refresh lints', async () =>
+  {
     if (workspace.isTrusted)
     {
       const source = await workspace.openTextDocument(Uri.joinPath(folder.uri, 'crates/codec/src/lib.rt'));
@@ -312,15 +329,15 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
 
       edit.insert(source.uri, new Position(0, 0), '\n');
       await workspace.applyEdit(edit);
-      report.afterLintEdit = listLintProblems();
+      report.afterLintEdit = listProblems('bell lint');
       await source.save();
       await commands.executeCommand('rattlebell.lintProjects');
-      report.afterLintError = listLintProblems();
+      report.afterLintError = listProblems('bell lint');
       await commands.executeCommand('rattlebell.lintProjects');
-      report.afterLintRefresh = listLintProblems();
+      report.afterLintRefresh = listProblems('bell lint');
     }
   });
-  // Discovery and linting also leave the manifest features asleep. VS Code publishes new test items in batches.
+  // Discovery and Problems also leave the manifest features asleep. VS Code publishes new test items in batches.
   await setTimeout(NO_START_WAIT_MS);
   report.isLoadedAtOtherFile = hasLoadedFeatures();
 
@@ -430,6 +447,10 @@ export const run = async (): Promise<void> =>
     projectTasks: [],
     defaultBuildFolders: [],
     testExitCodes: [],
+    checkProblems: [],
+    proveProblems: [],
+    checkAfterProve: [],
+    lintsAfterProof: [],
     lintProblems: [],
     afterLintEdit: [],
     afterLintError: [],
