@@ -33,9 +33,20 @@ describe('listCodeTokens', () =>
     // A raw text knows no escape, and ends with as many hashes as it starts with.
     [String.raw`r"\" b`, [String.raw`text r"\"`, 'word b']],
     ['br#"a " b"# c', ['text br#"a " b"#', 'word c']],
+    ['cR##"abc"# "cd"## tail', ['text cR##"abc"# "cd"##', 'word tail']],
     ['b"a" c"b"', ['text b"a"', 'text c"b"']],
     [String.raw`'a' b'\'' '\u{e9}'`, ["text 'a'", String.raw`text b'\''`, String.raw`text '\u{e9}'`]],
     ["&'a T", ['sign &', "lifetime 'a", 'word T']],
+    ["'label: value <<= 1usize; /* next */ b'x'", [
+      "lifetime 'label",
+      'sign :',
+      'word value',
+      'sign <<=',
+      'number 1usize',
+      'sign ;',
+      'comment /* next */',
+      "text b'x'",
+    ]],
     // A letter that ends a word marks no literal, and a raw name is none.
     ['ab"c" r#type', ['word ab', 'text "c"', 'word r#type']],
     ["ÉT 'É", ['word ÉT', "lifetime 'É"]],
