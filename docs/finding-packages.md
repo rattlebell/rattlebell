@@ -36,7 +36,7 @@ To browse the registry in a different order, use `bell search --sort <ranking>`.
 - `stars` shows the most starred packages first.
 - `score` shows the highest [scores](/docs/package-scores) first. Packages without a score come last.
 - `newest` shows the most recently introduced packages first. It uses the UTC date of the first publication, so releasing another version keeps the package in its place.
-- `weekly-downloads` shows the packages with the most downloads over the current UTC day and the six days before it.
+- `weekly-downloads` shows the packages with the most [weekly downloads](/docs/downloads#the-numbers) first.
 
 Word searches always put the closest matches first. Combining words with `--sort`, naming an unknown ranking, giving a keyword with no normal form, or writing too many words or characters fails with `invalid-request` before `bell` asks the registry.
 
@@ -64,7 +64,7 @@ If the registry has no package by that name, `bell info` asks the same registry 
 `bell info <name>` shows one package:
 
 - the scope that owns it;
-- its weekly downloads, which count the current UTC day and the six days before it;
+- its [weekly downloads](/docs/downloads#the-numbers);
 - the repository and the keywords of its newest published version that is not yanked;
 - where its owner [deprecated](/docs/deprecating) published versions, whether that is every one or how many, with the message and the package to use instead;
 - each published and unpublished version, its state, the UTC time of publication, the publisher and the [state of its platform check](/docs/platform-checks#the-states) for a project without a pin.
