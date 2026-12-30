@@ -281,6 +281,7 @@ describe('bell diff of a project', () =>
   const runInstalledDiff = async (params: {
     projectVersion: string;
     contracts: SpecContracts;
+    args?: string[];
   }): Promise<SpecBellRun> =>
   {
     const folderPath = await createSpecProjectFolder(buildSpecShapesManifest(params.projectVersion));
@@ -288,7 +289,7 @@ describe('bell diff of a project', () =>
 
     getSpecValue(await installCommand.run({ options: { 'frozen-lockfile': null }, positionals: [] }, machine.context));
 
-    return machine.runDiff(['--json']);
+    return machine.runDiff([...(params.args ?? []), '--json']);
   };
 
   it('compares it with its newest published version, and names the raise its changes ask for', async () =>
@@ -310,7 +311,114 @@ describe('bell diff of a project', () =>
     });
   });
 
-  it('says to wait where the platform did not accept the newest version yet, since no call names another one', async () =>
+  it('compares the project with a chosen release even when a newer one is waiting for its check', async () =>
+  {
+    serveSpecShapes({ '1.0.0': {}, '1.1.0': { platform: 'pending' } });
+    const folder = await createSpecProjectFolder(buildSpecShapesManifest('1.2.0'));
+    const machine = await createSpecDiffMachine({ '1.0.0': [scale], '1.2.0': [guardedScale] }, join(folder, 'src'));
+
+    getSpecValue(await installCommand.run({ options: { 'frozen-lockfile': null }, positionals: [] }, machine.context));
+
+    const args = ['--against-version', '1.0.0', '--fail-on-weaker'];
+    const run = await machine.runDiff([...args, '--json']);
+
+    expect(run.exitStatus).toBe(2);
+    expect(getSpecRunResult<DiffResult>(run)).toMatchObject({
+      kind: 'compared',
+      before: { origin: 'version-build', version: '1.0.0' },
+      after: { origin: 'project-build', version: '1.2.0' },
+      changes: [{ tier: 'weaker', path: 'acme__shapes::scale' }],
+      projectFolders: { before: null, after: folder },
+      versionRaise: null,
+    });
+
+    const text = await runDiffOnActions(machine.context, [...args, '--plain']);
+
+    expect(text.exitStatus).toBe(2);
+    expect(text.stdout).toContain('The project promises less than @acme/shapes 1.0.0');
+    expect(text.stdout).not.toContain('raise');
+    expect(text.stderr).toContain(`::error file=${annotationFile(folder)},line=1,col=1,title=`);
+  });
+
+  it('compares a registry document with edits on disk before the project version changes', async () =>
+  {
+    serveSpecContracts({ name: 'acme__shapes', version: '1.0.0' }, buildSpecContracts({ functions: [looseScale] }));
+    const run = await runInstalledDiff({
+      projectVersion: '1.0.0',
+      contracts: { '1.0.0': [looseScale, area] },
+      args: ['--against-version', '1.0.0'],
+    });
+
+    expect(getSpecRunResult<DiffResult>(run)).toMatchObject({
+      kind: 'compared',
+      before: { origin: 'registry', version: '1.0.0' },
+      after: { origin: 'project-build', version: '1.0.0' },
+      changes: [{ tier: 'added', path: 'acme__shapes::area' }],
+      versionRaise: null,
+    });
+    expect(fakeRegistry.requests.map((request) => request.path)).not.toContain(
+      '/api/v1/packages/acme__shapes/document',
+    );
+  });
+
+  it('takes an explicitly named yanked release even when the project version is lower', async () =>
+  {
+    serveSpecShapes({ '1.0.0': {}, '1.3.0': { yank: SPEC_YANK } });
+    const run = await runInstalledDiff({
+      projectVersion: '1.2.0',
+      contracts: { '1.3.0': [looseScale], '1.2.0': [otherScale] },
+      args: ['--against-version=1.3.0', '--fail-on-weaker'],
+    });
+
+    expect(run.exitStatus).toBe(3);
+    expect(getSpecRunResult<DiffResult>(run)).toMatchObject({
+      before: { version: '1.3.0' },
+      after: { version: '1.2.0' },
+      versionRaise: null,
+    });
+  });
+
+  it('never substitutes the newest release for a named version still under review', async () =>
+  {
+    serveSpecShapes({ '1.0.0': { platform: 'pending' }, '1.1.0': {} });
+
+    const run = await runInstalledDiff({
+      projectVersion: '1.2.0',
+      contracts: { '1.2.0': [scale] },
+      args: ['--against-version', '1.0.0'],
+    });
+
+    expect(getSpecRunError(run).code).toBe('version-not-accepted');
+  });
+
+  it('keeps the name of a private project off the registry with an explicit release too', async () =>
+  {
+    const folder = await createSpecProjectFolder({ ...buildSpecShapesManifest('1.0.0'), private: true });
+    const machine = await createSpecDiffMachine({}, folder);
+    const run = await machine.runDiff(['--json', '--against-version', '1.1.0']);
+
+    expect(getSpecRunError(run).message).toContain('private');
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(machine.proofSystem.starts).toEqual([]);
+  });
+
+  it.each([
+    { args: ['--against-version', '^1.0.0'] },
+    { args: ['--against-version', 'acme__shapes@1.2.3'] },
+    { args: ['--against-version', '1.2.3', '--against', '../base'] },
+    { args: ['--against-version', '1.2.3', '@acme/shapes@1.0.0'] },
+    { args: ['--against-version', ''] },
+  ])('refuses $args before loading a package', async ({ args }) =>
+  {
+    const machine = await createSpecDiffMachine({}, '/nowhere');
+    const run = await machine.runDiff([...args, '--json']);
+
+    expect(getSpecRunError(run).code).toBe('invalid-request');
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(machine.proofSystem.starts).toEqual([]);
+  });
+
+  it('offers another comparison while the newest version waits for its check', async () =>
   {
     serveSpecShapes({ '1.0.0': {}, '1.1.0': { platform: 'pending' } });
 
@@ -319,7 +427,7 @@ describe('bell diff of a project', () =>
     expect(error.code).toBe('version-not-accepted');
     expect(error.fix).not.toContain('Name another version');
     expect(error.fix).toBe(
-      'Run `bell diff` again once the platform accepted @acme/shapes 1.1.0 or a newer version, together with the packages below it; `bell info @acme/shapes` shows the check of each. Until then, `bell diff @acme/shapes@<version> @acme/shapes@<version>` compares two published versions.',
+      'Wait for @acme/shapes 1.1.0 to pass or choose an accepted version with `bell diff --against-version <version>`. `bell info @acme/shapes` shows the check of each.',
     );
   });
 
@@ -333,7 +441,7 @@ describe('bell diff of a project', () =>
 
     expect(error.code).toBe('build-failed');
     expect(error.fix).toMatch(
-      /^Compare two other published versions, as `bell diff @acme\/shapes@<version> @acme\/shapes@<version>` does, or read the contracts in the source of this one, which is unpacked at \S+\.$/u,
+      /^Compare the project with another release using `bell diff --against-version <version>`, or read the contracts in the source of this one, which is unpacked at \S+\.$/u,
     );
   });
 
@@ -566,6 +674,7 @@ describe('the output of diffCommand', () =>
       changes: [],
       unchangedFunctionCount: 2,
       unchangedTypeCount: 1,
+      ...(versionRaise === null ? {} : { projectFolders: { before: null, after: '/project' } }),
       versionRaise: versionRaise,
       failsOnWeaker: false,
     };

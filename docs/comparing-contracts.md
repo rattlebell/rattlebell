@@ -7,17 +7,30 @@ A caller relies on the contract of a function, and its own proof rests on it. Wh
 ## bell diff
 
 ```sh
-bell diff [--fail-on-weaker] [--against <folder> | <name>@<version> [<name>@<version>]]
+bell diff [--fail-on-weaker] [--against <folder> | --against-version <version> | <name>@<version> [<name>@<version>]]
 ```
 
 - With two versions of one package, it compares them. The earlier one stands first.
 - With one version, it compares it with the newest one that is published and not yanked, the one [bell info](/docs/finding-packages#bell-info) shows.
 - With `--against <folder>`, it compares [two local checkouts](#compare-two-checkouts) of one package.
-- Without a version or `--against`, in a project, it compares the project as its files stand with its newest published version. Run it before a [publish](/docs/publishing).
+- With `--against-version <version>`, it compares the project with [a specific release](#compare-with-a-specific-release).
+- Without a version or a folder, in a project, it compares the project as its files stand with its newest published version. Run it before a [publish](/docs/publishing).
 
 It changes nothing: no `rattlebell.json`, no `rattlebell.lock`, and no installed package. It takes [yanked versions and versions younger than the minimum release age](/docs/security#reading-the-contracts-of-a-version) too.
 
-A project needs what `bell build` needs, [a current install](/docs/building#a-current-install) and a pin. For a private project or one that nobody published, `bell diff` without `--against` reports that it found no published version and ends with 0.
+A project needs what `bell build` needs, [a current install](/docs/building#a-current-install) and a pin. For a private project or one that nobody published, `bell diff` without a base reports that it found no published version and ends with 0.
+
+## Compare with a specific release
+
+If a branch still supports `1.4.0` after `2.0.0` ships, check what callers of `1.4.0` would lose.
+
+```sh
+bell diff --against-version 1.4.0 --fail-on-weaker
+```
+
+The published version you name comes first. The files on disk come second, even if the manifest still says `1.4.0`. Use a version alone, without the package name or a range. You can compare with a yanked release. If `bell` cannot read that version, the command fails.
+
+This comparison makes no suggestion for the next version number. Run `bell diff` without arguments for that. For a private project use [two checkouts](#compare-two-checkouts) so the package name stays off the registry.
 
 ## Compare two checkouts
 
@@ -112,7 +125,7 @@ So an empty list says that no contract changed its text, not that an update is w
 
 ## The version a change asks for
 
-When comparing a project with its newest published version, `bell diff` also says which part of the version number the changes ask for, counted from that version. It follows the [range](/docs/dependencies) `bell add` writes, such as `^1.2.0`:
+When `bell diff` chooses the newest published version for a project, it also says which part of the version number the changes ask for, counted from that version. It follows the [range](/docs/dependencies) `bell add` writes, such as `^1.2.0`:
 
 - A change of the first two groups asks for a version outside that range: a `major` raise from `1.0.0` on, a `minor` one at `0.x`, and a `patch` at `0.0.x`. No project then gets it from `bell update` without a change of its own range.
 - Something new or stronger asks for the largest raise that stays inside it.
@@ -146,13 +159,13 @@ This step fails a pull request that weakens a contract, and lets an unknown chan
   run: bell diff --fail-on-weaker || test $? -eq 3
 ```
 
-It compares with the newest published version, so the step stays red until the weaker version is published. To compare with the target branch of the pull request instead, check it out in another folder and use [`--against`](#compare-two-checkouts). Leave the step out of a branch that prepares a breaking release, or without `--fail-on-weaker`, where it reports and never fails for what it finds.
+By default the comparison uses the newest published version. Use [`--against-version`](#compare-with-a-specific-release) to keep the same base as new versions come out. To compare with the target branch of the pull request instead, check it out in another folder and use [`--against`](#compare-two-checkouts). Leave the step out of a branch that prepares a breaking release, or without `--fail-on-weaker`, where it reports and never fails for what it finds.
 
 In a job on GitHub Actions, `bell diff` annotates changes that break callers, weaken a contract or need review because their effect is unknown. A declaration in the current project gets an annotation at its place. A removal or a comparison between published versions gets one on the step. The annotations are warnings by default and errors with `--fail-on-weaker`. They go to stderr with the text output. The command writes none with `--json`.
 
 ## The JSON result
 
-With `--json`, the result holds every change of all five groups, both versions with the compiler that read each, and for a project the version the changes ask for. [JSON output](/docs/json-output#what-a-comparison-of-contracts-finds) lists the fields. `ok` is `true` also when a contract got weaker; it is `false` only for an error of the command.
+With `--json`, the result holds every change of all five groups, both versions with the compiler that read each, and the version the changes ask for when `bell diff` chose the newest release as the base. [JSON output](/docs/json-output#what-a-comparison-of-contracts-finds) lists the fields. `ok` is `true` also when a contract got weaker; it is `false` only for an error of the command.
 
 ## Where it keeps its files
 

@@ -476,8 +476,15 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Show what a caller can no longer rely on from one version of a package to another, by the contracts.',
-    usage: 'bell diff [--fail-on-weaker] [--against <folder> | <name>@<version> [<name>@<version>]]',
+    usage:
+      'bell diff [--fail-on-weaker] [--against <folder> | --against-version <version> | <name>@<version> [<name>@<version>]]',
     options: {
+      'against-version': {
+        type: 'string',
+        default: null,
+        valueName: 'version',
+        description: 'Compare the project with this exact published version of the same package.',
+      },
       'against': {
         type: 'string',
         default: null,
@@ -493,7 +500,7 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: comparingContractsGuide,
     note:
-      'The earlier version stands first, and one version alone is compared with the newest one. Without a version or --against, the project as it stands is compared with its newest published version. It compares texts and proves nothing, so a change can stay unknown. With --fail-on-weaker it exits with 2 when a change breaks callers or weakens a contract, and 3 when none does and any is unknown; without it, it exits with 0 whatever it finds.',
+      'The earlier version stands first, and one version alone is compared with the newest one. With no base or package arguments, compare the project with its newest published version and suggest a version raise. It compares texts and proves nothing, so a change can stay unknown. With --fail-on-weaker it exits with 2 when a change breaks callers or weakens a contract, and 3 when none does and any is unknown; without it, it exits with 0 whatever it finds.',
   },
   audit: {
     group: 'packages',

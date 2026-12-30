@@ -10,6 +10,7 @@ import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { findNewestResolvableVersion } from '@rattlebell/contract/package-document';
 import { cutMessage } from '@rattlebell/contract/reported-text';
+import { versionSchema } from '@rattlebell/contract/versions';
 import { listWeakeningChanges } from '@rattlebell/contracts-comparison/contract-change';
 
 import type { Command, CommandContext } from '../command.ts';
@@ -47,7 +48,7 @@ type DiffResultCompared = VersionsComparison & {
   name: PackageName;
   // For a project and its base. The base has no local folder when it is a published version.
   projectFolders?: { before: string | null; after: string; };
-  // Only a comparison with a published base suggests a raise for the project.
+  // Only a comparison with the newest version chosen by bell suggests a raise.
   versionRaise: VersionRaise | null;
   failsOnWeaker: boolean;
 };
@@ -100,21 +101,17 @@ const buildNewestLaterSide = (params: { name: PackageName; before: Version; newe
   };
 };
 
-// No call compares the project with another version than the newest one.
-const buildProjectBaseSide = (name: PackageName, newest: Version): PublishedSide =>
+const buildProjectBaseSide = (name: PackageName, version: Version): PublishedSide =>
 {
-  const nameText = formatPackageDisplayName(name);
-  const callText = `\`${DIFF_COMMAND_TEXT} ${nameText}@<version> ${nameText}@<version>\``;
+  const alternative = `\`${DIFF_COMMAND_TEXT} --against-version <version>\``;
 
   return {
-    version: newest,
+    version: version,
     fixes: {
-      notTaken: `Run \`${DIFF_COMMAND_TEXT}\` again once the platform accepted ${
-        formatPackageVersionDisplayName(name, newest)
-      } or a newer version, together with the packages below it; ${
-        formatCheckHint(name)
-      }. Until then, ${callText} compares two published versions.`,
-      sourceAtFault: `Compare two other published versions, as ${callText} does`,
+      notTaken: `Wait for ${
+        formatPackageVersionDisplayName(name, version)
+      } to pass or choose an accepted version with ${alternative}. ${formatCheckHint(name)}.`,
+      sourceAtFault: `Compare the project with another release using ${alternative}`,
     },
   };
 };
@@ -188,6 +185,7 @@ const loadPublishedPair = async (
 const loadProjectPair = async (
   loadDocument: LoadDocument,
   startFolderPath: string,
+  againstVersion: Version | null,
 ): Promise<BellResult<ComparedPair | DiffResultNoPublishedVersion>> =>
 {
   const project = await loadProject(startFolderPath);
@@ -203,7 +201,22 @@ const loadProjectPair = async (
   // No request tells the registry of a private package.
   if (isPrivate)
   {
-    return { success: true, value: unpublished };
+    return againstVersion === null
+      ? { success: true, value: unpublished }
+      : refuseArguments('diff', 'The project is private. Compare it with another checkout using --against <folder>.');
+  }
+
+  if (againstVersion !== null)
+  {
+    return {
+      success: true,
+      value: {
+        kind: 'pair',
+        name: name,
+        before: buildNamedSide(name, againstVersion),
+        after: { projectFolder: project.value.folderPath },
+      },
+    };
   }
 
   const newest = await loadNewestVersion(loadDocument, name);
@@ -386,6 +399,15 @@ export const diffCommand: Command<'diff', DiffResult> = {
   run: async (input, context) =>
   {
     const { against } = input.options;
+    const base = versionSchema.nullable().safeParse(input.options['against-version']);
+
+    if (!base.success || (base.data !== null && (against !== null || input.positionals.length !== 0)))
+    {
+      return refuseArguments(
+        'diff',
+        '--against-version takes one exact version such as 1.2.3. Leave out --against and package arguments.',
+      );
+    }
 
     if (against !== null)
     {
@@ -404,7 +426,7 @@ export const diffCommand: Command<'diff', DiffResult> = {
     const loadDocument = buildRunDocumentLoader(context);
     const loadToolchains = buildRunToolchainLoader(context);
     const pair = firstPositional === undefined
-      ? await loadProjectPair(loadDocument, context.cwd)
+      ? await loadProjectPair(loadDocument, context.cwd, base.data)
       : await loadPublishedPair(loadDocument, [firstPositional, ...otherPositionals]);
 
     if (!pair.success)
@@ -449,7 +471,7 @@ export const diffCommand: Command<'diff', DiffResult> = {
         name: name,
         ...comparison.value,
         ...(isProject ? { projectFolders: { before: null, after: after.projectFolder } } : {}),
-        versionRaise: isProject
+        versionRaise: isProject && base.data === null
           ? findVersionRaise({
             publishedVersion: comparison.value.before.version,
             nextVersion: comparison.value.after.version,
@@ -480,7 +502,7 @@ export const diffCommand: Command<'diff', DiffResult> = {
 
     const { name, before, after, versionRaise } = result;
     const beforeText = formatPackageVersionDisplayName(name, before.version);
-    const sides = versionRaise === null
+    const sides = result.projectFolders === undefined
       ? { before: before.version, after: formatPackageVersionDisplayName(name, after.version) }
       : { before: beforeText, after: 'The project' };
 
