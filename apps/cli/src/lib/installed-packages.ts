@@ -52,15 +52,26 @@ export const loadCratePrograms = (crate: ProofCrate, rules: PackageRules): Promi
   });
 };
 
-// The programs of the folder a person works in, without a read of any source.
-export const loadFolderPrograms = (
-  folderPath: string,
-): Promise<BellResult<PackageEntries<CrateFolder<ProgramName>>>> =>
+// The programs of the folder a person works in, with every fault a build of it ends with, and without a read of any
+// source.
+export const loadFolderPrograms = (params: {
+  folderPath: string;
+  packageName: PackageName;
+  rootFilePath: string;
+}): Promise<BellResult<PackageEntries<CrateFolder<ProgramName>>>> =>
 {
   return attemptFileSystemCall({
     action: packageReadActions.programs,
-    path: folderPath,
-    call: () => loadProgramFolders(folderPath, projectRules),
+    path: params.folderPath,
+    call: () =>
+    {
+      return loadProgramFolders({
+        packageName: params.packageName,
+        rootFilePath: params.rootFilePath,
+        packageFolderPath: params.folderPath,
+        rules: projectRules,
+      });
+    },
   });
 };
 

@@ -57,15 +57,19 @@ const listProjectNames = async (project: Project, list: CompletionList): Promise
     case 'programs':
     {
       const { loadFolderPrograms } = await import('../lib/installed-packages.ts');
-      const { namePackagePrograms } = await import('@rattlebell/proof-system/proof-project');
-      const programs = await loadFolderPrograms(folderPath);
+      const { listPackageProgramNames } = await import('@rattlebell/proof-system/proof-project');
+      const programs = await loadFolderPrograms({
+        folderPath: folderPath,
+        packageName: manifest.name,
+        rootFilePath: manifest.root,
+      });
 
       if (!programs.success)
       {
         return [];
       }
 
-      const { programNames } = namePackagePrograms({
+      const programNames = listPackageProgramNames({
         packageName: manifest.name,
         rootFilePath: manifest.root,
         programs: programs.value,

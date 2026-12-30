@@ -1,11 +1,28 @@
+import type { PackageRules } from './rules.ts';
+
 import { symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
 import { createSpecPackage } from '../spec-package.fixtures.ts';
 import { loadProgramFolders, noPackagePrograms } from './programs.ts';
 import { checkedRules, projectRules } from './rules.ts';
+
+const loadSpecFolders = (
+  packageFolderPath: string,
+  fields: { rootFilePath?: string; rules?: PackageRules; } = {},
+): ReturnType<typeof loadProgramFolders> =>
+{
+  return loadProgramFolders({
+    packageName: packageNameSchema.parse('acme__http'),
+    rootFilePath: 'src/lib.rt',
+    packageFolderPath: packageFolderPath,
+    rules: projectRules,
+    ...fields,
+  });
+};
 
 describe('loadProgramFolders', () =>
 {
@@ -22,7 +39,7 @@ describe('loadProgramFolders', () =>
       'bins/goals.antt',
     ]);
 
-    expect(await loadProgramFolders(folderPath, projectRules)).toEqual({
+    expect(await loadSpecFolders(folderPath)).toEqual({
       found: [
         { name: '2048', folderPath: 'bins/2048', rootFilePath: 'src/main.rt' },
         { name: 'migrate', folderPath: 'bins/migrate', rootFilePath: 'src/main.rs' },
@@ -36,7 +53,7 @@ describe('loadProgramFolders', () =>
   {
     const folderPath = await createSpecPackage(['src/lib.rt', 'src/bins/serve/src/main.rt']);
 
-    expect(await loadProgramFolders(folderPath, projectRules)).toEqual(noPackagePrograms);
+    expect(await loadSpecFolders(folderPath)).toEqual(noPackagePrograms);
   });
 
   it('takes a package of its own for no program, and refuses it in a published package', async () =>
@@ -48,8 +65,8 @@ describe('loadProgramFolders', () =>
     ]);
     const found = [{ name: 'migrate', folderPath: 'bins/migrate', rootFilePath: 'src/main.rt' }];
 
-    expect(await loadProgramFolders(folderPath, projectRules)).toEqual({ found: found, faults: [] });
-    expect(await loadProgramFolders(folderPath, checkedRules)).toEqual({
+    expect(await loadSpecFolders(folderPath)).toEqual({ found: found, faults: [] });
+    expect(await loadSpecFolders(folderPath, { rules: checkedRules })).toEqual({
       found: found,
       faults: [
         'the folder "bins/serve" holds a rattlebell.json, so it is a package of its own and no part of this one',
@@ -87,7 +104,7 @@ describe('loadProgramFolders', () =>
     },
   ])('names $title as a fault', async (testCase) =>
   {
-    expect(await loadProgramFolders(await createSpecPackage(testCase.paths), projectRules)).toEqual({
+    expect(await loadSpecFolders(await createSpecPackage(testCase.paths))).toEqual({
       found: [],
       faults: [testCase.fault],
     });
@@ -103,7 +120,7 @@ describe('loadProgramFolders', () =>
 
     await symlink('nowhere', join(folderPath, 'bins', 'e\u009B2J\u202Ef'));
 
-    const { found, faults } = await loadProgramFolders(folderPath, projectRules);
+    const { found, faults } = await loadSpecFolders(folderPath);
 
     expect(found).toEqual([]);
     expect(faults).toEqual([
@@ -124,16 +141,60 @@ describe('loadProgramFolders', () =>
     await symlink(join(outsideFolderPath, 'serve', 'src'), join(folderPath, 'bins', 'watch', 'src'));
     await symlink(outsideFolderPath, join(linkedFolderPath, 'bins'));
 
-    expect(await loadProgramFolders(folderPath, projectRules)).toEqual({
+    expect(await loadSpecFolders(folderPath)).toEqual({
       found: [{ name: 'migrate', folderPath: 'bins/migrate', rootFilePath: 'src/main.rt' }],
       faults: [
         '"bins/serve" is a link, and no build and no proof follows one',
         'the folder "bins/watch" holds no regular file at src/main.rt or src/main.rs, so it is no program',
       ],
     });
-    expect(await loadProgramFolders(linkedFolderPath, projectRules)).toEqual({
+    expect(await loadSpecFolders(linkedFolderPath)).toEqual({
       found: [],
       faults: ['bins is a link, and no build and no proof follows one'],
+    });
+  });
+
+  it.each([
+    { rootFilePath: 'src/lib.rt', mostBeside: 32 },
+    { rootFilePath: 'src/main.rt', mostBeside: 31 },
+  ])('takes $mostBeside programs beside $rootFilePath, and none of more', async ({ rootFilePath, mostBeside }) =>
+  {
+    const loadPrograms = async (count: number): ReturnType<typeof loadProgramFolders> =>
+    {
+      const programPaths = Array.from({ length: count }, (_, i) => `bins/tool_${i}/src/main.rt`);
+      const folderPath = await createSpecPackage([rootFilePath, 'bins/watch.rt', ...programPaths]);
+
+      return loadSpecFolders(folderPath, { rootFilePath: rootFilePath });
+    };
+    const folderFault = expect.stringContaining('"bins/watch.rt" belongs to no program') as unknown;
+    const most = await loadPrograms(mostBeside);
+
+    expect(most.found).toHaveLength(mostBeside);
+    expect(most.faults).toEqual([folderFault]);
+    expect(await loadPrograms(mostBeside + 1)).toEqual({
+      found: [],
+      faults: [folderFault, 'the package has 33 programs, and at most 32 are allowed'],
+    });
+  });
+
+  it.each([
+    {
+      title: 'a program beside a root program of its name is a fault, behind those of the folders',
+      rootFilePath: 'src/main.rt',
+      namesakeFaults: ['src/main.rt and bins/http are both the program http, and each needs a name of its own'],
+    },
+    {
+      title: 'a program beside a library of its name is none',
+      rootFilePath: 'src/lib.rt',
+      namesakeFaults: [],
+    },
+  ])('says that $title', async ({ rootFilePath, namesakeFaults }) =>
+  {
+    const folderPath = await createSpecPackage([rootFilePath, 'bins/http/src/main.rt', 'bins/watch.rt']);
+
+    expect(await loadSpecFolders(folderPath, { rootFilePath: rootFilePath })).toEqual({
+      found: [{ name: 'http', folderPath: 'bins/http', rootFilePath: 'src/main.rt' }],
+      faults: [expect.stringContaining('"bins/watch.rt" belongs to no program'), ...namesakeFaults],
     });
   });
 });
