@@ -1061,7 +1061,7 @@ The result of [bell diff](/docs/comparing-contracts) has a `kind`. `no-published
   - `canStemFromCompilers`: `true` where two compilers read the versions and no text of the source shows the change.
 - `unchangedFunctionCount` and `unchangedTypeCount`: how many functions and types of both versions did not change.
 - `projectFolders` appears when the later version is the project. Its `after` is the absolute folder of the current project. Its `before` is the absolute folder you named with [`--against`](/docs/comparing-contracts#compare-two-checkouts), or `null` for a published base.
-- `versionRaise`: `null` for two published versions or two local checkouts. For a project compared with its newest published version, `least` is what the changes ask for where each unknown one harms no caller, and `most` where each breaks one. Both hold the `level`, `major`, `minor`, or `patch`; the `version` it leads to from the published one, or `null` past the largest number a version holds; and `isReached`, whether the version of the project is there already.
+- `versionRaise` is `null` for two published versions, two local checkouts or a [specific release](/docs/comparing-contracts#compare-with-a-specific-release) chosen with `--against-version`. When `bell diff` picks the newest published version for a project, `least` is what the changes ask for where each unknown one harms no caller, and `most` where each breaks one. Both hold the `level`, `major`, `minor`, or `patch`; the `version` it leads to from the published one, or `null` past the largest number a version holds; and `isReached`, whether the version of the project is there already.
 - `failsOnWeaker`: whether the call held `--fail-on-weaker`.
 
 The `kind` of a `detail` is one of these:
