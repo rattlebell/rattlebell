@@ -1,15 +1,13 @@
 import { expect, it } from 'vitest';
 
-import { createRegistryClient } from '@rattlebell/contract/client';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
 import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '@rattlebell/proof-system/proofs-root';
 
-import { findNewestProvingToolchainPin } from '../resolve/toolchain-lock.ts';
 import { runSpecBellProcess } from '../testing/bell-process.ts';
-import { getSpecValue } from '../testing/bell-result.ts';
 import { loadSpecFolderContents } from '../testing/folder-contents.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
+import { loadSpecPublicToolchain } from '../testing/public-toolchain.ts';
 import { createTemporaryFolderOfFiles } from '../testing/temporary-folder.ts';
 
 // Two private checkouts of the same version. The real compiler reads each contract, and the same change to the
@@ -36,15 +34,7 @@ const runBell = (folderPath: string, ...argv: string[]) =>
 
 const installPair = async () =>
 {
-  const registry = createRegistryClient({ baseUrl: PRODUCTION_ORIGIN, fetch: fetch, token: null });
-  const { toolchains } = getSpecValue(await registry.toolchains.getToolchainList({}));
-  const pin = findNewestProvingToolchainPin(toolchains);
-
-  if (pin === null)
-  {
-    throw new Error('The public registry lists no toolchain that proves.');
-  }
-
+  const { pin } = await loadSpecPublicToolchain();
   const manifest = buildSpecCrateManifest({ name: 'bells', root: 'src/lib.rt', rattle: pin });
   const install = async (source: string): Promise<string> =>
   {
