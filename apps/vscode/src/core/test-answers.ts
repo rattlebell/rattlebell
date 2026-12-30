@@ -1,5 +1,9 @@
 import type { ListedTest, TestAnswer, TestFailure } from '@rattlebell/contract/test-command';
 
+import { removeUnseenCharacters, toOneLine } from '@rattlebell/contract/foreign-text';
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { cutMessage } from '@rattlebell/contract/reported-text';
+
 import type { TestCase } from './test-plan.ts';
 
 import { testCaseIdOf } from './test-plan.ts';
@@ -19,6 +23,26 @@ export const describeTestCase = (entry: TestCase): string =>
   }
 
   return entry.tests.length > 1 ? `${entry.tests.length} tests` : '';
+};
+
+export const describeTestFailure = (
+  projectName: string,
+  failure: TestFailure,
+): Pick<TestFailure, 'message' | 'place'> =>
+{
+  const { crateName, place } = failure;
+  const message = removeUnseenCharacters(cutMessage(failure.message));
+
+  if (crateName === projectName)
+  {
+    return { message: message, place: place };
+  }
+
+  // A failure in a dependency can name the very same path as a file of this project.
+  const name = formatPackageDisplayName(crateName);
+  const source = place === null ? name : `${name} ${toOneLine(place.path)}:${place.line}:${place.column}`;
+
+  return { message: `${source}: ${message}`, place: null };
 };
 
 export type CaseAnswer = {
