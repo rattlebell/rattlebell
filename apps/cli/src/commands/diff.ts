@@ -2,11 +2,14 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
+import { resolve } from 'node:path';
+
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { findNewestResolvableVersion } from '@rattlebell/contract/package-document';
 
-import type { Command } from '../command.ts';
+import type { Command, CommandContext } from '../command.ts';
 import type { Block, NextStep } from '../output/blocks.ts';
 import type { RaiseTarget, VersionRaise } from '../resolve/contracts/version-raise.ts';
 import type { VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
@@ -14,12 +17,14 @@ import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { VersionFixes } from '../resolve/version-fixes.ts';
 
+import { refuseArguments } from '../command.ts';
 import { formatPackageArgument, parseVersionPairArguments } from '../lib/package-arguments.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadManifest, loadProject } from '../lib/project.ts';
 import { buildNext, buildNote } from '../output/blocks.ts';
 import { getContractChangesExitStatus, listContractChangeBlocks } from '../output/contract-changes.ts';
 import { DIFF_COMMAND_TEXT } from '../resolve/contracts/diff-command.ts';
 import { findVersionRaise, isRaiseCertain } from '../resolve/contracts/version-raise.ts';
+import { compareLoadedContracts } from '../resolve/contracts/versions-comparison.ts';
 import { buildNamedVersionFixes, formatCheckHint } from '../resolve/version-fixes.ts';
 import {
   loadContractsComparison,
@@ -32,7 +37,9 @@ import { buildRunToolchainLoader } from './toolchain-entry.ts';
 type DiffResultCompared = VersionsComparison & {
   kind: 'compared';
   name: PackageName;
-  // Which version the changes of a project ask for; null for two published versions, whose numbers stand.
+  // Only for two local projects, even where their version numbers coincide.
+  projectFolders?: { before: string; after: string; };
+  // Only a comparison with a published base suggests a raise for the project.
   versionRaise: VersionRaise | null;
   failsOnWeaker: boolean;
 };
@@ -251,9 +258,104 @@ const listVersionRaiseBlocks = (raise: VersionRaise, version: Version): Block[] 
   ];
 };
 
+const readProjectContracts = (context: CommandContext): Promise<BellResult<LoadedContracts>> =>
+{
+  return loadProjectContracts({
+    context: context,
+    commandText: DIFF_COMMAND_TEXT,
+    crateName: null,
+    workFolderName: 'contracts',
+  });
+};
+
+// The folder given to --against is the earlier side, whatever version either project declares.
+const compareProjects = async (
+  context: CommandContext,
+  folder: string,
+  failsOnWeaker: boolean,
+): Promise<BellResult<DiffResultCompared>> =>
+{
+  const project = await loadProject(context.cwd);
+
+  if (!project.success)
+  {
+    return project;
+  }
+
+  // Check this exact folder. Searching its parents could silently compare the project with itself.
+  const beforeFolder = resolve(context.cwd, folder);
+  const manifest = await loadManifest(beforeFolder);
+
+  if (!manifest.success)
+  {
+    return manifest;
+  }
+
+  const { name } = project.value.manifest;
+
+  if (manifest.value.name !== name)
+  {
+    return refuseArguments(
+      'diff',
+      `--against needs another folder of ${formatPackageDisplayName(name)}. The folder ${beforeFolder} holds ${
+        formatPackageDisplayName(manifest.value.name)
+      }.`,
+    );
+  }
+
+  const after = await readProjectContracts(context);
+
+  if (!after.success)
+  {
+    return after;
+  }
+
+  const before = await readProjectContracts({ ...context, cwd: beforeFolder });
+
+  if (!before.success)
+  {
+    return {
+      success: false,
+      error: { ...before.error, message: `In the project at ${beforeFolder}: ${before.error.message}` },
+    };
+  }
+
+  if (before.value.document.name !== name || after.value.document.name !== name)
+  {
+    return refuseArguments('diff', 'The package name changed during the comparison. Run bell diff --against again.');
+  }
+
+  return {
+    success: true,
+    value: {
+      kind: 'compared',
+      name: name,
+      ...compareLoadedContracts(before.value, after.value),
+      projectFolders: { before: beforeFolder, after: project.value.folderPath },
+      versionRaise: null,
+      failsOnWeaker: failsOnWeaker,
+    },
+  };
+};
+
 export const diffCommand: Command<'diff', DiffResult> = {
   run: async (input, context) =>
   {
+    const { against } = input.options;
+
+    if (against !== null)
+    {
+      if (against === '' || input.positionals.length !== 0)
+      {
+        return refuseArguments(
+          'diff',
+          '--against takes a project folder. Leave out published versions with this option.',
+        );
+      }
+
+      return compareProjects(context, against, input.options['fail-on-weaker']);
+    }
+
     const [firstPositional, ...otherPositionals] = input.positionals;
     const loadDocument = buildRunDocumentLoader(context);
     const loadToolchains = buildRunToolchainLoader(context);
@@ -287,17 +389,7 @@ export const diffCommand: Command<'diff', DiffResult> = {
     const { before, after } = pair.value;
     const comparison = await loadContractsComparison({
       loadBefore: () => loadSide(before),
-      loadAfter: () =>
-      {
-        return after === null
-          ? loadProjectContracts({
-            context: context,
-            commandText: DIFF_COMMAND_TEXT,
-            crateName: null,
-            workFolderName: 'contracts',
-          })
-          : loadSide(after);
-      },
+      loadAfter: () => after === null ? readProjectContracts(context) : loadSide(after),
     });
 
     if (!comparison.success)
@@ -329,6 +421,15 @@ export const diffCommand: Command<'diff', DiffResult> = {
       const nameText = formatPackageDisplayName(result.name);
 
       return [buildNote(`${nameText} has no published version, so there is nothing to compare the project with`)];
+    }
+
+    if (result.projectFolders !== undefined)
+    {
+      return listContractChangeBlocks({
+        comparison: result,
+        sides: { before: `the project in ${toOneLine(result.projectFolders.before)}`, after: 'The project' },
+        reader: reader,
+      });
     }
 
     const { name, before, after, versionRaise } = result;

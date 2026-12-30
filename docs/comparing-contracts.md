@@ -7,16 +7,30 @@ A caller relies on the contract of a function, and its own proof rests on it. Wh
 ## bell diff
 
 ```sh
-bell diff [--fail-on-weaker] [<name>@<version> [<name>@<version>]]
+bell diff [--fail-on-weaker] [--against <folder> | <name>@<version> [<name>@<version>]]
 ```
 
 - With two versions of one package, it compares them. The earlier one stands first.
 - With one version, it compares it with the newest one that is published and not yanked, the one [bell info](/docs/finding-packages#bell-info) shows.
-- Without a version, in a project, it compares the project as its files stand with its newest published version. Run it before a [publish](/docs/publishing).
+- With `--against <folder>`, it compares [two local checkouts](#compare-two-checkouts) of one package.
+- Without a version or `--against`, in a project, it compares the project as its files stand with its newest published version. Run it before a [publish](/docs/publishing).
 
 It changes nothing: no `rattlebell.json`, no `rattlebell.lock`, and no installed package. It takes [yanked versions and versions younger than the minimum release age](/docs/security#reading-the-contracts-of-a-version) too.
 
-A project needs what `bell build` needs, [a current install](/docs/building#a-current-install) and a pin. A private project, or one that nobody published, has nothing to compare with: `bell diff` says so and ends with 0.
+A project needs what `bell build` needs, [a current install](/docs/building#a-current-install) and a pin. For a private project or one that nobody published, `bell diff` without `--against` reports that it found no published version and ends with 0.
+
+## Compare two checkouts
+
+To see what a branch changes before either version is published, keep a second checkout at the revision you started from. Run `bell install` in each checkout. From the branch you are working on, run:
+
+```sh
+bell diff --against ../base
+bell diff --against ../base --fail-on-weaker
+```
+
+Name the folder that holds the other `rattlebell.json`, relative to the folder you are in or by its absolute path. It must name the same package. The other checkout is the earlier side, even if the version numbers are equal. Both projects can be private.
+
+Each side uses its own files, lockfile and pinned compiler. The comparison needs no published package or proof kit. With both compilers on hand you can add `--offline`. The usual [exit statuses](#exit-status) apply. The report suggests no release number because it has no published base.
 
 ## Read the output
 
@@ -96,7 +110,7 @@ So an empty list says that no contract changed its text, not that an update is w
 
 ## The version a change asks for
 
-For a project, `bell diff` also says which part of the version number the changes ask for, counted from the newest published version. It follows the [range](/docs/dependencies) `bell add` writes, such as `^1.2.0`:
+When comparing a project with its newest published version, `bell diff` also says which part of the version number the changes ask for, counted from that version. It follows the [range](/docs/dependencies) `bell add` writes, such as `^1.2.0`:
 
 - A change of the first two groups asks for a version outside that range: a `major` raise from `1.0.0` on, a `minor` one at `0.x`, and a `patch` at `0.0.x`. No project then gets it from `bell update` without a change of its own range.
 - Something new or stronger asks for the largest raise that stays inside it.
@@ -130,7 +144,7 @@ This step fails a pull request that weakens a contract, and lets an unknown chan
   run: bell diff --fail-on-weaker || test $? -eq 3
 ```
 
-It compares with the newest published version, so the step stays red until the weaker version is published. Leave the step out of a branch that prepares a breaking release, or without `--fail-on-weaker`, where it reports and never fails for what it finds.
+It compares with the newest published version, so the step stays red until the weaker version is published. To compare with the target branch of the pull request instead, check it out in another folder and use [`--against`](#compare-two-checkouts). Leave the step out of a branch that prepares a breaking release, or without `--fail-on-weaker`, where it reports and never fails for what it finds.
 
 ## The JSON result
 

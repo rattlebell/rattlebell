@@ -1032,7 +1032,8 @@ The result of [bell diff](/docs/comparing-contracts) has a `kind`. `no-published
   - `detail`: what changed, by its `kind`; see below.
   - `canStemFromCompilers`: `true` where two compilers read the versions and no text of the source shows the change.
 - `unchangedFunctionCount` and `unchangedTypeCount`: how many functions and types of both versions did not change.
-- `versionRaise`: `null` for two published versions. For a project, `least` is what the changes ask for where each unknown one harms no caller, and `most` where each breaks one. Both hold the `level`, `major`, `minor`, or `patch`; the `version` it leads to from the published one, or `null` past the largest number a version holds; and `isReached`, whether the version of the project is there already.
+- `projectFolders` appears only with [`--against`](/docs/comparing-contracts#compare-two-checkouts). It holds the absolute paths `before` for the folder you named and `after` for the current project. Both origins are `project-build`.
+- `versionRaise`: `null` for two published versions or two local checkouts. For a project compared with its newest published version, `least` is what the changes ask for where each unknown one harms no caller, and `most` where each breaks one. Both hold the `level`, `major`, `minor`, or `patch`; the `version` it leads to from the published one, or `null` past the largest number a version holds; and `isReached`, whether the version of the project is there already.
 - `failsOnWeaker`: whether the call held `--fail-on-weaker`.
 
 The `kind` of a `detail` is one of these:
