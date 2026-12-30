@@ -1,4 +1,5 @@
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
+import { compilerTargets } from '@rattlebell/contract/compiler-targets';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest-file-name';
 import { expect, it } from 'vitest';
 
@@ -57,6 +58,11 @@ it('keeps compiler errors apart from proof and lint findings', () =>
 it('contributes each setting the extension reads', () =>
 {
   expect(Object.keys(configuration.properties).toSorted()).toEqual(Object.values(settingNames).toSorted());
+  expect(configuration.properties[settingNames.macCompilerPath]).toMatchObject({
+    type: 'string',
+    scope: 'machine',
+    default: '',
+  });
 });
 
 it('offers the project tasks even before a manifest is open', () =>
@@ -65,7 +71,12 @@ it('offers the project tasks even before a manifest is open', () =>
   expect(manifest.contributes.taskDefinitions).toMatchObject([{
     type: PROJECT_TASK_TYPE,
     required: ['action'],
-    properties: { action: { type: 'string', enum: projectTaskActions }, bin: { type: 'string' } },
+    properties: {
+      action: { type: 'string', enum: projectTaskActions },
+      bin: { type: 'string' },
+      target: { type: 'string', enum: compilerTargets },
+      release: { type: 'boolean' },
+    },
     when: 'processExecutionSupported && isWorkspaceTrusted',
   }]);
 });

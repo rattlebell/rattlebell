@@ -3,4 +3,5 @@ export const settingNames = {
   registry: 'rattlebell.registry',
   registryLookups: 'rattlebell.registryLookups',
   bellPath: 'rattlebell.bellPath',
+  macCompilerPath: 'rattlebell.macCompilerPath',
 } as const;

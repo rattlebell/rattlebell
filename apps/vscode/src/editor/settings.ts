@@ -11,6 +11,8 @@ export type ExtensionSettings = {
   isLookupEnabled: boolean;
   // Empty where the setting names no program.
   bellPath: string;
+  // Empty selects the locked toolchain. A malformed setting must not select a different compiler.
+  macCompilerPath: string | null;
 };
 
 // VS Code hands on what stands in the file of the settings, whatever type package.json gives it.
@@ -19,11 +21,13 @@ export const readExtensionSettings = (): ExtensionSettings =>
   const configuration = workspace.getConfiguration();
   const registry = configuration.get<unknown>(settingNames.registry);
   const bellPath = configuration.get<unknown>(settingNames.bellPath);
+  const macCompilerPath = configuration.get<unknown>(settingNames.macCompilerPath);
 
   return {
     registryOrigin: typeof registry === 'string' ? findRegistryOrigin(registry) : null,
     isLookupEnabled: configuration.get<unknown>(settingNames.registryLookups) === true,
     bellPath: typeof bellPath === 'string' ? bellPath.trim() : '',
+    macCompilerPath: typeof macCompilerPath === 'string' ? macCompilerPath : null,
   };
 };
 

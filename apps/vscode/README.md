@@ -26,6 +26,8 @@ To see why a package is in the tree, put the cursor on its name or value in `rat
 
 From **Tasks: Run Task**, choose rattlebell to build, test, check, prove, lint or check the formatting of a project. The extension offers tasks for each trusted local workspace folder with a `rattlebell.json` at its root. **Tasks: Run Build Task** and **Tasks: Run Test Task** also offer `bell build` and `bell test` for the whole project and for each program. See [Project tasks](https://rattlebell.com/docs/vscode#project-tasks) to set a default or choose one program with `"bin": "serve"`.
 
+On Apple silicon, choose **bell build --target aarch64-darwin** to build natively. Set `rattlebell.macCompilerPath` in your user settings to use a trusted compiler folder or leave it empty for the locked Mac toolchain. A build or test task in `tasks.json` can set `"release": true` to use release optimizations.
+
 The commands and tasks need `bell` on your machine. See [Install the CLI](https://rattlebell.com/docs/install-the-cli).
 
 ## Format the open file
@@ -80,7 +82,7 @@ The extension sends no telemetry.
 
 The extension starts `bell` only in a trusted workspace, for a command, task or Test Explorer request. Listing tasks starts no program. The dependency commands save any open manifest they need first. Tasks follow the save settings of VS Code. `bell tree` and `bell why` read the local dependency graph offline. Other dependency commands and tasks can contact the registry.
 
-The setting `rattlebell.bellPath` names the program. A workspace cannot change it.
+The setting `rattlebell.bellPath` names the program. A workspace cannot change it or `rattlebell.macCompilerPath`.
 
 ## Turn it off
 

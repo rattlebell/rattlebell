@@ -84,6 +84,28 @@ To [build one program](/docs/building#build-one-program), add `"bin": "serve"` t
 
 Choose the name from [bell run --list](/docs/running#listing-scripts-and-programs), even if a script has the same name. The task runs `bell test --bin serve` in that project. Only `build` and `test` take `bin`. Leave it out to keep the whole project.
 
+Add `"release": true` to a build or test task for [release optimizations](/docs/building#development-and-release). Only a build task takes `target`. Without it, `bell` builds for `x86_64-linux` on every machine.
+
+### Build for Apple silicon
+
+In the arm64 edition of VS Code on a Mac with Apple silicon, **Tasks: Run Build Task** also offers **bell build --target aarch64-darwin** for the project and for each program. Follow [Build natively on a Mac](/docs/building#build-natively-on-a-mac) to install a toolchain. For an optimized build of one program, add this task to the list in `.vscode/tasks.json`.
+
+```json
+{
+  "type": "rattlebell-project",
+  "label": "Mac release",
+  "action": "build",
+  "target": "aarch64-darwin",
+  "release": true,
+  "bin": "serve",
+  "group": "build"
+}
+```
+
+The program goes to `.rattlebell/release/aarch64-darwin/serve`. A native build carries no proof. Tests and proof commands still use the Linux toolchain.
+
+To use [a compiler from a folder](/docs/building#with-a-compiler-from-a-folder), set `rattlebell.macCompilerPath` in your **user settings** to the absolute path of a compiler folder you trust. Use a full path such as `/Users/me/tools/rattle-aarch64-macos`, without `~` or variables. The setting applies to every build task targeting `aarch64-darwin` on this machine. Leave it empty to use the project's locked Mac toolchain. A workspace cannot set the compiler path.
+
 ## Format the open file
 
 Open the folder that holds `rattlebell.json` in a trusted workspace. With a `.rt`, `.rs` or `.antt` file active, choose **rattlebell: Format the open file (bell fmt)** in the Command Palette. You can leave your edits unsaved.

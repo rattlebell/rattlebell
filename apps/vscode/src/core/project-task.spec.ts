@@ -1,12 +1,44 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildProjectTaskArguments, findTaskRootProgram } from './project-task.ts';
+import { buildProjectTaskArguments as buildArguments, findTaskRootProgram, readProjectTask } from './project-task.ts';
 
 const project = {
   folderPath: '/work/my package',
   bellPath: '/tools/my bell',
+  macCompilerPath: '',
   registryOrigin: 'https://registry.example',
 };
+
+const buildProjectTaskArguments = (
+  params: Omit<Parameters<typeof buildArguments>[0], 'task'> & {
+    action: unknown;
+    bin?: unknown;
+    release?: unknown;
+    target?: unknown;
+  },
+): string[] | null =>
+{
+  const task = readProjectTask({ type: 'rattlebell-project', ...params });
+
+  return task === null ? null : buildArguments({ ...params, task: task });
+};
+
+describe('readProjectTask', () =>
+{
+  it('keeps build options separate from editor settings and a compiler path in a task', () =>
+  {
+    const task = { type: 'rattlebell-project', action: 'build', bin: 'serve', release: true, target: 'aarch64-darwin' };
+
+    expect(readProjectTask({ ...task, label: 'Build', compiler: '/unused', group: 'build' })).toEqual({
+      action: 'build',
+      bin: 'serve',
+      release: true,
+      target: 'aarch64-darwin',
+    });
+    expect(readProjectTask({ ...task, type: 'shell' })).toBeNull();
+    expect(readProjectTask(null)).toBeNull();
+  });
+});
 
 describe('findTaskRootProgram', () =>
 {
@@ -69,6 +101,85 @@ describe('buildProjectTaskArguments', () =>
     ({ bin }) =>
     {
       expect(buildProjectTaskArguments({ ...project, action: 'build', bin: bin })).toBeNull();
+    },
+  );
+
+  it('builds a native Mac program with the selected compiler as one argument', () =>
+  {
+    const compiler = '/Users/test/Rattle Foundation/arm64';
+    const build = { ...project, action: 'build', target: 'aarch64-darwin', bin: 'serve', release: true };
+
+    expect(buildProjectTaskArguments({ ...build, macCompilerPath: compiler })).toEqual([
+      'build',
+      '--release',
+      '--target',
+      'aarch64-darwin',
+      '--compiler',
+      compiler,
+      '--bin',
+      'serve',
+      '--registry',
+      project.registryOrigin,
+    ]);
+    expect(buildProjectTaskArguments({ ...project, action: 'build', target: 'aarch64-darwin' })).toEqual([
+      'build',
+      '--target',
+      'aarch64-darwin',
+      '--registry',
+      project.registryOrigin,
+    ]);
+  });
+
+  it('keeps the Mac compiler out of Linux builds and tests', () =>
+  {
+    const settings = { ...project, macCompilerPath: '/my compiler' };
+
+    expect(buildProjectTaskArguments({ ...settings, action: 'build', target: 'x86_64-linux' })).toEqual([
+      'build',
+      '--target',
+      'x86_64-linux',
+      '--registry',
+      project.registryOrigin,
+    ]);
+    expect(buildProjectTaskArguments({ ...settings, action: 'build', release: false })).toEqual([
+      'build',
+      '--registry',
+      project.registryOrigin,
+    ]);
+    expect(buildProjectTaskArguments({ ...settings, action: 'test', release: true, bin: 'serve' })).toEqual([
+      'test',
+      '--release',
+      '--bin',
+      'serve',
+      '--registry',
+      project.registryOrigin,
+    ]);
+  });
+
+  it.each([
+    { target: 'macos' },
+    { target: 'aarch64-darwin --release' },
+    { target: null },
+    { target: ['aarch64-darwin'] },
+    { release: 'false' },
+    { release: null },
+    { action: 'test', target: 'aarch64-darwin' },
+    { action: 'check', target: 'x86_64-linux' },
+    { action: 'prove', release: true },
+    { action: 'fmt --check', release: false },
+  ])('refuses unsupported task options instead of dropping them, %j', (change) =>
+  {
+    expect(buildProjectTaskArguments({ ...project, action: 'build', ...change })).toBeNull();
+  });
+
+  it.each([null, 'tools/compiler', '~/rattle', '/path/${command:id}', '/path/\0bad'])(
+    'does not fall back to another compiler with an invalid user setting, %j',
+    (macCompilerPath) =>
+    {
+      const build = { ...project, action: 'build', macCompilerPath: macCompilerPath };
+
+      expect(buildProjectTaskArguments({ ...build, target: 'aarch64-darwin' })).toBeNull();
+      expect(buildProjectTaskArguments(build)).toEqual(['build', '--registry', project.registryOrigin]);
     },
   );
 

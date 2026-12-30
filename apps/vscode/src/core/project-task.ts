@@ -1,11 +1,13 @@
 import type { ProgramName } from '@rattlebell/contract/names';
 
+import { compilerTargets } from '@rattlebell/contract/compiler-targets';
 import { getFileName } from '@rattlebell/contract/file-name';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { getRootProgramName, programNameSchema } from '@rattlebell/contract/names';
 import { programRootFileNames } from '@rattlebell/contract/source-folders';
 
+import { PROJECT_TASK_TYPE } from './bell-command.ts';
 import { holdsTaskVariable } from './bell-start.ts';
 
 export const programTaskActions = ['build', 'test'] as const;
@@ -22,36 +24,112 @@ export const findTaskRootProgram = (text: string): ProgramName | null =>
   return getRootProgramName(manifest.data.name);
 };
 
-// A task in tasks.json names one action. Its text never becomes a command line.
+export type ProjectTaskOptions = {
+  action: typeof projectTaskActions[number];
+  bin?: ProgramName;
+  release?: boolean;
+  target?: typeof compilerTargets[number];
+};
+
+// Keep only the options of our own task type. VS Code applies the label, group and other task settings.
+export const readProjectTask = (value: unknown): ProjectTaskOptions | null =>
+{
+  if (
+    typeof value !== 'object' || value === null || !('type' in value) || value.type !== PROJECT_TASK_TYPE
+    || !('action' in value)
+  )
+  {
+    return null;
+  }
+
+  const action = projectTaskActions.find((candidate) => candidate === value.action);
+  if (action === undefined)
+  {
+    return null;
+  }
+
+  const task: ProjectTaskOptions = { action: action };
+  const buildsOrTests = programTaskActions.some((candidate) => candidate === action);
+
+  if ('bin' in value)
+  {
+    const name = programNameSchema.safeParse(value.bin);
+    if (!buildsOrTests || !name.success)
+    {
+      return null;
+    }
+
+    task.bin = name.data;
+  }
+
+  if ('release' in value)
+  {
+    if (!buildsOrTests || typeof value.release !== 'boolean')
+    {
+      return null;
+    }
+
+    task.release = value.release;
+  }
+
+  if ('target' in value)
+  {
+    const target = compilerTargets.find((candidate) => candidate === value.target);
+    if (action !== 'build' || target === undefined)
+    {
+      return null;
+    }
+
+    task.target = target;
+  }
+
+  return task;
+};
+
 export const buildProjectTaskArguments = (params: {
-  action: unknown;
-  bin?: unknown;
+  task: ProjectTaskOptions;
   folderPath: string;
+  macCompilerPath: string | null;
   bellPath: string;
   registryOrigin: string | null;
 }): string[] | null =>
 {
-  const action = projectTaskActions.find((candidate) => candidate === params.action);
-
   if (
-    action === undefined || params.bellPath === '' || params.registryOrigin === null
+    params.bellPath === '' || params.registryOrigin === null
     || holdsTaskVariable([params.folderPath, params.bellPath, params.registryOrigin])
   )
   {
     return null;
   }
 
+  const { action, release, target, bin } = params.task;
   const command: string[] = action === 'fmt --check' ? ['fmt', '--check'] : [action];
 
-  if (params.bin !== undefined)
+  if (release === true)
   {
-    const name = programNameSchema.safeParse(params.bin);
-    if (!programTaskActions.some((candidate) => candidate === action) || !name.success)
+    command.push('--release');
+  }
+
+  if (target !== undefined)
+  {
+    command.push('--target', target);
+  }
+
+  // The compiler folder comes from the user's machine settings, never from the project's task definition.
+  const compiler = params.macCompilerPath;
+  if (target === 'aarch64-darwin' && compiler !== '')
+  {
+    if (compiler === null || !compiler.startsWith('/') || compiler.includes('\0') || holdsTaskVariable([compiler]))
     {
       return null;
     }
 
-    command.push('--bin', name.data);
+    command.push('--compiler', compiler);
+  }
+
+  if (bin !== undefined)
+  {
+    command.push('--bin', bin);
   }
 
   return [...command, '--registry', params.registryOrigin];
