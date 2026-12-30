@@ -13,7 +13,7 @@ import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { isWeakeningTier } from '@rattlebell/contracts-comparison/contract-change';
 
 import type { VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
-import type { Block, DetailedLine, OutputReader, RichText } from './blocks.ts';
+import type { Block, OutputReader, RichText } from './blocks.ts';
 import type { FindingGroup } from './finding-blocks.ts';
 
 import { formatCount } from '../lib/format-count.ts';
@@ -140,8 +140,9 @@ const describeChange = (change: ContractChange): { text: string; details: string
 };
 
 // Its text is bare, so a line about several packages can name one before it.
-export type ChangeLine = DetailedLine & {
+export type ChangeLine = {
   text: string;
+  details: string[];
 };
 
 export const buildChangeLine = (change: ContractChange): ChangeLine =>
