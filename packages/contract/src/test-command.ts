@@ -58,6 +58,7 @@ const testSelectionSchema = z.object({
   exact: z.literal(true).optional(),
   ignoredOnly: z.literal(true).optional(),
   skipExamples: z.literal(true).optional(),
+  release: z.literal(true).optional(),
   durationMs: countSchema,
 });
 

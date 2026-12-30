@@ -715,10 +715,11 @@ const listTestCommands = (params: {
   run: TestRun;
 }): TestCommand[] =>
 {
+  const modeOptions = params.run.release === true ? toolModes.release.options : [];
   const filterArguments = params.run.nameFilter === null ? [] : [params.run.nameFilter];
   const listArguments = params.run.list ? ['--list'] : [];
   const documentationCommand: TestCommand = {
-    options: ['--doc', ...filterArguments],
+    options: [...modeOptions, '--doc', ...filterArguments],
     trailingArguments: listArguments,
     targets: 'documentation',
   };
@@ -737,6 +738,7 @@ const listTestCommands = (params: {
   const targetOptions = params.run.target === null ? [] : listTargetOptions(targets);
   const functionCommand: TestCommand = {
     options: [
+      ...modeOptions,
       ...filterArguments,
       ...targetOptions,
       '--no-fail-fast',

@@ -52,6 +52,7 @@ const buildInput = (options: Partial<TestInput['options']> = {}, positionals: st
 {
   return {
     options: {
+      'release': false,
       'lib': false,
       'doc': null,
       'bin': null,
@@ -250,6 +251,48 @@ describe('testCommand', () =>
       { target: target, nameFilter: 'rounds', ignored: 'include', exact: false },
     ]);
     expect(result).toMatchObject({ target: target, nameFilter: 'rounds', tests: [] });
+  });
+
+  it('runs optimized tests and records the mode in JSON and progress', async () =>
+  {
+    const project = await setUp(buildTestedOutcome(passedTests));
+    const run = await runSpecBellInContext(project.context, ['test', '--release', '--json']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(project.proofSystem.starts).toMatchObject([{ commandText: 'bell test --release' }]);
+    expect(project.proofSystem.testRuns).toMatchObject([{ release: true, target: null, list: false }]);
+    expect(readTestDocument(run)).toMatchObject({ ok: true, result: { release: true, tests: passedTests } });
+    expect(parseJsonText(run.stderr)).toEqual({
+      kind: 'activity',
+      label: 'Testing app in release mode',
+      progress: null,
+    });
+  });
+
+  it('keeps the release mode when listing examples with a filter', async () =>
+  {
+    const project = await setUp({ success: true, value: { kind: 'listed', tests: [] } });
+    const run = await runSpecBellInContext(project.context, [
+      'test',
+      '--list',
+      '--release',
+      '--doc',
+      'volume',
+      '--json',
+    ]);
+    const selection = { release: true, target: { kind: 'documentation' }, nameFilter: 'volume' };
+
+    expect(run.exitStatus).toBe(0);
+    expect(project.proofSystem.testRuns).toMatchObject([{ ...selection, list: true }]);
+    expect(readTestDocument(run)).toMatchObject({ ok: true, result: { ...selection, listed: true, tests: [] } });
+  });
+
+  it('keeps the release flag in the instructions for a newer compiler', async () =>
+  {
+    const project = await setUpSpecCompilerProject({ proofSystem: createSpecProofSystem({}) });
+    const error = getSpecError(await testCommand.run(buildInput({ release: true }), project.context));
+
+    expect(error.fix).toContain('bell test --release');
   });
 
   it('passes --no-doc on a test run and reports it in JSON', async () =>

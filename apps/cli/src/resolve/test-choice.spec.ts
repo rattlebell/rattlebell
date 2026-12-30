@@ -18,6 +18,7 @@ const buildInput = (options: Partial<TestCallInput['options']>, positionals: str
 {
   return {
     options: {
+      'release': false,
       'lib': false,
       'doc': null,
       'bin': null,
@@ -170,7 +171,7 @@ describe('parseTestCall', () =>
       code: 'invalid-request',
       message: message,
       fix:
-        'Call the command as its usage shows: bell test [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]. Run bell test --help for what it does.',
+        'Call the command as its usage shows: bell test [--release] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]. Run bell test --help for what it does.',
     });
   });
 });
