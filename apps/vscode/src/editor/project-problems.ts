@@ -1,21 +1,11 @@
-import type { CancellationToken, Disposable, WorkspaceFolder } from 'vscode';
+import type { CancellationToken, Disposable, Uri, WorkspaceFolder } from 'vscode';
 
 import { removeUnseenCharacters, toOneLine } from '@rattlebell/contract/foreign-text';
-import {
-  commands,
-  Diagnostic,
-  DiagnosticSeverity,
-  languages,
-  Position,
-  ProgressLocation,
-  Range,
-  Uri,
-  window,
-  workspace,
-} from 'vscode';
+import { commands, Diagnostic, DiagnosticSeverity, languages, ProgressLocation, window, workspace } from 'vscode';
 
 import type { ProblemCommand } from '../core/bell-command.ts';
 import type { ProjectProblem } from '../core/project-problem.ts';
+import type { ReadSourceLocation } from './source-location.ts';
 
 import { describeLint } from '../core/project-lint.ts';
 import { describeProof } from '../core/project-proof.ts';
@@ -23,6 +13,7 @@ import { callBellLint } from './lint-process.ts';
 import { isProjectFolder } from './manifest-document.ts';
 import { callBellProof } from './proof-process.ts';
 import { readProjectProgram } from './settings.ts';
+import { createSourceLocationReader } from './source-location.ts';
 
 type Command = ProblemCommand['command'];
 
@@ -39,7 +30,13 @@ type Report = {
   notes: string[];
 };
 
-const addProblem = (report: Report, folder: WorkspaceFolder, command: Command, problem: ProjectProblem): void =>
+const addProblem = async (
+  report: Report,
+  folder: WorkspaceFolder,
+  command: Command,
+  problem: ProjectProblem,
+  readLocation: ReadSourceLocation,
+): Promise<void> =>
 {
   const { code, isError, message, place } = problem;
 
@@ -50,10 +47,9 @@ const addProblem = (report: Report, folder: WorkspaceFolder, command: Command, p
     return;
   }
 
-  const uri = Uri.joinPath(folder.uri, place.path);
-  const position = new Position(place.line - 1, place.column - 1);
+  const { uri, range } = await readLocation(place);
   const diagnostic = new Diagnostic(
-    new Range(position, position),
+    range,
     message,
     isError ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
   );
@@ -87,9 +83,16 @@ const readProjects = async (command: Command, token: CancellationToken, signal: 
         ? (await callBellLint(call)).lints.map(describeLint)
         : describeProof(await callBellProof(call, command));
 
+      const readLocation = createSourceLocationReader(folder);
+
       for (const problem of problems)
       {
-        addProblem(report, folder, command, problem);
+        if (signal.aborted)
+        {
+          break;
+        }
+
+        await addProblem(report, folder, command, problem, readLocation);
       }
     }
     catch (error)

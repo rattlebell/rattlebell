@@ -3,15 +3,17 @@ import type { TestController, TestItem, TestRun, TestRunRequest, WorkspaceFolder
 
 import { removeUnseenCharacters, toOneLine } from '@rattlebell/contract/foreign-text';
 import { cutToMessageEnd } from '@rattlebell/contract/reported-text';
-import { Location, Position, TestMessage, Uri } from 'vscode';
+import { TestMessage } from 'vscode';
 
 import type { CaseAnswer } from '../core/test-answers.ts';
 import type { TestGroup } from '../core/test-plan.ts';
+import type { ReadSourceLocation } from './source-location.ts';
 
 import { describeTestCase, describeTestFailure, matchTestAnswers } from '../core/test-answers.ts';
 import { groupProjectTests, planTestCalls } from '../core/test-plan.ts';
 import { isProjectFolder } from './manifest-document.ts';
 import { readProjectProgram } from './settings.ts';
+import { createSourceLocationReader } from './source-location.ts';
 import { callBellTests } from './test-process.ts';
 
 export type TestProject = {
@@ -78,23 +80,29 @@ export const discoverProject = async (
   return buildTree(controller, folder, listing);
 };
 
-const failureMessage = (project: TestProject, failure: TestFailure): TestMessage =>
+const failureMessage = async (
+  project: TestProject,
+  failure: TestFailure,
+  readLocation: ReadSourceLocation,
+): Promise<TestMessage> =>
 {
   const { message: text, place } = describeTestFailure(project.name, failure);
   const message = new TestMessage(text);
 
   if (place !== null)
   {
-    message.location = new Location(
-      Uri.joinPath(project.folder.uri, place.path),
-      new Position(place.line - 1, place.column - 1),
-    );
+    message.location = await readLocation(place);
   }
 
   return message;
 };
 
-const showAnswer = (project: TestProject, run: TestRun, answer: CaseAnswer): void =>
+const showAnswer = async (
+  project: TestProject,
+  run: TestRun,
+  answer: CaseAnswer,
+  readLocation: ReadSourceLocation,
+): Promise<void> =>
 {
   const item = project.items.get(answer.id);
 
@@ -115,7 +123,10 @@ const showAnswer = (project: TestProject, run: TestRun, answer: CaseAnswer): voi
 
   if (answer.failures.length > 0)
   {
-    run.failed(item, answer.failures.map((failure) => failureMessage(project, failure)));
+    run.failed(
+      item,
+      await Promise.all(answer.failures.map((failure) => failureMessage(project, failure, readLocation))),
+    );
   }
   else if (answer.passed)
   {
@@ -175,9 +186,11 @@ export const runProjectTests = async (
         throw new Error('The project has changed. Refresh the tests and run them again.');
       }
 
+      const readLocation = createSourceLocationReader(project.folder);
+
       for (const answer of matchTestAnswers(call.cases, result.tests))
       {
-        showAnswer(project, run, answer);
+        await showAnswer(project, run, answer, readLocation);
       }
     }
     catch (error)

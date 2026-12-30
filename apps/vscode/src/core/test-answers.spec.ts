@@ -42,6 +42,13 @@ describe('describeTestFailure', () =>
     }
   });
 
+  it('only links a path inside the project', () =>
+  {
+    const place = { path: '../sibling/src/lib.rt', line: 3, column: 2 };
+
+    expect(describeTestFailure('acme__geometry', { ...failure, place: place }).place).toBeNull();
+  });
+
   it('bounds the message and puts the dependency path on one line', () =>
   {
     const result = describeTestFailure('acme__app', {
