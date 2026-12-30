@@ -11,7 +11,6 @@ import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from './lib/progr
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from './lib/program-store.ts';
 import { openRegistryAccess } from './lib/registry-access.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
-import { createRouteProofSystem } from './toolchain/proof-system.ts';
 import { loadPythonProbe } from './toolchain/python-probe.ts';
 
 const loadCpuInfoText = async (): Promise<string | null> =>
@@ -93,8 +92,10 @@ export const buildFolderContext = (params: RunSettings & CallerPorts): CommandCo
     approvals: createProgramApprovals(join(rattlebellHomePath, PROGRAM_APPROVALS_FILE_NAME)),
     keptPrograms: createKeptPrograms(join(rattlebellHomePath, KEPT_PROGRAMS_FOLDER_NAME)),
     commandFolderPath: findCommandFolderPath(params.env),
-    buildProofSystem: (run) =>
+    buildProofSystem: async (run) =>
     {
+      const { createRouteProofSystem } = await import('./toolchain/proof-system.ts');
+
       return createRouteProofSystem({
         route: run.route,
         commandText: run.commandText,

@@ -934,7 +934,7 @@ exit 1`);
             env: env,
           });
 
-          return {
+          return Promise.resolve({
             ...proofSystem,
             buildProject: async (run) =>
             {
@@ -942,7 +942,7 @@ exit 1`);
 
               return buildSpecPrograms(run, { [testCase.programName]: '#!/bin/sh' });
             },
-          };
+          });
         },
       }),
     );
