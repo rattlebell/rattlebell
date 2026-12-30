@@ -3,10 +3,9 @@ import type {
   ContractChange,
   ContractChangeTier,
   ContractsComparison,
-  FunctionPartKind,
+  PartKind,
   PromiseName,
   PromiseStep,
-  TypePartKind,
 } from '@rattlebell/contracts-comparison/contract-change';
 
 import { formatCompilerText, isSameCompiler } from '@rattlebell/contract/compilers';
@@ -37,7 +36,7 @@ const tierGroups = {
   added: { state: 'done', title: 'New, or promises more', note: null },
 } as const satisfies Record<ContractChangeTier, FindingGroup>;
 
-const partTexts: Record<FunctionPartKind | TypePartKind, string> = {
+const partTexts: Record<PartKind, string> = {
   'signature': 'signature',
   'bound': 'bound',
   'clause': 'clause',
@@ -67,7 +66,7 @@ const promiseStepTexts: Record<PromiseStep<PromiseName>, string> = {
   'checked': 'a proof has to show it',
 };
 
-const formatPart = (part: ChangedPart<FunctionPartKind | TypePartKind>): string =>
+const formatPart = (part: ChangedPart<PartKind>): string =>
 {
   return part.name === null ? partTexts[part.kind] : `${partTexts[part.kind]} ${toOneLine(part.name)}`;
 };

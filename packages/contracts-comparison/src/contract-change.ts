@@ -41,27 +41,29 @@ export type FunctionPartKind = 'signature' | 'bound' | 'clause';
 
 export type TypePartKind = 'form' | 'generics' | 'model' | 'private-fields' | 'field' | 'variant' | 'invariant';
 
-export type ChangedPart<TPartKind extends FunctionPartKind | TypePartKind> = {
+export type PartKind = FunctionPartKind | TypePartKind;
+
+export type ChangedPart<TPartKind extends PartKind> = {
   kind: TPartKind;
   // Of a clause, its keyword as the source writes it, with the name of the clause where it has one. null for a part
   // without a name.
   name: string | null;
 };
 
-type PartChangeAdded<TPartKind extends FunctionPartKind | TypePartKind> = {
+type PartChangeAdded<TPartKind extends PartKind> = {
   kind: 'part-added';
   part: ChangedPart<TPartKind>;
   // null for a part whose kind says it all, such as private fields.
   after: string | null;
 };
 
-type PartChangeRemoved<TPartKind extends FunctionPartKind | TypePartKind> = {
+type PartChangeRemoved<TPartKind extends PartKind> = {
   kind: 'part-removed';
   part: ChangedPart<TPartKind>;
   before: string | null;
 };
 
-type PartChangeChanged<TPartKind extends FunctionPartKind | TypePartKind> = {
+type PartChangeChanged<TPartKind extends PartKind> = {
   kind: 'part-changed';
   part: ChangedPart<TPartKind>;
   // written: the source says something else. resolved: it says the same, and a name in it stands for another type.
@@ -70,7 +72,7 @@ type PartChangeChanged<TPartKind extends FunctionPartKind | TypePartKind> = {
   after: string;
 };
 
-export type PartChange<TPartKind extends FunctionPartKind | TypePartKind> =
+export type PartChange<TPartKind extends PartKind> =
   | PartChangeAdded<TPartKind>
   | PartChangeRemoved<TPartKind>
   | PartChangeChanged<TPartKind>;
@@ -91,7 +93,7 @@ export type SubjectChangeRemoved = {
   kind: 'removed';
 };
 
-type SubjectChange<TPartKind extends FunctionPartKind | TypePartKind> =
+type SubjectChange<TPartKind extends PartKind> =
   | SubjectChangeRemoved
   | SubjectChangeGenericsRenamed
   | PartChange<TPartKind>;
@@ -120,11 +122,9 @@ export type ContractChangeOf<TSubject extends string, TDetail> = JudgedChange<TD
   path: string;
 };
 
-export type FunctionContractChange = ContractChangeOf<'function', FunctionChangeDetail>;
-
-export type TypeContractChange = ContractChangeOf<'type', TypeChangeDetail>;
-
-export type ContractChange = FunctionContractChange | TypeContractChange;
+export type ContractChange =
+  | ContractChangeOf<'function', FunctionChangeDetail>
+  | ContractChangeOf<'type', TypeChangeDetail>;
 
 // What the comparison reads of a document, which one that bell built and one the registry serves both hold.
 export type ComparedContracts = Pick<BuiltContractsDocument, 'compiler' | 'functions' | 'types'>;

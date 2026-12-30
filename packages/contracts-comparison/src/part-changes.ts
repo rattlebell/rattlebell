@@ -1,14 +1,6 @@
-import type {
-  ContractChangeTier,
-  FunctionPartKind,
-  JudgedChange,
-  PartChange,
-  TypePartKind,
-} from './contract-change.ts';
+import type { ContractChangeTier, JudgedChange, PartChange, PartKind } from './contract-change.ts';
 
 import { pairEntries } from './pair-entries.ts';
-
-type PartKind = FunctionPartKind | TypePartKind;
 
 export type PartText = {
   // For a person.
