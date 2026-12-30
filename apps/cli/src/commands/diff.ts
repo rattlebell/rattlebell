@@ -1,13 +1,16 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
+import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { findNewestResolvableVersion } from '@rattlebell/contract/package-document';
+import { cutMessage } from '@rattlebell/contract/reported-text';
+import { listWeakeningChanges } from '@rattlebell/contracts-comparison/contract-change';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Block, NextStep } from '../output/blocks.ts';
@@ -21,7 +24,12 @@ import { refuseArguments } from '../command.ts';
 import { formatPackageArgument, parseVersionPairArguments } from '../lib/package-arguments.ts';
 import { loadManifest, loadProject } from '../lib/project.ts';
 import { buildNext, buildNote } from '../output/blocks.ts';
-import { getContractChangesExitStatus, listContractChangeBlocks } from '../output/contract-changes.ts';
+import {
+  buildChangeLine,
+  getContractChangesExitStatus,
+  listContractChangeBlocks,
+  tierGroups,
+} from '../output/contract-changes.ts';
 import { DIFF_COMMAND_TEXT } from '../resolve/contracts/diff-command.ts';
 import { findVersionRaise, isRaiseCertain } from '../resolve/contracts/version-raise.ts';
 import { compareLoadedContracts } from '../resolve/contracts/versions-comparison.ts';
@@ -37,8 +45,8 @@ import { buildRunToolchainLoader } from './toolchain-entry.ts';
 type DiffResultCompared = VersionsComparison & {
   kind: 'compared';
   name: PackageName;
-  // Only for two local projects, even where their version numbers coincide.
-  projectFolders?: { before: string; after: string; };
+  // For a project and its base. The base has no local folder when it is a published version.
+  projectFolders?: { before: string | null; after: string; };
   // Only a comparison with a published base suggests a raise for the project.
   versionRaise: VersionRaise | null;
   failsOnWeaker: boolean;
@@ -63,8 +71,7 @@ type ComparedPair = {
   kind: 'pair';
   name: PackageName;
   before: PublishedSide;
-  // null for the project as it stands.
-  after: PublishedSide | null;
+  after: PublishedSide | { projectFolder: string; };
 };
 
 const buildNamedSide = (name: PackageName, version: Version): PublishedSide =>
@@ -210,7 +217,12 @@ const loadProjectPair = async (
     success: true,
     value: newest.value === null
       ? unpublished
-      : { kind: 'pair', name: name, before: buildProjectBaseSide(name, newest.value), after: null },
+      : {
+        kind: 'pair',
+        name: name,
+        before: buildProjectBaseSide(name, newest.value),
+        after: { projectFolder: project.value.folderPath },
+      },
   };
 };
 
@@ -338,6 +350,38 @@ const compareProjects = async (
   };
 };
 
+const listDiffAnnotations = (result: DiffResult): WorkflowAnnotation[] =>
+{
+  if (result.kind === 'no-published-version')
+  {
+    return [];
+  }
+
+  return listWeakeningChanges(result).map((change) =>
+  {
+    const { text, details } = buildChangeLine(change);
+    const annotation: WorkflowAnnotation = {
+      level: result.failsOnWeaker ? 'error' : 'warning',
+      title: cutMessage(`${tierGroups[change.tier].title} in ${formatPackageDisplayName(result.name)}`),
+      message: cutMessage([text, ...details].join('\n')),
+    };
+
+    // A published source or a removed declaration gives no location in the checkout of this job.
+    const place = change.afterPlace;
+
+    if (result.projectFolders !== undefined && place !== null)
+    {
+      annotation.place = {
+        filePath: join(result.projectFolders.after, place.path),
+        line: place.line,
+        column: place.column,
+      };
+    }
+
+    return annotation;
+  });
+};
+
 export const diffCommand: Command<'diff', DiffResult> = {
   run: async (input, context) =>
   {
@@ -387,9 +431,10 @@ export const diffCommand: Command<'diff', DiffResult> = {
       });
     };
     const { before, after } = pair.value;
+    const isProject = 'projectFolder' in after;
     const comparison = await loadContractsComparison({
       loadBefore: () => loadSide(before),
-      loadAfter: () => after === null ? readProjectContracts(context) : loadSide(after),
+      loadAfter: () => isProject ? readProjectContracts(context) : loadSide(after),
     });
 
     if (!comparison.success)
@@ -403,7 +448,8 @@ export const diffCommand: Command<'diff', DiffResult> = {
         kind: 'compared',
         name: name,
         ...comparison.value,
-        versionRaise: after === null
+        ...(isProject ? { projectFolders: { before: null, after: after.projectFolder } } : {}),
+        versionRaise: isProject
           ? findVersionRaise({
             publishedVersion: comparison.value.before.version,
             nextVersion: comparison.value.after.version,
@@ -423,7 +469,7 @@ export const diffCommand: Command<'diff', DiffResult> = {
       return [buildNote(`${nameText} has no published version, so there is nothing to compare the project with`)];
     }
 
-    if (result.projectFolders !== undefined)
+    if (result.projectFolders !== undefined && result.projectFolders.before !== null)
     {
       return listContractChangeBlocks({
         comparison: result,
@@ -443,6 +489,7 @@ export const diffCommand: Command<'diff', DiffResult> = {
       ...(versionRaise === null ? [] : listVersionRaiseBlocks(versionRaise, after.version)),
     ];
   },
+  annotations: listDiffAnnotations,
   exitStatus: (result) =>
   {
     return result.kind === 'compared' && result.failsOnWeaker ? getContractChangesExitStatus(result) : 0;

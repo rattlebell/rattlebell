@@ -148,6 +148,8 @@ This step fails a pull request that weakens a contract, and lets an unknown chan
 
 It compares with the newest published version, so the step stays red until the weaker version is published. To compare with the target branch of the pull request instead, check it out in another folder and use [`--against`](#compare-two-checkouts). Leave the step out of a branch that prepares a breaking release, or without `--fail-on-weaker`, where it reports and never fails for what it finds.
 
+In a job on GitHub Actions, `bell diff` annotates changes that break callers, weaken a contract or need review because their effect is unknown. A declaration in the current project gets an annotation at its place. A removal or a comparison between published versions gets one on the step. The annotations are warnings by default and errors with `--fail-on-weaker`. They go to stderr with the text output. The command writes none with `--json`.
+
 ## The JSON result
 
 With `--json`, the result holds every change of all five groups, both versions with the compiler that read each, and for a project the version the changes ask for. [JSON output](/docs/json-output#what-a-comparison-of-contracts-finds) lists the fields. `ok` is `true` also when a contract got weaker; it is `false` only for an error of the command.

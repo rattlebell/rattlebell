@@ -24,7 +24,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecValue } from '../testing/bell-result.ts';
-import { getSpecRunError, getSpecRunResult } from '../testing/bell-run.ts';
+import { getSpecRunError, getSpecRunResult, runSpecBell } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { serveSpecContracts } from '../testing/contracts.ts';
@@ -41,6 +41,7 @@ import {
   serveSpecToolchainList,
 } from '../testing/served-answers.ts';
 import { diffCommand } from './diff.ts';
+import { commands } from './index.ts';
 import { installCommand } from './install.ts';
 
 const SHAPES_ROUTE = buildSpecDocumentRoute('acme__shapes');
@@ -109,8 +110,40 @@ beforeEach(() =>
   serveSpecArchives(specListedRelease);
 });
 
+const annotationFile = (folder: string): string =>
+{
+  return join(folder, 'src/lib.rt').replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C');
+};
+
+const runDiffOnActions = (context: CommandContext, args: string[]): Promise<SpecBellRun> =>
+{
+  return runSpecBell({
+    argv: ['diff', ...args],
+    env: { GITHUB_ACTIONS: 'true' },
+    commandEntries: commands,
+    buildContext: ({ report }) => Promise.resolve({ success: true, value: { ...context, report: report } }),
+  });
+};
+
 describe('bell diff of two published versions', () =>
 {
+  it('keeps an unknown change between two published versions off the files of the workspace', async () =>
+  {
+    serveSpecShapes({ '1.0.0': {}, '1.1.0': {} });
+    const machine = await createSpecDiffMachine({ '1.0.0': [looseScale], '1.1.0': [otherScale] }, '/nowhere');
+    const run = await runDiffOnActions(machine.context, [
+      '@acme/shapes@1.0.0',
+      '@acme/shapes@1.1.0',
+      '--fail-on-weaker',
+      '--plain',
+    ]);
+
+    expect(run.exitStatus).toBe(3);
+    expect(run.stderr).toContain('::error title=Unknown');
+    expect(run.stderr).toContain('acme__shapes::scale');
+    expect(run.stderr).not.toContain('::error file=');
+  });
+
   it.each([
     { title: 'a function is gone', after: [], tiers: ['breaking'], exitStatus: 2 },
     { title: 'a function asks for more', after: [guardedScale], tiers: ['weaker'], exitStatus: 2 },
@@ -304,6 +337,24 @@ describe('bell diff of a project', () =>
     );
   });
 
+  it('links changes from the latest published version to the current project root', async () =>
+  {
+    serveSpecShapes({ '1.0.0': {} });
+    const folder = await createSpecProjectFolder(buildSpecShapesManifest('1.1.0'));
+    const machine = await createSpecDiffMachine({ '1.0.0': [scale], '1.1.0': [guardedScale] }, join(folder, 'src'));
+
+    getSpecValue(await installCommand.run({ options: { 'frozen-lockfile': null }, positionals: [] }, machine.context));
+
+    const run = await runDiffOnActions(machine.context, ['--plain']);
+    const file = annotationFile(folder);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stderr).toContain(`::warning file=${file},line=1,col=1,title=`);
+    expect(getSpecRunResult<DiffResult>(await machine.runDiff(['--json']))).toMatchObject({
+      projectFolders: { before: null, after: folder },
+    });
+  });
+
   it('answers the fault of the project before it downloads the published version', async () =>
   {
     serveSpecShapes({ '1.0.0': {} });
@@ -398,6 +449,41 @@ describe('bell diff of two projects', () =>
       failsOnWeaker: true,
     });
     expect(fakeRegistry.requests.some((request) => request.path.includes('acme__shapes'))).toBe(false);
+  });
+
+  it.each([
+    { options: [], level: 'warning', status: 0 },
+    { options: ['--fail-on-weaker'], level: 'error', status: 2 },
+  ])('links a new requirement to the later checkout at level $level', async ({ options, level, status }) =>
+  {
+    const { before, after, machine } = await setUpPair({ '1.1.0': [scale], '1.0.0': [guardedScale, area] });
+    const args = ['--against', before, ...options];
+    const local = await machine.runDiff([...args, '--plain']);
+    const run = await runDiffOnActions(machine.context, [...args, '--plain']);
+    const json = await runDiffOnActions(machine.context, [...args, '--json']);
+    const file = annotationFile(after);
+
+    expect(run.exitStatus).toBe(status);
+    expect(run.stdout).toBe(local.stdout);
+    expect(run.stderr).toContain(`::${level} file=${file},line=1,col=1,title=`);
+    expect(run.stderr).toContain('acme__shapes::scale: new clause requires%0Anow: n > 0');
+    expect(run.stderr).not.toContain('acme__shapes::area');
+    expect(local.stderr).not.toContain(`::${level}`);
+    expect(json.exitStatus).toBe(status);
+    expect(getSpecRunResult<DiffResult>(json)).toMatchObject({ projectFolders: { after: after } });
+    expect(json.stderr).not.toContain(`::${level}`);
+  });
+
+  it('annotates the step for a removed declaration and stays silent for a gain', async () =>
+  {
+    const { before, machine } = await setUpPair({ '1.1.0': [scale], '1.0.0': [area] });
+    const run = await runDiffOnActions(machine.context, ['--against', before, '--plain']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stderr).toContain('::warning title=Breaks callers');
+    expect(run.stderr).toContain('acme__shapes::scale');
+    expect(run.stderr).not.toContain('::warning file=');
+    expect(run.stderr).not.toContain('acme__shapes::area');
   });
 
   it('names the other folder and makes no release suggestion', async () =>
