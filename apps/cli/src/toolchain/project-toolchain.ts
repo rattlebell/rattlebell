@@ -14,6 +14,7 @@ import type { InstalledProofToolchain, InstalledToolchain } from '@rattlebell/pr
 import type { ReportCommandEvent } from '../command.ts';
 import type { CompilerStore, LockedArchives, LockedBuild, LockedRelease } from '../lib/compiler-store.ts';
 import type { ArchiveSource } from '../lib/unpacked-archive-store.ts';
+import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 
 import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
@@ -40,6 +41,8 @@ type ToolchainSource = {
 
 export type ToolchainInstallParams<TKey extends LockedArchives> = ToolchainSource & {
   key: TKey;
+  // A command that already chose a release from the list uses the same answer to download it.
+  loadToolchains?: LoadToolchains;
 };
 
 export type BuildToolchainInstall = {
@@ -90,20 +93,26 @@ const buildProofKitNotListedError = (compiler: CompilerIdentity): BellError =>
   };
 };
 
-// The entry of the registry for the locked compiler, whose build archive and executable are the locked ones.
-const loadListedToolchain = async (
-  registry: ToolchainRegistry,
-  locked: LockedArchives,
-): Promise<BellResult<ImportedToolchain>> =>
+export const readRegistryToolchains = async (registry: ToolchainRegistry): Promise<BellResult<ListedToolchain[]>> =>
 {
   const list = await registry.toolchains.getToolchainList({});
+
+  return list.success ? { success: true, value: list.value.toolchains } : list;
+};
+
+// The entry of the registry for the locked compiler, whose build archive and executable are the locked ones.
+const loadListedToolchain = async (
+  params: ToolchainInstallParams<LockedArchives>,
+): Promise<BellResult<ImportedToolchain>> =>
+{
+  const list = await (params.loadToolchains?.() ?? readRegistryToolchains(params.registry));
 
   if (!list.success)
   {
     return list;
   }
 
-  const listed = findListedToolchain(list.value.toolchains, locked);
+  const listed = findListedToolchain(list.value, params.key);
 
   if (!listed.success)
   {
@@ -111,7 +120,7 @@ const loadListedToolchain = async (
   }
 
   return listed.value === null
-    ? { success: false, error: buildToolchainNotListedError(locked.compiler, list.value.toolchains) }
+    ? { success: false, error: buildToolchainNotListedError(params.key.compiler, list.value) }
     : { success: true, value: listed.value };
 };
 
@@ -324,7 +333,7 @@ export const installBuildToolchain = async (
     return { success: true, value: { toolchain: toolchain, isBuildDownloaded: false } };
   }
 
-  const listed = await loadListedToolchain(params.registry, params.key);
+  const listed = await loadListedToolchain(params);
 
   if (!listed.success)
   {
@@ -357,7 +366,7 @@ export const installProofToolchain = async (
     };
   }
 
-  const listed = await loadListedToolchain(params.registry, params.key);
+  const listed = await loadListedToolchain(params);
 
   if (!listed.success)
   {
@@ -448,6 +457,7 @@ export type StoreInstallResult = StoreInstall & {
 export const installIntoStore = async (
   context: ToolchainSource,
   key: LockedArchives,
+  loadToolchains: LoadToolchains = () => readRegistryToolchains(context.registry),
 ): Promise<BellResult<StoreInstall>> =>
 {
   const held = await context.compilers.hold(key.compiler);
@@ -462,6 +472,7 @@ export const installIntoStore = async (
     registry: context.registry,
     report: context.report,
     key: key,
+    loadToolchains: loadToolchains,
   });
 
   if (!installed.success)

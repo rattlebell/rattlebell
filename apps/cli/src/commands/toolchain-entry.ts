@@ -19,19 +19,18 @@ import {
   lockListedToolchain,
   toLockedToolchain,
 } from '../resolve/toolchain-lock.ts';
+import { readRegistryToolchains } from '../toolchain/project-toolchain.ts';
 
 // One loader per run of a command, which reads the list of the registry at the first call alone.
 export const buildRunToolchainLoader = (context: CommandContext): LoadToolchains =>
 {
   let loaded: Promise<BellResult<ListedToolchain[]>> | null = null;
 
-  const loadToolchains: LoadToolchains = async () =>
+  const loadToolchains: LoadToolchains = () =>
   {
     context.report({ kind: 'activity', label: 'Reading the toolchains of the registry', progress: null });
 
-    const list = await context.registry.toolchains.getToolchainList({});
-
-    return list.success ? { success: true, value: list.value.toolchains } : list;
+    return readRegistryToolchains(context.registry);
   };
 
   return () =>

@@ -4,6 +4,7 @@ import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contr
 
 import type { CommandContext } from '../command.ts';
 import type { LockedArchives } from '../lib/compiler-store.ts';
+import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 import type { FetchedImage } from './project-image.ts';
 import type { StoreInstallResult } from './project-toolchain.ts';
 
@@ -29,6 +30,7 @@ export type ProjectToolchainFetch = {
 
 type FetchParams = {
   context: CommandContext;
+  loadToolchains: LoadToolchains;
   projectFolderPath: string;
   isBuildOnly: boolean;
 };
@@ -62,7 +64,7 @@ export const getFetchToolchains = (params: {
 };
 
 const fetchMacToolchain = async (
-  context: CommandContext,
+  params: FetchParams,
   macToolchain: LockedCompilerToolchain | null,
 ): Promise<BellResult<StoreInstallResult | null>> =>
 {
@@ -71,7 +73,7 @@ const fetchMacToolchain = async (
     return { success: true, value: null };
   }
 
-  const installed = await installIntoStore(context, toLockedBuild(macToolchain));
+  const installed = await installIntoStore(params.context, toLockedBuild(macToolchain), params.loadToolchains);
 
   return installed.success
     ? { success: true, value: { toolchain: macToolchain, ...installed.value } }
@@ -90,7 +92,7 @@ export const fetchProjectToolchain = async (
 ): Promise<BellResult<ProjectToolchainFetch>> =>
 {
   const { key, mac, locked } = getFetchToolchains(params);
-  const macToolchain = await fetchMacToolchain(params.context, mac);
+  const macToolchain = await fetchMacToolchain(params, mac);
 
   if (!macToolchain.success)
   {
@@ -121,7 +123,7 @@ export const fetchProjectToolchain = async (
     return image;
   }
 
-  const installed = await installIntoStore(params.context, key);
+  const installed = await installIntoStore(params.context, key, params.loadToolchains);
 
   return installed.success
     ? {

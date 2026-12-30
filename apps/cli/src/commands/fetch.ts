@@ -144,8 +144,9 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
       return downloaded;
     }
 
-    // Read for the store alone, which holds the list for a later run.
-    const toolchains = await buildRunToolchainLoader(context)();
+    // Store the list even when the machine already holds every archive.
+    const loadToolchains = buildRunToolchainLoader(context);
+    const toolchains = await loadToolchains();
 
     if (!toolchains.success)
     {
@@ -158,6 +159,7 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
         context: context,
         projectFolderPath: projectFolderPath.value,
         pin: plan.manifest.rattle,
+        loadToolchains: loadToolchains,
         isBuildOnly: isBuildOnly,
         lockfile: plan.lockfile,
       });
