@@ -5,14 +5,18 @@ import type { Command } from '../command.ts';
 import type { RichText } from '../output/blocks.ts';
 import type { FindingGroup, GroupedFindings } from '../output/finding-blocks.ts';
 
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
+import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { getLintExitStatus, getLintGroupName } from '@rattlebell/contract/lint-command';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
+import { refuseArguments } from '../command.ts';
 import { formatCount } from '../lib/format-count.ts';
-import { buildAside, buildStatus } from '../output/blocks.ts';
+import { saveNewFile } from '../lib/new-file.ts';
+import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
 import { groupFindings, listGroupedFindingBlocks } from '../output/finding-blocks.ts';
+import { formatLintSarif } from '../output/lint-sarif.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
 import { buildProjectSourcesTexts, buildUnansweredRunError } from '../toolchain/project-build.ts';
 import { openProofRun, runProjectCommand } from '../toolchain/project-run.ts';
@@ -72,6 +76,18 @@ const buildLintAnnotation = (params: {
 export const lintCommand: Command<'lint', LintResult> = {
   run: async (input, context) =>
   {
+    const { sarif, overwrite } = input.options;
+
+    if (sarif === '')
+    {
+      return refuseArguments('lint', '--sarif needs the path of a file.');
+    }
+
+    if (overwrite && sarif === null)
+    {
+      return refuseArguments('lint', 'Only --sarif writes a file, so --overwrite needs --sarif.');
+    }
+
     return runProjectCommand({
       context: context,
       commandText: 'bell lint',
@@ -104,30 +120,48 @@ export const lintCommand: Command<'lint', LintResult> = {
           };
         }
 
-        return {
-          success: true,
-          value: {
-            projectName: opened.project.manifest.name,
-            projectFolder: opened.project.folderPath,
-            lints: outcome.value.lints,
-            ...(input.options['allow-code-warnings'] ? { allowCodeWarnings: true } : {}),
-          },
+        const result: LintResult = {
+          projectName: opened.project.manifest.name,
+          projectFolder: opened.project.folderPath,
+          lints: outcome.value.lints,
+          ...(input.options['allow-code-warnings'] ? { allowCodeWarnings: true } : {}),
         };
+
+        if (sarif === null)
+        {
+          return { success: true, value: result };
+        }
+
+        const filePath = resolve(context.cwd, sarif);
+        const saved = await saveNewFile({
+          filePath: filePath,
+          createParent: true,
+          content: formatLintSarif(result.lints, context.bellVersion),
+          isReplacing: overwrite,
+          exists: {
+            code: 'lint-report-exists',
+            commandText: 'bell lint',
+            fix: `Choose a different path for --sarif or add --overwrite to replace ${filePath}.`,
+          },
+        });
+
+        return saved.success ? { success: true, value: { ...result, sarifFile: filePath } } : saved;
       },
     });
   },
   blocks: (result) =>
   {
-    if (result.lints.length === 0)
-    {
-      return [buildStatus({ state: 'done', title: `No lint in ${formatPackageDisplayName(result.projectName)}` })];
-    }
+    const blocks = result.lints.length === 0
+      ? [buildStatus({ state: 'done', title: `No lint in ${formatPackageDisplayName(result.projectName)}` })]
+      : listGroupedFindingBlocks({
+        groupedFindings: groupLints(result.lints),
+        formatItemCount: (lints) => formatCount(lints.length, 'lint', 'lints'),
+        buildLines: listLintLines,
+      });
 
-    return listGroupedFindingBlocks({
-      groupedFindings: groupLints(result.lints),
-      formatItemCount: (lints) => formatCount(lints.length, 'lint', 'lints'),
-      buildLines: listLintLines,
-    });
+    return result.sarifFile === undefined
+      ? blocks
+      : [...blocks, buildNote(`Wrote the SARIF report to ${toOneLine(result.sarifFile)}`)];
   },
   exitStatus: getLintExitStatus,
   annotations: (result) =>

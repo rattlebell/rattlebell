@@ -92,6 +92,19 @@ Use `bell lint --allow-code-warnings` to turn only exit status 3 into 0. You sti
 
 In a job of GitHub Actions, `bell lint` also annotates the lines of the sources, so a lint shows at its line among the changed files of a pull request: as an error where it makes the command end with 2, and as a warning otherwise. GitHub keeps up to 10 errors and 10 warnings of a step, and the contracts come first; the log of the step names every lint. With `--json` there are no annotations, since stderr then holds JSON alone.
 
+## Save a SARIF report
+
+```sh
+bell lint --sarif reports/lints.sarif
+bell lint --sarif reports/lints.sarif --overwrite
+```
+
+For a tool that reads [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/sarif-v2.1.0-os.html), save all the lints of a run in one file. The report keeps the compiler's rule names and suggestions. It marks a contract lint or a denied lint as an error and other findings as warnings. A source location starts at the project folder (`SRCROOT`), with lines and columns from 1. Each Unicode code point takes one column.
+
+The path of the report starts at the folder where you ran `bell`. Missing folders are created once the report is ready. Choose a new file or add `--overwrite` to replace one.
+
+The report also covers a clean run and a run that ends with 2 or 3. A warning you let pass with `--allow-code-warnings` stays in the report. Where the compiler rejects a source there is no lint report, so any earlier file stays in place. In CI, collect the file from a fresh folder.
+
 ## The JSON result
 
 With `--json`, the result holds the lints of the contracts first, then those of the code. Within both, the lints of the main crate and of the internal crates, each crate after those it uses, come before those of each program. Those of one crate stand in the order the compiler names them; `subject` and `level` tell the groups above apart:
@@ -124,7 +137,7 @@ With `--json`, the result holds the lints of the contracts first, then those of 
 }
 ```
 
-With `--allow-code-warnings`, the result also holds `allowCodeWarnings` set to `true`. Each lint has the same fields either way.
+With `--allow-code-warnings`, the result also holds `allowCodeWarnings` set to `true`. With `--sarif`, `sarifFile` holds the absolute path of the report. Each lint has the same fields either way.
 
 - `subject` is `contract` or `code`.
 - `level` is the word of the compiler: `error` for a lint the source denies, else `warning`. A lint of a contract is always a `warning`, and still ends the command with 2.
