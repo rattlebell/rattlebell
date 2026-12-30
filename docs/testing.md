@@ -39,7 +39,7 @@ So take both. A test runs in moments, needs no proof kit, and tells you early th
 ## bell test
 
 ```sh
-bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--fail-fast] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]
+bell test [--release] [--jobs <workers>] [--shard <index/count>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--fail-fast] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]
 ```
 
 Run it in a project after `bell install`. It needs the pinned toolchain, which it downloads when the store lacks it, and never its [proof kit](/docs/toolchains#proof-kits). It runs where [the compiler runs](/docs/building#where-the-compiler-runs), directly or in Docker.
@@ -118,6 +118,23 @@ Use the options of `bell test` before `--`. A call such as `bell test -- --nocap
 
 A script named `test` in [`rattlebell.json`](/docs/manifest#scripts) runs as before with `bell run test`.
 
+## Split the targets across jobs
+
+Use `--shard` to spread a large project over several CI jobs. Each job runs the same command with its own number. To try the split before running the tests, add `--list`.
+
+```sh
+bell test --shard 1/2 --junit reports/first.xml
+bell test --shard 2/2 --junit reports/second.xml
+```
+
+Bell assigns groups in turn, starting with job 1 and going back to 1 after the last job. First come the library and all internal crates together. Each program follows as its own group, in order of its name. Next comes each test file in name order. The examples in the docs form one last group when the selection includes them.
+
+For a library with a program `serve` and a test file `volume`, job 1 gets the library and `volume`. Job 2 gets `serve` and the examples. A name filter can leave a group empty. It never moves the other groups to a different job. Jobs can share dependencies and can take different amounts of time.
+
+Use the same revision, filters and total number of jobs on every machine. The first number starts at 1 and cannot exceed the second, which can be at most 256. Leave out `--lib`, `--doc`, `--bin` and `--test`, which each choose a single group. Use `--no-doc` to leave the last group of examples out.
+
+Each job has its own [exit status](#exit-status), counts and report. A job with no targets runs nothing and succeeds unless you use `--fail-on-empty`. The limit in `--jobs` and the early stop in `--fail-fast` apply inside each job.
+
 ## Read the output
 
 With a third test that tries 255, `bell test` prints for the function above:
@@ -193,7 +210,8 @@ With `--list --json`, the result includes `listed` set to `true`, the project na
 A run with `--json` returns the following fields.
 
 - `name` gives the project name and `projectFolder` gives the absolute path to the folder containing its manifest. Resolve a failure path here only when its `crateName` matches `name`.
-- `target` and `nameFilter`: what the call chose, each `null` for everything. A target has a `kind`, `library`, `documentation`, `program`, or `test-file`, and the last two a `name`;
+- `nameFilter` gives the chosen name or `null`. `target` gives the single target or `null` for the whole project or a shard. Its `kind` is `library`, `documentation`, `program` or `test-file`. The last two also have a `name`.
+- With [`--shard`](#split-the-targets-across-jobs), a run or listing includes `shard`. Its `index` and `count` are the two numbers in the option. `totalCount` counts target groups across all jobs and `targets` lists the groups assigned to this job, even those with no matching tests.
 - `release` is `true` with `--release` and absent otherwise, for a run or a list.
 - `failFast` is `true` when the run used `--fail-fast`, even if every test passed. Other runs omit the field.
 - `jobs` gives the requested limit for a run or list. It is absent without `--jobs`.

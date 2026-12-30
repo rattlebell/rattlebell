@@ -838,6 +838,121 @@ describe('testProject', () =>
     expect(watched.timeouts).toEqual([null, null]);
   });
 
+  it.each([
+    {
+      index: 1,
+      targets: [{ kind: 'library' }, { kind: 'program', name: 'serve' }],
+      commands: [['test', '--lib', '--bin', 'serve', '--no-fail-fast', '--json', '--no-doc']],
+    },
+    {
+      index: 2,
+      targets: [{ kind: 'program', name: '2048' }, { kind: 'documentation' }],
+      commands: [['test', '--bin', 'program', '--no-fail-fast', '--json', '--no-doc'], ['test', '--doc']],
+    },
+  ])(
+    'runs only the groups of shard $index, by public name even where a tool name differs',
+    async ({ index, targets, commands }) =>
+    {
+      const run = await createSpecRun([greetingPackage, shoutWithProgramsPackage]);
+      const watched = watchTests();
+      const shard = { index: index, count: 2 };
+      const result = await createSpecProofSystem(watched.startTool).testProject({ ...run, shard: shard });
+
+      expect(watched.commands).toEqual(commands);
+      expect(result).toMatchObject({
+        success: true,
+        value: { kind: 'tested', shard: { ...shard, totalCount: 4, targets: targets } },
+      });
+    },
+  );
+
+  it('keeps all internal crates with their library and the examples in one separate group', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, addServeWithCodecAndSpare(shoutPackage)]);
+    const watched = watchTests();
+    const shard = { index: 1, count: 2 };
+    const result = await createSpecProofSystem(watched.startTool).testProject({ ...run, shard: shard, jobs: 1 });
+
+    expect(watched.commands).toEqual([
+      ['test', '--jobs', '1', '--lib', '--no-fail-fast', '--json', '--no-doc', '--', '--test-threads', '1'],
+      ['test', '--jobs', '1', '--doc'],
+    ]);
+    expect(result).toMatchObject({
+      success: true,
+      value: { shard: { ...shard, totalCount: 3, targets: [{ kind: 'library' }, { kind: 'documentation' }] } },
+    });
+  });
+
+  it('leaves examples out before it splits a filtered listing with a test file', async () =>
+  {
+    const run = await createSpecRun([greetingWithTestsPackage]);
+    const watched = watchTests();
+    const result = await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      list: true,
+      shard: { index: 2, count: 2 },
+      skipFilters: ['slow'],
+    });
+    const target = { kind: 'test-file', name: 'below' };
+
+    expect(watched.commands).toEqual([[
+      'test',
+      '--test',
+      'below',
+      '--no-fail-fast',
+      '--no-doc',
+      '--',
+      '--skip',
+      'slow',
+      '--list',
+    ]]);
+    expect(result).toMatchObject({
+      success: true,
+      value: {
+        kind: 'listed',
+        shard: { index: 2, count: 2, totalCount: 2, targets: [target] },
+        tests: [{ target: target, name: 'loud' }],
+      },
+    });
+  });
+
+  it('can list just the examples on the last shard', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const watched = watchTests();
+    const result = await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      list: true,
+      release: true,
+      shard: { index: 2, count: 2 },
+    });
+
+    expect(watched.commands).toEqual([['test', '--release', '--doc', '--', '--list']]);
+    expect(result).toMatchObject({
+      success: true,
+      value: { kind: 'listed', tests: [{ target: { kind: 'documentation' } }] },
+    });
+  });
+
+  it.each([true, false])('starts nothing for a shard with no targets, list = %s', async (list) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const watched = watchTests();
+    const shard = { index: 2, count: 2 };
+    const result = await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      list: list,
+      shard: shard,
+      skipExamples: true,
+    });
+
+    expect(watched.commands).toEqual([]);
+    expect(result).toMatchObject({
+      success: true,
+      value: { kind: list ? 'listed' : 'tested', tests: [], shard: { ...shard, totalCount: 1, targets: [] } },
+    });
+  });
+
   it('keeps the examples after passing functions when asked to stop at a failing target', async () =>
   {
     const run = await createSpecRun([greetingPackage]);

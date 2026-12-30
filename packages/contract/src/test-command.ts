@@ -48,12 +48,49 @@ export type TestAnswer = z.infer<typeof testAnswerSchema>;
 
 const countSchema = z.int().nonnegative();
 
+export const TEST_SHARD_COUNT_MAX = 256;
+
+// Every library shares one --lib choice. The compiler can name individual programs and test files.
+const targetKey = (target: TestAnswerTarget): string =>
+{
+  if (target.kind === 'internal-crate')
+  {
+    return 'library';
+  }
+
+  return 'name' in target ? `${target.kind}/${target.name}` : target.kind;
+};
+
+const testShardSchema = z.object({
+  index: z.int().positive(),
+  count: z.int().positive().max(TEST_SHARD_COUNT_MAX),
+  // Number of target groups before splitting, including those with no matching name.
+  totalCount: countSchema,
+  targets: z.array(testTargetSchema),
+}).superRefine((shard, context) =>
+{
+  const expected = Math.floor((shard.totalCount - shard.index) / shard.count) + 1;
+
+  if (shard.index > shard.count || shard.targets.length !== expected)
+  {
+    context.addIssue('The target count does not match the shard.');
+  }
+
+  if (new Set(shard.targets.map(targetKey)).size !== shard.targets.length)
+  {
+    context.addIssue('A shard lists the same target twice.');
+  }
+});
+
+export type TestShard = z.infer<typeof testShardSchema>;
+
 const testSelectionSchema = z.object({
   name: packageNameSchema,
   // The root for places in this package. Earlier versions of bell did not write it.
   projectFolder: z.string().min(1).optional(),
-  // What the call asked for, null for every target and for every name.
+  // A single target, or null where the call takes every target or a shard of them.
   target: testTargetSchema.nullable(),
+  shard: testShardSchema.optional(),
   nameFilter: z.string().nullable(),
   exact: z.literal(true).optional(),
   ignoredOnly: z.literal(true).optional(),
@@ -114,7 +151,20 @@ export type TestResult = z.infer<typeof testResultSchema>;
 
 // One document on stdout, also with exit status 2. A listing carries no outcome or proof.
 export const testCommandJsonDocumentSchema = buildCommandJsonDocumentSchema(
-  z.discriminatedUnion('listed', [testListingSchema, testResultSchema]),
+  z.discriminatedUnion('listed', [testListingSchema, testResultSchema]).superRefine((result, context) =>
+  {
+    if (result.shard === undefined)
+    {
+      return;
+    }
+
+    const selected = new Set(result.shard.targets.map(targetKey));
+
+    if (result.target !== null || result.tests.some((test) => !selected.has(targetKey(test.target))))
+    {
+      context.addIssue('The selection or a test lies outside the shard.');
+    }
+  }),
 );
 
 export type TestCommandJsonDocument = z.infer<typeof testCommandJsonDocumentSchema>;

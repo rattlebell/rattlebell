@@ -44,6 +44,18 @@ describe('testCommandJsonDocumentSchema', () =>
 {
   it.each([
     { title: 'every kind of target', result: listing },
+    {
+      title: 'a list in the library shard with an internal crate',
+      result: {
+        ...listing,
+        tests: [library, internal],
+        shard: { index: 1, count: 3, totalCount: 3, targets: [library.target] },
+      },
+    },
+    {
+      title: 'a shard without targets',
+      result: { ...empty, shard: { index: 3, count: 4, totalCount: 2, targets: [] } },
+    },
     { title: 'a failure in an internal crate', result: run },
     {
       title: 'a run that stops after a failed target',
@@ -96,6 +108,31 @@ describe('testCommandJsonDocumentSchema', () =>
   });
 
   it.each([
+    { title: 'a shard past the last', result: { ...empty, shard: { index: 2, count: 1, totalCount: 1, targets: [] } } },
+    {
+      title: 'a shard with no number',
+      result: { ...empty, shard: { index: 0, count: 2, totalCount: 1, targets: [] } },
+    },
+    {
+      title: 'a shard missing a target',
+      result: { ...empty, shard: { index: 1, count: 2, totalCount: 3, targets: [library.target] } },
+    },
+    {
+      title: 'a shard with a repeated target',
+      result: { ...empty, shard: { index: 1, count: 2, totalCount: 3, targets: [library.target, library.target] } },
+    },
+    {
+      title: 'a list from another shard',
+      result: { ...listing, tests: [example], shard: { index: 1, count: 2, totalCount: 2, targets: [library.target] } },
+    },
+    {
+      title: 'a target chosen beside a shard',
+      result: {
+        ...empty,
+        target: library.target,
+        shard: { index: 1, count: 2, totalCount: 2, targets: [library.target] },
+      },
+    },
     { title: 'a JUnit file for a listing', result: { ...listing, junitFile: '/reports/tests.xml' } },
     { title: 'an empty JUnit file name', result: { ...run, junitFile: '' } },
     { title: 'an outcome in a list', result: { ...listing, tests: run.tests } },

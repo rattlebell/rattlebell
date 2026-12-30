@@ -49,3 +49,32 @@ export const parsePositiveIntegerOption = <TName extends CommandName>(params: {
 
   return { success: true, value: parsed.data };
 };
+
+export const parseShardOption = (params: {
+  commandName: 'test' | 'mutate';
+  text: string | null;
+  maximum: number;
+}): BellResult<{ index: number; count: number; } | null> =>
+{
+  const { text, maximum } = params;
+
+  if (text === null)
+  {
+    return { success: true, value: null };
+  }
+
+  const number = buildPositiveIntegerTextSchema(maximum);
+  const [indexText, countText, extra] = text.split('/');
+  const index = number.safeParse(indexText);
+  const count = number.safeParse(countText);
+
+  if (extra !== undefined || !index.success || !count.success || index.data > count.data)
+  {
+    return refuseArguments(
+      params.commandName,
+      `--shard takes an index and a count, such as 1/3, with 1 <= index <= count <= ${maximum}. Got: ${text}.`,
+    );
+  }
+
+  return { success: true, value: { index: index.data, count: count.data } };
+};

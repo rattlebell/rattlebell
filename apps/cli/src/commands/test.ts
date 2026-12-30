@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { TestListing, TestResult, TestSelection } from '@rattlebell/contract/test-command';
+import type { TestListing, TestResult, TestSelection, TestShard } from '@rattlebell/contract/test-command';
 import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 import type {
   PackageTestFiles,
@@ -18,13 +18,14 @@ import type { OpenedBuildRun } from '../toolchain/project-run.ts';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { cutMessage } from '@rattlebell/contract/reported-text';
+import { TEST_SHARD_COUNT_MAX } from '@rattlebell/contract/test-command';
 import { loadPackageTestFiles } from '@rattlebell/proof-system/package/tests';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { attemptFileSystemCall } from '../lib/file-system.ts';
 import { findKnownProof } from '../lib/known-proof.ts';
 import { saveNewFile } from '../lib/new-file.ts';
-import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
+import { parsePositiveIntegerOption, parseShardOption } from '../lib/positive-integer-option.ts';
 import { formatTestJUnit } from '../output/test-junit.ts';
 import { formatFailureOrigin, formatFailureTitle, listTestBlocks } from '../output/test-report.ts';
 import { splitForeignLines } from '../resolve/answer-text.ts';
@@ -56,6 +57,7 @@ const runTests = async (params: {
   commandText: TestCommandText;
   release: boolean;
   jobs: number | null;
+  shard: Pick<TestShard, 'index' | 'count'> | null;
   testFiles: PackageTestFiles;
   failFast: boolean;
   target: TestTarget | null;
@@ -89,6 +91,7 @@ const runTests = async (params: {
         ...(params.release ? { release: true } : {}),
         ...(params.failFast ? { failFast: true } : {}),
         ...(params.jobs === null ? {} : { jobs: params.jobs }),
+        ...(params.shard === null ? {} : { shard: params.shard }),
         ...params.filter,
       });
     },
@@ -184,6 +187,13 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       return jobs;
     }
 
+    const shard = parseShardOption({ commandName: 'test', text: input.options.shard, maximum: TEST_SHARD_COUNT_MAX });
+
+    if (!shard.success)
+    {
+      return shard;
+    }
+
     const commandText = formatTestCommand(input, call.value.targetOption);
     const opened = await openTestRun({ context: context, commandText: commandText });
 
@@ -226,6 +236,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       commandText: commandText,
       release: input.options.release,
       jobs: jobs.value,
+      shard: shard.value,
       testFiles: testFiles.value,
       failFast: input.options['fail-fast'],
       target: target.value,
@@ -245,6 +256,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       nameFilter: call.value.filter.nameFilter,
       ...(input.options.release ? { release: true } : {}),
       ...(jobs.value === null ? {} : { jobs: jobs.value }),
+      ...(tested.value.shard === undefined ? {} : { shard: tested.value.shard }),
       ...(call.value.filter.exact ? { exact: true } : {}),
       ...(call.value.filter.ignored === 'only' ? { ignoredOnly: true } : {}),
       ...(call.value.filter.skipExamples === true ? { skipExamples: true } : {}),

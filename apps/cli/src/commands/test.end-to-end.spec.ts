@@ -27,7 +27,7 @@ fn fails_first() { assert_eq!(volume(), 0); }
 fn fails_second() { assert_eq!(volume(), 2); }
 `;
 
-it('finishes a failing test target and omits later targets only on request', { timeout: 20 * 60 * 1000 }, async () =>
+const openTestProject = async () =>
 {
   const { pin } = await loadSpecPublicToolchain();
   const manifest = buildSpecCrateManifest({ name: 'acme__bells', root: 'src/lib.rt', rattle: pin });
@@ -49,6 +49,12 @@ it('finishes a failing test target and omits later targets only on request', { t
   expect(await bell('install')).toMatchObject({ exitStatus: 0 });
   expect(await bell('fetch', '--build-only')).toMatchObject({ exitStatus: 0 });
 
+  return bell;
+};
+
+it('finishes a failing test target and omits later targets only on request', { timeout: 20 * 60 * 1000 }, async () =>
+{
+  const bell = await openTestProject();
   const args = ['test', '--offline', '--jobs', '1', '--include-ignored'];
 
   expect(await bell(...args)).toMatchObject({
@@ -94,5 +100,40 @@ it('finishes a failing test target and omits later targets only on request', { t
   expect(await bell('test', '--offline', '--fail-fast')).toMatchObject({
     exitStatus: 0,
     outcome: { ok: true, result: { counts: { passed: 2, failed: 0, leftOut: 2 } } },
+  });
+});
+
+it('runs the groups of each shard once and lists the same tests', { timeout: 20 * 60 * 1000 }, async () =>
+{
+  const bell = await openTestProject();
+  const first = ['test', '--offline', '--include-ignored', '--shard', '1/2'];
+  const second = ['test', '--offline', '--include-ignored', '--shard', '2/2'];
+  const libraryTarget = { kind: 'library' };
+  const examples = { kind: 'documentation' };
+  const file = { kind: 'test-file', name: 'later' };
+
+  expect(await bell(...first)).toMatchObject({
+    exitStatus: 2,
+    outcome: {
+      ok: true,
+      result: {
+        shard: { index: 1, count: 2, totalCount: 3, targets: [libraryTarget, examples] },
+        counts: { passed: 1, failed: 2, leftOut: 0 },
+        tests: [{ target: libraryTarget }, { target: libraryTarget }, { target: examples }],
+      },
+    },
+  });
+  const selected = {
+    shard: { index: 2, count: 2, totalCount: 3, targets: [file] },
+    tests: [{ target: file, name: 'smoke' }],
+  };
+
+  expect(await bell(...second, '--list')).toMatchObject({
+    exitStatus: 0,
+    outcome: { ok: true, result: { ...selected, listed: true } },
+  });
+  expect(await bell(...second)).toMatchObject({
+    exitStatus: 0,
+    outcome: { ok: true, result: { ...selected, counts: { passed: 1, failed: 0, leftOut: 0 } } },
   });
 });

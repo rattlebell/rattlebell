@@ -162,6 +162,8 @@ On GitHub Actions, `bell test` writes an [error annotation](https://docs.github.
 
 If the job collects [JUnit reports](/docs/testing#save-a-junit-report), use `bell test --junit reports/tests.xml` in a fresh workspace. Collect the report even when a test fails and keep the exit status of `bell test`. The report can contain what a failed test printed.
 
+To [split tests across jobs](/docs/testing#split-the-targets-across-jobs), run `bell test --shard 1/2` and `bell test --shard 2/2` in separate checkouts of the same revision. Keep both exit statuses. Give each job a separate report path if you collect JUnit files.
+
 ## Checking the proofs
 
 To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is for the person who writes the proofs: it shows the open goals and gives no verdict. `bell check` downloads the proof kit of the pinned toolchain when the machine lacks it. The toolchain with its proof kit takes about 3.3 GB on the disk of the runner; see [Caching the store](#caching-the-store). See [Checking](/docs/checking) and [Proving](/docs/proving).

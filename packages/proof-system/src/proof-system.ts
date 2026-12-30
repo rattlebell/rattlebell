@@ -10,7 +10,13 @@ import type { InternalCrateName, PackageName, ProgramName, TestFileName } from '
 import type { DetailedAnswer, TruncatedErrors } from '@rattlebell/contract/proof-command';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { FunctionStrength } from '@rattlebell/contract/strength-command';
-import type { ListedTest, TestAnswer, TestAnswerTarget, TestTarget } from '@rattlebell/contract/test-command';
+import type {
+  ListedTest,
+  TestAnswer,
+  TestAnswerTarget,
+  TestShard,
+  TestTarget,
+} from '@rattlebell/contract/test-command';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 // What proves, builds, tests, reads, and formats a project, for bell, for the platform checker, and for any other
@@ -266,6 +272,7 @@ export type {
   TestAnswer,
   TestAnswerTarget,
   TestFailure,
+  TestShard,
   TestTarget,
 } from '@rattlebell/contract/test-command';
 
@@ -295,17 +302,21 @@ export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & TestFilter & {
   list: boolean;
   // Of the root.
   testFiles: PackageTestFiles;
-  // null for every target the filter applies to.
+  // null for every target the filter applies to, or for one shard of them.
   target: TestTarget | null;
+  // Only for a run without a single target. One-based, the index at most the count.
+  shard?: Pick<TestShard, 'index' | 'count'>;
 };
 
 export type TestOutcomeListed = {
   kind: 'listed';
+  shard?: TestShard;
   tests: ListedTest[];
 };
 
 export type TestOutcomeTested = {
   kind: 'tested';
+  shard?: TestShard;
   // Every one the run was asked for, also behind one that failed; none of a package below the root.
   tests: TestAnswer[];
   // As the one of ProofOutcome, so a proof with the same one proved the sources these tests tried.

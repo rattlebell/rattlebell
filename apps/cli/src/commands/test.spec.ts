@@ -54,6 +54,7 @@ const buildInput = (options: Partial<TestInput['options']> = {}, positionals: st
     options: {
       'release': false,
       'jobs': null,
+      'shard': null,
       'lib': false,
       'doc': null,
       'bin': null,
@@ -299,6 +300,91 @@ describe('testCommand', () =>
     expect(project.proofSystem.starts).toMatchObject([{ commandText: 'bell test --release --jobs 1' }]);
     expect(project.proofSystem.testRuns).toMatchObject([{ release: true, jobs: 1, target: null, list: false }]);
     expect(readTestDocument(run)).toMatchObject({ ok: true, result: { jobs: 1, tests: passedTests } });
+  });
+
+  it.each(['', '1', '0/1', '1/0', '2/1', '1/02', '1/2/3', '1.0/2', '1/257'])(
+    'refuses --shard=%s before any compiler starts',
+    async (value) =>
+    {
+      const project = await setUp(buildTestedOutcome([]));
+      const error = getSpecError(await testCommand.run(buildInput({ shard: value }), project.context));
+
+      expect(error.code).toBe('invalid-request');
+      expect(error.message).toContain('--shard takes an index and a count');
+      expect(project.proofSystem.starts).toEqual([]);
+    },
+  );
+
+  it('lists the assigned targets even when no name in this shard matches', async () =>
+  {
+    const shard = { index: 2, count: 2, totalCount: 2, targets: [{ kind: 'documentation' as const }] };
+    const project = await setUp({ success: true, value: { kind: 'listed', tests: [], shard: shard } });
+    const run = await runSpecBellInContext(project.context, ['test', '--list', '--shard', '2/2', 'absent', '--json']);
+
+    expect(run.exitStatus, run.stdout).toBe(0);
+    expect(readTestDocument(run)).toMatchObject({
+      ok: true,
+      result: { listed: true, shard: shard, tests: [], nameFilter: 'absent' },
+    });
+    expect(project.proofSystem.testRuns).toMatchObject([{ list: true, shard: { index: 2, count: 2 } }]);
+    const answer = getSpecValue(
+      await testCommand.run(buildInput({ list: true, shard: '2/2' }, ['absent']), project.context),
+    );
+    const shown = drawSpecResult(testCommand, answer);
+
+    expect(shown.person).toContain('Shard 2 of 2');
+    expect(shown.plain).toContain('Shard 2 of 2');
+    expect(shown.plain).not.toContain('project has no test');
+  });
+
+  it('applies --fail-on-empty to a shard without a target and writes an empty report', async () =>
+  {
+    const shard = { index: 4, count: 4, totalCount: 2, targets: [] };
+    const project = await setUp({
+      success: true,
+      value: { kind: 'tested', tests: [], shard: shard, proofInputDigest: sourcesDigest },
+    });
+    const report = join(project.context.cwd, 'reports', 'four.xml');
+    const run = await runSpecBellInContext(project.context, [
+      'test',
+      '--shard=4/4',
+      '--fail-on-empty',
+      '--json',
+      '--junit',
+      report,
+      '--jobs',
+      '1',
+    ]);
+
+    expect(run.exitStatus, run.stdout).toBe(2);
+    expect(readTestDocument(run)).toMatchObject({
+      ok: true,
+      result: { shard: shard, target: null, emptyRunFailed: true, tests: [], junitFile: report, jobs: 1 },
+    });
+    expect(await readFile(report, 'utf8')).toContain('<testsuites tests="0" failures="0"');
+    const result = getSpecValue(await testCommand.run(buildInput({ shard: '4/4' }), project.context));
+    const { plain } = drawSpecResult(testCommand, result);
+
+    expect(plain).toContain('Shard 4 of 4');
+    expect(plain).toContain('No targets in this shard');
+    expect(plain).not.toContain('project has no test');
+  });
+
+  it('keeps the shard with filters, release mode and job limit in a retry', async () =>
+  {
+    const project = await setUp(buildSpecSourcesRejected({ crateName: 'app', message: 'expected a name' }));
+    const input = buildInput({ release: true, jobs: '2', shard: '1/3', doc: false, skip: ['slow'], list: true });
+    const error = getSpecError(await testCommand.run(input, project.context));
+
+    expect(error.fix).toContain('bell test --release --jobs 2 --shard 1/3 --no-doc --list --skip slow');
+    expect(project.proofSystem.testRuns).toMatchObject([{
+      release: true,
+      jobs: 2,
+      shard: { index: 1, count: 3 },
+      skipExamples: true,
+      skipFilters: ['slow'],
+      list: true,
+    }]);
   });
 
   it('records the job count for a listing but leaves it out by default', async () =>

@@ -43,6 +43,7 @@ import type {
   TestAnswer,
   TestOutcome,
   TestRun,
+  TestShard,
 } from './proof-system.ts';
 
 import { lstat } from 'node:fs/promises';
@@ -97,7 +98,7 @@ import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-
 import { keepOwnStrengthMarks } from './cargo-rattle/strength-marks.ts';
 import { readStrengthEntry } from './cargo-rattle/strength-report.ts';
 import { readTestList } from './cargo-rattle/test-list.ts';
-import { listToolTestTargets, readDocTestReport, readTestReport } from './cargo-rattle/test-report.ts';
+import { listToolTestTargets, readDocTestReport, readTestReport, selectTestShard } from './cargo-rattle/test-report.ts';
 import { getToolFolders, getToolPlaces, joinToolPath } from './cargo-rattle/tool-places.ts';
 import {
   buildProofToolProject,
@@ -710,10 +711,10 @@ type TestCommand = {
 };
 
 // When the run asks for both, test the functions first. The tool answers the examples in text alone.
-const listTestCommands = (params: {
+const planTestCommands = (params: {
   toolProject: ToolProject;
   run: TestRun;
-}): TestCommand[] =>
+}): { commands: TestCommand[]; shard?: TestShard; } =>
 {
   const jobs = params.run.jobs;
   const buildOptions = [
@@ -735,11 +736,19 @@ const listTestCommands = (params: {
       throw new Error('The project has no library with examples to test.');
     }
 
-    return [documentationCommand];
+    return { commands: [documentationCommand] };
   }
 
-  const targets = listToolTestTargets(params.toolProject, params.run.target);
-  const targetOptions = params.run.target === null ? [] : listTargetOptions(targets);
+  const allTargets = listToolTestTargets(params.toolProject, params.run.target);
+  // The tool cannot apply --exact, --ignored or --skip to examples. Leave the examples out before splitting.
+  const includesExamples = params.run.target === null && hasLibrary(allTargets)
+    && params.run.skipExamples !== true && !params.run.exact && params.run.ignored !== 'only'
+    && params.run.skipFilters === undefined;
+  const selected = params.run.shard === undefined
+    ? null
+    : selectTestShard(allTargets, includesExamples, params.run.shard);
+  const targets = selected?.targets ?? allTargets;
+  const targetOptions = params.run.target === null && selected === null ? [] : listTargetOptions(targets);
   const functionCommand: TestCommand = {
     options: [
       ...buildOptions,
@@ -761,13 +770,15 @@ const listTestCommands = (params: {
     targets: targets,
   };
 
-  // The tool cannot apply --exact, --ignored or --skip to examples. Running them would go beyond the selection.
-  const includesExamples = params.run.skipExamples !== true && !params.run.exact && params.run.ignored !== 'only'
-    && params.run.skipFilters === undefined;
+  // With no target flags the tool would run every function, even on an empty shard.
+  const commands = targets.length === 0 ? [] : [functionCommand];
 
-  return includesExamples && params.run.target === null && hasLibrary(targets)
-    ? [functionCommand, documentationCommand]
-    : [functionCommand];
+  if (selected?.includesExamples ?? includesExamples)
+  {
+    commands.push(documentationCommand);
+  }
+
+  return selected === null ? { commands: commands } : { commands: commands, shard: selected.shard };
 };
 
 type TestAnswersFound<TAnswer> = {
@@ -854,12 +865,13 @@ const runTestCommand = async <TAnswer>(
 
 const runTestCommands = async <TAnswer>(
   params: TestSession<TAnswer>,
-  finish: (answers: TAnswer[]) => TestOutcome,
+  finish: (answers: TAnswer[]) => Exclude<TestOutcome, SourcesRejected>,
 ): Promise<BellResult<TestOutcome>> =>
 {
   const answers: TAnswer[] = [];
+  const { commands, shard } = planTestCommands(params);
 
-  for (const command of listTestCommands(params))
+  for (const command of commands)
   {
     const tested = await runTestCommand(params, command);
 
@@ -881,7 +893,9 @@ const runTestCommands = async <TAnswer>(
     }
   }
 
-  return { success: true, value: finish(answers) };
+  const outcome = finish(answers);
+
+  return { success: true, value: shard === undefined ? outcome : { ...outcome, shard: shard } };
 };
 
 const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<TestOutcome>> =>

@@ -190,6 +190,11 @@ const buildProofLine = (report: TestResult): RichText =>
 
 const formatNoTestTitle = (report: TestResult | TestListing): string =>
 {
+  if (report.shard?.targets.length === 0)
+  {
+    return 'No targets in this shard';
+  }
+
   const test = report.ignoredOnly === true ? 'ignored test' : 'test';
 
   if (report.skipFilters !== undefined)
@@ -210,6 +215,11 @@ const formatNoTestTitle = (report: TestResult | TestListing): string =>
   if (report.target?.kind === 'documentation')
   {
     return 'The docs have no example yet';
+  }
+
+  if (report.shard !== undefined)
+  {
+    return `No ${test} in this shard`;
   }
 
   const targetText = report.target === null ? 'the project' : formatTarget(report.target);
@@ -347,20 +357,33 @@ const listLeftOutBlocks = (tests: TestAnswer[], reader: OutputReader): Block[] =
 // sources, and the tests left out.
 export const listTestBlocks = (report: TestResult | TestListing, reader: OutputReader): Block[] =>
 {
+  const shard = report.shard;
+  const selection = shard === undefined
+    ? []
+    : [
+      buildNote(
+        `Shard ${shard.index} of ${shard.count} · ${shard.targets.length} of ${
+          formatCount(shard.totalCount, 'target group', 'target groups')
+        }`,
+      ),
+    ];
+
   if (report.listed === true)
   {
     if (report.tests.length === 0)
     {
-      return [buildNote(formatNoTestTitle(report))];
+      return [...selection, buildNote(formatNoTestTitle(report))];
     }
 
     return [
+      ...selection,
       buildTestNameTable(report.tests),
       buildNote(formatCount(report.tests.length, 'test listed', 'tests listed')),
     ];
   }
 
   return [
+    ...selection,
     ...listFailureBlocks(report, reader),
     buildSummaryBlock(report),
     ...listLeftOutBlocks(report.tests, reader),
