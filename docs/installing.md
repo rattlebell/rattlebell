@@ -45,7 +45,7 @@ A change of the pin can hold back a version the lockfile holds. The next install
 ## bell update
 
 ```sh
-bell update [--latest] [--no-weaker-contracts] [--dry-run] [<name>...]
+bell update [--latest] [--no-weaker-contracts] [--dry-run] [--check] [<name>...]
 ```
 
 `bell update` moves the named packages, or every package when you name none, to the newest version their ranges admit, writes [rattlebell.lock](/docs/lockfile), and links the project. Without `--latest` it stays inside the ranges of `rattlebell.json`, its [overrides](/docs/dependencies) included, and never edits that file, and it skips yanked versions, versions younger than the minimum release age, and versions the platform has not accepted for [the Rattle that counts](#the-rattle-that-counts) unless the project lists the package in `unsafeDependencies`, as an install does; see [Platform checks](/docs/platform-checks#what-an-install-takes). It skips a version the platform refused for a package of `unsafeDependencies` too, and a package of `failedProofDependencies` stays at its one version. It takes the newest graph whose versions the platform accepted together, so a package can stay below its newest version; see [Why an install takes an older version](/docs/platform-checks#why-an-install-takes-an-older-version). Where a newer version promises less than the locked one, the update [warns](#contracts-that-got-weaker). When `bell check` refuses the project after an update, [bell bisect](/docs/finding-a-broken-update) finds the package that broke it.
@@ -127,7 +127,16 @@ bell update --latest --dry-run json
 
 The preview resolves the whole graph with the same rules as an update. It can fetch and cache registry documents. It leaves project files and links alone, downloads no package archives and skips the capability review that needs them. It compares the [contracts](#contracts-that-got-weaker) as the update does, and holds the same versions back with `--no-weaker-contracts`. With [`--offline`](/docs/offline) it can preview a version from a saved document even if the package itself is missing from the store.
 
-Run the same command without `--dry-run` to apply the update. It resolves again, so a change to the project or the registry can change the result.
+To fail a job when an update would change a project file, use `--check`. It includes `--dry-run`. The first command checks for changes within the declared ranges. The second also considers newer releases of `json` outside its range, keeping the rule against weaker contracts.
+
+```sh
+bell update --check
+bell update --latest --no-weaker-contracts --check json
+```
+
+The check exits with 2 if the update would write `rattlebell.lock` or change a range in `rattlebell.json`, with 0 if both would stay the same, and with 1 on error. A version held back by the rules of the update alone does not fail the check. A dry run without `--check` exits with 0 even when it finds changes.
+
+Run the same command without `--dry-run` and `--check` to apply the update. It resolves again, so a change to the project or the registry can change the result.
 
 ### Move past a range
 

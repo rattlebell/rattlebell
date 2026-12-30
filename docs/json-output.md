@@ -166,6 +166,8 @@ With [bell update --latest](/docs/installing#move-past-a-range), `rangeChanges` 
 
 With [`bell update --dry-run`](/docs/installing#preview-an-update), `isDryRun` is `true` and `changes` lists the proposed package changes. With `--latest`, `rangeChanges` also shows the proposed ranges. `wouldChangeLockfile` tells you whether the update would write the lockfile. `lockfileChanged` is always `false` and `capabilities` is `null` because the preview skips the capability review. The [contracts](#the-contracts-of-an-update) are compared all the same. An update that installs packages omits `isDryRun` and `wouldChangeLockfile`.
 
+The same preview with `--check` has `checksForChanges` set to `true`. With `--dry-run` alone it is `false`. An update that installs packages omits the field.
+
 ## Versions held back
 
 The result of `bell install` and of `bell update` names in `passedOver` each package with the versions the command passed over, each with its `reason`. The result of `bell add` and of `bell remove` holds the same under `install`.
@@ -1119,7 +1121,7 @@ One that is `not-compared` tells nothing about its contracts, so never read it a
 - `isCauseKnown`: `false` where nothing tells which version left out keeps the package back. Then `causes` holds every version left out, and the first command `bell` tries for `updateCommand` names the package of each.
 - `fixedAdvisories`: the [security advisories](#security-advisories) the update fixes without the option and leaves with it. Each stands with the `name` and `version` it reaches and the `advisory` itself. The `name` can be another package, one that `heldBackVersion` drops or moves. An advisory stands at one entry of `heldBack`, or at each where nothing ties it to one.
 - `updateCommand`: a command that takes `heldBackVersion` on the project `updateCommandProject` names.
-- `updateCommandProject`: `updated` for the project the update leaves, against which `bell` tried the command. `previous` for the project from before the update, where no command that `bell` tried takes the version on the updated one. Then `updateCommand` is the call you made, without `--no-weaker-contracts` and `--dry-run`.
+- `updateCommandProject`: `updated` for the project the update leaves, against which `bell` tried the command. `previous` for the project from before the update, where no command that `bell` tried takes the version on the updated one. Then `updateCommand` is the call you made, without `--no-weaker-contracts`, `--dry-run` and `--check`.
 
 ```json
 {
@@ -1327,6 +1329,8 @@ A newer `bell` can tell more kinds apart here too, so let a script pass over a `
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
 Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell diff](/docs/comparing-contracts#exit-status), [bell bisect](/docs/finding-a-broken-update#exit-status), and [bell audit](/docs/installing#bell-audit). Such a status stands for what the command found. The command then prints `ok: true` and its result; `ok: false` stands for an error of the command alone.
+
+[bell update --check](#changes-of-ranges) exits with 2 and `ok: true` when `wouldChangeLockfile` is `true` or `rangeChanges` holds an entry.
 
 [bell pack --verify](#the-result-of-bell-pack) exits with 2 and `ok: true` when the saved file differs from the current package.
 

@@ -18,6 +18,7 @@ import { emptyCapabilityReview } from '../resolve/capabilities/capability-review
 import { buildSpecUncomparedPackage } from '../resolve/contracts/contract-review.fixtures.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { specUnreadError } from '../testing/capability-readings.ts';
+import { runSpecBellInContext } from '../testing/command-run.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -103,6 +104,78 @@ describe('updateCommand', () =>
   beforeEach(() =>
   {
     resetSpecWorld();
+  });
+
+  it.each([
+    { flags: ['--dry-run'], code: 0, checking: false },
+    { flags: ['--check'], code: 2, checking: true },
+    { flags: ['--dry-run', '--check'], code: 2, checking: true },
+  ])('previews a named update with $flags and exits with $code', async ({ flags, code, checking }) =>
+  {
+    setUpTwoOutdatedDependencies();
+    const run = await runSpecBellInContext(buildSpecCommandContext(), ['update', 'json', ...flags, '--json']);
+
+    expect(run.exitStatus).toBe(code);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      ok: true,
+      result: {
+        isDryRun: true,
+        checksForChanges: checking,
+        wouldChangeLockfile: true,
+        changes: [{ name: 'json', tookVersion: '1.2.0' }],
+      },
+    });
+    expect(specWorld.writes).toEqual([]);
+    expect(specWorld.tarballFetches).toEqual([]);
+    expect(specWorld.reviews).toEqual([]);
+    expect(specWorld.linkedProjectFolderPaths).toEqual([]);
+  });
+
+  it('finds a range change alone when the lock already holds the latest version', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '2.0.0']);
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '2.0.0') });
+
+    const run = await runSpecBellInContext(buildSpecCommandContext(), ['update', '--latest', '--check', '--plain']);
+
+    expect(run.exitStatus).toBe(2);
+    expect(run.stdout).toContain('^1.0.0 → ^2.0.0');
+    expect(run.stdout).toContain('unchanged');
+    expect(specWorld.writes).toEqual([]);
+  });
+
+  it('checks whether an absent lockfile would be created even without a package change', async () =>
+  {
+    specWorld.manifest = buildSpecManifest({});
+    specWorld.lockfile = null;
+    const run = await runSpecBellInContext(buildSpecCommandContext(), ['update', '--check', '--json']);
+
+    expect(run.exitStatus).toBe(2);
+    expect(JSON.parse(run.stdout)).toMatchObject({ result: { changes: [], wouldChangeLockfile: true } });
+    expect(specWorld.writes).toEqual([]);
+  });
+
+  it('passes after applying the named update even with another package still behind', async () =>
+  {
+    setUpTwoOutdatedDependencies();
+    getSpecValue(await runUpdate(['json']));
+    const before = [...specWorld.writes];
+    const run = await runSpecBellInContext(buildSpecOfflineCommandContext(), ['update', 'json', '--check']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toContain('unchanged');
+    expect(specWorld.writes).toEqual(before);
+  });
+
+  it('distinguishes an unknown package from a pending change', async () =>
+  {
+    setUpTwoOutdatedDependencies();
+    const run = await runSpecBellInContext(buildSpecCommandContext(), ['update', '--check', 'unknown', '--json']);
+
+    expect(run.exitStatus).toBe(1);
+    expect(JSON.parse(run.stdout)).toMatchObject({ ok: false, error: { code: 'not-found' } });
+    expect(specWorld.writes).toEqual([]);
   });
 
   it.each([true, false])('previews the same named change with latest set to %s without installing', async (latest) =>

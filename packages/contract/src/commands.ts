@@ -429,7 +429,7 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Update the locked packages to the newest versions their ranges admit and install them.',
-    usage: 'bell update [--latest] [--no-weaker-contracts] [--dry-run] [<name>...]',
+    usage: 'bell update [--latest] [--no-weaker-contracts] [--dry-run] [--check] [<name>...]',
     options: {
       latest: {
         type: 'boolean',
@@ -448,6 +448,11 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description: 'Show the proposed package and range changes without installing or writing project files.',
+      },
+      check: {
+        type: 'boolean',
+        default: false,
+        description: 'Do a dry run and exit with 2 if the lockfile or a dependency range would change.',
       },
     },
     allowPositionals: true,
