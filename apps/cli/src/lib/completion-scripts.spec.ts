@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { aroundAll, describe, expect, it, vi } from 'vitest';
 
 import type { CommandOptions } from '@rattlebell/contract/commands';
 
@@ -103,6 +106,7 @@ const isShellInstalled = (shell: string): boolean =>
 const runShellDriver = (params: {
   shell: 'zsh' | 'fish';
   shellArguments: string[];
+  zshDump?: string;
   driver: string;
   line: string;
 }): string =>
@@ -113,6 +117,7 @@ const runShellDriver = (params: {
       PATH: process.env['PATH'] ?? '',
       TERM: 'xterm',
       BEL_COMPLETION_PATH: process.env['PATH'] ?? '',
+      BEL_COMPLETION_DUMP: params.zshDump ?? '',
       BEL_COMPLETION_SCRIPT: formatCompletionScript({
         shell: params.shell,
         commands: commands,
@@ -147,14 +152,15 @@ const completeInFish = (line: string): string[] =>
 // The completion of zsh runs only in its line editor, so an interactive zsh in a pseudo terminal lists the choices. The
 // first marker is its prompt, since the terminal itself would take ^U of a line sent before the editor runs. The quotes
 // in a marker keep the echo of its command from matching it.
-const completeInZsh = (line: string): string[] =>
+const completeInZsh = (line: string, dump: string): string[] =>
 {
   const output = runShellDriver({
     shell: 'zsh',
     shellArguments: ['-f'],
+    zshDump: dump,
     driver: `zmodload zsh/zpty
 zpty bell zsh -f -i
-zpty -w bell 'export PATH="$BEL_COMPLETION_PATH"; autoload -Uz compinit; compinit -u -D; eval "$BEL_COMPLETION_SCRIPT"; LISTMAX=1000; bindkey "^I" list-choices; PROMPT=REA""DY'
+zpty -w bell 'export PATH="$BEL_COMPLETION_PATH"; autoload -Uz compinit; compinit -u -d "$BEL_COMPLETION_DUMP"; eval "$BEL_COMPLETION_SCRIPT"; LISTMAX=1000; bindkey "^I" list-choices; PROMPT=REA""DY'
 zpty -r -m bell output '*READY*'
 zpty -w bell "$BEL_COMPLETION_LINE"$'\\t\\x15print LIS""TED'
 zpty -r -m bell output '*LISTED*'
@@ -428,7 +434,37 @@ end`);
 
   describe.each(COMPLETION_SHELLS)('in a real %s', (shell) =>
   {
-    it.skipIf(!isShellInstalled(shell)).each([
+    const installed = isShellInstalled(shell);
+    let zshDump = '';
+
+    // Each case gets a fresh shell. Build just the index of installed completions once, before loading bell
+    // and apart from the user's index. Each interactive shell still lets compinit check that index.
+    if (shell === 'zsh' && installed)
+    {
+      aroundAll(async (runSuite) =>
+      {
+        const folder = await mkdtemp(join(tmpdir(), 'rattlebell-zsh-'));
+
+        try
+        {
+          zshDump = join(folder, 'zcompdump');
+          runShellDriver({
+            shell: 'zsh',
+            shellArguments: ['-f'],
+            zshDump: zshDump,
+            driver: 'autoload -Uz compinit && compinit -u -d "$BEL_COMPLETION_DUMP" && [[ -s "$BEL_COMPLETION_DUMP" ]]',
+            line: '',
+          });
+          await runSuite();
+        }
+        finally
+        {
+          await rm(folder, { recursive: true, force: true });
+        }
+      });
+    }
+
+    it.skipIf(!installed).each([
       { line: 'bell run ', offered: ['test:all', 'verify', 'serve', 'worker'], left: ['json'] },
       { line: 'bell run --release ', offered: ['serve'], left: ['test:all', 'verify', 'worker'] },
       { line: 'bell run --target x86_64-linux ', offered: ['serve'], left: ['verify', 'worker'] },
@@ -497,7 +533,7 @@ esac`,
 
       try
       {
-        const words = completersByShell[shell](line);
+        const words = completersByShell[shell](line, zshDump);
 
         expect(words).toEqual(expect.arrayContaining(offered));
         expect(words.filter((word) => left.includes(word))).toEqual([]);
@@ -508,7 +544,7 @@ esac`,
       }
     });
 
-    it.skipIf(!isShellInstalled(shell)).each([
+    it.skipIf(!installed).each([
       { line: 'bell toolchain ', offered: ['install', 'ls', 'remove'], left: ['prune'] },
       {
         line: 'b --registry https://r.test advisory ',
@@ -539,7 +575,7 @@ esac`,
       { line: 'bell build -', offered: ['--release', '--json'], left: ['-g', '--global'] },
     ])('offers $offered and not $left for $line', (testCase) =>
     {
-      const offered = completersByShell[shell](testCase.line);
+      const offered = completersByShell[shell](testCase.line, zshDump);
 
       expect(offered).toEqual(expect.arrayContaining(testCase.offered));
       expect(offered.filter((word) => testCase.left.includes(word))).toEqual([]);
