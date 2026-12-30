@@ -33,7 +33,7 @@ The registry knows a download of CI by this path alone. These still count as dow
 The downloads of a day before `bell` marked them do not show which were of CI. What such a day adds to the numbers without CI depends on how many downloads the package had on it:
 
 - **At most 3:** all of them count, in every number.
-- **More than 3:** 3 of them count toward the number of the home page. None counts toward the weekly number, the rankings, and the line of the last 52 weeks, because an estimate can add to a sum, but cannot carry a comparison.
+- **More than 3:** 3 of them count toward the number without CI on the home page. None counts toward the weekly number, the rankings, and the line of the last 52 weeks, because an estimate can add to a sum, but cannot carry a comparison.
 
 3 is both the mean and the median of the downloads on such a day, over the packages that no CI of rattlebell itself installs.
 
