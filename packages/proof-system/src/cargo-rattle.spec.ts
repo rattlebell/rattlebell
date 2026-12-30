@@ -30,6 +30,7 @@ import {
   addInternalCrates,
   addPrograms,
   appPackage,
+  buildShoutPackage,
   greetingLintedPackage,
   greetingMainPackage,
   greetingPackage,
@@ -1138,6 +1139,51 @@ describe('measureStrength', () =>
     witness: null,
     on_purpose: null,
     total: false,
+  });
+
+  it('keeps a loose marker on its function even when the tool repeats it on the next answer', async () =>
+  {
+    const source = [
+      '// strength: loose: allow both',
+      'pub fn choice() -> bool { true }',
+      'pub fn adjacent() -> bool { false }',
+    ].join('\r\n');
+    const run = await createSpecRun([greetingPackage, buildShoutPackage(source)]);
+    const answer = (name: string, line: number): string =>
+      JSON.stringify({
+        crate: 'acme__shout',
+        function: name,
+        place: `src/lib.rt:${line}`,
+        verdict: 'loose',
+        why: null,
+        witness: { inputs: '', first: 'result = false', second: 'result = true' },
+        on_purpose: 'allow both',
+        total: false,
+      });
+    const system = createSpecProofSystem((params) =>
+    {
+      if (!params.command.includes('--function=adjacent'))
+      {
+        params.onLine('stdout', answer('choice', 2));
+      }
+
+      params.onLine('stdout', answer('adjacent', 3));
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    }, specContainerFolders);
+
+    const adjacent = { name: 'adjacent', verdict: 'loose', markedLoose: null };
+
+    expect(await system.measureStrength({ ...run, names: [] })).toMatchObject({
+      success: true,
+      value: {
+        kind: 'measured',
+        functions: [{ name: 'choice', markedLoose: 'allow both' }, adjacent],
+      },
+    });
+    expect(await system.measureStrength({ ...run, names: ['adjacent'] })).toMatchObject({
+      success: true,
+      value: { kind: 'measured', functions: [adjacent] },
+    });
   });
 
   it('asks only the root offline, passes all names, and locates functions within that package', async () =>

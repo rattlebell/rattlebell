@@ -94,6 +94,7 @@ import { buildRejectedFindings, unknownFindings } from './cargo-rattle/proof-fin
 import { getProofKitPath, getRecipePath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
 import { parseProofRecord, PROOF_RECORD_PATH, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
+import { keepOwnStrengthMarks } from './cargo-rattle/strength-marks.ts';
 import { readStrengthEntry } from './cargo-rattle/strength-report.ts';
 import { readTestList } from './cargo-rattle/test-list.ts';
 import { listToolTestTargets, readDocTestReport, readTestReport } from './cargo-rattle/test-report.ts';
@@ -1245,7 +1246,12 @@ const measureStrength = async (host: ToolHost, run: StrengthRun): Promise<BellRe
     return { success: false, error: buildToolError(command, 'it gave an unreadable answer about a function') };
   }
 
-  return { success: true, value: { kind: 'measured', functions: functions } };
+  const markedPaths = functions.flatMap((entry) => entry.markedLoose === null ? [] : [entry.place.path]);
+  const sources = await loadSourceTexts(opened.prepared.folders, [...new Set(markedPaths)]);
+
+  return sources.success
+    ? { success: true, value: { kind: 'measured', functions: keepOwnStrengthMarks(functions, sources.value) } }
+    : sources;
 };
 
 // The proof system of a release of the Rattle Foundation: the tool cargo-rattle, which stands beside its compiler in the

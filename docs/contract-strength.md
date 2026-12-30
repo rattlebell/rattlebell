@@ -43,6 +43,8 @@ A choice can be part of the design. Say why above the function to keep the findi
 pub fn choice() -> bool { true }
 ```
 
+Put the comment on its own line directly above the function. It applies to that function alone. If a second choice is intentional too, give that function its own comment, even when both reasons are the same.
+
 To see which changes to the body also pass the proof, try [bell mutate](/docs/mutating).
 
 ## Exit status
