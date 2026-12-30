@@ -88,6 +88,7 @@ export const bellErrorStatus = {
   'docs-exists': null,
   'diff-report-exists': null,
   'lint-report-exists': null,
+  'mutate-report-exists': null,
   'strength-report-exists': null,
   'test-report-exists': null,
   'not-in-graph': null,

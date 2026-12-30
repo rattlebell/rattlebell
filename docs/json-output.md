@@ -1019,6 +1019,7 @@ The result of [bell mutate](/docs/mutating) without `--list` holds:
 - `unmutatedFunctions`: the selected functions without a change, each with its `path`, its `place`, and a `reason`: `no-contract`, `no-body`, `unreadable-body`, or `no-mutant`; see [Functions it leaves out](/docs/mutating#functions-it-leaves-out).
 - `stoppedBy`: what left changes untried, `max-mutants`, `timeout`, or `interrupt`, and `null` when each was tried.
 - `failsOnSurvivors`: whether the call held `--fail-on-survivors`.
+- `sarifFile` gives the absolute path of the saved report when you pass [`--sarif`](/docs/mutating#save-a-sarif-report).
 
 ```json
 {
