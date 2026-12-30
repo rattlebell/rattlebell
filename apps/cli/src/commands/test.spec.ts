@@ -5,13 +5,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { TestCommandJsonDocument, TestListing, TestResult } from '@rattlebell/contract/test-command';
 import type { ListedTest, TestAnswer, TestOutcome } from '@rattlebell/proof-system/proof-system';
 
 import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
-import type { TestListing, TestResult } from './test.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { parseJsonText } from '@rattlebell/contract/json-text';
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 import {
   internalCrateFolderNameSchema,
@@ -19,6 +20,7 @@ import {
   programNameSchema,
   testFileNameSchema,
 } from '@rattlebell/contract/names';
+import { testCommandJsonDocumentSchema } from '@rattlebell/contract/test-command';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { buildErrorBlocks } from '../output/error-view.ts';
@@ -174,6 +176,16 @@ const buildProof = (geometryAnswer: CheckAnswer, appAnswer: CheckAnswer): TestRe
   };
 };
 
+const readTestDocument = (run: SpecBellRun): TestCommandJsonDocument =>
+{
+  const json = parseJsonText(run.stdout);
+  const document = testCommandJsonDocumentSchema.parse(json);
+
+  expect(document).toEqual(json);
+
+  return document;
+};
+
 describe('testCommand', () =>
 {
   it('runs every test in the kept folder of its own, with the build of the toolchain alone', async () =>
@@ -213,7 +225,7 @@ describe('testCommand', () =>
 
     expect(project.proofSystem.testRuns).toMatchObject([selection]);
     expect(run.exitStatus).toBe(0);
-    expect(JSON.parse(run.stdout)).toMatchObject({
+    expect(readTestDocument(run)).toMatchObject({
       ok: true,
       result: { ...selection, counts: { passed: 1, failed: 0, leftOut: 0 }, tests: examples },
     });
@@ -254,7 +266,7 @@ describe('testCommand', () =>
       { list: true, target: { kind: 'library' }, nameFilter: 'tests::rounds', ignored: 'only', exact: true },
     ]);
     expect(run.exitStatus).toBe(0);
-    expect(JSON.parse(run.stdout)).toMatchObject({
+    expect(readTestDocument(run)).toMatchObject({
       ok: true,
       result: { listed: true, exact: true, ignoredOnly: true, nameFilter: 'tests::rounds', tests: tests },
     });
@@ -301,7 +313,7 @@ describe('testCommand', () =>
       { target: { kind: 'library' }, nameFilter: 'tests::rounds', ignored: 'only', exact: true },
     ]);
     expect(run.exitStatus).toBe(2);
-    expect(JSON.parse(run.stdout)).toMatchObject({
+    expect(readTestDocument(run)).toMatchObject({
       ok: true,
       result: { exact: true, ignoredOnly: true, nameFilter: 'tests::rounds', tests: [], emptyRunFailed: true },
     });
@@ -331,7 +343,10 @@ describe('testCommand', () =>
     const run = await runSpecBellInContext(project.context, ['test', '--json']);
 
     expect(run.exitStatus).toBe(2);
-    expect(JSON.parse(run.stdout)).toEqual({ ok: true, result: buildResult([longFailedTest], { durationMs: 0 }) });
+    expect(readTestDocument(run)).toEqual({
+      ok: true,
+      result: buildResult([longFailedTest], { durationMs: 0 }),
+    });
   });
 
   it('answers tests nobody could run with the exit status 0, and the reason under --json', async () =>
@@ -341,7 +356,7 @@ describe('testCommand', () =>
     const run = await runSpecBellInContext(project.context, ['test', '--json']);
 
     expect(run.exitStatus).toBe(0);
-    expect(JSON.parse(run.stdout)).toEqual({
+    expect(readTestDocument(run)).toEqual({
       ok: true,
       result: buildResult([...uncompiledExamples, leftOutTest], { durationMs: 0 }),
     });
@@ -357,7 +372,7 @@ describe('testCommand', () =>
     const run = await runSpecBellInContext(project.context, ['test', '--fail-on-empty', '--json', ...args]);
 
     expect(run.exitStatus).toBe(2);
-    expect(JSON.parse(run.stdout)).toMatchObject({
+    expect(readTestDocument(run)).toMatchObject({
       ok: true,
       result: { emptyRunFailed: true, counts: { passed: 0, failed: 0, leftOut: tests.length }, tests: tests },
     });
@@ -376,7 +391,7 @@ describe('testCommand', () =>
     const run = await runSpecBellInContext(project.context, ['test', '--fail-on-empty', '--json']);
 
     expect(run.exitStatus).toBe(status);
-    expect(JSON.parse(run.stdout)).toEqual({ ok: true, result: buildResult(tests, { durationMs: 0 }) });
+    expect(readTestDocument(run)).toEqual({ ok: true, result: buildResult(tests, { durationMs: 0 }) });
   });
 
   it('answers with the proof bell check made of the same sources', async () =>
@@ -474,7 +489,7 @@ fix    Run \`bell toolchain install rattle-foundation@0.1.0-preview.4\` in ${pro
     const run = await runSpecBellInContext(project.context, ['test', '--json', '--', '--nocapture']);
 
     expect(run.exitStatus).toBe(1);
-    expect(JSON.parse(run.stdout)).toMatchObject({
+    expect(readTestDocument(run)).toMatchObject({
       ok: false,
       error: {
         code: 'invalid-request',

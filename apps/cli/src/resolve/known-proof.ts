@@ -3,22 +3,14 @@ import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import { z } from 'zod';
 
-import { checkAnswerSchema } from '@rattlebell/contract/checks';
-import { packageNameSchema } from '@rattlebell/contract/names';
-import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
-
-const crateAnswerSchema = z.object({
-  name: packageNameSchema,
-  version: versionSchema,
-  answer: checkAnswerSchema,
-}) satisfies z.ZodType<CrateAnswer>;
+import { projectProofSchema } from '@rattlebell/contract/checks';
+import { integritySchema } from '@rattlebell/contract/versions';
 
 // The answers of an earlier proof of a project, as bell keeps them on this machine.
 export const knownProofSchema = z.object({
   // The answers say nothing about sources with another one.
   proofInputDigest: integritySchema,
-  provedBy: z.enum(['bell check', 'bell prove']),
-  packages: z.array(crateAnswerSchema),
+  ...projectProofSchema.shape,
 });
 
 export type KnownProof = z.infer<typeof knownProofSchema>;

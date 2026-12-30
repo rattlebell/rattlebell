@@ -1,7 +1,13 @@
 import type { PackageName } from '@rattlebell/contract/names';
-import type { ListedTest, TestAnswer, TestAnswerTarget, TestFailure } from '@rattlebell/proof-system/proof-system';
+import type {
+  ListedTest,
+  TestAnswer,
+  TestAnswerTarget,
+  TestFailure,
+  TestListing,
+  TestResult,
+} from '@rattlebell/contract/test-command';
 
-import type { TestListing, TestResult } from '../commands/test.ts';
 import type { Block, OutputReader, RichText } from './blocks.ts';
 
 import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
@@ -311,7 +317,7 @@ const listLeftOutBlocks = (tests: TestAnswer[], reader: OutputReader): Block[] =
 // sources, and the tests left out.
 export const listTestBlocks = (report: TestResult | TestListing, reader: OutputReader): Block[] =>
 {
-  if ('listed' in report)
+  if (report.listed === true)
   {
     if (report.tests.length === 0)
     {

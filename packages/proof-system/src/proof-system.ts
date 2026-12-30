@@ -11,14 +11,9 @@ import type { OfferedFunction, OfferedType } from '@rattlebell/contract/contract
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import type { ProofDeclaration } from '@rattlebell/contract/manifest';
-import type {
-  InternalCrateFolderName,
-  InternalCrateName,
-  PackageName,
-  ProgramName,
-  TestFileName,
-} from '@rattlebell/contract/names';
+import type { InternalCrateName, PackageName, ProgramName, TestFileName } from '@rattlebell/contract/names';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
+import type { ListedTest, TestAnswer, TestAnswerTarget, TestTarget } from '@rattlebell/contract/test-command';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 // What proves, builds, tests, reads, and formats a project, for bell, for the platform checker, and for any other
@@ -331,30 +326,17 @@ type BuildOutcomeBuilt = {
 
 export type BuildOutcome = BuildOutcomeBuilt | ProjectRunUnanswered;
 
-type TestTargetLibrary = {
-  kind: 'library';
-};
+export type {
+  ListedTest,
+  TestAnswer,
+  TestAnswerTarget,
+  TestFailure,
+  TestTarget,
+} from '@rattlebell/contract/test-command';
 
-type TestTargetProgram = {
-  kind: 'program';
-  name: ProgramName;
-};
-
-type TestTargetFile = {
-  kind: 'test-file';
-  name: TestFileName;
-};
-
-type TestTargetDocumentation = {
-  kind: 'documentation';
-};
-
-// Where a run looks for test functions: in the library of the root with its internal crates, in one of its programs, or
-// in one file of tests/.
-export type TestFunctionChoice = TestTargetLibrary | TestTargetProgram | TestTargetFile;
-
-// The compiler runs the examples of the libraries and the test functions in separate commands.
-export type TestTarget = TestFunctionChoice | TestTargetDocumentation;
+// The compiler runs examples in the docs separately from test functions.
+export type TestFunctionChoice = Exclude<TestTarget, { kind: 'documentation'; }>;
+export type TestFunctionTarget = Exclude<TestAnswerTarget, { kind: 'documentation'; }>;
 
 export type TestFilter = {
   // null keeps every name. A full name and a selection of ignored tests alone apply to functions only.
@@ -371,51 +353,6 @@ export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & TestFilter & {
   // null for every target the filter applies to.
   target: TestTarget | null;
 };
-
-// An adapter cuts neither the message nor printedText, so who shows them bounds them. The proof system itself may keep
-// only the end of what a test printed.
-export type TestFailure = SourceError & {
-  // What the test printed beside its message and its place, neither of which is repeated here; empty for nothing. All it
-  // printed where the message is not a part of that, as for a test that did not panic as expected.
-  printedText: string;
-};
-
-// Nobody asks for one alone: a run of the library runs the tests of its internal crates too.
-type TestAnswerTargetInternalCrate = {
-  kind: 'internal-crate';
-  name: InternalCrateFolderName;
-};
-
-// Where a test function stands, which an example in the docs is not.
-export type TestFunctionTarget = TestFunctionChoice | TestAnswerTargetInternalCrate;
-
-export type TestAnswerTarget = TestTarget | TestAnswerTargetInternalCrate;
-
-type TestAnswerPassed = {
-  target: TestAnswerTarget;
-  name: string;
-  outcome: 'passed';
-};
-
-type TestAnswerLeftOut = {
-  target: TestAnswerTarget;
-  name: string;
-  outcome: 'left-out';
-  // Why it did not run although its source does not leave it out, a sentence without its full stop; null for one its
-  // source marks as ignored.
-  reason: string | null;
-};
-
-type TestAnswerFailed = {
-  target: TestAnswerTarget;
-  name: string;
-  outcome: 'failed';
-  failure: TestFailure;
-};
-
-export type TestAnswer = TestAnswerPassed | TestAnswerLeftOut | TestAnswerFailed;
-
-export type ListedTest = Pick<TestAnswer, 'target' | 'name'>;
 
 export type TestOutcomeListed = {
   kind: 'listed';
