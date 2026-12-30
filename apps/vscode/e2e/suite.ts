@@ -44,6 +44,9 @@ export type SuiteReport = {
   isActiveAtOtherFile: boolean;
   isLoadedAtOtherFile: boolean;
   isLoadedAtManifest: boolean;
+  projectTasks: { folder: number; name: string; group: string | null; }[];
+  defaultBuildFolders: number[];
+  testExitCodes: (number | null)[];
   marks: SuiteMark[];
   hoverTexts: string[];
   nameCompletions: SuiteCompletion[];
@@ -222,6 +225,44 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
 
   report.isTrusted = workspace.isTrusted;
 
+  await attempt('project tasks', async () =>
+  {
+    // VS Code asks for trust before it consults a provider, a dialog it cannot show in a test.
+    if (!workspace.isTrusted)
+    {
+      return;
+    }
+
+    const projectTasks = await tasks.fetchTasks({ type: 'rattlebell-project' });
+
+    report.projectTasks = projectTasks.map((task) => ({
+      folder: typeof task.scope === 'object' ? task.scope.index : -1,
+      name: task.name,
+      group: task.group?.id ?? null,
+    })).toSorted((left, right) => left.folder - right.folder || left.name.localeCompare(right.name));
+    report.defaultBuildFolders = projectTasks.flatMap((task) =>
+    {
+      return typeof task.scope === 'object' && task.group?.id === 'build' && task.group.isDefault
+        ? [task.scope.index]
+        : [];
+    });
+
+    const test = projectTasks.find((task) =>
+    {
+      return typeof task.scope === 'object' && task.scope.index === 1 && task.group?.id === 'test';
+    });
+
+    if (test !== undefined)
+    {
+      report.testExitCodes = await collectExitCodes({
+        start: async () =>
+        {
+          await tasks.executeTask(test);
+        },
+        expectedCount: 1,
+      });
+    }
+  });
   await workspace.openTextDocument(Uri.joinPath(folder.uri, '.vscode/settings.json'));
   report.isActiveAtOtherFile = await waitFor(() => extension.isActive, (active) => active);
   await setTimeout(NO_START_WAIT_MS);
@@ -321,6 +362,9 @@ export const run = async (): Promise<void> =>
     isActiveAtOtherFile: false,
     isLoadedAtOtherFile: false,
     isLoadedAtManifest: false,
+    projectTasks: [],
+    defaultBuildFolders: [],
+    testExitCodes: [],
     marks: [],
     hoverTexts: [],
     nameCompletions: [],

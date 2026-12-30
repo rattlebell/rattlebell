@@ -3,7 +3,8 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest-file-name';
 import { expect, it } from 'vitest';
 
 import manifest from '../package.json' with { type: 'json' };
-import { bellCommandKinds } from './core/bell-command.ts';
+import { bellCommandKinds, PROJECT_TASK_TYPE } from './core/bell-command.ts';
+import { projectTaskActions } from './core/project-task.ts';
 import { settingNames } from './core/setting-names.ts';
 
 const { commands, configuration, jsonValidation } = manifest.contributes;
@@ -34,4 +35,15 @@ it('contributes each command the extension registers', () =>
 it('contributes each setting the extension reads', () =>
 {
   expect(Object.keys(configuration.properties).toSorted()).toEqual(Object.values(settingNames).toSorted());
+});
+
+it('offers the project tasks even before a manifest is open', () =>
+{
+  expect(manifest.activationEvents).toContain(`onTaskType:${PROJECT_TASK_TYPE}`);
+  expect(manifest.contributes.taskDefinitions).toMatchObject([{
+    type: PROJECT_TASK_TYPE,
+    required: ['action'],
+    properties: { action: { type: 'string', enum: projectTaskActions } },
+    when: 'processExecutionSupported && isWorkspaceTrusted',
+  }]);
 });
