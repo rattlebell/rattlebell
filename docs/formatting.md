@@ -22,9 +22,9 @@ A file keeps its owner and its permissions, and is replaced whole or not at all.
 
 ## What it formats
 
-`bell fmt` takes every file with one of the three extensions in the folders `src/`, `specs/`, `lemmas/`, and `proofs/` of the project, and in the same folders of each folder below `bins/`. It leaves alone:
+`bell fmt` takes every file with one of the three extensions in the folders `src/`, `specs/`, `lemmas/`, and `proofs/` of the project, and in the same folders of each [program](/docs/manifest#programs) below `bins/` and each [internal crate](/docs/manifest#internal-crates) below `crates/`. It leaves alone:
 
-- the installed packages, and dependencies by path, which are projects of their own;
+- the installed packages, and dependencies by path, which are projects of their own, also one in a folder below `crates/` with its own `rattlebell.json`;
 - links, and what they lead to;
 - files and folders whose name starts with a dot, such as a draft `proofs/.Draft.antt`;
 - files elsewhere in the project, such as an example in `docs/`.

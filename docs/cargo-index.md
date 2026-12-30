@@ -22,7 +22,7 @@ The format cannot name every version and every package, and `cargo-rattle` canno
 
 - a version other than three numbers of at most nine digits, such as `1.0.0-rc.1`;
 - a package whose name has fewer than 3 or more than 64 characters, is `rattle`, `cargo`, or `antt`, or is the name of a device of Windows, such as `con`;
-- a version that holds a crate whose name has more than 64 characters;
+- a version with an [internal crate](/docs/manifest#internal-crates) whose whole name, such as `acme__http___codec`, has more than 64 characters;
 - a version that requires such a version or such a package;
 - a version without an archive for `cargo-rattle`, or with one over 32 MiB.
 
@@ -66,7 +66,11 @@ Each version is one line of the file, the oldest version first. Spread over seve
 }
 ```
 
-Every field but the last belongs to the format. `sha256` and `size` are those of the archive. `crates` names every library crate in the archive, sorted: the one named like the package, and beside it each internal crate. An internal crate is a crate in the folder `crates/<name>/` of the package, and its name joins the package and that folder by three underscores: `crates/codec/` of `acme__http` is `acme__http___codec`. `requires` is the one of the `Rattle.json` in the archive: the least version of each direct dependency, not the range of `rattlebell.json`.
+Every field but the last belongs to the format:
+
+- `sha256` and `size` are those of the archive.
+- `crates` names the main crate of the package and each of its [internal crates](/docs/manifest#internal-crates), sorted by name. For a package `acme__http` with the folder `crates/codec` it is `["acme__http", "acme__http___codec"]`. Its programs do not stand there.
+- `requires` is the one of the `Rattle.json` in the archive: the least version of each direct dependency, not the range of `rattlebell.json`.
 
 ## A yanked version
 

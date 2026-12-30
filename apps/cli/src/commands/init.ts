@@ -115,7 +115,7 @@ const draftImportedProject = async (
   return imported.success ? { success: true, value: { ...imported.value, scaffoldFiles: [] } } : imported;
 };
 
-// null also where the manifest around the folder does not say the name of its package.
+// null also where a manifest around the folder cannot be loaded, since the notice helps and stops nothing.
 const loadLeftPackageNotice = async (folderPath: string, packageName: PackageName): Promise<string | null> =>
 {
   const outerProject = await loadProject(folderPath);

@@ -34,8 +34,8 @@ This project gives `put` a new demand and adds a function:
     Unchanged: 11 functions, 1 type
 
   This compares texts and proves nothing: whether a new clause implies the old one stays unknown
-  Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause
-  names
+  Not compared: constants, statics, type aliases, traits, macros, what another crate declares, and
+  the definitions a clause names
 
   The next version takes a major raise, to 2.0.0
 
@@ -89,6 +89,7 @@ A renamed type parameter of an `impl` changes the path of each function in it. `
 - **What the compiler does not list**: constants, statics, type aliases, traits, macros, and what a `cfg` leaves out on x86-64 Linux. A change of one of them does not show.
 - **The definitions a clause names.** A clause can name a definition below `specs/`. When only that definition changes, the text of the clause stays the same, and no change shows.
 - **Where a function went.** One that moved to another module shows as gone and as new, also where a `pub use` keeps the old path alive.
+- **What another crate declares.** What the main crate hands on by a `pub use`, of an [internal crate](/docs/manifest#internal-crates) or of a dependency, stands in no list. A change of its contract does not show, and a function that moved to an internal crate shows as gone.
 - **A package that is a program alone.** It offers no function to a caller, so its list is empty.
 
 So an empty list says that no contract changed its text, not that an update is without risk. [bell check](/docs/checking) proves your project with the new version. When it refuses the project after several packages moved, [bell bisect](/docs/finding-a-broken-update) finds the version that broke it.
