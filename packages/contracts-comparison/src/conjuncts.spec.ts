@@ -38,6 +38,7 @@ describe('parseConjuncts', () =>
     // A bracket in a literal pairs with nothing.
     [`x ≡ b'(' × y ≡ "(" × z ≡ «a (b»`, [`x ≡ b'('`, 'y ≡ "("', 'z ≡ «a (b»']],
     ['A {- ( × -} × B -- ) × C', ['A', 'B']],
+    ['A × [f ⦃(B × C)⦄ {D → E}] × F', ['A', '[ f ⦃ ( B × C ) ⦄ { D → E } ]', 'F']],
   ])('splits %j', (text, claims) =>
   {
     expect(listClaims(text)).toEqual(claims);
@@ -47,6 +48,16 @@ describe('parseConjuncts', () =>
   {
     expect(listClaims(text)).toBeNull();
     expect(parseConjuncts(text, noPositions).conjuncts).toMatchObject([{ premises: [], text: text }]);
+  });
+
+  it('keeps the whole clause and the names of its parameters after a mismatched bracket', () =>
+  {
+    const text = '([T)] {- × -} × f (T)';
+
+    expect(parseConjuncts(text, new Map([['T', '#0']]))).toMatchObject({
+      hasSplit: false,
+      conjuncts: [{ text: text, premises: [], conclusion: '( [ #0 ) ] × f ( #0 )' }],
+    });
   });
 
   it('gives each part with its premises as the source writes them', () =>

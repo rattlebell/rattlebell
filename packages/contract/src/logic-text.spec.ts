@@ -28,6 +28,18 @@ describe('readLogicPiece', () =>
     ['a -- "\nb', ['plain a ', 'comment -- "', 'plain \nb']],
     // Two hyphens inside a word are a part of its name.
     ['a--b', ['plain a--b']],
+    ['ab-{--}b-[«--»]⦃⦄', [
+      'plain ab-',
+      'comment {--}',
+      'plain b-',
+      'bracket [',
+      'marked-name «--»',
+      'bracket ]',
+      'bracket ⦃',
+      'bracket ⦄',
+    ]],
+    ['({{- nested {- [ -} -}})', ['bracket (', 'bracket {', 'comment {- nested {- [ -} -}', 'bracket }', 'bracket )']],
+    ["-b-b b'(' {-]", ['plain -b-b ', "literal b'('", 'plain  ', 'open comment {-]']],
     ['a --', ['plain a ', 'comment --']],
     [String.raw`"a\") (" b`, [String.raw`literal "a\") ("`, 'plain  b']],
     ['"a (\nb', ['open literal "a (', 'plain \nb']],

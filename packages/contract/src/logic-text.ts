@@ -35,11 +35,12 @@ type LogicPiece = LogicPieceEnclosed | LogicPieceBracket | LogicPiecePlain;
 // prime.
 export const LOGIC_WORD_ENDS = String.raw`\s(){}⦃⦄«».,;@"`;
 
-// The start of all but what is plain, and the whole of what ends with its line at the latest.
+const logicBrackets = new Set([...Object.keys(logicClosersByOpener), ...Object.values(logicClosersByOpener)]);
+
+// The start of the remaining pieces, and the whole of what ends with its line at the latest.
 const logicPiecePattern = new RegExp(
   [
     /(?<openComment>\{-)/u,
-    /(?<bracket>[()[\]{}⦃⦄])/u,
     // Two hyphens start a comment only where a word can start, and so does the literal of a byte, but not behind a point.
     new RegExp(String.raw`(?<lineComment>(?<=^|[${LOGIC_WORD_ENDS}])--[^\n]*)`, 'u'),
     new RegExp(
@@ -95,9 +96,17 @@ const findPlainEnd = (text: string, start: number): number =>
 {
   let end = start;
 
-  while (end < text.length && matchAt(logicPiecePattern, text, end) === null)
+  while (end < text.length)
   {
-    end += matchAt(plainRunPattern, text, end)?.[0].length ?? 1;
+    end += matchAt(plainRunPattern, text, end)?.[0].length ?? 0;
+
+    // Of the characters that stop a run, only b and - can also be part of a word.
+    if ((text[end] !== 'b' && text[end] !== '-') || matchAt(logicPiecePattern, text, end) !== null)
+    {
+      break;
+    }
+
+    end++;
   }
 
   return end;
@@ -128,6 +137,15 @@ export const readLogicPiece = (text: string, start: number): LogicPiece | null =
     return null;
   }
 
+  // Brackets are common in generated contracts. Recognise one without building a match and all its groups.
+  // The opener of a block comment takes precedence over a brace.
+  const character = text.charAt(start);
+
+  if (logicBrackets.has(character) && !text.startsWith('{-', start))
+  {
+    return { kind: 'bracket', text: character, start: start, end: start + 1 };
+  }
+
   const match = matchAt(logicPiecePattern, text, start);
 
   if (match === null)
@@ -152,11 +170,6 @@ export const readLogicPiece = (text: string, start: number): LogicPiece | null =
   }
 
   const range = { text: match[0], start: start, end: start + match[0].length };
-
-  if (match.groups?.['bracket'] !== undefined)
-  {
-    return { kind: 'bracket', ...range };
-  }
 
   if (match.groups?.['markedName'] !== undefined)
   {
