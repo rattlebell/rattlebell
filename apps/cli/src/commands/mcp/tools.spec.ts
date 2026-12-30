@@ -28,7 +28,7 @@ describe('tools', () =>
       check_sources: ['program', 'release', 'folder', 'start'],
       lint: ['group', 'folder', 'start'],
       measure_strength: ['function', 'timeoutSeconds', 'folder', 'start'],
-      why_package: ['package', 'shortest', 'folder', 'start'],
+      why_package: ['package', 'shortest', 'limit', 'folder', 'start'],
       get_capabilities: ['package', 'folder', 'start'],
       audit: ['package', 'folder', 'start'],
       add_package: ['package', 'range', 'folder'],

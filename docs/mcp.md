@@ -99,6 +99,7 @@ What a tool answers comes from the [`--json` result](/docs/json-output) of its c
 - **`folder`**, on each tool, picks a project inside the folder of the server.
 - **`program`**, on `check_sources`, picks one program by its name in [bell run --list](/docs/running#listing-scripts-and-programs). Leave it out for the whole project. Set `release` to `true` for the release build.
 - **`group`**, on `lint`, selects `contract` for lints of a contract, `denied` for code lints the project raises to errors, or `code` for other code warnings. Leave it out for all three.
+- **`limit`** on `why_package` bounds the search before pagination. For example, `limit: 5` asks for the first five chains. `hasMore` says whether the graph holds further chains beyond that limit. Raise the limit to see them. Use `start` to page through the chains within the limit. Omit `shortest` when setting a limit.
 - **`shortest`**, set to `true` on `why_package`, asks for one shortest chain. This is the first chain [`bell why`](/docs/dependencies#why-a-package-is-in-the-graph) lists.
 - **`start`**, on each tool with a list, is the number of entries to skip. Each call of `prove` and `check` proves again, so naming a `function` is faster than reading on.
 - **`function`**, on `measure_strength`, names a public function or a method such as `Buffer::read`. Leave it out for every supported public function in the project. Set `timeoutSeconds` to limit the compiler run.

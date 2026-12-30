@@ -619,8 +619,14 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Show every chain of dependencies that leads from the project to a package.',
-    usage: 'bell why <name> [--shortest]',
+    usage: 'bell why <name> [--shortest | --limit <chains>]',
     options: {
+      limit: {
+        type: 'string',
+        default: null,
+        valueName: 'chains',
+        description: 'List at most this many chains, shortest first, and say whether more exist.',
+      },
       shortest: {
         type: 'boolean',
         default: false,

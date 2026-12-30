@@ -14,14 +14,19 @@ import type { DependencyChainLink } from '../lib/dependency-chains.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { TreeNode } from '../output/blocks.ts';
 
+import { refuseArguments } from '../command.ts';
 import { buildShortestChainFinder } from '../lib/dependency-chains.ts';
 import { isUnsafeList } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { findFirstChains } from '../lib/limited-chains.ts';
 import { collectNamesLeadingTo } from '../lib/locked-packages.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
+import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { buildNote, parseAsideProse } from '../output/blocks.ts';
 import { buildPackageText, buildWaivingListSpan } from '../output/locked-package.ts';
+
+export const WHY_LIMIT_MAX = 1_000_000;
 
 export type WhyResult = {
   projectName: PackageName;
@@ -33,6 +38,9 @@ export type WhyResult = {
   isUnsafe: boolean;
   // Present only when --shortest asked for the first chain alone.
   shortestOnly?: true;
+  // Present together only when --limit bounds the search.
+  limit?: number;
+  hasMore?: boolean;
   // Each chain runs from a direct dependency of the project to the package; empty when no chain reaches it.
   chains: DependencyChainLink[][];
 };
@@ -193,6 +201,23 @@ const buildChainNodes = (chains: DependencyChainLink[][]): TreeNode[] =>
 export const whyCommand: Command<'why', WhyResult> = {
   run: async (input, context) =>
   {
+    const limit = parsePositiveIntegerOption({
+      commandName: 'why',
+      optionName: 'limit',
+      text: input.options.limit,
+      maximum: WHY_LIMIT_MAX,
+    });
+
+    if (!limit.success)
+    {
+      return limit;
+    }
+
+    if (limit.value !== null && input.options.shortest)
+    {
+      return refuseArguments('why', 'Use either --shortest or --limit to select chains.');
+    }
+
     const name = parsePackageNameArgument(input.positionals, commandCatalogue.why.usage);
 
     if (!name.success)
@@ -201,7 +226,7 @@ export const whyCommand: Command<'why', WhyResult> = {
     }
 
     const commandLine = `bell why ${formatPackageDisplayName(name.value)}${
-      input.options.shortest ? ' --shortest' : ''
+      input.options.shortest ? ' --shortest' : limit.value === null ? '' : ` --limit ${limit.value}`
     }`;
     const files = await loadInstalledProjectFiles(context.cwd, commandLine);
 
@@ -218,12 +243,10 @@ export const whyCommand: Command<'why', WhyResult> = {
     }
 
     const { project, lockfile } = files.value;
-    const chains = findDependencyChains({
-      manifest: project.manifest,
-      packages: lockfile.packages,
-      targetName: name.value,
-      shortest: input.options.shortest,
-    });
+    const graph = { manifest: project.manifest, packages: lockfile.packages, targetName: name.value };
+    const answer = limit.value === null
+      ? { chains: findDependencyChains({ ...graph, shortest: input.options.shortest }) }
+      : { limit: limit.value, ...findFirstChains({ ...graph, limit: limit.value }) };
 
     const list = findDependencyList(project.manifest, name.value);
 
@@ -236,7 +259,7 @@ export const whyCommand: Command<'why', WhyResult> = {
         list: list,
         isUnsafe: isUnsafeList(list),
         ...(input.options.shortest ? { shortestOnly: true } : {}),
-        chains: chains,
+        ...answer,
       },
     };
   },
@@ -263,7 +286,9 @@ export const whyCommand: Command<'why', WhyResult> = {
       ? buildNote([{ role: 'content', text: `A shortest chain from ${projectName} to ` }, ...target, waivingSpan])
       : buildNote([...target, waivingSpan, {
         role: 'content',
-        text: ` is in the graph of ${projectName} through ${chains}`,
+        text: result.hasMore === true
+          ? ` is in the graph of ${projectName}. Showing ${chains}. More chains exist.`
+          : ` is in the graph of ${projectName} through ${chains}`,
       }]);
 
     return [
