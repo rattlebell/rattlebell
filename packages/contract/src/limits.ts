@@ -33,10 +33,9 @@ export const GITHUB_LOGIN_MAX_LENGTH = 39;
 // A scope is a login.
 export const SCOPE_MAX_LENGTH = GITHUB_LOGIN_MAX_LENGTH;
 
-// The bounds of the package format of the Rattle Foundation for the whole name of a crate, so for acme__http___codec with
-// acme__http in it. A tool writes no name over the first and reads one up to the second, so a later format can raise the
-// first without breaking the tools of today. The name of a package can be longer, and the cargo index then lacks its
-// versions.
+// The bounds of the package format of the Rattle Foundation for the whole name of a crate, acme__http included in
+// acme__http___codec: a tool writes up to the first and reads up to the second. A package may have a longer name, and the
+// cargo index then lacks its versions.
 export const CRATE_NAME_MAX_LENGTH = 64;
 export const CRATE_NAME_READ_MAX_LENGTH = 128;
 
