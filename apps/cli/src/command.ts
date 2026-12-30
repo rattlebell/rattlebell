@@ -226,7 +226,8 @@ export type CommandOutput = {
   result: unknown;
   blocks: (reader: OutputReader) => Block[];
   exitStatus: number;
-  annotations: WorkflowAnnotation[];
+  // Only the text renderer of a job on GitHub Actions needs them.
+  annotations: () => WorkflowAnnotation[];
 };
 
 // How old what a run offline took from the store is.
@@ -368,9 +369,6 @@ export const toCommandEntry = <
     const exitStatus = params.implementation.exitStatus === undefined
       ? 0
       : params.implementation.exitStatus(outcome.value);
-    const annotations = params.implementation.annotations === undefined
-      ? []
-      : params.implementation.annotations(outcome.value);
 
     return {
       success: true,
@@ -378,7 +376,7 @@ export const toCommandEntry = <
         result: outcome.value,
         blocks: (reader) => params.implementation.blocks(outcome.value, reader),
         exitStatus: exitStatus,
-        annotations: annotations,
+        annotations: () => params.implementation.annotations?.(outcome.value) ?? [],
       },
     };
   };

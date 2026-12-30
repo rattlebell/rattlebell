@@ -16,7 +16,7 @@ const success = buildSpecOutcome({
 const annotatedSuccess = buildSpecOutcome({
   blocks: () => [buildNote('Two findings')],
   exitStatus: 2,
-  annotations: [
+  annotations: () => [
     {
       level: 'error',
       title: 'always_true',

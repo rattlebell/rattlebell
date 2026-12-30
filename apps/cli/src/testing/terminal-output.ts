@@ -15,7 +15,7 @@ export const buildSpecOutcome = (output: Partial<CommandOutput>): CommandOutcome
 {
   return {
     success: true,
-    value: { result: null, blocks: () => [], exitStatus: 0, annotations: [], ...output },
+    value: { result: null, blocks: () => [], exitStatus: 0, annotations: () => [], ...output },
     offlineAge: null,
   };
 };

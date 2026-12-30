@@ -198,7 +198,10 @@ export const createTextRenderer = (params: {
 
       if (params.isActionsJob)
       {
-        outcome.value.annotations.map(formatAnnotationLine).forEach(params.output.writeStderr);
+        for (const annotation of outcome.value.annotations())
+        {
+          params.output.writeStderr(formatAnnotationLine(annotation));
+        }
       }
 
       return;
