@@ -34,7 +34,7 @@ const listTargetOptions = (options: TestCallInput['options']): TargetOption[] =>
 {
   const targetOptions: TargetOption[] = options.lib ? [{ name: '--lib' }] : [];
 
-  if (options.doc)
+  if (options.doc === true)
   {
     targetOptions.push({ name: '--doc' });
   }
@@ -100,12 +100,12 @@ export const parseTestCall = (input: TestCallInput): BellResult<TestCall> =>
     return refuseArguments('test', 'Choose either --ignored or --include-ignored for bell test.');
   }
 
-  if (input.options.doc && input.options.exact)
+  if (input.options.doc === true && input.options.exact)
   {
     return refuseArguments('test', 'bell test --doc takes no --exact. Only test functions can match a full name.');
   }
 
-  if (input.options.doc && (input.options['include-ignored'] || input.options.ignored))
+  if (input.options.doc === true && (input.options['include-ignored'] || input.options.ignored))
   {
     const option = input.options.ignored ? '--ignored' : '--include-ignored';
     return refuseArguments(
@@ -137,7 +137,12 @@ export const parseTestCall = (input: TestCallInput): BellResult<TestCall> =>
     success: true,
     value: {
       targetOption: targetOption,
-      filter: { nameFilter: nameFilter, exact: input.options.exact, ignored: input.options.ignored ? 'only' : ignored },
+      filter: {
+        nameFilter: nameFilter,
+        exact: input.options.exact,
+        ignored: input.options.ignored ? 'only' : ignored,
+        ...(input.options.doc === false ? { skipExamples: true } : {}),
+      },
     },
   };
 };

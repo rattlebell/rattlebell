@@ -53,7 +53,7 @@ const buildInput = (options: Partial<TestInput['options']> = {}, positionals: st
   return {
     options: {
       'lib': false,
-      'doc': false,
+      'doc': null,
       'bin': null,
       'test': null,
       'include-ignored': false,
@@ -250,6 +250,32 @@ describe('testCommand', () =>
       { target: target, nameFilter: 'rounds', ignored: 'include', exact: false },
     ]);
     expect(result).toMatchObject({ target: target, nameFilter: 'rounds', tests: [] });
+  });
+
+  it('passes --no-doc on a test run and reports it in JSON', async () =>
+  {
+    const project = await setUp(buildTestedOutcome(passedTests));
+    const run = await runSpecBellInContext(project.context, ['test', '--no-doc', '--include-ignored', '--json']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(project.proofSystem.testRuns).toMatchObject([{ target: null, skipExamples: true, ignored: 'include' }]);
+    expect(readTestDocument(run)).toMatchObject({
+      ok: true,
+      result: { target: null, skipExamples: true, tests: passedTests },
+    });
+  });
+
+  it('can list test functions alone and keep a name filter', async () =>
+  {
+    const project = await setUp({ success: true, value: { kind: 'listed', tests: [] } });
+    const run = await runSpecBellInContext(project.context, ['test', '--list', '--no-doc', 'volume', '--json']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(project.proofSystem.testRuns).toMatchObject([{ list: true, target: null, skipExamples: true }]);
+    expect(readTestDocument(run)).toMatchObject({
+      ok: true,
+      result: { listed: true, target: null, skipExamples: true, nameFilter: 'volume', tests: [] },
+    });
   });
 
   it('lists names and targets without reporting a proof or a test outcome', async () =>

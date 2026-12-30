@@ -39,7 +39,7 @@ So take both. A test runs in moments, needs no proof kit, and tells you early th
 ## bell test
 
 ```sh
-bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]
+bell test [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]
 ```
 
 Run it in a project after `bell install`. It needs the pinned toolchain, which it downloads when the store lacks it, and never its [proof kit](/docs/toolchains#proof-kits). It runs where [the compiler runs](/docs/building#where-the-compiler-runs), directly or in Docker.
@@ -75,6 +75,7 @@ bell test --list
 bell test --list --lib rounds
 bell test --list --ignored
 bell test --list --doc
+bell test --list --no-doc
 ```
 
 The list includes ignored tests. Use `--ignored` to see just the ignored functions. A list with no matches exits with 0. Choose either `--list` or `--fail-on-empty`, which checks that a test ran.
@@ -94,6 +95,7 @@ bell test --ignored
 - **`--exact`** requires the full name of a test function, including any module names. If several targets have a function with that name, give a target too. `--lib` takes the library and every internal crate, so two of these can still share a name.
 - **`--lib`** keeps the tests of the library and of every internal crate, **`--bin`** those of one program, by the name [bell run](/docs/running#several-programs) knows it by, and **`--test`** those of one file of `tests/`, named without its ending. Each leaves the examples in the docs out.
 - **`--doc`** runs only the examples in the docs of the library and of every internal crate. You can give it a name to narrow the selection, just as with `--lib`, `--bin`, or `--test`. Choose one of those four targets per call. The examples in the docs of a program never run.
+- **`--no-doc`** leaves out examples and keeps test functions in every library, program and file in `tests/`. Use `bell test --no-doc` and `bell test --doc` in separate jobs to run each test once. Both also work with `--list`.
 - **`--include-ignored`** also runs the tests marked `#[ignore]`, which are left out otherwise, such as one that takes an hour. An example in the docs marked `ignore` stays left out, so `--doc` takes no `--include-ignored`.
 - **`--ignored`** runs only the test functions marked `#[ignore]`. Choose one of `--ignored` and `--include-ignored`.
 
@@ -181,7 +183,7 @@ A run with `--json` returns the following fields.
 
 - `name` gives the project name and `projectFolder` gives the absolute path to the folder containing its manifest. Resolve a failure path here only when its `crateName` matches `name`.
 - `target` and `nameFilter`: what the call chose, each `null` for everything. A target has a `kind`, `library`, `documentation`, `program`, or `test-file`, and the last two a `name`;
-- `exact` is `true` only with `--exact`, and `ignoredOnly` is `true` only with `--ignored`. Each field is absent otherwise.
+- `exact` is `true` only with `--exact`, `ignoredOnly` only with `--ignored` and `skipExamples` only with `--no-doc`. Each field is absent otherwise.
 - `durationMs`: how long the run took, in milliseconds;
 - With `--junit`, `junitFile` gives the absolute path of the [JUnit report](#save-a-junit-report).
 - `counts`: how many tests `passed`, `failed`, and were `leftOut`;

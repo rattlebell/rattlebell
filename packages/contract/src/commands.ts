@@ -753,7 +753,7 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
     usage:
-      'bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]',
+      'bell test [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]',
     options: {
       'lib': {
         type: 'boolean',
@@ -763,9 +763,10 @@ export const commandCatalogue = {
       },
       'doc': {
         type: 'boolean',
-        default: false,
+        default: null,
         description:
           'Run only the examples in the docs of the library and of the internal crates below crates/. An example marked ignore stays out.',
+        negatedDescription: 'Run the test functions in every selected target without the examples in the docs.',
       },
       'bin': {
         type: 'string',

@@ -276,6 +276,8 @@ export type TestFilter = {
   nameFilter: string | null;
   exact: boolean;
   ignored: 'exclude' | 'include' | 'only';
+  // A separate run may take the examples alone.
+  skipExamples?: true;
 };
 
 export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & TestFilter & {
