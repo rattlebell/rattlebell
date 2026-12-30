@@ -246,6 +246,86 @@ process.exitCode = 3;`,
 
 describe('gatherChildProcess', () =>
 {
+  it.each(['', 'let café = "λ"\r\n\n\u0000last'])(
+    'sends the supplied text followed by EOF, also for %j',
+    async (text) =>
+    {
+      const gathered = await gatherChildProcess({
+        command: [process.execPath, '-e', 'process.stdin.pipe(process.stdout)'],
+        folderPath: await createTemporaryFolder(),
+        env: {},
+        inputText: text,
+        timeout: null,
+      });
+
+      expect(gathered.outcome).toEqual({ kind: 'exited', exitCode: 0 });
+      expect(gathered.inputWritten).toBe(true);
+      expect(gathered.outputText).toBe(text);
+    },
+  );
+
+  it('drains output while a text larger than the pipe is being sent', async () =>
+  {
+    const text = 'λ'.repeat(1024 * 1024);
+    const gathered = await gatherChildProcess({
+      command: [
+        process.execPath,
+        '-e',
+        "process.stdout.write('a'.repeat(1024 * 1024), () => process.stdin.pipe(process.stdout));",
+      ],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      inputText: text,
+      timeout: null,
+    });
+
+    expect(gathered.inputWritten).toBe(true);
+    expect(gathered.outputText).toBe('a'.repeat(1024 * 1024) + text);
+  });
+
+  it('keeps the reason a child refused a call before reading all its input', async () =>
+  {
+    const gathered = await gatherChildProcess({
+      command: [process.execPath, '-e', "console.error('unknown option'); process.exitCode = 1;"],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      inputText: 'x'.repeat(4 * 1024 * 1024),
+      timeout: null,
+    });
+
+    expect(gathered.outcome).toEqual({ kind: 'exited', exitCode: 1 });
+    expect(gathered.errorLines).toEqual(['unknown option']);
+    expect(gathered.inputWritten).toBe(false);
+  });
+
+  it('reports a missing executable with input still to send', async () =>
+  {
+    const gathered = await gatherChildProcess({
+      command: ['no-such-spec-program'],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      inputText: 'the input',
+      timeout: null,
+    });
+
+    expect(gathered.outcome).toEqual({ kind: 'not-started', errorCode: 'ENOENT' });
+    expect(gathered.inputWritten).toBe(false);
+  });
+
+  it('honours the timeout while a child leaves input unread', async () =>
+  {
+    const gathered = await gatherChildProcess({
+      command: [process.execPath, '-e', 'setInterval(() => {}, 1000);'],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      inputText: 'x'.repeat(4 * 1024 * 1024),
+      timeout: { afterMs: 200, graceMs: 100 },
+    });
+
+    expect(gathered.outcome.kind).toBe('timed-out');
+    expect(gathered.inputWritten).toBe(false);
+  });
+
   it('answers the lines of each stream beside an end that is no success', async () =>
   {
     const gathered = await gatherChildProcess({
