@@ -1065,6 +1065,8 @@ After publication, `ok` is `true` even if the check fails. The exit status is 0 
 
 ## What a comparison of contracts finds
 
+With [`--sarif`](/docs/comparing-contracts#save-a-sarif-report), either result of `bell diff` includes the absolute path of the saved report in `sarifFile`. Without the option the field is absent.
+
 The result of [bell diff](/docs/comparing-contracts) has a `kind`. `no-published-version` stands for a project with nothing to compare with, and holds its `name` and its `version` alone. `compared` holds:
 
 - `name`: the package.

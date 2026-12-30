@@ -1,3 +1,4 @@
+import type { SarifCommand } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { resolve } from 'node:path';
@@ -5,11 +6,9 @@ import { resolve } from 'node:path';
 import { refuseArguments } from '../command.ts';
 import { saveNewFile } from './new-file.ts';
 
-type ReportCommand = 'lint' | 'strength';
-
 // Validate before starting the compiler or writing any proofs. Create the parent only once a report is ready.
 export const parseSarifPath = (
-  command: ReportCommand,
+  command: SarifCommand,
   cwd: string,
   options: { sarif: string | null; overwrite: boolean; },
 ): BellResult<string | null> =>
@@ -28,7 +27,7 @@ export const parseSarifPath = (
 };
 
 export const saveSarifReport = (params: {
-  command: ReportCommand;
+  command: SarifCommand;
   filePath: string;
   overwrite: boolean;
   content: string;

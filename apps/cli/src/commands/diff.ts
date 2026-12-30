@@ -24,6 +24,7 @@ import type { VersionFixes } from '../resolve/version-fixes.ts';
 import { refuseArguments } from '../command.ts';
 import { formatPackageArgument, parseVersionPairArguments } from '../lib/package-arguments.ts';
 import { loadManifest, loadProject } from '../lib/project.ts';
+import { parseSarifPath, saveSarifReport } from '../lib/sarif-report.ts';
 import { buildNext, buildNote } from '../output/blocks.ts';
 import {
   buildChangeLine,
@@ -31,6 +32,7 @@ import {
   listContractChangeBlocks,
   tierGroups,
 } from '../output/contract-changes.ts';
+import { formatSarif } from '../output/sarif.ts';
 import { DIFF_COMMAND_TEXT } from '../resolve/contracts/diff-command.ts';
 import { findVersionRaise, isRaiseCertain } from '../resolve/contracts/version-raise.ts';
 import { compareLoadedContracts } from '../resolve/contracts/versions-comparison.ts';
@@ -60,7 +62,7 @@ type DiffResultNoPublishedVersion = {
   version: Version;
 };
 
-export type DiffResult = DiffResultCompared | DiffResultNoPublishedVersion;
+export type DiffResult = (DiffResultCompared | DiffResultNoPublishedVersion) & { sarifFile?: string; };
 
 type PublishedSide = {
   version: Version;
@@ -363,7 +365,101 @@ const compareProjects = async (
   };
 };
 
-const listDiffAnnotations = (result: DiffResult): WorkflowAnnotation[] =>
+const compare: Command<'diff', DiffResult>['run'] = async (input, context) =>
+{
+  const { against } = input.options;
+  const base = versionSchema.nullable().safeParse(input.options['against-version']);
+
+  if (!base.success || (base.data !== null && (against !== null || input.positionals.length !== 0)))
+  {
+    return refuseArguments(
+      'diff',
+      '--against-version takes one exact version such as 1.2.3. Leave out --against and package arguments.',
+    );
+  }
+
+  if (against !== null)
+  {
+    if (against === '' || input.positionals.length !== 0)
+    {
+      return refuseArguments(
+        'diff',
+        '--against takes a project folder. Leave out published versions with this option.',
+      );
+    }
+
+    return compareProjects(context, against, input.options['fail-on-weaker']);
+  }
+
+  const [firstPositional, ...otherPositionals] = input.positionals;
+  const loadDocument = buildRunDocumentLoader(context);
+  const loadToolchains = buildRunToolchainLoader(context);
+  const pair = firstPositional === undefined
+    ? await loadProjectPair(loadDocument, context.cwd, base.data)
+    : await loadPublishedPair(loadDocument, [firstPositional, ...otherPositionals]);
+
+  if (!pair.success)
+  {
+    return pair;
+  }
+
+  if (pair.value.kind === 'no-published-version')
+  {
+    return { success: true, value: pair.value };
+  }
+
+  const { name } = pair.value;
+  const loadSide = (side: PublishedSide): Promise<BellResult<LoadedContracts>> =>
+  {
+    return loadVersionContracts({
+      context: context,
+      commandText: DIFF_COMMAND_TEXT,
+      name: name,
+      version: side.version,
+      fixes: side.fixes,
+      loadDocument: loadDocument,
+      loadToolchains: loadToolchains,
+    });
+  };
+  const { before, after } = pair.value;
+  const isProject = 'projectFolder' in after;
+  const comparison = await loadContractsComparison({
+    loadBefore: () => loadSide(before),
+    loadAfter: () => isProject ? readProjectContracts(context) : loadSide(after),
+  });
+
+  if (!comparison.success)
+  {
+    return comparison;
+  }
+
+  return {
+    success: true,
+    value: {
+      kind: 'compared',
+      name: name,
+      ...comparison.value,
+      ...(isProject ? { projectFolders: { before: null, after: after.projectFolder } } : {}),
+      versionRaise: isProject && base.data === null
+        ? findVersionRaise({
+          publishedVersion: comparison.value.before.version,
+          nextVersion: comparison.value.after.version,
+          changes: comparison.value.changes,
+        })
+        : null,
+      failsOnWeaker: input.options['fail-on-weaker'],
+    },
+  };
+};
+
+const getDiffExitStatus = (result: DiffResult): number =>
+{
+  return result.kind === 'compared' && result.failsOnWeaker ? getContractChangesExitStatus(result) : 0;
+};
+
+// Share the changes, wording and severity with the workflow annotations. Only a declaration in the later
+// checkout has a location in the workspace. A removed declaration or a published release has none.
+const listDiffFindings = (result: DiffResult) =>
 {
   if (result.kind === 'no-published-version')
   {
@@ -373,16 +469,25 @@ const listDiffAnnotations = (result: DiffResult): WorkflowAnnotation[] =>
   return listWeakeningChanges(result).map((change) =>
   {
     const { text, details } = buildChangeLine(change);
-    const annotation: WorkflowAnnotation = {
-      level: result.failsOnWeaker ? 'error' : 'warning',
-      title: cutMessage(`${tierGroups[change.tier].title} in ${formatPackageDisplayName(result.name)}`),
-      message: cutMessage([text, ...details].join('\n')),
+    const level: WorkflowAnnotation['level'] = result.failsOnWeaker ? 'error' : 'warning';
+
+    return {
+      ruleId: `${change.tier}-contract-change`,
+      level: level,
+      title: `${tierGroups[change.tier].title} in ${formatPackageDisplayName(result.name)}`,
+      message: [text, ...details].join('\n'),
+      place: result.projectFolders === undefined ? null : change.afterPlace,
     };
+  });
+};
 
-    // A published source or a removed declaration gives no location in the checkout of this job.
-    const place = change.afterPlace;
+const listDiffAnnotations = (result: DiffResult): WorkflowAnnotation[] =>
+{
+  return listDiffFindings(result).map(({ level, title, message, place }) =>
+  {
+    const annotation: WorkflowAnnotation = { level: level, title: cutMessage(title), message: cutMessage(message) };
 
-    if (result.projectFolders !== undefined && place !== null)
+    if (result.kind === 'compared' && result.projectFolders !== undefined && place !== null)
     {
       annotation.place = {
         filePath: join(result.projectFolders.after, place.path),
@@ -398,106 +503,61 @@ const listDiffAnnotations = (result: DiffResult): WorkflowAnnotation[] =>
 export const diffCommand: Command<'diff', DiffResult> = {
   run: async (input, context) =>
   {
-    const { against } = input.options;
-    const base = versionSchema.nullable().safeParse(input.options['against-version']);
+    const report = parseSarifPath('diff', context.cwd, input.options);
 
-    if (!base.success || (base.data !== null && (against !== null || input.positionals.length !== 0)))
+    if (!report.success)
     {
-      return refuseArguments(
-        'diff',
-        '--against-version takes one exact version such as 1.2.3. Leave out --against and package arguments.',
-      );
+      return report;
     }
 
-    if (against !== null)
-    {
-      if (against === '' || input.positionals.length !== 0)
-      {
-        return refuseArguments(
-          'diff',
-          '--against takes a project folder. Leave out published versions with this option.',
-        );
-      }
+    const comparison = await compare(input, context);
+    const filePath = report.value;
 
-      return compareProjects(context, against, input.options['fail-on-weaker']);
-    }
-
-    const [firstPositional, ...otherPositionals] = input.positionals;
-    const loadDocument = buildRunDocumentLoader(context);
-    const loadToolchains = buildRunToolchainLoader(context);
-    const pair = firstPositional === undefined
-      ? await loadProjectPair(loadDocument, context.cwd, base.data)
-      : await loadPublishedPair(loadDocument, [firstPositional, ...otherPositionals]);
-
-    if (!pair.success)
-    {
-      return pair;
-    }
-
-    if (pair.value.kind === 'no-published-version')
-    {
-      return { success: true, value: pair.value };
-    }
-
-    const { name } = pair.value;
-    const loadSide = (side: PublishedSide): Promise<BellResult<LoadedContracts>> =>
-    {
-      return loadVersionContracts({
-        context: context,
-        commandText: DIFF_COMMAND_TEXT,
-        name: name,
-        version: side.version,
-        fixes: side.fixes,
-        loadDocument: loadDocument,
-        loadToolchains: loadToolchains,
-      });
-    };
-    const { before, after } = pair.value;
-    const isProject = 'projectFolder' in after;
-    const comparison = await loadContractsComparison({
-      loadBefore: () => loadSide(before),
-      loadAfter: () => isProject ? readProjectContracts(context) : loadSide(after),
-    });
-
-    if (!comparison.success)
+    if (!comparison.success || filePath === null)
     {
       return comparison;
     }
 
-    return {
-      success: true,
-      value: {
-        kind: 'compared',
-        name: name,
-        ...comparison.value,
-        ...(isProject ? { projectFolders: { before: null, after: after.projectFolder } } : {}),
-        versionRaise: isProject && base.data === null
-          ? findVersionRaise({
-            publishedVersion: comparison.value.before.version,
-            nextVersion: comparison.value.after.version,
-            changes: comparison.value.changes,
-          })
-          : null,
-        failsOnWeaker: input.options['fail-on-weaker'],
-      },
-    };
+    const result = comparison.value;
+    const saved = await saveSarifReport({
+      command: 'diff',
+      filePath: filePath,
+      overwrite: input.options.overwrite,
+      content: formatSarif({
+        command: 'diff',
+        bellVersion: context.bellVersion,
+        properties: {
+          compared: result.kind === 'compared',
+          changes: result.kind === 'compared' ? result.changes.length : 0,
+          exitStatus: getDiffExitStatus(result),
+        },
+        findings: listDiffFindings(result),
+      }),
+    });
+
+    return saved.success ? { success: true, value: { ...result, sarifFile: filePath } } : saved;
   },
   blocks: (result, reader) =>
   {
+    const report = result.sarifFile === undefined
+      ? []
+      : [buildNote(`Wrote the SARIF report to ${toOneLine(result.sarifFile)}`)];
+
     if (result.kind === 'no-published-version')
     {
       const nameText = formatPackageDisplayName(result.name);
 
-      return [buildNote(`${nameText} has no published version, so there is nothing to compare the project with`)];
+      return [
+        buildNote(`${nameText} has no published version, so there is nothing to compare the project with`),
+        ...report,
+      ];
     }
 
     if (result.projectFolders !== undefined && result.projectFolders.before !== null)
     {
-      return listContractChangeBlocks({
-        comparison: result,
-        sides: { before: `the project in ${toOneLine(result.projectFolders.before)}`, after: 'The project' },
-        reader: reader,
-      });
+      const sides = { before: `the project in ${toOneLine(result.projectFolders.before)}`, after: 'The project' };
+
+      return [...listContractChangeBlocks({ comparison: result, sides: sides, reader: reader }), ...report];
     }
 
     const { name, before, after, versionRaise } = result;
@@ -509,11 +569,9 @@ export const diffCommand: Command<'diff', DiffResult> = {
     return [
       ...listContractChangeBlocks({ comparison: result, sides: sides, reader: reader }),
       ...(versionRaise === null ? [] : listVersionRaiseBlocks(versionRaise, after.version)),
+      ...report,
     ];
   },
   annotations: listDiffAnnotations,
-  exitStatus: (result) =>
-  {
-    return result.kind === 'compared' && result.failsOnWeaker ? getContractChangesExitStatus(result) : 0;
-  },
+  exitStatus: getDiffExitStatus,
 };

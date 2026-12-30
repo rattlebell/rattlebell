@@ -7,7 +7,7 @@ A caller relies on the contract of a function, and its own proof rests on it. Wh
 ## bell diff
 
 ```sh
-bell diff [--fail-on-weaker] [--against <folder> | --against-version <version> | <name>@<version> [<name>@<version>]]
+bell diff [--fail-on-weaker] [--sarif <file> [--overwrite]] [--against <folder> | --against-version <version> | <name>@<version> [<name>@<version>]]
 ```
 
 - With two versions of one package, it compares them. The earlier one stands first.
@@ -16,7 +16,7 @@ bell diff [--fail-on-weaker] [--against <folder> | --against-version <version> |
 - With `--against-version <version>`, it compares the project with [a specific release](#compare-with-a-specific-release).
 - Without a version or a folder, in a project, it compares the project as its files stand with its newest published version. Run it before a [publish](/docs/publishing).
 
-It changes nothing: no `rattlebell.json`, no `rattlebell.lock`, and no installed package. It takes [yanked versions and versions younger than the minimum release age](/docs/security#reading-the-contracts-of-a-version) too.
+The comparison leaves `rattlebell.json`, `rattlebell.lock` and the installed packages alone. It takes [yanked versions and versions younger than the minimum release age](/docs/security#reading-the-contracts-of-a-version) too.
 
 A project needs what `bell build` needs, [a current install](/docs/building#a-current-install) and a pin. For a private project or one that nobody published, `bell diff` without a base reports that it found no published version and ends with 0.
 
@@ -162,6 +162,18 @@ This step fails a pull request that weakens a contract, and lets an unknown chan
 By default the comparison uses the newest published version. Use [`--against-version`](#compare-with-a-specific-release) to keep the same base as new versions come out. To compare with the target branch of the pull request instead, check it out in another folder and use [`--against`](#compare-two-checkouts). Leave the step out of a branch that prepares a breaking release, or without `--fail-on-weaker`, where it reports and never fails for what it finds.
 
 In a job on GitHub Actions, `bell diff` annotates changes that break callers, weaken a contract or need review because their effect is unknown. A declaration in the current project gets an annotation at its place. A removal or a comparison between published versions gets one on the step. The annotations are warnings by default and errors with `--fail-on-weaker`. They go to stderr with the text output. The command writes none with `--json`.
+
+## Save a SARIF report
+
+```sh
+bell diff --against ../base --fail-on-weaker --sarif reports/contracts.sarif
+```
+
+With `--sarif`, a completed comparison writes a SARIF 2.1.0 report, including when it exits with 2 or 3. It includes the same breaking, weaker and unknown changes as the workflow annotations. Each is a warning, or an error with `--fail-on-weaker`. The location points to the declaration in the current project. A removed declaration or a comparison between two published versions has no location in the checkout.
+
+The run properties give the exit status and the number of changes across all five groups. With no published version to compare against, the report has no findings and `compared` is `false`. A comparison of identical contracts has no findings either, with `compared` set to `true`.
+
+A relative path starts in the folder of the call. The command creates missing parent folders. Use `--overwrite` to replace an earlier report. A failed comparison, such as a compiler error, leaves the earlier report alone.
 
 ## The JSON result
 

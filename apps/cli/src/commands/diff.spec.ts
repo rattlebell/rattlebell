@@ -1,3 +1,4 @@
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -19,6 +20,7 @@ import {
   buildSpecContracts,
   buildSpecFunction,
 } from '@rattlebell/contract/contracts-document.fixtures';
+import { parseJsonText } from '@rattlebell/contract/json-text';
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
@@ -40,6 +42,7 @@ import {
   serveSpecReleases,
   serveSpecToolchainList,
 } from '../testing/served-answers.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { diffCommand } from './diff.ts';
 import { commands } from './index.ts';
 import { installCommand } from './install.ts';
@@ -127,6 +130,39 @@ const runDiffOnActions = (context: CommandContext, args: string[]): Promise<Spec
 
 describe('bell diff of two published versions', () =>
 {
+  it('saves an unknown change between releases without attributing it to a local file', async () =>
+  {
+    serveSpecShapes({ '1.0.0': {}, '1.1.0': {} });
+    const folder = await createTemporaryFolder();
+    const machine = await createSpecDiffMachine({ '1.0.0': [looseScale], '1.1.0': [otherScale] }, folder);
+    const run = await machine.runDiff([
+      '@acme/shapes@1.0.0',
+      '@acme/shapes@1.1.0',
+      '--fail-on-weaker',
+      '--sarif',
+      'release.sarif',
+    ]);
+
+    expect(run.exitStatus).toBe(3);
+    expect(run.stdout).toContain('Wrote the SARIF report');
+    expect(parseJsonText(await readFile(join(folder, 'release.sarif'), 'utf8'))).toMatchObject({
+      runs: [{
+        properties: { compared: true, changes: 1, exitStatus: 3 },
+        results: [{ ruleId: 'unknown-contract-change', level: 'error', locations: [] }],
+      }],
+    });
+  });
+
+  it.each([['--overwrite'], ['--sarif=']])('rejects invalid report options %s before lookup', async (arg) =>
+  {
+    const machine = await createSpecDiffMachine({}, '/nowhere');
+    const run = await machine.runDiff(['@acme/shapes@1.0.0', '--json', arg]);
+
+    expect(getSpecRunError(run).code).toBe('invalid-request');
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(machine.proofSystem.starts).toEqual([]);
+  });
+
   it('keeps an unknown change between two published versions off the files of the workspace', async () =>
   {
     serveSpecShapes({ '1.0.0': {}, '1.1.0': {} });
@@ -557,6 +593,85 @@ describe('bell diff of two projects', () =>
       failsOnWeaker: true,
     });
     expect(fakeRegistry.requests.some((request) => request.path.includes('acme__shapes'))).toBe(false);
+  });
+
+  it.each([
+    { options: [], level: 'warning', status: 0 },
+    { options: ['--fail-on-weaker'], level: 'error', status: 2 },
+  ])('reports only changes that need review, at level $level', async ({ options, level, status }) =>
+  {
+    const { before, after, machine } = await setUpPair({ '1.1.0': [scale], '1.0.0': [guardedScale, area] });
+    const report = join(after, 'src', 'reports', 'contract changes.sarif');
+    const args = ['--against', before, '--json', ...options];
+    const direct = await machine.runDiff(args);
+    const run = await runDiffOnActions(machine.context, [...args, '--sarif', 'reports/contract changes.sarif']);
+
+    expect(run.exitStatus).toBe(status);
+    expect(run.stderr).not.toContain('::' + level);
+    expect(getSpecRunResult<DiffResult>(run)).toEqual({ ...getSpecRunResult<DiffResult>(direct), sarifFile: report });
+
+    const text = await readFile(report, 'utf8');
+
+    expect(text).not.toContain(before);
+    expect(text).not.toContain(after);
+    expect(parseJsonText(text)).toMatchObject({
+      version: '2.1.0',
+      runs: [{
+        tool: {
+          driver: {
+            name: 'bell diff',
+            informationUri: 'https://rattlebell.com/docs/comparing-contracts',
+            rules: [{ id: 'weaker-contract-change' }],
+          },
+        },
+        properties: { compared: true, changes: 2, exitStatus: status },
+        results: [{
+          ruleId: 'weaker-contract-change',
+          level: level,
+          message: { text: 'acme__shapes::scale: new clause requires\nnow: n > 0' },
+          locations: [{
+            physicalLocation: {
+              artifactLocation: { uri: 'src/lib.rt', uriBaseId: 'SRCROOT' },
+              region: { startLine: 1, startColumn: 1 },
+            },
+          }],
+        }],
+      }],
+    });
+  });
+
+  it('preserves a previous report and leaves a removal without a location on replacement', async () =>
+  {
+    const { before, after, machine } = await setUpPair({ '1.1.0': [scale], '1.0.0': [] });
+    const report = join(after, 'changes.sarif');
+    const args = ['--against', before, '--json', '--sarif', report];
+
+    await writeFile(report, 'previous');
+    expect(getSpecRunError(await machine.runDiff(args)).code).toBe('diff-report-exists');
+    expect(await readFile(report, 'utf8')).toBe('previous');
+    expect((await machine.runDiff([...args, '--overwrite'])).exitStatus).toBe(0);
+    expect(parseJsonText(await readFile(report, 'utf8'))).toMatchObject({
+      runs: [{ results: [{ ruleId: 'breaking-contract-change', locations: [] }] }],
+    });
+  });
+
+  it('records the absence of a baseline separately from an unchanged comparison', async () =>
+  {
+    const { before, after, machine } = await setUpPair({ '1.1.0': [scale], '1.0.0': [scale] });
+    const report = join(after, 'changes.sarif');
+    const args = ['--json', '--sarif', report];
+
+    expect(getSpecRunResult<DiffResult>(await machine.runDiff(args))).toMatchObject({
+      kind: 'no-published-version',
+      sarifFile: report,
+    });
+    expect(parseJsonText(await readFile(report, 'utf8'))).toMatchObject({
+      runs: [{ properties: { compared: false, changes: 0, exitStatus: 0 }, results: [] }],
+    });
+    expect((await machine.runDiff([...args, '--against', before, '--overwrite'])).exitStatus).toBe(0);
+    expect(parseJsonText(await readFile(report, 'utf8'))).toMatchObject({
+      runs: [{ properties: { compared: true, changes: 0, exitStatus: 0 }, results: [] }],
+    });
   });
 
   it.each([
