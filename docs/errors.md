@@ -245,6 +245,7 @@ A package that is refused, undecided, or uncheckable is a result of `bell check`
 
 ## Test report errors
 
+- `diff-report-exists` means that [bell diff --sarif](/docs/comparing-contracts#save-a-sarif-report) found a file at the requested path. Choose another path or add `--overwrite` to replace that file.
 - `lint-report-exists` means that [bell lint --sarif](/docs/linting#save-a-sarif-report) found a file at the requested path. Choose another path or add `--overwrite` to replace that file.
 - `strength-report-exists` means that [bell strength --sarif](/docs/contract-strength#save-a-sarif-report) found a file at the requested path. Choose another path or add `--overwrite` to replace that file.
 - `test-report-exists` means that [bell test --junit](/docs/testing#save-a-junit-report) found a file at the requested path. Choose another path or add `--overwrite` to replace that file.

@@ -106,6 +106,8 @@ const youngProgramOptions = {
   },
 } as const satisfies CommandOptions;
 
+export type SarifCommand = 'diff' | 'lint' | 'strength';
+
 const sarifOptions = {
   sarif: {
     type: 'string',
@@ -514,8 +516,9 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Show what a caller can no longer rely on from one version of a package to another, by the contracts.',
     usage:
-      'bell diff [--fail-on-weaker] [--against <folder> | --against-version <version> | <name>@<version> [<name>@<version>]]',
+      'bell diff [--fail-on-weaker] [--sarif <file> [--overwrite]] [--against <folder> | --against-version <version> | <name>@<version> [<name>@<version>]]',
     options: {
+      ...sarifOptions,
       'against-version': {
         type: 'string',
         default: null,

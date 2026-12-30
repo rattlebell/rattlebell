@@ -1,5 +1,8 @@
 import type { SourcePlace } from '@rattlebell/contract/checks';
+import type { SarifCommand } from '@rattlebell/contract/commands';
 import type { Version } from '@rattlebell/contract/versions';
+
+import { commandCatalogue } from '@rattlebell/contract/commands';
 
 type SarifFinding = {
   ruleId: string;
@@ -26,7 +29,7 @@ const toSourceUri = (path: string): string | null =>
 };
 
 export const formatSarif = (params: {
-  command: 'lint' | 'strength';
+  command: SarifCommand;
   bellVersion: Version;
   findings: SarifFinding[];
   properties?: Record<string, number | boolean>;
@@ -53,7 +56,7 @@ export const formatSarif = (params: {
     };
   });
 
-  const guide = params.command === 'lint' ? 'linting' : 'contract-strength';
+  const guide = commandCatalogue[params.command].guide.slug;
   const report = {
     $schema: 'https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/schemas/sarif-schema-2.1.0.json',
     version: '2.1.0',

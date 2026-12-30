@@ -86,6 +86,7 @@ export const bellErrorStatus = {
   'invalid-package-folder': null,
   'tarball-exists': null,
   'docs-exists': null,
+  'diff-report-exists': null,
   'lint-report-exists': null,
   'strength-report-exists': null,
   'test-report-exists': null,
