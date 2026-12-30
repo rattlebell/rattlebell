@@ -264,17 +264,25 @@ describe('createRegistryClient', () =>
     expect(seen).toEqual([]);
   });
 
-  it('reads a tarball at the path of the registry layout, with no token', async () =>
+  it.each([
+    { isCi: false, url: 'https://r.test/registry/tarballs/acme__file_path/1.2.3.tgz' },
+    { isCi: true, url: 'https://r.test/registry/ci/tarballs/acme__file_path/1.2.3.tgz' },
+  ])('reads a tarball at the path of the registry layout, with no token, where isCi is $isCi', async (testCase) =>
   {
     const { client, seen } = createSpecClient([new Response('bytes'), new Response('', { status: 404 })], 'bell_cli_x');
-    const tarball = { name: parseNameOrThrow('acme__file_path'), version: versionSchema.parse('1.2.3') };
+    const tarball = {
+      name: parseNameOrThrow('acme__file_path'),
+      version: versionSchema.parse('1.2.3'),
+      isCi: testCase.isCi,
+    };
 
     const found = await client.fetchTarball(tarball);
     const missing = await client.fetchTarball(tarball);
 
     expect(found.success ? await found.value.text() : '').toBe('bytes');
     expect(missing.success ? '' : missing.error.code).toBe('not-found');
-    expect(seen[0]?.url).toBe('https://r.test/registry/tarballs/acme__file_path/1.2.3.tgz');
+    expect(missing.success ? '' : missing.error.message).toContain(` ${testCase.url} `);
+    expect(seen.map((request) => request.url)).toEqual([testCase.url, testCase.url]);
     expect(seen[0]?.init.headers).toBeUndefined();
   });
 
@@ -308,6 +316,7 @@ describe('createRegistryClient', () =>
     const tarball = await client.fetchTarball({
       name: parseNameOrThrow('json'),
       version: versionSchema.parse('1.2.3'),
+      isCi: false,
     });
     const archive = await client.fetchToolchainArchive(proofKit);
 
@@ -507,7 +516,11 @@ describe('createRegistryClient', () =>
       download: 'tarball',
       fetchArchive: (client) =>
       {
-        return client.fetchTarball({ name: parseNameOrThrow('json'), version: versionSchema.parse('1.2.3') });
+        return client.fetchTarball({
+          name: parseNameOrThrow('json'),
+          version: versionSchema.parse('1.2.3'),
+          isCi: false,
+        });
       },
     },
   ])('cancels the body of a refusal it does not read, of a $download', async (testCase) =>

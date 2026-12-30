@@ -13,6 +13,7 @@ import { formatCompilerText } from './compilers.ts';
 import { bellErrorSchema } from './errors.ts';
 import { parseJsonText } from './json-text.ts';
 import {
+  buildCiTarballPath,
   buildCompilerArchivePath,
   buildProofKitArchivePath,
   buildTarballPath,
@@ -39,7 +40,8 @@ type RouteGroupClients = {
 
 export type RegistryClient = RouteGroupClients & {
   // The answer whose body is the tarball, read from the bucket of the registry.
-  fetchTarball: (params: { name: PackageName; version: Version; }) => Promise<BellResult<Response>>;
+  // isCi asks at the path by which the registry tells a download of CI.
+  fetchTarball: (params: { name: PackageName; version: Version; isCi: boolean; }) => Promise<BellResult<Response>>;
   /** @deprecated Replaced by fetchCompilerArchive. */
   fetchToolchainArchive: (toolchain: ToolchainIdentity) => Promise<BellResult<Response>>;
   /** @deprecated Replaced by fetchCompilerArchive. */
@@ -565,9 +567,13 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
     ...buildRouteGroupClients(params),
     fetchTarball: async (tarball): Promise<BellResult<Response>> =>
     {
+      const path = tarball.isCi
+        ? buildCiTarballPath(tarball.name, tarball.version)
+        : buildTarballPath(tarball.name, tarball.version);
+
       return fetchServedFile({
         fetch: params.fetch,
-        url: `${params.baseUrl}${buildTarballPath(tarball.name, tarball.version)}`,
+        url: `${params.baseUrl}${path}`,
         buildUnansweredError: buildUnreachableError,
         readRefusedError: (address, answer) =>
         {

@@ -6,11 +6,14 @@ import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from './locked-packages.ts';
 import type { PackageStore } from './store.ts';
 
+import { isCiEnvironment } from './ci-environment.ts';
 import { startCountedActivity } from './counted-activity.ts';
 import { findNotStoredError } from './offline.ts';
 import { formatPackageArgument } from './package-arguments.ts';
 
-type DownloadContext = Pick<CommandContext, 'registry' | 'store' | 'report' | 'offline'>;
+export type TarballFetchContext = Pick<CommandContext, 'registry' | 'store' | 'env'>;
+
+export type DownloadContext = TarballFetchContext & Pick<CommandContext, 'report' | 'offline'>;
 
 const TARBALL_FETCH_CONCURRENCY = 8;
 
@@ -42,15 +45,17 @@ export const findMissingTarballTexts = async (
   return (await findMissingTarballs(store, versions)).map(formatTarballText);
 };
 
-export const fetchTarballIntoStore = async (params: {
-  context: Pick<DownloadContext, 'registry' | 'store'>;
+const fetchTarballAtPath = async (params: {
+  context: TarballFetchContext;
   tarball: LockedRegistryVersion;
+  isCi: boolean;
 }): Promise<BellResult<null>> =>
 {
   const archive = toServedFileStream({
     answer: await params.context.registry.fetchTarball({
       name: params.tarball.name,
       version: params.tarball.version,
+      isCi: params.isCi,
     }),
     fileText: formatTarballText(params.tarball),
   });
@@ -73,6 +78,26 @@ export const fetchTarballIntoStore = async (params: {
   }
 
   return { success: true, value: null };
+};
+
+export const fetchTarballIntoStore = async (params: {
+  context: TarballFetchContext;
+  tarball: LockedRegistryVersion;
+}): Promise<BellResult<null>> =>
+{
+  if (isCiEnvironment(params.context.env))
+  {
+    const marked = await fetchTarballAtPath({ context: params.context, tarball: params.tarball, isCi: true });
+
+    // The mark serves the count of downloads alone, so no failure of it may fail an install. Any failure counts, since a
+    // registry can fail to serve the path in many ways: a 403, a 502 of a proxy, or a web page with status 200.
+    if (marked.success)
+    {
+      return marked;
+    }
+  }
+
+  return fetchTarballAtPath({ context: params.context, tarball: params.tarball, isCi: false });
 };
 
 // After the first failure no item starts; the running ones are awaited, and the first failure is the answer.
