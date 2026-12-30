@@ -11,7 +11,7 @@ import type { SpecPackageVersionParams } from '@rattlebell/contract/package-docu
 import type { ContractsOutcome } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
-import type { VersionsComparison } from '../resolve/contracts/contract-change.ts';
+import type { VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { VersionFixes } from '../resolve/version-fixes.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';

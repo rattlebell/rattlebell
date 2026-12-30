@@ -12,7 +12,7 @@ import {
   formatVariant,
   isTuple,
 } from './contract-text.ts';
-import { buildSpecClause, buildSpecField, buildSpecFunction } from './contracts/contracts.fixtures.ts';
+import { buildSpecClause, buildSpecField, buildSpecFunction } from './contracts.fixtures.ts';
 
 const parseVariant = (fields: ReturnType<typeof buildSpecField>[]): OfferedVariant =>
 {

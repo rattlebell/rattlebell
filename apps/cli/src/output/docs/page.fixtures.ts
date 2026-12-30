@@ -1,6 +1,6 @@
-import type { DocsEntry, DocsPage } from '../../resolve/docs/page.ts';
+import { buildSpecTypeUse } from '@rattlebell/contracts-comparison/contracts.fixtures';
 
-import { buildSpecTypeUse } from '../../resolve/contracts/contracts.fixtures.ts';
+import type { DocsEntry, DocsPage } from '../../resolve/docs/page.ts';
 
 export const buildSpecEntry = (fields: Partial<DocsEntry> = {}): DocsEntry =>
 {

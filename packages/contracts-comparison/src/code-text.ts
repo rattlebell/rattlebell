@@ -1,6 +1,6 @@
 import type { TextPieceRange } from './logic-text.ts';
 
-import { findBlockCommentEnd, findPlainEnd, matchAt } from './logic-text.ts';
+import { codeClosersByOpener, findBlockCommentEnd, findPlainEnd, matchAt } from './logic-text.ts';
 
 // The text of Rattle, as deep as a reader of its names needs it: its comments, its literals, and its lifetimes, none of
 // which holds a name of the code.
@@ -24,6 +24,9 @@ export const codeLiteralPattern = new RegExp(
 );
 
 export const lifetimePattern = /'[a-z_]\w*/isu;
+
+// A map, since a word of foreign text can be the name of a property every object has.
+export const closingBracketsByOpening = new Map<string, string>([...Object.entries(codeClosersByOpener), ['<', '>']]);
 
 const codePiecePattern = new RegExp(
   [

@@ -1,5 +1,10 @@
-import { codeLiteralPattern, lifetimePattern, lineCommentPattern } from '../code-text.ts';
-import { codeClosersByOpener, findBlockCommentEnd, matchAt, readLogicPiece } from '../logic-text.ts';
+import { codeLiteralPattern, lifetimePattern, lineCommentPattern } from '@rattlebell/contracts-comparison/code-text';
+import {
+  codeClosersByOpener,
+  findBlockCommentEnd,
+  matchAt,
+  readLogicPiece,
+} from '@rattlebell/contracts-comparison/logic-text';
 
 // The tokens of Rattle code, as deep as a change of a function body needs them: brackets are matched, comments left out,
 // and types not told from expressions.

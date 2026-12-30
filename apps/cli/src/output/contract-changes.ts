@@ -1,6 +1,3 @@
-import { formatCompilerText, isSameCompiler } from '@rattlebell/contract/compilers';
-import { toOneLine } from '@rattlebell/contract/foreign-text';
-
 import type {
   ChangedPart,
   ContractChange,
@@ -10,8 +7,12 @@ import type {
   PromiseName,
   PromiseStep,
   TypePartKind,
-  VersionsComparison,
-} from '../resolve/contracts/contract-change.ts';
+} from '@rattlebell/contracts-comparison/contract-change';
+
+import { formatCompilerText, isSameCompiler } from '@rattlebell/contract/compilers';
+import { toOneLine } from '@rattlebell/contract/foreign-text';
+
+import type { VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
 import type { Block, DetailedLine, OutputReader, RichText } from './blocks.ts';
 import type { FindingGroup } from './finding-blocks.ts';
 

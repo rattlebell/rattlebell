@@ -20,6 +20,7 @@ import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fi
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
+import { buildSpecClause, buildSpecFunction } from '@rattlebell/contracts-comparison/contracts.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import {
   buildContradictingRootRanges,
@@ -29,7 +30,6 @@ import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
 import { buildInterruptibleContext } from '../lib/interruptible-context.ts';
 import { buildSpecPublishedBisectInputs } from '../resolve/bisect/bisect.fixtures.ts';
-import { buildSpecClause, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specListedRelease, specLockedRelease } from '../testing/compiler-release.ts';

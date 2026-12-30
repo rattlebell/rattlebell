@@ -51,26 +51,27 @@ code --extensionDevelopmentPath="$PWD/apps/vscode/dist/extension"
 
 The repository is a pnpm workspace.
 
-| Path                     | What it holds                                                     |
-| ------------------------ | ----------------------------------------------------------------- |
-| `apps/cli`               | the command `bell`, published to npm as `rattlebell`              |
-| `apps/checker`           | the platform checker: proves one published version                |
-| `apps/kit-publisher`     | the hourly job that publishes the proof kits as GitHub releases   |
-| `apps/vscode`            | the extension for VS Code: helps to edit `rattlebell.json`        |
-| `packages/contract`      | the formats that cross a boundary, and the client of the registry |
-| `packages/resolver`      | the search for dependency versions, and what a range takes        |
-| `packages/proof-system`  | the way to prove, build, test, format, and read a project         |
-| `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
-| `packages/child-process` | the runner of a child process, for every app                      |
-| `packages/release`       | the release of an app: bundle, executable, notices, release tag   |
-| `examples`               | three small packages of Rattle source                             |
-| `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
-| `packaging`              | the manifests a release writes, and `package.nix`, kept by hand   |
-| `flake.nix`              | `bell` as a package of Nix                                        |
-| `plugins/rattlebell`     | the plugin for Claude Code: a skill and the MCP server            |
-| `.claude-plugin`         | the marketplace that offers this plugin                           |
-| `scripts`                | the check of the spelling of the name, and the run in WSL2        |
-| `.github`                | the workflows, the forms of issues, and the labels                |
+| Path                            | What it holds                                                     |
+| ------------------------------- | ----------------------------------------------------------------- |
+| `apps/cli`                      | the command `bell`, published to npm as `rattlebell`              |
+| `apps/checker`                  | the platform checker: proves one published version                |
+| `apps/kit-publisher`            | the hourly job that publishes the proof kits as GitHub releases   |
+| `apps/vscode`                   | the extension for VS Code: helps to edit `rattlebell.json`        |
+| `packages/contract`             | the formats that cross a boundary, and the client of the registry |
+| `packages/contracts-comparison` | what changed in the contracts from one version to another         |
+| `packages/resolver`             | the search for dependency versions, and what a range takes        |
+| `packages/proof-system`         | the way to prove, build, test, format, and read a project         |
+| `packages/archive`              | the tarballs of packages: pack, inspect, unpack                   |
+| `packages/child-process`        | the runner of a child process, for every app                      |
+| `packages/release`              | the release of an app: bundle, executable, notices, release tag   |
+| `examples`                      | three small packages of Rattle source                             |
+| `docs`                          | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
+| `packaging`                     | the manifests a release writes, and `package.nix`, kept by hand   |
+| `flake.nix`                     | `bell` as a package of Nix                                        |
+| `plugins/rattlebell`            | the plugin for Claude Code: a skill and the MCP server            |
+| `.claude-plugin`                | the marketplace that offers this plugin                           |
+| `scripts`                       | the check of the spelling of the name, and the run in WSL2        |
+| `.github`                       | the workflows, the forms of issues, and the labels                |
 
 The registry behind [rattlebell.com](https://rattlebell.com), its API and its website, is not open source. An issue about it is welcome here all the same.
 
@@ -82,11 +83,13 @@ flowchart LR
   checker["apps/checker"]
   kitPublisher["apps/kit-publisher"]
   vscode["apps/vscode"]
+  contractsComparison["packages/contracts-comparison"]
   resolver["packages/resolver"]
   proofSystem["packages/proof-system"]
   registry(["the registry"])
   cargoRattle(["cargo-rattle<br>and the formatters"])
 
+  cli --> contractsComparison
   cli --> resolver
   cli --> proofSystem
   checker --> proofSystem

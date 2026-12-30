@@ -1,0 +1,26 @@
+{
+  "name": "@rattlebell/contracts-comparison",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./code-text": "./src/code-text.ts",
+    "./compare-contracts": "./src/compare-contracts.ts",
+    "./contract-change": "./src/contract-change.ts",
+    "./contract-text": "./src/contract-text.ts",
+    "./contracts.fixtures": "./src/contracts.fixtures.ts",
+    "./logic-text": "./src/logic-text.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@rattlebell/contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@rattlebell/proof-system": "workspace:*",
+    "zod": "4.5.4"
+  }
+}

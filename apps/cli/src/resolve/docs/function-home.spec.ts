@@ -1,10 +1,11 @@
-import type { SpecFunctionFields } from '../contracts/contracts.fixtures.ts';
+import type { SpecFunctionFields } from '@rattlebell/contracts-comparison/contracts.fixtures';
+
 import type { FunctionHome } from './function-home.ts';
 
+import { buildSpecFunction } from '@rattlebell/contracts-comparison/contracts.fixtures';
 import { expect, it } from 'vitest';
 
 import { recordedDocuments } from '../../testing/recorded-documents.ts';
-import { buildSpecFunction } from '../contracts/contracts.fixtures.ts';
 import { findFunctionHome } from './function-home.ts';
 
 const { shapes } = recordedDocuments;

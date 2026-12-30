@@ -1,6 +1,13 @@
 import type { OfferedClause, OfferedType, TypeUse } from '@rattlebell/contract/contracts-document';
 
-import { formatClauseName, formatFieldType, formatGenerics, formatVariant, isTuple } from '../contract-text.ts';
+import {
+  formatClauseName,
+  formatFieldType,
+  formatGenerics,
+  formatVariant,
+  isTuple,
+} from '@rattlebell/contracts-comparison/contract-text';
+
 import { getLastSegment } from '../rattle-paths.ts';
 
 // What the document holds in parts, written as Rattle writes it.

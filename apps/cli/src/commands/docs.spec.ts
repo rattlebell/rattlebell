@@ -7,8 +7,8 @@ import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecMachine } from '../testing/locked-project.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { buildSpecContracts, buildSpecFunction } from '@rattlebell/contracts-comparison/contracts.fixtures';
 
-import { buildSpecContracts, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecContractsDocument, serveSpecContracts } from '../testing/contracts.ts';

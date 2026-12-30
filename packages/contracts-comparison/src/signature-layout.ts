@@ -1,5 +1,5 @@
-import { codeClosersByOpener } from '../logic-text.ts';
-import { closingBracketsByOpening } from '../rattle-paths.ts';
+import { closingBracketsByOpening } from './code-text.ts';
+import { codeClosersByOpener } from './logic-text.ts';
 
 type OpenList = {
   closingText: string;

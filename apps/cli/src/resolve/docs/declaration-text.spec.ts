@@ -1,9 +1,9 @@
 import type { OfferedClause, OfferedType } from '@rattlebell/contract/contracts-document';
 
+import { buildSpecEnum, buildSpecField, buildSpecStruct } from '@rattlebell/contracts-comparison/contracts.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import { recordedDocuments } from '../../testing/recorded-documents.ts';
-import { buildSpecEnum, buildSpecField, buildSpecStruct } from '../contracts/contracts.fixtures.ts';
 import { formatClause, formatTypeDeclaration } from './declaration-text.ts';
 
 const allDocuments = Object.values(recordedDocuments);

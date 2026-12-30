@@ -5,8 +5,8 @@ import type { ContractChangeTier, FunctionChangeDetail, JudgedChange } from './c
 import type { GenericPositions } from './generic-names.ts';
 import type { ComparedPart, PartText, PartTiers } from './part-changes.ts';
 
-import { formatGenerics } from '../contract-text.ts';
 import { compareClauses } from './clause-changes.ts';
+import { formatGenerics } from './contract-text.ts';
 import { listRenameChanges, matchGenerics, toPositionalText } from './generic-names.ts';
 import { compareParts } from './part-changes.ts';
 import { comparePromises, hasIoPromise, isIoPromise } from './promise-changes.ts';

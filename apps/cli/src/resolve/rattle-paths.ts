@@ -1,13 +1,11 @@
 // What the paths of a contracts document are made of. The compiler wrote them over names of a stranger, so each function
 // takes any text, in linear time.
 
+import { closingBracketsByOpening } from '@rattlebell/contracts-comparison/code-text';
+
 import { findClosestName } from '../lib/closest-name.ts';
-import { codeClosersByOpener } from './logic-text.ts';
 
 export const PATH_SEPARATOR = '::';
-
-// A map, since a word of foreign text can be the name of a property every object has.
-export const closingBracketsByOpening = new Map<string, string>([...Object.entries(codeClosersByOpener), ['<', '>']]);
 
 const closingBrackets = new Set(closingBracketsByOpening.values());
 

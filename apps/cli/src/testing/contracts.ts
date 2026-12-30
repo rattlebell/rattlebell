@@ -3,8 +3,7 @@ import type { ContractsOutcomeLoaded } from '@rattlebell/proof-system/proof-syst
 
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
-
-import { buildSpecContracts, buildSpecFunction } from '../resolve/contracts/contracts.fixtures.ts';
+import { buildSpecContracts, buildSpecFunction } from '@rattlebell/contracts-comparison/contracts.fixtures';
 
 const specBuiltDocument = buildSpecContracts({
   name: 'acme__http',
