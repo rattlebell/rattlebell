@@ -1,5 +1,6 @@
 import type { ProofSystemIdentity } from '@rattlebell/contract/checks';
 import type { BellError, BellResult, Result } from '@rattlebell/contract/errors';
+import type { FunctionStrength } from '@rattlebell/contract/strength-command';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import type { CheckRun } from './cargo-rattle/check-report.ts';
@@ -37,6 +38,8 @@ import type {
   SourceError,
   SourceLint,
   SourcesRejected,
+  StrengthOutcome,
+  StrengthRun,
   TestAnswer,
   TestOutcome,
   TestRun,
@@ -49,7 +52,13 @@ import { formatChildProcessOutcome } from '@rattlebell/child-process/child-proce
 import { stopSignals } from '@rattlebell/child-process/interrupt';
 import { compareVersions, versionSchema } from '@rattlebell/contract/versions';
 
-import { readBuildRefusal, readCheckOutcome, readTestRefusal, toSourcesRejected } from './cargo-rattle/build-answer.ts';
+import {
+  readBuildRefusal,
+  readCheckOutcome,
+  readStrengthRejection,
+  readTestRefusal,
+  toSourcesRejected,
+} from './cargo-rattle/build-answer.ts';
 import { buildCheckReportReader } from './cargo-rattle/check-report.ts';
 import {
   addDocComments,
@@ -85,11 +94,13 @@ import { buildRejectedFindings, unknownFindings } from './cargo-rattle/proof-fin
 import { getProofKitPath, getRecipePath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
 import { parseProofRecord, PROOF_RECORD_PATH, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
+import { readStrengthEntry } from './cargo-rattle/strength-report.ts';
 import { readTestList } from './cargo-rattle/test-list.ts';
 import { listToolTestTargets, readDocTestReport, readTestReport } from './cargo-rattle/test-report.ts';
 import { getToolFolders, getToolPlaces, joinToolPath } from './cargo-rattle/tool-places.ts';
 import {
   buildProofToolProject,
+  buildRootToolProject,
   buildTestToolProject,
   buildToolProject,
   correctProvingLine,
@@ -119,10 +130,18 @@ export const cargoRattleIdentity: ProofSystemIdentity = { name: 'cargo-rattle', 
 // The first compiler whose tool runs tests by itself. The one of an earlier release only starts Bazel for them.
 export const cargoRattleFirstTestingVersion = versionSchema.parse('0.1.0-preview.4');
 
+// The first tool with strength and its JSON answers.
+export const cargoRattleFirstStrengthVersion = versionSchema.parse('0.1.0-preview.4');
+
 // A compiler without a version counts as too old.
 export const canCompilerRunTests = (compilerVersion: Version | null): boolean =>
 {
   return compilerVersion !== null && compareVersions(compilerVersion, cargoRattleFirstTestingVersion) >= 0;
+};
+
+export const canCompilerMeasureStrength = (compilerVersion: Version | null): boolean =>
+{
+  return compilerVersion !== null && compareVersions(compilerVersion, cargoRattleFirstStrengthVersion) >= 0;
 };
 
 // The command is one of the tool or a step of the compiler, as a person starts it.
@@ -546,10 +565,10 @@ const listBuiltPrograms = (programs: ToolCrateProgram[], folders: ToolFolders, m
   });
 };
 
-// Why a command of a build did not end well: the errors of the sources, the timeout, or an error of the machine.
+// Check the sources after a command that prints its errors for a person alone.
 const explainFailedBuild = async (params: {
   host: ToolHost;
-  run: BuildRun;
+  run: RunFolders;
   toolProject: ToolProject;
   bound: RunBound;
   // The one that did not end well.
@@ -647,16 +666,15 @@ const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<B
   };
 };
 
-const buildTooOldError = (compilerVersion: Version | null): BellError =>
+const buildTooOldError = (compilerVersion: Version | null, first: Version, action: string): BellError =>
 {
   const versionText = compilerVersion === null ? 'without a version' : compilerVersion;
 
   return {
     code: 'toolchain-too-old',
     message:
-      `The toolchain of the project has the compiler ${versionText}, and only ${cargoRattleFirstTestingVersion} and newer ones run tests.`,
-    fix:
-      `Use a toolchain of the version ${cargoRattleFirstTestingVersion} or a newer one, then run the same command again.`,
+      `The toolchain of the project has the compiler ${versionText}, and only ${first} and newer ones ${action}.`,
+    fix: `Use a toolchain of the version ${first} or a newer one, then run the same command again.`,
   };
 };
 
@@ -847,7 +865,7 @@ const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<Tes
 
   if (!canCompilerRunTests(compilerVersion))
   {
-    return { success: false, error: buildTooOldError(compilerVersion) };
+    return { success: false, error: buildTooOldError(compilerVersion, cargoRattleFirstTestingVersion, 'run tests') };
   }
 
   const opened = await openProject(buildTestToolProject(run.project, run.testFiles), run);
@@ -1137,6 +1155,99 @@ const lintProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<Li
   }
 };
 
+// The tool emits a line per public function and no final count. Only a successful exit gives an answer.
+const measureStrength = async (host: ToolHost, run: StrengthRun): Promise<BellResult<StrengthOutcome>> =>
+{
+  const compilerVersion = run.toolchain.compiler.version;
+
+  if (!canCompilerMeasureStrength(compilerVersion))
+  {
+    return {
+      success: false,
+      error: buildTooOldError(compilerVersion, cargoRattleFirstStrengthVersion, 'check contract strength'),
+    };
+  }
+
+  const bound = startRunBound(run.timeoutSeconds);
+  const proofKitError = await findProofKitError(run.toolchain);
+
+  if (proofKitError !== null)
+  {
+    return { success: false, error: proofKitError };
+  }
+
+  const project = buildRootToolProject(run.project);
+  const opened = await openProject(project, run);
+
+  if (opened.kind === 'ended')
+  {
+    return opened.result;
+  }
+
+  const command = 'cargo-rattle strength';
+  const functions: FunctionStrength[] = [];
+  let unreadable = false;
+  const result = await runTool({
+    host: host,
+    run: run,
+    toolArguments: ['strength', '--message-format', 'json', ...run.names.map((name) => `--function=${name}`)],
+    bound: bound,
+    reportLine: (line) => reportToolLine(run, line),
+    takeOutputLine: (line) =>
+    {
+      const entry = readStrengthEntry(project, line);
+
+      if (entry === null)
+      {
+        unreadable = true;
+      }
+      else
+      {
+        functions.push(entry);
+      }
+    },
+  });
+
+  if (!result.success)
+  {
+    return result;
+  }
+
+  const { end } = result.value;
+  if (end.kind !== 'exited' || end.exitCode !== 0)
+  {
+    if (end.kind === 'exited')
+    {
+      const rejected = readStrengthRejection({
+        toolProject: project,
+        projectFolderPath: getToolPlaces(host, run).folders.projectFolderPath,
+        errorLines: result.value.errorLines,
+      });
+
+      if (rejected !== null)
+      {
+        return { success: true, value: rejected };
+      }
+    }
+
+    return explainFailedBuild({
+      host: host,
+      run: run,
+      toolProject: project,
+      bound: bound,
+      commandText: command,
+      build: result.value,
+    });
+  }
+
+  if (unreadable)
+  {
+    return { success: false, error: buildToolError(command, 'it gave an unreadable answer about a function') };
+  }
+
+  return { success: true, value: { kind: 'measured', functions: functions } };
+};
+
 // The proof system of a release of the Rattle Foundation: the tool cargo-rattle, which stands beside its compiler in the
 // folder of the toolchain.
 export const createCargoRattle = (host: ToolHost): ProofSystem =>
@@ -1152,5 +1263,6 @@ export const createCargoRattle = (host: ToolHost): ProofSystem =>
     loadCrateFunctions: (run) => loadCrateFunctions(buildRunHost(host, run), run),
     formatSources: (run) => formatSources(host, run),
     lintProject: (run) => lintProject(buildRunHost(host, run), run),
+    measureStrength: (run) => measureStrength(buildRunHost(host, run), run),
   };
 };

@@ -38,7 +38,12 @@ import { SPEC_BUILD_ARCHIVE, SPEC_PROOF_KIT_ARCHIVE } from '@rattlebell/contract
 import { internalCrateFolderNameSchema, programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import { canCompilerRunTests, cargoRattleIdentity, createCargoRattle } from '../cargo-rattle.ts';
+import {
+  canCompilerMeasureStrength,
+  canCompilerRunTests,
+  cargoRattleIdentity,
+  createCargoRattle,
+} from '../cargo-rattle.ts';
 import { buildSpecCrateFunction } from '../crate-function.fixtures.ts';
 import { loadPackageTestFiles } from '../package/tests.ts';
 import { getRootCrate } from '../proof-project.ts';
@@ -125,7 +130,14 @@ export type SampleRun = {
 // Whether the tool of the release has the command of the sample.
 export const isSampleRunOfVersion = (sampleRun: SampleRun, version: RecordedVersion): boolean =>
 {
-  return sampleRun.method !== 'testProject' || canCompilerRunTests(versionSchema.parse(version));
+  const compilerVersion = versionSchema.parse(version);
+
+  if (sampleRun.method === 'measureStrength')
+  {
+    return canCompilerMeasureStrength(compilerVersion);
+  }
+
+  return sampleRun.method !== 'testProject' || canCompilerRunTests(compilerVersion);
 };
 
 export const RUN_TIMEOUT_SECONDS = 300;
@@ -1740,6 +1752,83 @@ pub fn raise(volume: u8) -> u8
   }),
 ];
 
+const strengthRuns: SampleRun[] = [
+  buildProjectSample({
+    title: 'locates an invalid field in a contract the build accepts',
+    recordingName: 'contract-strength-rejected',
+    packages: [
+      buildGreetingPackage(`pub struct Byte(pub u8);
+impl Byte {
+    #[total]
+    pub fn value(&self) -> u8
+        ensures { result ≡ self.0 }
+    {
+        self.0
+    }
+}
+`),
+    ],
+    method: 'measureStrength',
+    expected: buildSpecSourcesRejected({
+      crateName: greetingName,
+      message:
+        'record `RattleOwnership.References.RefValue` has no field `0` — the fields that can be named here are `now`',
+      place: { path: 'src/lib.rt', line: 5, column: 32 },
+    }),
+  }),
+  buildProjectSample({
+    title: 'distinguishes fixed loose and open contracts of the root alone',
+    recordingName: 'contract-strength',
+    packages: [
+      greetingPackage,
+      buildShoutPackage(`pub fn twice(v: u8) -> u8
+    requires { v < 128 }
+    ensures { result ≡ v + v }
+{
+    v + v
+}
+
+// strength: loose: leave the representation free
+pub fn choice() -> bool { true }
+
+pub fn nothing() {}
+`),
+    ],
+    method: 'measureStrength',
+    expected: {
+      success: true,
+      value: {
+        kind: 'measured',
+        functions: [
+          {
+            name: 'twice',
+            place: { path: 'src/lib.rt', line: 1, column: 1 },
+            total: false,
+            markedLoose: null,
+            verdict: 'fixed',
+          },
+          {
+            name: 'choice',
+            place: { path: 'src/lib.rt', line: 9, column: 1 },
+            total: false,
+            markedLoose: 'leave the representation free',
+            verdict: 'loose',
+            witness: { inputs: '', first: 'result = false', second: 'result = true' },
+          },
+          {
+            name: 'nothing',
+            place: { path: 'src/lib.rt', line: 11, column: 1 },
+            total: false,
+            markedLoose: null,
+            verdict: 'open',
+            reason: 'it returns nothing and changes no `&mut` parameter',
+          },
+        ],
+      },
+    },
+  }),
+];
+
 export const sampleRuns: SampleRun[] = [
   ...proofRuns,
   ...buildRuns,
@@ -1747,6 +1836,7 @@ export const sampleRuns: SampleRun[] = [
   ...contractsRejectedRuns,
   ...functionsRuns,
   ...lintRuns,
+  ...strengthRuns,
 ];
 
 // As much of the recipe of a proof kit as the adapter reads.
@@ -1871,7 +1961,7 @@ export const runSample = async (params: {
     pythonPath: params.pythonPath,
     startTool: params.tool.startTool,
   });
-  const result = await proofSystem[params.sampleRun.method](run);
+  const result = await proofSystem[params.sampleRun.method]({ ...run, names: [] });
 
   return {
     result: result,

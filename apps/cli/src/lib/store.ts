@@ -100,6 +100,7 @@ export type ProjectWorkFolder = {
   name:
     | 'prove'
     | 'lint'
+    | 'strength'
     | 'test'
     | 'mutate'
     | 'contracts'

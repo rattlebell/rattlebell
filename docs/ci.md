@@ -168,7 +168,9 @@ To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is 
 
 On GitHub Actions, `bell check` and `bell prove` write an error annotation for each open goal the proof lists and each source the compiler rejects. Findings in your project come first and point to the source line when the compiler gives a location. A finding in a dependency names that package on the step, even if your project has a file at the same path. The log still gives the full report. With `--json` there are no annotations.
 
-To find what the contracts leave open, a job of its own can run `bell mutate --fail-on-survivors`. On GitHub Actions, [bell mutate](/docs/mutating#use-in-ci) marks surviving and undecided changes in the source and a timeout on the step. The annotations are warnings by default and errors with `--fail-on-survivors`.
+To check whether public contracts allow different outcomes for the same inputs, run [bell strength](/docs/contract-strength#exit-status) with `--fail-on-loose`. The job accepts a deliberate choice marked with a reason. It fails on an unmarked choice, an open question or an empty result.
+
+To see which changes to the code pass the proof, a job of its own can run `bell mutate --fail-on-survivors`. On GitHub Actions, [bell mutate](/docs/mutating#use-in-ci) marks surviving and undecided changes in the source and a timeout on the step. The annotations are warnings by default and errors with `--fail-on-survivors`.
 
 Building, proving, linting, comparing or [documenting](/docs/documenting) contracts, and [bell capabilities](/docs/capabilities) hand the source of every package to the compiler, with the rights of the job, and a test runs code of those packages. `bell add`, `bell update`, and `bell audit --fix` hand it the changed packages where the runner holds the toolchain. So give a job that runs on a pull request from a fork no secret and no `id-token: write`; see [Security](/docs/security#building-and-proving-a-package).
 

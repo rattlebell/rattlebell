@@ -23,8 +23,10 @@ import { findIllegalInstructionError } from './docker/faults.ts';
 import { compilerContainerFolders, isolatedDockerReach } from './docker/run.ts';
 import { buildToolchainVolumeNames } from './docker/toolchain-volume.ts';
 
-// The first compiler the proof system runs tests with.
-export { cargoRattleFirstTestingVersion as firstTestingCompilerVersion } from '@rattlebell/proof-system/cargo-rattle';
+export {
+  cargoRattleFirstStrengthVersion as firstStrengthCompilerVersion,
+  cargoRattleFirstTestingVersion as firstTestingCompilerVersion,
+} from '@rattlebell/proof-system/cargo-rattle';
 
 // One container at a time works on each work folder, and a run removes the one a killed run left.
 const buildContainerName = (userId: number, workFolderPath: string): string =>
