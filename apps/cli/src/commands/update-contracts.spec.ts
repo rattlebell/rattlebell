@@ -274,7 +274,7 @@ warning  Promises less, or asks for more: 1 change in 1 package
   json 1.0.0 → 1.1.0: json::parse: clause ensures gone
     was: result >= 0
 This compares texts and proves nothing: whether a new clause implies the old one stays unknown
-Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause names
+Not compared: constants, statics, type aliases, traits, macros, what another crate declares, and the definitions a clause names
 warning  Could not read what 1 package may do
   json: The compiler ended early.
   Fix: Run \`bell capabilities\` again.
@@ -303,8 +303,8 @@ warning  Could not read what 1 package may do
       After the update, b update --registry https://r.test json takes 1.1.0 anyway
 
   This compares texts and proves nothing: whether a new clause implies the old one stays unknown
-  Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause
-  names
+  Not compared: constants, statics, type aliases, traits, macros, what another crate declares, and
+  the definitions a clause names
 `);
   });
 

@@ -73,8 +73,8 @@ Your own proof rests on the contracts of the functions you call. So `bell update
     it had
 
   This compares texts and proves nothing: whether a new clause implies the old one stays unknown
-  Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause
-  names
+  Not compared: constants, statics, type aliases, traits, macros, what another crate declares, and
+  the definitions a clause names
 ```
 
 The groups and their words are the first three of [bell diff](/docs/comparing-contracts#read-the-output), what breaks callers first. An unknown change is not a safe one: read both texts. A terminal shows up to five changes of a package in each group and names the call of `bell diff` for the rest; `--verbose` lists them all.
