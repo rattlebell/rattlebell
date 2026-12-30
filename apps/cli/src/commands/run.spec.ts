@@ -1589,6 +1589,19 @@ describe('runCommand with a program of a dependency', () =>
     const error = getSpecError(await runCommand.run(buildNamedInput('sync', { release: true }), project.context));
 
     expect(error.code).toBe('build-failed');
+    expect(error).toMatchObject({
+      rejectedSources: {
+        projectName: 'app',
+        projectFolder: project.projectFolderPath,
+        errors: [
+          {
+            crateName: 'acme__http',
+            message: 'nothing named `acme__http___codec` is in scope',
+            place: { path: 'bins/sync/src/main.rt', line: 1, column: 5 },
+          },
+        ],
+      },
+    });
     expect(error.message).toContain('the source of @acme/http 1.2.0');
     expect(error.message).toContain('@acme/http bins/sync/src/main.rt:1:5: nothing named');
     expect(error.fix).toMatch(

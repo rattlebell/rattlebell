@@ -293,7 +293,19 @@ describe('mutateCommand', () =>
     const run = await runSpecBellInContext(project.context, ['mutate', '--list', '--json']);
 
     expect(run.exitStatus).toBe(1);
-    expect(JSON.parse(run.stdout)).toMatchObject({ error: { code: 'build-failed' } });
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      ok: false,
+      error: {
+        code: 'build-failed',
+        rejectedSources: {
+          projectName: 'app',
+          projectFolder: project.projectFolderPath,
+          errors: [
+            { crateName: 'app', message: 'expected a pattern', place: null },
+          ],
+        },
+      },
+    });
     expect(run.stdout).toContain('expected a pattern');
     expect(run.stdout).toContain('bell mutate --list');
     expect(prover.proofRuns).toEqual([]);

@@ -4,6 +4,7 @@ import type { PlatformCheckRefusal } from './platform-checks.ts';
 
 import { bellErrorSchema } from './errors.ts';
 import { CHECK_GOAL_MAX_COUNT, CHECK_SOURCE_MESSAGE_MAX_LENGTH } from './limits.ts';
+import { packageNameSchema } from './names.ts';
 import {
   failedGoalSchema,
   platformCheckProvenanceSchema,
@@ -15,12 +16,27 @@ import { versionIdentitySchema } from './version-identity.ts';
 // When the oldest answer of the registry that a run offline took from the store was loaded; absent where it took none.
 const commandAsOfSchema = z.iso.datetime().optional();
 
+// Only the command knows the local project. An error from the registry carries no locations in the checkout.
+const commandErrorSchema = bellErrorSchema.extend({
+  rejectedSources: z.object({
+    projectName: packageNameSchema,
+    projectFolder: z.string().min(1),
+    errors: z.array(z.object({
+      crateName: packageNameSchema,
+      message: z.string(),
+      place: sourcePlaceSchema.nullable(),
+    })).min(1),
+  }).optional(),
+});
+
+export type CommandError = z.infer<typeof commandErrorSchema>;
+
 // The one JSON object a command of bell writes to stdout under --json: its result, or the error it ended with.
 export const buildCommandJsonDocumentSchema = <TResult extends z.ZodType>(resultSchema: TResult) =>
 {
   return z.discriminatedUnion('ok', [
     z.object({ ok: z.literal(true), result: resultSchema, asOf: commandAsOfSchema }),
-    z.object({ ok: z.literal(false), error: bellErrorSchema, asOf: commandAsOfSchema }),
+    z.object({ ok: z.literal(false), error: commandErrorSchema, asOf: commandAsOfSchema }),
   ]);
 };
 

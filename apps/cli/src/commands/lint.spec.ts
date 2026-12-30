@@ -123,6 +123,13 @@ describe('lintCommand', () =>
 
     expect(getSpecError(await lintCommand.run(INPUT, project.context))).toEqual({
       code: 'build-failed',
+      rejectedSources: {
+        projectName: 'app',
+        projectFolder: project.projectFolderPath,
+        errors: [
+          { crateName: 'geometry', message: 'expected `;`', place: { path: 'src/lib.rt', line: 3, column: 7 } },
+        ],
+      },
       message: `The compiler rejects the sources of the project:
   geometry src/lib.rt:3:7: expected \`;\``,
       fix:

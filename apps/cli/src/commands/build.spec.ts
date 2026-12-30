@@ -464,6 +464,18 @@ describe('buildCommand', () =>
 
     expect(error).toEqual({
       code: 'build-failed',
+      rejectedSources: {
+        projectName: 'app',
+        projectFolder: project.projectFolderPath,
+        errors: [
+          {
+            crateName: 'geometry',
+            message: 'expected `;`\nfound `}`',
+            place: { path: 'src/lib.rt', line: 3, column: 7 },
+          },
+          { crateName: 'app', message: 'no such crate', place: null },
+        ],
+      },
       message: `The compiler rejects the sources of the project:
   geometry src/lib.rt:3:7: expected \`;\`
     found \`}\`
@@ -512,6 +524,18 @@ describe('buildCommand', () =>
 
     expect(getSpecError(await buildCommand.run(INPUT, project.context))).toEqual({
       code: 'build-failed',
+      rejectedSources: {
+        projectName: 'app',
+        projectFolder: project.projectFolderPath,
+        errors: [
+          { crateName: 'app', message: 'expected `;`', place: { path: 'crates/codec/src/lib.rt', line: 4, column: 5 } },
+          {
+            crateName: 'app',
+            message: 'nothing named `geometry___codec` is in scope',
+            place: { path: 'src/net.rt', line: 1, column: 5 },
+          },
+        ],
+      },
       message: `The compiler rejects the sources of the project:
   app crates/codec/src/lib.rt:4:5: expected \`;\`
   app src/net.rt:1:5: nothing named \`geometry___codec\` is in scope`,

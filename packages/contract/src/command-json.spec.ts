@@ -9,6 +9,7 @@ import {
   findRootRefusal,
   isPlatformCheckRefusal,
 } from './command-json.ts';
+import { bellErrorSchema } from './errors.ts';
 
 const place = { path: 'src/lib.rt', line: 2, column: 1 };
 const goalFailedRefusal = checkCommandRefusalSchema.parse({
@@ -37,6 +38,42 @@ const buildRefusedPackages = (refusalsByName: Record<string, CheckCommandRefusal
     }),
   }).packages;
 };
+
+describe('rejected sources in command errors', () =>
+{
+  const error = { code: 'build-failed', message: 'Compilation failed.', fix: 'Fix each error.' };
+  const rejectedSources = {
+    projectName: 'app',
+    projectFolder: '/work/app',
+    errors: [
+      { crateName: 'app', message: 'wrong type', place: place },
+      { crateName: 'geometry', message: 'no such crate', place: null },
+    ],
+  };
+
+  it('keeps compiler locations in command JSON alone', () =>
+  {
+    const failure = { ok: false, error: { ...error, rejectedSources: rejectedSources } };
+
+    expect(checkCommandJsonDocumentSchema.parse(failure)).toEqual(failure);
+    expect(bellErrorSchema.parse(failure.error)).toEqual(error);
+  });
+
+  it('still reads an error without locations', () =>
+  {
+    const failure = { ok: false, error: error };
+
+    expect(checkCommandJsonDocumentSchema.parse(failure)).toEqual(failure);
+  });
+
+  it('refuses a place with no line in the file', () =>
+  {
+    const errors = [{ crateName: 'app', message: 'wrong type', place: { ...place, line: 0 } }];
+    const failure = { ok: false, error: { ...error, rejectedSources: { ...rejectedSources, errors: errors } } };
+
+    expect(checkCommandJsonDocumentSchema.safeParse(failure).success).toBe(false);
+  });
+});
 
 describe('isPlatformCheckRefusal', () =>
 {
