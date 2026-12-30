@@ -22,10 +22,13 @@ import {
 import { countUnprovedGoals } from '../resolve/answer-text.ts';
 import { isEveryPackageAccepted } from '../resolve/package-answers.ts';
 import { openProofRun } from '../toolchain/project-run.ts';
+import { listProofAnnotations } from './proof-annotations.ts';
 
 export type CheckResult = {
   compiler: CompilerIdentity;
   provenance: CheckProvenance;
+  // Absolute. In the last package alone the places are relative to this folder.
+  projectFolder: string;
   truncatedErrors?: TruncatedErrors;
   // One per package of the project, each after the packages it depends on, the project itself last.
   packages: CrateAnswer[];
@@ -99,6 +102,7 @@ export const checkCommand: Command<'check', CheckResult> = {
     return {
       success: true,
       value: {
+        projectFolder: project.folderPath,
         compiler: run.toolchain.compiler,
         provenance: {
           ...run.toolchain.integrities,
@@ -127,6 +131,7 @@ export const checkCommand: Command<'check', CheckResult> = {
       ...(hasOpenGoal ? [buildNext({ command: 'prove', text: 'work on the open goals' })] : []),
     ];
   },
+  annotations: listProofAnnotations,
   exitStatus: (result) =>
   {
     return getFindingsExitStatus(listPackageRowStates(result.packages));

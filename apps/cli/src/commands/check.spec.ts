@@ -12,6 +12,7 @@ import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtu
 import { buildTimedOutAnswer, notReachedAnswer } from '@rattlebell/contract/reported-text';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { runSpecBell } from '../testing/bell-run.ts';
 import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
@@ -24,12 +25,14 @@ import {
   setUpSpecCompilerProject,
   specAcceptedAnswer,
   specDependencyRefusedAnswer,
+  specDetailedGoal,
   specOpenGoal,
   specProofSystemIdentity,
   specRefusedAnswer,
   specTrustingAnswer,
 } from '../testing/proof-system.ts';
 import { checkCommand } from './check.ts';
+import { commands } from './index.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
@@ -47,6 +50,7 @@ const uncheckableAnswer: CheckAnswer = {
 const buildCheckResult = (answers: CheckAnswer[]): CheckResult =>
 {
   return {
+    projectFolder: '/project',
     compiler: specLockedRelease.compiler,
     provenance: {
       compilerIntegrity: specLockedRelease.compilerIntegrity,
@@ -63,6 +67,51 @@ const listCheckFolders = async (storeFolderPath: string): Promise<string[]> =>
 {
   return (await readdir(storeFolderPath)).filter((name) => name.startsWith('.check'));
 };
+
+describe('annotations of a proof', () =>
+{
+  it.each(['check', 'prove'])('annotates a GitHub Actions log for bell %s while preserving its JSON', async (command) =>
+  {
+    const goal = {
+      ...specDetailedGoal,
+      functionName: 'a,b:c',
+      message: '100%\nsecond line\u202E',
+    };
+    const crates = [
+      buildSpecCrateAnswer('geometry', specAcceptedAnswer),
+      buildSpecCrateAnswer('app', buildSpecGoalsAnswer([goal])),
+    ];
+    const proofSystem = createSpecProofSystem({
+      proveProject: () => Promise.resolve({ success: true, value: { crates: crates } }),
+      proveProjectInDetail: () => Promise.resolve({ success: true, value: { crates: crates } }),
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const run = (format: string, actions: string) =>
+      runSpecBell({
+        argv: [command, format],
+        env: { GITHUB_ACTIONS: actions },
+        commandEntries: commands,
+        buildContext: ({ report }) => Promise.resolve({ success: true, value: { ...project.context, report: report } }),
+      });
+
+    const text = await run('--plain', 'true');
+    const file = join(project.projectFolderPath, 'src/lib.rt');
+    expect(text.exitStatus).toBe(2);
+    expect(text.stderr.split('\n').filter((line) => line.startsWith('::error'))).toEqual([
+      `::error file=${file},line=8,col=6,title=Open goal in a%2Cb%3Ac::100%25%0Asecond line`,
+    ]);
+    expect(text.stdout).not.toContain('::error');
+    expect((await run('--plain', 'false')).stderr).not.toContain('::error');
+
+    const json = await run('--json', 'true');
+    expect(json.exitStatus).toBe(2);
+    expect(json.stderr).not.toContain('::error');
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      ok: true,
+      result: { projectFolder: project.projectFolderPath, packages: crates },
+    });
+  });
+});
 
 describe('checkCommand', () =>
 {
@@ -109,7 +158,7 @@ describe('checkCommand', () =>
     const first = getSpecValue(await checkCommand.run(INPUT, project.context));
     getSpecValue(await checkCommand.run(INPUT, project.context));
 
-    expect(first).toEqual({ ...buildCheckResult([]), packages: crates });
+    expect(first).toEqual({ ...buildCheckResult([]), projectFolder: project.projectFolderPath, packages: crates });
     expect(contentsAtStart).toEqual([[], []]);
 
     const [firstRun, secondRun] = proofSystem.proofRuns;

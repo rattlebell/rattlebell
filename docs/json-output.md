@@ -895,6 +895,8 @@ With [`--project`](/docs/offline#check-what-is-missing), a fourth part, `project
 
 Each entry of `packages` in the result of `bell check` and of `bell prove`, and in the `proof` of that of `bell test`, holds the `name`, the `version`, and the `answer`: a `state` of `accepted`, `refused`, `undecided`, or `uncheckable`, and a `cause` with a `kind`. The kinds and their fields stand in [The JSON result](/docs/checking#the-json-result) of a check. An [internal crate](/docs/manifest#internal-crates) has no entry of its own: its package answers for it, at places such as `crates/codec/src/lib.rt`.
 
+The results of `bell check` and `bell prove` give the absolute folder of the project in `projectFolder`. In the last entry of `packages`, the path of a `place` is relative to that folder. For a dependency, the path is relative to the root of that dependency.
+
 The result of `bell check` also names the `compiler` and, in `provenance`, what the answers were made with. That of `bell prove` names neither, since it gives no verdict.
 
 ### What is known of an open goal
