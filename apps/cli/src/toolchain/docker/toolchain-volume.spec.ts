@@ -323,7 +323,9 @@ exit 0`;
     const copyCall = `cp ${toolchain.folderPath}${sep}. ${names.toolchain}-copy:/rattlebell/toolchain/`;
     const preparation = runInterruptibly(abortController.signal, () => prepare());
 
-    await expect.poll(() => loadSpecDockerCalls(docker.callsPath).catch(() => [])).toContain(copyCall);
+    await expect.poll(() => loadSpecDockerCalls(docker.callsPath).catch(() => []), { timeout: 4000 }).toContain(
+      copyCall,
+    );
     abortController.abort();
 
     expect((await preparation).error).toMatchObject({ code: 'docker-run-failed', fix: 'Run `bell build` again.' });

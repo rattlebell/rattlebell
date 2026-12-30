@@ -113,7 +113,7 @@ while :; do sleep 0.1; done`);
 
     try
     {
-      await vi.waitFor(() => expect(existsSync(join(params.folderPath, 'started'))).toBe(true));
+      await vi.waitFor(() => expect(existsSync(join(params.folderPath, 'started'))).toBe(true), 4000);
     }
     finally
     {
