@@ -39,7 +39,7 @@ type SpecBellEnd = {
 };
 
 // Runs a command with --json, and ends the spec where it writes anything but its JSON.
-const runSpecBellProcess = async (params: {
+export const runSpecBellProcess = async (params: {
   folderPath: string;
   argv: string[];
   registryUrl: string;
