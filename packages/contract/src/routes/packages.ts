@@ -97,6 +97,8 @@ const packageListSchemas = buildPackageListSchemas({
     keywords: z.array(keywordSchema).default([]),
     // The starCount of getPackageStars; null from a registry that sends none.
     starCount: starCountSchema.nullable().default(null),
+    // The totalWeeklyDownloads of getPackageDownloads; null from a registry that sends none. No list is ordered by it.
+    totalWeeklyDownloads: downloadCountSchema.nullable().default(null),
   },
   state: { latestVersionCheckState: versionCheckStateSchema },
 });

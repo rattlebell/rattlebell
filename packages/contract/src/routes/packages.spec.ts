@@ -13,13 +13,19 @@ const uncheckedFields = {
 
 const firstPublishedAt = '2025-12-01T00:00:00.000Z';
 
+// What the lists of the current generation alone hold beside the state.
+const currentFigures = { score: 87, scoreTenths: 874, keywords: ['path'], starCount: 12, totalWeeklyDownloads: 512 };
+
+// The same from a registry that sends none of them.
+const absentFigures = { score: null, scoreTenths: null, keywords: [], starCount: null, totalWeeklyDownloads: null };
+
 describe.each([
   {
     generation: 'new',
     page: packagesRoutes.searchPackages.response,
     trending: packagesRoutes.getTrendingPackageList.response,
-    state: { latestVersionCheckState: 'not-checked', score: 87, scoreTenths: 874, keywords: ['path'], starCount: 12 },
-    nullState: { latestVersionCheckState: null, score: null, scoreTenths: null, keywords: [], starCount: null },
+    state: { latestVersionCheckState: 'not-checked', ...currentFigures },
+    nullState: { latestVersionCheckState: null, ...absentFigures },
     otherState: { latestVersionPlatformCheckState: 'accepted' },
   },
   {
@@ -28,13 +34,7 @@ describe.each([
     trending: packagesRoutes.getTrendingPackages.response,
     state: { latestVersionPlatformCheckState: 'accepted' },
     nullState: { latestVersionPlatformCheckState: null },
-    otherState: {
-      latestVersionCheckState: 'not-checked',
-      score: 87,
-      scoreTenths: 874,
-      keywords: ['path'],
-      starCount: 12,
-    },
+    otherState: { latestVersionCheckState: 'not-checked', ...currentFigures },
   },
 ])('the $generation package lists', (lists) =>
 {
@@ -72,18 +72,17 @@ describe('packageListingSchema', () =>
 {
   const olderListing = { ...uncheckedFields, latestVersionCheckState: 'accepted' };
 
-  it('reads the listing of a registry that sends no score, keywords, or count of stars as one without them', () =>
+  it('reads the listing of a registry that sends none of the newer fields as one without them', () =>
   {
-    expect(packageListingSchema.parse(olderListing)).toEqual({
-      ...olderListing,
-      score: null,
-      scoreTenths: null,
-      keywords: [],
-      starCount: null,
-    });
+    expect(packageListingSchema.parse(olderListing)).toEqual({ ...olderListing, ...absentFigures });
   });
 
-  it.each([{ score: 101 }, { starCount: -1 }, { starCount: 1.5 }])('refuses %j, which is out of range', (figure) =>
+  it.each([
+    { score: 101 },
+    { starCount: -1 },
+    { starCount: 1.5 },
+    { totalWeeklyDownloads: -1 },
+  ])('refuses %j, which is out of range', (figure) =>
   {
     expect(packageListingSchema.safeParse({ ...olderListing, ...figure }).success).toBe(false);
   });

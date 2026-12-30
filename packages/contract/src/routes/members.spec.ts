@@ -55,7 +55,8 @@ describe('listMemberPackages', () =>
       keywords: ['invoice'],
       updatedAt: '2026-01-01T00:00:00.000Z',
     };
-    const page = { packages: [{ ...listing, weeklyDownloads: 3, starCount: 1 }], nextCursor: 'next' };
+    const publicFigures = { weeklyDownloads: 3, totalWeeklyDownloads: 40, starCount: 1 };
+    const page = { packages: [{ ...listing, ...publicFigures }], nextCursor: 'next' };
 
     expect(membersRoutes.listMemberPackages.response.parse(page)).toEqual({ packages: [listing], nextCursor: 'next' });
   });
