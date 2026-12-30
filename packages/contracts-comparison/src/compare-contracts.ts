@@ -43,15 +43,17 @@ type SubjectComparison<TChange> = {
   unchangedCount: number;
 };
 
-const compareSubjects = <TSubject extends string, TOffered extends { path: string; }, TDetail>(params: {
-  subject: TSubject;
-  before: TOffered[];
-  after: TOffered[];
-  pairKeys: ((offered: TOffered) => string)[];
-  comparePair: (before: TOffered, after: TOffered) => JudgedChange<TDetail>[];
-  judgeNew: (offered: TOffered) => Pick<JudgedChange<TDetail>, 'tier' | 'detail'>;
-  goneTier: ContractChangeTier;
-}): SubjectComparison<ContractChangeOf<TSubject, TDetail | SubjectChangeRemoved>> =>
+const compareSubjects = <TSubject extends string, TOffered extends Pick<OfferedFunction, 'path' | 'place'>, TDetail>(
+  params: {
+    subject: TSubject;
+    before: TOffered[];
+    after: TOffered[];
+    pairKeys: ((offered: TOffered) => string)[];
+    comparePair: (before: TOffered, after: TOffered) => JudgedChange<TDetail>[];
+    judgeNew: (offered: TOffered) => Pick<JudgedChange<TDetail>, 'tier' | 'detail'>;
+    goneTier: ContractChangeTier;
+  },
+): SubjectComparison<ContractChangeOf<TSubject, TDetail | SubjectChangeRemoved>> =>
 {
   const { current, gone } = pairEntries({ before: params.before, after: params.after, pairKeys: params.pairKeys });
   const changesBySubject = current.map(({ before, after }) =>
@@ -60,7 +62,14 @@ const compareSubjects = <TSubject extends string, TOffered extends { path: strin
       ? [{ ...params.judgeNew(after), canStemFromCompilers: false }]
       : params.comparePair(before, after);
 
-    return changes.map((change) => ({ subject: params.subject, path: after.path, ...change }));
+    // Keep the places while the two declarations are still paired. A path alone can name several functions.
+    return changes.map((change) => ({
+      subject: params.subject,
+      path: after.path,
+      beforePlace: before?.place ?? null,
+      afterPlace: after.place,
+      ...change,
+    }));
   });
 
   return {
@@ -70,6 +79,8 @@ const compareSubjects = <TSubject extends string, TOffered extends { path: strin
       return {
         subject: params.subject,
         path: offered.path,
+        beforePlace: offered.place,
+        afterPlace: null,
         tier: params.goneTier,
         detail: { kind: 'removed' },
         canStemFromCompilers: false,

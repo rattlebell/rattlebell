@@ -38,7 +38,7 @@ This project gives `put` a new demand and adds a function:
 
 ```text
   ✗ Promises less, or asks for more: 1 change
-    acme__slots::put: new clause requires
+    src/lib.rt:12:8 acme__slots::put: new clause requires
       now: slot < 8
 
   ✓ New, or promises more: 1 change
@@ -63,6 +63,8 @@ The changes stand in up to five groups, what a caller can no longer rely on firs
 3. **Unknown**: the texts differ, and they do not tell what that means for a caller.
 4. **Promises as much, or asks for less**: no caller loses anything by this change.
 5. **New, or promises more**: a caller can rely on more than before.
+
+When the later version is the project, a change starts with the file, line and column of its declaration in the project. A removed declaration has no current location. [The JSON result](#the-json-result) gives its previous one.
 
 A terminal shows the first three with their texts and counts the last two; `--verbose` lists those too. Everywhere else, each change is listed.
 

@@ -14,6 +14,8 @@ describe('listWeakeningChanges', () =>
         subject: 'function',
         path: `geometry::${tier}`,
         tier: tier,
+        beforePlace: { path: 'src/lib.rt', line: 1, column: 1 },
+        afterPlace: null,
         detail: { kind: 'removed' },
         canStemFromCompilers: false,
       };

@@ -35,7 +35,12 @@ const buildSpecBlocks = (changes: ContractChange[], afterCompiler = specCompiler
   };
 };
 
+const beforePlace = { path: 'src/old.rt', line: 8, column: 1 };
+const afterPlace = { path: 'src/lib.rt', line: 4, column: 5 };
+
 const goneFunction: ContractChange = {
+  beforePlace: beforePlace,
+  afterPlace: null,
   subject: 'function',
   path: 'acme__slots::take',
   tier: 'breaking',
@@ -44,6 +49,8 @@ const goneFunction: ContractChange = {
 };
 
 const newDemand: ContractChange = {
+  beforePlace: beforePlace,
+  afterPlace: afterPlace,
   subject: 'function',
   path: 'acme__slots::put',
   tier: 'weaker',
@@ -52,6 +59,8 @@ const newDemand: ContractChange = {
 };
 
 const changedClause: ContractChange = {
+  beforePlace: beforePlace,
+  afterPlace: afterPlace,
   subject: 'function',
   path: 'acme__slots::get',
   tier: 'unknown',
@@ -66,6 +75,8 @@ const changedClause: ContractChange = {
 };
 
 const newFunction: ContractChange = {
+  beforePlace: null,
+  afterPlace: afterPlace,
   subject: 'function',
   path: 'acme__slots::len',
   tier: 'added',
@@ -127,6 +138,8 @@ ${LIMIT_LINES}`,
   it('names both compilers where two read the versions, and marks what can stem from them', () =>
   {
     const resolvedChange: ContractChange = {
+      beforePlace: beforePlace,
+      afterPlace: afterPlace,
       subject: 'type',
       path: 'acme__slots::Slot',
       tier: 'unknown',

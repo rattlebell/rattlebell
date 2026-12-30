@@ -17,7 +17,7 @@ import type { Block, DetailedLine, OutputReader, RichText } from './blocks.ts';
 import type { FindingGroup } from './finding-blocks.ts';
 
 import { formatCount } from '../lib/format-count.ts';
-import { formatSourceMessage } from '../resolve/answer-text.ts';
+import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
 import { buildAside, buildNote, buildStatus, shouldShowDetail } from './blocks.ts';
 import { getFindingsExitStatus, groupFindings, listGroupedFindingBlocks } from './finding-blocks.ts';
 
@@ -231,7 +231,20 @@ export const listContractChangeBlocks = (params: {
         return { group: items.some(isHidden) ? { ...group, note: '`--verbose` lists them' } : group, items: items };
       }),
       formatItemCount: (changes) => formatCount(changes.length, 'change', 'changes'),
-      buildLines: (change) => isHidden(change) ? [] : [buildChangeLine(change)],
+      buildLines: (change) =>
+      {
+        if (isHidden(change))
+        {
+          return [];
+        }
+
+        const line = buildChangeLine(change);
+
+        // Only a declaration in the current project gives a location the reader can open here.
+        return params.comparison.after.origin === 'project-build' && change.afterPlace !== null
+          ? [{ ...line, text: `${formatSourcePlace(change.afterPlace)} ${line.text}` }]
+          : [line];
+      },
     }),
     buildSummaryBlock(params.comparison, params.sides),
     comparisonLimitsNote,

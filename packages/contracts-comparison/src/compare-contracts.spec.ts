@@ -91,10 +91,14 @@ describe('compareContracts', () =>
     const text = foreignTextSchema.parse('length result ≡ specs.encoded_length true (length bytes.now)');
     const comparison = compareContracts(contracts, { ...contracts, functions: functions });
 
+    const place = contracts.functions.find((offered) => offered.path === 'rattlebell__base64::config::encode')?.place;
+
     expect(comparison.changes).toHaveLength(2);
     expect(comparison.changes[0]).toEqual({
       subject: 'function',
       path: 'rattlebell__base64::config::encode',
+      beforePlace: place,
+      afterPlace: place,
       tier: 'weaker',
       detail: { kind: 'part-removed', part: { kind: 'clause', name: 'ensures sized' }, before: text },
       canStemFromCompilers: false,
@@ -142,6 +146,8 @@ describe('compareContracts', () =>
       changes: [{
         subject: 'function',
         path: 'acme__shapes::Grid<U>::width',
+        beforePlace: buildGridFunction('T').place,
+        afterPlace: buildGridFunction('U').place,
         tier: 'note',
         detail: {
           kind: 'generics-renamed',
@@ -187,6 +193,42 @@ describe('compareContracts', () =>
       changes: [{ tier: 'added', detail: { kind: 'added' } }],
       unchangedFunctionCount: 1,
     });
+  });
+
+  it('keeps the places of the pair when two declarations share a path and change order', () =>
+  {
+    const first = buildGridFunction('T', {
+      compilerPath: 'impl-1::width',
+      place: { path: 'src/first.rt', line: 12, column: 8 },
+    });
+    const second = buildGridFunction('T', {
+      compilerPath: 'impl-2::width',
+      place: { path: 'src/second.rt', line: 9, column: 2 },
+    });
+    const moved = buildGridFunction('T', {
+      compilerPath: 'impl-2::width',
+      place: { path: 'src/moved.rt', line: 24, column: 4 },
+      clauses: [buildSpecClause('requires', 'n < 128')],
+    });
+
+    expect(compareFunctionLists([first, second], [moved, first]).changes).toMatchObject([{
+      tier: 'weaker',
+      beforePlace: second.place,
+      afterPlace: moved.place,
+    }]);
+  });
+
+  it('has a place only on the side where a type is declared', () =>
+  {
+    const gone = buildSpecStruct({ path: 'acme::Old', place: { path: 'src/old.rt', line: 1, column: 2 } });
+    const added = buildSpecStruct({ path: 'acme::New', place: { path: 'src/new.rt', line: 2, column: 3 } });
+    const before = buildSpecContracts({ types: [gone] });
+    const after = buildSpecContracts({ types: [added] });
+
+    expect(compareContracts(before, after).changes).toMatchObject([
+      { path: gone.path, beforePlace: gone.place, afterPlace: null },
+      { path: added.path, beforePlace: null, afterPlace: added.place },
+    ]);
   });
 
   it('knows nothing of a new function in a trait both versions have', () =>

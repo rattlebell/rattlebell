@@ -31,6 +31,8 @@ export const buildSpecLostClause = (path: string, tier: ContractChangeTier = 'we
   return {
     subject: 'function',
     path: path,
+    beforePlace: { path: 'src/lib.rt', line: 1, column: 1 },
+    afterPlace: { path: 'src/lib.rt', line: 1, column: 1 },
     tier: tier,
     detail: { kind: 'part-removed', part: { kind: 'clause', name: 'ensures' }, before: 'result ≡ x + x' },
     canStemFromCompilers: false,
