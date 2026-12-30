@@ -11,7 +11,7 @@ import type { Project } from '../lib/project.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
-import { drawSpecResult } from '../testing/drawn-output.ts';
+import { drawSpecPlain, drawSpecResult } from '../testing/drawn-output.ts';
 import { whyCommand } from './why.ts';
 
 vi.mock('../lib/project-files.ts', () =>
@@ -128,6 +128,36 @@ describe('bell why', () =>
       ['acme__file_path', 'text', 'itoa'],
       ['json', 'text', 'itoa'],
     ]);
+  });
+
+  it('finds and draws both branches after a long shared chain', async () =>
+  {
+    const names = Array.from({ length: 5000 }, (_, index) => `part${index}`);
+    const packages: Record<string, unknown> = {
+      left: buildLockedRegistryPackage('1.0.0', ['leaf']),
+      right: buildLockedRegistryPackage('1.0.0', ['leaf']),
+      leaf: buildLockedRegistryPackage('1.0.0', []),
+    };
+
+    for (const [index, name] of names.entries())
+    {
+      const next = names[index + 1];
+      packages[name] = buildLockedRegistryPackage('1.0.0', next === undefined ? ['right', 'left'] : [next]);
+    }
+
+    arrangeProjectFiles({
+      project: buildProject({ part0: '^1.0.0' }),
+      lockfile: lockfileFormat2Schema.parse({ formatVersion: 2, packages: packages }),
+    });
+
+    const result = getSpecValue(await runWhy(['leaf']));
+    const expected = ['left', 'right'].map((branch) => [...names, branch, 'leaf']);
+
+    expect(result.chains.map((chain) => chain.map((link) => link.name))).toEqual(expected);
+    const paths = expected.map((chain) => chain.map((name) => `${name} 1.0.0`).join(' → '));
+    expect(drawSpecPlain((reader) => whyCommand.blocks(result, reader))).toBe(
+      `leaf 1.0.0 is in the graph of app through 2 chains\napp → ${paths.join('\napp → ')}\n`,
+    );
   });
 
   it('shows just the first shortest chain on request, including when several tie', async () =>

@@ -103,34 +103,53 @@ const findDependencyChains = (params: {
   // Only a package that leads to the target can carry a chain, so the walk enters no other.
   const leadingNames = collectNamesLeadingTo(params.packages, params.targetName);
 
-  const findChainsFrom = (name: PackageName, chainBefore: DependencyChainLink[]): DependencyChainLink[][] =>
-  {
-    const locked = findOwnEntry(params.packages, name);
+  const chains: DependencyChainLink[][] = [];
+  const chain: DependencyChainLink[] = [];
+  const onChain = new Set<PackageName>();
+  const pending = [listPackageNames(getDirectDependencies(params.manifest)).values()];
 
+  // Each added link opens an iterator over its dependencies. Take it back when that iterator ends,
+  // so another branch can reach the same package. Copy a chain only when it reaches the target.
+  while (pending.length > 0)
+  {
+    const next = pending.at(-1)?.next();
+    if (next === undefined || next.done === true)
+    {
+      pending.pop();
+      const last = chain.pop();
+      if (last !== undefined)
+      {
+        onChain.delete(last.name);
+      }
+
+      continue;
+    }
+
+    const name = next.value;
+    if (!leadingNames.has(name) || onChain.has(name))
+    {
+      continue;
+    }
+
+    const locked = findOwnEntry(params.packages, name);
     if (locked === null)
     {
-      return [];
+      continue;
     }
 
-    const chain = [...chainBefore, { name: name, locked: locked }];
-
+    const link = { name: name, locked: locked };
     if (name === params.targetName)
     {
-      return [chain];
+      chains.push([...chain, link]);
+      continue;
     }
 
-    return locked.dependencies
-      .filter((dependencyName) =>
-      {
-        return leadingNames.has(dependencyName) && !chain.some((link) => link.name === dependencyName);
-      })
-      .flatMap((dependencyName) => findChainsFrom(dependencyName, chain));
-  };
+    chain.push(link);
+    onChain.add(name);
+    pending.push(locked.dependencies.values());
+  }
 
-  return listPackageNames(getDirectDependencies(params.manifest))
-    .filter((name) => leadingNames.has(name))
-    .flatMap((name) => findChainsFrom(name, []))
-    .toSorted(compareChains);
+  return chains.sort(compareChains);
 };
 
 // One branch for each package the chains start with, in the order of the chains. Every chain ends at the same package and
@@ -147,19 +166,28 @@ const buildChainNodes = (chains: DependencyChainLink[][]): TreeNode[] =>
     }, []);
   }
 
-  const chainsByStart = Map.groupBy(chains.filter((chain) => chain.length > 0), (chain) => chain[0]?.name);
+  // A shared prefix has a single set of children. Add them in the order the chains first reach them.
+  type Branches = { nodes: TreeNode[]; byName: Map<PackageName, Branches>; };
+  const roots: Branches = { nodes: [], byName: new Map() };
 
-  return [...chainsByStart.values()].flatMap((started): TreeNode[] =>
+  for (const chain of chains)
   {
-    const start = started[0]?.[0];
+    let parent = roots;
+    for (const link of chain)
+    {
+      let child = parent.byName.get(link.name);
+      if (child === undefined)
+      {
+        child = { nodes: [], byName: new Map() };
+        parent.byName.set(link.name, child);
+        parent.nodes.push({ text: buildPackageText(link.name, link.locked), children: child.nodes });
+      }
 
-    return start === undefined
-      ? []
-      : [{
-        text: buildPackageText(start.name, start.locked),
-        children: buildChainNodes(started.map((chain) => chain.slice(1))),
-      }];
-  });
+      parent = child;
+    }
+  }
+
+  return roots.nodes;
 };
 
 export const whyCommand: Command<'why', WhyResult> = {
