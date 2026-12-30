@@ -14,6 +14,8 @@ export type HeldBackPackage = {
   // The versions left out that keep it back, each compared with its locked one: its own, or those of the packages that
   // have to move with it. One entry stands for every version of a package whose locked one could not be compared.
   causes: [ReviewedPackage, ...ReviewedPackage[]];
+  // Shows every change of the first cause.
+  diffCommand: string;
   // Those that reach tookVersion and not heldBackVersion.
   fixedAdvisories: VersionAdvisory[];
   // Takes heldBackVersion once the update ran.
