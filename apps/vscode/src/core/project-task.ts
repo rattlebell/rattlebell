@@ -11,7 +11,7 @@ import { PROJECT_TASK_TYPE } from './bell-command.ts';
 import { holdsTaskVariable } from './bell-start.ts';
 import { isMacCompilerPath } from './mac-compiler.ts';
 
-export const programTaskActions = ['build', 'test'] as const;
+export const programTaskActions = ['build', 'build --check', 'test'] as const;
 export const projectTaskActions = [
   ...programTaskActions,
   'check',
@@ -38,6 +38,11 @@ export type ProjectTaskOptions = {
   bin?: ProgramName;
   release?: boolean;
   target?: typeof compilerTargets[number];
+};
+
+export const takesCompilerTarget = (action: ProjectTaskOptions['action']): boolean =>
+{
+  return action === 'build' || action === 'build --check';
 };
 
 // Keep only the options of our own task type. VS Code applies the label, group and other task settings.
@@ -84,7 +89,7 @@ export const readProjectTask = (value: unknown): ProjectTaskOptions | null =>
   if ('target' in value)
   {
     const target = compilerTargets.find((candidate) => candidate === value.target);
-    if (action !== 'build' || target === undefined)
+    if (!takesCompilerTarget(action) || target === undefined)
     {
       return null;
     }

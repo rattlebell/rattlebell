@@ -17,6 +17,7 @@ import {
   programTaskActions,
   projectTaskActions,
   readProjectTask,
+  takesCompilerTarget,
 } from '../core/project-task.ts';
 import { findProjectManifest, isProjectFolder } from './manifest-document.ts';
 import { readExtensionSettings } from './settings.ts';
@@ -116,6 +117,7 @@ export const listProjectTasks = async (token: CancellationToken): Promise<Task[]
       ].join(' ');
       const task = new Task(definition, folder, label, 'rattlebell', execution, []);
 
+      // A source check leaves earlier executables in place. Keep it out of the build group.
       if (action === 'build')
       {
         task.group = TaskGroup.Build;
@@ -133,7 +135,7 @@ export const listProjectTasks = async (token: CancellationToken): Promise<Task[]
       const options = { action: action, ...(bin === undefined ? {} : { bin: bin }) };
       addTask(options);
 
-      if (action === 'build' && process.platform === 'darwin' && process.arch === 'arm64')
+      if (takesCompilerTarget(action) && process.platform === 'darwin' && process.arch === 'arm64')
       {
         addTask({ ...options, target: 'aarch64-darwin' });
       }

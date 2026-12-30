@@ -196,6 +196,40 @@ describe('buildProjectTaskArguments', () =>
     expect(buildProjectTaskArguments({ ...task, target: 'aarch64-darwin' })).toBeNull();
   });
 
+  it('checks one program without building it or asking for a proof', () =>
+  {
+    const task = { ...project, action: 'build --check', macCompilerPath: '/my compiler' };
+
+    expect(buildProjectTaskArguments(task)).toEqual(['build', '--check', '--registry', project.registryOrigin]);
+    expect(buildProjectTaskArguments({ ...task, bin: 'serve', target: 'x86_64-linux', release: true })).toEqual([
+      'build',
+      '--check',
+      '--release',
+      '--target',
+      'x86_64-linux',
+      '--bin',
+      'serve',
+      '--registry',
+      project.registryOrigin,
+    ]);
+  });
+
+  it('checks a program with the selected Mac compiler or the locked one', () =>
+  {
+    const task = { ...project, action: 'build --check', bin: 'serve', target: 'aarch64-darwin' };
+    const start = ['build', '--check', '--target', 'aarch64-darwin'];
+    const end = ['--bin', 'serve', '--registry', project.registryOrigin];
+
+    expect(buildProjectTaskArguments(task)).toEqual([...start, ...end]);
+    expect(buildProjectTaskArguments({ ...task, macCompilerPath: '/my compiler' })).toEqual([
+      ...start,
+      '--compiler',
+      '/my compiler',
+      ...end,
+    ]);
+    expect(buildProjectTaskArguments({ ...task, macCompilerPath: 'relative' })).toBeNull();
+  });
+
   it('only checks the format', () =>
   {
     expect(buildProjectTaskArguments({ ...project, action: 'fmt --check' })).toEqual([
@@ -209,6 +243,7 @@ describe('buildProjectTaskArguments', () =>
   it.each([
     'fmt',
     'test --ignored',
+    'build --check --bin serve',
     'run',
     'mutate',
     'mutate --list --timeout 1',

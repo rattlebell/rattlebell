@@ -60,6 +60,7 @@ For either command that needs a package name, put the cursor on the dependency n
 Open the folder that holds `rattlebell.json`. In a trusted workspace, choose **Tasks: Run Task** from the Command Palette, then **rattlebell**. Each local workspace folder with a manifest at its root gets its own tasks. Listing them starts no program.
 
 - **Tasks: Run Build Task** and **Tasks: Run Test Task** offer `bell build` and `bell test` for the whole project and for individual programs. The extension takes the root program name from the saved manifest and looks for `bins/<name>/src/main.rt` or `main.rs` on disk.
+- [`bell build --check`](/docs/building#check-the-sources-without-building-a-program) checks sources for the project or a single program. Find it under **Tasks: Run Task**. The command leaves earlier executables in place, so run a build before starting the changed program.
 - `bell check` gives a proof verdict. `bell prove` shows the goals still open.
 - `bell lint` shows the lints of the compiler. `bell fmt --check` checks the formatting without rewriting a file.
 - [`bell strength --fail-on-loose`](/docs/contract-strength) checks public contracts with the proof kit. The task fails for an unmarked loose contract or an incomplete check. Use this task in a build that depends on a complete check.
@@ -94,9 +95,9 @@ To [build one program](/docs/building#build-one-program), add `"bin": "serve"` t
 }
 ```
 
-Choose the name from [bell run --list](/docs/running#listing-scripts-and-programs), even if a script has the same name. The task runs `bell test --bin serve` in that project. Only `build` and `test` take `bin`. Leave it out to keep the whole project.
+Choose the name from [bell run --list](/docs/running#listing-scripts-and-programs), even if a script has the same name. The task runs `bell test --bin serve` in that project. The actions `build`, `build --check` and `test` take `bin`. Leave it out to keep the whole project.
 
-Add `"release": true` to a build or test task for [release optimizations](/docs/building#development-and-release). Only a build task takes `target`. Without it, `bell` builds for `x86_64-linux` on every machine.
+Add `"release": true` to any of these three tasks to use [release mode](/docs/building#development-and-release). Both `build` and `build --check` take `target`. Without it, a task uses `x86_64-linux` on every machine. The `rattlebell.sourceCheckTarget` setting applies only to the command in Problems.
 
 ### Build for Apple silicon
 
@@ -114,7 +115,7 @@ In the arm64 edition of VS Code on a Mac with Apple silicon, **Tasks: Run Build 
 }
 ```
 
-The program goes to `.rattlebell/release/aarch64-darwin/serve`. A native build carries no proof. Tests and proof commands still use the Linux toolchain.
+The program goes to `.rattlebell/release/aarch64-darwin/serve`. To check the same program for Apple silicon without writing the executable, change the action to `"build --check"` and leave out `group`, or choose **bell build --check --target aarch64-darwin --bin serve** under **Tasks: Run Task** for development mode. A native build carries no proof. Tests and proof commands still use the Linux toolchain.
 
 To use [a compiler from a folder](/docs/building#with-a-compiler-from-a-folder), set `rattlebell.macCompilerPath` in your **user settings** to the absolute path of a compiler folder you trust. Use a full path such as `/Users/me/tools/rattle-aarch64-macos`, without `~` or variables. The setting applies to every build task and [source check](#source-errors-in-problems) targeting `aarch64-darwin` on this machine. Leave it empty to use the project's locked Mac toolchain. A workspace cannot set the compiler path.
 

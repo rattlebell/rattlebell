@@ -75,6 +75,7 @@ export type SuiteReport = {
   projectTasks: { folder: number; name: string; group: string | null; }[];
   defaultBuildFolders: number[];
   macBuildArgs: string[];
+  macCheckArgs: string[];
   testExitCodes: (number | null)[];
   formattedText: string;
   afterUndo: string;
@@ -291,6 +292,8 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
 
     const native = projectTasks.find((task) => task.name === 'Mac release')?.execution;
     report.macBuildArgs = native instanceof ProcessExecution ? native.args : [];
+    const checked = projectTasks.find((task) => task.name === 'Mac source check')?.execution;
+    report.macCheckArgs = checked instanceof ProcessExecution ? checked.args : [];
 
     const test = projectTasks.find((task) =>
     {
@@ -490,6 +493,7 @@ export const run = async (): Promise<void> =>
     projectTasks: [],
     defaultBuildFolders: [],
     macBuildArgs: [],
+    macCheckArgs: [],
     testExitCodes: [],
     formattedText: '',
     afterUndo: '',
