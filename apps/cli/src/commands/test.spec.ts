@@ -64,6 +64,7 @@ const buildInput = (options: Partial<TestInput['options']> = {}, positionals: st
       'skip': null,
       'list': false,
       'fail-on-empty': false,
+      'fail-fast': false,
       'junit': null,
       'overwrite': false,
       ...options,
@@ -391,6 +392,60 @@ describe('testCommand', () =>
     const error = getSpecError(await testCommand.run(input, project.context));
 
     expect(error.fix).toContain('run `bell test --lib --include-ignored --fail-on-empty tests::halves` again');
+  });
+
+  it('stops after the first failing target on request and shows the scope of the summary', async () =>
+  {
+    const project = await setUp(buildTestedOutcome([failedTest]));
+    const run = await runSpecBellInContext(project.context, ['test', '--fail-fast', '--jobs', '1', '--json']);
+
+    expect(run.exitStatus).toBe(2);
+    expect(readTestDocument(run)).toMatchObject({
+      ok: true,
+      result: { failFast: true, jobs: 1, tests: [failedTest], counts: { passed: 0, failed: 1, leftOut: 0 } },
+    });
+    expect(project.proofSystem.testRuns).toMatchObject([{ failFast: true, jobs: 1 }]);
+
+    const result = getSpecValue(await testCommand.run(buildInput({ 'fail-fast': true }), project.context));
+    const { person, plain } = drawSpecResult(testCommand, result);
+
+    expect(person).toContain('--fail-fast');
+    expect(plain).toContain('--fail-fast');
+    expect(plain).toContain('target');
+  });
+
+  it('does not claim the run stopped early when only an example failed', async () =>
+  {
+    const project = await setUp(buildTestedOutcome([
+      { ...failedTest, target: { kind: 'documentation' }, name: 'src/lib.rt - halve (line 4)' },
+    ]));
+    const result = getSpecValue(await testCommand.run(buildInput({ 'fail-fast': true }), project.context));
+    const { person, plain } = drawSpecResult(testCommand, result);
+
+    expect(person).not.toContain('--fail-fast');
+    expect(plain).not.toContain('--fail-fast');
+    expect(plain).toContain('the docs');
+  });
+
+  it('omits failFast on a usual run and reports it even when the selected tests passed', async () =>
+  {
+    const project = await setUp(buildTestedOutcome(passedTests));
+    const usual = await runSpecBellInContext(project.context, ['test', '--json']);
+    const fast = await runSpecBellInContext(project.context, ['test', '--release', '--fail-fast', '--json']);
+
+    expect(readTestDocument(usual)).not.toHaveProperty('result.failFast');
+    expect(project.proofSystem.testRuns[0]).not.toHaveProperty('failFast');
+    expect(fast.exitStatus).toBe(0);
+    expect(readTestDocument(fast)).toMatchObject({ ok: true, result: { release: true, failFast: true } });
+  });
+
+  it('preserves --fail-fast in a retry and omits the report path', async () =>
+  {
+    const project = await setUp(buildSpecSourcesRejected({ crateName: 'app', message: 'expected a name' }));
+    const input = buildInput({ 'fail-fast': true, 'junit': 'out.xml', 'overwrite': true });
+    const error = getSpecError(await testCommand.run(input, project.context));
+
+    expect(error.fix).toContain('run `bell test --fail-fast` again');
   });
 
   it('keeps the worker limit in a retry with a newer compiler', async () =>

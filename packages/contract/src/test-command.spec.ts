@@ -46,6 +46,10 @@ describe('testCommandJsonDocumentSchema', () =>
     { title: 'every kind of target', result: listing },
     { title: 'a failure in an internal crate', result: run },
     {
+      title: 'a run that stops after a failed target',
+      result: { ...run, failFast: true, counts: { ...run.counts, leftOut: 0 }, tests: run.tests.slice(0, 2) },
+    },
+    {
       title: 'a run with a JUnit report',
       result: { ...run, projectFolder: '/app', junitFile: '/work/reports/tests.xml' },
     },
@@ -95,6 +99,8 @@ describe('testCommandJsonDocumentSchema', () =>
     { title: 'a JUnit file for a listing', result: { ...listing, junitFile: '/reports/tests.xml' } },
     { title: 'an empty JUnit file name', result: { ...run, junitFile: '' } },
     { title: 'an outcome in a list', result: { ...listing, tests: run.tests } },
+    { title: 'fail-fast in a list', result: { ...listing, failFast: true } },
+    { title: 'a false fail-fast marker', result: { ...run, failFast: false } },
     { title: 'counts in a list', result: { ...listing, counts: run.counts } },
     { title: 'a proof in a list', result: { ...listing, proof: null } },
     { title: 'an internal crate chosen alone', result: { ...run, target: internal.target } },

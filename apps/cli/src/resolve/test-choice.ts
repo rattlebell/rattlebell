@@ -61,6 +61,7 @@ export const formatTestCommand = (input: TestCallInput, target: TargetOption | n
       'ignored': options.ignored,
       'list': options.list,
       'fail-on-empty': options['fail-on-empty'],
+      'fail-fast': options['fail-fast'],
       'exact': options.exact,
       'skip': options.skip,
     }),
@@ -118,6 +119,16 @@ export const parseTestCall = (input: TestCallInput): BellResult<TestCall> =>
   if (input.options.list && input.options['fail-on-empty'])
   {
     return refuseArguments('test', 'bell test --list takes no --fail-on-empty. Listing runs no test.');
+  }
+
+  if (input.options['fail-fast'] && input.options.list)
+  {
+    return refuseArguments('test', 'bell test --list takes no --fail-fast. Listing runs no test.');
+  }
+
+  if (input.options['fail-fast'] && input.options.doc === true)
+  {
+    return refuseArguments('test', 'bell test --doc takes no --fail-fast. The compiler runs examples together.');
   }
 
   if (input.options.list && input.options.junit !== null)

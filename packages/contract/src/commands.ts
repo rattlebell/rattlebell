@@ -806,7 +806,7 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
     usage:
-      'bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]',
+      'bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--fail-fast] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]',
     options: {
       'release': {
         type: 'boolean',
@@ -884,6 +884,12 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description: 'Replace an existing file at the path given to --junit.',
+      },
+      'fail-fast': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Finish the first target with a failing test, then skip later targets and examples. Leave out --list and --doc.',
       },
       'fail-on-empty': {
         type: 'boolean',

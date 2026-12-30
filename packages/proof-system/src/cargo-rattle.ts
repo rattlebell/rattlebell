@@ -745,7 +745,7 @@ const listTestCommands = (params: {
       ...buildOptions,
       ...filterArguments,
       ...targetOptions,
-      '--no-fail-fast',
+      ...(params.run.failFast === true ? [] : ['--no-fail-fast']),
       ...(params.run.list ? [] : ['--json']),
       '--no-doc',
     ],
@@ -781,6 +781,8 @@ type TestSession<TAnswer> = {
   toolProject: ToolProject;
   // As the tool names it.
   projectFolderPath: ToolPath;
+  // A failure in the test functions can also skip the separate command for the examples.
+  stopAfter?: (answers: TAnswer[]) => boolean;
   // null where the command ended before the first test.
   readAnswers: (report: {
     targets: TestCommand['targets'];
@@ -872,6 +874,11 @@ const runTestCommands = async <TAnswer>(
     }
 
     answers.push(...tested.value.answers);
+
+    if (params.stopAfter?.(tested.value.answers) === true)
+    {
+      break;
+    }
   }
 
   return { success: true, value: finish(answers) };
@@ -904,6 +911,7 @@ const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<Tes
 
   return runTestCommands<TestAnswer>({
     ...session,
+    stopAfter: (answers) => run.failFast === true && answers.some((answer) => answer.outcome === 'failed'),
     readAnswers: ({ targets, end, outputLines }) =>
     {
       return targets === 'documentation'

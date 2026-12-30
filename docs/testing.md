@@ -39,7 +39,7 @@ So take both. A test runs in moments, needs no proof kit, and tells you early th
 ## bell test
 
 ```sh
-bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]
+bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--fail-fast] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]
 ```
 
 Run it in a project after `bell install`. It needs the pinned toolchain, which it downloads when the store lacks it, and never its [proof kit](/docs/toolchains#proof-kits). It runs where [the compiler runs](/docs/building#where-the-compiler-runs), directly or in Docker.
@@ -59,6 +59,10 @@ Use `bell test --jobs 1` to run tests one at a time, for example when they share
 - the functions marked `#[test]` in `src/`, in the [internal crates](/docs/manifest#internal-crates), and in the [programs below `bins/`](/docs/manifest#programs);
 - the functions marked `#[test]` in the files of `tests/`. Each file right in that folder is a program of its own, which sees only what your package exports, as a package that depends on it does. Unlike such a package, it can also use the internal crates, by names such as `acme__http___codec`. A folder with a `main.rt`, such as `tests/volume/main.rt`, counts as one file, `volume`. What several files share stands in a folder of its own, such as `tests/common/mod.rs`, which each of them names with `mod common;`;
 - the examples in the docs of the library and of each internal crate, the code blocks of their `///` and `//!` comments.
+
+By default the compiler runs all the selected targets even if a test fails. Use `bell test --fail-fast` to stop after the first failing target. A target is a library, an internal crate, a program or a file in `tests/`. The compiler builds the selected targets before running them and finishes the current target, so several tests can still fail.
+
+A failure in a test function then skips the separate run of examples. If the functions pass, the examples run together as usual. Leave out `--list` and `--doc` with `--fail-fast`. The counts and JUnit report cover just the tests the compiler reported. Later targets have no entries.
 
 The tests of a package you depend on never run. A test uses what the package itself depends on, in `dependencies` and the lists beside it; a list for the tests alone does not exist yet.
 
@@ -191,6 +195,7 @@ A run with `--json` returns the following fields.
 - `name` gives the project name and `projectFolder` gives the absolute path to the folder containing its manifest. Resolve a failure path here only when its `crateName` matches `name`.
 - `target` and `nameFilter`: what the call chose, each `null` for everything. A target has a `kind`, `library`, `documentation`, `program`, or `test-file`, and the last two a `name`;
 - `release` is `true` with `--release` and absent otherwise, for a run or a list.
+- `failFast` is `true` when the run used `--fail-fast`, even if every test passed. Other runs omit the field.
 - `jobs` gives the requested limit for a run or list. It is absent without `--jobs`.
 - `skipFilters` lists the values of `--skip` in order. A run or listing without exclusions omits the field. Excluded tests are absent from the results, counts and JUnit report. A selected test marked `#[ignore]` can still count as `leftOut`.
 - `exact` is `true` only with `--exact`, `ignoredOnly` only with `--ignored` and `skipExamples` only with `--no-doc`. Each field is absent otherwise.

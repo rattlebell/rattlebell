@@ -57,6 +57,7 @@ const runTests = async (params: {
   release: boolean;
   jobs: number | null;
   testFiles: PackageTestFiles;
+  failFast: boolean;
   target: TestTarget | null;
   filter: TestFilter;
   list: boolean;
@@ -86,6 +87,7 @@ const runTests = async (params: {
         target: params.target,
         list: params.list,
         ...(params.release ? { release: true } : {}),
+        ...(params.failFast ? { failFast: true } : {}),
         ...(params.jobs === null ? {} : { jobs: params.jobs }),
         ...params.filter,
       });
@@ -225,6 +227,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       release: input.options.release,
       jobs: jobs.value,
       testFiles: testFiles.value,
+      failFast: input.options['fail-fast'],
       target: target.value,
       filter: call.value.filter,
       list: input.options.list,
@@ -270,6 +273,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
     const result: TestResult = {
       ...selection,
       ...(emptyRunFailed ? { emptyRunFailed: true } : {}),
+      ...(input.options['fail-fast'] ? { failFast: true } : {}),
       counts: counts,
       tests: tests,
       proof: knownProof === null ? null : { provedBy: knownProof.provedBy, packages: knownProof.packages },
