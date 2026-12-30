@@ -19,7 +19,7 @@ import {
   listSortedPackageNames,
 } from '@rattlebell/contract/names';
 import { dependencyRules } from '@rattlebell/proof-system/package/rules';
-import { namePackagePrograms } from '@rattlebell/proof-system/proof-project';
+import { listPackageProgramNames } from '@rattlebell/proof-system/proof-project';
 
 import { loadCratePrograms, loadFolderInternalCrates, loadFolderPrograms } from '../lib/installed-packages.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
@@ -68,20 +68,24 @@ export const loadProjectPrograms = async (project: Project): Promise<BellResult<
     return internalCrates;
   }
 
-  const loaded = await loadFolderPrograms(folderPath);
-
-  if (!loaded.success)
-  {
-    return loaded;
-  }
-
-  const { programNames, programs } = namePackagePrograms({
+  const programs = await loadFolderPrograms({
+    folderPath: folderPath,
     packageName: manifest.name,
     rootFilePath: manifest.root,
-    programs: loaded.value,
   });
 
-  return { success: true, value: { programNames: programNames, folders: [internalCrates.value, programs] } };
+  if (!programs.success)
+  {
+    return programs;
+  }
+
+  const programNames = listPackageProgramNames({
+    packageName: manifest.name,
+    rootFilePath: manifest.root,
+    programs: programs.value,
+  });
+
+  return { success: true, value: { programNames: programNames, folders: [internalCrates.value, programs.value] } };
 };
 
 export const loadRunCrates = async (

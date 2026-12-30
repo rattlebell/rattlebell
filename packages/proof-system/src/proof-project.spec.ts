@@ -14,7 +14,6 @@ import {
   listEntryErrors,
   listPackageCrates,
   listProgramNames,
-  namePackagePrograms,
   readManifestCrate,
   toDependencyCrate,
 } from './proof-project.ts';
@@ -169,11 +168,6 @@ describe('buildProofProject', () =>
 
     expect(result.project.programs).toEqual(programs);
     expect(listProgramNames(result.project)).toEqual(programNames);
-    expect(namePackagePrograms({
-      packageName: root.name,
-      rootFilePath: root.rootFilePath,
-      programs: programs,
-    })).toEqual({ programNames: programNames, programs: programs });
   });
 });
 

@@ -20,7 +20,6 @@ import type {
 } from './proof-system.ts';
 
 import { getFileName } from '@rattlebell/contract/file-name';
-import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { getRootProgramName, listSortedPackageNames, splitInternalCrateName } from '@rattlebell/contract/names';
 
@@ -91,75 +90,25 @@ export const refuseSurplusEntries = (params: {
   };
 };
 
-// The programs of a package, with a fault for more than it may have, the one of its root file counted, and for one that
-// bears the name of that root program.
-const checkPrograms = <TProgram extends CrateFolder<ProgramName>>(params: {
-  // null for a library.
-  rootProgramName: ProgramName | null;
-  rootFilePath: string;
-  programs: PackageEntries<TProgram>;
-}): PackageEntries<TProgram> =>
+// The program the root file of a package is; null for a library.
+export const findRootProgramName = (packageName: PackageName, rootFilePath: string): ProgramName | null =>
 {
-  const programCount = params.programs.found.length + (params.rootProgramName === null ? 0 : 1);
-
-  if (programCount > PACKAGE_PROGRAM_MAX_COUNT)
-  {
-    return refuseSurplusEntries({
-      entries: params.programs,
-      countText: `${programCount} programs`,
-      maxCount: PACKAGE_PROGRAM_MAX_COUNT,
-    });
-  }
-
-  const namesake = params.programs.found.find((program) => program.name === params.rootProgramName);
-
-  if (namesake === undefined)
-  {
-    return params.programs;
-  }
-
-  return {
-    ...params.programs,
-    faults: [
-      ...params.programs.faults,
-      `${params.rootFilePath} and ${namesake.folderPath} are both the program ${params.rootProgramName}, and each needs a name of its own`,
-    ],
-  };
+  return getCrateKind(rootFilePath) === 'program' ? getRootProgramName(packageName) : null;
 };
 
-const joinProgramNames = (
-  rootProgramName: ProgramName | null,
-  programs: PackageEntries<CrateFolder<ProgramName>>,
-): ProgramName[] =>
-{
-  const names = programs.found.map((program) => program.name);
-
-  return rootProgramName === null ? names : [rootProgramName, ...names];
-};
-
-// What the programs of a package are called, as a build of it would find them, without the packages it depends on.
-export const namePackagePrograms = <TProgram extends CrateFolder<ProgramName>>(params: {
+// Every program of a package, the one of its root file first. A program below bins/ with the name of that one, which is
+// a fault of the programs, stands here twice.
+export const listPackageProgramNames = (params: {
   packageName: PackageName;
   rootFilePath: string;
-  // As the folders alone say them, not checked yet: a second check would state the namesake twice.
-  programs: PackageEntries<TProgram>;
-}): {
-  // Every program, the one of the root file first.
-  programNames: ProgramName[];
-  // Those below bins/, with every fault a build of the package ends with.
-  programs: PackageEntries<TProgram>;
-} =>
+  // Those below bins/.
+  programs: PackageEntries<CrateFolder<ProgramName>>;
+}): ProgramName[] =>
 {
-  const rootProgramName = getCrateKind(params.rootFilePath) === 'program'
-    ? getRootProgramName(params.packageName)
-    : null;
-  const programs = checkPrograms({
-    rootProgramName: rootProgramName,
-    rootFilePath: params.rootFilePath,
-    programs: params.programs,
-  });
+  const rootProgramName = findRootProgramName(params.packageName, params.rootFilePath);
+  const names = params.programs.found.map((program) => program.name);
 
-  return { programNames: joinProgramNames(rootProgramName, programs), programs: programs };
+  return rootProgramName === null ? names : [rootProgramName, ...names];
 };
 
 // The faults of a folder of the package, such as bins/, as errors of its crate, which name no place in a file.
@@ -187,9 +136,12 @@ export const getRootCrate = (project: ProofProject): ProofCrate =>
 export const listProgramNames = (project: ProofProject): ProgramName[] =>
 {
   const rootCrate = getRootCrate(project);
-  const rootProgramName = rootCrate.kind === 'program' ? getRootProgramName(rootCrate.name) : null;
 
-  return joinProgramNames(rootProgramName, project.programs);
+  return listPackageProgramNames({
+    packageName: rootCrate.name,
+    rootFilePath: rootCrate.rootFilePath,
+    programs: project.programs,
+  });
 };
 
 // Orders the packages below the root, each after those it depends on. The dependencies are every package below the root;

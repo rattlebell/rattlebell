@@ -21,7 +21,7 @@ import { readCrateUses } from './crate/uses.ts';
 import { loadInternalCrateFolders } from './package/internal-crates.ts';
 import { loadProgramFolders } from './package/programs.ts';
 import { findSourceFolderFilePaths } from './package/sources.ts';
-import { buildProofProject, namePackagePrograms, readManifestCrate, SAME_FOLDER_PATH } from './proof-project.ts';
+import { buildProofProject, readManifestCrate, SAME_FOLDER_PATH } from './proof-project.ts';
 import { isCrateSourcePath } from './source-folders.ts';
 
 // Loads a package, and a project of them, as a proof or a build takes it. An error of the file system is thrown as it is,
@@ -178,7 +178,12 @@ export const loadProofCrate = async (params: ProofCrateSource): Promise<ProofCra
 // The programs below bins/ of a package that loadProofCrate loaded, with every fault a build of the package ends with.
 export const loadProofPrograms = async (crate: ProofCrate, rules: PackageRules): Promise<PackagePrograms> =>
 {
-  const folders = await loadProgramFolders(crate.folderPath, rules);
+  const folders = await loadProgramFolders({
+    packageName: crate.name,
+    rootFilePath: crate.rootFilePath,
+    packageFolderPath: crate.folderPath,
+    rules: rules,
+  });
   const names = crate.internalCrates.found.map((internalCrate) => internalCrate.name);
   const found: ProofProgram[] = [];
 
@@ -189,13 +194,7 @@ export const loadProofPrograms = async (crate: ProofCrate, rules: PackageRules):
     found.push({ ...folder, usedCrateNames: listUsedCrateNames(uses) });
   }
 
-  const { programs } = namePackagePrograms({
-    packageName: crate.name,
-    rootFilePath: crate.rootFilePath,
-    programs: { found: found, faults: folders.faults },
-  });
-
-  return programs;
+  return { found: found, faults: folders.faults };
 };
 
 const attemptSourceRead = async <T>(params: {
