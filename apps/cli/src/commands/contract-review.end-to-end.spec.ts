@@ -1,7 +1,12 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { expect, it } from 'vitest';
 
+import { parseJsonText } from '@rattlebell/contract/json-text';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
+import { strengthCommandJsonDocumentSchema } from '@rattlebell/contract/strength-command';
 import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '@rattlebell/proof-system/proofs-root';
 
 import { runSpecBellProcess } from '../testing/bell-process.ts';
@@ -107,4 +112,64 @@ it('finds a weaker contract and the change it lets through', { timeout: 20 * 60 
 
   expect(await loadSpecFolderContents(before)).toEqual(original);
   expect(await loadSpecFolderContents(after)).toEqual(updated);
+});
+
+// Start with an existing tactic in the internal crate only. Check both verdicts in the same compiler run
+// and make sure only the function with two possible results appears in the review report.
+it('fills a missing proof root and reports the loose contract offline', { timeout: 20 * 60 * 1000 }, async () =>
+{
+  const { pin } = await loadSpecPublicToolchain();
+  const manifest = buildSpecCrateManifest({ name: 'bells', root: 'src/lib.rt', rattle: pin });
+  const source = exact + loose.replace('volume', 'level');
+  const existing = DEFAULT_TACTIC_PROOFS_TEXT + '\n';
+  const internalProof = `crates/codec/${PROOFS_ROOT_PATH}`;
+  const folder = await createTemporaryFolderOfFiles({
+    [MANIFEST_FILE_NAME]: JSON.stringify({ ...manifest, private: true }),
+    'src/lib.rt': source,
+    'crates/codec/src/lib.rt': 'pub fn act() {}\n',
+    [internalProof]: existing,
+  });
+
+  expect(await runBell(folder, 'install')).toMatchObject({ exitStatus: 0 });
+
+  const report = join(folder, 'reports', 'strength.sarif');
+  const check = await runBell(
+    folder,
+    'strength',
+    'volume',
+    'level',
+    '--default-tactic',
+    '--fail-on-loose',
+    '--sarif',
+    report,
+    '--offline',
+  );
+
+  const outcome = strengthCommandJsonDocumentSchema.parse(check.outcome);
+
+  expect(check.exitStatus).toBe(2);
+  expect(outcome).toMatchObject({ ok: true, result: { sarifFile: report } });
+  expect(outcome.ok ? outcome.result.functions : []).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'volume', verdict: 'fixed' }),
+    expect.objectContaining({ name: 'level', verdict: 'loose' }),
+  ]));
+  expect(await readFile(join(folder, PROOFS_ROOT_PATH), 'utf8')).toBe(DEFAULT_TACTIC_PROOFS_TEXT);
+  expect(await readFile(join(folder, internalProof), 'utf8')).toBe(existing);
+  expect(await readFile(join(folder, 'src/lib.rt'), 'utf8')).toBe(source);
+  expect(parseJsonText(await readFile(report, 'utf8'))).toMatchObject({
+    version: '2.1.0',
+    runs: [{
+      properties: { functions: 2, exitStatus: 2 },
+      results: [{
+        ruleId: 'loose-contract',
+        level: 'error',
+        locations: [{
+          physicalLocation: {
+            artifactLocation: { uri: 'src/lib.rt' },
+            region: { startLine: 7, startColumn: 1 },
+          },
+        }],
+      }],
+    }],
+  });
 });
