@@ -1,5 +1,4 @@
-import type { SpawnOptionsWithStdioTuple, StdioNull, StdioPipe } from 'node:child_process';
-import type { Readable } from 'node:stream';
+import type { Readable, Writable } from 'node:stream';
 
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -161,6 +160,8 @@ type RunChildProcessParams = {
 // scope takes the place of the forwarded signals; one that came already starts no child and answers it as killed.
 const runReportingOutput = (
   params: RunChildProcessParams & {
+    // Only the caller with text to send gets a pipe for stdin.
+    onInput?: (pipe: Writable) => void;
     // Gets the bytes of stdout as they come, which may break within a character.
     onOutputChunk?: (chunk: Buffer) => void;
   },
@@ -173,11 +174,10 @@ const runReportingOutput = (
     throw new Error('A child process holds no command.');
   }
 
-  const spawnOptions: SpawnOptionsWithStdioTuple<StdioNull, StdioPipe, StdioPipe> = {
+  const spawnOptions = {
     cwd: params.folderPath,
     env: params.env,
     shell: false,
-    stdio: ['ignore', 'pipe', 'pipe'],
     // On Windows a detached child loses the console, and with it the Ctrl+C.
     detached: !isWindows,
   };
@@ -192,7 +192,11 @@ const runReportingOutput = (
       return;
     }
 
-    const start = attemptChildStart(() => spawn(executablePath, childArguments, spawnOptions));
+    const start = attemptChildStart(() =>
+      params.onInput === undefined
+        ? spawn(executablePath, childArguments, { ...spawnOptions, stdio: ['ignore', 'pipe', 'pipe'] })
+        : spawn(executablePath, childArguments, { ...spawnOptions, stdio: ['pipe', 'pipe', 'pipe'] })
+    );
 
     if (!start.success)
     {
@@ -274,6 +278,7 @@ const runReportingOutput = (
         reader.close();
       }
 
+      child.stdin?.destroy();
       child.stdout.destroy();
       child.stderr.destroy();
       resolve(outcome);
@@ -338,6 +343,14 @@ const runReportingOutput = (
     reportStreamLines(child.stdout, 'stdout');
     reportStreamLines(child.stderr, 'stderr');
 
+    child.once('spawn', () =>
+    {
+      if (child.stdin !== null)
+      {
+        params.onInput?.(child.stdin);
+      }
+    });
+
     child.stdout.on('data', (chunk: Buffer) =>
     {
       if (!settled)
@@ -392,6 +405,8 @@ export const runChildProcess = (params: RunChildProcessParams): Promise<ChildPro
 
 export type GatheredChildProcess = {
   outcome: ChildProcessOutcome;
+  // Only for a call with inputText. Whether all its bytes went to the pipe, not how many the child read.
+  inputWritten?: boolean;
   // What the program wrote on stdout, unchanged.
   outputText: string;
   // Of stdout; the version of Node.js decides whether U+2028 and U+2029 end a line too.
@@ -402,13 +417,31 @@ export type GatheredChildProcess = {
 
 // For a program whose output fits into memory.
 export const gatherChildProcess = async (
-  params: Omit<RunChildProcessParams, 'onLine'>,
+  params: Omit<RunChildProcessParams, 'onLine'> & { inputText?: string; },
 ): Promise<GatheredChildProcess> =>
 {
   const outputChunks: Buffer[] = [];
   const lines: Record<'stdout' | 'stderr', string[]> = { stdout: [], stderr: [] };
+  const { inputText, ...run } = params;
+  let inputWritten = false;
+
+  const writeInput = (pipe: Writable): void =>
+  {
+    pipe.on('error', () =>
+    {
+      // A child can refuse a call before it reads the input. Keep its outcome and report the incomplete write.
+      inputWritten = false;
+    });
+    pipe.once('finish', () =>
+    {
+      inputWritten = true;
+    });
+    pipe.end(inputText);
+  };
+
   const outcome = await runReportingOutput({
-    ...params,
+    ...run,
+    ...(inputText === undefined ? {} : { onInput: writeInput }),
     onLine: (stream, line) =>
     {
       lines[stream].push(line);
@@ -421,6 +454,7 @@ export const gatherChildProcess = async (
 
   return {
     outcome: outcome,
+    ...(inputText === undefined ? {} : { inputWritten: inputWritten }),
     outputText: Buffer.concat(outputChunks).toString('utf8'),
     outputLines: lines.stdout,
     errorLines: lines.stderr,
