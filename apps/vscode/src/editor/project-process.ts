@@ -18,7 +18,8 @@ type Document<TResult> = { ok: true; result: TResult; } | { ok: false; error: Be
 // Never infer success from the exit status alone. Several statuses carry usable results.
 export const callProjectCommand = async <TResult>(
   params: ProjectCall & {
-    command: 'test' | 'lint' | 'check' | 'prove';
+    command: 'test' | 'lint' | 'check' | 'prove' | 'fmt';
+    inputText?: string;
     args: string[];
     read: (document: unknown) => Document<TResult> | undefined;
     exitStatus: (result: TResult) => number;
@@ -31,7 +32,7 @@ export const callProjectCommand = async <TResult>(
       return value === undefined ? [] : [[name, value] as const];
     }),
   );
-  const { outcome, outputText } = await runInterruptibly(params.signal, () =>
+  const { outcome, outputText, inputWritten } = await runInterruptibly(params.signal, () =>
     gatherChildProcess({
       command: [
         params.bellPath,
@@ -45,6 +46,7 @@ export const callProjectCommand = async <TResult>(
       folderPath: params.folderPath,
       env: env,
       timeout: null,
+      ...(params.inputText === undefined ? {} : { inputText: params.inputText }),
     }));
 
   if (params.signal.aborted)
@@ -75,6 +77,11 @@ export const callProjectCommand = async <TResult>(
     const { message, fix } = document.error;
 
     throw new Error(`${cutMessage(message)}\n${cutMessage(fix)}`);
+  }
+
+  if (params.inputText !== undefined && inputWritten !== true)
+  {
+    throw new Error(`Could not send all the input to bell ${params.command}.`);
   }
 
   if (outcome.exitCode !== params.exitStatus(document.result))

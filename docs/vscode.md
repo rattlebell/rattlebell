@@ -1,6 +1,6 @@
 # VS Code
 
-This page explains how to install the extension of rattlebell for VS Code, edit `rattlebell.json`, run project tasks, inspect lints and proofs, and use Test Explorer.
+This page explains how to install the extension of rattlebell for VS Code, edit `rattlebell.json`, run project tasks, format a file, inspect lints and proofs, and use Test Explorer.
 
 [Its README](https://github.com/rattlebell/rattlebell/blob/main/apps/vscode/README.md) says what it shows, what it sends to the registry, and how you turn that off.
 
@@ -69,6 +69,14 @@ To make `bell build` the default build task, put this in the project's `.vscode/
   ]
 }
 ```
+
+## Format the open file
+
+Open the folder that holds `rattlebell.json` in a trusted workspace. With a `.rt`, `.rs` or `.antt` file active, choose **rattlebell: Format the open file (bell fmt)** in the Command Palette. You can leave your edits unsaved.
+
+The extension passes the text to [bell fmt --stdin](/docs/formatting#format-in-an-editor) offline, using the [toolchain of the project](/docs/toolchains). Install the toolchain first. The result is one edit. Review it, undo it or save it as usual.
+
+If you edit the file while the formatter runs, cancel the command or get an error, the extension leaves your text alone. The command keeps your default formatter and your format-on-save settings as they are.
 
 ## Lints in Problems
 

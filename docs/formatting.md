@@ -83,6 +83,8 @@ In a GitHub Actions job, `--check` and `--diff` mark the first line that needs f
 
 ## Format in an editor
 
+In [VS Code](/docs/vscode#format-the-open-file), choose **rattlebell: Format the open file (bell fmt)**. For another editor, send the text of the open file to `bell fmt --stdin`.
+
 ```sh
 bell fmt --stdin src/lib.rt < src/lib.rt
 ```

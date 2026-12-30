@@ -13,6 +13,8 @@ export const problemCommands = [
 
 export type ProblemCommand = (typeof problemCommands)[number];
 
+export const FORMAT_DOCUMENT_COMMAND = 'rattlebell.formatDocument';
+
 export const DISCOVER_TESTS_COMMAND = 'rattlebell.discoverTests';
 
 export type BellCommandKind = (typeof bellCommandKinds)[number];

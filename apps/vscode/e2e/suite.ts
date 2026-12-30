@@ -74,6 +74,8 @@ export type SuiteReport = {
   projectTasks: { folder: number; name: string; group: string | null; }[];
   defaultBuildFolders: number[];
   testExitCodes: (number | null)[];
+  formattedText: string;
+  afterUndo: string;
   checkProblems: SuiteProblem[];
   proveProblems: SuiteProblem[];
   checkAfterProve: SuiteProblem[];
@@ -310,6 +312,29 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
     report.lintProblems = listProblems('bell lint');
   });
 
+  await attempt('format an unsaved file', async () =>
+  {
+    // The trusted workspace has several projects. The untrusted run opens the first folder alone.
+    const formatFolder = workspace.workspaceFolders?.[1] ?? folder;
+    const source = await workspace.openTextDocument(Uri.joinPath(formatFolder.uri, 'format me.rt'));
+    await window.showTextDocument(source);
+    await replaceText(
+      source,
+      new Range(source.positionAt(0), source.positionAt(source.getText().length)),
+      'fn draft( ){}\n',
+    );
+    await commands.executeCommand('rattlebell.formatDocument');
+    report.formattedText = source.getText();
+
+    if (workspace.isTrusted)
+    {
+      await commands.executeCommand('undo');
+      report.afterUndo = source.getText();
+    }
+
+    await commands.executeCommand('workbench.action.files.revert');
+  });
+
   await attempt('project proofs', async () =>
   {
     await commands.executeCommand('rattlebell.checkProjects');
@@ -447,6 +472,8 @@ export const run = async (): Promise<void> =>
     projectTasks: [],
     defaultBuildFolders: [],
     testExitCodes: [],
+    formattedText: '',
+    afterUndo: '',
     checkProblems: [],
     proveProblems: [],
     checkAfterProve: [],

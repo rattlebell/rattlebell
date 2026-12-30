@@ -28,6 +28,10 @@ From **Tasks: Run Task**, choose rattlebell to build, test, check, prove, lint o
 
 The commands and tasks need `bell` on your machine. See [Install the CLI](https://rattlebell.com/docs/install-the-cli).
 
+## Format the open file
+
+Choose **rattlebell: Format the open file (bell fmt)** in a trusted local project. It sends the current text of a `.rt`, `.rs` or `.antt` file to [bell fmt](https://rattlebell.com/docs/formatting#format-in-an-editor) offline and applies the result as one edit. You can undo it or review it before saving. Your default formatter stays the same.
+
 ## Lints in Problems
 
 Save your files and choose **rattlebell: Show project lints in Problems (bell lint)**. The extension runs `bell lint` offline in each trusted local project. Choose a finding in **Problems** to jump to the source. Editing the file clears its findings. Run the command again after saving. See [Lints in Problems](https://rattlebell.com/docs/vscode#lints-in-problems).
