@@ -34,9 +34,13 @@ export const systemRoutes = {
       // The versions whose state in the index document is published, over all packages. A yanked version stays published
       // and counts; an unpublished one does not.
       publishedVersionCount: z.number().int().min(0),
-      // Every download, as getPackageDownloads defines one, of every package since the registry began to count them. The
-      // downloads of a version or package that was unpublished later stay in it, so the number never falls.
+      // Every download, as docs/downloads.md defines one, of every package since the registry began to count them, those
+      // of CI included. The downloads of a version or package that was unpublished later stay in it, so the number never
+      // falls.
       totalDownloadCount: downloadCountSchema,
+      // The downloads in totalDownloadCount without those of CI, as far as the registry can tell them apart. For the days
+      // before it could, docs/downloads.md has the rule.
+      downloadCount: downloadCountSchema,
     }),
   },
 } satisfies RouteGroup;

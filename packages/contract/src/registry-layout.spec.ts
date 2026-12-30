@@ -16,6 +16,7 @@ import { packageNameSchema, programNameSchema } from './names.ts';
 import {
   buildArchiveKey,
   buildArchivePath,
+  buildCiTarballPath,
   buildCompilerArchiveKey,
   buildCompilerArchivePath,
   buildCompilerProofKitReleaseAssetName,
@@ -38,6 +39,7 @@ import {
   isCompilerProofKitReleaseTag,
   isProofKitReleaseAsset,
   parseTarballPath,
+  parseVersionArchivePath,
 } from './registry-layout.ts';
 import { rattleRevisionSchema } from './toolchains.ts';
 import { integritySchema, versionSchema } from './versions.ts';
@@ -77,21 +79,47 @@ describe('the addresses of a program', () =>
   });
 });
 
-describe('parseTarballPath', () =>
+describe('parseVersionArchivePath', () =>
 {
-  it.each([
+  describe.each([
     { case: 'a flat name', name: 'file_path', version: '1.2.3' },
     { case: 'a scoped name', name: 'acme__file_path', version: '0.1.0' },
     { case: 'a version with a prerelease', name: 'file_path', version: '2.0.0-rc.1' },
-  ])('takes back the name and the version of $case', (testCase) =>
+  ])('of $case', (testCase) =>
   {
     const name = packageNameSchema.parse(testCase.name);
     const version = versionSchema.parse(testCase.version);
 
-    expect(parseTarballPath(buildTarballPath(name, version))).toEqual({ name: name, version: version });
+    it.each([
+      { archive: 'a tarball', path: buildTarballPath(name, version), kind: 'tarball', isCi: false },
+      { archive: 'a tarball in CI', path: buildCiTarballPath(name, version), kind: 'tarball', isCi: true },
+      {
+        archive: 'an archive for cargo-rattle',
+        path: buildArchivePath('cargoArchive', [name, version]),
+        kind: 'cargoArchive',
+        isCi: false,
+      },
+    ])('takes back the path of $archive', ({ path, kind, isCi }) =>
+    {
+      expect(parseVersionArchivePath(path)).toEqual({ kind: kind, name: name, version: version, isCi: isCi });
+    });
   });
 
   it.each([
+    buildToolchainArchivePath('x86_64-linux', RATTLE_REVISION),
+    buildProofKitArchivePath({
+      target: 'x86_64-linux',
+      rattle: RATTLE_REVISION,
+      proofKitIntegrity: PROOF_KIT_INTEGRITY,
+    }),
+    '/registry/ci/cargo-archives/file_path/1.2.3.zip',
+    '/registry/ci/ci/tarballs/file_path/1.2.3.tgz',
+    '/registry/ci/tarballs/file_path/1.2.3.zip',
+    '/registry/ci/tarballs/File_Path/1.2.3.tgz',
+    '/ci/tarballs/file_path/1.2.3.tgz',
+    '/registry/cargo-archives/file_path/1.2.3.tgz',
+    '/registry/cargo-archives/file_path/extra/1.2.3.zip',
+    '/registry/tarballs/file_path/1.2.3.zip',
     '/registry/tarballs/file_path/1.2.3.tar.gz',
     '/registry/tarballs/file_path/1.2.3',
     '/registry/tarballs/file_path/extra/1.2.3.tgz',
@@ -106,7 +134,27 @@ describe('parseTarballPath', () =>
     '/registry/tarballs/file_path/1.2.3+build.5.tgz',
     '/registry/tarballs/file_path/.tgz',
     '',
-  ])('answers null for %j, which is no tarball', (path) =>
+  ])('answers null for %j, which is no archive of a version', (path) =>
+  {
+    expect(parseVersionArchivePath(path)).toBeNull();
+  });
+});
+
+describe('parseTarballPath', () =>
+{
+  const name = packageNameSchema.parse('file_path');
+  const version = versionSchema.parse('1.2.3');
+
+  it('takes back the name and the version of a tarball', () =>
+  {
+    expect(parseTarballPath(buildTarballPath(name, version))).toEqual({ name: name, version: version });
+  });
+
+  it.each([
+    { archive: 'a tarball in CI', path: buildCiTarballPath(name, version) },
+    { archive: 'an archive for cargo-rattle', path: buildArchivePath('cargoArchive', [name, version]) },
+    { archive: 'no archive of a version', path: '/registry/tarballs/' },
+  ])('answers null for the path of $archive', ({ path }) =>
   {
     expect(parseTarballPath(path)).toBeNull();
   });
@@ -124,12 +172,10 @@ describe('buildToolchainArchiveKey', () =>
 
 describe('buildToolchainArchivePath', () =>
 {
-  it('serves the archive below the registry, at a path parseTarballPath takes for no tarball', () =>
+  it('serves the archive below the registry', () =>
   {
-    const path = buildToolchainArchivePath('x86_64-linux', RATTLE_REVISION);
-
-    expect(path).toBe(`/registry/toolchains/x86_64-linux/${RATTLE_REVISION}.tgz`);
-    expect(parseTarballPath(path)).toBeNull();
+    expect(buildToolchainArchivePath('x86_64-linux', RATTLE_REVISION))
+      .toBe(`/registry/toolchains/x86_64-linux/${RATTLE_REVISION}.tgz`);
   });
 });
 
@@ -149,7 +195,7 @@ describe('buildProofKitArchiveKey', () =>
 
 describe('buildProofKitArchivePath', () =>
 {
-  it('serves the archive below the registry, at a path parseTarballPath takes for no tarball', () =>
+  it('serves the archive below the registry', () =>
   {
     const path = buildProofKitArchivePath({
       target: 'x86_64-linux',
@@ -158,7 +204,6 @@ describe('buildProofKitArchivePath', () =>
     });
 
     expect(path).toBe(`/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`);
-    expect(parseTarballPath(path)).toBeNull();
   });
 });
 
@@ -343,5 +388,10 @@ describe('the key and the path of an archive', () =>
   {
     expect(testCase.key).toBe(testCase.keyText);
     expect(testCase.path).toBe(`/registry/${testCase.keyText}`);
+  });
+
+  it('are built for a tarball in CI too, the path below the one of CI', () =>
+  {
+    expect(buildCiTarballPath(name, prerelease)).toBe('/registry/ci/tarballs/acme__file_path/2.0.0-rc.1.tgz');
   });
 });
