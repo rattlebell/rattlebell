@@ -429,8 +429,14 @@ end`);
   describe.each(COMPLETION_SHELLS)('in a real %s', (shell) =>
   {
     it.skipIf(!isShellInstalled(shell)).each([
-      { line: 'bell run ', offered: ['test:all', 'verify'], left: ['json'] },
-      { line: 'bell run --release ', offered: ['test:all', 'verify'], left: ['json'] },
+      { line: 'bell run ', offered: ['test:all', 'verify', 'serve', 'worker'], left: ['json'] },
+      { line: 'bell run --release ', offered: ['serve'], left: ['test:all', 'verify', 'worker'] },
+      { line: 'bell run --target x86_64-linux ', offered: ['serve'], left: ['verify', 'worker'] },
+      { line: 'bell run --compiler=/tools ', offered: ['serve'], left: ['verify', 'worker'] },
+      { line: 'bell run --list ', offered: [], left: ['serve', 'worker', 'verify'] },
+      { line: 'bell run --list --package ', offered: ['json'], left: ['serve', 'verify'] },
+      { line: 'bell run --list --bin ', offered: [], left: ['serve', 'worker', 'verify'] },
+      { line: 'bell test --list --bin ', offered: ['serve', 'worker'], left: ['verify'] },
       { line: 'bell run --package ', offered: ['@acme/file_path', 'json'], left: ['verify'] },
       { line: 'bell run --bin ', offered: ['serve', 'worker'], left: ['verify', 'volume'] },
       {
@@ -450,10 +456,10 @@ end`);
         left: ['--test=Extra-Case', 'Extra-Case', 'volume.rt'],
       },
       { line: 'bell test -- --test ', offered: [], left: ['volume', 'Extra-Case'] },
-      { line: 'bell run --bin serve ', offered: [], left: ['verify'] },
-      { line: 'bell run --package json ', offered: [], left: ['verify'] },
-      { line: 'bell run -- ', offered: [], left: ['verify'] },
-      { line: 'bell run verify ', offered: [], left: ['verify', '--release'] },
+      { line: 'bell run --bin serve ', offered: [], left: ['verify', 'worker'] },
+      { line: 'bell run --package json ', offered: [], left: ['verify', 'serve'] },
+      { line: 'bell run -- ', offered: [], left: ['verify', 'serve'] },
+      { line: 'bell run verify ', offered: [], left: ['verify', 'serve', '--release'] },
       { line: 'bell remove ', offered: ['@acme/file_path', 'json'], left: ['verify', 'itoa'] },
       { line: 'bell tree ', offered: ['json', '@acme/text', 'itoa'], left: ['verify'] },
       { line: 'bell tree --depth 2 ', offered: ['json', 'itoa'], left: ['verify'] },
@@ -469,6 +475,8 @@ end`);
         'bell',
         `case "$*" in
   'completion --list scripts') printf '%s\\n' test:all verify ;;
+  'completion --list run') printf '%s\\n' serve serve_dev test:all verify worker ;;
+  'completion --list run-programs') printf '%s\\n' serve serve_dev ;;
   'completion --list packages') printf '%s\\n' @acme/file_path json ;;
   'completion --list dependencies') printf '%s\\n' @acme/file_path @acme/text itoa json ;;
   'completion --list programs') printf '%s\\n' serve serve_dev worker ;;
@@ -504,7 +512,7 @@ esac`,
       { line: 'bell toolchain -- ', offered: [], left: ['install', 'ls'] },
       {
         line: 'bell completion --list ',
-        offered: ['scripts', 'packages', 'dependencies', 'programs', 'tests'],
+        offered: ['scripts', 'packages', 'dependencies', 'programs', 'tests', 'run', 'run-programs'],
         left: ['bash'],
       },
       { line: 'bell search --sort ', offered: ['newest', 'score', 'stars', 'weekly-downloads'], left: ['--all'] },

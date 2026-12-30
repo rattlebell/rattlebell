@@ -168,7 +168,15 @@ export const COMPLETION_SHELLS = ['bash', 'zsh', 'fish'] as const;
 
 export type CompletionShell = (typeof COMPLETION_SHELLS)[number];
 
-export const COMPLETION_LISTS = ['scripts', 'packages', 'dependencies', 'programs', 'tests'] as const;
+export const COMPLETION_LISTS = [
+  'scripts',
+  'packages',
+  'dependencies',
+  'programs',
+  'tests',
+  'run',
+  'run-programs',
+] as const;
 
 export type CompletionList = (typeof COMPLETION_LISTS)[number];
 
@@ -1450,7 +1458,7 @@ export const commandCatalogue = {
         valueName: 'kind',
         choices: COMPLETION_LISTS,
         description:
-          'List names of the nearest project for the shell. Use packages for direct dependencies or dependencies for all reachable ones.',
+          'List names of the nearest project for the shell. Use packages for direct dependencies or dependencies for all reachable ones. Use run for scripts and programs, run-programs for programs a script does not hide.',
       },
     },
     allowPositionals: true,

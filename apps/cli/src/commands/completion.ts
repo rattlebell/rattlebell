@@ -54,6 +54,8 @@ const listProjectNames = async (project: Project, list: CompletionList): Promise
 
       return [...graph.keys()].map(formatPackageDisplayName);
     }
+    case 'run':
+    case 'run-programs':
     case 'programs':
     {
       const { loadFolderPrograms } = await import('../lib/installed-packages.ts');
@@ -64,18 +66,18 @@ const listProjectNames = async (project: Project, list: CompletionList): Promise
         rootFilePath: manifest.root,
       });
 
-      if (!programs.success)
-      {
-        return [];
-      }
+      const programNames = programs.success
+        ? listPackageProgramNames({
+          packageName: manifest.name,
+          rootFilePath: manifest.root,
+          programs: programs.value,
+        })
+        : [];
+      const scripts = list === 'run' ? Object.keys(manifest.scripts) : [];
+      const names = [...new Set([...programNames, ...scripts])];
 
-      const programNames = listPackageProgramNames({
-        packageName: manifest.name,
-        rootFilePath: manifest.root,
-        programs: programs.value,
-      });
-
-      return [...new Set(programNames)];
+      // A script wins a shared name, even with a build option, which a script refuses. --bin reaches the program.
+      return list === 'run-programs' ? names.filter((name) => !Object.hasOwn(manifest.scripts, name)) : names;
     }
     case 'tests':
     {

@@ -141,7 +141,7 @@ const findArgument = (firstWord: string, entries: CommandEntry[]): CompletionArg
     case 'completion':
       return { kind: 'words', words: [...COMPLETION_SHELLS] };
     case 'run':
-      return { kind: 'scripts', repeat: false };
+      return { kind: 'run', repeat: false };
     case 'docs':
     case 'info':
       return { kind: 'packages', repeat: false };
@@ -307,7 +307,7 @@ _bell_completion()
   local value_flags="${formatValueFlagWords(model.globalFlags)}"
 ${buildBashChoiceLines(model.globalFlags, '  ').join('\n')}
   local ends_flags_at_first_argument=0
-  local choices="" list="" repeat=0 positionals=0 machine=0 program_selected=0 package_selected=0
+  local choices="" list="" repeat=0 positionals=0 machine=0 program_selected=0 skip_programs=0
   local candidate prefix path_type=""
   local index
   COMPREPLY=()
@@ -315,7 +315,10 @@ ${buildBashChoiceLines(model.globalFlags, '  ').join('\n')}
     case "\${words[index]}" in
       -g|--global) machine=1 ;;
       --bin|--bin=*) program_selected=1 ;;
-      --package|--package=*) package_selected=1; program_selected=1 ;;
+      --package|--package=*) skip_programs=1; program_selected=1 ;;
+      --list) if [[ "$command" == run ]]; then skip_programs=1; program_selected=1; fi ;;
+      --release|--compiler|--compiler=*|--target|--target=*)
+        if [[ "$list" == run ]]; then list=run-programs; fi ;;
     esac
     if [[ " $value_flags " == *" \${words[index]} "* ]]; then
       index=$((index + 1))
@@ -339,7 +342,7 @@ ${commandCases}
   fi
 
   if [[ -n "$value_list" ]]; then
-    if [[ "$value_list" == programs && $package_selected == 1 ]]; then return 0; fi
+    if [[ "$value_list" == programs && $skip_programs == 1 ]]; then return 0; fi
     list="$value_list"
     program_selected=0
     repeat=1
@@ -455,7 +458,11 @@ _bell_project_names()
   local kind="$argv[-1]"
   argv[-1]=()
   if (( \${before[(Ie)-g]} || \${before[(Ie)--global]} )); then return 1; fi
-  if [[ "$kind" == scripts && ( -n "$opt_args[--package]" || -n "$opt_args[--bin]" ) ]]; then return 1; fi
+  if [[ "$kind" == run ]]; then
+    if [[ -n "$opt_args[--package]" || -n "$opt_args[--bin]" ]] || (( \${before[(Ie)--list]} )); then return 1; fi
+    if [[ -n "$opt_args[--target]" || -n "$opt_args[--compiler]" ]] || (( \${before[(Ie)--release]} )); then kind=run-programs; fi
+  fi
+  if [[ "$kind" == programs && "$words[1]" == run ]] && (( \${before[(Ie)--list]} )); then return 1; fi
   if [[ "$kind" == programs && -n "$opt_args[--package]" ]]; then return 1; fi
   local -a names
   names=("\${(@f)$(command "$program" completion --list "$kind" 2>/dev/null)}")
@@ -635,11 +642,20 @@ function __bell_project_names
     if string match -q -- '-*' (commandline -ct); and not string match -qr -- '^--(bin|test|package)=' (commandline -ct)
         return 1
     end
-    if test "$argv[1]" = programs; and string match -qr -- '^--package(=|$)' $words
-        return 1
-    end
-    if test "$argv[1]" = scripts; and string match -qr -- '^--(bin|package)(=|$)' $words
-        return 1
+    if test "$argv[1]" = programs
+        if string match -qr -- '^--package(=|$)' $words
+            return 1
+        end
+        if contains -- --list $words; and __bell_command_is run
+            return 1
+        end
+    else if test "$argv[1]" = run
+        if string match -qr -- '^--(bin|package)(=|$)|^--list$' $words
+            return 1
+        end
+        if string match -qr -- '^--(target|compiler)(=|$)|^--release$' $words
+            set argv[1] run-programs
+        end
     end
     command "$words[1]" completion --list "$argv[1]" 2>/dev/null
 end
