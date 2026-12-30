@@ -406,9 +406,23 @@ describe('bell diff of two projects', () =>
     const run = await machine.runDiff(['--against', before]);
 
     expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toContain('src/lib.rt:1:1 acme__shapes::scale');
     expect(run.stdout).toContain('The project promises less');
     expect(run.stdout).toContain(before);
     expect(run.stdout).not.toContain('bell version');
+  });
+
+  it('keeps the previous place of a removal out of links to the current project', async () =>
+  {
+    const { before, machine } = await setUpPair({ '1.1.0': [scale], '1.0.0': [] });
+    const text = await machine.runDiff(['--against', before]);
+    const json = await machine.runDiff(['--against', before, '--json']);
+
+    expect(text.stdout).toContain('acme__shapes::scale');
+    expect(text.stdout).not.toContain('src/lib.rt:1:1');
+    expect(getSpecRunResult<DiffResult>(json)).toMatchObject({
+      changes: [{ beforePlace: scale.place, afterPlace: null }],
+    });
   });
 
   it('identifies the other project when its sources do not compile', async () =>

@@ -1,3 +1,4 @@
+import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { BuiltContractsDocument } from '@rattlebell/contract/contracts-document';
 
 // What changed in the contracts of a package from one version to another, by their texts alone. Whether a new text
@@ -120,6 +121,9 @@ export type ContractChangeOf<TSubject extends string, TDetail> = JudgedChange<TD
   subject: TSubject;
   // Of the later version, and of the earlier one for what is gone.
   path: string;
+  // Of the declaration in each version. One side is null for an addition or a removal.
+  beforePlace: SourcePlace | null;
+  afterPlace: SourcePlace | null;
 };
 
 export type ContractChange =

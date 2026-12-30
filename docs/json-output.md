@@ -1028,6 +1028,7 @@ The result of [bell diff](/docs/comparing-contracts) has a `kind`. `no-published
 - `changes`: every change, the ones that ask for the most care first. Each holds:
   - `subject`: `function` or `type`.
   - `path`: its path in the later version, or in the earlier one for what is gone.
+  - `beforePlace` and `afterPlace` locate the declaration in each version. Each holds its source `path` relative to the package, `line` and `column` counting from 1. An addition has `beforePlace` set to `null`, a removal `afterPlace` set to `null`.
   - `tier`: `breaking`, `weaker`, `unknown`, `note`, or `added`, which are [the five groups](/docs/comparing-contracts#read-the-output) in their order.
   - `detail`: what changed, by its `kind`; see below.
   - `canStemFromCompilers`: `true` where two compilers read the versions and no text of the source shows the change.
@@ -1072,6 +1073,8 @@ The `kind` of a `detail` is one of these:
     {
       "subject": "function",
       "path": "acme__slots::put",
+      "beforePlace": { "path": "src/lib.rt", "line": 7, "column": 8 },
+      "afterPlace": { "path": "src/lib.rt", "line": 12, "column": 8 },
       "tier": "weaker",
       "detail": {
         "kind": "part-added",
