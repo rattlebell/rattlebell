@@ -45,7 +45,7 @@ const runTree = (depth: string | null = null, ...names: string[]): ReturnType<ty
 {
   const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
 
-  return treeCommand.run({ options: { depth: depth, dot: false }, positionals: names }, spec.context);
+  return treeCommand.run({ options: { depth: depth, dot: false, invert: false }, positionals: names }, spec.context);
 };
 
 const loadTree = async (depth: string | null = null): Promise<TreeResult> =>
@@ -70,7 +70,10 @@ describe('bell tree', () =>
     arrangeInstalledProject();
     const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
 
-    const outcome = await treeCommand.run({ options: { depth: null, dot: false }, positionals: [] }, spec.context);
+    const outcome = await treeCommand.run(
+      { options: { depth: null, dot: false, invert: false }, positionals: [] },
+      spec.context,
+    );
 
     expect(outcome).toEqual({
       success: true,
@@ -267,7 +270,7 @@ app → text 2.0.3 (in ${example.list}) (shown above)
 
     expect(error.code).toBe('invalid-request');
     expect(error.message).toBe(`--depth takes a whole number of levels from 1 to 1000000, but got: ${depth}.`);
-    expect(error.fix).toContain('bell tree [<name>] [--depth <levels>]');
+    expect(error.fix).toContain('bell tree [<name> [--invert]] [--depth <levels>]');
   });
 
   it('passes on a failure of the project files, which names the call with its depth', async () =>
@@ -290,7 +293,10 @@ app → text 2.0.3 (in ${example.list}) (shown above)
     const loadDot = async (depth: string | null = null, ...names: string[]): Promise<TreeResult> =>
     {
       const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
-      const result = await treeCommand.run({ options: { depth: depth, dot: true }, positionals: names }, spec.context);
+      const result = await treeCommand.run(
+        { options: { depth: depth, dot: true, invert: false }, positionals: names },
+        spec.context,
+      );
 
       expect(spec.requestedUrls).toEqual([]);
 
@@ -395,6 +401,130 @@ app → text 2.0.3 (in ${example.list}) (shown above)
   "." [label="app", penwidth=2];
 }
 `);
+    });
+  });
+
+  describe('--invert', () =>
+  {
+    const invert = (names: string[], depth: string | null = null, dot = false): ReturnType<typeof treeCommand.run> =>
+    {
+      const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
+
+      return treeCommand.run({ options: { depth: depth, dot: dot, invert: true }, positionals: names }, spec.context);
+    };
+
+    it('requires a single name before reading the project and keeps the direction in install advice', async () =>
+    {
+      expect(getSpecError(await invert([])).code).toBe('invalid-request');
+      expect(getSpecError(await invert(['json', 'text'])).code).toBe('invalid-request');
+      expect(getSpecError(await invert(['bad-name'])).code).toBe('invalid-package-name');
+      expect(getSpecError(await invert(['acme__file_path'], '2', true)).fix)
+        .toContain('bell tree @acme/file_path --invert --depth 2 --dot');
+    });
+
+    it('draws the packages that use a dependency up to the project, without changing locked entries', async () =>
+    {
+      arrangeInstalledProject();
+      const result = getSpecValue(await invert(['text']));
+
+      expect(result).toEqual({
+        projectName: 'app',
+        rootName: 'text',
+        inverted: true,
+        depth: null,
+        packages: [
+          { name: 'acme__file_path', locked: lockedFilePath, list: 'dependencies', dependents: [] },
+          { name: 'json', locked: lockedJson, list: 'dependencies', dependents: [] },
+          { name: 'text', locked: lockedText, list: null, dependents: ['acme__file_path', 'json'] },
+        ],
+      });
+      expect(drawSpecResult(treeCommand, result)).toEqual({
+        person: `
+  text 2.0.3
+  ├─ @acme/file_path path ../file_path
+  │  └─ app
+  └─ json 1.0.0
+     └─ app
+`,
+        plain: `text 2.0.3 → @acme/file_path path ../file_path → app
+text 2.0.3 → json 1.0.0 → app
+`,
+      });
+      const direct = getSpecValue(await invert(['@acme/file_path']));
+
+      expect(drawSpecResult(treeCommand, direct).plain).toBe('@acme/file_path path ../file_path → app\n');
+      expect(getSpecValue(await invert(['acme__file_path']))).toEqual(direct);
+    });
+
+    it('counts levels towards the project and keeps the whole reverse graph in JSON', async () =>
+    {
+      arrangeInstalledProject();
+      const short = getSpecValue(await invert(['itoa'], '1'));
+      const full = getSpecValue(await invert(['itoa']));
+
+      expect(short).toEqual({ ...full, depth: 1 });
+      expect(drawSpecResult(treeCommand, short).plain).toBe(
+        `itoa 0.4.0 → @acme/file_path path ../file_path (1 dependent not shown)
+itoa 0.4.0 → json 1.0.0 (1 dependent not shown)
+itoa 0.4.0 → text 2.0.3 (2 dependents not shown)
+`,
+      );
+      const limited = getSpecValue(await invert(['itoa'], '1', true));
+
+      expect(limited.dot).toContain('"text" [label="text 2.0.3 (2 dependents not shown)"];');
+      expect(limited.dot).not.toContain('"."');
+      expect(limited).toEqual({ ...short, dot: limited.dot });
+      expect(drawSpecResult(treeCommand, full).plain).toBe(
+        `itoa 0.4.0 → @acme/file_path path ../file_path → app
+itoa 0.4.0 → json 1.0.0 → app
+itoa 0.4.0 → text 2.0.3 → @acme/file_path path ../file_path (shown above)
+itoa 0.4.0 → text 2.0.3 → json 1.0.0 (shown above)
+`,
+      );
+    });
+
+    it('reverses the edges in DOT with a separate node for the project and keeps its waivers', async () =>
+    {
+      arrangeProject(buildSpecManifest({ json: '^1.0.0' }, { unsafeDependencies: { text: '^2.0.0' } }), {
+        text: lockedText,
+        json: lockedJson,
+        itoa: lockedItoa,
+        stale: buildLockedRegistryPackage('stale', '1.0.0', ['text']),
+      });
+
+      const result = getSpecValue(await invert(['text'], null, true));
+
+      expect(result.dot).toBe(`digraph dependencies {
+  rankdir=LR;
+  node [shape=box];
+  "text" [label="text 2.0.3 (in unsafeDependencies)", penwidth=2];
+  "text" -> ".";
+  "text" -> "json";
+  "." [label="app"];
+  "json" [label="json 1.0.0"];
+  "json" -> ".";
+}
+`);
+      expect(result.packages.map((entry) => entry.name)).toEqual(['json', 'text']);
+      expect(getSpecError(await invert(['stale'])).code).toBe('not-in-graph');
+    });
+
+    it('can start at a missing entry and stops at cycles even through packages named like object members', async () =>
+    {
+      arrangeProject(buildSpecManifest({ top: '^1.0.0' }), {
+        top: buildLockedRegistryPackage('top', '1.0.0', ['constructor']),
+        constructor: buildLockedRegistryPackage('constructor', '1.0.0', ['top', 'missing']),
+      });
+
+      const result = getSpecValue(await invert(['missing']));
+      const drawn = drawSpecResult(treeCommand, result);
+
+      expect(drawn.plain).toBe(
+        `missing not installed → constructor 1.0.0 → top 1.0.0 → app
+missing not installed → constructor 1.0.0 → top 1.0.0 → constructor 1.0.0 (shown above)
+`,
+      );
+      expect(drawn.person).toContain('b install');
     });
   });
 

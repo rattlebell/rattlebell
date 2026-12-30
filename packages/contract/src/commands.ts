@@ -558,14 +558,19 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Show the dependencies of the project or of one package with their locked versions.',
-    usage: 'bell tree [<name>] [--depth <levels>] [--dot]',
+    usage: 'bell tree [<name> [--invert]] [--depth <levels>] [--dot]',
     options: {
+      invert: {
+        type: 'boolean',
+        default: false,
+        description: 'Start at the named dependency and follow the packages that use it back to the project.',
+      },
       depth: {
         type: 'string',
         default: null,
         valueName: 'levels',
         description:
-          'Draw this many levels below the project or the selected package, starting at 1 for its direct dependencies. Without it, every level is drawn.',
+          'Draw this many levels from the starting point in the chosen direction. Use 1 for direct dependencies or direct dependents alone. Without it, every level is drawn.',
       },
       dot: {
         type: 'boolean',

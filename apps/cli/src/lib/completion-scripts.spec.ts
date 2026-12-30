@@ -470,6 +470,7 @@ end`);
       { line: 'bell remove ', offered: ['@acme/file_path', 'json'], left: ['verify', 'itoa'] },
       { line: 'bell tree ', offered: ['json', '@acme/text', 'itoa'], left: ['verify'] },
       { line: 'bell tree --depth 2 ', offered: ['json', 'itoa'], left: ['verify'] },
+      { line: 'bell tree --invert ', offered: ['json', '@acme/text', 'itoa'], left: ['verify'] },
       { line: 'bell why --shortest ', offered: ['@acme/text', 'itoa'], left: ['verify'] },
       { line: 'bell tree json ', offered: [], left: ['json', 'itoa'] },
       { line: 'bell update json ', offered: ['@acme/file_path'], left: ['verify'] },
