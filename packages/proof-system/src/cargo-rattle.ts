@@ -292,6 +292,7 @@ const CHECK_COMMAND_TEXT = 'cargo-rattle check';
 // Whether the compiler takes the sources, which leaves the interface of each crate in the target folder.
 const checkSources = async (params: {
   host: ToolHost;
+  buildOptions?: string[];
   run: RunFolders;
   toolProject: ToolProject;
   bound: RunBound;
@@ -301,7 +302,7 @@ const checkSources = async (params: {
   return runReportingTool({
     host: params.host,
     run: params.run,
-    toolArguments: ['check', '--warnings', 'allow'],
+    toolArguments: ['check', ...(params.buildOptions ?? []), '--warnings', 'allow'],
     bound: params.bound,
     reportLine: params.reportLine,
     reader: buildCheckReportReader(params.toolProject),
@@ -574,6 +575,8 @@ const explainFailedBuild = async (params: {
   bound: RunBound;
   // The one that did not end well.
   commandText: string;
+  // A whole check could report an error from a different program before reaching the one that failed.
+  buildOptions: string[];
   build: ToolRun;
 }): Promise<BellResult<ProjectRunUnanswered>> =>
 {
@@ -588,6 +591,7 @@ const explainFailedBuild = async (params: {
     host: params.host,
     run: params.run,
     toolProject: params.toolProject,
+    buildOptions: params.buildOptions,
     bound: params.bound,
     reportLine: ignoreToolLine,
   });
@@ -649,6 +653,7 @@ const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<B
         toolProject: toolProject,
         bound: bound,
         commandText: `cargo-rattle ${command.name}`,
+        buildOptions: command.options,
         build: build.value,
       });
     }
@@ -1237,6 +1242,7 @@ const measureStrength = async (host: ToolHost, run: StrengthRun): Promise<BellRe
       toolProject: project,
       bound: bound,
       commandText: command,
+      buildOptions: [],
       build: result.value,
     });
   }

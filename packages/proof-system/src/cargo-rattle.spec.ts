@@ -488,6 +488,30 @@ describe('buildProject', () =>
     expect(startCount).toBe(1);
   });
 
+  it.each(
+    [
+      { name: 'serve', mode: 'development', options: ['--bin', 'serve'] },
+      { name: '2048', mode: 'release', options: ['--release', '--bin', 'program'] },
+    ] as const,
+  )('checks the same program for diagnostics after a failed build of $name', async ({ name, mode, options }) =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutWithProgramsPackage]);
+    const commands: string[][] = [];
+    const proofSystem = createSpecProofSystem((params) =>
+    {
+      commands.push(params.command.slice(3, params.command.indexOf('--offline')));
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 1 } });
+    });
+
+    await proofSystem.buildProject({ ...run, programNames: [programNameSchema.parse(name)], mode: mode });
+
+    expect(commands).toEqual([
+      ['build', ...options],
+      ['check', ...options, '--warnings', 'allow', '--message-format', 'json'],
+    ]);
+  });
+
   it.each(['build', 'check'])('answers a timeout where %s does not end in time', async (slowCommandName) =>
   {
     const run = await createSpecRun([greetingPackage]);
