@@ -18,7 +18,7 @@ import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 
 import { refuseArguments } from '../command.ts';
-import { saveNewFile } from '../lib/new-file.ts';
+import { parseOutputFolder, saveNewFile } from '../lib/new-file.ts';
 import { findNearestProjectFiles } from '../lib/project-files.ts';
 import { buildStatus } from '../output/blocks.ts';
 import { listDocsBlocks, listDocsPathBlocks } from '../output/docs/blocks.ts';
@@ -243,6 +243,18 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing> = {
       return format;
     }
 
+    const output = parseOutputFolder('docs', context.cwd, input.options['output-dir']);
+
+    if (!output.success)
+    {
+      return output;
+    }
+
+    if (output.value !== null && format.value === null)
+    {
+      return refuseArguments('docs', 'Only --format writes a file, so --output-dir needs --format.');
+    }
+
     const loaded = await loadDocsSource(docsArguments.value, context);
 
     if (!loaded.success)
@@ -263,9 +275,13 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing> = {
     }
 
     const { extension, formatPage } = docsFiles[format.value];
-    const filePath = join(context.cwd, `${contracts.document.name}-${contracts.document.version}.${extension}`);
+    const filePath = join(
+      output.value ?? context.cwd,
+      `${contracts.document.name}-${contracts.document.version}.${extension}`,
+    );
     const saved = await saveNewFile({
       filePath: filePath,
+      createParent: output.value !== null,
       content: formatPage(buildDocsPage(contracts)),
       isReplacing: input.options.overwrite,
       exists: {

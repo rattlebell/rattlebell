@@ -335,6 +335,62 @@ describe('bell docs --list', () =>
 describe('bell docs --format', () =>
 {
   it.each([
+    { format: 'html', extension: 'html', isAbsolute: true },
+    { format: 'markdown', extension: 'md', isAbsolute: false },
+  ])(
+    'writes $format in a chosen folder and replaces only the named output',
+    async ({ format, extension, isAbsolute }) =>
+    {
+      const { folderPath, machine } = await createReader();
+      const folder = join('output folder', 'docs');
+      const outputDir = isAbsolute ? join(folderPath, folder) : folder;
+      const name = `acme__http-1.0.0.${extension}`;
+      const path = join(folderPath, folder, name);
+      const argv = ['@acme/http', '--format', format, '--output-dir', outputDir];
+
+      await writeFile(join(folderPath, name), 'other');
+
+      expect(await runJsonDocs(machine, argv)).toMatchObject({ ok: true, result: { file: path } });
+
+      const page = await readFile(path, 'utf8');
+
+      expect(page).toContain('@acme/http');
+      await writeFile(path, 'kept');
+      expect(await runJsonDocs(machine, argv)).toMatchObject({ error: { code: 'docs-exists' } });
+      expect(await readFile(path, 'utf8')).toBe('kept');
+      expect((await runDocs(machine, [...argv, '--overwrite'])).stdout).toContain(path);
+      expect(await readFile(path, 'utf8')).toBe(page);
+      expect(await readFile(join(folderPath, name), 'utf8')).toBe('other');
+      expect(await readdir(join(folderPath, folder))).toEqual([name]);
+    },
+  );
+
+  it.each([
+    { argv: ['--output-dir', 'docs'] },
+    { argv: ['--list', '--output-dir', 'docs'] },
+    { argv: ['--format', 'html', '--output-dir', ''] },
+  ])('refuses $argv before a request or a write', async ({ argv }) =>
+  {
+    const { folderPath, machine } = await createReader();
+
+    expect(await runJsonDocs(machine, ['@acme/http', ...argv])).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-request' },
+    });
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(await readdir(folderPath)).toEqual([]);
+  });
+
+  it('creates no folder for a path the package lacks', async () =>
+  {
+    const { folderPath, machine } = await createReader();
+    const run = await runJsonDocs(machine, ['@acme/http', 'missing', '--format', 'html', '--output-dir', 'docs']);
+
+    expect(run).toMatchObject({ error: { code: 'function-not-found' } });
+    expect(await readdir(folderPath)).toEqual([]);
+  });
+
+  it.each([
     { format: 'markdown', fileName: 'acme__http-1.0.0.md', heldText: 'pub fn read()' },
     { format: 'html', fileName: 'acme__http-1.0.0.html', heldText: '@acme/http 1.0.0' },
   ])('writes $fileName into the current folder, and names it in place of the document', async (testCase) =>

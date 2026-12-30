@@ -40,6 +40,7 @@ const createProjectFolder = async (manifest: Record<string, unknown>): Promise<s
 const runPack = async (params: {
   cwd: string;
   overwrite: boolean;
+  outputDir?: string;
 }): Promise<{
   outcome: Awaited<ReturnType<typeof packCommand.run>>;
   requestedUrls: string[];
@@ -47,7 +48,10 @@ const runPack = async (params: {
 }> =>
 {
   const spec = buildRecordingSpecContext({ cwd: params.cwd, answers: [] });
-  const outcome = await packCommand.run({ options: { overwrite: params.overwrite }, positionals: [] }, spec.context);
+  const outcome = await packCommand.run({
+    options: { overwrite: params.overwrite, 'output-dir': params.outputDir ?? null },
+    positionals: [],
+  }, spec.context);
 
   return { outcome: outcome, requestedUrls: spec.requestedUrls, reportedEvents: spec.reportedEvents };
 };
@@ -138,6 +142,79 @@ describe('bell pack', () =>
     });
     expect(Buffer.from(await readFile(filePath)).equals(Buffer.from(expected.bytes))).toBe(true);
     expect(run.requestedUrls).toEqual([]);
+  });
+
+  it('creates a relative output folder below the caller and packs the same bytes as in the project', async () =>
+  {
+    const project = await createProjectFolder(manifestFields);
+    const cwd = join(project, 'src');
+    const folder = join('build files', 'packed');
+    const expected = getSpecValue(await packPackageFolder(project));
+    const run = await runPack({ cwd: cwd, overwrite: false, outputDir: folder });
+    const result = getSpecValue(run.outcome);
+
+    expect(result.fileName).toBe(TARBALL_FILE_NAME);
+    expect(result.filePath).toBe(join(cwd, folder, TARBALL_FILE_NAME));
+    expect(result.outputDirectory).toBe(join(cwd, folder));
+    expect(result.integrity).toBe(expected.integrity);
+    expect(await readFile(result.filePath)).toEqual(Buffer.from(expected.bytes));
+    expect(await readdir(join(cwd, folder))).toEqual([TARBALL_FILE_NAME]);
+    expect(await readdir(cwd)).not.toContain(TARBALL_FILE_NAME);
+    expect(drawSpecResult(packCommand, result).plain).toContain(result.filePath);
+    expect(run.requestedUrls).toEqual([]);
+  });
+
+  it('applies --overwrite only to the requested folder and leaves the other tarball alone', async () =>
+  {
+    const cwd = await createProjectFolder(manifestFields);
+    const outputDir = await createTemporaryFolder();
+    const oldFile = join(cwd, TARBALL_FILE_NAME);
+    const file = join(outputDir, TARBALL_FILE_NAME);
+
+    await writeFile(oldFile, 'local');
+    await writeFile(file, 'kept');
+
+    const refused = await runPack({ cwd: cwd, overwrite: false, outputDir: outputDir });
+    const error = getSpecError(refused.outcome);
+
+    expect(error.code).toBe('tarball-exists');
+    expect(error.message).toContain(file);
+    expect(error.fix).toContain('--overwrite');
+    expect(error.fix).not.toContain('`bell pack --overwrite`');
+    expect(await readFile(file, 'utf8')).toBe('kept');
+
+    const replaced = getSpecValue((await runPack({ cwd: cwd, overwrite: true, outputDir: outputDir })).outcome);
+
+    expect((await readFile(file)).length).toBe(replaced.sizeBytes);
+    expect(await readFile(oldFile, 'utf8')).toBe('local');
+  });
+
+  it('refuses a file as an output folder and keeps it even with --overwrite', async () =>
+  {
+    const cwd = await createProjectFolder(manifestFields);
+    const file = join(cwd, 'target');
+
+    await writeFile(file, 'keep');
+
+    const run = await runPack({ cwd: cwd, overwrite: true, outputDir: file });
+
+    expect(getSpecError(run.outcome).code).toBe('file-system-failed');
+    expect(await readFile(file, 'utf8')).toBe('keep');
+    expect(await readdir(cwd)).not.toContain(TARBALL_FILE_NAME);
+  });
+
+  it('leaves no folder after a refusal and rejects an empty folder name before packing', async () =>
+  {
+    const cwd = await createProjectFolder(manifestFields);
+
+    await writeFile(join(cwd, 'src', 'a=b.rt'), 'lib');
+
+    const refused = await runPack({ cwd: cwd, overwrite: false, outputDir: 'artifacts' });
+    const empty = await runPack({ cwd: cwd, overwrite: false, outputDir: '' });
+
+    expect(getSpecError(refused.outcome).code).toBe('archive-entry-refused');
+    expect(getSpecError(empty.outcome).code).toBe('invalid-request');
+    expect(await readdir(cwd)).not.toContain('artifacts');
   });
 
   it('counts the files for a person and lists them with --verbose and in the plain form', () =>
