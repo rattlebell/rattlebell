@@ -45,6 +45,24 @@ You can narrow the list too, for example with `bell docs --list @acme/shapes Squ
 
 A list uses the same [document](#where-the-document-comes-from) as the full page, so it can still need the compiler. It writes no file. Leave out `--format` and `--overwrite`.
 
+### Check contract coverage
+
+```sh
+bell docs --contract-coverage
+bell docs --contract-coverage @acme/shapes Square
+bell docs --contract-coverage --fail-on-missing --json
+```
+
+To find the public functions that still need a contract, use `--contract-coverage`. The report counts the functions in the selected document or path and lists the gaps with their declaration locations. Each function counts once, including methods that share a name.
+
+- **With clauses** means the compiler could read the whole contract and found at least one clause. A clause inherited from a trait counts too.
+- **No clauses** means the compiler could read the whole contract and found none. The marks `total` and `never_panics` by themselves leave this gap.
+- **Incomplete** means the compiler could not read all the inherited clauses, even if it did find some. Check the trait before deciding what the method promises.
+
+A declaration can be readable even when its function body fails to build. Run [bell build --check](/docs/building#check-the-sources-without-building-a-program) to check the sources. A clause can also be weak or taken on trust. Use [bell strength](/docs/contract-strength) to ask what a contract allows and [bell check](/docs/checking) for a proof verdict. The counts cover only what [the document lists](#what-it-does-not-list). They give no [package score](/docs/package-scores).
+
+By default the report exits with `0`. Add `--fail-on-missing` to exit with `2` when a public function has no clauses. If none has that gap, an incomplete contract or a selection with no public functions gives `3`. Both statuses keep the [full result](/docs/json-output#what-a-package-offers). An error of the command gives `1`. The report writes no file and takes neither `--list` nor `--format`.
+
 ## Three forms
 
 - **In the terminal**, without `--format`.

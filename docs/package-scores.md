@@ -39,7 +39,7 @@ Four metrics count in the score, and each has a badge of its own on the page of 
 
 How many of the public functions have a contract. It matters most: a function without a contract tells its caller nothing, however well the others are described.
 
-To get better, give every public function a contract, the small ones too, or make a function private that nobody outside needs. Start here before you work on a dimension.
+To get better, give every public function a contract, the small ones too, or make a function private that nobody outside needs. Start here before you work on a dimension. Run [`bell docs --contract-coverage`](/docs/documenting#check-contract-coverage) to find functions without clauses in the public document.
 
 ### Trust base
 

@@ -12,7 +12,7 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { PackageArgument } from '../lib/package-arguments.ts';
-import type { DocsListing, DocsPage, DocsPageSource } from '../resolve/docs/page.ts';
+import type { DocsCoverage, DocsListing, DocsPage, DocsPageSource } from '../resolve/docs/page.ts';
 import type { DocsArguments, DocsSubjectInstalled, DocsSubjectPublished } from '../resolve/docs/subject.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
@@ -21,12 +21,12 @@ import { refuseArguments } from '../command.ts';
 import { parseOutputFolder, saveNewFile } from '../lib/new-file.ts';
 import { findNearestProjectFiles } from '../lib/project-files.ts';
 import { buildStatus } from '../output/blocks.ts';
-import { listDocsBlocks, listDocsPathBlocks } from '../output/docs/blocks.ts';
+import { listDocsBlocks, listDocsCoverageBlocks, listDocsPathBlocks } from '../output/docs/blocks.ts';
 import { formatDocsHtml } from '../output/docs/html.ts';
 import { formatDocsMarkdown } from '../output/docs/markdown.ts';
 import { narrowDocument } from '../resolve/docs/narrow-document.ts';
 import { findNewestReadableVersion } from '../resolve/docs/newest-version.ts';
-import { buildDocsListing, buildDocsPage } from '../resolve/docs/page.ts';
+import { buildDocsCoverage, buildDocsListing, buildDocsPage } from '../resolve/docs/page.ts';
 import { findDocsSubject, parseDocsArguments } from '../resolve/docs/subject.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
 import {
@@ -226,7 +226,7 @@ export const loadDocsSource = async (
     : selected;
 };
 
-export const docsCommand: Command<'docs', DocsResult | DocsListing> = {
+export const docsCommand: Command<'docs', DocsResult | DocsListing | DocsCoverage> = {
   run: async (input, context) =>
   {
     const docsArguments = parseDocsArguments(input.positionals);
@@ -234,6 +234,19 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing> = {
     if (!docsArguments.success)
     {
       return docsArguments;
+    }
+
+    const coverage = input.options['contract-coverage'];
+    const failOnMissing = input.options['fail-on-missing'];
+
+    if (failOnMissing && !coverage)
+    {
+      return refuseArguments('docs', '--fail-on-missing needs --contract-coverage.');
+    }
+
+    if (coverage && (input.options.list || input.options.format !== null || input.options.overwrite))
+    {
+      return refuseArguments('docs', 'With --contract-coverage, leave out --list, --format and --overwrite.');
     }
 
     const format = parseDocsFormat(input.options);
@@ -260,6 +273,11 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing> = {
     if (!loaded.success)
     {
       return loaded;
+    }
+
+    if (coverage)
+    {
+      return { success: true, value: buildDocsCoverage(loaded.value, failOnMissing) };
     }
 
     if (input.options.list)
@@ -296,6 +314,11 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing> = {
   },
   blocks: (result) =>
   {
+    if ('coverage' in result)
+    {
+      return listDocsCoverageBlocks(result);
+    }
+
     if ('entries' in result)
     {
       return listDocsPathBlocks(result);
@@ -304,5 +327,21 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing> = {
     return result.file === null
       ? listDocsBlocks(buildDocsPage(result))
       : [buildStatus({ state: 'done', title: `Wrote ${basename(result.file)}`, lines: [result.file] })];
+  },
+  exitStatus: (result) =>
+  {
+    if (!('coverage' in result) || !result.failOnMissing)
+    {
+      return 0;
+    }
+
+    const { withoutClauses, incomplete, total } = result.coverage;
+
+    if (withoutClauses > 0)
+    {
+      return 2;
+    }
+
+    return incomplete > 0 || total === 0 ? 3 : 0;
   },
 };

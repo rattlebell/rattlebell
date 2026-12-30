@@ -1214,6 +1214,13 @@ The result of [bell docs](/docs/documenting) holds:
 
 With [`bell docs --list`](/docs/documenting#list-the-paths), the result keeps `origin` and `path`. In place of `document` and `file`, it holds the document's `name`, `version` and `compiler`, and an array `entries`. Each entry has a `kind` of `module`, `type`, `trait` or `function` and a `path` that selects it, such as `acme__shapes::Square::width`. An empty list is a success.
 
+With [`bell docs --contract-coverage`](/docs/documenting#check-contract-coverage), the result keeps `origin`, `path`, `name`, `version` and `compiler` as for `--list`. It includes two fields in place of `entries`.
+
+- `coverage` counts public functions. Its `total` is the sum of `withClauses`, `withoutClauses` and `incomplete`. An incomplete contract counts only in `incomplete`, even when the document holds some clauses.
+- `gaps` lists each function without clauses or with an incomplete contract in document order. Each has the function's `path`, `compilerPath`, declaration `place` and a `reason` of `no-clauses` or `incomplete`.
+
+With `--fail-on-missing`, the result also holds `failOnMissing` set to `true`. A status of `2` or `3` keeps `ok` set to `true`.
+
 ## What a bisect finds
 
 The result of [bell bisect](/docs/finding-a-broken-update) holds:
@@ -1375,7 +1382,7 @@ A newer `bell` can tell more kinds apart here too, so let a script pass over a `
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell strength](/docs/contract-strength#exit-status), [bell diff](/docs/comparing-contracts#exit-status), [bell bisect](/docs/finding-a-broken-update#exit-status), and [bell audit](/docs/installing#bell-audit). Such a status stands for what the command found. The command then prints `ok: true` and its result; `ok: false` stands for an error of the command alone.
+Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell strength](/docs/contract-strength#exit-status), [bell diff](/docs/comparing-contracts#exit-status), [bell docs](/docs/documenting#check-contract-coverage), [bell bisect](/docs/finding-a-broken-update#exit-status), and [bell audit](/docs/installing#bell-audit). Such a status stands for what the command found. The command then prints `ok: true` and its result; `ok: false` stands for an error of the command alone.
 
 [bell update --check](#changes-of-ranges) exits with 2 and `ok: true` when `wouldChangeLockfile` is `true` or `rangeChanges` holds an entry.
 
