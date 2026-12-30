@@ -18,12 +18,16 @@ type UnformattedFileChanged = {
 
 export type FormatResultProject = {
   source: 'project';
+  // Absolute. Each file path below is relative to this folder.
+  projectFolder: string;
   isCheck: boolean;
   // Only for --diff, empty when the formatter would change nothing.
   diff?: string;
   fileCount: number;
   // The files the run wrote; with --check those it would write.
   changed: string[];
+  // With --check and --diff, a line in the original file for each entry of changed.
+  firstDifferences?: { path: string; line: number; }[];
   // Left as they are: the first needs an edit, the second only another run.
   failed: (UnformattedFileRejected | UnformattedFileChanged)[];
   // Left as they are, through no fault of theirs.
@@ -105,7 +109,26 @@ export const joinFormatAnswers = (files: SourceFile[], answers: FormatAnswer[]):
   return joined;
 };
 
+// Count lines in the input without building a diff. For an insertion past a final newline, link the last existing line.
+const findFirstDifference = (change: FileChange): { path: string; line: number; } =>
+{
+  const { content, formattedContent } = change;
+  const length = Math.min(content.length, formattedContent.length);
+  let line = 1;
+
+  for (let i = 0; i < length && content[i] === formattedContent[i]; i += 1)
+  {
+    if (content[i] === 0x0a && i + 1 < content.length)
+    {
+      line += 1;
+    }
+  }
+
+  return { path: change.path, line: line };
+};
+
 export const buildProjectFormatResult = (params: {
+  projectFolder: string;
   isCheck: boolean;
   hasProofKit: boolean;
   fileCount: number;
@@ -114,7 +137,10 @@ export const buildProjectFormatResult = (params: {
   writes: FileWrite[];
 }): FormatResultProject =>
 {
-  const unwrittenPaths = params.writes.filter((write) => write.outcome !== 'written').map((write) => write.path);
+  const unwrittenPaths = new Set(
+    params.writes.filter((write) => write.outcome !== 'written').map((write) => write.path),
+  );
+  const changes = params.joined.changes.filter((change) => !unwrittenPaths.has(change.path));
   const changedMeanwhile = params.writes.flatMap((write): UnformattedFileChanged[] =>
   {
     return write.outcome === 'changed-meanwhile' ? [{ kind: write.outcome, path: write.path }] : [];
@@ -122,11 +148,11 @@ export const buildProjectFormatResult = (params: {
 
   return {
     source: 'project',
+    projectFolder: params.projectFolder,
     isCheck: params.isCheck,
     fileCount: params.fileCount,
-    changed: params.joined.changes
-      .map((change) => change.path)
-      .filter((path) => !unwrittenPaths.includes(path)),
+    changed: changes.map((change) => change.path),
+    ...(params.isCheck ? { firstDifferences: changes.map(findFirstDifference) } : {}),
     failed: [...params.joined.rejected, ...changedMeanwhile]
       .toSorted((left, right) => compareCodeUnits(left.path, right.path)),
     skipped: params.joined.skipped,

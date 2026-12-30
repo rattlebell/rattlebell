@@ -53,7 +53,26 @@ describe('joinFormatAnswers', () =>
 
 describe('buildProjectFormatResult', () =>
 {
-  const params = { isCheck: false, hasProofKit: true, fileCount: 4, joined: joined };
+  const params = { projectFolder: '/project', isCheck: false, hasProofKit: true, fileCount: 4, joined: joined };
+
+  it.each([
+    { before: '  one', after: 'one', line: 1 },
+    { before: 'one\n  two\n', after: 'one\ntwo\n', line: 2 },
+    { before: '🍏\r\nℕ\r\n  three', after: '🍏\r\nℕ\r\nthree', line: 3 },
+    { before: 'one\ntwo', after: 'one\ntwo\n', line: 2 },
+    { before: 'one\ntwo\n', after: 'one\n', line: 2 },
+    { before: 'one\ntwo\n', after: 'one\ntwo\nthree', line: 2 },
+    { before: '', after: 'one\n', line: 1 },
+    { before: 'one\r\ntwo', after: 'one\ntwo', line: 1 },
+  ])('links the first line that differs in the original $before', ({ before, after, line }) =>
+  {
+    const file = { ...looseFile, content: toBytes(before) };
+    const changes = joinFormatAnswers([file], [{ kind: 'formatted', content: toBytes(after) }]);
+    const result = buildProjectFormatResult({ ...params, isCheck: true, fileCount: 1, joined: changes, writes: [] });
+
+    expect(result.firstDifferences).toEqual([{ path: file.path, line: line }]);
+    expect(result.changed).toEqual([file.path]);
+  });
 
   it.each<{ title: string; writes: FileWrite[]; changed: string[]; }>([
     { title: 'a file it wrote as changed', writes: [{ path: 'b.rt', outcome: 'written' }], changed: ['b.rt'] },
@@ -77,6 +96,7 @@ describe('buildProjectFormatResult', () =>
       buildProjectFormatResult({ ...params, writes: [{ path: 'b.rt', outcome: 'changed-meanwhile' }] }),
     ).toEqual({
       source: 'project',
+      projectFolder: '/project',
       isCheck: false,
       fileCount: 4,
       changed: [],
@@ -91,6 +111,7 @@ describe('getFormatExitStatus', () =>
 {
   const clean: FormatResultProject = {
     source: 'project',
+    projectFolder: '/project',
     isCheck: false,
     fileCount: 4,
     changed: [],

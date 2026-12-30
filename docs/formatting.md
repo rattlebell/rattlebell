@@ -71,6 +71,8 @@ bell fmt --check
 
 It needs no `bell install` before it.
 
+In a GitHub Actions job, `--check` and `--diff` mark the first line that needs formatting in each file. A file the formatter refuses also gets an error, at the reported position when there is one. A skipped file gets a warning on the step. The annotations go to stderr, so the patch on stdout stays the same. `--json`, `--stdin` and a run that writes files produce no annotations.
+
 ## Exit status
 
 | Status | Outcome                                                                                                           |
@@ -100,9 +102,11 @@ With `--check` beside it, `bell fmt --stdin` prints nothing: it exits with 0 whe
 With `--json`, the result for a project holds:
 
 - `source`: `project`.
+- `projectFolder` is the absolute folder of the project. Each file path below is relative to that folder.
 - `isCheck` is true with `--check` or `--diff`.
 - `fileCount`: how many sources the project has.
 - `changed` lists the paths of the files it changed, or would change with `--check` or `--diff`.
+- `firstDifferences`, with `--check` or `--diff`, holds the `path` and first differing `line` of each file in `changed`. Lines start at 1 in the original file. An insertion after a final newline points to the last existing line. An empty file uses line 1.
 - `failed`: the files that stay as they are and need you. Each has a `path` and a `kind`: `rejected` for one the formatter refuses, with its `message` and its `place`, a `line` and a `column`, or `null` for a fault of the whole file; and `changed-meanwhile` for one that changed while the formatter worked on it.
 - `skipped`: the files the formatter cannot format, each with its `path` and a `message`.
 - `hasProofKit`: whether the formatter had the proof kit.
@@ -112,9 +116,11 @@ With `--json`, the result for a project holds:
   "ok": true,
   "result": {
     "source": "project",
+    "projectFolder": "/work/app",
     "isCheck": true,
     "fileCount": 5,
     "changed": ["src/lib.rt"],
+    "firstDifferences": [{ "path": "src/lib.rt", "line": 4 }],
     "failed": [],
     "skipped": [],
     "hasProofKit": true

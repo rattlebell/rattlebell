@@ -1,5 +1,6 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
+import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 import type {
   FormatAnswer,
   FormatAnswerUnformatted,
@@ -23,6 +24,7 @@ import { join } from 'node:path';
 
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
+import { cutMessage } from '@rattlebell/contract/reported-text';
 import { findSourceLanguage, sourceExtensionChoices } from '@rattlebell/contract/source-language';
 
 import { refuseArguments } from '../command.ts';
@@ -37,7 +39,7 @@ import { formatNumber } from '../lib/format-number.ts';
 import { loadSourceFiles } from '../lib/source-files.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
 import { buildAside, buildNext, buildStatus, parseAsideProse } from '../output/blocks.ts';
-import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
+import { formatSourceMessage, formatSourcePlace, splitForeignLines } from '../resolve/answer-text.ts';
 import {
   buildProjectFormatResult,
   getFormatExitStatus,
@@ -187,6 +189,7 @@ const formatProject = async (params: {
   const buildResult = (joined: ReturnType<typeof joinFormatAnswers>, writes: FileWrite[]): FormatResultProject =>
   {
     const result = buildProjectFormatResult({
+      projectFolder: params.opened.project.folderPath,
       isCheck: params.mode !== 'write',
       hasProofKit: hasProofKit(params.opened),
       fileCount: files.value.length,
@@ -421,6 +424,57 @@ const listProjectBlocks = (result: FormatResultProject): Block[] =>
   ];
 };
 
+// A check leaves the source in place. A write or a text on stdin has no stable position to show in a pull request.
+const listFormatAnnotations = (result: FormatResult): WorkflowAnnotation[] =>
+{
+  if (result.source !== 'project' || !result.isCheck)
+  {
+    return [];
+  }
+
+  const annotations: WorkflowAnnotation[] = [];
+
+  for (const file of result.failed)
+  {
+    if (file.kind === 'rejected')
+    {
+      const problem: WorkflowAnnotation = {
+        level: 'error',
+        title: `Formatter refused ${toOneLine(file.path)}`,
+        message: splitForeignLines(cutMessage(file.message)).join('\n'),
+      };
+
+      if (file.place !== null)
+      {
+        problem.place = { filePath: join(result.projectFolder, file.path), ...file.place };
+      }
+
+      annotations.push(problem);
+    }
+  }
+
+  for (const { path, line } of result.firstDifferences ?? [])
+  {
+    annotations.push({
+      level: 'error',
+      title: 'File needs formatting',
+      message: 'Run `bell fmt` to format the project.',
+      place: { filePath: join(result.projectFolder, path), line: line, column: 1 },
+    });
+  }
+
+  for (const file of result.skipped)
+  {
+    annotations.push({
+      level: 'warning',
+      title: `Formatter skipped ${toOneLine(file.path)}`,
+      message: splitForeignLines(cutMessage(file.message)).join('\n'),
+    });
+  }
+
+  return annotations;
+};
+
 export const fmtCommand: Command<'fmt', FormatResult> = {
   run: async (input, context) =>
   {
@@ -478,5 +532,6 @@ export const fmtCommand: Command<'fmt', FormatResult> = {
         return result.isCheck ? [] : [{ kind: 'verbatim', text: result.text }];
     }
   },
+  annotations: listFormatAnnotations,
   exitStatus: getFormatExitStatus,
 };

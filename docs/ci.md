@@ -150,7 +150,7 @@ Each run then restores that cache in place of the download. With the proof kit i
 
 ## Checking the format
 
-`bell fmt --check` fails the job when a source is not formatted, and changes nothing. It downloads the pinned toolchain when the machine lacks it, and needs no `bell install` before it. See [Formatting](/docs/formatting#check-in-ci).
+`bell fmt --check` fails the job when a source is not formatted, and changes nothing. It downloads the pinned toolchain when the machine lacks it, and needs no `bell install` before it. In GitHub Actions it marks the first line that needs formatting in each file. See [Formatting](/docs/formatting#check-in-ci).
 
 ## Running the tests
 
