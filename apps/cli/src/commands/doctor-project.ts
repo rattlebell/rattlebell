@@ -1,4 +1,4 @@
-import type { CompilerIdentity } from '@rattlebell/contract/compilers';
+import type { CompilerIdentity, CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { CompilerArchiveKind } from '@rattlebell/contract/listed-toolchains';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -62,6 +62,7 @@ const checkProjectToolchains = async (params: {
   context: CommandContext;
   plan: FrozenInstall['plan'];
   folderPath: string;
+  target: CompilerTarget | null;
   usesDocker: boolean;
   isBuildOnly: boolean;
 }): Promise<BellResult<Pick<ProjectStorage, 'lockedToolchain' | 'missing'>>> =>
@@ -72,7 +73,7 @@ const checkProjectToolchains = async (params: {
     context: context,
     projectFolderPath: params.folderPath,
     plan: plan,
-    target: null,
+    target: params.target,
     isBuildOnly: params.isBuildOnly,
   });
 
@@ -97,7 +98,7 @@ const checkProjectToolchains = async (params: {
   {
     const image = await loadDockerImageState({
       context: context,
-      commandText: 'bell fetch',
+      commandText: selection.value.commandText,
       folderPath: params.folderPath,
       image: compilerImage.reference,
     });
@@ -126,6 +127,7 @@ const checkProjectToolchains = async (params: {
 
 export const loadProjectStorage = async (params: {
   context: CommandContext;
+  target: CompilerTarget | null;
   usesDocker: boolean;
   isBuildOnly: boolean;
 }): Promise<BellResult<ProjectStorage>> =>
@@ -189,6 +191,7 @@ export const loadProjectStorage = async (params: {
     context: local,
     plan: plan,
     folderPath: folder.value,
+    target: params.target,
     usesDocker: params.usesDocker,
     isBuildOnly: isBuildOnly,
   });
@@ -200,7 +203,11 @@ export const loadProjectStorage = async (params: {
 
   missing.push(...toolchains.value.missing);
 
-  const options = listOptionWords({ 'build-only': isBuildOnly, 'registry': findRegistryOption(context) });
+  const options = listOptionWords({
+    'target': params.target,
+    'build-only': isBuildOnly,
+    'registry': findRegistryOption(context),
+  });
 
   return {
     success: true,
@@ -235,10 +242,10 @@ const formatPart = (part: MissingPart): string =>
   }
 };
 
-export const buildStorageBlocks = (project: ProjectStorage): Block[] =>
+export const buildStorageBlocks = (project: ProjectStorage, target: CompilerTarget | undefined): Block[] =>
 {
   const name = formatPackageDisplayName(project.projectName);
-  const files = project.isBuildOnly === true ? 'offline build files' : 'offline files';
+  const files = project.isBuildOnly === true || target === 'aarch64-darwin' ? 'offline build files' : 'offline files';
   const storage = project.fetchCommand === null
     ? buildStatus({ state: 'done', title: `The store holds the ${files} for ${name}` })
     : buildStatus({
@@ -247,6 +254,11 @@ export const buildStorageBlocks = (project: ProjectStorage): Block[] =>
       lines: project.missing.map(formatPart),
       body: [buildNote([{ role: 'input', text: project.fetchCommand }])],
     });
+
+  if (target === 'aarch64-darwin')
+  {
+    return [storage];
+  }
 
   if (project.isBuildOnly === true && project.lockedToolchain !== 'none')
   {

@@ -1596,8 +1596,16 @@ export const commandCatalogue = {
     group: 'machine',
     alias: null,
     summary: 'Look for problems of this machine that stop bell or a kept program.',
-    usage: 'bell doctor [--project [--build-only]]',
+    usage: 'bell doctor [--target <target>] [--project [--build-only]]',
     options: {
+      'target': {
+        type: 'string',
+        default: null,
+        valueName: 'target',
+        choices: compilerTargets,
+        description:
+          'Check the compiler for x86_64-linux or aarch64-darwin. With --project, check the files for that target. Skip published and globally installed programs.',
+      },
       'build-only': {
         type: 'boolean',
         default: false,

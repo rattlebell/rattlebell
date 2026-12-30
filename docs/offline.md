@@ -35,6 +35,7 @@ If the project already [locks a Mac toolchain](/docs/lockfile#mactoolchain), fet
 
 ```sh
 bell fetch --target aarch64-darwin
+bell doctor --project --target aarch64-darwin
 bell install --offline
 bell build --target aarch64-darwin --offline
 ```
@@ -62,6 +63,10 @@ This still fetches the locked packages, documents, compiler and any required Doc
 To run `bell check`, `bell prove`, `bell lint`, `bell strength`, `bell bisect` or `bell mutate` without `--list`, prepare the full toolchain with `bell fetch`. It reuses the downloaded build. [Formatting](/docs/formatting#antt-files-it-skips) can use a proof kit when one is present.
 
 ## Check what is missing
+
+For one target, run `bell doctor --project --target aarch64-darwin` or `bell doctor --project --target x86_64-linux`. Each checks the machine and the files that [fetching that target](#prepare-a-native-mac-build) brings. The Mac check skips Docker and the Linux proof kit. The suggested fetch keeps the target, any `--build-only` choice and the registry.
+
+The machine check and the file check can give different answers. For example, a Linux machine can hold all the files for a Mac build. The files are ready, but the machine cannot run that compiler. That gives exit status 1.
 
 Use `bell doctor --project --build-only` to check just what [a build needs](#prepare-for-offline-builds-and-tests). If any of those files are missing, the suggested fetch also uses `--build-only`.
 
