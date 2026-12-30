@@ -1,5 +1,6 @@
 import type { Disposable } from 'vscode';
 
+import { compilerTargets } from '@rattlebell/contract/compiler-targets';
 import { findRegistryOrigin } from '@rattlebell/contract/registry-origin';
 import { window, workspace } from 'vscode';
 
@@ -13,6 +14,7 @@ export type ExtensionSettings = {
   bellPath: string;
   // Empty selects the locked toolchain. A malformed setting must not select a different compiler.
   macCompilerPath: string | null;
+  sourceCheckTarget: typeof compilerTargets[number] | null;
 };
 
 // VS Code hands on what stands in the file of the settings, whatever type package.json gives it.
@@ -22,12 +24,14 @@ export const readExtensionSettings = (): ExtensionSettings =>
   const registry = configuration.get<unknown>(settingNames.registry);
   const bellPath = configuration.get<unknown>(settingNames.bellPath);
   const macCompilerPath = configuration.get<unknown>(settingNames.macCompilerPath);
+  const sourceCheckTarget = configuration.get<unknown>(settingNames.sourceCheckTarget);
 
   return {
     registryOrigin: typeof registry === 'string' ? findRegistryOrigin(registry) : null,
     isLookupEnabled: configuration.get<unknown>(settingNames.registryLookups) === true,
     bellPath: typeof bellPath === 'string' ? bellPath.trim() : '',
     macCompilerPath: typeof macCompilerPath === 'string' ? macCompilerPath : null,
+    sourceCheckTarget: compilerTargets.find((target) => target === sourceCheckTarget) ?? null,
   };
 };
 
@@ -35,9 +39,9 @@ export const REGISTRY_ADDRESS_TEXT =
   `The setting ${settingNames.registry} is no address of a registry. It takes an https address, and plain http only for this machine.`;
 
 // Commands that call bell directly read the program from user settings.
-export const readProjectProgram = (): { bellPath: string; registryOrigin: string; } =>
+export const readProjectProgram = (settings = readExtensionSettings()): { bellPath: string; registryOrigin: string; } =>
 {
-  const { bellPath, registryOrigin } = readExtensionSettings();
+  const { bellPath, registryOrigin } = settings;
 
   if (bellPath === '')
   {

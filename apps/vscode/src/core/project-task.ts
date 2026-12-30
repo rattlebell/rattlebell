@@ -9,6 +9,7 @@ import { programRootFileNames } from '@rattlebell/contract/source-folders';
 
 import { PROJECT_TASK_TYPE } from './bell-command.ts';
 import { holdsTaskVariable } from './bell-start.ts';
+import { isMacCompilerPath } from './mac-compiler.ts';
 
 export const programTaskActions = ['build', 'test'] as const;
 export const projectTaskActions = [
@@ -128,7 +129,7 @@ export const buildProjectTaskArguments = (params: {
   const compiler = params.macCompilerPath;
   if (target === 'aarch64-darwin' && compiler !== '')
   {
-    if (compiler === null || !compiler.startsWith('/') || compiler.includes('\0') || holdsTaskVariable([compiler]))
+    if (!isMacCompilerPath(compiler))
     {
       return null;
     }

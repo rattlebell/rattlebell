@@ -10,11 +10,12 @@ import type { ReadSourceLocation } from './source-location.ts';
 import { describeLint } from '../core/project-lint.ts';
 import { describeProof } from '../core/project-proof.ts';
 import { describeStrength } from '../core/project-strength.ts';
+import { settingNames } from '../core/setting-names.ts';
 import { callBellLint } from './lint-process.ts';
 import { isProjectFolder } from './manifest-document.ts';
 import { ProjectSourceError } from './project-process.ts';
 import { callBellProof } from './proof-process.ts';
-import { readProjectProgram } from './settings.ts';
+import { readExtensionSettings, readProjectProgram } from './settings.ts';
 import { createSourceLocationReader } from './source-location.ts';
 import { checkBellSources } from './source-process.ts';
 import { callBellStrength } from './strength-process.ts';
@@ -70,7 +71,8 @@ const addProblem = async (
 const readProjects = async (command: Command, token: CancellationToken, signal: AbortSignal): Promise<Report> =>
 {
   const report: Report = { files: new Map(), notes: [] };
-  const program = readProjectProgram();
+  const settings = readExtensionSettings();
+  const program = readProjectProgram(settings);
   let found = false;
 
   for (const folder of workspace.workspaceFolders ?? [])
@@ -91,7 +93,11 @@ const readProjects = async (command: Command, token: CancellationToken, signal: 
       switch (command)
       {
         case 'build --check':
-          await checkBellSources(call);
+          await checkBellSources({
+            ...call,
+            sourceCheckTarget: settings.sourceCheckTarget,
+            macCompilerPath: settings.macCompilerPath,
+          });
           problems = [];
           break;
         case 'lint':
@@ -149,12 +155,25 @@ export const startProjectProblems = (kind: ProblemCommand['collection']): Projec
   let active: AbortController | undefined;
   const edited = new Set<string>();
 
-  const foldersChanged = workspace.onDidChangeWorkspaceFolders(() =>
+  const clear = (): void =>
   {
     active?.abort();
     collection.clear();
     output.clear();
-  });
+  };
+  const foldersChanged = workspace.onDidChangeWorkspaceFolders(clear);
+  const compilerChanged = kind === 'sources'
+    ? workspace.onDidChangeConfiguration((event) =>
+    {
+      if (
+        event.affectsConfiguration(settingNames.sourceCheckTarget)
+        || event.affectsConfiguration(settingNames.macCompilerPath)
+      )
+      {
+        clear();
+      }
+    })
+    : undefined;
 
   // Results describe the saved sources. Editing a file clears its old findings without starting another program.
   const textChanged = workspace.onDidChangeTextDocument(({ document, contentChanges }) =>
@@ -266,6 +285,7 @@ export const startProjectProblems = (kind: ProblemCommand['collection']): Projec
     {
       active?.abort();
       foldersChanged.dispose();
+      compilerChanged?.dispose();
       textChanged.dispose();
       output.dispose();
       collection.dispose();

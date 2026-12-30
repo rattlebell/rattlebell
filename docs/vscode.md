@@ -116,7 +116,7 @@ In the arm64 edition of VS Code on a Mac with Apple silicon, **Tasks: Run Build 
 
 The program goes to `.rattlebell/release/aarch64-darwin/serve`. A native build carries no proof. Tests and proof commands still use the Linux toolchain.
 
-To use [a compiler from a folder](/docs/building#with-a-compiler-from-a-folder), set `rattlebell.macCompilerPath` in your **user settings** to the absolute path of a compiler folder you trust. Use a full path such as `/Users/me/tools/rattle-aarch64-macos`, without `~` or variables. The setting applies to every build task targeting `aarch64-darwin` on this machine. Leave it empty to use the project's locked Mac toolchain. A workspace cannot set the compiler path.
+To use [a compiler from a folder](/docs/building#with-a-compiler-from-a-folder), set `rattlebell.macCompilerPath` in your **user settings** to the absolute path of a compiler folder you trust. Use a full path such as `/Users/me/tools/rattle-aarch64-macos`, without `~` or variables. The setting applies to every build task and [source check](#source-errors-in-problems) targeting `aarch64-darwin` on this machine. Leave it empty to use the project's locked Mac toolchain. A workspace cannot set the compiler path.
 
 ## Format the open file
 
@@ -128,11 +128,24 @@ If you edit the file while the formatter runs, cancel the command or get an erro
 
 ## Source errors in Problems
 
-Run `bell install` and [bell fetch --build-only](/docs/offline#prepare-for-offline-builds-and-tests) before you go offline. Save the files and choose **rattlebell: Check sources in Problems (bell build --check)** in the Command Palette.
+By default, the extension uses the locked `x86_64-linux` compiler. Run `bell install` and [bell fetch --build-only](/docs/offline#prepare-for-offline-builds-and-tests) before you go offline. Save the files and choose **rattlebell: Check sources in Problems (bell build --check)** in the Command Palette.
 
 The extension runs [bell build --check](/docs/building#check-the-sources-without-building-a-program) offline in each trusted local workspace folder with a `rattlebell.json` at its root. This checks the types of the saved sources, leaves built programs untouched and needs no proof kit. For the proof verdict use [bell check](#proofs-in-problems).
 
 Choose a source error in **Problems** to jump to the line. Look under **bell build --check** in **Output** for the suggested fix and errors in dependencies. Editing a file clears its errors. After saving, run the command again to replace the source errors without clearing lints or proof results.
+
+### Check sources on Apple silicon
+
+To check the saved sources without Docker, choose `aarch64-darwin` for `rattlebell.sourceCheckTarget` in your **user settings**. Run `bell install` and prepare the [Mac compiler](/docs/building#build-natively-on-a-mac) first. Leave `rattlebell.macCompilerPath` empty to use the locked Mac compiler, or give it the absolute path of a compiler folder you trust.
+
+```json
+{
+  "rattlebell.sourceCheckTarget": "aarch64-darwin",
+  "rattlebell.macCompilerPath": "/Users/me/tools/rattle-aarch64-macos"
+}
+```
+
+These settings apply to the machine. A workspace cannot choose them. Changing either clears earlier source errors without starting a compiler. Run **Check sources in Problems** again to check with the new settings. The target setting leaves build tasks, tests, lints and proof commands unchanged.
 
 ## Lints in Problems
 
