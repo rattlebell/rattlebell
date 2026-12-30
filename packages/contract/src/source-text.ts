@@ -15,7 +15,8 @@ import {
 // Those of paths and signatures too. A map, since a word of foreign text can be the name of a property every object has.
 export const closingBracketsByOpening = new Map<string, string>([...Object.entries(codeClosersByOpener), ['<', '>']]);
 
-const codeTokenKinds = ['gap', 'comment', 'text', 'lifetime', 'number', 'word', 'sign'] as const;
+// Only one kind matches. Look for the most frequent kinds first.
+const codeTokenKinds = ['sign', 'word', 'gap', 'number', 'text', 'comment', 'lifetime'] as const;
 
 export type CodeToken = {
   // A text is a string or a character, and a lifetime also the label of a loop. Logic is the braces of a clause or of
@@ -297,8 +298,8 @@ type CodeExtension = Exclude<SourceExtension, '.antt'>;
 export const listCodeTokens = (text: string, extension: CodeExtension): CodeToken[] =>
 {
   const tokens: CodeToken[] = [];
-  // Without the gaps and the comments, which say nothing about the braces behind them.
-  const readTokens: CodeToken[] = [];
+  // Only .rt files have logic. In a .rs file no later brace needs the stack or the tokens before it.
+  const readTokens: CodeToken[] | undefined = extension === '.rt' ? [] : undefined;
   // Kept along the way, since a walk back from each brace takes the square of the time for a long run of clauses.
   const outerPlaces: CodePlace[] = [];
   let place: CodePlace = outsidePlace;
@@ -315,11 +316,11 @@ export const listCodeTokens = (text: string, extension: CodeExtension): CodeToke
     }
 
     const kind = codeTokenKinds.find((name) => match.groups?.[name] !== undefined) ?? 'sign';
-    const isLogic = extension === '.rt' && match[0] === '{' && isLogicOpening(readTokens, place);
+    const isLogic = readTokens !== undefined && match[0] === '{' && isLogicOpening(readTokens, place);
     const end = findCodeTokenEnd({ text: text, match: match, isLogic: isLogic });
     const token: CodeToken = {
       kind: isLogic ? 'logic' : kind,
-      text: text.slice(index, end ?? text.length),
+      text: end === index + match[0].length ? match[0] : text.slice(index, end ?? text.length),
       start: index,
       end: end ?? text.length,
       isClosed: end !== null && match[0] !== "'",
@@ -327,7 +328,8 @@ export const listCodeTokens = (text: string, extension: CodeExtension): CodeToke
 
     tokens.push(token);
 
-    if (kind !== 'gap' && kind !== 'comment')
+    // Gaps and comments say nothing about the braces behind them.
+    if (readTokens !== undefined && kind !== 'gap' && kind !== 'comment')
     {
       if (isCodeToken(token, ')', ']', '}'))
       {

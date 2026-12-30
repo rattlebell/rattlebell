@@ -142,6 +142,14 @@ describe('listCodeTokens', () =>
 
 describe('blankCommentsAndTexts', () =>
 {
+  it('uses the rules of the file when the same brace can start a clause or ordinary code', () =>
+  {
+    const source = 'fn f() ensures /* a */ { value -- name\n} { r#"text"# }';
+
+    expect(blankCommentsAndTexts(source, '.rs')).toBe('fn f() ensures   { value -- name\n} {   }');
+    expect(blankCommentsAndTexts(source, '.rt')).toBe('fn f() ensures   { value  \n} {   }');
+  });
+
   it.each([
     ['a // name\nb', 'a  \nb'],
     ['a /* x /* name */ y\nname */ b', 'a  \n  b'],
