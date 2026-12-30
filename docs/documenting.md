@@ -51,7 +51,14 @@ A list uses the same [document](#where-the-document-comes-from) as the full page
 - **As Markdown**, with `--format markdown`, such as for an AI agent or a repository.
 - **As HTML**, with `--format html`, to read and to search in a browser.
 
-Both files stand in the current folder under the crate name and the version, such as `acme__http-1.2.0.html`. A file that stands there already ends the command with [docs-exists](/docs/errors#documenting-errors), unless the call holds `--overwrite`.
+Both files take the crate name and the version, such as `acme__http-1.2.0.html`. They go into the current folder by default. With `--output-dir` you can collect them in another folder, which `bell` creates if missing. A relative path starts in the folder of the call.
+
+```sh
+bell docs --format html --output-dir ../artifacts
+bell docs @acme/http --format markdown --output-dir ../artifacts
+```
+
+Use `--output-dir` only with `--format`. A file that stands in the chosen folder already ends the command with [docs-exists](/docs/errors#documenting-errors), unless the call holds `--overwrite`. Keep generated Markdown outside a project you publish unless you want it [in the package](/docs/publishing#what-a-package-carries).
 
 The HTML is one file that loads nothing from the network, so you can open it from the disk or send it to someone. A stranger may have written the comments, so in both files a link in a comment stands as text, with its address, and HTML in a comment as the characters it is.
 

@@ -69,7 +69,7 @@ For [publishing without a stored token](/docs/ci#publishing-without-a-stored-tok
 
 ## Packing and publishing
 
-- `tarball-exists` means [bell pack](/docs/publishing#pack-the-package-into-a-file) found a file of that name. Move it first, or use `bell pack --overwrite` if you mean to replace it.
+- `tarball-exists` means [bell pack](/docs/publishing#pack-the-package-into-a-file) found a file of that name in the output folder. Move it first, or add `--overwrite` to the same call if you mean to replace it.
 - `archive-too-large` identifies a [size limit](/docs/publishing#limits) the archive exceeds. Check which limit the message names and leave large generated files out of the package before packing again.
 - `archive-entry-refused` identifies a file or directory that breaks an [archive rule](/docs/publishing#what-a-package-carries). Check the path and reason in the message. Correct the source tree and try `bell publish --dry-run` before publishing.
 - `invalid-package-folder` means the [folder of the package](/docs/publishing#the-folder-of-the-package) breaks the rules of a published package. Something in `crates/` or `bins/` breaks its rules, the package would lack the root file of one of its crates, or `rattlebell.json` spells its `root` in another way, such as `./src/lib.rt`. The message names every fault it found. Mend each one, then run the command again. No version number is spent.

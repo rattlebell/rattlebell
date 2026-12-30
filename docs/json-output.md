@@ -989,6 +989,10 @@ The result of [bell mutate](/docs/mutating) holds:
 }
 ```
 
+## The result of bell pack
+
+[bell pack](/docs/publishing#pack-the-package-into-a-file) gives the package's `name`, `version`, `integrity`, `sizeBytes` and `entryPaths`. The archive has a `fileName`, such as `acme__http-1.2.0.tgz`, and an absolute `filePath`. With `--output-dir`, `outputDirectory` gives the absolute path of the chosen folder.
+
 ## The result of bell publish
 
 The result holds `name`, `version`, `integrity`, `sizeBytes` and `isDryRun`. A dry run lists `entryPaths`. A publication gives `publishedAt`.
@@ -1140,7 +1144,7 @@ The result of [bell docs](/docs/documenting) holds:
 - `document`: the [contracts document](/docs/contracts-document#the-fields-of-the-document), whose page explains each of its fields. The `state` of the route is not among them.
 - `origin`: `registry` for the document of the registry, `version-build` for one this machine built from the published source, and `project-build` for one it built through the project, of the project itself or of a package it has installed. In a built one every function has empty `findings`, since [nobody was asked](/docs/documenting#where-the-document-comes-from).
 - `path`: the path of the call, `null` without one. `document` then holds only what the path names, with everything below it.
-- `file`: the absolute path of the file `--format` wrote, `null` without the option.
+- `file`: the absolute path of the file `--format` wrote, in the chosen folder with `--output-dir`. Without `--format` it is `null`.
 
 With [`bell docs --list`](/docs/documenting#list-the-paths), the result keeps `origin` and `path`. In place of `document` and `file`, it holds the document's `name`, `version` and `compiler`, and an array `entries`. Each entry has a `kind` of `module`, `type`, `trait` or `function` and a `path` that selects it, such as `acme__shapes::Square::width`. An empty list is a success.
 

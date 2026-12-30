@@ -87,7 +87,9 @@ bell pack
 
 `bell pack` writes the package into the current folder as `<name>-<version>.tgz`, named by the crate name, such as `acme__file_path-1.2.0.tgz`. The file holds the same bytes `bell publish` would send and passes the same checks. `bell pack` needs no login and sends nothing. It prints the name, the size, the integrity, and the files of the package.
 
-If the file already exists, `bell pack` refuses and leaves it as it is. Run `bell pack --overwrite` to replace it.
+To collect the archive in another folder, run `bell pack --output-dir ../artifacts`. A relative path starts in the folder of the call, even when the manifest is further up. The option changes only the destination. Once the package passes its checks, `bell` creates any missing folders along the path.
+
+If the file already exists, `bell pack` refuses and leaves it as it is. Add `--overwrite` to the same call to replace that file, as in `bell pack --output-dir ../artifacts --overwrite`.
 
 A later `bell pack` or `bell publish` never carries the `.tgz` file, because the allowlist takes no `.tgz` file.
 

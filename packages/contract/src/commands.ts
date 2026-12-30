@@ -102,6 +102,16 @@ const youngProgramOptions = {
   },
 } as const satisfies CommandOptions;
 
+const outputFolderOptions = {
+  'output-dir': {
+    type: 'string',
+    default: null,
+    valueName: 'folder',
+    description:
+      'Write the file to this folder, creating missing folders as needed. A relative path starts in the current folder, where the file goes by default.',
+  },
+} as const satisfies CommandOptions;
+
 // What the author of an advisory writes, which filing one and changing one take alike.
 export const advisoryFieldOptions = {
   summary: {
@@ -551,7 +561,7 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Show what the project or a package offers: each function with its contract and its documentation.',
-    usage: 'bell docs [<name>[@<version>]] [<path>] [--list | --format <format> [--overwrite]]',
+    usage: 'bell docs [<name>[@<version>]] [<path>] [--list | --format <format> [--output-dir <folder>] [--overwrite]]',
     options: {
       list: {
         type: 'boolean',
@@ -565,8 +575,9 @@ export const commandCatalogue = {
         valueName: 'format',
         choices: DOCS_FORMATS,
         description:
-          `Write a file into the current folder and show nothing of it here: ${docsFormatChoices}. It is named like the crate and its version, and the HTML opens in a browser without a server and without the network.`,
+          `Write a file and show nothing of it here: ${docsFormatChoices}. It is named like the crate and its version, and the HTML opens in a browser without a server and without the network.`,
       },
+      ...outputFolderOptions,
       overwrite: {
         type: 'boolean',
         default: false,
@@ -1007,9 +1018,10 @@ export const commandCatalogue = {
   pack: {
     group: 'publish',
     alias: null,
-    summary: 'Pack the project into a tarball in the current folder.',
-    usage: 'bell pack [--overwrite]',
+    summary: 'Pack the project into a tarball.',
+    usage: 'bell pack [--output-dir <folder>] [--overwrite]',
     options: {
+      ...outputFolderOptions,
       overwrite: {
         type: 'boolean',
         default: false,
