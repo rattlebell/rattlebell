@@ -185,10 +185,10 @@ See [Comparing contracts](/docs/comparing-contracts#in-ci).
 
 ```yaml
 - name: Lint
-  run: bell lint || test $? -eq 3
+  run: bell lint --allow-code-warnings
 ```
 
-The step fails for a lint of a contract and for one the project denies. The other lints of the code, for which `bell lint` exits with 3, stay warnings.
+The step fails for a lint of a contract, for one the project denies or for an error of the command. Other warnings on code still appear in the log and on the changed lines. Leave out `--allow-code-warnings` to fail the step for those warnings too.
 
 ## Exit status
 

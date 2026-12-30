@@ -8,6 +8,7 @@ A lint is advice: the compiler takes the code and warns of it all the same. Some
 
 ```sh
 bell lint
+bell lint --allow-code-warnings
 ```
 
 Run it in a project after `bell install`. `bell lint` compiles the project as far as its types, then asks the compiler for the lints of the project, of its [internal crates](/docs/manifest#internal-crates), and of its [programs below `bins/`](/docs/manifest#programs). It never lints a dependency, and it proves nothing. It does warn where your code calls a `#[deprecated]` function of a dependency, or drops the result of a `#[must_use]` one. For the functions of the standard library the compiler has no such lint.
@@ -74,14 +75,16 @@ Where a contract is meant so, put `#[allow(always_true, reason = "…")]` on its
 
 | Status | Outcome                                                                                   |
 | ------ | ----------------------------------------------------------------------------------------- |
-| `0`    | There is no lint.                                                                         |
+| `0`    | There is no lint, or only warnings on code with `--allow-code-warnings`.                  |
 | `1`    | The command ends with an error, such as a source the compiler rejects, and shows no lint. |
 | `2`    | There is a lint of a contract, or one the project denies.                                 |
-| `3`    | There are only other lints of the code.                                                   |
+| `3`    | There are only other lints of the code, without `--allow-code-warnings`.                  |
 
 `bell lint` never shows a part of the lints: where it cannot read them all, it ends with `1`.
 
 ## In CI
+
+Use `bell lint --allow-code-warnings` to turn only exit status 3 into 0. You still see every warning and suggestion. A lint on a contract still fails the step even when the compiler calls it a warning.
 
 [CI](/docs/ci#linting) shows the step of a workflow that fails for a contract or a lint the project denies, and lets the other lints of the code pass.
 
@@ -118,6 +121,8 @@ With `--json`, the result holds the lints of the contracts first, then those of 
   }
 }
 ```
+
+With `--allow-code-warnings`, the result also holds `allowCodeWarnings` set to `true`. Each lint has the same fields either way.
 
 - `subject` is `contract` or `code`.
 - `level` is the word of the compiler: `error` for a lint the source denies, else `warning`. A lint of a contract is always a `warning`, and still ends the command with 2.
