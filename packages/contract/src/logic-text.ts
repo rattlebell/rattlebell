@@ -31,14 +31,21 @@ type LogicPiecePlain = TextPieceRange & {
 
 type LogicPiece = LogicPieceEnclosed | LogicPieceBracket | LogicPiecePlain;
 
+// The characters that end a word of AnTT, for the class of a pattern. Any other stands in one, such as a hyphen or a
+// prime.
+export const LOGIC_WORD_ENDS = String.raw`\s(){}⦃⦄«».,;@"`;
+
 // The start of all but what is plain, and the whole of what ends with its line at the latest.
 const logicPiecePattern = new RegExp(
   [
     /(?<openComment>\{-)/u,
     /(?<bracket>[()[\]{}⦃⦄])/u,
-    // Two hyphens start a comment only where a word can start, and so does the literal of a byte.
-    /(?<lineComment>(?<=^|[\s(){}.;,@"»⦃⦄])--[^\n]*)/u,
-    /(?<byte>(?<=^|[\s(){};,@"»⦃⦄])b'(?:[^'\\\n]|\\[\\"'nrt0])'(?=$|[\s(){}.;,@"«»⦃⦄]))/u,
+    // Two hyphens start a comment only where a word can start, and so does the literal of a byte, but not behind a point.
+    new RegExp(String.raw`(?<lineComment>(?<=^|[${LOGIC_WORD_ENDS}])--[^\n]*)`, 'u'),
+    new RegExp(
+      String.raw`(?<byte>(?<=^|[${LOGIC_WORD_ENDS}])(?<!\.)b'(?:[^'\\\n]|\\[\\"'nrt0])'(?=$|[${LOGIC_WORD_ENDS}]))`,
+      'u',
+    ),
     /(?<openText>")/u,
     /(?<markedName>«[^»\n]*»?)/u,
   ].map((part) => part.source).join('|'),

@@ -59,7 +59,7 @@ const clauseSchema = z.object({
   text: foreignTextSchema,
   // True for a clause on the raw memory a function takes and gives back, whose text is no fact about its arguments.
   isAboutRawMemory: z.boolean(),
-  // null for one inherited from a trait of another crate.
+  // null for one inherited from a trait of another package.
   place: declarationPlaceSchema.nullable(),
 });
 

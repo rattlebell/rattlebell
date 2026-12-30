@@ -1,22 +1,27 @@
 import type { SourcePlace } from '@rattlebell/contract/checks';
 
-import type { SourceError, SourcesRejected } from './proof-system.ts';
+import type { RejectedSourceError, SourcesRejected } from './proof-system.ts';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
+import { internalCrateNameSchema, packageNameSchema } from '@rattlebell/contract/names';
 
 export type SpecRejectedError = {
   crateName: string;
   message: string;
   // Without one, the error is of the whole crate.
   place?: SourcePlace | null;
+  // Without one, the error names no internal crate out of its reach.
+  unknownInternalCrateName?: string;
 };
 
-const toSourceError = (error: SpecRejectedError): SourceError =>
+const toRejectedError = (error: SpecRejectedError): RejectedSourceError =>
 {
   return {
     crateName: packageNameSchema.parse(error.crateName),
     message: error.message,
     place: error.place ?? null,
+    unknownInternalCrateName: error.unknownInternalCrateName === undefined
+      ? null
+      : internalCrateNameSchema.parse(error.unknownInternalCrateName),
   };
 };
 
@@ -29,6 +34,6 @@ export const buildSpecSourcesRejected = (
 
   return {
     success: true,
-    value: { kind: 'sources-rejected', errors: [toSourceError(firstError), ...otherErrors.map(toSourceError)] },
+    value: { kind: 'sources-rejected', errors: [toRejectedError(firstError), ...otherErrors.map(toRejectedError)] },
   };
 };

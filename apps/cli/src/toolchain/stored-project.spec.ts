@@ -8,7 +8,7 @@ import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { projectRules } from '@rattlebell/proof-system/package/rules';
 
-import { loadCratePrograms, loadSourceCrate } from '../lib/installed-crates.ts';
+import { loadCratePrograms, loadSourceCrate } from '../lib/installed-packages.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext } from '../testing/command-context.ts';

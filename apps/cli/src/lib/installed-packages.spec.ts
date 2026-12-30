@@ -10,7 +10,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { projectRules } from '@rattlebell/proof-system/package/rules';
 import { describe, expect, it } from 'vitest';
 
-import type { LockedPackageSource } from './installed-crates.ts';
+import type { LockedPackageSource } from './installed-packages.ts';
 
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -25,7 +25,7 @@ import {
   specPulledAppLockfile,
 } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { loadInstalledPackages } from './installed-crates.ts';
+import { loadInstalledPackages } from './installed-packages.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './store.ts';
 
 const pathLockfile = lockfileFormat2Schema.parse({

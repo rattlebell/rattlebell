@@ -22,6 +22,7 @@ import { buildSpecEnum } from '@rattlebell/contract/contracts-document.fixtures'
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { buildSpecAcceptedCheck, specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { buildNotStoredError } from '../lib/offline.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
@@ -70,14 +71,12 @@ const answerContracts = (outcome: ContractsOutcome): SpecProofSystem =>
   return createSpecProofSystem({ loadContracts: () => Promise.resolve({ success: true, value: outcome }) });
 };
 
-const rejectedOutcome: ContractsOutcome = {
-  kind: 'sources-rejected',
-  errors: [{
-    crateName: toSpecName('json'),
-    message: 'expected `;`\u001b[2J',
-    place: { path: 'src/\u202elib.rt', line: 3, column: 7 },
-  }],
-};
+const rejectedOutcome: ContractsOutcome = buildSpecSourcesRejected({
+  crateName: 'json',
+  message: 'nothing named `acme__http___codec` is in scope\u001b[2J',
+  place: { path: 'src/\u202elib.rt', line: 3, column: 7 },
+  unknownInternalCrateName: 'acme__http___codec',
+}).value;
 
 const httpIdentity = { name: 'acme__http', version: '1.0.0' };
 
@@ -505,6 +504,7 @@ describe('loadVersionContracts of a build on this machine', () =>
     expect(error.message).toContain('The compiler rejects the source of @acme/http 1.0.0 or of a package below it:');
     expect(error.message).toContain('json src/');
     expect(error.message).not.toMatch(/[\u001b\u202e]/u);
+    expect(error.fix).toContain('The crate acme__http___codec is internal to @acme/http');
     expect(error.fix).toContain('Leave the source, or read the contracts in the source of this one');
     expect(await listLeftWorkFolders(machine.context.store)).toEqual([]);
   });
@@ -613,6 +613,21 @@ describe('loadProjectContracts', () =>
     const rootCrate = proofSystem.contractsRuns[0]?.project.crates.at(-1);
 
     expect(rootCrate?.internalCrates.found.map((entry) => entry.name)).toEqual(['app___codec']);
+  });
+
+  it('says of an internal crate the run left out that the package has it, where a macro names it', async () =>
+  {
+    const outcome = buildSpecSourcesRejected({
+      crateName: 'app',
+      message: 'nothing named `app___spare` is in scope',
+      unknownInternalCrateName: 'app___spare',
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: answerContracts(outcome.value) });
+    await writeFolderFiles(project.projectFolderPath, { 'crates/spare/src/lib.rt': '' });
+
+    const error = getSpecError(await loadSpecProject(project.context));
+
+    expect(error.fix).toContain('app has the internal crate app___spare, and only');
   });
 
   it('refuses a project without a pin', async () =>
@@ -740,7 +755,7 @@ describe('loadProjectContracts of a crate below the project', () =>
 
     expect(error.code).toBe('build-failed');
     expect(error.message).toContain('The compiler rejects the source of @acme/http 1.2.0 or of a package below it:');
-    expect(error.fix).toBe(
+    expect(error.fix).toContain(
       'Install another version of the package each error names, or, where that one is a path dependency, fix the error at its place, then run `bell diff` again.',
     );
   });

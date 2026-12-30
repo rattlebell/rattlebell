@@ -236,6 +236,12 @@ const isRedundantPathSegment = (segment: string): boolean =>
   return segment === '' || segment === '.';
 };
 
+// A path of a manifest in the spelling an archive uses, such as src/lib.rt for ./src/lib.rt.
+export const removeRedundantPathSegments = (path: string): string =>
+{
+  return path.split('/').filter((segment) => !isRedundantPathSegment(segment)).join('/');
+};
+
 export const findPathFault = (entryPath: string): string | null =>
 {
   if (entryPath === '')
@@ -547,8 +553,7 @@ export const checkReadmeFile = (manifest: PublishedManifest, filePaths: Set<stri
   }
 
   const shown = `readme: "${escapeControlCharacters(manifest.readme)}"`;
-  const plainPath = manifest.readme.split('/').filter((segment) => !isRedundantPathSegment(segment)).join('/');
-  const collisionKey = toPathCollisionKey(plainPath);
+  const collisionKey = toPathCollisionKey(removeRedundantPathSegments(manifest.readme));
   const archivePath = [...filePaths].find((filePath) => toPathCollisionKey(filePath) === collisionKey);
 
   if (archivePath?.endsWith(MARKDOWN_FILE_EXTENSION))

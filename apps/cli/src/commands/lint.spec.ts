@@ -114,6 +114,7 @@ describe('lintCommand', () =>
       crateName: 'geometry',
       message: 'expected `;`',
       place: { path: 'src/lib.rt', line: 3, column: 7 },
+      unknownInternalCrateName: 'units___codec',
     });
     const project = await setUpSpecCompilerProject({ proofSystem: createAnsweringProofSystem(rejected.value) });
 
@@ -122,7 +123,7 @@ describe('lintCommand', () =>
       message: `The compiler rejects the sources of the project:
   geometry src/lib.rt:3:7: expected \`;\``,
       fix:
-        'Fix each error at the place it names, or, in an installed package, install another version of it, then run `bell lint` again.',
+        'The crate units___codec is internal to units: only that package can use it, and any other one uses what the main crate units offers. Fix each error at the place it names, or, in an installed package, install another version of it, then run `bell lint` again.',
     });
   });
 

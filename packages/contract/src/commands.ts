@@ -701,12 +701,14 @@ export const commandCatalogue = {
       'lib': {
         type: 'boolean',
         default: false,
-        description: 'Run the tests in the library of the project alone, without the examples in its docs.',
+        description:
+          'Run the tests in the library of the project and in its internal crates below crates/ alone, without the examples in their docs.',
       },
       'doc': {
         type: 'boolean',
         default: false,
-        description: 'Run only the examples in the docs of the library. An example marked ignore stays out.',
+        description:
+          'Run only the examples in the docs of the library and of the internal crates below crates/. An example marked ignore stays out.',
       },
       'bin': {
         type: 'string',
@@ -750,7 +752,7 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: testingGuide,
     note:
-      'With a name, it runs the tests whose name holds that text. It runs the #[test] functions in src/, in the programs below bins/, and in tests/, and the examples in the docs of a library, never those of a dependency. It exits with 2 when a test failed or --fail-on-empty found no test to run, 1 for an error such as a mistake in the sources, and 0 otherwise. Beside the count it says what a bell check or a bell prove of the same sources proved before. It needs the toolchain 0.1.0-preview.4 or a newer one.',
+      'With a name, it runs the tests whose name holds that text. It runs the #[test] functions in src/, in the internal crates below crates/, in the programs below bins/, and in tests/, and the examples in the docs of the library and of each internal crate, never those of a dependency. It exits with 2 when a test failed or --fail-on-empty found no test to run, 1 for an error such as a mistake in the sources, and 0 otherwise. Beside the count it says what a bell check or a bell prove of the same sources proved before. It needs the toolchain 0.1.0-preview.4 or a newer one.',
   },
   check: {
     group: 'project',
@@ -808,7 +810,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Write proofs/Lib.antt with a tactic that tries every goal, when the project has no such file, then prove.',
+          'Write proofs/Lib.antt with a tactic that tries every goal, for the project and for each internal crate below crates/ that has no such file, then prove.',
       },
     },
     allowPositionals: false,

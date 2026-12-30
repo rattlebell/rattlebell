@@ -2,6 +2,7 @@ import type { ToolRunEnd, ToolSourceError } from './diagnostic-lines.ts';
 
 import { describe, expect, it } from 'vitest';
 
+import { buildSpecSourcesRejected } from '../rejected-sources.fixtures.ts';
 import { readContractsRun, sortBySource } from './contracts-run.ts';
 import { locateSourceError } from './diagnostic-lines.ts';
 import { compilerBugMessages, machineFaultMessages, specErrorLine, specProject } from './spec-project.fixtures.ts';
@@ -71,17 +72,11 @@ describe('readContractsRun', () =>
   {
     const errors = [...compilerBugMessages.map(buildSpecError), sourceError];
 
-    expect(readSpecRun({ errors: errors, lastLine: refusedLastLine })).toEqual({
-      success: true,
-      value: {
-        kind: 'sources-rejected',
-        errors: [{
-          crateName: 'acme__base',
-          message: 'nothing named `missing` is in scope',
-          place: { path: 'src/lib.rt', line: 2, column: 1 },
-        }],
-      },
-    });
+    expect(readSpecRun({ errors: errors, lastLine: refusedLastLine })).toEqual(buildSpecSourcesRejected({
+      crateName: 'acme__base',
+      message: 'nothing named `missing` is in scope',
+      place: { path: 'src/lib.rt', line: 2, column: 1 },
+    }));
   });
 
   it.each([

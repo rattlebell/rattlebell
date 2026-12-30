@@ -118,7 +118,7 @@ const manifestFields = {
     examples: [['path', 'file']],
   }),
   root: packagePathSchema.default(MANIFEST_ROOT_DEFAULT).meta({
-    description: 'The root file of the crate.',
+    description: 'The root file of the main crate, the one named like the package.',
     examples: ['src/lib.rt', 'src/main.rt'],
   }),
   targets: z.array(z.string().min(1)).default([]).meta({

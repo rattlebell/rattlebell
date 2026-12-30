@@ -141,7 +141,7 @@ const joinProgramNames = (
 export const namePackagePrograms = <TProgram extends CrateFolder<ProgramName>>(params: {
   packageName: PackageName;
   rootFilePath: string;
-  // As loadProgramFolders of package/programs.ts or loadProofPrograms of proof-crate.ts reads them.
+  // As the folders alone say them, not checked yet: a second check would state the namesake twice.
   programs: PackageEntries<TProgram>;
 }): {
   // Every program, the one of the root file first.
@@ -227,13 +227,7 @@ export const buildProofProject = (params: {
     return { kind: 'package-unreached', name: unreachedCrate.name };
   }
 
-  const { programs } = namePackagePrograms({
-    packageName: params.root.name,
-    rootFilePath: params.root.rootFilePath,
-    programs: params.programs,
-  });
-
-  return { kind: 'built', project: { crates: orderedCrates.value, programs: programs } };
+  return { kind: 'built', project: { crates: orderedCrates.value, programs: params.programs } };
 };
 
 // The internal crates of a package that its main crate uses, directly or through another.
@@ -333,4 +327,14 @@ export const listPackageCrates = (crate: ProofCrate): PackageCrate[] =>
     },
     ...above.map(buildInternalPackageCrate),
   ];
+};
+
+// The internal crate whose folder holds the file; null for a file of the main crate or of a program.
+export const findInternalCrateOfPath = (
+  crate: Pick<ProofCrate, 'internalCrates'>,
+  // Relative to the package.
+  path: string,
+): ProofInternalCrate | null =>
+{
+  return crate.internalCrates.found.find((internalCrate) => path.startsWith(`${internalCrate.folderPath}/`)) ?? null;
 };
