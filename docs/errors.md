@@ -243,6 +243,10 @@ These codes come from [Toolchains](/docs/toolchains) and from how the [commands 
 
 A package that is refused, undecided, or uncheckable is a result of `bell check`, not an error, and so are an open goal or a rejected source of `bell prove`, a lint of `bell lint`, a weaker contract of [bell diff](/docs/comparing-contracts#exit-status), and a failed test of `bell test`; see [Checking](/docs/checking#the-four-answers), [Proving](/docs/proving#exit-status), [Linting](/docs/linting#exit-status), and [Testing](/docs/testing#exit-status).
 
+## Test report errors
+
+- `test-report-exists` means that [bell test --junit](/docs/testing#save-a-junit-report) found a file at the requested path. Choose another path or add `--overwrite` to replace that file.
+
 ## Mutation errors
 
 These codes come from [bell mutate](/docs/mutating):

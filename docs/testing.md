@@ -39,7 +39,7 @@ So take both. A test runs in moments, needs no proof kit, and tells you early th
 ## bell test
 
 ```sh
-bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--exact] [<name>]
+bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]
 ```
 
 Run it in a project after `bell install`. It needs the pinned toolchain, which it downloads when the store lacks it, and never its [proof kit](/docs/toolchains#proof-kits). It runs where [the compiler runs](/docs/building#where-the-compiler-runs), directly or in Docker.
@@ -139,6 +139,20 @@ On [GitHub Actions](/docs/ci#running-the-tests), the error annotation for a fail
 
 In a package named `app`, and in one that depends on such a package, directly or through another, the examples in the docs are left out, and a line says so. The toolchain builds each example under that very name, so none of them compiles there. The other tests run.
 
+## Save a JUnit report
+
+```sh
+bell test --junit reports/tests.xml
+```
+
+This writes one JUnit XML file after the tests finish, including when the exit status is 2. You still get the usual output. With `--json`, the result gives the absolute path in `junitFile`.
+
+The path starts at the folder where you ran `bell`. Missing folders are created when the report is ready. Choose a fresh file for each run or add `--overwrite` to replace an earlier one. Otherwise, a file in the way ends the command with [test-report-exists](/docs/errors#test-report-errors). A build error leaves earlier reports untouched, so collect only the file from the current run. A listing takes no `--junit`.
+
+The suite gives the total time in seconds. Each test keeps its full name. The class name identifies the package and target, so `tests::rounds` in the library and in `crates/codec` have different classes. A failed test includes the message, any location and what it printed. A test left out is marked as skipped.
+
+Keep the command's exit status in the job. When `--fail-on-empty` gives the run its status, the suite explains why in `system-err` and the count of failed tests stays zero.
+
 ## Where a test runs
 
 `bell` copies the sources and the folder `tests/` and runs each test in that copy. So a test finds a file such as `tests/data.txt` by that path, and no file from elsewhere in your project. Left out of the copy are a file right in `tests/` whose name starts with a dot, and a folder with such a name at any depth. What a test writes there is gone with the next run. A test has no stdin.
@@ -167,6 +181,7 @@ A run with `--json` returns the following fields.
 - `target` and `nameFilter`: what the call chose, each `null` for everything. A target has a `kind`, `library`, `documentation`, `program`, or `test-file`, and the last two a `name`;
 - `exact` is `true` only with `--exact`, and `ignoredOnly` is `true` only with `--ignored`. Each field is absent otherwise.
 - `durationMs`: how long the run took, in milliseconds;
+- With `--junit`, `junitFile` gives the absolute path of the [JUnit report](#save-a-junit-report).
 - `counts`: how many tests `passed`, `failed`, and were `leftOut`;
 - `tests`: an entry for each test, with its `target`, its `name`, and its `outcome`, `passed`, `left-out`, or `failed`. A test of an internal crate has the target `{ "kind": "internal-crate", "name": "codec" }`, named by its folder, also where the call chose `library`. An example in the docs has the target kind `documentation`. One left out also holds a `reason`, `null` where its source marks it `#[ignore]`. A failed one holds its `failure`: the `crateName`, the `message`, the `place` or `null`, and in `printedText` what else it printed;
 - `proof`: `null` where `bell` knows no proof of these sources, or none that accepted a package, else the command it was `provedBy` and its `packages`, each in the form of [bell check](/docs/checking#the-json-result).

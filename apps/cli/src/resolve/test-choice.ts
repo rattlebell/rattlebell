@@ -80,6 +80,21 @@ export const parseTestCall = (input: TestCallInput): BellResult<TestCall> =>
     return refuseArguments('test', 'bell test --list takes no --fail-on-empty. Listing runs no test.');
   }
 
+  if (input.options.list && input.options.junit !== null)
+  {
+    return refuseArguments('test', 'Choose either --list or --junit. Only a run writes a report.');
+  }
+
+  if (input.options.junit === '')
+  {
+    return refuseArguments('test', '--junit needs the path of a file.');
+  }
+
+  if (input.options.overwrite && input.options.junit === null)
+  {
+    return refuseArguments('test', 'Only --junit writes a file, so --overwrite needs --junit.');
+  }
+
   if (input.options.ignored && input.options['include-ignored'])
   {
     return refuseArguments('test', 'Choose either --ignored or --include-ignored for bell test.');

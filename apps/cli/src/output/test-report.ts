@@ -345,5 +345,6 @@ export const listTestBlocks = (report: TestResult | TestListing, reader: OutputR
     ...listFailureBlocks(report, reader),
     buildSummaryBlock(report),
     ...listLeftOutBlocks(report.tests, reader),
+    ...report.junitFile === undefined ? [] : [buildNote(`Wrote the JUnit report to ${toOneLine(report.junitFile)}`)],
   ];
 };

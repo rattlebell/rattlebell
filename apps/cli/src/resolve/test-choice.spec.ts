@@ -27,6 +27,8 @@ const buildInput = (options: Partial<TestCallInput['options']>, positionals: str
       'exact': false,
       'list': false,
       'fail-on-empty': false,
+      'junit': null,
+      'overwrite': false,
       ...options,
     },
     positionals: positionals,
@@ -91,6 +93,21 @@ describe('parseTestCall', () =>
         'bell passes nothing on to the test program, but got: -q. `--include-ignored` is an option of bell test itself, which stands before any `--`.',
     },
     {
+      title: 'a report of a listing',
+      input: buildInput({ list: true, junit: 'tests.xml' }),
+      message: 'Choose either --list or --junit. Only a run writes a report.',
+    },
+    {
+      title: 'an empty file name',
+      input: buildInput({ junit: '' }),
+      message: '--junit needs the path of a file.',
+    },
+    {
+      title: 'replacement without a file',
+      input: buildInput({ overwrite: true }),
+      message: 'Only --junit writes a file, so --overwrite needs --junit.',
+    },
+    {
       title: 'several targets',
       input: buildInput({ lib: true, bin: 'serve', test: 'volume' }),
       message: 'bell test takes one of --lib, --doc, --bin, and --test, but got: --lib and --bin and --test.',
@@ -142,7 +159,7 @@ describe('parseTestCall', () =>
       code: 'invalid-request',
       message: message,
       fix:
-        'Call the command as its usage shows: bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--exact] [<name>]. Run bell test --help for what it does.',
+        'Call the command as its usage shows: bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]. Run bell test --help for what it does.',
     });
   });
 });

@@ -158,6 +158,8 @@ Each run then restores that cache in place of the download. With the proof kit i
 
 On GitHub Actions, `bell test` writes an [error annotation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#setting-an-error-message) for each failed test. The annotation points to the failing line when it belongs to your package. A failure in a dependency, one without a source location or a run that fails `--fail-on-empty` appears on the step. Use `--json` to read the results in a script without annotations.
 
+If the job collects [JUnit reports](/docs/testing#save-a-junit-report), use `bell test --junit reports/tests.xml` in a fresh workspace. Collect the report even when a test fails and keep the exit status of `bell test`. The report can contain what a failed test printed.
+
 ## Checking the proofs
 
 To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is for the person who writes the proofs: it shows the open goals and gives no verdict. `bell check` downloads the proof kit of the pinned toolchain when the machine lacks it. The toolchain with its proof kit takes about 3.3 GB on the disk of the runner; see [Caching the store](#caching-the-store). See [Checking](/docs/checking) and [Proving](/docs/proving).
