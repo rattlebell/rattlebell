@@ -7,6 +7,7 @@ import { programNameSchema } from '@rattlebell/contract/names';
 import { CODE_FOLDER_NAME, programRootFileNames, PROGRAMS_FOLDER_NAME } from '@rattlebell/contract/source-folders';
 import { FileType, ProcessExecution, Task, TaskGroup, TaskScope, Uri, workspace } from 'vscode';
 
+import type { ProjectTaskOptions } from '../core/project-task.ts';
 import type { ExtensionSettings } from './settings.ts';
 
 import { PROJECT_TASK_TYPE } from '../core/bell-command.ts';
@@ -15,24 +16,24 @@ import {
   findTaskRootProgram,
   programTaskActions,
   projectTaskActions,
+  readProjectTask,
 } from '../core/project-task.ts';
 import { findProjectManifest, isProjectFolder } from './manifest-document.ts';
 import { readExtensionSettings } from './settings.ts';
 
 const planExecution = (
   folder: WorkspaceFolder,
-  action: unknown,
+  options: ProjectTaskOptions,
   settings: ExtensionSettings,
-  bin?: unknown,
 ): ProcessExecution | null =>
 {
   const folderPath = folder.uri.fsPath;
-  const args = buildProjectTaskArguments({ ...settings, action: action, bin: bin, folderPath: folderPath });
+  const args = buildProjectTaskArguments({ task: options, ...settings, folderPath: folderPath });
 
   return args === null ? null : new ProcessExecution(settings.bellPath, args, { cwd: folderPath });
 };
 
-// VS Code matches a configured task to the one we offer by its whole definition, including bin.
+// VS Code matches a configured task to the one we offer by its whole definition, including bin and target.
 // Find the names on disk without starting bell or reading the sources.
 const listFolderPrograms = async (folder: WorkspaceFolder, token: CancellationToken): Promise<ProgramName[]> =>
 {
@@ -87,16 +88,32 @@ export const listProjectTasks = async (token: CancellationToken): Promise<Task[]
       return tasks;
     }
 
-    const addTask = (action: typeof projectTaskActions[number], bin?: ProgramName): void =>
+    const seen = new Set<string>();
+    const addTask = (options: ProjectTaskOptions): void =>
     {
-      const execution = planExecution(folder, action, settings, bin);
+      const { action, bin, target, release } = options;
+      const key = JSON.stringify([action, bin, target, release]);
+      if (seen.has(key))
+      {
+        return;
+      }
+
+      const execution = planExecution(folder, options, settings);
       if (execution === null)
       {
         return;
       }
 
-      const definition = { type: PROJECT_TASK_TYPE, action: action, ...(bin === undefined ? {} : { bin: bin }) };
-      const label = bin === undefined ? `bell ${action}` : `bell ${action} --bin ${bin}`;
+      seen.add(key);
+
+      const definition = { type: PROJECT_TASK_TYPE, ...options };
+      const label = [
+        'bell',
+        action,
+        ...(release ? ['--release'] : []),
+        ...(target === undefined ? [] : ['--target', target]),
+        ...(bin === undefined ? [] : ['--bin', bin]),
+      ].join(' ');
       const task = new Task(definition, folder, label, 'rattlebell', execution, []);
 
       if (action === 'build')
@@ -111,9 +128,20 @@ export const listProjectTasks = async (token: CancellationToken): Promise<Task[]
       tasks.push(task);
     };
 
+    const addAction = (action: typeof projectTaskActions[number], bin?: ProgramName): void =>
+    {
+      const options = { action: action, ...(bin === undefined ? {} : { bin: bin }) };
+      addTask(options);
+
+      if (action === 'build' && process.platform === 'darwin' && process.arch === 'arm64')
+      {
+        addTask({ ...options, target: 'aarch64-darwin' });
+      }
+    };
+
     for (const action of projectTaskActions)
     {
-      addTask(action);
+      addAction(action);
     }
 
     const names = new Set<ProgramName>();
@@ -139,7 +167,22 @@ export const listProjectTasks = async (token: CancellationToken): Promise<Task[]
     {
       for (const action of programTaskActions)
       {
-        addTask(action, name);
+        addAction(action, name);
+      }
+    }
+
+    // VS Code only applies a configured label or default to a matching task. Offer the requested variants
+    // without listing every combination of mode, target and program for every project.
+    const configured = workspace.getConfiguration('tasks', folder.uri).get<unknown>('tasks');
+    if (Array.isArray(configured))
+    {
+      for (const entry of configured)
+      {
+        const options = readProjectTask(entry);
+        if (options !== null && (options.target !== undefined || options.release !== undefined))
+        {
+          addTask(options);
+        }
       }
     }
 
@@ -159,7 +202,8 @@ export const resolveProjectTask = async (task: Task, token: CancellationToken): 
     return undefined;
   }
 
-  const execution = planExecution(folder, task.definition['action'], readExtensionSettings(), task.definition['bin']);
+  const options = readProjectTask(task.definition);
+  const execution = options === null ? null : planExecution(folder, options, readExtensionSettings());
 
   if (execution === null)
   {

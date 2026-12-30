@@ -425,6 +425,7 @@ esac
   const userSettings = {
     'rattlebell.registry': registry.url,
     'rattlebell.bellPath': join(bellFolder, 'bell'),
+    'rattlebell.macCompilerPath': '/user/Rattle Compiler',
     'security.workspace.trust.startupPrompt': 'never',
     'security.workspace.trust.banner': 'never',
   };
@@ -432,6 +433,7 @@ esac
     'rattlebell.registry': workspaceRegistry.url,
     'rattlebell.registryLookups': false,
     'rattlebell.bellPath': join(workspaceBellFolder, 'bell'),
+    'rattlebell.macCompilerPath': '/workspace/compiler',
   };
 
   await mkdir(join(userDataPath, 'User'));
@@ -475,6 +477,15 @@ esac
       tasks: [
         { type: 'rattlebell-project', action: 'build', group: { kind: 'build', isDefault: true } },
         { type: 'rattlebell-project', action: 'test', label: 'Test serve', bin: 'serve', group: 'test' },
+        {
+          type: 'rattlebell-project',
+          action: 'build',
+          label: 'Mac release',
+          bin: 'serve',
+          release: true,
+          target: 'aarch64-darwin',
+          group: 'build',
+        },
       ],
     }),
   );
@@ -707,6 +718,18 @@ ${run.secondProjectPath}|prove ${proofArgs}
         { folder: folder, name: 'bell build --bin site', group: 'build' },
       ]
       : []),
+    ...(process.platform === 'darwin' && process.arch === 'arm64'
+      ? [
+        { folder: folder, name: 'bell build --target aarch64-darwin', group: 'build' },
+        ...(folder === 1
+          ? ['2048', 'serve', 'site'].map((bin) => ({
+            folder: folder,
+            name: `bell build --target aarch64-darwin --bin ${bin}`,
+            group: 'build',
+          }))
+          : []),
+      ]
+      : []),
     { folder: folder, name: 'bell check', group: null },
     { folder: folder, name: 'bell fmt --check', group: null },
     { folder: folder, name: 'bell lint', group: null },
@@ -716,10 +739,23 @@ ${run.secondProjectPath}|prove ${proofArgs}
       ? [
         { folder: folder, name: 'bell test --bin 2048', group: 'test' },
         { folder: folder, name: 'bell test --bin site', group: 'test' },
+        { folder: folder, name: 'Mac release', group: 'build' },
         { folder: folder, name: 'Test serve', group: 'test' },
       ]
       : []),
   ]));
+  expect(run.report.macBuildArgs).toEqual([
+    'build',
+    '--release',
+    '--target',
+    'aarch64-darwin',
+    '--compiler',
+    '/user/Rattle Compiler',
+    '--bin',
+    'serve',
+    '--registry',
+    run.registry.url,
+  ]);
   expect(run.report.defaultBuildFolders).toEqual([1]);
   expect(run.report.testExitCodes).toEqual([0]);
   expect(run.testRecord).toBe(`${run.secondProjectPath}

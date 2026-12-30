@@ -9,6 +9,7 @@ import {
   extensions,
   languages,
   Position,
+  ProcessExecution,
   Range,
   Selection,
   tasks,
@@ -73,6 +74,7 @@ export type SuiteReport = {
   isLoadedAtManifest: boolean;
   projectTasks: { folder: number; name: string; group: string | null; }[];
   defaultBuildFolders: number[];
+  macBuildArgs: string[];
   testExitCodes: (number | null)[];
   formattedText: string;
   afterUndo: string;
@@ -287,6 +289,9 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
         : [];
     });
 
+    const native = projectTasks.find((task) => task.name === 'Mac release')?.execution;
+    report.macBuildArgs = native instanceof ProcessExecution ? native.args : [];
+
     const test = projectTasks.find((task) =>
     {
       return typeof task.scope === 'object' && task.scope.index === 1 && task.group?.id === 'test'
@@ -483,6 +488,7 @@ export const run = async (): Promise<void> =>
     isLoadedAtManifest: false,
     projectTasks: [],
     defaultBuildFolders: [],
+    macBuildArgs: [],
     testExitCodes: [],
     formattedText: '',
     afterUndo: '',
