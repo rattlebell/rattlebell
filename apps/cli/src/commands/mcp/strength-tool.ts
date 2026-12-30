@@ -45,6 +45,7 @@ export const measureStrengthTool = defineTool({
       options: {
         'timeout': input.timeoutSeconds === undefined ? null : String(input.timeoutSeconds),
         'fail-on-loose': true,
+        'default-tactic': false,
       },
       positionals: input.function === undefined ? [] : [input.function],
     }, context);

@@ -1,16 +1,20 @@
 import type { FunctionStrength, StrengthResult } from '@rattlebell/contract/strength-command';
 import type { StrengthOutcome } from '@rattlebell/proof-system/proof-system';
 
+import { readFile, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { strengthCommandJsonDocumentSchema } from '@rattlebell/contract/strength-command';
+import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '@rattlebell/proof-system/proofs-root';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 import { describe, expect, it, vi } from 'vitest';
 
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { isPathPresent } from '../testing/path-presence.ts';
 import { buildSpecCrateManifest, specTestingAppLockfile, specTestingPin } from '../testing/project-crates.ts';
 import {
   buildStoreWorkFolderPattern,
@@ -131,6 +135,80 @@ describe('bell strength', () =>
     expect(run.exitStatus).toBe(1);
     expect(parseJsonText(run.stdout)).toMatchObject({ ok: false, error: { code: 'function-not-found' } });
     expect(run.stdout).toContain('unknown');
+  });
+
+  it('checks a contract without creating proofs by default', async () =>
+  {
+    const project = await setUp({ kind: 'measured', functions: [open] });
+    const run = await runSpecBellInContext(project.context, ['strength', '--fail-on-loose', '--json']);
+
+    expect(run.exitStatus).toBe(3);
+    expect(await isPathPresent(join(project.projectFolderPath, 'proofs'))).toBe(false);
+  });
+
+  it('sets the default tactic before asking about one function, without a separate proof run', async () =>
+  {
+    const project = await setUp({ kind: 'measured', functions: [fixed] });
+    const folder = project.projectFolderPath;
+    await writeFolderFiles(folder, {
+      'crates/codec/src/lib.rt': 'pub fn read() {}',
+      'crates/wire/src/lib.rt': 'pub fn write() {}',
+      'crates/wire/proofs/Lib.antt': 'the existing proofs',
+      'bins/serve/src/main.rt': 'fn main() {}',
+    });
+
+    const run = await runSpecBellInContext(project.context, [
+      'strength',
+      'twice',
+      '--default-tactic',
+      '--fail-on-loose',
+      '--json',
+    ]);
+
+    expect(run.exitStatus).toBe(0);
+    expect(strengthCommandJsonDocumentSchema.parse(parseJsonText(run.stdout))).toMatchObject({
+      ok: true,
+      result: { functions: [fixed], failOnLoose: true },
+    });
+    expect(await readFile(join(folder, PROOFS_ROOT_PATH), 'utf8')).toBe(DEFAULT_TACTIC_PROOFS_TEXT);
+    expect(await readFile(join(folder, 'crates/codec', PROOFS_ROOT_PATH), 'utf8')).toBe(DEFAULT_TACTIC_PROOFS_TEXT);
+    expect(await readFile(join(folder, 'crates/wire', PROOFS_ROOT_PATH), 'utf8')).toBe('the existing proofs');
+    expect(await isPathPresent(join(folder, 'bins/serve/proofs'))).toBe(false);
+    expect(await isPathPresent(join(folder, '.rattlebell/crates/geometry/proofs'))).toBe(false);
+    expect(run.stderr).toContain('Wrote proofs/Lib.antt');
+    expect(run.stderr).toContain('crates/wire/proofs/Lib.antt exists');
+    expect(project.proofSystem.strengthRuns).toMatchObject([{ names: ['twice'] }]);
+    expect(project.proofSystem.proofRuns).toEqual([]);
+  });
+
+  it('leaves a linked proofs folder alone when setting a default tactic', async () =>
+  {
+    const project = await setUp({ kind: 'measured', functions: [open] });
+    await writeFolderFiles(project.projectFolderPath, { 'elsewhere/README.md': '' });
+    await symlink('elsewhere', join(project.projectFolderPath, 'proofs'));
+
+    const run = await runSpecBellInContext(project.context, ['strength', '--default-tactic', '--json']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stderr).toContain('proofs is a link');
+    expect(await isPathPresent(join(project.projectFolderPath, 'elsewhere/Lib.antt'))).toBe(false);
+  });
+
+  it('rejects invalid options before writing proofs', async () =>
+  {
+    const project = await setUp({ kind: 'measured', functions: [] });
+    const run = await runSpecBellInContext(project.context, [
+      'strength',
+      '--default-tactic',
+      '--timeout',
+      '0',
+      '--json',
+    ]);
+
+    expect(parseJsonText(run.stdout)).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+    expect(run.stdout).toContain('--timeout');
+    expect(await isPathPresent(join(project.projectFolderPath, 'proofs'))).toBe(false);
+    expect(project.proofSystem.strengthRuns).toEqual([]);
   });
 
   it('refuses a bad time limit before a run', async () =>
