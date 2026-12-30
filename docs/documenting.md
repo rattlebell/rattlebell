@@ -43,7 +43,7 @@ Use `--list` to find a path before reading its contracts. Each row gives the kin
 
 You can narrow the list too, for example with `bell docs --list @acme/shapes Square`. The list includes the headings above the selected entries. A trait heading groups its functions, even though the compiler does not give the declaration of the trait.
 
-A list uses the same [document](#where-the-document-comes-from) as the full page, so it can still need the compiler. It writes no file. Leave out `--format` and `--overwrite`.
+A list uses the same [document](#where-the-document-comes-from) as the full page, so it can still need the compiler. It writes no file. Leave out `--format`, `--sarif` and `--overwrite`.
 
 ### Check contract coverage
 
@@ -61,7 +61,19 @@ To find the public functions that still need a contract, use `--contract-coverag
 
 A declaration can be readable even when its function body fails to build. Run [bell build --check](/docs/building#check-the-sources-without-building-a-program) to check the sources. A clause can also be weak or taken on trust. Use [bell strength](/docs/contract-strength) to ask what a contract allows and [bell check](/docs/checking) for a proof verdict. The counts cover only what [the document lists](#what-it-does-not-list). They give no [package score](/docs/package-scores).
 
-By default the report exits with `0`. Add `--fail-on-missing` to exit with `2` when a public function has no clauses. If none has that gap, an incomplete contract or a selection with no public functions gives `3`. Both statuses keep the [full result](/docs/json-output#what-a-package-offers). An error of the command gives `1`. The report writes no file and takes neither `--list` nor `--format`.
+By default the report exits with `0`. Add `--fail-on-missing` to exit with `2` when a public function has no clauses. If none has that gap, an incomplete contract or a selection with no public functions gives `3`. Both statuses keep the [full result](/docs/json-output#what-a-package-offers). An error of the command gives `1`. Leave out `--list`, `--format` and `--output-dir` with a coverage report.
+
+### Save a SARIF report
+
+```sh
+bell docs --contract-coverage --fail-on-missing --sarif reports/contracts.sarif
+```
+
+On GitHub Actions the text output adds an annotation for each gap. Use `--json` to leave the annotations out. With either output, `--sarif` saves the same findings to a SARIF 2.1.0 file. Bell creates the parent folders from the working directory. To replace a previous report, add `--overwrite`.
+
+A function without clauses gets `missing-contract`. An unreadable part gets `incomplete-contract`. Both are warnings by default. With `--fail-on-missing` they are errors, and an empty selection gets the error `no-public-functions`. A report with no findings keeps the counts and exit status too.
+
+For the project itself, a finding points to the declaration. Paths in the file start at the project folder (`SRCROOT`), even if you run Bell in a subfolder. A finding in another package has no local file location, even when Bell built the document here.
 
 ## Three forms
 

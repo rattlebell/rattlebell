@@ -12,7 +12,9 @@ import {
   buildSpecContracts,
   buildSpecFunction,
 } from '@rattlebell/contract/contracts-document.fixtures';
+import { parseJsonText } from '@rattlebell/contract/json-text';
 
+import { runSpecBell } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecContractsDocument, serveSpecContracts } from '../testing/contracts.ts';
@@ -20,6 +22,7 @@ import { createSpecInstalledCheckout, createSpecMachine } from '../testing/locke
 import { buildStoreWorkFolderPattern } from '../testing/proof-system.ts';
 import { serveSpecArchives, serveSpecPackage, serveSpecToolchainList } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { commands } from './index.ts';
 
 const httpDocument = buildSpecContractsDocument({ name: 'acme__http', version: '1.0.0' });
 
@@ -222,8 +225,7 @@ describe('bell docs', () =>
     {
       title: '--overwrite without --format',
       argv: ['@acme/http', '--overwrite'],
-      message:
-        '--overwrite replaces the file that --format writes, and the call holds no --format, which takes markdown or html.',
+      message: '--overwrite needs --format or --sarif with --contract-coverage.',
     },
     {
       title: 'a third argument',
@@ -459,7 +461,165 @@ describe('bell docs --contract-coverage', () =>
     expect(fakeRegistry.requests.filter((request) => request.path.startsWith('/api/v1/packages/'))).toEqual([]);
   });
 
+  const runOnActions = (machine: SpecMachine, options: string[], cwd?: string): Promise<SpecBellRun> =>
+  {
+    const context = machine.buildContext({ isOffline: false });
+
+    return runSpecBell({
+      argv: ['docs', '--contract-coverage', ...options],
+      env: { GITHUB_ACTIONS: 'true' },
+      commandEntries: commands,
+      buildContext: ({ report }) =>
+        Promise.resolve({ success: true, value: { ...context, cwd: cwd ?? context.cwd, report: report } }),
+    });
+  };
+
   it.each([
+    { options: [], level: 'warning', status: 0 },
+    { options: ['--fail-on-missing'], level: 'error', status: 2 },
+  ])('links a gap to its declaration in the project at level $level', async ({ options, level, status }) =>
+  {
+    const { machine, folderPath } = await createSpecInstalledCheckout();
+    const cwd = join(folderPath, 'src');
+    const relative = 'reports/public contracts.sarif';
+    const file = join(cwd, relative);
+    const text = await runOnActions(machine, ['app', '--plain', ...options, '--sarif', relative], cwd);
+    const source = join(cwd, 'lib.rt').replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C');
+
+    expect(text.exitStatus).toBe(status);
+    expect(text.stderr).toContain(`::${level} file=${source},line=1,col=1,title=`);
+    expect(text.stderr).toContain('acme__http::read has no contract clauses.');
+    expect(text.stdout).toContain(file);
+
+    const data = await readFile(file, 'utf8');
+
+    expect(data).not.toContain(folderPath);
+    expect(parseJsonText(data)).toMatchObject({
+      version: '2.1.0',
+      runs: [{
+        tool: {
+          driver: {
+            name: 'bell docs',
+            informationUri: 'https://rattlebell.com/docs/documenting',
+            rules: [{ id: 'missing-contract' }],
+          },
+        },
+        properties: { total: 1, withoutClauses: 1, withClauses: 0, incomplete: 0, exitStatus: status },
+        results: [{
+          ruleId: 'missing-contract',
+          level: level,
+          message: { text: 'acme__http::read has no contract clauses.' },
+          locations: [{
+            physicalLocation: {
+              artifactLocation: { uri: 'src/lib.rt', uriBaseId: 'SRCROOT' },
+              region: { startLine: 1, startColumn: 1 },
+            },
+          }],
+        }],
+      }],
+    });
+
+    const json = await runOnActions(machine, ['--json', ...options, '--sarif', relative, '--overwrite'], cwd);
+
+    expect(json.exitStatus).toBe(status);
+    expect(json.stderr).not.toContain(`::${level}`);
+    expect(parseJsonText(json.stdout)).toMatchObject({
+      ok: true,
+      result: { sarifFile: file, projectFolder: folderPath, gaps: [{ reason: 'no-clauses' }] },
+    });
+    expect(await readFile(file, 'utf8')).toBe(data);
+  });
+
+  it('keeps the previous report without --overwrite, even when every function has clauses', async () =>
+  {
+    const { machine, folderPath } = await createReader();
+    const path = join(folderPath, 'report.sarif');
+    const options = [...args, '--sarif', path, '--fail-on-missing'];
+
+    serveSpecContracts(httpDocument, { ...httpDocument, functions: [covered] });
+    await writeFile(path, 'previous');
+    expect(await runJsonDocs(machine, options)).toMatchObject({ ok: false, error: { code: 'docs-report-exists' } });
+    expect(await readFile(path, 'utf8')).toBe('previous');
+    expect((await runDocs(machine, [...options, '--overwrite'])).exitStatus).toBe(0);
+    expect(parseJsonText(await readFile(path, 'utf8'))).toMatchObject({
+      runs: [{ results: [], properties: { exitStatus: 0, withClauses: 1 } }],
+    });
+  });
+
+  it('leaves locations out for a dependency built in the same project', async () =>
+  {
+    const { machine, folderPath } = await createSpecInstalledCheckout();
+    const path = join(folderPath, 'reports', 'dependency.sarif');
+
+    serveSpecContracts({ name: 'geometry', version: '1.0.0' }, null);
+
+    const text = await runOnActions(machine, ['geometry', '--plain', '--sarif', path]);
+
+    expect(text.exitStatus).toBe(0);
+    expect(text.stderr).toContain('::warning title=');
+    expect(text.stderr).toContain('geometry');
+    expect(text.stderr).not.toContain('file=');
+    expect(parseJsonText(await readFile(path, 'utf8'))).toMatchObject({
+      runs: [{ results: [{ ruleId: 'missing-contract', locations: [] }] }],
+    });
+
+    const data = await runJsonDocs(machine, ['geometry', '--contract-coverage']);
+
+    expect(data).toMatchObject({ result: { origin: 'project-build' } });
+    expect(data).not.toHaveProperty('result.projectFolder');
+  });
+
+  it.each([
+    { functions: [incomplete], rule: 'incomplete-contract' },
+    { functions: [], rule: 'no-public-functions' },
+  ])('preserves status 3 for $rule without marking a local file', async ({ functions, rule }) =>
+  {
+    const { machine, folderPath } = await createReader();
+    const file = join(folderPath, 'coverage.sarif');
+
+    serveSpecContracts(httpDocument, { ...httpDocument, functions: functions });
+
+    const result = await runOnActions(machine, ['@acme/http', '--fail-on-missing', '--sarif', file]);
+
+    expect(result.exitStatus).toBe(3);
+    expect(result.stderr).toContain('::error title=');
+    expect(result.stderr).toContain('@acme/http');
+    expect(result.stderr).not.toContain('file=');
+    expect(parseJsonText(await readFile(file, 'utf8'))).toMatchObject({
+      runs: [{
+        properties: { exitStatus: 3 },
+        results: [{ ruleId: rule, level: 'error', locations: [] }],
+      }],
+    });
+  });
+
+  it('leaves a non-strict selection with no functions clear and writes nothing for a missing path', async () =>
+  {
+    const { machine, folderPath } = await createReader();
+    const path = join(folderPath, 'coverage.sarif');
+
+    serveSpecContracts(httpDocument, { ...httpDocument, functions: [] });
+
+    const result = await runOnActions(machine, ['@acme/http', '--sarif', path]);
+
+    expect(result.exitStatus).toBe(0);
+    expect(result.stderr).not.toContain('::warning');
+    expect(parseJsonText(await readFile(path, 'utf8'))).toMatchObject({
+      runs: [{ properties: { total: 0, exitStatus: 0 }, results: [] }],
+    });
+    expect(await runJsonDocs(machine, [...args, 'no_such_path', '--sarif', 'missing/gap.sarif'])).toMatchObject({
+      ok: false,
+      error: { code: 'function-not-found' },
+    });
+    expect(await readdir(folderPath)).toEqual(['coverage.sarif']);
+  });
+
+  it.each([
+    ['--sarif', 'report.sarif'],
+    ['--format', 'html', '--sarif', 'report.sarif'],
+    ['--list', '--sarif', 'report.sarif'],
+    ['--contract-coverage', '--sarif='],
+    ['--contract-coverage', '--sarif', 'report.sarif', '--output-dir', 'docs'],
     ['--list', '--contract-coverage'],
     ['--contract-coverage', '--format', 'html'],
     ['--contract-coverage', '--overwrite'],
