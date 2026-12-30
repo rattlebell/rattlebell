@@ -550,10 +550,17 @@ const settleMutants = async (params: {
       break;
     }
 
-    settled.push(...judgement.value.settled);
-    judgement.value.settled.forEach(countSettled);
+    for (const mutant of judgement.value.settled)
+    {
+      settled.push(mutant);
+      countSettled();
+    }
+
     // Behind the others, so each batch gets its first try before one gets a second.
-    openBatches.push(...judgement.value.open);
+    for (const open of judgement.value.open)
+    {
+      openBatches.push(open);
+    }
   }
 
   return { success: true, value: settled };

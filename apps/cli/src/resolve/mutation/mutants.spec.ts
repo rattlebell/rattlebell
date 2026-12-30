@@ -120,6 +120,20 @@ describe('listMutants', () =>
     }
   });
 
+  it('lists more changes in one body than a call can take as arguments', () =>
+  {
+    const count = 44_000;
+    const bytes = new TextEncoder().encode(`{\n${'v + 1;\n'.repeat(count)}3\n}`);
+    const source = { path: 'src/lib.rt', language: 'rattle' as const, content: bytes };
+    const body = { startByte: 0, endByte: bytes.length };
+    const functions = [buildSpecFunction('geometry::many', { body: body })];
+    const { mutants } = listMutants({ functions: functions, ownFunctions: functions, sources: [source] });
+
+    // A replacement of the body with each of 0 and 1, three edits per statement, and one last constant.
+    expect(mutants).toHaveLength(2 + count * 3 + 1);
+    expect(mutants.at(-1)).toMatchObject({ original: '3', place: { line: count + 2, column: 1 } });
+  });
+
   it.each<{ reason: string; fields: Partial<SourceFunction>; }>([
     { reason: 'no-contract', fields: { hasContract: false, body: inner.body } },
     { reason: 'no-body', fields: {} },

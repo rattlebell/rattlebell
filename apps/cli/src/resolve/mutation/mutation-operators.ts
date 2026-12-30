@@ -127,9 +127,16 @@ const mutationOperators: MutationOperator[] = [
 // The length of the items where none is found.
 const findItemIndex = (items: SourceToken[], fromIndex: number, ...texts: string[]): number =>
 {
-  const offset = items.slice(fromIndex).findIndex((token) => isPlainToken(token, ...texts));
+  // A block can have thousands of statements. Do not copy its whole tail to find each semicolon.
+  for (let index = fromIndex; index < items.length; index++)
+  {
+    if (isPlainToken(items[index], ...texts))
+    {
+      return index;
+    }
+  }
 
-  return offset === -1 ? items.length : fromIndex + offset;
+  return items.length;
 };
 
 // The block of an if, a while, a for, or a match, whose condition starts at the index: the first braces that are neither
@@ -182,18 +189,24 @@ const itemWords = ['fn', 'struct', 'enum', 'impl', 'trait', 'mod', 'macro_rules'
 
 const findStatementEnd = (items: SourceToken[], index: number): number =>
 {
-  const semicolonEnd = Math.min(findItemIndex(items, index, ';') + 1, items.length);
-
   if (isPlainToken(items[index], ...itemWords))
   {
-    const blockOffset = items.slice(index, semicolonEnd).findIndex((token) => isBraceGroup(token));
+    for (let next = index; next < items.length; next++)
+    {
+      if (isBraceGroup(items[next]) || isPlainToken(items[next], ';'))
+      {
+        return next + 1;
+      }
+    }
 
-    return blockOffset === -1 ? semicolonEnd : index + blockOffset + 1;
+    return items.length;
   }
 
   const blockEnd = findBlockEnd(items, index);
 
-  return blockEnd === index || isPlainToken(items[blockEnd], ';', '.', '?') ? semicolonEnd : blockEnd;
+  return blockEnd === index || isPlainToken(items[blockEnd], ';', '.', '?')
+    ? Math.min(findItemIndex(items, index, ';') + 1, items.length)
+    : blockEnd;
 };
 
 const toPlaces = (kind: MutationPlace['kind'], items: SourceToken[]): MutationPlace[] =>
@@ -236,6 +249,15 @@ const listGuardedPatternPlaces = (items: SourceToken[]): MutationPlace[] =>
   ];
 };
 
+// A single block can have more places than a call to push can take as arguments.
+const appendPlaces = (places: MutationPlace[], more: MutationPlace[]): void =>
+{
+  for (const place of more)
+  {
+    places.push(place);
+  }
+};
+
 const listArmPlaces = (items: SourceToken[]): MutationPlace[] =>
 {
   const places: MutationPlace[] = [];
@@ -246,10 +268,8 @@ const listArmPlaces = (items: SourceToken[]): MutationPlace[] =>
     const valueIndex = findItemIndex(items, index, '=>') + 1;
     const valueEnd = isBraceGroup(items[valueIndex]) ? valueIndex + 1 : findItemIndex(items, valueIndex, ',');
 
-    places.push(
-      ...listGuardedPatternPlaces(items.slice(index, valueIndex - 1)),
-      ...listCodePlaces(items.slice(valueIndex, valueEnd)),
-    );
+    appendPlaces(places, listGuardedPatternPlaces(items.slice(index, valueIndex - 1)));
+    appendPlaces(places, listCodePlaces(items.slice(valueIndex, valueEnd)));
     index = isPlainToken(items[valueEnd], ',') ? valueEnd + 1 : valueEnd;
   }
 
@@ -373,7 +393,7 @@ const listCodePlaces = (items: SourceToken[]): MutationPlace[] =>
   {
     const part = readCodePart(items, index);
 
-    places.push(...part.places);
+    appendPlaces(places, part.places);
     index = part.end;
   }
 
