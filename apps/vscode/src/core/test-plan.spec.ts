@@ -18,13 +18,14 @@ const file: ListedTest = { target: { kind: 'test-file', name: testFileNameSchema
 const example: ListedTest = { target: { kind: 'documentation' }, name: 'src/lib.rt - halve (line 4)' };
 const tests = [library, internal, other, program, file, example];
 const groups = groupProjectTests(tests);
-const plan = (include?: string[], exclude: string[] = []): string[][] =>
+const plan = (include?: string[], exclude: string[] = [], includeIgnored = false): string[][] =>
 {
   const calls = planTestCalls({
     projectId: projectId,
     groups: groups,
     include: include === undefined ? undefined : new Set(include),
     exclude: new Set(exclude),
+    includeIgnored: includeIgnored,
   });
 
   return calls.map((call) => call.args);
@@ -83,6 +84,36 @@ describe('planTestCalls', () =>
     expect(plan()).toEqual([[]]);
     expect(plan([projectId, testCaseIdOf(program)])).toEqual([[]]);
     expect(plan([projectId], [projectId])).toEqual([]);
+  });
+
+  it('includes ignored functions on request without changing the next default run', () =>
+  {
+    expect(plan(undefined, [], true)).toEqual([['--include-ignored']]);
+    expect(plan([projectId], [], true)).toEqual([['--include-ignored']]);
+    expect(plan()).toEqual([[]]);
+  });
+
+  it('keeps target, name and exclusions when including ignored tests', () =>
+  {
+    expect(plan([testCaseIdOf(library), testCaseIdOf(internal)], [], true)).toEqual([
+      ['--lib', '--include-ignored', '--exact', '--', library.name],
+    ]);
+    expect(plan([testCaseIdOf(program), testCaseIdOf(file)], [], true)).toEqual([
+      ['--bin', 'serve', '--include-ignored', '--exact', '--', program.name],
+      ['--test', 'serve', '--include-ignored', '--exact', '--', file.name],
+    ]);
+    expect(plan(undefined, [testCaseIdOf(library), 'program:serve'], true)).toEqual([
+      ['--lib', '--include-ignored', '--exact', '--', other.name],
+      ['--test', 'serve', '--include-ignored'],
+      ['--doc'],
+    ]);
+    expect(plan([projectId], [projectId], true)).toEqual([]);
+  });
+
+  it('never gives --include-ignored to the documentation runner', () =>
+  {
+    expect(plan(['documentation'], [], true)).toEqual([['--doc']]);
+    expect(plan([testCaseIdOf(example)], [], true)).toEqual([['--doc', '--', example.name]]);
   });
 
   it('never promotes a single selection to the whole group', () =>

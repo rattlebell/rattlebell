@@ -44,7 +44,7 @@ In a trusted workspace, save the files and choose **rattlebell: Show open goals 
 
 Save your changes, then choose **rattlebell: Discover tests in Test Explorer (bell test --list)** in a trusted workspace. This builds and lists the tests of each local project. Choose a test, a group or the whole project to run it. Use **Refresh Tests** after adding or renaming tests.
 
-Discovery and test runs use the files on disk and run `bell` offline. Install the project's dependencies and toolchain first. The extension leaves ignored tests out. See [Test Explorer](https://rattlebell.com/docs/vscode#test-explorer) for the selection rules.
+Discovery and test runs use the files on disk and run `bell` offline. Install the project's dependencies and toolchain first. The default profile skips ignored tests. Choose **Run with bell including ignored tests** to include functions marked `#[ignore]` in the selection. Ignored documentation examples stay skipped. See [Test Explorer](https://rattlebell.com/docs/vscode#test-explorer) for the selection rules.
 
 ## The language itself
 

@@ -138,6 +138,7 @@ export const runProjectTests = async (
   request: TestRunRequest,
   run: TestRun,
   signal: AbortSignal,
+  includeIgnored: boolean,
 ): Promise<void> =>
 {
   const calls = planTestCalls({
@@ -145,6 +146,7 @@ export const runProjectTests = async (
     groups: project.groups,
     include: request.include === undefined ? undefined : selectedIds(project, request.include),
     exclude: selectedIds(project, request.exclude ?? []),
+    includeIgnored: includeIgnored,
   });
 
   // One project has one test work folder. Wait for each call to finish before starting the next.

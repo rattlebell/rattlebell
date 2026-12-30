@@ -1,4 +1,4 @@
-import type { CancellationToken, Disposable, TestItem } from 'vscode';
+import type { CancellationToken, Disposable, TestItem, TestRunProfile } from 'vscode';
 
 import { commands, ProgressLocation, TestRunProfileKind, tests, window, workspace } from 'vscode';
 
@@ -97,8 +97,7 @@ export const startTestExplorer = (): TestExplorer =>
     });
   };
 
-  controller.refreshHandler = refresh;
-  controller.createRunProfile('Run with bell', TestRunProfileKind.Run, async (request, token) =>
+  const runHandler = (includeIgnored: boolean): TestRunProfile['runHandler'] => async (request, token) =>
   {
     const run = controller.createTestRun(request);
 
@@ -113,7 +112,7 @@ export const startTestExplorer = (): TestExplorer =>
             break;
           }
 
-          await runProjectTests(project, request, run, signal);
+          await runProjectTests(project, request, run, signal, includeIgnored);
         }
       });
     }
@@ -125,7 +124,11 @@ export const startTestExplorer = (): TestExplorer =>
     {
       run.end();
     }
-  }, true);
+  };
+
+  controller.refreshHandler = refresh;
+  controller.createRunProfile('Run with bell', TestRunProfileKind.Run, runHandler(false), true);
+  controller.createRunProfile('Run with bell including ignored tests', TestRunProfileKind.Run, runHandler(true), false);
 
   const changedFolders = workspace.onDidChangeWorkspaceFolders(() =>
   {

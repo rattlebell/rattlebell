@@ -105,7 +105,9 @@ A completed run replaces the previous proof results and keeps the lints. Editing
 2. Save your changes. In the Command Palette, choose **rattlebell: Discover tests in Test Explorer (bell test --list)**. This builds and lists the tests in each local project without running them. Opening a folder by itself starts no test discovery.
 3. In Test Explorer, run a project, group or individual test. A failed assertion links to its source when the compiler gives a location in the project. If the failure is in a dependency, the message names that package and any source location within it. Use **Rerun Failed Tests** to try the failures again.
 
-Discovery and runs use the files on disk and call `bell test` with `--offline`. The tests themselves run project code. Ignored tests stay skipped. Use **Refresh Tests** to pick up a new, renamed or removed test. After reopening the workspace, run the discovery command again.
+Discovery and runs use the files on disk and call `bell test` with `--offline`. The tests themselves run project code. Use **Refresh Tests** to pick up a new, renamed or removed test. After reopening the workspace, run the discovery command again.
+
+**Run with bell** skips ignored tests by default. To run functions marked `#[ignore]` alongside the other tests in your selection, choose the **Run with bell including ignored tests** profile. This uses [`--include-ignored`](/docs/testing#choose-the-tests). An ignored documentation example stays skipped in both profiles.
 
 The library and its internal crates share `--lib`. Where several have a function with the same full name, `--exact` runs them together. They appear as one item with the crates listed beside it. Programs and test files each get a separate group.
 

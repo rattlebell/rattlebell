@@ -97,6 +97,7 @@ export const planTestCalls = (params: {
   groups: TestGroup[];
   include: Set<string> | undefined;
   exclude: Set<string>;
+  includeIgnored?: boolean;
 }): TestCall[] =>
 {
   const { projectId, groups, include, exclude } = params;
@@ -107,12 +108,13 @@ export const planTestCalls = (params: {
   }
 
   const wholeProject = include === undefined || include.has(projectId);
+  const ignored = params.includeIgnored ? ['--include-ignored'] : [];
 
   if (wholeProject && exclude.size === 0)
   {
     const cases = groups.flatMap((group) => group.cases);
 
-    return cases.length === 0 ? [] : [{ args: [], cases: cases }];
+    return cases.length === 0 ? [] : [{ args: ignored, cases: cases }];
   }
 
   const calls: TestCall[] = [];
@@ -125,6 +127,13 @@ export const planTestCalls = (params: {
     }
 
     const args = targetArguments(group.target);
+
+    // --doc has no option to run an ignored example.
+    if (group.target.kind !== 'documentation')
+    {
+      args.push(...ignored);
+    }
+
     const wholeGroup = wholeProject || include?.has(group.id);
 
     if (wholeGroup && !group.cases.some((entry) => exclude.has(entry.id)))
