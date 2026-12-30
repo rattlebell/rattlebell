@@ -2,7 +2,7 @@ import type { TypeUse } from '@rattlebell/contract/contracts-document';
 
 import type { LinkedText } from './type-links.ts';
 
-import { buildSpecTypeUse } from '@rattlebell/contracts-comparison/contracts.fixtures';
+import { buildSpecTypeUse } from '@rattlebell/contract/contracts-document.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import { recordedDocuments } from '../../testing/recorded-documents.ts';

@@ -3,6 +3,7 @@ import type { OfferedField, OfferedVariant } from '@rattlebell/contract/contract
 import { describe, expect, it } from 'vitest';
 
 import { variantSchema } from '@rattlebell/contract/contracts-document';
+import { buildSpecClause, buildSpecField, buildSpecFunction } from '@rattlebell/contract/contracts-document.fixtures';
 
 import {
   formatClauseKeyword,
@@ -12,7 +13,6 @@ import {
   formatVariant,
   isTuple,
 } from './contract-text.ts';
-import { buildSpecClause, buildSpecField, buildSpecFunction } from './contracts.fixtures.ts';
 
 const parseVariant = (fields: ReturnType<typeof buildSpecField>[]): OfferedVariant =>
 {

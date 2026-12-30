@@ -17,7 +17,7 @@ import type { VersionFixes } from '../resolve/version-fixes.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 
 import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
-import { foreignLineSchema, foreignTextSchema } from '@rattlebell/contract/foreign-text';
+import { buildSpecEnum } from '@rattlebell/contract/contracts-document.fixtures';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { buildSpecAcceptedCheck, specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -625,16 +625,7 @@ describe('loadProjectContracts', () =>
       proofSystem: answerContracts({
         kind: 'loaded',
         functions: [],
-        types: [{
-          kind: 'enum',
-          path: foreignLineSchema.parse('app::Shape'),
-          place: { path: foreignLineSchema.parse('src/lib.rt'), line: 1, column: 1 },
-          docComment: foreignTextSchema.parse(text),
-          generics: [],
-          ghostFields: [],
-          model: null,
-          variants: [],
-        }],
+        types: [buildSpecEnum({ path: 'app::Shape', docComment: text })],
       }),
     });
 

@@ -1,6 +1,6 @@
 import type { OfferedClause, OfferedType } from '@rattlebell/contract/contracts-document';
 
-import { buildSpecEnum, buildSpecField, buildSpecStruct } from '@rattlebell/contracts-comparison/contracts.fixtures';
+import { buildSpecEnum, buildSpecField, buildSpecStruct } from '@rattlebell/contract/contracts-document.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import { recordedDocuments } from '../../testing/recorded-documents.ts';

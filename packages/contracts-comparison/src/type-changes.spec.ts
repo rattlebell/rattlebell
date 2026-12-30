@@ -2,7 +2,9 @@ import type { OfferedType } from '@rattlebell/contract/contracts-document';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildSpecEnum, buildSpecField, buildSpecStruct, formatSpecPartChange } from './contracts.fixtures.ts';
+import { buildSpecEnum, buildSpecField, buildSpecStruct } from '@rattlebell/contract/contracts-document.fixtures';
+
+import { formatSpecPartChange } from './part-changes.fixtures.ts';
 import { compareTypes } from './type-changes.ts';
 
 // Each as `tier: part name before ⇒ after`.

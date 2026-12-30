@@ -19,6 +19,13 @@ export const buildRecordedContractsPath = (recordingName: string): string =>
   return join(recordedDocumentsPath, `${recordingName}${RECORDING_EXTENSION}`);
 };
 
+export const loadRecordedDocument = async (recordingName: string): Promise<BuiltContractsDocument> =>
+{
+  const text = await readFile(buildRecordedContractsPath(recordingName), 'utf8');
+
+  return builtContractsDocumentSchema.parse(JSON.parse(text));
+};
+
 // Every document the adapter built from a sample or from a package as it was published.
 export const loadRecordedContracts = async (): Promise<RecordedContracts[]> =>
 {
@@ -28,9 +35,8 @@ export const loadRecordedContracts = async (): Promise<RecordedContracts[]> =>
     fileNames.toSorted().map(async (fileName) =>
     {
       const recordingName = basename(fileName, RECORDING_EXTENSION);
-      const text = await readFile(buildRecordedContractsPath(recordingName), 'utf8');
 
-      return { recordingName: recordingName, contracts: builtContractsDocumentSchema.parse(JSON.parse(text)) };
+      return { recordingName: recordingName, contracts: await loadRecordedDocument(recordingName) };
     }),
   );
 };

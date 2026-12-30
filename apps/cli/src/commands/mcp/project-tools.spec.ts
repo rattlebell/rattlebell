@@ -1,11 +1,7 @@
-import type { SpecFunctionFields } from '@rattlebell/contracts-comparison/contracts.fixtures';
+import type { SpecFunctionFields } from '@rattlebell/contract/contracts-document.fixtures';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
-import {
-  buildSpecClause,
-  buildSpecFunction,
-  buildSpecStruct,
-} from '@rattlebell/contracts-comparison/contracts.fixtures';
+import { buildSpecClause, buildSpecFunction, buildSpecStruct } from '@rattlebell/contract/contracts-document.fixtures';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { SpecCheckout } from '../../testing/locked-project.ts';

@@ -1,4 +1,4 @@
-import { buildSpecTypeUse } from '@rattlebell/contracts-comparison/contracts.fixtures';
+import { buildSpecTypeUse } from '@rattlebell/contract/contracts-document.fixtures';
 
 import type { DocsEntry, DocsPage } from '../../resolve/docs/page.ts';
 

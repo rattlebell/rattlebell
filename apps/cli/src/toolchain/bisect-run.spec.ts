@@ -18,9 +18,9 @@ import type { SpecVersions } from '../testing/version-prover.ts';
 
 import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
+import { buildSpecClause, buildSpecFunction } from '@rattlebell/contract/contracts-document.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
-import { buildSpecClause, buildSpecFunction } from '@rattlebell/contracts-comparison/contracts.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import {
   buildContradictingRootRanges,

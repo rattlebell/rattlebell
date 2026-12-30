@@ -2,7 +2,8 @@ import type { OfferedGeneric } from '@rattlebell/contract/contracts-document';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildSpecFunction } from './contracts.fixtures.ts';
+import { buildSpecFunction } from '@rattlebell/contract/contracts-document.fixtures';
+
 import { buildGenericPositions, matchGenerics, toPositionalText, toPositionalWord } from './generic-names.ts';
 
 // `T` is a type, and `N: usize` a const.

@@ -3,7 +3,7 @@ import type { CheckIdentity } from '@rattlebell/contract/checks';
 import type { ContractsOutcomeLoaded } from './proof-system.ts';
 
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
-import { foreignLineSchema, foreignTextSchema } from '@rattlebell/contract/foreign-text';
+import { buildSpecStruct } from '@rattlebell/contract/contracts-document.fixtures';
 import { getJsonByteCount } from '@rattlebell/contract/json-text';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -23,17 +23,7 @@ const buildContracts = (docComment: string): ContractsOutcomeLoaded =>
   return {
     kind: 'loaded',
     functions: [],
-    types: [{
-      kind: 'struct',
-      path: foreignLineSchema.parse('acme__shapes::Square'),
-      place: { path: foreignLineSchema.parse('src/lib.rt'), line: 1, column: 1 },
-      docComment: foreignTextSchema.parse(docComment),
-      generics: [],
-      ghostFields: [],
-      model: null,
-      fields: [],
-      hasPrivateFields: true,
-    }],
+    types: [buildSpecStruct({ path: 'acme__shapes::Square', docComment: docComment })],
   };
 };
 

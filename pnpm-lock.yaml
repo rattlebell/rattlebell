@@ -365,9 +365,6 @@ importers:
       '@rattlebell/proof-system':
         specifier: workspace:*
         version: link:../proof-system
-      zod:
-        specifier: 4.5.4
-        version: 4.5.4
 
   packages/proof-system:
     dependencies:

@@ -9,7 +9,6 @@
     "./compare-contracts": "./src/compare-contracts.ts",
     "./contract-change": "./src/contract-change.ts",
     "./contract-text": "./src/contract-text.ts",
-    "./contracts.fixtures": "./src/contracts.fixtures.ts",
     "./logic-text": "./src/logic-text.ts"
   },
   "scripts": {
@@ -20,7 +19,6 @@
     "@rattlebell/contract": "workspace:*"
   },
   "devDependencies": {
-    "@rattlebell/proof-system": "workspace:*",
-    "zod": "4.5.4"
+    "@rattlebell/proof-system": "workspace:*"
   }
 }

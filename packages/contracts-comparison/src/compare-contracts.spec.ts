@@ -1,16 +1,21 @@
 import type { BuiltContractsDocument, OfferedFunction } from '@rattlebell/contract/contracts-document';
+import type { SpecFunctionFields } from '@rattlebell/contract/contracts-document.fixtures';
 
 import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
+import {
+  buildSpecClause,
+  buildSpecContracts,
+  buildSpecFunction,
+  buildSpecStruct,
+} from '@rattlebell/contract/contracts-document.fixtures';
 import { foreignTextSchema } from '@rattlebell/contract/foreign-text';
 import { specOtherCompiler } from '@rattlebell/contract/package-document.fixtures';
-import { loadRecordedContracts } from '@rattlebell/proof-system/recorded-contracts.fixtures';
+import { loadRecordedContracts, loadRecordedDocument } from '@rattlebell/proof-system/recorded-contracts.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import type { ContractsComparison } from './contract-change.ts';
-import type { SpecFunctionFields } from './contracts.fixtures.ts';
 
 import { compareContracts } from './compare-contracts.ts';
-import { buildSpecClause, buildSpecContracts, buildSpecFunction, buildSpecStruct } from './contracts.fixtures.ts';
 
 const recordedContracts = await loadRecordedContracts();
 
@@ -76,16 +81,9 @@ describe('compareContracts', () =>
     });
   });
 
-  it('finds the one clause that a published package would lose', () =>
+  it('finds the one clause that a published package would lose', async () =>
   {
-    const recorded = recordedContracts.find(({ recordingName }) => recordingName === 'contracts-of-base64');
-
-    if (recorded === undefined)
-    {
-      throw new Error('No recording holds the contracts of rattlebell__base64.');
-    }
-
-    const contracts = recorded.contracts;
+    const contracts = await loadRecordedDocument('contracts-of-base64');
     const functions = contracts.functions.map((offered) =>
     {
       return { ...offered, clauses: offered.clauses.filter((clause) => clause.name !== 'sized') };
