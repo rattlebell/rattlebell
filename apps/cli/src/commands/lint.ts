@@ -1,6 +1,5 @@
-import type { PackageName } from '@rattlebell/contract/names';
+import type { LintGroupName, LintResult, SourceLint } from '@rattlebell/contract/lint-command';
 import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
-import type { SourceLint } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
 import type { RichText } from '../output/blocks.ts';
@@ -8,26 +7,15 @@ import type { FindingGroup, GroupedFindings } from '../output/finding-blocks.ts'
 
 import { join } from 'node:path';
 
+import { getLintExitStatus, getLintGroupName } from '@rattlebell/contract/lint-command';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import { formatCount } from '../lib/format-count.ts';
 import { buildAside, buildStatus } from '../output/blocks.ts';
-import { getGroupedFindingsExitStatus, groupFindings, listGroupedFindingBlocks } from '../output/finding-blocks.ts';
+import { groupFindings, listGroupedFindingBlocks } from '../output/finding-blocks.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
 import { buildProjectSourcesTexts, buildUnansweredRunError } from '../toolchain/project-build.ts';
 import { openProofRun, runProjectCommand } from '../toolchain/project-run.ts';
-
-export type LintResult = {
-  projectName: PackageName;
-  // Absolute; the place of a lint is relative to it.
-  projectFolder: string;
-  // Those of the contracts first.
-  lints: SourceLint[];
-  // Only for a call that accepts warnings on code.
-  allowCodeWarnings?: true;
-};
-
-type LintGroupName = 'contract' | 'denied' | 'code';
 
 // In the order the groups are shown.
 const lintGroups: Record<LintGroupName, FindingGroup> = {
@@ -39,16 +27,6 @@ const lintGroups: Record<LintGroupName, FindingGroup> = {
   },
   denied: { state: 'broken', title: 'Denied by the project', note: null },
   code: { state: 'attention', title: 'Code', note: null },
-};
-
-const getLintGroupName = (lint: SourceLint): LintGroupName =>
-{
-  if (lint.subject === 'contract')
-  {
-    return 'contract';
-  }
-
-  return lint.level === 'error' ? 'denied' : 'code';
 };
 
 const groupLints = (lints: SourceLint[]): GroupedFindings<SourceLint>[] =>
@@ -150,12 +128,7 @@ export const lintCommand: Command<'lint', LintResult> = {
       buildLines: listLintLines,
     });
   },
-  exitStatus: (result) =>
-  {
-    const status = getGroupedFindingsExitStatus(groupLints(result.lints));
-
-    return status === 3 && result.allowCodeWarnings === true ? 0 : status;
-  },
+  exitStatus: getLintExitStatus,
   annotations: (result) =>
   {
     return groupLints(result.lints).flatMap(({ group, items }) =>

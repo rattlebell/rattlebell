@@ -9,6 +9,7 @@ import type {
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { OfferedFunction, OfferedType } from '@rattlebell/contract/contracts-document';
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { SourceLint } from '@rattlebell/contract/lint-command';
 import type { ToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import type { ProofDeclaration } from '@rattlebell/contract/manifest';
 import type { InternalCrateName, PackageName, ProgramName, TestFileName } from '@rattlebell/contract/names';
@@ -378,20 +379,7 @@ export type ContractsOutcomeLoaded = {
 
 export type ContractsOutcome = ContractsOutcomeLoaded | ProjectRunUnanswered;
 
-// What the compiler advises against in sources it takes.
-export type SourceLint = {
-  // As the compiler names it, such as unused_variables. A text, since a newer compiler can know more.
-  name: string;
-  // Whether it is about a contract, which then says less than it seems to, or about the code.
-  subject: 'contract' | 'code';
-  // error where the source denies the lint.
-  level: 'warning' | 'error';
-  message: string;
-  // null where the compiler gives none beside the message.
-  suggestion: string | null;
-  // Within the root package, the programs beside its crate included; null where the compiler names a place outside it.
-  place: SourcePlace | null;
-};
+export type { SourceLint } from '@rattlebell/contract/lint-command';
 
 // In bytes of the file, the end excluded.
 export type SourceRange = {
