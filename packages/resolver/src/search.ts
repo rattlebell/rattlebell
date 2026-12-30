@@ -473,7 +473,7 @@ const buildRequirementMendingVersions = (params: {
   return mendingVersions;
 };
 
-const listRequesterNames = (requirements: RangeRequirement[]): PackageName[] =>
+export const listRequesterNames = (requirements: RangeRequirement[]): PackageName[] =>
 {
   return requirements.flatMap((requirement) =>
   {

@@ -2,21 +2,22 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
 import { collectEachResult } from '@rattlebell/contract/errors';
-import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { formatShortList } from '@rattlebell/resolver/format-limited-list';
+import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
 import { listVersionsSatisfyingAll } from '@rattlebell/resolver/search';
 import { buildCandidateContext, listCandidateVersions } from '@rattlebell/resolver/version-refusals';
 
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ContractReview, PackageMove, ReviewedPackage } from '../resolve/contracts/contract-review.ts';
-import type { HeldBackPackage } from '../resolve/contracts/held-back-packages.ts';
+import type { HeldBackPackage, HeldBackPackageToTake, ReleasedNames } from '../resolve/contracts/held-back-packages.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { ResolvedInstallPlan } from './install.ts';
 import type { ContractsSource } from './review-contracts.ts';
 
-import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
+import { formatUpdateCommand } from '../lib/dependency-lists.ts';
+import { findLockedVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { listVersionsBetween } from '../lib/versions-between.ts';
-import { isPreviousVersionMissing, isWeakerMove } from '../resolve/contracts/contract-review.ts';
+import { formatLeftOutVersion, isPreviousVersionMissing, isWeakerMove } from '../resolve/contracts/contract-review.ts';
 import { findHiddenVersion, listHeldBackPackages } from '../resolve/contracts/held-back-packages.ts';
 import { loadDocuments } from '../resolve/load-documents.ts';
 import { isVersionRefusalError } from '../resolve/published-package.ts';
@@ -29,6 +30,8 @@ export type ReviewedInstallPlan = ResolvedInstallPlan & {
   contracts: ContractReview;
 };
 
+type ResolveCall = (names: ReleasedNames) => Promise<BellResult<ResolvedInstallPlan>>;
+
 type PlanningParams = {
   source: ContractsSource;
   // Of the run, which lists every version.
@@ -37,11 +40,17 @@ type PlanningParams = {
   previousLockfile: LockfileFormat2 | null;
   // Leaves out the versions the entries stand for.
   loadReviewedPlan: (hidden: ReviewedPackage[]) => Promise<BellResult<ReviewedInstallPlan>>;
+  // Resolves what a call of bell update with the names would, on the project the plan leaves.
+  resolveNextCall: (plan: ReviewedInstallPlan, names: ReleasedNames) => ReturnType<ResolveCall>;
   // Those of the call that the command to take a version anyway repeats.
   updateOptions: Omit<CallOptions, 'registry'>;
+  // Those of the call.
+  updateNames: ReleasedNames;
   // The call itself without --no-weaker-contracts.
   unrestrictedCommand: string;
 };
+
+type TakingCommand = Pick<HeldBackPackage, 'updateCommand' | 'updateCommandProject'>;
 
 // A plan beside the versions left out for it.
 type PlanningRound = {
@@ -125,15 +134,6 @@ const loadVersionsToHide = async (
   return { success: true, value: [...weaker, ...reviewedBetween.filter(isWeakerMove)] };
 };
 
-const formatHiddenVersion = (reviewed: ReviewedPackage): string =>
-{
-  const versionText = isPreviousVersionMissing(reviewed)
-    ? `every version of ${formatPackageDisplayName(reviewed.name)} but ${reviewed.previousVersion}`
-    : formatPackageVersionDisplayName(reviewed.name, reviewed.version);
-
-  return reviewed.comparison.kind === 'not-compared' ? `${versionText} (not compared)` : versionText;
-};
-
 // Whole sentences, each once.
 const listUncomparedReasons = (hidden: ReviewedPackage[]): string[] =>
 {
@@ -153,7 +153,7 @@ const buildNoGraphLeftError = (params: {
   const outcomeText = params.error.code === 'resolution-gave-up'
     ? 'the search for versions that fit together gave up, so a set of them may still exist'
     : 'no set of versions fits together';
-  const hiddenText = formatShortList(params.hidden.map(formatHiddenVersion));
+  const hiddenText = formatShortList(params.hidden.map(formatLeftOutVersion));
 
   return {
     code: 'resolution-conflict',
@@ -206,6 +206,76 @@ const loadLastRound = async (
   return { success: true, value: round };
 };
 
+// Several packages held back can try the same call, such as the one of every package, so each resolves once.
+const memoizeCalls = (resolveCall: ResolveCall): ResolveCall =>
+{
+  const resolutions = new Map<string, ReturnType<ResolveCall>>();
+
+  return (names) =>
+  {
+    const callKey = names === null ? '' : names.toSorted().join(' ');
+
+    return getOrBuildValue(resolutions, callKey, () => resolveCall(names));
+  };
+};
+
+// The first call that takes the version on the project the update leaves. One whose resolution fails takes nothing. Where
+// none does, the call of the update without the option, which the unrestricted plan proved on the project before.
+const loadTakingCommand = async (params: {
+  planning: PlanningParams;
+  // On the project the update leaves.
+  resolveCall: ResolveCall;
+  toTake: HeldBackPackageToTake;
+}): Promise<TakingCommand> =>
+{
+  const isVersionTaken = (plan: ResolvedInstallPlan): boolean =>
+  {
+    const version = findLockedVersion(plan.lockfile, params.toTake.heldBack.name);
+
+    return version === params.toTake.heldBack.heldBackVersion;
+  };
+  const formatCall = (names: ReleasedNames): string =>
+  {
+    return formatUpdateCommand({
+      options: params.planning.updateOptions,
+      registry: params.planning.source.registry,
+      names: names ?? [],
+    });
+  };
+
+  for (const names of params.toTake.callsToTry)
+  {
+    const resolved = await params.resolveCall(names);
+
+    if (resolved.success && isVersionTaken(resolved.value))
+    {
+      return { updateCommand: formatCall(names), updateCommandProject: 'updated' };
+    }
+  }
+
+  return { updateCommand: formatCall(params.planning.updateNames), updateCommandProject: 'previous' };
+};
+
+const loadHeldBackPackages = async (params: {
+  planning: PlanningParams;
+  plan: ReviewedInstallPlan;
+  toTake: HeldBackPackageToTake[];
+}): Promise<HeldBackPackage[]> =>
+{
+  const resolveCall = memoizeCalls((names) => params.planning.resolveNextCall(params.plan, names));
+
+  return Promise.all(params.toTake.map(async (toTake): Promise<HeldBackPackage> =>
+  {
+    const command = await loadTakingCommand({
+      planning: params.planning,
+      resolveCall: resolveCall,
+      toTake: toTake,
+    });
+
+    return { ...toTake.heldBack, ...command };
+  }));
+};
+
 // Takes for each package the newest version that weakens nothing against the locked one, by all rules of the resolver,
 // and names what this held back.
 export const planWithoutWeakerContracts = async (
@@ -237,15 +307,17 @@ export const planWithoutWeakerContracts = async (
     return documents;
   }
 
-  const heldBack = listHeldBackPackages({
-    previous: params.previousLockfile,
-    unrestricted: unrestricted.value,
+  const heldBack = await loadHeldBackPackages({
+    planning: params,
     plan: last.value.plan,
-    root: last.value.plan.manifest,
-    documents: new Map(documents.value.map((document) => [document.name, document])),
-    hidden: last.value.hidden,
-    updateOptions: params.updateOptions,
-    registry: params.source.registry,
+    toTake: listHeldBackPackages({
+      previous: params.previousLockfile,
+      unrestricted: unrestricted.value,
+      plan: last.value.plan,
+      root: last.value.plan.manifest,
+      documents: new Map(documents.value.map((document) => [document.name, document])),
+      hidden: last.value.hidden,
+    }),
   });
 
   return { success: true, value: { ...last.value.plan, heldBack: heldBack } };

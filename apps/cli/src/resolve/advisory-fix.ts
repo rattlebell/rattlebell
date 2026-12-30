@@ -16,7 +16,6 @@ import type {
 } from '@rattlebell/resolver/version-refusals';
 
 import { compareSeverities } from '@rattlebell/contract/advisories';
-import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
 import { setManifestDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, listPackageNames } from '@rattlebell/contract/names';
 import {
@@ -45,7 +44,7 @@ import type { AffectedVersion } from './locked-versions.ts';
 import type { TakingCall } from './release-age-exclusion.ts';
 import type { ProjectGraph, ProjectGraphSearch, ResolutionInputs } from './resolve.ts';
 
-import { collectNamesLeadingTo } from '../lib/locked-packages.ts';
+import { collectNamesLeadingTo, findLockedVersion } from '../lib/locked-packages.ts';
 import { findYoungCall, listFixSteps } from './held-fix.ts';
 import { buildHeldBackWaiver, listExcludingRequirements } from './resolution-errors.ts';
 import { searchNeededReleaseAgeExclusions, searchProjectGraph } from './resolve.ts';
@@ -198,11 +197,6 @@ const listFixTargets = (affected: AffectedVersion[]): FixTarget[] =>
 const isAffected = (version: PackageVersion): boolean =>
 {
   return (version.advisories ?? []).length > 0;
-};
-
-const findLockedVersion = (lockfile: LockfileFormat2, name: PackageName): Version | null =>
-{
-  return findLockedRegistryPackage(lockfile, name)?.version ?? null;
 };
 
 const hasGoneBack = (lockfile: LockfileFormat2, target: FixTarget): boolean =>

@@ -12,7 +12,7 @@ import {
 import { rangeSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import type { HeldBackPackage, ResolvedGraph } from './held-back-packages.ts';
+import type { HeldBackPackage, HeldBackPackageToTake, ResolvedGraph } from './held-back-packages.ts';
 
 import {
   buildLockedRegistryPackage,
@@ -98,6 +98,8 @@ const buildWeaker = (name: string, version: string): HeldBackPackage['causes'][n
   );
 };
 
+type SpecHeldBack = HeldBackPackageToTake['heldBack'] & Pick<HeldBackPackageToTake, 'callsToTry'>;
+
 const listHeldBack = (params: {
   // The plan, which moves nothing.
   plan: SpecGraph;
@@ -105,7 +107,7 @@ const listHeldBack = (params: {
   hidden: HeldBackPackage['causes'];
   // The names of unsafeDependencies in the manifest.
   waivedNames?: string[];
-}): HeldBackPackage[] =>
+}): SpecHeldBack[] =>
 {
   const plan = buildGraph(params.plan);
   const waivedEntries = (params.waivedNames ?? []).map((name): [string, string] => [name, '*']);
@@ -117,12 +119,10 @@ const listHeldBack = (params: {
     root: buildSpecProjectManifest('app', { unsafeDependencies: Object.fromEntries(waivedEntries) }),
     hidden: params.hidden,
     documents: buildDocuments([params.plan, params.unrestricted]),
-    updateOptions: {},
-    registry: null,
-  });
+  }).map(({ heldBack, callsToTry }) => ({ ...heldBack, callsToTry: callsToTry }));
 };
 
-const findHeldBack = (heldBack: HeldBackPackage[], name: string): HeldBackPackage | undefined =>
+const findHeldBack = (heldBack: SpecHeldBack[], name: string): SpecHeldBack | undefined =>
 {
   return heldBack.find((held) => held.name === name);
 };
@@ -150,9 +150,12 @@ describe('listHeldBackPackages', () =>
 
     expect(findHeldBack(heldBack, 'http')).toMatchObject({
       causes: [json],
-      updateCommand: 'bell update http codec json',
+      callsToTry: [['http', 'codec', 'json'], null],
     });
-    expect(findHeldBack(heldBack, 'json')).toMatchObject({ causes: [json], updateCommand: 'bell update json' });
+    expect(findHeldBack(heldBack, 'json')).toMatchObject({
+      causes: [json],
+      callsToTry: [['json'], ['json', 'codec', 'log', 'http']],
+    });
     expect(findHeldBack(heldBack, 'log')).toBeUndefined();
   });
 
@@ -171,12 +174,35 @@ describe('listHeldBackPackages', () =>
 
     expect(findHeldBack(heldBack, 'json')).toMatchObject({
       causes: [http],
-      updateCommand: 'bell update json legacy http',
+      callsToTry: [['json', 'legacy', 'http']],
     });
     expect(findHeldBack(heldBack, 'legacy')).toBeUndefined();
   });
 
-  it('follows a package the plan lacks, and leaves it out of the command', () =>
+  it('tries what has to move, then what depends on the package too, then every package', () =>
+  {
+    const heldBack = listHeldBack({
+      plan: {
+        http: { version: '1.0.0', asks: { json: '^1.0.0' } },
+        json: { version: '1.0.0' },
+        web: { version: '1.0.0', asks: { http: '^1.0.0' } },
+        yaml: { version: '1.0.0' },
+      },
+      unrestricted: {
+        http: { version: '1.0.0', asks: { json: '^1.0.0' } },
+        json: { version: '1.1.0' },
+        // The plan lacks it, so no call may name it.
+        toml: { version: '1.0.0', asks: { json: '^1.0.0' } },
+        web: { version: '1.0.0', asks: { http: '^1.0.0' } },
+        yaml: { version: '1.0.0' },
+      },
+      hidden: [buildWeaker('json', '1.1.0')],
+    });
+
+    expect(findHeldBack(heldBack, 'json')?.callsToTry).toEqual([['json'], ['json', 'http', 'web'], null]);
+  });
+
+  it('follows a package the plan lacks, and leaves it out of the calls', () =>
   {
     const json = buildWeaker('json', '1.1.0');
     const heldBack = listHeldBack({
@@ -189,7 +215,7 @@ describe('listHeldBackPackages', () =>
       hidden: [json],
     });
 
-    expect(findHeldBack(heldBack, 'http')).toMatchObject({ causes: [json], updateCommand: 'bell update http json' });
+    expect(findHeldBack(heldBack, 'http')).toMatchObject({ causes: [json], callsToTry: [['http', 'json']] });
   });
 
   it('names its own version first, then the hidden ones below it, newest first', () =>
@@ -243,7 +269,7 @@ describe('listHeldBackPackages', () =>
     ]);
   });
 
-  it('names every version left out, and its package in the command, where nothing tells the cause', () =>
+  it('names every version left out, and its package in the first call, where nothing tells the cause', () =>
   {
     const hidden: HeldBackPackage['causes'] = [buildWeaker('json', '1.1.0'), buildWeaker('yaml', '1.1.0')];
     const heldBack = listHeldBack({
@@ -255,9 +281,9 @@ describe('listHeldBackPackages', () =>
     expect(findHeldBack(heldBack, 'http')).toMatchObject({
       causes: hidden,
       isCauseKnown: false,
-      updateCommand: 'bell update http json yaml',
+      callsToTry: [['http', 'json', 'yaml']],
     });
-    expect(findHeldBack(heldBack, 'json')).toMatchObject({ isCauseKnown: true, updateCommand: 'bell update json' });
+    expect(findHeldBack(heldBack, 'json')).toMatchObject({ isCauseKnown: true, callsToTry: [['json'], null] });
   });
 });
 
@@ -285,10 +311,10 @@ describe('listHeldBackPackages with accepted combinations', () =>
     expect(findHeldBack(heldBack, 'http')).toMatchObject({
       causes: [json],
       isCauseKnown: true,
-      updateCommand: 'bell update http json',
+      callsToTry: [['http', 'json'], null],
     });
     expect(findHeldBack(heldBack, 'http')?.causes).toHaveLength(1);
-    expect(findHeldBack(heldBack, 'json')?.updateCommand).toBe('bell update json');
+    expect(findHeldBack(heldBack, 'json')?.callsToTry).toEqual([['json'], ['json', 'http'], null]);
   });
 
   it('names a package of the plan that the platform accepted only with the older version', () =>
@@ -305,8 +331,8 @@ describe('listHeldBackPackages with accepted combinations', () =>
       hidden: [json],
     });
 
-    expect(findHeldBack(heldBack, 'json')?.updateCommand).toBe('bell update json http');
-    expect(findHeldBack(heldBack, 'http')?.updateCommand).toBe('bell update http json');
+    expect(findHeldBack(heldBack, 'json')?.callsToTry).toEqual([['json', 'http']]);
+    expect(findHeldBack(heldBack, 'http')?.callsToTry).toEqual([['http', 'json']]);
   });
 
   it('names what has to move beside the version for a package above both to stay accepted', () =>
@@ -328,8 +354,13 @@ describe('listHeldBackPackages with accepted combinations', () =>
     });
 
     expect(heldBack).toMatchObject([
-      { name: 'codec', causes: [codec], updateCommand: 'bell update codec json' },
-      { name: 'json', causes: [codec], isCauseKnown: true, updateCommand: 'bell update json codec' },
+      { name: 'codec', causes: [codec], callsToTry: [['codec', 'json'], ['codec', 'json', 'http']] },
+      {
+        name: 'json',
+        causes: [codec],
+        isCauseKnown: true,
+        callsToTry: [['json', 'codec'], ['json', 'codec', 'http']],
+      },
     ]);
   });
 

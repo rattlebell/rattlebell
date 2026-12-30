@@ -511,6 +511,8 @@ export type ResolveInstall = (params: {
   young: YoungVersionRule;
   // Versions the resolution takes as never published. The check of the locked versions still finds them.
   isVersionHidden?: IsVersionHidden;
+  // Resolved in place of the draft and the lockfile of the inputs, whose path dependencies its manifest keeps.
+  project?: { manifest: ProjectManifest; lockfile: LockfileFormat2; };
 }) => Promise<BellResult<ResolvedInstallPlan>>;
 
 // The plan can carry what its caller hangs on it.
@@ -552,9 +554,12 @@ const createInstallPlanner = <TPlan extends InstallPlan>(params: InstallParams<T
     },
     prepare: async (inputs) =>
     {
-      const plan = await params.planInstall(inputs, async ({ released, young, isVersionHidden }) =>
+      const plan = await params.planInstall(inputs, async (resolveParams) =>
       {
-        const manifest = await loadMovedDraft(inputs, loadToolchains);
+        const resolvedInputs: InstallInputs = resolveParams.project === undefined
+          ? inputs
+          : { ...inputs, draft: resolveParams.project.manifest, lockfile: resolveParams.project.lockfile };
+        const manifest = await loadMovedDraft(resolvedInputs, loadToolchains);
 
         if (!manifest.success)
         {
@@ -563,13 +568,15 @@ const createInstallPlanner = <TPlan extends InstallPlan>(params: InstallParams<T
 
         return planResolvedInstall({
           context: params.context,
-          loadDocument: isVersionHidden === undefined ? loadDocument : hideVersions(loadDocument, isVersionHidden),
+          loadDocument: resolveParams.isVersionHidden === undefined
+            ? loadDocument
+            : hideVersions(loadDocument, resolveParams.isVersionHidden),
           loadToolchains: loadToolchains,
           manifest: manifest.value,
-          lockfile: inputs.lockfile,
-          locals: inputs.locals,
-          released: released,
-          young: young,
+          lockfile: resolvedInputs.lockfile,
+          locals: resolvedInputs.locals,
+          released: resolveParams.released,
+          young: resolveParams.young,
         });
       });
 

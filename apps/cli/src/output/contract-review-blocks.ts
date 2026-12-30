@@ -11,6 +11,7 @@ import type { ChangeLine } from './contract-changes.ts';
 import type { UnreadEntry } from './finding-blocks.ts';
 
 import { formatCount } from '../lib/format-count.ts';
+import { formatLeftOutVersion } from '../resolve/contracts/contract-review.ts';
 import { buildStatus, parseProse, shouldShowDetail } from './blocks.ts';
 import { buildChangeLine, comparisonLimitsNote, tierGroups } from './contract-changes.ts';
 import {
@@ -177,17 +178,9 @@ const listCauseLines = (cause: ReviewedPackage): RichText[] =>
   }
 };
 
-// The version a cause names, with a mark where nobody could compare it.
-const formatCauseText = (cause: ReviewedPackage): string =>
-{
-  const versionText = formatPackageVersionDisplayName(cause.name, cause.version);
-
-  return cause.comparison.kind === 'not-compared' ? `${versionText} (not compared)` : versionText;
-};
-
 const listFurtherCauseLines = (heldBack: HeldBackPackage, reader: OutputReader): string[] =>
 {
-  const furtherTexts = heldBack.causes.slice(1).map(formatCauseText);
+  const furtherTexts = heldBack.causes.slice(1).map(formatLeftOutVersion);
 
   if (furtherTexts.length === 0)
   {
@@ -213,7 +206,7 @@ const listKeepingLines = (heldBack: HeldBackPackage, reader: OutputReader): Rich
 {
   if (!heldBack.isCauseKnown)
   {
-    const causeTexts = heldBack.causes.map(formatCauseText);
+    const causeTexts = heldBack.causes.map(formatLeftOutVersion);
 
     return [`Nothing tells which version left out keeps it back: ${formatReadList(causeTexts, reader)}`];
   }
@@ -227,14 +220,26 @@ const listKeepingLines = (heldBack: HeldBackPackage, reader: OutputReader): Rich
   ];
 };
 
+const formatTakingText = (heldBack: HeldBackPackage, isDryRun: boolean): string =>
+{
+  const takeText = `\`${heldBack.updateCommand}\` takes ${heldBack.heldBackVersion}`;
+
+  switch (heldBack.updateCommandProject)
+  {
+    case 'updated':
+      return isDryRun ? `After the update, ${takeText} anyway` : `${takeText} anyway`;
+    case 'previous':
+      // A dry run leaves the project as it was before the update.
+      return isDryRun ? `${takeText} anyway` : `On the project from before this update, ${takeText}`;
+  }
+};
+
 const buildHeldBackLine = (params: {
   heldBack: HeldBackPackage;
   isDryRun: boolean;
   reader: OutputReader;
 }): DetailedLine =>
 {
-  const takeText = `\`${params.heldBack.updateCommand}\` takes ${params.heldBack.heldBackVersion} anyway`;
-
   return {
     text: formatHeldBackHeadline(params.heldBack, params.isDryRun),
     details: [
@@ -248,7 +253,7 @@ const buildHeldBackLine = (params: {
           toVersionNoticeLine(advisory.message)
         }`;
       }),
-      parseProse(params.isDryRun ? `After the update, ${takeText}` : takeText),
+      parseProse(formatTakingText(params.heldBack, params.isDryRun)),
     ],
   };
 };
@@ -262,15 +267,15 @@ export const listContractReviewBlocks = (params: {
   reader: OutputReader;
 }): Block[] =>
 {
-  const { packages } = params.contracts;
   const heldBack = params.heldBack ?? [];
-  const hasComparison = [...packages, ...heldBack.flatMap((entry) => entry.causes)].some((reviewed) =>
+  const causes = heldBack.flatMap((entry) => entry.causes);
+  const hasComparison = [...params.contracts.packages, ...causes].some((reviewed) =>
   {
     return reviewed.comparison.kind === 'compared';
   });
 
   return [
-    ...listReviewedBlocks(packages, params.reader),
+    ...listReviewedBlocks(params.contracts.packages, params.reader),
     ...listFindingBlocks({
       state: 'attention',
       items: heldBack,

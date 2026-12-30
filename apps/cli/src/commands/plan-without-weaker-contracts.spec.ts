@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { ReviewedPackage } from '../resolve/contracts/contract-review.ts';
+import type { ReleasedNames } from '../resolve/contracts/held-back-packages.ts';
 import type { ReviewedInstallPlan } from './plan-without-weaker-contracts.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
@@ -19,6 +20,7 @@ import {
   buildSpecLockfile,
   buildSpecManifest,
   buildSpecPackageDocument,
+  toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
 import { buildSpecDocumentLoader, specDocumentError } from '../testing/resolver-world.ts';
@@ -63,11 +65,65 @@ const planWithFailingRound = (
         rounds.length === 1 ? { success: true, value: firstPlan } : { success: false, error: error },
       );
     },
+    resolveNextCall: () => Promise.resolve({ success: false, error: error }),
     updateOptions: {},
+    updateNames: null,
     unrestrictedCommand: 'bell update',
   });
 
   return { planned: planned, rounds: rounds };
+};
+
+const buildJsonPlan = (jsonVersion: string, packages: ReviewedPackage[]): ReviewedInstallPlan =>
+{
+  return {
+    manifest: buildSpecManifest({ json: '^1.0.0', yaml: '^1.0.0' }),
+    lockfile: buildSpecLockfile({
+      json: buildLockedRegistryPackage('json', jsonVersion),
+      yaml: buildLockedRegistryPackage('yaml', '1.0.0'),
+    }),
+    requirements: [],
+    passedOver: [],
+    releaseAgeHold: null,
+    contracts: { packages: packages },
+  };
+};
+
+// Holds json back from 1.2.0, beside a yaml that stays. The calls stand in the order they were tried.
+const planWithCalls = async (
+  resolveCall: (names: ReleasedNames) => BellResult<ReviewedInstallPlan>,
+): Promise<{ planned: Awaited<ReturnType<typeof planWithoutWeakerContracts>>; calls: ReleasedNames[]; }> =>
+{
+  const { context } = buildFakeRegistrySpecContext({});
+  const plan = buildJsonPlan('1.0.0', []);
+  const calls: ReleasedNames[] = [];
+  const planned = await planWithoutWeakerContracts({
+    source: { reader: createServedContractsReader(context), registry: null },
+    loadDocument: buildSpecDocumentLoader([
+      buildSpecPackageDocument('json', ['1.0.0', '1.1.0', '1.2.0']),
+      buildSpecPackageDocument('yaml', ['1.0.0']),
+    ]),
+    now: context.now(),
+    previousLockfile: plan.lockfile,
+    loadReviewedPlan: (hidden) =>
+    {
+      return Promise.resolve({
+        success: true,
+        value: hidden.length === 0 ? buildJsonPlan('1.2.0', [weakerJson]) : plan,
+      });
+    },
+    resolveNextCall: (_plan, names) =>
+    {
+      calls.push(names);
+
+      return Promise.resolve(resolveCall(names));
+    },
+    updateOptions: { latest: true },
+    updateNames: [toSpecName('json'), toSpecName('yaml')],
+    unrestrictedCommand: 'bell update --latest --dry-run json yaml',
+  });
+
+  return { planned: planned, calls: calls };
 };
 
 describe('planWithoutWeakerContracts', () =>
@@ -121,5 +177,44 @@ describe('planWithoutWeakerContracts', () =>
   ])('passes on $code as it stands', async (error) =>
   {
     expect(await planWithFailingRound(error).planned).toEqual({ success: false, error: error });
+  });
+
+  it.each<BellError>([noGraphError, specDocumentError])(
+    'states the call of the update on the project before it where each resolution fails with $code',
+    async (error) =>
+    {
+      const { planned, calls } = await planWithCalls(() => ({ success: false, error: error }));
+
+      expect(calls).toEqual([['json'], null]);
+      expect(planned).toMatchObject({
+        success: true,
+        value: {
+          heldBack: [
+            { name: 'json', updateCommand: 'bell update --latest json yaml', updateCommandProject: 'previous' },
+          ],
+        },
+      });
+    },
+  );
+
+  it('goes on to the next call after one whose resolution fails', async () =>
+  {
+    const { planned } = await planWithCalls((names) =>
+    {
+      return names === null
+        ? { success: true, value: buildJsonPlan('1.2.0', []) }
+        : { success: false, error: noGraphError };
+    });
+
+    expect(planned).toMatchObject({
+      value: { heldBack: [{ updateCommand: 'bell update --latest', updateCommandProject: 'updated' }] },
+    });
+  });
+
+  it('states no call that takes another version', async () =>
+  {
+    const { planned } = await planWithCalls(() => ({ success: true, value: buildJsonPlan('1.1.0', []) }));
+
+    expect(planned).toMatchObject({ value: { heldBack: [{ updateCommandProject: 'previous' }] } });
   });
 });

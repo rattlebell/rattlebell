@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
 
 import type { SpecPackageDocumentDetails } from '../testing/dependency-commands.ts';
+import type { UpdateResult } from './update.ts';
 
 import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import {
@@ -87,6 +88,40 @@ const runUpdate = (
     context: buildSpecCommandContext({}, buildSpecContractsFetch(fakeRegistry.fetch)),
     ...params,
   });
+};
+
+// The files of the project as they stand now.
+const getSpecProject = (): Pick<typeof specWorld, 'manifest' | 'lockfile'> =>
+{
+  return { manifest: specWorld.manifest, lockfile: specWorld.lockfile };
+};
+
+// Runs the command the report states for the package, on the project the report says it counts from.
+const runStatedCommand = async (params: {
+  updated: UpdateResult;
+  name: string;
+  previousProject: ReturnType<typeof getSpecProject>;
+}): Promise<UpdateResult> =>
+{
+  const heldBack = params.updated.heldBack?.find(({ name }) => name === params.name);
+
+  if (heldBack === undefined)
+  {
+    throw new Error(`The update held no ${params.name} back.`);
+  }
+
+  if (heldBack.updateCommandProject === 'previous')
+  {
+    Object.assign(specWorld, params.previousProject);
+  }
+
+  const words = heldBack.updateCommand.replace('bell update', '').replace('--registry https://r.test', '')
+    .split(' ')
+    .filter((word) => word !== '');
+
+  return getSpecValue(
+    await runUpdate({ latest: words.includes('--latest'), names: words.filter((word) => word !== '--latest') }),
+  );
 };
 
 // Each version the registry was asked for, in order.
@@ -561,6 +596,59 @@ describe('bell update --no-weaker-contracts', () =>
     expect(updated.rangeChanges).toEqual([{ name: 'json', from: '^1.0.0', to: '^2.0.0' }]);
     expect(updated.heldBack).toMatchObject([
       { heldBackVersion: '3.0.0', updateCommand: 'bell update --latest --registry https://r.test json' },
+    ]);
+  });
+
+  it('states the call on the project from before, where the ranges the update wrote keep the version out', async () =>
+  {
+    publishPromises('http', { '1.0.0': 'kept', '2.0.0': 'weak' }, {
+      dependencies: { '2.0.0': { json: '^1.0.0' } },
+    });
+    publishPromises('json', { '1.0.0': 'kept', '2.0.0': 'kept' });
+    specWorld.manifest = buildSpecManifest({ http: '^1.0.0', json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      http: buildLockedRegistryPackage('http', '1.0.0'),
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+    });
+
+    const previousProject = getSpecProject();
+    const updated = getSpecValue(await runUpdate({ weakerContracts: false, latest: true }));
+
+    expect(updated.rangeChanges).toEqual([{ name: 'json', from: '^1.0.0', to: '^2.0.0' }]);
+    expect(updated.heldBack).toMatchObject([{ name: 'http', tookVersion: '1.0.0', heldBackVersion: '2.0.0' }]);
+
+    const taken = await runStatedCommand({ updated: updated, name: 'http', previousProject: previousProject });
+
+    expect(taken.changes).toEqual([{ kind: 'moved', name: 'http', leftVersion: '1.0.0', tookVersion: '2.0.0' }]);
+    expect(updated.heldBack).toMatchObject([
+      { updateCommand: 'bell update --latest --registry https://r.test', updateCommandProject: 'previous' },
+    ]);
+  });
+
+  it('names the dependent too, where the package alone would go past the version held back', async () =>
+  {
+    publishPromises('http', { '1.0.0': 'kept', '1.1.0': 'kept' }, {
+      dependencies: { '1.1.0': { json: '^1.0.0' } },
+      platforms: { '1.1.0': [buildSpecAcceptedCheck([{ json: '1.0.0' }, { json: '1.1.0' }])] },
+    });
+    publishPromises('json', { '1.0.0': 'kept', '1.1.0': 'weak', '1.2.0': 'weak' });
+    specWorld.manifest = buildSpecManifest({ http: '^1.0.0', json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      http: buildLockedRegistryPackage('http', '1.1.0', ['json']),
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+    });
+
+    const previousProject = getSpecProject();
+    const updated = getSpecValue(await runUpdate({ weakerContracts: false }));
+
+    expect(updated.heldBack).toMatchObject([{ name: 'json', tookVersion: '1.0.0', heldBackVersion: '1.1.0' }]);
+
+    const taken = await runStatedCommand({ updated: updated, name: 'json', previousProject: previousProject });
+
+    // http stays at its version, so json alone moves.
+    expect(taken.changes).toEqual([{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.1.0' }]);
+    expect(updated.heldBack).toMatchObject([
+      { updateCommand: 'bell update --registry https://r.test json http', updateCommandProject: 'updated' },
     ]);
   });
 

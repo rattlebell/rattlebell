@@ -2,7 +2,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
-import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { listWeakeningChanges } from '@rattlebell/contracts-comparison/contract-change';
 
 import type { ServedContracts, ServedContractsServed, UnservedContractsCause } from '../loaded-contracts.ts';
@@ -61,6 +61,16 @@ export const isPreviousVersionMissing = ({ comparison, previousVersion }: Review
 export const isVersionLeftOut = (reviewed: ReviewedPackage, version: Version): boolean =>
 {
   return isPreviousVersionMissing(reviewed) ? version !== reviewed.previousVersion : version === reviewed.version;
+};
+
+// What the entry stands for, with a mark where nobody could compare it.
+export const formatLeftOutVersion = (reviewed: ReviewedPackage): string =>
+{
+  const versionText = isPreviousVersionMissing(reviewed)
+    ? `every version of ${formatPackageDisplayName(reviewed.name)} but ${reviewed.previousVersion}`
+    : formatPackageVersionDisplayName(reviewed.name, reviewed.version);
+
+  return reviewed.comparison.kind === 'not-compared' ? `${versionText} (not compared)` : versionText;
 };
 
 const formatUnservedReason = (

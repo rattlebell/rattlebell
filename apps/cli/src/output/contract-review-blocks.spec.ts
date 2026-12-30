@@ -66,6 +66,7 @@ const buildHeldBack = (fields: Partial<HeldBackPackage> = {}): HeldBackPackage =
     isCauseKnown: true,
     fixedAdvisories: [],
     updateCommand: 'bell update json',
+    updateCommandProject: 'updated',
     ...fields,
   };
 };
@@ -254,6 +255,20 @@ ${LIMIT_LINES}`,
     );
   });
 
+  it('names every version but the locked one where that one has no contracts', () =>
+  {
+    const compared = buildSpecReviewedPackage(jsonMove, [buildSpecLostClause('json::parse', 'breaking')]);
+    const uncompared = buildSpecUncomparedPackage(httpMove, { missingVersion: toSpecVersion('1.0.0') });
+    const heldBack = [
+      buildHeldBack({ causes: [compared, uncompared] }),
+      buildHeldBack({ causes: [compared, uncompared], isCauseKnown: false }),
+    ];
+    const text = drawSpecPlain(buildSpecBlocks([], { heldBack: heldBack }));
+
+    expect(text).toContain('    Left out as well: every version of @acme/http but 1.0.0 (not compared)\n');
+    expect(text).toContain('keeps it back: json 2.0.0, every version of @acme/http but 1.0.0 (not compared)\n');
+  });
+
   it('says that nothing tells which version left out keeps the package back, and names none as the cause', () =>
   {
     const codec = buildSpecReviewedPackage({ name: 'codec', previousVersion: '1.0.0', version: '1.1.0' }, [
@@ -309,6 +324,23 @@ ${LIMIT_LINES}`,
 
     expect(text).toContain('  json would stay at 1.4.0, held back from 2.0.0\n');
     expect(text).toContain('    After the update, `bell update json` takes 2.0.0 anyway\n');
+  });
+
+  it.each([
+    {
+      isDryRun: false,
+      line: 'On the project from before this update, `bell update --latest` takes 2.0.0',
+    },
+    // The project still is that one.
+    { isDryRun: true, line: '`bell update --latest` takes 2.0.0 anyway' },
+  ])('names the project from before for a command that takes the version there, with dry run $isDryRun', (example) =>
+  {
+    const heldBack = [
+      buildHeldBack({ updateCommand: 'bell update --latest', updateCommandProject: 'previous' }),
+    ];
+    const text = drawSpecPlain(buildSpecBlocks([], { heldBack: heldBack, isDryRun: example.isDryRun }));
+
+    expect(text).toContain(`\n    ${example.line}\n`);
   });
 
   it('keeps a hostile reason and fix on one line, in the review and in what was held back', () =>

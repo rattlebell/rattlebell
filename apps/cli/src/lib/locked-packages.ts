@@ -4,6 +4,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, listPackageEntries, listSortedPackageNames } from '@rattlebell/contract/names';
 
@@ -46,6 +47,11 @@ export const findRegistryVersion = (entry: LockedPackage | null): Version | null
   }
 
   return entry.version;
+};
+
+export const findLockedVersion = (lockfile: LockfileFormat2 | null, name: PackageName): Version | null =>
+{
+  return findLockedRegistryPackage(lockfile, name)?.version ?? null;
 };
 
 export type PackageChangeMoved = {

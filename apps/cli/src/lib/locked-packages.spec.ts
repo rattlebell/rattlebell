@@ -10,6 +10,7 @@ import {
   collectNamesLeadingTo,
   collectNamesReachableFromManifest,
   collectReachableNames,
+  findLockedVersion,
   findRegistryVersion,
   formatLockedPackage,
   listPackageChanges,
@@ -33,6 +34,17 @@ describe('findRegistryVersion', () =>
   it('finds the version of an entry of the registry and none of a path entry or of no entry', () =>
   {
     expect([...Object.values(lockfile.packages), null].map(findRegistryVersion)).toEqual(['1.4.0', null, null]);
+  });
+});
+
+describe('findLockedVersion', () =>
+{
+  it('finds the version of a registry package and none of a path entry, an absent one, or without a lockfile', () =>
+  {
+    const names = ['json', 'file_path', 'yaml'].map(toSpecName);
+
+    expect(names.map((name) => findLockedVersion(lockfile, name))).toEqual(['1.4.0', null, null]);
+    expect(findLockedVersion(null, toSpecName('json'))).toBeNull();
   });
 });
 

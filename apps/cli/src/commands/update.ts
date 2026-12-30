@@ -5,7 +5,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Range } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { findLockedRegistryPackage, LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
+import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   findOwnEntry,
@@ -20,13 +20,13 @@ import type { PackageChange } from '../lib/locked-packages.ts';
 import type { Block } from '../output/blocks.ts';
 import type { CapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import type { ContractReview, ReviewedPackage } from '../resolve/contracts/contract-review.ts';
-import type { HeldBackPackage } from '../resolve/contracts/held-back-packages.ts';
-import type { InstallParams, InstallPlan, InstallReport } from './install.ts';
+import type { HeldBackPackage, ReleasedNames } from '../resolve/contracts/held-back-packages.ts';
+import type { InstallParams, InstallPlan, InstallReport, ResolvedInstallPlan } from './install.ts';
 import type { ReviewedInstallPlan } from './plan-without-weaker-contracts.ts';
 import type { ContractsSource } from './review-contracts.ts';
 
 import { formatUpdateCommand } from '../lib/dependency-lists.ts';
-import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
+import { findLockedVersion, listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
 import { findAbsentPackagesError, parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
@@ -151,6 +151,38 @@ const mapUpdateRanges = (
   return dependencies;
 };
 
+// The temporary ranges of --latest, which belong to the search alone.
+const draftLatestManifest = (params: {
+  manifest: ProjectManifest;
+  names: ReleasedNames;
+  lockfile: LockfileFormat2 | null;
+}): ProjectManifest =>
+{
+  const dependencies = mapUpdateRanges(params.manifest, params.names, (name, declared) =>
+  {
+    return buildLatestRange(declared, findLockedVersion(params.lockfile, name));
+  });
+
+  return { ...params.manifest, dependencies: dependencies };
+};
+
+// The manifest of the plan with the entries the project declares, settled on what the whole graph took.
+const settleLatestManifest = (params: {
+  declared: ProjectManifest;
+  names: ReleasedNames;
+  plan: InstallPlan;
+}): ProjectManifest =>
+{
+  const dependencies = mapUpdateRanges(params.declared, params.names, (name, declared) =>
+  {
+    const version = findLockedVersion(params.plan.lockfile, name);
+
+    return version === null ? declared : buildUpdatedRange(declared, version);
+  });
+
+  return { ...params.plan.manifest, dependencies: dependencies };
+};
+
 const listRangeChanges = (before: ProjectManifest, after: ProjectManifest): RangeChange[] =>
 {
   return listSortedPackageEntries(before.dependencies).flatMap(([name, from]): RangeChange[] =>
@@ -198,23 +230,22 @@ export const updateCommand: Command<'update', UpdateResult> = {
     // Beside the plan, which is made anew for an edit of the project, so no attempt asks for a version again.
     const contractsSource: ContractsSource = { reader: createServedContractsReader(context), registry: registry };
 
+    const draftManifest = (draftParams: Parameters<typeof draftLatestManifest>[0]): ProjectManifest =>
+    {
+      return latest ? draftLatestManifest(draftParams) : draftParams.manifest;
+    };
+    const settleManifest = (declared: ProjectManifest, plan: InstallPlan): ProjectManifest =>
+    {
+      return latest ? settleLatestManifest({ declared: declared, names: names.value, plan: plan }) : plan.manifest;
+    };
+
     const params: InstallParams<UpdatePlan> = {
       context: context,
       projectFolderPath: project.value.folderPath,
       loadDocument: loadDocument,
       buildDraft: (manifest, lockfile) =>
       {
-        if (!latest)
-        {
-          return manifest;
-        }
-
-        const dependencies = mapUpdateRanges(manifest, names.value, (name, declared) =>
-        {
-          return buildLatestRange(declared, findLockedRegistryPackage(lockfile, name)?.version ?? null);
-        });
-
-        return { ...manifest, dependencies: dependencies };
+        return draftManifest({ manifest: manifest, names: names.value, lockfile: lockfile });
       },
       planInstall: async (inputs, resolveInstall) =>
       {
@@ -253,6 +284,34 @@ export const updateCommand: Command<'update', UpdateResult> = {
 
           return { success: true, value: { ...resolved.value, contracts: contracts } };
         };
+        const resolveNextCall = async (
+          plan: ReviewedInstallPlan,
+          callNames: ReleasedNames,
+        ): Promise<BellResult<ResolvedInstallPlan>> =>
+        {
+          const callReleased = findReleasedNames({
+            names: callNames,
+            lockfile: plan.lockfile,
+            usage: commandCatalogue.update.usage,
+          });
+
+          if (!callReleased.success)
+          {
+            return callReleased;
+          }
+
+          const draft = draftManifest({
+            manifest: settleManifest(inputs.project.manifest, plan),
+            names: callNames,
+            lockfile: plan.lockfile,
+          });
+
+          return resolveInstall({
+            released: callReleased.value,
+            young: { kind: 'wait' },
+            project: { manifest: draft, lockfile: plan.lockfile },
+          });
+        };
         const loadUpdatePlan = async (): Promise<BellResult<UpdatePlan>> =>
         {
           if (input.options['weaker-contracts'] === false)
@@ -263,7 +322,9 @@ export const updateCommand: Command<'update', UpdateResult> = {
               now: context.now(),
               previousLockfile: inputs.lockfile,
               loadReviewedPlan: loadReviewedPlan,
+              resolveNextCall: resolveNextCall,
               updateOptions: { latest: latest },
+              updateNames: names.value,
               unrestrictedCommand: formatUpdateCommand({
                 options: { 'latest': latest, 'dry-run': input.options['dry-run'] },
                 registry: registry,
@@ -278,19 +339,12 @@ export const updateCommand: Command<'update', UpdateResult> = {
         };
         const plan = await loadUpdatePlan();
 
-        if (!plan.success || !latest)
+        if (!plan.success)
         {
           return plan;
         }
 
-        // The temporary ranges belong to the search alone. Settle the original entries on what the whole graph took.
-        const dependencies = mapUpdateRanges(inputs.project.manifest, names.value, (name, declared) =>
-        {
-          const locked = findLockedRegistryPackage(plan.value.lockfile, name);
-
-          return locked === null ? declared : buildUpdatedRange(declared, locked.version);
-        });
-        const manifest = { ...plan.value.manifest, dependencies: dependencies };
+        const manifest = settleManifest(inputs.project.manifest, plan.value);
 
         return { success: true, value: { ...plan.value, manifest: manifest } };
       },

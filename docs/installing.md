@@ -108,7 +108,9 @@ A package can stay back for another one. If `http 2.1.0` needs a `json` whose co
     bell update json takes 1.1.0 anyway
 ```
 
-The last command takes the version anyway. It names every package that has to move with it, and it counts from the project after the update, also in the report of a `--dry-run`. Where `bell` cannot tell which version left out keeps a package back, the command names the package of each of them. To take every newest version at once, run `bell update` without the option.
+The last command takes the version anyway. `bell` tried it against the project the update leaves, also in the report of a `--dry-run`, and it took exactly that version. It names the packages that have to move with it. Where that was not enough, it also names those that depend on the package, or it names none and updates every package. Where `bell` cannot tell which version left out keeps a package back, it starts with the package of each of them.
+
+Sometimes no command that `bell` tried takes the version after the update. With `--latest`, for example, the update can write a new range for `json` that the version held back of `http` does not admit. Then the report gives your own call without `--no-weaker-contracts`, which takes the version on the project from before the update. Bring back `rattlebell.json` and `rattlebell.lock` from before it, then run that command. Another command may still take the version, since `bell` tries only a few. To take every newest version at once, run `bell update` without the option.
 
 **The option can keep a security fix out.** Where the version held back fixes an [advisory](/docs/advisories) that reaches the one you keep, the report says both, and the choice is yours. It also says so of an advisory for another package, which the version held back drops or moves.
 

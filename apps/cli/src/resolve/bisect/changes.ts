@@ -24,7 +24,7 @@ import type {
 } from './bisect-plan.ts';
 import type { BisectState } from './search.ts';
 
-import { listLockedRegistryVersions, listPackageChanges } from '../../lib/locked-packages.ts';
+import { findLockedVersion, listLockedRegistryVersions, listPackageChanges } from '../../lib/locked-packages.ts';
 import { listVersionsBetween } from '../../lib/versions-between.ts';
 import { findIntegrityMismatchError } from '../resolution-errors.ts';
 import { searchInstallableGraph } from '../resolve.ts';
@@ -258,7 +258,7 @@ const loadRemovedStarts = async (params: {
 {
   const starts = listPackageChanges(params.inputs.earlier, params.inputs.current.packages).flatMap((change) =>
   {
-    const startVersion = findLockedRegistryPackage(params.base, change.name)?.version ?? null;
+    const startVersion = findLockedVersion(params.base, change.name);
 
     return change.kind !== 'removed' || startVersion === null || startVersion === change.leftVersion
       ? []

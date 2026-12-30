@@ -64,7 +64,7 @@ import {
 import type { ReadAhead } from './read-ahead.ts';
 import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegistry } from './resolution-errors.ts';
 
-import { collectReachableNames } from '../lib/locked-packages.ts';
+import { collectReachableNames, findLockedVersion } from '../lib/locked-packages.ts';
 import { loadDocuments } from './load-documents.ts';
 import { createReadAhead } from './read-ahead.ts';
 import {
@@ -879,7 +879,7 @@ const findPassedOverLockedVersion = (params: {
   combinationRefusals: Map<Version, MissingCombination>;
 }): PassedOverVersion | null =>
 {
-  const lockedVersion = findLockedRegistryPackage(params.context.locked, params.name)?.version ?? null;
+  const lockedVersion = findLockedVersion(params.context.locked, params.name);
   const locked = params.satisfying.find((version) => version.version === lockedVersion);
 
   if (locked === undefined || compareVersions(locked.version, params.decision.version.version) >= 0)
