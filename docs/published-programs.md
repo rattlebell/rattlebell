@@ -1,14 +1,14 @@
 # Published programs
 
-This page explains how `bell x` runs a program of a published package without a Rattle compiler, how `bell add -g` keeps such programs as commands, what bell checks, and what "proved" says about a program.
+This page explains how `bell x` runs a program of a published package, how `bell add -g` keeps such programs as commands, what bell checks, and what "proved" says about a program.
 
 ## bell x
 
 ```sh
-bell x [--allow-young] [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]
+bell x [--allow-young] [--bin <program>] [--target <target> [--compiler <folder>]] [--yes] <name>[@<version>] [<argument>...]
 ```
 
-`bell x` downloads the finished file of a program from the registry, checks it, and starts it in the current folder. It needs no project and no compiler. On x86-64 Linux it needs no Docker either; on a Mac, on Linux on another processor, and on Windows on x86-64, it runs the same file [in Docker](#in-docker):
+By default, `bell x` downloads the finished file of a program from the registry, checks it, and starts it in the current folder. It needs no project and no compiler. On x86-64 Linux it needs no Docker either; on a Mac, on Linux on another processor, and on Windows on x86-64, it runs the same file [in Docker](#in-docker):
 
 ```sh
 bell x ratwc notes.txt
@@ -50,7 +50,7 @@ A package can bring [several programs](/docs/manifest#programs). `--bin` names t
 
 ### The question
 
-`bell x` runs code of others: with the rights of your user on x86-64 Linux, and [in Docker](#in-docker) elsewhere. So before it downloads the program of a version for the first time, it asks, and it asks again when the [files of that version change](#when-the-files-of-a-version-change). It shows:
+`bell x` runs code of others. On x86-64 Linux and for a [native Mac build](#build-it-for-a-mac) the program runs with your user rights. The other runs use [Docker](#in-docker). So before it downloads the program of a version for the first time, it asks, and it asks again when the [files of that version change](#when-the-files-of-a-version-change). It shows:
 
 - the name, the version, and the owner of the package;
 - whether the program is proved, and whether it runs in Docker;
@@ -260,7 +260,17 @@ Without Docker, the command ends with `docker-not-found`, and where Docker does 
 
 When a command needs a local build, it compiles only the programs it needs and the crates they use. For example, `bell x` builds the program it will run, and `bell add -g --bin serve @acme/http` builds only `serve`.
 
-On a Mac with Apple silicon, `bell x --target aarch64-darwin` builds the program from its source with a [toolchain for a Mac](/docs/toolchains#toolchains-for-a-mac) and runs it without Docker. **Such a program is tested, not proved**, and `bell` says so in the question and on each run. It needs what [a native build](/docs/building#build-natively-on-a-mac) needs. Where no release has a toolchain for a Mac, it ends with `toolchain-not-found` before the question. It builds anew on each run.
+On a Mac with Apple silicon, `bell x --target aarch64-darwin` builds the program from its source and runs it without Docker. **Such a program is tested, not proved**, and `bell` says so in the question and on each run. It builds anew on each run.
+
+By default, the build needs the [toolchain for a Mac](/docs/toolchains#toolchains-for-a-mac) of the release that proved the package. If the registry has none, the command ends with `toolchain-not-found` before the question.
+
+To use an [unpacked Mac compiler](/docs/building#with-a-compiler-from-a-folder) instead, name its folder before the package.
+
+```sh
+bell x --target aarch64-darwin --compiler "$HOME/rattle-aarch64-macos" @acme/http
+```
+
+Choose a compiler you trust. Its driver runs with your user rights. `bell` reports the version and commit from the folder and checks no registry digest for it. A relative path starts where you ran `bell`. This choice applies to this run alone. It leaves [the question](#the-question) about the source files in place. [Offline](/docs/offline), you still need the package documents and sources, including the dependencies, in the store.
 
 ### Kept commands need no Docker
 

@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
@@ -12,11 +14,12 @@ import type { ReadyProgram } from '../resolve/published-program.ts';
 import type { ProgramRouteKind } from '../toolchain/host.ts';
 import type { TakenYoungVersion } from './published-program.ts';
 
+import { refuseArguments } from '../command.ts';
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { choosePublishedProgram, createOtherWaySearch } from '../resolve/published-program.ts';
 import { formatKeptArgumentsClause } from '../resolve/run-choice.ts';
-import { targetToProgramRoute } from '../toolchain/host.ts';
+import { isMacCompilerHost, targetToProgramRoute } from '../toolchain/host.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import {
@@ -39,6 +42,8 @@ export type XResult = {
   // native: this machine started the program itself. container: it ran in Docker.
   route: ProgramRouteKind;
   origin: ReadyProgram['origin'];
+  // Only for a native build with a compiler the person supplied.
+  compilerFolderPath?: string;
   integrity: Integrity;
   path: string;
   // Of the program: its exit code, or 128 plus the number of the signal that ended it.
@@ -54,6 +59,37 @@ export const xCommand: Command<'x', XResult> = {
     {
       return argument;
     }
+
+    const { compiler, target } = input.options;
+
+    if (compiler === '')
+    {
+      return refuseArguments('x', '--compiler needs the path of a compiler folder.');
+    }
+
+    if (compiler !== null && target !== 'aarch64-darwin')
+    {
+      return refuseArguments(
+        'x',
+        'Use --compiler with --target aarch64-darwin to build with an unpacked Mac compiler.',
+      );
+    }
+
+    if (compiler !== null && !isMacCompilerHost(context.host))
+    {
+      return {
+        success: false,
+        error: {
+          code: 'host-unsupported',
+          message:
+            `bell x with --compiler needs a Mac with Apple silicon. This machine is ${context.host.platform}/${context.host.arch}.`,
+          fix:
+            'Run bell with a Node.js for arm64 on such a Mac, or leave out --target and --compiler to ask for the proved file.',
+        },
+      };
+    }
+
+    const compilerFolderPath = compiler === null ? null : resolve(context.cwd, compiler);
 
     // The same call but for the options it changes.
     const formatChangedCall = (changes: CallOptions): string =>
@@ -107,7 +143,8 @@ export const xCommand: Command<'x', XResult> = {
         context: context,
         loaded: loaded.value,
         names: [programName.value],
-        wantedTarget: input.options.target,
+        wantedTarget: target,
+        compilerFolderPath: compilerFolderPath,
         isConfirmed: input.options.yes,
         isVersionKept: false,
         commandText: COMMAND_TEXT,
@@ -115,7 +152,11 @@ export const xCommand: Command<'x', XResult> = {
         findOtherWay: createOtherWaySearch({
           resolved: resolved,
           machine: machine,
-          formatRunCall: (_, target) => formatChangedCall({ target: target }),
+          formatRunCall: (_, otherTarget) =>
+            formatChangedCall({
+              target: otherTarget,
+              compiler: otherTarget === 'aarch64-darwin' ? compiler : null,
+            }),
         }),
       });
 
@@ -166,6 +207,7 @@ export const xCommand: Command<'x', XResult> = {
           target: program.target,
           route: route.kind,
           origin: program.origin,
+          ...(compilerFolderPath === null ? {} : { compilerFolderPath: compilerFolderPath }),
           integrity: program.integrity,
           path: program.path,
           exitStatus: processEndToExitStatus(end.value),

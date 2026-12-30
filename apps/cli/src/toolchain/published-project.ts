@@ -1,6 +1,6 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
-import type { ProofProject } from '@rattlebell/proof-system/proof-system';
+import type { ProofProject, UnpackedToolchain } from '@rattlebell/proof-system/proof-system';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { dependencyRules } from '@rattlebell/proof-system/package/rules';
@@ -57,10 +57,15 @@ export const findMissingBuildTexts = async (params: {
   context: Pick<CommandContext, 'store' | 'compilers'>;
   resolved: ResolvedPackage;
   // null where the list of the toolchains, which says which one builds, is not stored either.
-  toolchain: LockedCompilerToolchain | null;
+  toolchain: LockedCompilerToolchain | UnpackedToolchain | null;
 }): Promise<string[]> =>
 {
   const tarballTexts = await findMissingTarballTexts(params.context.store, listSourceVersions(params.resolved));
+  if (params.toolchain !== null && 'folderPath' in params.toolchain)
+  {
+    return tarballTexts;
+  }
+
   const toolchainTexts = params.toolchain === null
     ? [TOOLCHAIN_LIST_TEXT]
     : await findMissingArchiveTexts(params.context.compilers, toLockedBuild(params.toolchain));

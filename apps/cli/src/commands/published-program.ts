@@ -24,6 +24,7 @@ import type { LoadDocument } from '../resolve/resolve.ts';
 import type { CompilerCommandText, ProgramRouteKind } from '../toolchain/host.ts';
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
+import { refuseArguments } from '../command.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { buildAside, buildFactTable, buildNote, buildStatus } from '../output/blocks.ts';
@@ -32,6 +33,7 @@ import { findProgramSupply, getSupplyTarget } from '../resolve/published-program
 import { buildMacToolchainNotListedError, findVersionToolchain, toMacCompiler } from '../resolve/toolchain-lock.ts';
 import { COMPILER_IMAGE_TEXT } from '../toolchain/docker/faults.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
+import { loadLocalCompiler } from '../toolchain/local-compiler.ts';
 import { prepareProgramRoute } from '../toolchain/program-run.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
 import { findMissingBuildTexts, listSourceVersions, resolveReportedPackage } from '../toolchain/published-project.ts';
@@ -110,6 +112,7 @@ export const loadPublishedPackage = async (params: {
 
 type BuildToPrepare = {
   context: CommandContext;
+  compilerFolderPath: string | null;
   loaded: LoadedPackage;
   names: ProgramName[];
   commandText: CompilerCommandText;
@@ -136,6 +139,13 @@ const prepareBuild = async (params: BuildToPrepare): Promise<BellResult<Prepared
   if (!route.success)
   {
     return route;
+  }
+
+  if (params.compilerFolderPath !== null)
+  {
+    const local = await loadLocalCompiler(params.compilerFolderPath);
+
+    return local.success ? { success: true, value: { route: route.value, toolchain: local.value } } : local;
   }
 
   const loadToolchains = buildRunToolchainLoader(params.context);
@@ -557,6 +567,8 @@ type ProgramsToPrepare = {
   loaded: LoadedPackage;
   names: ProgramName[];
   wantedTarget: string | null;
+  // Only bell x can name a compiler folder for a single run.
+  compilerFolderPath?: string | null;
   commandText: CompilerCommandText;
   findOtherWay: FindOtherWay;
 };
@@ -604,6 +616,13 @@ export const preparePublishedPrograms = async (
     return { success: true, value: null };
   }
 
+  const compilerFolderPath = params.compilerFolderPath ?? null;
+
+  if (compilerFolderPath !== null && firstSupply.kind !== 'built')
+  {
+    return refuseArguments('x', 'Leave out --compiler to run the file the registry serves for this target.');
+  }
+
   // The machine and the wanted target alone decide the target, so every program of the call has this one.
   const preparedRoute = await prepareProgramRoute({
     context: params.context,
@@ -626,6 +645,7 @@ export const preparePublishedPrograms = async (
       context: params.context,
       loaded: params.loaded,
       names: builtNames,
+      compilerFolderPath: compilerFolderPath,
       commandText: params.commandText,
       findOtherWay: params.findOtherWay,
     });

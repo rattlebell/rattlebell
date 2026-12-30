@@ -40,7 +40,7 @@ const buildNoCompilerError = (folderPath: string, fault: string): BellError =>
       compilerTargetTexts['aarch64-darwin']
     }: ${fault}.`,
     fix:
-      'Name the folder an archive rattle-aarch64-macos of the Rattle Foundation unpacks to, with all its files, or leave out --compiler to build with the toolchain the project pins.',
+      'Name the folder an archive rattle-aarch64-macos of the Rattle Foundation unpacks to, with all its files, or leave out --compiler to use a compiler from the registry.',
   };
 };
 

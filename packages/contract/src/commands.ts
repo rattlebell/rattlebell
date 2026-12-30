@@ -96,6 +96,16 @@ export const machineFormOptions = {
   },
 } as const satisfies CommandOptions;
 
+const localCompilerOptions = {
+  compiler: {
+    type: 'string',
+    default: null,
+    valueName: 'folder',
+    description:
+      'Use an unpacked Rattle Foundation compiler for --target aarch64-darwin. Only use a trusted folder. bell does not verify its contents against the registry.',
+  },
+} as const satisfies CommandOptions;
+
 // Of each command that takes a published program without a project, where no file keeps what the option lifts.
 const youngProgramOptions = {
   'allow-young': {
@@ -690,8 +700,9 @@ export const commandCatalogue = {
   x: {
     group: 'packages',
     alias: null,
-    summary: 'Run a program of a published package, without a project and without a compiler.',
-    usage: 'bell x [--allow-young] [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]',
+    summary: 'Run a program of a published package without a project.',
+    usage:
+      'bell x [--allow-young] [--bin <program>] [--target <target> [--compiler <folder>]] [--yes] <name>[@<version>] [<argument>...]',
     options: {
       ...youngProgramOptions,
       bin: {
@@ -709,6 +720,7 @@ export const commandCatalogue = {
         description:
           'Take the program for this target. x86_64-linux is the proved file, which macOS and Linux on another processor run in Docker, also without this option. aarch64-darwin builds the program from its source on a Mac with Apple silicon and starts it without Docker. Such a program is tested, not proved.',
       },
+      ...localCompilerOptions,
       yes: {
         type: 'boolean',
         default: false,
@@ -753,13 +765,7 @@ export const commandCatalogue = {
         description:
           'Build for this target: x86_64-linux, which is the default, or aarch64-darwin, which builds the programs of the project natively on a Mac with Apple silicon. They are tested, not proved.',
       },
-      compiler: {
-        type: 'string',
-        default: null,
-        valueName: 'folder',
-        description:
-          'Use an unpacked Rattle Foundation compiler for --target aarch64-darwin. Only use a trusted folder. bell does not verify its contents against the registry.',
-      },
+      ...localCompilerOptions,
     },
     allowPositionals: false,
     guide: buildingGuide,
@@ -805,13 +811,7 @@ export const commandCatalogue = {
         description:
           'Build and run for this target: x86_64-linux, which is the default and runs in Docker on a Mac, or aarch64-darwin, which a Mac with Apple silicon runs itself. A program for a Mac is tested, not proved.',
       },
-      compiler: {
-        type: 'string',
-        default: null,
-        valueName: 'folder',
-        description:
-          'Use an unpacked Rattle Foundation compiler for --target aarch64-darwin. Only use a trusted folder. bell does not verify its contents against the registry.',
-      },
+      ...localCompilerOptions,
     },
     allowPositionals: true,
     programArgumentsStart: 'first-argument-or-separator',

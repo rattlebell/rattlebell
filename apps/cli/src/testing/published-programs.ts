@@ -240,7 +240,13 @@ export const listSpecOptionWords = (commandName: 'x' | 'add -g'): string[] =>
 
   return Object.entries(options)
     .filter(([name]) => name !== 'global' && name !== 'allow-young' && name !== 'from')
-    .flatMap(([name, option]) => option.type === 'string' ? [`--${name}`, `any-${name}`] : [`--${name}`]);
+    .flatMap(([name, option]) =>
+    {
+      // The compiler folder of bell x goes with this target alone.
+      const value = name === 'target' ? 'aarch64-darwin' : `any-${name}`;
+
+      return option.type === 'string' ? [`--${name}`, value] : [`--${name}`];
+    });
 };
 
 // The requests for the file of a program, which come after the question alone.
