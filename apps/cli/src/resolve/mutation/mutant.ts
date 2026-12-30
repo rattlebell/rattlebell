@@ -1,9 +1,10 @@
 import type { SourcePlace } from '@rattlebell/contract/checks';
+import type { MUTATION_KINDS } from '@rattlebell/contract/commands';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 import type { SourceFunction, SourceRange } from '@rattlebell/proof-system/proof-system';
 
-export type MutationKind = 'comparison' | 'arithmetic' | 'constant' | 'condition' | 'statement' | 'result';
+export type MutationKind = (typeof MUTATION_KINDS)[number];
 
 type MutatedFunction = Pick<SourceFunction, 'path' | 'proofName' | 'isConst'> & {
   // Whether a hand-written proof shows that its calls of itself end. A change that drops the last such call also breaks
@@ -75,7 +76,9 @@ export type ReportedMutant = ListedMutant & {
 export type MutationShard = { index: number; count: number; };
 
 export type MutationReport = {
-  // totalCount counts the changes of every shard together, before --max-mutants.
+  // The chosen kinds in the order of the call, once each. Absent where all kinds count by default.
+  kinds?: MutationKind[];
+  // totalCount counts the selected changes of every shard together, before --max-mutants.
   shard?: MutationShard & { totalCount: number; };
   // The original project. Places are relative to it even when a proof runs on a copy.
   projectFolder: string;

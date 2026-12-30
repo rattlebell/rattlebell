@@ -7,7 +7,7 @@ A proof shows that the code keeps its contract. It does not show that the contra
 ## bell mutate
 
 ```sh
-bell mutate [<function or file>...] [--shard <index/count>] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]
+bell mutate [<function or file>...] [--kind <kind>]... [--shard <index/count>] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]
 ```
 
 Run it in a project after `bell install`. You can [list changes](#preview-the-changes) once the compiler can read the contracts. To try them, first make sure [bell prove](/docs/proving) shows no open goal. A run that tries changes proves the project as it stands first, and ends with [project-not-proved](/docs/errors#mutation-errors) when that proof is not accepted.
@@ -105,6 +105,17 @@ bell mutate codec::encode_with src/hex.rt
 - Any other argument is a function, by its whole path or by the end of it: `encode_with`, `codec::encode_with`. It takes every function whose path ends so.
 
 An argument that matches nothing ends the run with [function-not-found](/docs/errors#mutation-errors) before the first proof, and the fix names the closest one.
+
+## Choose the kinds of changes
+
+Use `--kind` to spend a proof run on one [kind of change](#what-it-changes), for example the comparisons in a parser. Repeat it to take several kinds together.
+
+```sh
+bell mutate src/parser.rt --kind comparison --list
+bell mutate src/parser.rt --kind comparison --kind condition --fail-on-survivors
+```
+
+A change counts once even if you repeat its kind. The order of the options leaves the order of changes alone. The filter applies before [splitting the run across jobs](#split-a-run-across-jobs) and before `--max-mutants`. Use the same kinds in every job. A function with changes only of another kind has no selected changes and no entry in the list of [functions left out](#functions-it-leaves-out).
 
 ## Bound a run
 

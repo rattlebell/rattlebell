@@ -1002,6 +1002,8 @@ Each function has a `name`, a `place` relative to the project, a `total` flag an
 
 With [`bell mutate --list`](/docs/mutating#preview-the-changes) the result has `listed` set to `true`, the project `name`, `version`, `projectFolder`, `unmutatedFunctions` and an `availableCount` of all changes before `--max-mutants`. Its `mutants` are just the chosen changes, in the order the command selects them. Each has the fields below except `outcome`. The list omits `stoppedBy` and `failsOnSurvivors`.
 
+With [`--kind`](/docs/mutating#choose-the-kinds-of-changes), the list and the run both add `kinds`, each requested kind once in the order of the call. Only those kinds enter `mutants`, `availableCount` and the shard counts. The filter leaves `unmutatedFunctions` unchanged.
+
 With [`--shard`](/docs/mutating#split-a-run-across-jobs), the list and the run both add a `shard` with its `index` starting at 1, the `count` of shards and the `totalCount` of changes across all shards before any limit. Only changes assigned to this shard enter `mutants` and the list's `availableCount`. The same `unmutatedFunctions` appear in each shard.
 
 The result of [bell mutate](/docs/mutating) without `--list` holds:
