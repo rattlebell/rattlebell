@@ -7,7 +7,11 @@ import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecMachine } from '../testing/locked-project.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
-import { buildSpecContracts, buildSpecFunction } from '@rattlebell/contract/contracts-document.fixtures';
+import {
+  buildSpecClause,
+  buildSpecContracts,
+  buildSpecFunction,
+} from '@rattlebell/contract/contracts-document.fixtures';
 
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
@@ -330,6 +334,149 @@ describe('bell docs --list', () =>
       expect(await readdir(folderPath)).toEqual([]);
     },
   );
+});
+
+describe('bell docs --contract-coverage', () =>
+{
+  const args = ['@acme/http', '--contract-coverage'];
+  const inherited = buildSpecClause('ensures', 'result > 0', { place: null });
+  const marked = buildSpecFunction('acme__http::marked', { isTotal: true, isPanicFree: true });
+  const covered = buildSpecFunction('acme__http::covered', { clauses: [inherited] });
+  const incomplete = buildSpecFunction('acme__http::partial', { isComplete: false, clauses: [inherited] });
+  const unknown = buildSpecFunction('acme__http::unknown', { isComplete: false });
+
+  it('keeps marks, unreadable clauses and complete inherited contracts apart', async () =>
+  {
+    const { machine, folderPath } = await createReader();
+
+    serveSpecContracts(httpDocument, { ...httpDocument, functions: [incomplete, covered, marked, unknown] });
+
+    const run = await runDocs(machine, [...args, '--json', '--fail-on-missing']);
+
+    expect(run.exitStatus).toBe(2);
+    expect(JSON.parse(run.stdout)).toEqual({
+      ok: true,
+      result: {
+        origin: 'registry',
+        path: null,
+        name: httpDocument.name,
+        version: httpDocument.version,
+        compiler: httpDocument.compiler,
+        failOnMissing: true,
+        coverage: { total: 4, withClauses: 1, withoutClauses: 1, incomplete: 2 },
+        gaps: [
+          {
+            path: incomplete.path,
+            compilerPath: incomplete.compilerPath,
+            place: incomplete.place,
+            reason: 'incomplete',
+          },
+          { path: marked.path, compilerPath: marked.compilerPath, place: marked.place, reason: 'no-clauses' },
+          { path: unknown.path, compilerPath: unknown.compilerPath, place: unknown.place, reason: 'incomplete' },
+        ],
+      },
+    });
+    expect(await readdir(folderPath)).toEqual([]);
+  });
+
+  it('names the gaps and their declarations without printing every signature', async () =>
+  {
+    const { machine } = await createReader();
+
+    serveSpecContracts(httpDocument, { ...httpDocument, functions: [marked, covered, unknown] });
+
+    const run = await runDocs(machine, [...args, '--plain']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toContain('@acme/http 1.0.0');
+    expect(run.stdout).toContain('registry');
+    expect(run.stdout).toContain('3 public functions');
+    expect(run.stdout).toContain('No clauses');
+    expect(run.stdout).toContain(marked.path);
+    expect(run.stdout).toContain('Incomplete');
+    expect(run.stdout).toContain(unknown.path);
+    expect(run.stdout).toContain('src/lib.rt:1:1');
+    expect(run.stdout).not.toContain(covered.path);
+    expect(run.stdout).not.toContain('pub fn');
+  });
+
+  it.each([
+    { name: 'complete inherited contract', functions: [covered], status: 0 },
+    { name: 'empty selection', functions: [], status: 3 },
+    { name: 'unreadable inheritance', functions: [unknown], status: 3 },
+    { name: 'partly read contract', functions: [covered, incomplete], status: 3 },
+  ])('uses the strict status $status for $name', async ({ functions, status }) =>
+  {
+    const { machine } = await createReader();
+
+    serveSpecContracts(httpDocument, { ...httpDocument, functions: functions });
+
+    const run = await runDocs(machine, [...args, '--fail-on-missing', '--plain']);
+
+    expect(run.exitStatus).toBe(status);
+    if (functions.length === 0)
+    {
+      expect(run.stdout).toContain('No public functions');
+    }
+  });
+
+  it('counts only the public functions named by the selected path', async () =>
+  {
+    const { machine } = await createReader();
+
+    serveSpecContracts(httpDocument, { ...httpDocument, functions: [marked, covered, unknown] });
+    expect(await runJsonDocs(machine, [...args, 'covered'])).toEqual({
+      ok: true,
+      result: {
+        origin: 'registry',
+        path: 'covered',
+        name: httpDocument.name,
+        version: httpDocument.version,
+        compiler: httpDocument.compiler,
+        coverage: { total: 1, withClauses: 1, withoutClauses: 0, incomplete: 0 },
+        gaps: [],
+      },
+    });
+  });
+
+  it('reads the installed project and preserves an unknown path error', async () =>
+  {
+    const { machine } = await createSpecInstalledCheckout();
+
+    expect(await runJsonDocs(machine, ['--contract-coverage', '::read'])).toMatchObject({
+      result: {
+        origin: 'project-build',
+        path: '::read',
+        name: 'app',
+        coverage: { total: 1, withClauses: 0, withoutClauses: 1, incomplete: 0 },
+        gaps: [{ path: 'acme__http::read', reason: 'no-clauses' }],
+      },
+    });
+    expect(await runJsonDocs(machine, ['--contract-coverage', '::absent'])).toMatchObject({
+      ok: false,
+      error: { code: 'function-not-found' },
+    });
+    expect(fakeRegistry.requests.filter((request) => request.path.startsWith('/api/v1/packages/'))).toEqual([]);
+  });
+
+  it.each([
+    ['--list', '--contract-coverage'],
+    ['--contract-coverage', '--format', 'html'],
+    ['--contract-coverage', '--overwrite'],
+    ['--contract-coverage', '--output-dir', 'docs'],
+    ['--fail-on-missing'],
+    ['--list', '--fail-on-missing'],
+  ])('refuses conflicting options starting with %s before a lookup', async (...options) =>
+  {
+    const { machine, folderPath } = await createReader();
+
+    expect(await runJsonDocs(machine, ['@acme/http', ...options])).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-request' },
+    });
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(await readdir(folderPath)).toEqual([]);
+  });
 });
 
 describe('bell docs --format', () =>

@@ -1,10 +1,12 @@
-import type { DocsEntry, DocsFinding, DocsListing, DocsPage } from '../../resolve/docs/page.ts';
+import type { DocsCoverage, DocsEntry, DocsFinding, DocsListing, DocsPage } from '../../resolve/docs/page.ts';
 import type { Block, RichText } from '../blocks.ts';
 
 import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
+import { formatCount } from '../../lib/format-count.ts';
+import { formatSourcePlace } from '../../resolve/answer-text.ts';
 import { buildOriginText } from '../../resolve/docs/page.ts';
 import { buildAside, buildNote } from '../blocks.ts';
 import { listContractParts } from './contract-parts.ts';
@@ -91,6 +93,42 @@ export const listDocsPathBlocks = (listing: DocsListing): Block[] =>
         rows: listing.entries.map(({ kind, path }) => [buildAside(kind), toOneLine(path)]),
       },
   ];
+};
+
+export const listDocsCoverageBlocks = (result: DocsCoverage): Block[] =>
+{
+  const { coverage, gaps } = result;
+  const blocks = [
+    buildNote(formatPackageVersionDisplayName(result.name, result.version)),
+    buildNote(buildAside(buildOriginText(result.origin, formatCompilerText(result.compiler)))),
+  ];
+
+  if (coverage.total === 0)
+  {
+    return [...blocks, buildNote('No public functions in this selection')];
+  }
+
+  const total = formatCount(coverage.total, 'public function', 'public functions');
+  blocks.push(buildNote(
+    `${total} · ${coverage.withClauses} with clauses · ${coverage.withoutClauses} without clauses · ${coverage.incomplete} incomplete`,
+  ));
+
+  if (gaps.length > 0)
+  {
+    blocks.push({
+      kind: 'table',
+      header: null,
+      rows: gaps.map((gap) => [
+        gap.reason === 'incomplete' ? 'Incomplete' : 'No clauses',
+        toOneLine(gap.path),
+        buildAside(formatSourcePlace(gap.place)),
+      ]),
+    });
+  }
+
+  blocks.push(buildNote(buildAside('These counts say nothing about the strength or proof of a contract.')));
+
+  return blocks;
 };
 
 export const listDocsBlocks = (page: DocsPage): Block[] =>

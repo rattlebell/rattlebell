@@ -347,27 +347,68 @@ const listEntries = (document: ContractsDocument, isNarrowed: boolean): DocsEntr
   return listModules(document).flatMap((module) => listModuleEntries(module, isNarrowed));
 };
 
-export type DocsListing =
-  & Pick<DocsPageSource, 'origin' | 'path'>
-  & Pick<ContractsDocument, 'name' | 'version' | 'compiler'>
-  & { entries: DocumentPath[]; };
+type DocsSelection = Pick<DocsPageSource, 'origin' | 'path'> & Pick<ContractsDocument, 'name' | 'version' | 'compiler'>;
+
+const describeSelection = (source: DocsPageSource): DocsSelection =>
+{
+  const { name, version, compiler } = source.document;
+
+  return { origin: source.origin, path: source.path, name: name, version: version, compiler: compiler };
+};
+
+export type DocsListing = DocsSelection & { entries: DocumentPath[]; };
 
 // Keep parents beside their children without preparing signatures, contracts or comments.
 export const buildDocsListing = (source: DocsPageSource): DocsListing =>
 {
-  const { name, version, compiler } = source.document;
   const entries = listDocumentPaths(source.document).toSorted((left, right) =>
   {
     return compareCodeUnits(toSortKey(left.path), toSortKey(right.path)) || compareCodeUnits(left.kind, right.kind);
   });
 
+  return { ...describeSelection(source), entries: entries };
+};
+
+type ContractGap = Pick<PublishedFunction, 'path' | 'compilerPath' | 'place'> & {
+  reason: 'no-clauses' | 'incomplete';
+};
+
+export type DocsCoverage = DocsSelection & {
+  coverage: { total: number; withClauses: number; withoutClauses: number; incomplete: number; };
+  gaps: ContractGap[];
+  failOnMissing?: true;
+};
+
+export const buildDocsCoverage = (source: DocsPageSource, failOnMissing: boolean): DocsCoverage =>
+{
+  const { functions } = source.document;
+  const coverage = { total: functions.length, withClauses: 0, withoutClauses: 0, incomplete: 0 };
+  const gaps: ContractGap[] = [];
+
+  for (const { path, compilerPath, place, isComplete, clauses } of functions)
+  {
+    // Unreadable inheritance makes the list partial, even if it happens to be empty.
+    if (!isComplete)
+    {
+      coverage.incomplete++;
+      gaps.push({ path: path, compilerPath: compilerPath, place: place, reason: 'incomplete' });
+    }
+    else if (clauses.length === 0)
+    {
+      coverage.withoutClauses++;
+      gaps.push({ path: path, compilerPath: compilerPath, place: place, reason: 'no-clauses' });
+    }
+    else
+    {
+      coverage.withClauses++;
+    }
+  }
+
   return {
-    origin: source.origin,
-    path: source.path,
-    name: name,
-    version: version,
-    compiler: compiler,
-    entries: entries,
+    ...describeSelection(source),
+    coverage: coverage,
+    gaps: gaps,
+    ...(failOnMissing ? { failOnMissing: true } : {}),
   };
 };
 
