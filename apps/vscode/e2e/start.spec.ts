@@ -184,6 +184,7 @@ type EditorRun = {
   testRecord: string | null;
   explorerRecord: string | null;
   lintRecord: string | null;
+  strengthRecord: string | null;
   formatRecord: string | null;
   savedSource: string | null;
   proofRecord: string | null;
@@ -282,6 +283,46 @@ const buildLintAnswers = (recordFolder: string, firstPath: string, secondPath: s
 fi`;
 };
 
+const buildStrengthAnswers = (recordFolder: string, firstPath: string, secondPath: string): string =>
+{
+  const fixed = {
+    name: 'width',
+    total: true,
+    verdict: 'fixed',
+    markedLoose: null,
+    place: { path: 'crates/codec/src/lib.rt', line: 3, column: 1 },
+  };
+  const loose = {
+    ...fixed,
+    verdict: 'loose',
+    witness: { inputs: 'v = 0', first: 'result = 0', second: 'result = 1' },
+  };
+  const open = {
+    ...fixed,
+    name: 'act',
+    verdict: 'open',
+    reason: 'returns nothing',
+    place: { path: 'src/lib.rt', line: 2, column: 1 },
+  };
+  const answer = (projectFolder: string, functions: unknown[]) =>
+  {
+    return JSON.stringify({
+      ok: true,
+      result: { projectName: 'app', projectFolder: projectFolder, functions: functions },
+    });
+  };
+
+  return `if [ "$1" = strength ]; then
+  printf '%s|%s\\n' "$PWD" "$*" >> '${recordFolder}/strength.txt'
+  if [ "$PWD" = '${firstPath}' ]; then
+    echo '${answer(firstPath, [fixed, loose, { ...loose, markedLoose: 'either representation' }])}'
+  else
+    echo '${answer(secondPath, [open])}'
+  fi
+  exit 0
+fi`;
+};
+
 // The second project's dependency uses the same path as the first project. Only a project file gets a diagnostic.
 const buildProofAnswers = (recordFolder: string, firstPath: string): string =>
 {
@@ -353,6 +394,7 @@ const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
     `${buildTestAnswers(recordFolder, workspacePath)}
 ${buildLintAnswers(recordFolder, workspacePath, secondProjectPath)}
 ${buildProofAnswers(recordFolder, workspacePath)}
+${buildStrengthAnswers(recordFolder, workspacePath, secondProjectPath)}
 if [ "$1" = fmt ]; then
   { pwd;printf '%s\\n' "$@"; cat; } > '${recordFolder}/format.txt'
   printf '%s\\n' '{"ok":true,"result":{"source":"stdin","isCheck":false,"isChanged":true,"text":"fn draft() {}\\n"}}'
@@ -473,6 +515,7 @@ ${outputChunks.join('')}`);
     testRecord: await readFileText(join(recordFolder, 'test.txt')),
     explorerRecord: await readFileText(join(recordFolder, 'explorer.txt')),
     lintRecord: await readFileText(join(recordFolder, 'lint.txt')),
+    strengthRecord: await readFileText(join(recordFolder, 'strength.txt')),
     formatRecord: await readFileText(join(recordFolder, 'format.txt')),
     savedSource: await readFileText(formatPath),
     proofRecord: await readFileText(join(recordFolder, 'proofs.txt')),
@@ -609,6 +652,26 @@ ${run.secondProjectPath}|prove ${proofArgs}
   }]);
   expect(run.report.checkAfterProve).toEqual([]);
   expect(run.report.lintsAfterProof).toEqual(run.report.lintProblems);
+  const strength = `strength --json --offline --registry ${run.registry.url}`;
+  expect(run.strengthRecord).toBe(`${run.workspacePath}|${strength}\n${run.secondProjectPath}|${strength}\n`);
+  const question = {
+    file: join(run.secondProjectPath, 'src/lib.rt'),
+    severity: 1,
+    code: 'open-contract',
+    line: 1,
+    column: 0,
+    message: 'The compiler could not decide whether act has a fixed outcome.\nreturns nothing',
+  };
+  expect(run.report.strengthProblems).toEqual([{
+    file: join(run.workspacePath, 'crates/codec/src/lib.rt'),
+    severity: 1,
+    code: 'loose-contract',
+    line: 2,
+    column: 0,
+    message: 'The contract of width allows both outcomes with v = 0.\nresult = 0\nresult = 1',
+  }, question]);
+  expect(run.report.strengthAfterProof).toEqual(run.report.strengthProblems);
+  expect(run.report.strengthAfterEdit).toEqual([question]);
   expect(run.report.projectTasks).toEqual([0, 1].flatMap((folder) => [
     { folder: folder, name: 'bell build', group: 'build' },
     { folder: folder, name: 'bell check', group: null },
@@ -658,6 +721,8 @@ it('helps in a workspace that is not trusted and starts no program', async () =>
   expect(run.report.isTrusted).toBe(false);
   expect(run.explorerRecord).toBeNull();
   expect(run.lintRecord).toBeNull();
+  expect(run.strengthRecord).toBeNull();
+  expect(run.report.strengthProblems).toEqual([]);
   expect(run.proofRecord).toBeNull();
   expect(run.formatRecord).toBeNull();
   expect(run.report.formattedText).toBe('fn draft( ){}\n');

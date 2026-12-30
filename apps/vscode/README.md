@@ -40,6 +40,10 @@ Save your files and choose **rattlebell: Show project lints in Problems (bell li
 
 In a trusted workspace, save the files and choose **rattlebell: Show open goals in Problems (bell prove)** to work on a proof. Choose **rattlebell: Check contracts and show results in Problems (bell check)** for a fresh verdict. Both commands need the toolchain and proof kit offline. See [Proofs in Problems](https://rattlebell.com/docs/vscode#proofs-in-problems).
 
+## Contract strength in Problems
+
+In a trusted workspace, save the project and choose **rattlebell: Show loose and open contracts in Problems (bell strength)**. See two outcomes a contract allows for the same inputs or why the compiler could not decide. The command needs the proof kit offline. See [Contract strength in Problems](https://rattlebell.com/docs/vscode#contract-strength-in-problems).
+
 ## Test Explorer
 
 Save your changes, then choose **rattlebell: Discover tests in Test Explorer (bell test --list)** in a trusted workspace. This builds and lists the tests of each local project. Choose a test, a group or the whole project to run it. Use **Refresh Tests** after adding or renaming tests.

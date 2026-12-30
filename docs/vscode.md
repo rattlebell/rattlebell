@@ -99,6 +99,16 @@ Both commands run offline in each local project. Choose an open goal or a reject
 
 A completed run replaces the previous proof results and keeps the lints. Editing a file clears its results. Save it and run the command again when ready. The extension starts no proof on its own.
 
+## Contract strength in Problems
+
+Save the project and choose **rattlebell: Show loose and open contracts in Problems (bell strength)**. This runs [bell strength](/docs/contract-strength) offline in each trusted local project. Install its dependencies, compiler 0.1.0-preview.4 or newer and the [proof kit](/docs/toolchains#proof-kits) first.
+
+- A loose contract shows the inputs and two outcomes a caller has to allow. The extension skips choices you [marked as deliberate](/docs/contract-strength#read-the-answers).
+- An open question shows why the compiler could not decide.
+- If the compiler found no public function to check, see **bell strength** in **Output**.
+
+Choose a warning to jump to the function. Editing the file clears its results. Save and run the command again for a new report. Results from lints and proofs stay in their own collections. Run [bell check](/docs/checking) to verify that the code keeps its promises.
+
 ## Test Explorer
 
 1. Open a trusted folder with `rattlebell.json` at its root. Use a version of `bell` with [test listing](/docs/testing#choose-the-tests). Run `bell install` and make sure the [toolchain is available offline](/docs/offline).

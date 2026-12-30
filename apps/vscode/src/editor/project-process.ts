@@ -48,7 +48,7 @@ export class ProjectSourceError extends Error
 }
 
 // bell sees the working directory after following any link used to open the project.
-const reportsSameFolder = async (folderPath: string, reported: string): Promise<boolean> =>
+export const reportsSameFolder = async (folderPath: string, reported: string): Promise<boolean> =>
 {
   if (!isAbsolute(reported))
   {
@@ -74,7 +74,7 @@ const reportsSameFolder = async (folderPath: string, reported: string): Promise<
 // Never infer success from the exit status alone. Several statuses carry usable results.
 export const callProjectCommand = async <TResult>(
   params: ProjectCall & {
-    command: 'test' | 'lint' | 'check' | 'prove' | 'fmt';
+    command: 'test' | 'lint' | 'strength' | 'check' | 'prove' | 'fmt';
     inputText?: string;
     args: string[];
     read: (document: unknown) => Document<TResult> | undefined;
