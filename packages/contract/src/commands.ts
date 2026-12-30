@@ -684,7 +684,7 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
     usage:
-      'bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--fail-on-empty] [--exact] [<name>]',
+      'bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--exact] [<name>]',
     options: {
       'lib': {
         type: 'boolean',
@@ -723,6 +723,11 @@ export const commandCatalogue = {
         default: false,
         description:
           'Match the full name of a test function, such as tests::rounds. Leave out the examples in the docs.',
+      },
+      'list': {
+        type: 'boolean',
+        default: false,
+        description: 'List the matching test names and their targets without running them. Includes ignored tests.',
       },
       'fail-on-empty': {
         type: 'boolean',

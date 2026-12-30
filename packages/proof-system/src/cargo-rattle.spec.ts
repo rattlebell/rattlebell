@@ -705,7 +705,16 @@ describe('testProject', () =>
 
         commands.push([...command.slice(3, ownIndex), ...(trailingIndex === -1 ? [] : command.slice(trailingIndex))]);
         timeouts.push(params.timeout);
-        params.onLine('stdout', command.includes('--doc') ? 'cargo-rattle: no doc tests in /work' : reportLine);
+        if (command.includes('--list'))
+        {
+          params.onLine('stdout', command.includes('--doc') ? 'src/lib.rt - loud (line 1): test' : 'loud: test');
+          params.onLine('stdout', '');
+          params.onLine('stdout', '1 test, 0 benchmarks');
+        }
+        else
+        {
+          params.onLine('stdout', command.includes('--doc') ? 'cargo-rattle: no doc tests in /work' : reportLine);
+        }
 
         return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
       },
@@ -745,6 +754,55 @@ describe('testProject', () =>
       ['test', '--doc'],
     ]);
     expect(watched.timeouts).toEqual([null, null]);
+  });
+
+  it('lists every target with --list in both invocations and reports no test result', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const watched = watchTests();
+    const result = await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      list: true,
+      nameFilter: 'loud',
+    });
+
+    expect(watched.commands).toEqual([
+      ['test', 'loud', '--no-fail-fast', '--no-doc', '--', '--list'],
+      ['test', '--doc', 'loud', '--', '--list'],
+    ]);
+    expect(result).toEqual({
+      success: true,
+      value: {
+        kind: 'listed',
+        tests: [
+          { target: { kind: 'library' }, name: 'loud' },
+          { target: { kind: 'documentation' }, name: 'src/lib.rt - loud (line 1)' },
+        ],
+      },
+    });
+  });
+
+  it('keeps the target and filters when listing a test file', async () =>
+  {
+    const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
+    const watched = watchTests();
+    const target = { kind: 'test-file', name: testFileNameSchema.parse('From-Outside') } satisfies TestFunctionTarget;
+    const result = await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      list: true,
+      nameFilter: 'loud',
+      target: target,
+      ignored: 'only',
+      exact: true,
+    });
+
+    expect(watched.commands).toEqual([
+      ['test', 'loud', '--test', 'From-Outside', '--no-fail-fast', '--no-doc', '--', '--ignored', '--exact', '--list'],
+    ]);
+    expect(result).toEqual({
+      success: true,
+      value: { kind: 'listed', tests: [{ target: target, name: 'loud' }] },
+    });
   });
 
   it('runs only the examples when the call selects the docs, passing on the name filter', async () =>

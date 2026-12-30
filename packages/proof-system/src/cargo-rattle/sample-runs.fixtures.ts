@@ -83,9 +83,9 @@ type SampleMethod = Exclude<keyof ProofSystem, 'identity' | 'formatSources'>;
 
 export type SampleOutcome = Extract<Awaited<ReturnType<ProofSystem[SampleMethod]>>, { success: true; }>['value'];
 
-type TestChoice = Pick<TestRun, 'target' | 'nameFilter' | 'exact' | 'ignored'>;
+type TestChoice = Pick<TestRun, 'target' | 'nameFilter' | 'exact' | 'ignored' | 'list'>;
 
-const everyTestChoice: TestChoice = { target: null, nameFilter: null, exact: false, ignored: 'exclude' };
+const everyTestChoice: TestChoice = { target: null, nameFilter: null, exact: false, ignored: 'exclude', list: false };
 
 // What the answer of a run names and the sample cannot know.
 type SampleRunFacts = {
@@ -1155,6 +1155,33 @@ const buildTestFailed = (
 };
 
 const testRuns: SampleRun[] = [
+  {
+    title: 'lists the functions and examples of the root without running any test',
+    recordingName: 'library-tests-listed',
+    packages: [greetingWithTestsPackage, shoutWithTestsPackage],
+    method: 'testProject',
+    testChoice: { ...everyTestChoice, list: true },
+    timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    buildExpected: () => ({
+      success: true,
+      value: {
+        kind: 'listed',
+        tests: [
+          { target: libraryTarget, name: 'tests::forges_a_report' },
+          { target: libraryTarget, name: 'tests::is_louder' },
+          { target: libraryTarget, name: 'tests::is_quiet' },
+          { target: libraryTarget, name: 'tests::overflows' },
+          { target: libraryTarget, name: 'tests::stays_calm' },
+          { target: libraryTarget, name: 'tests::takes_an_hour' },
+          { target: { kind: 'program', name: programNameSchema.parse('2048') }, name: 'plays' },
+          { target: { kind: 'test-file', name: testFileNameSchema.parse('From-Outside') }, name: 'hears_the_shout' },
+          { target: documentationTarget, name: 'src/lib.rt - (line 1)' },
+          { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 5)' },
+          { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 9)' },
+        ],
+      },
+    }),
+  },
   buildTestSample({
     title:
       'answers every test of a library, of its program, of its test files, and of its docs, and none of a dependency',

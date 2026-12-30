@@ -1,0 +1,56 @@
+{
+  "commands": [
+    {
+      "name": "test",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "tests::forges_a_report: test",
+        "tests::is_louder: test",
+        "tests::is_quiet: test",
+        "tests::overflows: test",
+        "tests::stays_calm: test",
+        "tests::takes_an_hour: test",
+        "",
+        "6 tests, 0 benchmarks",
+        "plays: test",
+        "",
+        "1 test, 0 benchmarks",
+        "hears_the_shout: test",
+        "",
+        "1 test, 0 benchmarks",
+        "",
+        "0 tests, 0 benchmarks"
+      ],
+      "stderr": [
+        "   Compiling acme__greeting v1.2.0 (dependencies/acme__greeting)",
+        "   Compiling acme__shout v1.2.0 (<work folder>/project)",
+        "    Finished `test` profile [unoptimized] target(s) in 0.45s",
+        "note: tests ran, and nothing was proved. A test tries the inputs that it names; `cargo-rattle prove` proves the contracts for all of them.",
+        "     Running unittests src/lib.rt (<work folder>/target/debug/test/harness_lib_acme__shout)",
+        "     Running unittests bins/2048/src/main.rt (<work folder>/target/debug/test/harness_bin_program)",
+        "     Running tests/From-Outside.rt (<work folder>/target/debug/test/harness_test_from_outside)",
+        "     Running tests/volumes.rt"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "test",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "src/lib.rt - (line 1): test",
+        "src/lib.rt - shout_volume (line 5): test",
+        "src/lib.rt - shout_volume (line 9): test",
+        "",
+        "3 tests, 0 benchmarks"
+      ],
+      "stderr": [],
+      "proofRecord": null
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import type { PackageName } from '@rattlebell/contract/names';
-import type { TestAnswer, TestFailure, TestTarget } from '@rattlebell/proof-system/proof-system';
+import type { ListedTest, TestAnswer, TestFailure, TestTarget } from '@rattlebell/proof-system/proof-system';
 
-import type { TestResult } from '../commands/test.ts';
+import type { TestListing, TestResult } from '../commands/test.ts';
 import type { Block, OutputReader, RichText } from './blocks.ts';
 
 import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
@@ -169,7 +169,7 @@ const buildProofLine = (report: TestResult): RichText =>
   );
 };
 
-const formatNoTestTitle = (report: TestResult): string =>
+const formatNoTestTitle = (report: TestResult | TestListing): string =>
 {
   const test = report.ignoredOnly === true ? 'ignored test' : 'test';
 
@@ -261,6 +261,15 @@ const buildSummaryBlock = (report: TestResult): Block =>
   });
 };
 
+const buildTestNameTable = (tests: ListedTest[]): Block =>
+{
+  return {
+    kind: 'table',
+    header: null,
+    rows: tests.map((test): RichText[] => [toOneLine(test.name), buildAside(`in ${formatTarget(test.target)}`)]),
+  };
+};
+
 const listLeftOutBlocks = (tests: TestAnswer[], reader: OutputReader): Block[] =>
 {
   const testsByReason = Map.groupBy(tests.filter((test) => test.outcome === 'left-out'), (test) => test.reason);
@@ -286,11 +295,7 @@ const listLeftOutBlocks = (tests: TestAnswer[], reader: OutputReader): Block[] =
 
   return groups.map(({ reason, leftOut }): Block =>
   {
-    const table: Block = {
-      kind: 'table',
-      header: null,
-      rows: leftOut.map((test): RichText[] => [toOneLine(test.name), buildAside(`in ${formatTarget(test.target)}`)]),
-    };
+    const table = buildTestNameTable(leftOut);
 
     return {
       kind: 'section',
@@ -302,8 +307,21 @@ const listLeftOutBlocks = (tests: TestAnswer[], reader: OutputReader): Block[] =
 
 // What a run of the tests shows, which is never a proof: each failed test, the counts with what is proved of the same
 // sources, and the tests left out.
-export const listTestBlocks = (report: TestResult, reader: OutputReader): Block[] =>
+export const listTestBlocks = (report: TestResult | TestListing, reader: OutputReader): Block[] =>
 {
+  if ('listed' in report)
+  {
+    if (report.tests.length === 0)
+    {
+      return [buildNote(formatNoTestTitle(report))];
+    }
+
+    return [
+      buildTestNameTable(report.tests),
+      buildNote(formatCount(report.tests.length, 'test listed', 'tests listed')),
+    ];
+  }
+
   return [
     ...listFailureBlocks(report, reader),
     buildSummaryBlock(report),

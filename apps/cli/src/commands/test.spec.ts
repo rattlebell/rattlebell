@@ -5,11 +5,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { TestAnswer, TestOutcome } from '@rattlebell/proof-system/proof-system';
+import type { ListedTest, TestAnswer, TestOutcome } from '@rattlebell/proof-system/proof-system';
 
 import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
-import type { TestResult } from './test.ts';
+import type { TestListing, TestResult } from './test.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
@@ -48,6 +48,7 @@ const buildInput = (options: Partial<TestInput['options']> = {}, positionals: st
       'include-ignored': false,
       'ignored': false,
       'exact': false,
+      'list': false,
       'fail-on-empty': false,
       ...options,
     },
@@ -180,7 +181,7 @@ describe('testCommand', () =>
     );
 
     expect(result).toEqual(buildResult([...passedTests, leftOutTest]));
-    expect(result.counts).toEqual({ passed: 2, failed: 0, leftOut: 1 });
+    expect(result).toHaveProperty('counts', { passed: 2, failed: 0, leftOut: 1 });
     expect(testCommand.exitStatus?.(result)).toBe(0);
     expect(project.proofSystem.starts).toMatchObject([{ commandText: 'bell test' }]);
     expect(project.proofSystem.testRuns).toMatchObject([{
@@ -226,6 +227,54 @@ describe('testCommand', () =>
       { target: target, nameFilter: 'rounds', ignored: 'include', exact: false },
     ]);
     expect(result).toMatchObject({ target: target, nameFilter: 'rounds', tests: [] });
+  });
+
+  it('lists names and targets without reporting a proof or a test outcome', async () =>
+  {
+    const tests = [{ target: { kind: 'library' }, name: 'tests::rounds' }] satisfies ListedTest[];
+    const project = await setUp({ success: true, value: { kind: 'listed', tests: tests } });
+    const run = await runSpecBellInContext(project.context, [
+      'test',
+      '--list',
+      '--lib',
+      '--ignored',
+      '--exact',
+      'tests::rounds',
+      '--json',
+    ]);
+
+    expect(project.proofSystem.testRuns).toMatchObject([
+      { list: true, target: { kind: 'library' }, nameFilter: 'tests::rounds', ignored: 'only', exact: true },
+    ]);
+    expect(run.exitStatus).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      ok: true,
+      result: { listed: true, exact: true, ignoredOnly: true, nameFilter: 'tests::rounds', tests: tests },
+    });
+    expect(run.stdout).not.toContain('"proof"');
+    expect(run.stdout).not.toContain('"counts"');
+    expect(run.stdout).not.toContain('"outcome"');
+    expect(JSON.parse(run.stderr)).toEqual({ kind: 'activity', label: 'Listing tests of app', progress: null });
+  });
+
+  it('names each target in a listing and makes an empty list explicit', async () =>
+  {
+    const tests = passedTests.map(({ name, target }) => ({ name: name, target: target }));
+    const project = await setUp({ success: true, value: { kind: 'listed', tests: tests } });
+    const run = await runSpecBellInContext(project.context, ['test', '--list', '--plain']);
+    expect(run.exitStatus).toBe(0);
+    for (const test of tests)
+    {
+      expect(run.stdout).toContain(test.name);
+    }
+    expect(run.stdout).toContain('library');
+    expect(run.stdout).toContain('docs');
+    expect(run.stdout).not.toContain('passed');
+
+    const empty = await setUp({ success: true, value: { kind: 'listed', tests: [] } });
+    const none = await runSpecBellInContext(empty.context, ['test', '--list', 'unknown', '--plain']);
+    expect(none.exitStatus).toBe(0);
+    expect(none.stdout).toContain('No test has "unknown" in its name');
   });
 
   it('reports the exact ignored selection, even when it runs nothing', async () =>
@@ -333,7 +382,7 @@ describe('testCommand', () =>
 
     const result = getSpecValue(await testCommand.run(buildInput(), project.context));
 
-    expect(result.proof).toEqual({ provedBy: 'bell check', packages: packages });
+    expect(result).toHaveProperty('proof', { provedBy: 'bell check', packages: packages });
   });
 
   it('answers with no proof where the one it knows is of other sources', async () =>
@@ -347,7 +396,7 @@ describe('testCommand', () =>
       }),
     );
 
-    expect(getSpecValue(await testCommand.run(buildInput(), project.context)).proof).toBeNull();
+    expect(getSpecValue(await testCommand.run(buildInput(), project.context))).toHaveProperty('proof', null);
   });
 });
 
@@ -487,7 +536,7 @@ fix    Run \`bell toolchain install rattle-foundation@0.1.0-preview.4\` in ${pro
 
   it('refuses a second run meanwhile', async () =>
   {
-    const outcomesMeanwhile: BellResult<TestResult>[] = [];
+    const outcomesMeanwhile: BellResult<TestResult | TestListing>[] = [];
     const proofSystem = createSpecProofSystem({
       testProject: async () =>
       {
