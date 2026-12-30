@@ -56,6 +56,8 @@ describe('completionCommand', () =>
       });
 
     expect(await run('--list', 'scripts')).toEqual({ exitStatus: 0, stdout: 'verify\n', stderr: '' });
+    expect(await run('--list', 'run')).toEqual({ exitStatus: 0, stdout: 'verify\n', stderr: '' });
+    expect(await run('--list', 'run-programs')).toEqual({ exitStatus: 0, stdout: '', stderr: '' });
     expect(await run('--list', 'packages')).toEqual({ exitStatus: 0, stdout: '@acme/file_path\n', stderr: '' });
     expect(await run('--list', 'dependencies')).toEqual({ exitStatus: 0, stdout: '@acme/file_path\n', stderr: '' });
     expect(await run('--list', 'programs')).toEqual({ exitStatus: 0, stdout: '', stderr: '' });
@@ -157,7 +159,7 @@ describe('completionCommand', () =>
         description: 'A project.',
         version: '0.1.0',
         license: 'MIT',
-        scripts: { verify: 'bell check', 'test:all': 'bell test' },
+        scripts: { verify: 'bell check', 'test:all': 'bell test', worker: 'bell run --bin worker' },
         dependencies: { acme__file_path: '^1.0.0', text: { path: '../text' } },
         unsafeDependencies: { json: '^2.0.0' },
         failedProofDependencies: { glob: '2.0.1' },
@@ -166,7 +168,9 @@ describe('completionCommand', () =>
 
     for (
       const [list, text] of [
-        ['scripts', 'test:all\nverify\n'],
+        ['scripts', 'test:all\nverify\nworker\n'],
+        ['run', 'project\nserve\ntest:all\nverify\nworker\n'],
+        ['run-programs', 'project\nserve\n'],
         [
           'packages',
           '@acme/file_path\nglob\njson\ntext\n',
@@ -182,7 +186,7 @@ describe('completionCommand', () =>
     }
 
     await writeFile(join(cwd, 'rattlebell.json'), '{');
-    for (const list of ['scripts', 'packages', 'dependencies', 'programs', 'tests'])
+    for (const list of ['scripts', 'packages', 'dependencies', 'programs', 'tests', 'run', 'run-programs'])
     {
       const broken = await command.run({ options: { list: list }, positionals: [] }, spec.context);
 
