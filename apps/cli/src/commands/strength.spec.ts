@@ -137,6 +137,140 @@ describe('bell strength', () =>
     expect(run.stdout).toContain('unknown');
   });
 
+  it('saves the same open and unmarked loose contracts it annotates, with both outcomes', async () =>
+  {
+    const functions = [fixed, loose, intentional, { ...open, reason: 'failed {0}' }];
+    const project = await setUp({ kind: 'measured', functions: functions });
+    const context = { ...project.context, cwd: join(project.projectFolderPath, 'src') };
+    const relative = 'reports/strength run.sarif';
+    const path = join(context.cwd, relative);
+    const run = await runSpecBellInContext(context, ['strength', '--fail-on-loose', '--json', '--sarif', relative]);
+
+    expect(run.exitStatus).toBe(2);
+    const document = parseJsonText(run.stdout);
+    expect(strengthCommandJsonDocumentSchema.parse(document)).toEqual(document);
+    expect(document).toMatchObject({ ok: true, result: { functions: functions, sarifFile: path } });
+    const report = await readFile(path, 'utf8');
+
+    expect(report).not.toContain(project.projectFolderPath);
+    expect(parseJsonText(report)).toMatchObject({
+      version: '2.1.0',
+      runs: [{
+        tool: {
+          driver: {
+            name: 'bell strength',
+            rules: [{ id: 'loose-contract' }, { id: 'open-contract' }],
+          },
+        },
+        properties: { functions: 4, exitStatus: 2 },
+        results: [
+          {
+            ruleId: 'loose-contract',
+            level: 'error',
+            message: {
+              text:
+                'Loose contract of Byte::positive\nWith v = 0 the contract allows both outcomes\n  result = 1\n  result = 0',
+            },
+            locations: [{
+              physicalLocation: {
+                artifactLocation: { uri: 'crates/net/src/lib.rt' },
+                region: { startLine: 8, startColumn: 1 },
+              },
+            }],
+          },
+          { ruleId: 'open-contract', level: 'error', message: { text: 'Open contract of nothing\nfailed {{0}}' } },
+        ],
+      }],
+    });
+  });
+
+  it.each([
+    { functions: [fixed, intentional], status: 0 },
+    { functions: [], status: 3 },
+  ])(
+    'distinguishes a run with no findings from a run with no answers at status $status',
+    async ({ functions, status }) =>
+    {
+      const project = await setUp({ kind: 'measured', functions: functions });
+      const path = join(project.projectFolderPath, 'results.sarif');
+      const run = await runSpecBellInContext(project.context, [
+        'strength',
+        '--fail-on-loose',
+        '--plain',
+        '--sarif',
+        path,
+      ]);
+
+      expect(run.exitStatus).toBe(status);
+      expect(run.stdout).toContain(`Wrote the SARIF report to ${path}`);
+      expect(parseJsonText(await readFile(path, 'utf8'))).toMatchObject({
+        runs: [{ properties: { functions: functions.length, exitStatus: status }, results: [] }],
+      });
+    },
+  );
+
+  it('keeps an existing report until asked to replace it and writes warnings by default', async () =>
+  {
+    const project = await setUp({ kind: 'measured', functions: [open] });
+    const path = join(project.projectFolderPath, 'results.sarif');
+    const args = ['strength', '--json', '--sarif', path];
+
+    await writeFolderFiles(project.projectFolderPath, { 'results.sarif': 'previous report' });
+    const refused = await runSpecBellInContext(project.context, args);
+
+    expect(refused.exitStatus).toBe(1);
+    expect(parseJsonText(refused.stdout)).toMatchObject({ ok: false, error: { code: 'strength-report-exists' } });
+    expect(await readFile(path, 'utf8')).toBe('previous report');
+    const written = await runSpecBellInContext(project.context, [...args, '--overwrite']);
+
+    expect(written.exitStatus).toBe(0);
+    expect(parseJsonText(await readFile(path, 'utf8'))).toMatchObject({
+      runs: [{ properties: { functions: 1, exitStatus: 0 }, results: [{ ruleId: 'open-contract', level: 'warning' }] }],
+    });
+  });
+
+  it('does not replace a report when a requested function is missing or the run times out', async () =>
+  {
+    const outcomes: StrengthOutcome[] = [
+      { kind: 'measured', functions: [fixed] },
+      { kind: 'timed-out', timeoutSeconds: 30 },
+      buildSpecSourcesRejected({ crateName: 'app', message: 'missing call' }).value,
+    ];
+
+    for (const outcome of outcomes)
+    {
+      const project = await setUp(outcome);
+      const path = join(project.projectFolderPath, 'results.sarif');
+
+      await writeFolderFiles(project.projectFolderPath, { 'results.sarif': 'previous report' });
+      const run = await runSpecBellInContext(project.context, [
+        'strength',
+        'unknown',
+        '--sarif',
+        path,
+        '--overwrite',
+        '--json',
+      ]);
+
+      expect(run.exitStatus).toBe(1);
+      expect(parseJsonText(run.stdout)).toMatchObject({
+        ok: false,
+        error: { code: outcome.kind === 'measured' ? 'function-not-found' : 'build-failed' },
+      });
+      expect(await readFile(path, 'utf8')).toBe('previous report');
+    }
+  });
+
+  it.each([['--overwrite'], ['--sarif', '']])('rejects invalid %s before writing the default tactic', async (...args) =>
+  {
+    const project = await setUp({ kind: 'measured', functions: [] });
+    const run = await runSpecBellInContext(project.context, ['strength', '--default-tactic', '--json', ...args]);
+
+    expect(parseJsonText(run.stdout)).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+    expect(await isPathPresent(join(project.projectFolderPath, 'proofs'))).toBe(false);
+    expect(project.proofSystem.strengthRuns).toEqual([]);
+  });
+
   it('checks a contract without creating proofs by default', async () =>
   {
     const project = await setUp({ kind: 'measured', functions: [open] });

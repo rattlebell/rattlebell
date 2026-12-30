@@ -61,6 +61,18 @@ To see which changes to the body also pass the proof, try [bell mutate](/docs/mu
 
 In VS Code, [show loose and open contracts in Problems](/docs/vscode#contract-strength-in-problems) to jump to a public function.
 
+## Save a SARIF report
+
+```sh
+bell strength --fail-on-loose --sarif reports/strength.sarif
+```
+
+The SARIF 2.1.0 report locates each unmarked loose contract and each open question in the project. The rule `loose-contract` shows the inputs and both outcomes. The rule `open-contract` gives the reason the question stayed open. Both are warnings by default and errors with `--fail-on-loose`. Fixed contracts and deliberate choices produce no findings.
+
+The run's `properties.functions` counts all checked functions, including those without a finding. Read `properties.exitStatus` to distinguish a successful check from an incomplete one. With [`--json`](/docs/json-output#what-contract-strength-measures), `sarifFile` gives the absolute path of the report.
+
+A relative path starts in the folder where you ran the command. A completed run creates missing parent folders and writes the file even at status `2` or `3`. Use a new path or add `--overwrite` to replace a previous report. A missing function, a compiler error or a timeout leaves any earlier report in place. Collect only the report from the current run.
+
 ## Exit status
 
 | Status | Outcome                                                                                                                       |
