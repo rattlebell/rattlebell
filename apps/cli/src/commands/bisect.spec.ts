@@ -40,6 +40,10 @@ import {
   serveSpecToolchainList,
 } from '../testing/served-answers.ts';
 import { createSpecVersionProver, isGeometryBroken, specUndecidedAnswer } from '../testing/version-prover.ts';
+// bell loads a command when it runs. Load the ones each case needs here, so the first case spends none of its time on it.
+import './bisect.ts';
+import './install.ts';
+import './update.ts';
 
 type AnswerProject = (versions: SpecVersions) => CheckAnswer;
 
