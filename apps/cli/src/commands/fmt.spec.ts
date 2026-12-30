@@ -5,9 +5,11 @@ import { join } from 'node:path';
 
 import { toSystemFileMode } from '@rattlebell/archive/archive.fixtures';
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
+import { formatCommandJsonDocumentSchema } from '@rattlebell/contract/format-command';
 import { findSourceFolderFilePaths } from '@rattlebell/proof-system/package/sources';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { FormatCommandJsonDocument } from '@rattlebell/contract/format-command';
 import type { FormatAnswer, FormatRun, SourceText } from '@rattlebell/proof-system/proof-system';
 
 import type { FormatResultProject } from '../resolve/format-outcome.ts';
@@ -117,6 +119,16 @@ const setUp = async (
 const runFmt = (project: SpecFormatProject, ...argv: string[]): Promise<SpecBellRun> =>
 {
   return runSpecBellInContext(project.context, ['fmt', ...argv]);
+};
+
+const readFormatOutput = (text: string): FormatCommandJsonDocument =>
+{
+  const document: unknown = JSON.parse(text);
+  const parsed = formatCommandJsonDocumentSchema.parse(document);
+
+  expect(parsed).toEqual(document);
+
+  return parsed;
 };
 
 const mixedFiles = {
@@ -262,7 +274,7 @@ describe('fmtCommand on a project', () =>
     const json = await run('--json');
     expect(json.exitStatus).toBe(2);
     expect(json.stderr).not.toContain('::error');
-    expect(JSON.parse(json.stdout)).toMatchObject({
+    expect(readFormatOutput(json.stdout)).toMatchObject({
       ok: true,
       result: {
         projectFolder: project.projectFolderPath,
@@ -286,7 +298,7 @@ describe('fmtCommand on a project', () =>
     expect(plain.exitStatus).toBe(2);
     const json = await runFmt(project, '--diff', '--check', '--json');
     expect(json.exitStatus).toBe(2);
-    expect(JSON.parse(json.stdout)).toMatchObject({
+    expect(readFormatOutput(json.stdout)).toMatchObject({
       ok: true,
       result: { isCheck: true, changed: ['bins/serve/src/main.rt', 'src/lib.rt'], diff: patch },
     });
@@ -314,7 +326,7 @@ describe('fmtCommand on a project', () =>
     const run = await runFmt(project, '--diff', '--plain');
     expect(run.exitStatus).toBe(0);
     expect(run.stdout).toBe('');
-    expect(JSON.parse((await runFmt(project, '--diff', '--json')).stdout)).toMatchObject({
+    expect(readFormatOutput((await runFmt(project, '--diff', '--json')).stdout)).toMatchObject({
       ok: true,
       result: { isCheck: true, changed: [], diff: '' },
     });
@@ -499,7 +511,7 @@ describe('fmtCommand on stdin', () =>
     const run = await runFmt(project, '--stdin', 'src/other.rt', '--diff');
     expect(run).toEqual({ exitStatus: 2, stdout: patch, stderr: '' });
     const json = await runFmt(project, '--diff', '--stdin', 'src/other.rt', '--json');
-    expect(JSON.parse(json.stdout)).toEqual({
+    expect(readFormatOutput(json.stdout)).toEqual({
       ok: true,
       result: { source: 'stdin', isCheck: true, isChanged: true, text: 'a\n', diff: patch },
     });
@@ -538,7 +550,7 @@ describe('fmtCommand on stdin', () =>
     const json = await runFmt(project, '--stdin', '--check', '--json');
 
     expect(json.exitStatus).toBe(testCase.exitStatus);
-    expect(JSON.parse(json.stdout)).toEqual({
+    expect(readFormatOutput(json.stdout)).toEqual({
       ok: true,
       result: { source: 'stdin', isCheck: true, isChanged: testCase.isChanged, text: 'a\n' },
     });
@@ -570,7 +582,7 @@ describe('fmtCommand on stdin', () =>
     const run = await runFmt(project, '--json', '--stdin', ...testCase.argv);
 
     expect(run.exitStatus).toBe(1);
-    expect(JSON.parse(run.stdout)).toEqual({
+    expect(readFormatOutput(run.stdout)).toEqual({
       ok: false,
       error: { code: 'format-failed', message: testCase.message, fix: testCase.fix },
     });
@@ -615,7 +627,7 @@ describe('the faults of fmtCommand', () =>
     const run = await runFmt(project, '--json', ...testCase.argv);
 
     expect(run.exitStatus).toBe(1);
-    expect(JSON.parse(run.stdout)).toMatchObject({
+    expect(readFormatOutput(run.stdout)).toMatchObject({
       ok: false,
       error: {
         code: 'invalid-request',
@@ -792,7 +804,7 @@ warning  The formatter skips 1 file
     const run = await runFmt(project, '--check', '--json');
 
     expect(run.exitStatus).toBe(2);
-    expect(JSON.parse(run.stdout)).toEqual({
+    expect(readFormatOutput(run.stdout)).toEqual({
       ok: true,
       result: {
         ...formatted,

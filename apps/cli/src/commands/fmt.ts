@@ -1,4 +1,5 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { FormatResultStdin } from '@rattlebell/contract/format-command';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 import type {
@@ -10,13 +11,7 @@ import type {
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Block, NextStep } from '../output/blocks.ts';
-import type {
-  FileChange,
-  FileWrite,
-  FormatResult,
-  FormatResultProject,
-  FormatResultStdin,
-} from '../resolve/format-outcome.ts';
+import type { FileChange, FileWrite, FormatResultProject } from '../resolve/format-outcome.ts';
 import type { OpenedFormatRun } from '../toolchain/project-run.ts';
 
 import { lstat, readFile } from 'node:fs/promises';
@@ -24,6 +19,7 @@ import { join } from 'node:path';
 
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
+import { getFormatExitStatus } from '@rattlebell/contract/format-command';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 import { findSourceLanguage, sourceExtensionChoices } from '@rattlebell/contract/source-language';
 
@@ -40,13 +36,10 @@ import { loadSourceFiles } from '../lib/source-files.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
 import { buildAside, buildNext, buildStatus, parseAsideProse } from '../output/blocks.ts';
 import { formatSourceMessage, formatSourcePlace, splitForeignLines } from '../resolve/answer-text.ts';
-import {
-  buildProjectFormatResult,
-  getFormatExitStatus,
-  isSameContent,
-  joinFormatAnswers,
-} from '../resolve/format-outcome.ts';
+import { buildProjectFormatResult, isSameContent, joinFormatAnswers } from '../resolve/format-outcome.ts';
 import { openFormatRun } from '../toolchain/project-run.ts';
+
+type FormatResult = FormatResultProject | FormatResultStdin;
 
 type FormatMode = 'write' | 'check' | 'diff';
 
