@@ -15,13 +15,25 @@ import {
 // Those of paths and signatures too. A map, since a word of foreign text can be the name of a property every object has.
 export const closingBracketsByOpening = new Map<string, string>([...Object.entries(codeClosersByOpener), ['<', '>']]);
 
-// Only one kind matches. Look for the most frequent kinds first.
-const codeTokenKinds = ['sign', 'word', 'gap', 'number', 'text', 'comment', 'lifetime'] as const;
+// One capture per alternative identifies the token. Keep the groups within a part non-capturing so a token
+// needs no dictionary of group names, even in a source that holds millions of them.
+const codeParts = [
+  { kind: 'gap', pattern: /\s+/u },
+  { kind: 'comment', pattern: /\/\*|\/\/[^\n]*/u },
+  { kind: 'text', pattern: /[bc]?r#*"|[bc]?"|b?'(?:\\(?:x\w{2}|u\{[^}'\n]*\}|.)|[^'\\\n])'/u },
+  { kind: 'lifetime', pattern: /'[\p{ID_Start}_]\p{ID_Continue}*/u },
+  // The point of 1..2, of 1.max(2), and of pair.0.first is none of the number before it.
+  { kind: 'number', pattern: /0[box]\w*|\d[\d_]*(?:\.\d[\d_]*|\.(?![\w.]))?(?:e[+\-]?_*\d[\d_]*)?\w*/u },
+  { kind: 'word', pattern: /(?:r#|\$)?[\p{ID_Start}_]\p{ID_Continue}*/u },
+  { kind: 'sign', pattern: /<<=|>>=|\.\.\.|\.\.=|::|->|=>|&&|\|\||[=!<>+\-*\/%^&|]=|<<|>>|\.\.|[^\w\s"]/u },
+] as const;
+
+const codePattern = new RegExp(codeParts.map((part) => `(${part.pattern.source})`).join('|'), 'isuy');
 
 export type CodeToken = {
   // A text is a string or a character, and a lifetime also the label of a loop. Logic is the braces of a clause or of
   // prove!, with the AnTT between them.
-  kind: (typeof codeTokenKinds)[number] | 'logic';
+  kind: (typeof codeParts)[number]['kind'] | 'logic';
   text: string;
   // In characters of the text the token was read from, the end excluded.
   start: number;
@@ -29,20 +41,6 @@ export type CodeToken = {
   // False for one whose end is missing, which reaches to the end of the text, and for a single quote that starts nothing.
   isClosed: boolean;
 };
-
-const codePattern = new RegExp(
-  [
-    /(?<gap>\s+)/u,
-    /(?<comment>(?<openComment>\/\*)|\/\/[^\n]*)/u,
-    /(?<text>(?<openRawText>[bc]?r(?<hashes>#*)")|(?<openText>[bc]?")|b?'(?:\\(?:x\w{2}|u\{[^}'\n]*\}|.)|[^'\\\n])')/u,
-    /(?<lifetime>'[\p{ID_Start}_]\p{ID_Continue}*)/u,
-    // The point of 1..2, of 1.max(2), and of pair.0.first is none of the number before it.
-    /(?<number>0[box]\w*|\d[\d_]*(?:\.\d[\d_]*|\.(?![\w.]))?(?:e[+\-]?_*\d[\d_]*)?\w*)/u,
-    /(?<word>(?:r#|\$)?[\p{ID_Start}_]\p{ID_Continue}*)/u,
-    /(?<sign><<=|>>=|\.\.\.|\.\.=|::|->|=>|&&|\|\||[=!<>+\-*\/%^&|]=|<<|>>|\.\.|[^\w\s"])/u,
-  ].map((part) => part.source).join('|'),
-  'isuy',
-);
 
 const findTextEnd = (text: string, start: number): number | null =>
 {
@@ -263,32 +261,31 @@ const isLogicOpening = (tokens: CodeToken[], place: CodePlace): boolean =>
 };
 
 // null for a token whose end is missing.
-const findCodeTokenEnd = (params: {
-  text: string;
-  match: RegExpExecArray;
-  isLogic: boolean;
-}): number | null =>
+const findCodeTokenEnd = (text: string, match: RegExpExecArray, kind: CodeToken['kind']): number | null =>
 {
-  const start = params.match.index;
-  const end = start + params.match[0].length;
-  const groups = params.match.groups ?? {};
+  const start = match.index;
+  const opening = match[0];
+  const end = start + opening.length;
 
-  if (params.isLogic)
+  if (kind === 'logic')
   {
-    return findLogicEnd(params.text, start);
+    return findLogicEnd(text, start);
   }
 
-  if (groups['openComment'] !== undefined)
+  if (opening === '/*')
   {
-    return findBlockCommentEnd(params.text, start);
+    return findBlockCommentEnd(text, start);
   }
 
-  if (groups['openRawText'] !== undefined)
+  if (kind !== 'text' || !opening.endsWith('"'))
   {
-    return findRawTextEnd(params.text, end, groups['hashes'] ?? '');
+    return end;
   }
 
-  return groups['openText'] === undefined ? end : findTextEnd(params.text, end);
+  // A raw text can begin with b or c, and its quote can have any number of hashes before it.
+  const raw = /r(#*)"/iu.exec(opening);
+
+  return raw === null ? findTextEnd(text, end) : findRawTextEnd(text, end, raw[1] ?? '');
 };
 
 type CodeExtension = Exclude<SourceExtension, '.antt'>;
@@ -315,11 +312,11 @@ export const listCodeTokens = (text: string, extension: CodeExtension): CodeToke
       throw new Error(`No token starts at the character ${index} of a source.`);
     }
 
-    const kind = codeTokenKinds.find((name) => match.groups?.[name] !== undefined) ?? 'sign';
     const isLogic = readTokens !== undefined && match[0] === '{' && isLogicOpening(readTokens, place);
-    const end = findCodeTokenEnd({ text: text, match: match, isLogic: isLogic });
+    const kind = isLogic ? 'logic' : codeParts.find((_, part) => match[part + 1] !== undefined)?.kind ?? 'sign';
+    const end = findCodeTokenEnd(text, match, kind);
     const token: CodeToken = {
-      kind: isLogic ? 'logic' : kind,
+      kind: kind,
       text: end === index + match[0].length ? match[0] : text.slice(index, end ?? text.length),
       start: index,
       end: end ?? text.length,
