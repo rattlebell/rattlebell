@@ -542,14 +542,16 @@ const listBuildCommands = (params: {
   const { options } = toolModes[params.run.mode];
   const isWholeBuild = params.run.programNames === undefined;
 
-  if (isWholeBuild && params.run.toolchain.compiler.target !== 'aarch64-darwin')
+  const command = params.run.checkOnly === true ? 'check' : 'build';
+
+  if (isWholeBuild && (command === 'check' || params.run.toolchain.compiler.target !== 'aarch64-darwin'))
   {
-    return [{ name: 'build', options: options }];
+    return [{ name: command, options: options }];
   }
 
   const programBuilds = params.programs.map((crate): ToolCommand =>
   {
-    return { name: 'build', options: [...options, '--bin', crate.name] };
+    return { name: command, options: [...options, '--bin', crate.name] };
   });
 
   return isWholeBuild && listUnlinkedLibraryNames(params.toolProject).length > 0
@@ -665,7 +667,7 @@ const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<B
     success: true,
     value: {
       kind: 'built',
-      programs: listBuiltPrograms(programs, folders, run.mode),
+      programs: run.checkOnly === true ? [] : listBuiltPrograms(programs, folders, run.mode),
       // Each command counts the functions of the crates it shares with the others anew, so several give no whole.
       functionCounts: commands.length === 1 ? findFunctionCounts(errorLines) : null,
     },

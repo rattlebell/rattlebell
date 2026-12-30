@@ -21,11 +21,14 @@ type ModeOptionText = (typeof modeOptionTexts)[BuildMode];
 
 type CompilerOptionText = '' | ` --compiler ${string}`;
 
-type BuildCall<TName extends BuildCommandName> = `${TName}${ModeOptionText}${TargetOptionText}${CompilerOptionText}`;
+type BuildOptionText = `${'' | ' --check'}${ModeOptionText}${TargetOptionText}${CompilerOptionText}`;
+
+type BuildCall<TName extends BuildCommandName> = `${TName}${BuildOptionText}`;
 
 // Which of its builds a project gets, as the options of the command pick it.
 export type BuildVariant = {
   mode: BuildMode;
+  checkOnly?: true;
   target: CompilerTarget;
   // Absolute, the unpacked compiler of --compiler; null takes the one the project pins.
   compilerFolderPath: string | null;
@@ -38,7 +41,9 @@ const formatCompilerOption = (compilerFolderPath: string | null): CompilerOption
 
 export const toBuildCall = <TName extends BuildCommandName>(name: TName, variant: BuildVariant): BuildCall<TName> =>
 {
-  return `${name}${modeOptionTexts[variant.mode]}${formatTargetOption(variant.target)}${
+  const check = name === 'build' && variant.checkOnly === true ? ' --check' : '';
+
+  return `${name}${check}${modeOptionTexts[variant.mode]}${formatTargetOption(variant.target)}${
     formatCompilerOption(variant.compilerFolderPath)
   }`;
 };
@@ -78,6 +83,7 @@ export const buildNamedRunCommand = (params: {
 // The options of both commands that say how a program is built.
 export type BuildOptions = {
   release: boolean;
+  check?: boolean;
   target: string | null;
   compiler: string | null;
 };
@@ -108,6 +114,7 @@ export const parseBuildCommand = (
   }
 
   const variant: BuildVariant = {
+    ...(name === 'build' && options.check === true ? { checkOnly: true } : {}),
     mode: options.release ? 'release' : 'development',
     target: target.value,
     compilerFolderPath: options.compiler,

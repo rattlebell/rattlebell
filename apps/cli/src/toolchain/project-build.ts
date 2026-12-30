@@ -47,7 +47,7 @@ type ProjectProgram = {
 };
 
 export type ProjectBuild = {
-  // The one of the root file first; none for a library without a program.
+  // The one of the root file first. None for a library without a program or a check of the sources.
   programs: ProjectProgram[];
   // null where the compiler did not say them in a form bell knows.
   functions: FunctionCounts | null;
@@ -289,7 +289,7 @@ export const buildUnansweredRunError = (outcome: ProjectRunUnanswered, sources: 
 
 // Builds the programs of the crates of the run, wherever they come from, and leaves them in the work folder.
 export const buildPrograms = async (
-  params: CompilerRun<UnpackedToolchain> & SourcesTexts & Pick<BuildRun, 'programNames'> & {
+  params: CompilerRun<UnpackedToolchain> & SourcesTexts & Pick<BuildRun, 'programNames' | 'checkOnly'> & {
     localProject?: Project;
     mode: BuildMode;
     workFolderPath: string;
@@ -301,6 +301,7 @@ export const buildPrograms = async (
   const outcome = await params.proofSystem.buildProject({
     ...params.run,
     mode: params.mode,
+    ...(params.checkOnly === true ? { checkOnly: true } : {}),
     programNames: params.programNames,
     workFolderPath: params.workFolderPath,
     timeoutSeconds: null,
@@ -375,6 +376,7 @@ const buildInWorkFolder = async (
     proofSystem: params.opened.proofSystem,
     run: params.opened.run,
     mode: params.command.mode,
+    ...(params.command.checkOnly === true ? { checkOnly: true } : {}),
     programNames: params.programNames,
     workFolderPath: params.workFolderPath,
     sourcesText: params.sourcesTexts.sourcesText,
@@ -385,6 +387,11 @@ const buildInWorkFolder = async (
   if (!built.success)
   {
     return built;
+  }
+
+  if (params.command.checkOnly === true)
+  {
+    return { success: true, value: { programs: [], functions: built.value.functionCounts } };
   }
 
   const rootCrate = getRootCrate(params.opened.run.project);
@@ -417,14 +424,17 @@ export const buildOpenedProject = async (
   const { project, run } = params.opened;
   const subject = deriveBuildSubject(params.opened, params.command);
   const outputFolderPath = `${project.folderPath}/${getOutputFolderPath(params.command)}${subject.outputSubfolderPath}`;
-  const outputFolder = await createProjectFolder({
-    projectFolderPath: project.folderPath,
-    folderPath: outputFolderPath,
-  });
-
-  if (!outputFolder.success)
+  if (params.command.checkOnly !== true)
   {
-    return outputFolder;
+    const outputFolder = await createProjectFolder({
+      projectFolderPath: project.folderPath,
+      folderPath: outputFolderPath,
+    });
+
+    if (!outputFolder.success)
+    {
+      return outputFolder;
+    }
   }
 
   return params.context.store.runInProjectWorkFolder({
@@ -435,7 +445,9 @@ export const buildOpenedProject = async (
     {
       params.context.report({
         kind: 'activity',
-        label: `Compiling ${formatPackageDisplayName(getRootCrate(run.project).name)} for ${params.command.mode}`,
+        label: params.command.checkOnly === true
+          ? `Checking the sources of ${formatPackageDisplayName(getRootCrate(run.project).name)}`
+          : `Compiling ${formatPackageDisplayName(getRootCrate(run.project).name)} for ${params.command.mode}`,
         progress: null,
       });
 

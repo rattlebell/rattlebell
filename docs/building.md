@@ -44,6 +44,17 @@ With `--bin`, `bell build` asks the compiler for one program and what it needs. 
 
 Use [`bell run --list`](/docs/running#listing-scripts-and-programs) to see the names. The name after `--bin` selects a project program even when a script has the same name. To build the root program of `@acme/http`, use `bell build --bin http`. Its file keeps the full name `acme__http`. To start it, run `bell run --bin http`.
 
+## Check the sources without building a program
+
+```sh
+bell build --check
+bell build --check --bin serve
+```
+
+Ask the compiler to check the sources and their types while you edit. As for a build, pass `--bin` for one program or leave it out for the whole project. This needs the compiler alone and also works [offline](/docs/offline) with a stored build.
+
+The command leaves earlier programs in place, even on a failed check. Build again before using one of those files. A successful check tells you nothing about linking a program or running it. For a proof of the contracts run [bell check](/docs/checking).
+
 ## A current install
 
 `bell build` works with the packages that `rattlebell.lock` locks. When the project holds others, such as after a pull without `bell install`, it ends with `not-installed` before it downloads or compiles anything, and names the packages that differ. Run `bell install`, then build again; `bell build` never installs a package by itself. [Install errors](/docs/errors#install-errors) lists every cause and shows the message.

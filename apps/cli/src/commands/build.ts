@@ -65,7 +65,14 @@ type BuildResultLibrary = BuildResultBase & {
   programs: [];
 };
 
-export type BuildResult = BuildResultPrograms | BuildResultLibrary;
+type BuildResultChecked = BuildResultBase & {
+  checkOnly: true;
+  selectedProgram?: ProgramName;
+  outputPath: null;
+  programs: [];
+};
+
+export type BuildResult = BuildResultPrograms | BuildResultLibrary | BuildResultChecked;
 
 const TESTED_NOT_PROVED_HEADLINE = 'Tested, not proved: a proof covers the program for x86-64 Linux alone';
 
@@ -275,6 +282,20 @@ export const buildCommand: Command<'build', BuildResult> = {
       functions: build.value.functions,
     };
 
+    if (command.checkOnly === true)
+    {
+      return {
+        success: true,
+        value: {
+          ...base,
+          checkOnly: true,
+          ...(selected.value === null ? {} : { selectedProgram: selected.value }),
+          outputPath: null,
+          programs: [],
+        },
+      };
+    }
+
     const programs = build.value.programs;
 
     if (programs.length === 0)
@@ -301,6 +322,21 @@ export const buildCommand: Command<'build', BuildResult> = {
   },
   blocks: (result, reader) =>
   {
+    if ('checkOnly' in result)
+    {
+      const chosen = result.selectedProgram === undefined ? '' : ` (program ${result.selectedProgram})`;
+
+      return [
+        buildStatus({
+          state: 'done',
+          title: `Checked the sources of ${formatPackageDisplayName(result.name)}${chosen}`,
+          detail: buildAside(formatDuration(result.durationMs)),
+          lines: [buildAside('No program built and no proof run')],
+        }),
+        buildNext({ command: 'check', text: 'prove the contracts' }),
+      ];
+    }
+
     return [
       buildBuiltBlock(result, reader),
       ...listProofBlocks(result),
