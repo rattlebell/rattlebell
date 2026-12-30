@@ -35,6 +35,8 @@ export const listMutationsTool = defineTool({
   {
     const preview = await mutateCommand.run({
       options: {
+        'sarif': null,
+        'overwrite': false,
         'list': true,
         'kind': input.kinds ?? null,
         'shard': null,

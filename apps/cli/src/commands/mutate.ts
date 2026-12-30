@@ -27,7 +27,9 @@ import { cutMessage } from '@rattlebell/contract/reported-text';
 import { refuseArguments } from '../command.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
+import { parseSarifPath, saveSarifReport } from '../lib/sarif-report.ts';
 import { buildAside, buildNote, buildStatus, listBarParts, parseAsideProse } from '../output/blocks.ts';
+import { formatSarif } from '../output/sarif.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
 import { getMutateExitStatus } from '../resolve/mutation/mutate-result.ts';
 import {
@@ -311,16 +313,20 @@ const listDetailBlocks = (result: MutateResult, reader: OutputReader): Block[] =
     : [];
 };
 
-const listMutationAnnotations = (result: MutateResult | MutationList): WorkflowAnnotation[] =>
-{
-  if (result.listed === true)
-  {
-    return [];
-  }
+type MutationFinding = {
+  ruleId: 'survived-mutation' | 'undecided-mutation' | 'mutation-timeout';
+  level: WorkflowAnnotation['level'];
+  title: string;
+  message: string;
+  place: ReportedMutant['place'] | null;
+  properties?: { kind: MutationKind; };
+};
 
+const listMutationFindings = (result: MutateResult): MutationFinding[] =>
+{
   const level = result.failsOnSurvivors ? 'error' : 'warning';
-  const survivors: WorkflowAnnotation[] = [];
-  const undecided: WorkflowAnnotation[] = [];
+  const survivors: MutationFinding[] = [];
+  const undecided: MutationFinding[] = [];
 
   for (const mutant of result.mutants)
   {
@@ -339,26 +345,50 @@ const listMutationAnnotations = (result: MutateResult | MutationList): WorkflowA
     const findings = survived ? survivors : undecided;
 
     findings.push({
+      ruleId: `${outcome.state}-mutation`,
       level: level,
       title: cutMessage(`${title} in ${toOneLine(mutant.functionPath)}`),
       message: cutMessage(`${formatEdit(mutant)}.\n${explanation}`),
-      place: { filePath: join(result.projectFolder, place.path), line: place.line, column: place.column },
+      place: place,
+      properties: { kind: mutant.kind },
     });
   }
 
   // Put survivors first in the limited space of a step. A time limit applies to the run as a whole.
-  const annotations = [...survivors, ...undecided];
+  const findings = [...survivors, ...undecided];
 
   if (result.stoppedBy === 'timeout')
   {
-    annotations.push({
+    findings.push({
+      ruleId: 'mutation-timeout',
       level: level,
+      place: null,
       title: 'Mutation run timed out',
       message: 'Time ran out before all chosen changes were tried. Increase --timeout or select fewer functions.',
     });
   }
 
-  return annotations;
+  return findings;
+};
+
+const listMutationAnnotations = (result: MutateResult | MutationList): WorkflowAnnotation[] =>
+{
+  if (result.listed === true)
+  {
+    return [];
+  }
+
+  return listMutationFindings(result).map(({ title, message, level, place }) =>
+  {
+    const annotation: WorkflowAnnotation = { level: level, title: title, message: message };
+
+    if (place !== null)
+    {
+      annotation.place = { filePath: join(result.projectFolder, place.path), line: place.line, column: place.column };
+    }
+
+    return annotation;
+  });
 };
 
 const formatProposal = (mutant: ListedMutant): string =>
@@ -393,6 +423,20 @@ export const mutateCommand: Command<'mutate', MutateResult | MutationList> = {
     if (input.options.list && input.options['fail-on-survivors'])
     {
       return refuseArguments('mutate', 'bell mutate --list takes no --fail-on-survivors. Listing runs no proof.');
+    }
+
+    const report = parseSarifPath('mutate', context.cwd, input.options);
+
+    if (!report.success)
+    {
+      return report;
+    }
+
+    const filePath = report.value;
+
+    if (input.options.list && filePath !== null)
+    {
+      return refuseArguments('mutate', 'bell mutate --list takes no --sarif. Listing runs no proof.');
     }
 
     const kinds = parseKinds(input.options.kind);
@@ -454,7 +498,7 @@ export const mutateCommand: Command<'mutate', MutateResult | MutationList> = {
       });
     }
 
-    return runProjectCommand({
+    const run = await runProjectCommand({
       context: context,
       commandText: MUTATE_COMMAND_TEXT,
       workFolderName: 'mutate',
@@ -469,6 +513,34 @@ export const mutateCommand: Command<'mutate', MutateResult | MutationList> = {
         });
       },
     });
+
+    if (!run.success || filePath === null)
+    {
+      return run;
+    }
+
+    const result = run.value;
+    const saved = await saveSarifReport({
+      command: 'mutate',
+      filePath: filePath,
+      overwrite: input.options.overwrite,
+      content: formatSarif({
+        command: 'mutate',
+        bellVersion: context.bellVersion,
+        properties: {
+          changes: result.mutants.length,
+          untried: listMutantsIn(result, 'untried').length,
+          ...(result.stoppedBy === null ? {} : { stoppedBy: result.stoppedBy }),
+          exitStatus: getMutateExitStatus(result),
+        },
+        findings: listMutationFindings(result).map(({ title, message, ...finding }) => ({
+          ...finding,
+          message: `${title}\n${message}`,
+        })),
+      }),
+    });
+
+    return saved.success ? { success: true, value: { ...result, sarifFile: filePath } } : saved;
   },
   blocks: (result, reader) =>
   {
@@ -484,6 +556,9 @@ export const mutateCommand: Command<'mutate', MutateResult | MutationList> = {
       ...listDetailBlocks(result, reader),
       ...listUnmutatedBlocks(result),
       ...listStopBlocks(result),
+      ...(result.sarifFile === undefined
+        ? []
+        : [buildNote(`Wrote the SARIF report to ${toOneLine(result.sarifFile)}`)]),
     ];
   },
   annotations: listMutationAnnotations,

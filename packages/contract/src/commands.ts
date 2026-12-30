@@ -106,7 +106,7 @@ const youngProgramOptions = {
   },
 } as const satisfies CommandOptions;
 
-export type SarifCommand = 'diff' | 'lint' | 'strength';
+export type SarifCommand = 'diff' | 'lint' | 'mutate' | 'strength';
 
 const sarifOptions = {
   sarif: {
@@ -978,8 +978,9 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Change the code in small ways, prove each change again, and list those the contracts still accept.',
     usage:
-      'bell mutate [<function or file>...] [--kind <kind>]... [--shard <index/count>] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]',
+      'bell mutate [<function or file>...] [--kind <kind>]... [--shard <index/count>] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors] [--sarif <file> [--overwrite]]',
     options: {
+      ...sarifOptions,
       'list': {
         type: 'boolean',
         default: false,

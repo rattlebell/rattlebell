@@ -32,7 +32,7 @@ export const formatSarif = (params: {
   command: SarifCommand;
   bellVersion: Version;
   findings: SarifFinding[];
-  properties?: Record<string, number | boolean>;
+  properties?: Record<string, string | number | boolean>;
 }): string =>
 {
   const names = new Set(params.findings.map((item) => item.ruleId));

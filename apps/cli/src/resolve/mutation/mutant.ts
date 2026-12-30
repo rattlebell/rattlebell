@@ -97,6 +97,7 @@ export type MutationList = MutationReport & {
 
 export type MutateResult = MutationReport & {
   listed?: false;
+  sarifFile?: string;
   // Every change in this shard, in the order of the source.
   mutants: ReportedMutant[];
   // What left mutants untried; null where each was tried.

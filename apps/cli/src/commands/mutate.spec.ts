@@ -1,23 +1,26 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
 import type { MutantOutcome, MutateResult, ReportedMutant } from '../resolve/mutation/mutant.ts';
 
+import { parseJsonText } from '@rattlebell/contract/json-text';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecValue } from '../testing/bell-result.ts';
-import { runSpecBell } from '../testing/bell-run.ts';
+import { getSpecRunResult, runSpecBell } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   createSpecMutationProver,
+  loadSpecMutatedText,
   setUpSpecMutatedProject,
   SPEC_MUTATED_PATH,
   SPEC_MUTATED_SOURCE,
+  specLibraryBuilt,
 } from '../testing/mutated-project.ts';
 import { buildStoreWorkFolderPattern } from '../testing/proof-system.ts';
 import { commands } from './index.ts';
@@ -28,6 +31,8 @@ vi.mock('../lib/project-files.ts', { spy: true });
 
 const MUTATE = {
   options: {
+    'sarif': null,
+    'overwrite': false,
     'list': false,
     'kind': null,
     'shard': null,
@@ -405,6 +410,9 @@ describe('mutateCommand', () =>
   });
 
   it.each([
+    { argv: ['--overwrite'], text: '--overwrite needs --sarif' },
+    { argv: ['--sarif='], text: '--sarif needs the path of a file' },
+    { argv: ['--list', '--sarif', 'changes.sarif'], text: 'bell mutate --list takes no --sarif' },
     { argv: ['--kind', 'math'], text: '--kind takes' },
     { argv: ['--list', '--kind=constant', '--kind='], text: '--kind takes' },
     { argv: ['--list', '--kind=constant,result'], text: '--kind takes' },
@@ -427,6 +435,144 @@ describe('mutateCommand', () =>
       error: { code: 'invalid-request', message: expect.stringContaining(testCase.text) as unknown },
     });
     expect(prover.starts).toEqual([]);
+  });
+
+  it('saves the survivor at the place of the change, with the original verdicts and strict status', async () =>
+  {
+    const project = await setUpSpecMutatedProject(createSpecMutationProver());
+    const context = { ...project.context, cwd: join(project.projectFolderPath, 'src') };
+    const relative = 'reports/proof changes.sarif';
+    const path = join(context.cwd, relative);
+    const args = ['mutate', '--fail-on-survivors', '--json'];
+    const direct = await runSpecBellInContext(context, args);
+    const run = await runSpecBellInContext(context, [...args, '--sarif', relative]);
+
+    expect(run.exitStatus).toBe(2);
+    expect(getSpecRunResult<MutateResult>(run)).toEqual({ ...getSpecRunResult<MutateResult>(direct), sarifFile: path });
+    const report = await readFile(path, 'utf8');
+
+    expect(report).not.toContain(project.projectFolderPath);
+    expect(parseJsonText(report)).toMatchObject({
+      version: '2.1.0',
+      runs: [{
+        tool: { driver: { name: 'bell mutate', rules: [{ id: 'survived-mutation' }] } },
+        properties: { changes: 2, untried: 0, exitStatus: 2 },
+        results: [{
+          ruleId: 'survived-mutation',
+          level: 'error',
+          message: {
+            text:
+              'Change survived in app::scale\n`*` became `/`.\nThe proof accepted this change. Check whether it alters the behavior you want.',
+          },
+          properties: { kind: 'arithmetic' },
+          locations: [{
+            physicalLocation: {
+              artifactLocation: { uri: SPEC_MUTATED_PATH, uriBaseId: 'SRCROOT' },
+              region: { startLine: 2, startColumn: 37 },
+            },
+          }],
+        }],
+      }],
+    });
+  });
+
+  it('reports an undecided change even when no change survived', async () =>
+  {
+    const project = await setUpSpecMutatedProject(createSpecMutationProver({
+      buildProject: async (run) =>
+      {
+        if ((await loadSpecMutatedText(run)).includes('x / y'))
+        {
+          return { success: false, error: { code: 'build-failed', message: 'no layout for {0}', fix: 'Report it.' } };
+        }
+
+        return specLibraryBuilt;
+      },
+    }));
+    const path = join(project.projectFolderPath, 'mutations.sarif');
+    const run = await runSpecBellInContext(project.context, ['mutate', '--fail-on-survivors', '--sarif', path]);
+
+    expect(run.exitStatus).toBe(3);
+    expect(parseJsonText(await readFile(path, 'utf8'))).toMatchObject({
+      runs: [{
+        properties: { changes: 2, untried: 0, exitStatus: 3 },
+        results: [{
+          ruleId: 'undecided-mutation',
+          level: 'error',
+          message: { text: 'Undecided change in app::scale\n`*` became `/`.\nno layout for {{0}}' },
+        }],
+      }],
+    });
+  });
+
+  it.each([
+    { stop: 'timeout', status: 3, results: [{ ruleId: 'mutation-timeout', level: 'error', locations: [] }] },
+    { stop: 'interrupt', status: 130, results: [] },
+  ])('reports $stop once for the whole run, with no invented source location', async ({ stop, status, results }) =>
+  {
+    let nowMs = 0;
+    const project = await setUpSpecMutatedProject(createSpecMutationProver({
+      buildProject: (run) =>
+      {
+        if (stop === 'interrupt')
+        {
+          process.emit('SIGINT', 'SIGINT');
+        }
+
+        const timeout = run.timeoutSeconds ?? 30;
+
+        nowMs += timeout * 1000;
+
+        return Promise.resolve({ success: true, value: { kind: 'timed-out', timeoutSeconds: timeout } });
+      },
+    }));
+    const path = join(project.projectFolderPath, 'mutations.sarif');
+    const context = { ...project.context, now: () => new Date(nowMs) };
+    const run = await runSpecBellInContext(context, [
+      'mutate',
+      '--fail-on-survivors',
+      '--timeout',
+      '30',
+      '--sarif',
+      path,
+    ]);
+
+    expect(run.exitStatus).toBe(status);
+    expect(parseJsonText(await readFile(path, 'utf8'))).toMatchObject({
+      runs: [{ properties: { changes: 2, untried: 2, stoppedBy: stop, exitStatus: status }, results: results }],
+    });
+  });
+
+  it('distinguishes a chosen limit from a timeout and replaces the report only on request', async () =>
+  {
+    const project = await setUpSpecMutatedProject(createSpecMutationProver());
+    const path = join(project.projectFolderPath, 'mutations.sarif');
+    const args = ['mutate', '--sarif', path];
+    const limited = await runSpecBellInContext(project.context, [...args, '--plain', '--max-mutants', '1']);
+
+    expect(limited.exitStatus).toBe(0);
+    expect(limited.stdout).toContain(`Wrote the SARIF report to ${path}`);
+    const first = await readFile(path, 'utf8');
+
+    expect(parseJsonText(first)).toMatchObject({
+      runs: [{ properties: { changes: 2, untried: 1, stoppedBy: 'max-mutants', exitStatus: 0 }, results: [] }],
+    });
+
+    const refused = await runSpecBellInContext(project.context, [...args, '--json']);
+
+    expect(refused.exitStatus).toBe(1);
+    expect(parseJsonText(refused.stdout)).toMatchObject({ ok: false, error: { code: 'mutate-report-exists' } });
+    expect(await readFile(path, 'utf8')).toBe(first);
+
+    const replaced = await runSpecBellInContext(project.context, [...args, '--overwrite', '--shard', '2/2']);
+
+    expect(replaced.exitStatus).toBe(0);
+    expect(parseJsonText(await readFile(path, 'utf8'))).toMatchObject({
+      runs: [{
+        properties: { changes: 1, untried: 0, exitStatus: 0 },
+        results: [{ ruleId: 'survived-mutation', level: 'warning' }],
+      }],
+    });
   });
 
   it.each([

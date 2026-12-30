@@ -7,14 +7,14 @@ A proof shows that the code keeps its contract. It does not show that the contra
 ## bell mutate
 
 ```sh
-bell mutate [<function or file>...] [--kind <kind>]... [--shard <index/count>] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]
+bell mutate [<function or file>...] [--kind <kind>]... [--shard <index/count>] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors] [--sarif <file> [--overwrite]]
 ```
 
 Run it in a project after `bell install`. You can [list changes](#preview-the-changes) once the compiler can read the contracts. To try them, first make sure [bell prove](/docs/proving) shows no open goal. A run that tries changes proves the project as it stands first, and ends with [project-not-proved](/docs/errors#mutation-errors) when that proof is not accepted.
 
 To try changes, you need a machine that [runs the compiler](/docs/building#where-the-compiler-runs), [a current install](/docs/building#a-current-install) and the pinned toolchain with its [proof kit](/docs/toolchains#proof-kits). The command downloads the toolchain and proof kit if the store lacks them.
 
-`bell mutate` changes copies alone. It writes to no file of the project, so you can go on to edit while it runs, and it runs no changed program.
+`bell mutate` tries changes on copies and runs no changed program. You can keep editing your sources while it works. With `--sarif` it also writes a report at the path you choose.
 
 ## Preview the changes
 
@@ -185,6 +185,18 @@ The job fails when a change survives. An equivalent change survives on every run
 On GitHub Actions, each surviving or undecided change gets an annotation at the start of the proposed edit in the original file. A timeout gets one annotation for the step. The annotations are warnings by default and errors with `--fail-on-survivors`. A survivor can still be an [equivalent change](#what-a-survivor-means). The command writes the annotations to stderr with its text output. It writes none with `--json` or `--list`.
 
 Use [bell check](/docs/checking) for a verdict on the project. Keep that step beside it.
+
+## Save a SARIF report
+
+```sh
+bell mutate --fail-on-survivors --sarif reports/mutations.sarif
+```
+
+This saves a SARIF 2.1.0 report alongside the usual output. Each `survived-mutation` or `undecided-mutation` points to the start of the change in the original file and gives its kind in `properties.kind`. A `mutation-timeout` applies to the whole run and has no location. Findings are warnings by default and errors with `--fail-on-survivors`. A survivor can still be an equivalent change.
+
+An empty list of findings can mean that the run ended early. Read the run's `properties` for the [exit status](#exit-status) in `exitStatus`, the number of `changes` in this shard and how many were left `untried`. If any were left, `stoppedBy` gives the reason. A deliberate limit (`max-mutants`) and an interruption (`interrupt`) add no findings of their own.
+
+The path starts at the folder where you ran `bell`. Missing folders are created once the result is ready. Choose a fresh file for each run or add `--overwrite` to replace an earlier report. An error before there is a result leaves that file alone. A preview with `--list` takes no `--sarif`.
 
 ## The JSON result
 
